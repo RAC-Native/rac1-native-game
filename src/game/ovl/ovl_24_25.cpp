@@ -1,4 +1,5 @@
 // Ported overlay code 0x00240000..0x0025ffff.
+#include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/collision/collision.h>
@@ -1133,7 +1134,10 @@ uint32_t moby_update_light(uint32_t m) {
 // orig: 0x0024e930 — initialise a moby of class `cls`: clear 0x100 bytes, set defaults, look
 // up its class data (0x197300 by the class index 0x197bc0[cls]) and animation state.
 void moby_init(uint32_t m, uint32_t cls) {
-    mem_fill32(m, 0, 0x100);
+    {
+        const MobysEeWrite w(m, 0x100);  // (the record whole: mobys_state.h)
+        mem_fill32(m, 0, 0x100);
+    }
     const uint32_t ci = lbu(OV(0x00197bc0) + cls);
     sb(m + 0x23, 0x80);
     sb(m + 0x22, ci);
@@ -1147,7 +1151,7 @@ void moby_init(uint32_t m, uint32_t cls) {
     sd(m + 0x38, 0x0040404000000000ull);
     sh(m + 0x36, 0x7f80);
     sw(m + 0xac, static_cast<uint32_t>(rel));
-    sw(m + 0xa8, static_cast<uint32_t>(rel) << 16);
+    moby_set_pose_key(m, static_cast<uint32_t>(rel) << 16);
     sb(m + 0x7d, 0xff);
     sb(m + 0xa1, 0x7f);
     sb(m + 0xa3, 0x80);
@@ -1751,6 +1755,9 @@ void moby_class_relocate(uint32_t cls, uint32_t tex, uint32_t remap, uint32_t id
     }
 }
 
+// (host, testing: players.cpp's RAC1_MULTIHERO_ITEMS_CHECK) an item class about to be loaded at `dst`; null: nothing
+void (*g_item_class_hook)(uint32_t dst, uint32_t cls) = nullptr;
+
 // Loads the item (gadget / weapon) moby class `cls` into its slot of the level's gadget table
 // 0x1afbc0 (count 0x160008; the current slot 0x16000c, kept when it already holds `cls`): its
 // compressed data (0x1afc20) unpacked into one of the two 0x18000 item buffers at *(0x173e10)
@@ -1772,6 +1779,7 @@ void item_class_load(uint32_t cls, int32_t buf) {
     if (buf == -1) buf = lw(OV(0x00160010)) == 0 ? 1 : 0;
     const uint32_t dst = lwu(OV(0x00173e10)) + static_cast<uint32_t>(buf) * 0x18000u;
     sw(OV(0x00160010), static_cast<uint32_t>(buf));
+    if (g_item_class_hook != nullptr) g_item_class_hook(dst, cls);
     FlushCache(0);
     wad_decompress(lwu(OV(0x001afc20) + lwu(OV(0x0016000c)) * 4), dst);
     FlushCache(0);
@@ -1997,7 +2005,7 @@ static void moby_transform_core(uint32_t m, bool keep_rows) {
     const int32_t radius = vftoi0(o.w);
     const int32_t ix = vftoi0(w.x), iy = vftoi0(w.y);
     V(m + 0) = w;
-    sh(m + 0xa8, lhu(m + 0xa8) + 1);
+    moby_set_pose_count(m, moby_pose_count(m) + 1);
     if (lw(m + 0x94) == 0) return;
     auto cell = [](int32_t v) { return static_cast<uint32_t>(v >> 14) & 0xffu; };
     const int32_t x0 = static_cast<int32_t>(static_cast<uint32_t>(ix) - static_cast<uint32_t>(radius));

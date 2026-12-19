@@ -5,7 +5,20 @@ What changed in each release. Releases are source only: you build the game with 
 
 ## Unreleased
 
+### Controls
+- **The mouse works in the menus.** The main menu, the pause menu and its pages, Options, the save slots and the Vendor: the
+  item under the pointer is chosen, the left button confirms, the right one goes back, the wheel moves along the list, a
+  volume's bar can be dragged, and the lines that name a button ("X Select", "Exit") can be clicked. The pointer, in the
+  menus' colours, shows when the mouse moves and hides when a key or a pad is used. The mouse is no longer captured while a
+  menu is open; the game takes it back when the menu closes ([details](docs/menu-mouse.md)).
+- **Options > Controls > Controller: choose which gamepad plays.** With two pads connected (an Xbox pad left on beside a
+  DualSense) the game merged them and could not be told to use one. Auto (the default) works as before; left / right pick one
+  connected pad, Cross waits for a press on the pad you want. Two pads of the same model are told apart. The choice is kept
+  (`pads.txt` beside controls.txt); a chosen pad that is unplugged shows "not connected" and the others play until it is back.
+
 ### Graphics
+- **Options > Display > Renderer: DirectX 12, on Windows (in testing).** Beside OpenGL and Vulkan, which stays the default; from the
+  next start. The same picture as Vulkan, slower in heavy levels for now. When it cannot start the game uses Vulkan and the row says so.
 - **Options > Display > GPU: choose the graphics card Vulkan runs on**, for a laptop's integrated and discrete GPU or an
   external one. Automatic (the default) is the best one that works, as before. The choice is kept by name and UUID and takes
   effect at the next start; if that GPU is not there (an unplugged external one) the game starts on Automatic and the log says
@@ -17,6 +30,27 @@ What changed in each release. Releases are source only: you build the game with 
   menu's Rendering tab has the GPU choice too, with "In use: <GPU>" and a Restart now button.
 
 ### Fixes
+- **Modern shadows no longer draw from outside their buffer** (#210; the likely cause of the GPU resets on a Radeon RX 5700 XT, not
+  yet confirmed by the reporter). The objects out of view that still cast a shadow kept their place in a list that is made anew
+  when a weapon is taken in hand or a vendor opens. Radeon RX 5000 cards can hang on such a draw. They are now forgotten with the
+  list, and the shadow pass refuses a draw outside it.
+- **The Hologuise trick at Rilgar's race works again** (#193). Starting the hoverboard race in the Hologuise took
+  Ratchet off the board in the original game; the 1.02 Gameplay option (on by default) kept him on it, which closed the
+  trick. That change is now its own row, **main menu > Options > Bug Fixes > Hologuise at the Race**, off by default:
+  the original behaviour unless you turn it on.
+- **New row: Options > Bug Fixes > Final Boss Music** (off by default). With the North American disc's data the last fight's own
+  song never starts and Veldin's music goes on (the zone that starts it sits on the wrong edge of the first arena; both
+  PAL discs moved it). With the row on, the PAL zone is used.
+- **The credits show their pictures again** (#156): they were drawn as text on black, in OpenGL and Vulkan.
+- **Options > Bug Fixes: Distant Enemies** (#192; off by default). In widescreen, or with a higher Level of Detail, enemies can be
+  seen further away than the game updates them: they stood still, and one hit from afar stayed half way through its death until
+  the camera came near. With the row on, what is seen keeps moving.
+- **Modern lighting: scenery at the edge of the screen is no longer lit twice** by an explosion's or a shot's light while the point
+  lights are drawn per pixel, and scenery that stands in view but that the game does not draw there (its area is not seen) casts
+  its shadow again.
+- **Vulkan: the terrain's points are placed exactly as the game's on AMD's Mesa driver (RADV).** The terrain's compute shader took
+  its rounding from a fused multiply-add, which that driver makes a multiply and an add: nearly every vertex came out slightly
+  off (hundredths of a unit at most in the ones looked at). It is now done with integers, the same on every GPU. OpenGL was right.
 - **Water Reflections Medium: no more bright, flickering patches on the far sea** (#176), Pokitaru's most of all. The planar
   view's sky keeps the last sky layer's alpha (0 over the haze above the horizon, partial between the clouds), so the water took
   the reflected sky there as nothing and added it over the cube map: an over-bright band with a hard edge that changed with the
@@ -48,6 +82,13 @@ What changed in each release. Releases are source only: you build the game with 
   so the next setup makes it again (its record was kept before, when a re-run of a step with some files gone failed).
 
 ### Fixes (Windows)
+- **A DualSense over Bluetooth should keep working once a level runs** (#191). Vibration and the adaptive triggers turn the pad to a
+  kind of input report that DirectInput does not understand, so it worked in the menus only, until it was turned off and on. The
+  game now reads the pad itself from then on, and keeps the vibration. `RAC1_DUALSENSE_BT=0` goes back to DirectInput, without
+  vibration over Bluetooth. USB is unchanged. Not tested on a real pad yet.
+- **Changing a control no longer leaves the Options menu stuck** (#191) when an input is never let go (a pad gone silent, a mouse
+  button whose release is lost): the wait for a new key or button ended only once everything was let go. It now ends by itself, and a
+  key or mouse button (Mouse 4 / 5 too) can be bound while the pad is stuck. Every system.
 - **The setup stops at once in a folder with accents in its path** (#185), with a clear message to move the game to a
   plain path such as `C:\Games\rac1-native`. The build tools live in the game's folder and CMake could not read their
   certificates from such a path: the build failed after the tools' download with "error adding trust anchors from

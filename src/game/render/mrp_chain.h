@@ -85,6 +85,13 @@ struct MrpChainInput {
         uint8_t sub = 0;
     };
     std::vector<Proj> proj;
+    // the effects block's HUD part (render_view_keep_note) when the effects' shadow stands in for the real block: the real range's
+    // drawn as if no substitute stood in for it (sub 0), the substitute's (sub k) drawn not at all. Sorted by (sub, first)
+    struct Keep {
+        uint32_t first = 0, last = 0;
+        uint8_t sub = 0;
+    };
+    std::vector<Keep> keep;
     // the frame (block, width in 64 pixels, rows; bw 0: none): an IMAGE transfer into it is a type-7 primitive (the Vendor's
     // screens putting their stored picture back)
     uint32_t scr_bp = 0, scr_bw = 0, scr_h = 0;

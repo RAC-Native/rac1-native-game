@@ -1,5 +1,6 @@
 // Ported overlay code: Suck Cannon (item 0x09) hand moby state machine, vortex beam simulation/draw,
 // carried-moby suction helpers, and ammo bar HUD callbacks.
+#include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/suck_cannon.h>
@@ -656,7 +657,7 @@ void suck_2da360(uint32_t a0, uint32_t a1) {
                     }
                 }
             }
-            m = lwu(m + 0x28);
+            m = moby_next(m);
         } while (m != 0u);
     }
 
@@ -1044,7 +1045,7 @@ void suck_cannon_update(uint32_t m) {
                             }
                         }
                     }
-                    cand = lwu(cand + 0x28);
+                    cand = moby_next(cand);
                 } while (cand != 0u);
             }
 

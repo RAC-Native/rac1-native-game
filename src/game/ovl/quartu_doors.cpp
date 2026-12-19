@@ -3,6 +3,7 @@
 // - class 92 (L15:0x002a36d0): vertical sliding door (also used in the Giant Clank arena with a level flag)
 // - class 93 (L15:0x002a3ba8): hinged swinging door triggered by proximity boxes or a linked switch moby
 // The original's order of calls and float operations is preserved.
+#include <game/ovl/moby_fields.h>
 #include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/quartu_mobys.h>
@@ -306,7 +307,7 @@ void qua_class93_update_l15(uint32_t m) {
                        point_in_box(camera_view().position.ee_addr(), lw(pv + 0x8)) == 0) {
                 close = true;
             }
-            for (uint32_t node = lwu(L15_ADDR(0x0015ffe4u)); node != 0; node = lwu(node + 0x28)) {
+            for (uint32_t node = lwu(L15_ADDR(0x0015ffe4u)); node != 0; node = moby_next(node)) {
                 if (moby_pvar_word0(node) == 0) continue;
                 if (point_in_box(node + 0x10, lw(pv + 0x4)) != 0) {
                     open = true;

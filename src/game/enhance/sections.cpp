@@ -1,4 +1,5 @@
 // See sections.h.
+#include <game/ovl/mobys_state.h>
 #include <game/hero/hero.h>
 #include <game/enhance/sections.h>
 
@@ -2024,6 +2025,7 @@ void section_equiv_native([[maybe_unused]] uint32_t H) {
     for (uint32_t k = 0; k < n; ++k) {
         const uint32_t m = lo + k * 0x100;
         rec[k].resize(0x100);
+        const MobysEeRead r(m, 0x100);  // (the record whole: mobys_state.h)
         for (uint32_t i = 0; i < 0x100; ++i) rec[k][i] = static_cast<uint8_t>(lbu(m + i));
         pva[k] = lwu(m + 0x78);
     }

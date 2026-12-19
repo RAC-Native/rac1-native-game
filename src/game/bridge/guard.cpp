@@ -15,6 +15,7 @@
 // keeps the overlapping bytes (a warning says so).
 //
 // The ranges' parsing, the census, its file and the trap are the engine's (rac/verify/guard.{h,cpp}).
+#include <game/ovl/mobys_state.h>
 #include <game/bridge/guard.h>
 
 #include <game/ovl/ovl_common.h>
@@ -30,7 +31,13 @@
 #include <cstring>
 #include <sstream>
 #include <string>
+#include <mutex>
+#include <thread>
+#include <unordered_set>
 #include <vector>
+#if defined(__linux__)
+#include <execinfo.h>
+#endif
 
 // orig: (host) the census's reference point: its address in the run and in the binary's symbol table give the callers' addresses
 extern "C" [[gnu::noinline, gnu::used]] void rac1_bridge_guard_anchor() { __asm__ volatile(""); }
@@ -155,6 +162,13 @@ const char* const kSetCamera =
     "cam_live_rest 0x1698c0 0x169950\n"; // the cameras' live flags past the first 12 (the game keeps 48)
 const char* const kSetEmitters =
     "emitter_records@ emitters\n";      // the level's sound emitter records
+// (stage 7's census, the native track: the moby array, 0x100 bytes a moby, from the first moby 0x15ffd8 to the last
+// 0x15ffe0 as the level set them up; its pointers' words themselves are moby_ptrs)
+const char* const kSetMobys =
+    "moby_ptrs 0x15ffd8 0x15ffe4\n"      // the first moby, the first free one, the last
+    "mobys@ mobys\n";
+// (stage 7b: the words of the mobys' records the native storage may own, on every moby: moby_fields.h)
+const char* const kSetMobyNative = "moby_native@ moby_native\n";
 
 std::string builtin_set(const std::string& name) {
     if (name == "coll") return kSetColl;
@@ -171,16 +185,19 @@ std::string builtin_set(const std::string& name) {
     if (name == "view") return kSetView;
     if (name == "camera") return kSetCamera;
     if (name == "emitters") return kSetEmitters;
+    if (name == "mobys") return kSetMobys;
+    if (name == "moby_native") return kSetMobyNative;
     if (name == "stage6") return std::string(kSetSave) + kSetItems + kSetSound + kSetPlayer + kSetPlayerLinks + kSetView + kSetCamera;
     return {};
 }
 
-enum class Derive { None, Paths, Volumes, Rails, Cameras, Zones, Emitters };
+enum class Derive { None, Paths, Volumes, Rails, Cameras, Zones, Emitters, Mobys, MobyNative };
 
 Derive derive_kind(const std::string& table) {
     static const std::pair<const char*, Derive> kinds[] = {{"paths", Derive::Paths}, {"volumes", Derive::Volumes}, {"rails", Derive::Rails},
                                                            {"cameras", Derive::Cameras}, {"zones", Derive::Zones},
-                                                           {"emitters", Derive::Emitters}};
+                                                           {"emitters", Derive::Emitters}, {"mobys", Derive::Mobys},
+                                                           {"moby_native", Derive::MobyNative}};
     for (const auto& [k, d] : kinds)
         if (table == k) return d;
     return Derive::None;
@@ -240,6 +257,19 @@ void derive(const std::string& table_name, std::vector<rv::GuardRange>& out, std
         src(0x13f2e0, 0x13f2e8);
         add_records(out, ovl_xlate_data(0x13f2e4), ovl_xlate_data(0x13f2e0), 0x90);
         break;
+    case Derive::MobyNative:
+    case Derive::Mobys: {  // the moby array: the first 0x15ffd8 to the last 0x15ffe0, both included (0x100 bytes each)
+        src(0x15ffd8, 0x15ffe4);
+        const uint32_t first = ee_word(ovl_xlate_data(0x15ffd8)), last = ee_word(ovl_xlate_data(0x15ffe0));
+        if (first == 0 || last < first || last - first >= (4u << 20) || last + 0x100u > ee_game_ram_end()) break;
+        if (derive_kind(table_name) == Derive::Mobys) {
+            out.push_back({first, last + 0x100u});
+            break;
+        }
+        for (uint32_t m = first; m <= last; m += 0x100u)
+            for (const uint32_t w : kMobyNativeWords) out.push_back({m + w, m + w + 4});
+        break;
+    }
     case Derive::Zones: {
         src(0x15f600, 0x15f608);
         // the grid (overlay_entry.cpp zone_grid_cell): +0 the masks' offset, +4 the first z, +6 the z count, +8 the z rows'
@@ -632,6 +662,9 @@ void spr_scope_leave() {
 }
 
 // orig: (host) see guard.h
+// RAC1_BRIDGE_TAINT=2: each marked word's first read outside the drawing printed, with its callers (taint_log below)
+static bool g_taint_log = false;
+
 bool bridge_guard_init() {
     rv::GuardGame game{};
     game.default_ranges = "all";
@@ -648,7 +681,94 @@ bool bridge_guard_init() {
     extra.derive = &derive;
     extra.accessors = &collect_accessors;
     extra.mode = &kSprMode;
-    return rv::guard_init(game, extra);
+    const bool on = rv::guard_init(game, extra);
+    if (const char* t = std::getenv("RAC1_BRIDGE_TAINT"); on && t != nullptr && std::atoi(t) != 0) {
+        g_bridge_taint = true;
+        g_taint_log = std::atoi(t) == 2;
+        std::fprintf(stderr, "[bridge] taint: only reads outside render_frame of bytes it wrote last are seen\n");
+    }
+    return on;
+}
+
+// ---- the drawing's taint (guard.h) ----
+bool g_bridge_taint = false;
+bool g_bridge_drawing = false;
+
+namespace {
+std::unordered_set<uint32_t> g_taint_logged;
+std::mutex g_taint_log_m;
+std::atomic<std::thread::id> g_taint_thread{};  // the game frames' thread (the one render_frame_gate runs on)
+constexpr size_t kTaintLogMax = 3000;
+// a "[taint]" line: the word, and the call stack as offsets from rac1_bridge_guard_anchor (symbolized by adding them to the
+// anchor's address from nm and giving those to addr2line -f -C -i -e <binary>)
+void taint_log(uint32_t addr) {
+    {
+        std::scoped_lock lock(g_taint_log_m);
+        if (g_taint_logged.size() >= kTaintLogMax || !g_taint_logged.insert(addr >> 2).second) return;
+    }
+    char line[256];
+    int at = std::snprintf(line, sizeof line, "[taint] read 0x%08x:", addr);
+#if defined(__linux__)
+    void* frames[12];
+    const int n = backtrace(frames, 12);
+    const auto anchor = reinterpret_cast<intptr_t>(&rac1_bridge_guard_anchor);
+    for (int i = 2; i < n && at < static_cast<int>(sizeof line) - 24; ++i)
+        at += std::snprintf(line + at, sizeof line - at, " %+lld", static_cast<long long>(reinterpret_cast<intptr_t>(frames[i]) - anchor));
+#endif
+    at += std::snprintf(line + at, sizeof line - at, "\n");
+    std::fwrite(line, 1, static_cast<size_t>(at), stderr);  // (one write a line: other threads' lines are not cut into it)
+}
+std::vector<uint64_t> g_taint_ram;          // one bit per byte of RAM (grown with it)
+uint64_t g_taint_spr[0x4000 / 64] = {};     // the scratchpad's
+// the marks of [addr, addr + n): set (`set` 1), cleared (0), or tested (-1: true if any is set)
+bool taint_bits(uint32_t addr, uint32_t n, int set) {
+    uint64_t* bits;
+    uint32_t off;
+    if (addr - 0x70000000u < 0x4000u) {
+        bits = g_taint_spr;
+        off = addr - 0x70000000u;
+        n = std::min<uint32_t>(n, 0x4000u - off);
+    } else {
+        const uint32_t ram = ee_ram_size();
+        if (addr >= ram) return false;
+        if (g_taint_ram.size() * 64 < ram) g_taint_ram.resize((ram + 63) / 64, 0);
+        bits = g_taint_ram.data();
+        off = addr;
+        n = std::min<uint32_t>(n, ram - off);
+    }
+    for (uint32_t i = off; i < off + n; ++i) {
+        const uint64_t m = 1ull << (i & 63);
+        if (set < 0) {
+            if (bits[i >> 6] & m) return true;
+        } else if (set) {
+            bits[i >> 6] |= m;
+        } else {
+            bits[i >> 6] &= ~m;
+        }
+    }
+    return false;
+}
+}  // namespace
+
+void bridge_taint_drawing(bool on) {
+    g_taint_thread.store(std::this_thread::get_id(), std::memory_order_relaxed);
+    g_bridge_drawing = on;
+}
+
+bool bridge_taint_pass(uint32_t addr, uint32_t size, BridgeAccess kind) {
+    if (std::this_thread::get_id() != g_taint_thread.load(std::memory_order_relaxed)) return false;  // (another thread: drawing)
+    const uint32_t n = size == 0 ? 16u : size;  // (a pointer taken: its first 16 bytes)
+    if (g_bridge_drawing) {
+        if (kind == BridgeAccess::Write) taint_bits(addr, n, 1);
+        return false;
+    }
+    if (kind == BridgeAccess::Write) {
+        taint_bits(addr, n, 0);
+        return false;
+    }
+    const bool marked = taint_bits(addr, n, -1);
+    if (marked && g_taint_log) taint_log(addr);
+    return marked;
 }
 
 }  // namespace rac1

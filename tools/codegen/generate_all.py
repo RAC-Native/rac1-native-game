@@ -117,6 +117,7 @@ def verify_strip(sel, us, jobs):
             print('generation failed:', ' '.join(bad))
             return 1
     sys.path.insert(0, HERE)
+    import engine_tools  # noqa: F401 (gen_common, from engine/tools/codegen)
     import gen_common
     same = differ = 0
     nlines = [0, 0]

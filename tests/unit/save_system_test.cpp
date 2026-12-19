@@ -788,6 +788,41 @@ void no_owner_part() {
     CHECK(ss::items_apply(nullptr) == ss::Applied::None);
 }
 
+// the split screen's players' options (PlayersItem): read, written back, what is not known kept
+void players_item_part() {
+    ss::PlayersItem a;
+    CHECK(a.bytes().empty());  // (nobody with options of his own: no item)
+    a.set(2, 0x01, 1);
+    a.set(2, 0x50, 1);
+    a.set(3, 0x01, 0);
+    a.set(2, 0x01, 0);  // (set again: the same row)
+    const std::vector<uint8_t> want = {1, 2, 2, 2, 0x01, 0, 0, 0x50, 0, 1, 3, 1, 0x01, 0, 0};
+    CHECK(a.bytes() == want);
+    ss::PlayersItem b;
+    b.read(want);
+    CHECK(b.players.size() == 2 && b.bytes() == want && b.find(2) != nullptr && b.find(4) == nullptr);
+    // a row and a player not known: kept through a change of another row
+    const std::vector<uint8_t> odd = {1, 2, 2, 2, 0xee, 0x7f, 9, 0x01, 0, 1, 9, 1, 0x01, 0, 1};
+    b.read(odd);
+    b.set(2, 0x01, 0);
+    std::vector<uint8_t> odd2 = odd;
+    odd2[9] = 0;
+    CHECK(b.bytes() == odd2);
+    // a later version: unread and written back whole, until a value is set
+    const std::vector<uint8_t> later = {2, 7, 1, 2, 3, 4};
+    b.read(later);
+    CHECK(b.players.empty() && b.bytes() == later);
+    b.set(2, 0x01, 1);
+    CHECK((b.bytes() == std::vector<uint8_t>{1, 1, 2, 1, 0x01, 0, 1}));
+    // cut short at every length: never past the end, the players before the cut kept
+    for (size_t n = 0; n < want.size(); ++n) {
+        b.read(std::span<const uint8_t>(want.data(), n));
+        CHECK(b.players.size() == (n >= 10 ? 1u : 0u));
+    }
+    // the id is the settings' chunk's, so an owner of before leaves it alone
+    CHECK(ss::item_chunk(0x40) == ss::ItemChunk::Settings);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -802,6 +837,7 @@ int main(int argc, char** argv) {
         }
     }
     no_owner_part();
+    players_item_part();
     synthetic_part(tmp / "synthetic");
     marker_part(tmp / "marker");
     items_part(tmp / "items");

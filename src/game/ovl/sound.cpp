@@ -2,6 +2,10 @@
 // handle, +4 the state (7 to start, 1 started, 2 playing, 4 to stop, 6 stopping, 0 free), +8 the
 // sound's definition (+0x1a the sound, +0x1c the bank), +0x18 the moby it follows, +0x20 the
 // position; their per-frame update 0x28cc08 sends them to 989snd.
+#include <algorithm>
+#include <cstdio>
+
+#include <host/sound_listeners.h>
 #include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/lib/snd989.h>
@@ -37,6 +41,7 @@
 #include <game/sound/sound_slots.h>
 #include <game/level/level_read.h>
 #include <game/camera/cameras.h>
+#include <game/ovl/frame_stages.h>
 
 namespace rac1 {
 
@@ -72,46 +77,118 @@ void snd_set_reply(int32_t reply, uint64_t data) {
     }
 }
 
+// (host: the listeners of a local split screen, src/host/sound_listeners.h)
+int (*g_sound_listeners_hook)(SoundListener* out, int max) = nullptr;
+
+// orig: (none) the nearest listener (sound_listeners.h)
+int sound_nearest_listener(const Vec4& p, float* distance) {
+    if (g_sound_listeners_hook == nullptr) return -1;
+    SoundListener l[kSoundListenersMax];
+    const int n = g_sound_listeners_hook(l, kSoundListenersMax);
+    if (n < 2) return -1;
+    int best = 0;
+    for (int i = 0; i < n; ++i) {
+        const float d = vec3_distance(p, l[i].pos);
+        if (i == 0 || d < *distance) best = i, *distance = d;
+    }
+    return best;
+}
+
+namespace {
+// orig: (helper) 0x0028c760's body, from the camera at `cam`
+void sound_listener_point_from(Vec4& p, const Vec4& cam) {
+    rand_dir_scaled_v(p, 0.5f, 6.0f);
+    vec3_add(p, p, cam);
+    if (segment_collide_v(cam, p, 0x82, sound_view().occlusion_ignore, nullptr) != 0) {
+        vec3_sub(p, coll_hit_point(), cam);
+        vec3_scale(p, p, 0.75f);
+        vec3_add(p, p, cam);
+    }
+}
+// orig: (helper) 0x0028c810's body, from the camera at `cam`
+uint32_t sound_line_blocked_from(uint32_t slot, const Vec4& from, const Vec4& cam) {
+    const SoundSlotView& s = sound_view().slot_at(slot);
+    Vec4 t = Vec4{};
+    vec3_sub(t, s.pos.ref(), cam);
+    vec3_scale(t, t, 0.75f);
+    vec3_clamp_length_vu(t, t, 64.0f);
+    vec3_add(t, t, cam);
+    return static_cast<uint32_t>(segment_collide_v(from, t, 0x82, s.moby, nullptr));
+}
+// orig: (helper) 0x0028c9e8's body, from the camera at `cam`
+int32_t sound_pan_from(uint32_t pos, const Mat4& m, const Vec4& cam) {
+    Vec4 t = Vec4{};
+    vec3_sub(t, sound_view().vec_at(pos).ref(), cam);
+    mat4_transform(t, t, m);
+    const float k = clampf(vec2_length(t) - 1.0f, 0.0f, 1.0f);
+    const float a = atan2_f(t.x, t.y);
+    return float_to_int(-a * 180.0f * k * 0.31830987f);
+}
+// orig: (none) — host, network play: this machine's own volume and pan of a slot's next play / set command (snd_own_next):
+// from its own listener `own` when the session's (`ear`, the nearest player's camera) is another's, and for another player's
+// hero's own sounds (no distance in the game: from wherever that hero is), as the game would for its distance
+void own_next(const SoundSlotView& e, uint32_t todo, int ear, int own, const SoundListener* ears, const Mat4& own_view, int32_t vol,
+              int32_t f) {
+    const uint32_t m = e.moby;
+    bool other_hero = false;
+    if ((e.flags & 0x10) != 0 && m != 0 && m != ears[own].hero)
+        for (int k = 0; k < kSoundListenersMax; ++k)
+            if (k != own && ears[k].hero == m) other_hero = true;
+    if (ear == own && !other_hero) return;
+    const uint32_t def = e.def;
+    const float d = vec3_distance(e.pos.ref(), ears[own].pos);
+    const int32_t fo = sub_0028c8b0(def, d, lwc1(def + 0), lwc1(def + 4));
+    int32_t v;
+    if (other_hero || f <= 0) {
+        const int32_t x = fo * vol;
+        v = (x < 0 ? x + 0x3ff : x) >> 10;
+    } else {
+        v = static_cast<int32_t>(static_cast<int64_t>(vol) * fo / f);
+    }
+    int32_t pan = 0;
+    if ((todo & 2) != 0 || other_hero) pan = sound_pan_from(e.ee_addr() + offsetof(SoundSlot, pos), own_view, ears[own].pos);
+    snd_own_next(std::clamp(v, 0, 0x400), pan);
+}
+// orig: (none) the other listeners' motion over their last 4 positions, as sound_frame's of the camera (0x13e550)
+struct ListenerTrack {
+    Vec4 ring[4]{};
+    int at = 0;
+};
+ListenerTrack g_tracks[kSoundListenersMax];
+Vec4 listener_motion(int who, const Vec4& pos) {
+    ListenerTrack& t = g_tracks[who];
+    t.at = (t.at + 1) % 4;
+    t.ring[t.at] = pos;
+    Vec4 motion = Vec4{};
+    int n = 0;
+    for (int a = t.at, b = (a + 3) % 4; b != t.at; a = b, b = (b + 3) % 4) {
+        Vec4 d = Vec4{};
+        vec3_sub(d, t.ring[a], t.ring[b]);
+        if (!(vec3_length(d) < lwc1(0x0015ed6c) * 60.0f)) break;
+        ++n;
+        vec3_add(motion, motion, d);
+    }
+    if (n >= 2) vec3_scale(motion, motion, 1.0f / static_cast<float>(n));
+    return motion;
+}
+}  // namespace
+
 // A point near the camera the sounds are heard from: the camera plus a random offset (0.5..6),
 // pulled back to 3/4 of the way to a wall in between (collision 0x82, ignoring 0x13e5bc).
 // orig: 0x0028c760
-void sound_listener_point_v(Vec4& p) {
-    rand_dir_scaled_v(p, 0.5f, 6.0f);
-    vec3_add(p, p, camera_view().position.ref());
-    if (segment_collide_v(camera_view().position.ref(), p, 0x82, sound_view().occlusion_ignore, nullptr) != 0) {
-        vec3_sub(p, coll_hit_point(), camera_view().position.ref());
-        vec3_scale(p, p, 0.75f);
-        vec3_add(p, p, camera_view().position.ref());
-    }
-}
+void sound_listener_point_v(Vec4& p) { sound_listener_point_from(p, camera_view().position.ref()); }
 // orig: 0x0028c760 (EE address)
 void sound_listener_point(uint32_t p) { sound_listener_point_v(V(p)); }
 
 // Whether a sound is blocked from a listener point: the line from `from` to a point 3/4 of the
 // way from the camera to the sound (at most 64 out), collision 0x82 ignoring its moby.
 // orig: 0x0028c810
-uint32_t sound_line_blocked_v(uint32_t slot, const Vec4& from) {
-    const SoundSlotView& s = sound_view().slot_at(slot);
-    Vec4 t = Vec4{};
-    vec3_sub(t, s.pos.ref(), camera_view().position.ref());
-    vec3_scale(t, t, 0.75f);
-    vec3_clamp_length_vu(t, t, 64.0f);
-    vec3_add(t, t, camera_view().position.ref());
-    return static_cast<uint32_t>(segment_collide_v(from, t, 0x82, s.moby, nullptr));
-}
+uint32_t sound_line_blocked_v(uint32_t slot, const Vec4& from) { return sound_line_blocked_from(slot, from, camera_view().position.ref()); }
 
 // A sound's pan from its position: its angle in the camera's view, in degrees, scaled down
 // within 1 unit of the camera (the view matrix `m`, transposed).
 // orig: 0x0028c9e8
-int32_t sound_pan(uint32_t slot, uint32_t pos, const Mat4& m) {
-    (void)slot;
-    Vec4 t = Vec4{};
-    vec3_sub(t, sound_view().vec_at(pos).ref(), camera_view().position.ref());
-    mat4_transform(t, t, m);
-    const float k = clampf(vec2_length(t) - 1.0f, 0.0f, 1.0f);
-    const float a = atan2_f(t.x, t.y);
-    return float_to_int(-a * 180.0f * k * 0.31830987f);
-}
+int32_t sound_pan(uint32_t slot, uint32_t pos, const Mat4& m) { return sound_pan_from(pos, m, camera_view().position.ref()); (void)slot; }
 
 // The sounds' frame: the reverb and the group volumes, the listener's motion (the camera's
 // last 4 positions, 0x13e550), each slot's volume (distance 0x28c9a0, occlusion: 36 bytes of
@@ -119,6 +196,7 @@ int32_t sound_pan(uint32_t slot, uint32_t pos, const Mat4& m) {
 // 989snd; the music streams (0x265aa8); the batch released, sent and held again.
 // orig: 0x0028cc08
 int32_t sound_frame() {
+    const SoundQueriesScope queries_scope;  // (host: the occlusion's queries kept out of a net game's state, frame_stages.h)
     const int32_t under = camera_view().underwater;  // the hero under water: muffled
     float surface = 0.0f;
     if (under != 0) surface = hero_view().water_z;
@@ -173,6 +251,29 @@ int32_t sound_frame() {
     uint32_t todo[30] = {};
     int32_t vol[30] = {};
     float dop[30] = {};
+    // (host, a local split screen: each sound's listener, the nearest; `ear` 0 and `ears` 0: the camera, as the original)
+    SoundListener ear_of[kSoundListenersMax];
+    const int ears = g_sound_listeners_hook != nullptr ? g_sound_listeners_hook(ear_of, kSoundListenersMax) : 0;
+    // (host, network play: this machine's own listener, what it hears; -1 the session's own, as the original)
+    int own = -1;
+    for (int k = 0; k < ears; ++k)
+        if (ear_of[k].own) own = k;
+    snd_own_feed(own >= 0);
+    if (own >= 0) {  // (testing: how much this machine's own hearing changed, every 30 s)
+        static unsigned frames = 0;
+        if (++frames % 1800 == 0) {
+            unsigned long long used = 0, lost = 0;
+            snd989_host_own_counts(used, lost);
+            std::fprintf(stderr, "[sound] own listener %d of %d: commands heard from it %llu, queues out of step %llu\n", own, ears, used, lost);
+        }
+    }
+    int32_t fsim[30] = {};
+    Vec4 ear_motion[kSoundListenersMax] = {}, ear_point[kSoundListenersMax] = {};
+    for (int k = 1; k < ears; ++k) {
+        ear_motion[k] = listener_motion(k, ear_of[k].pos);
+        if (lw(OV(0x0015f5a8)) == 0) sound_listener_point_from(ear_point[k], ear_of[k].pos);
+    }
+    int ear[30] = {};
     const int32_t mode = lw(OV(0x0015f5c4));
     for (uint32_t i = 0; i < 30; ++i) {
         const SoundSlotView& e = sv.slots[i];
@@ -209,14 +310,19 @@ int32_t sound_frame() {
                 e.pos.z = e.pos.z + 1.0f;
             }
         }
-        vec3_sub(d, d, motion);
+        if (ears >= 2) {
+            float near = 0.0f;
+            ear[i] = std::max(sound_nearest_listener(e.pos.ref(), &near), 0);
+        }
+        vec3_sub(d, d, ear[i] != 0 ? ear_motion[ear[i]] : motion);
         Vec4 to = Vec4{};
-        vec3_sub(to, camera_view().position.ref(), e.pos.ref());
+        vec3_sub(to, ear[i] != 0 ? ear_of[ear[i]].pos : camera_view().position.ref(), e.pos.ref());
         vec3_set_length(to, to, 1.0f);
         dop[i] = vec3_dot(to, d);
         int32_t f;
         if ((e.flags & 0x10) == 0) {
             f = sub_0028c9a0(e.ee_addr(), e.ee_addr() + offsetof(SoundSlot, pos));
+            fsim[i] = f;
             const int32_t v = f * e.volume;
             vol[i] = (v < 0 ? v + 0x3ff : v) >> 10;
             if ((lbu(e.def + 0x19) & 2) == 0) todo[i] |= 8;
@@ -224,7 +330,9 @@ int32_t sound_frame() {
             f = 0x400;
             vol[i] = e.volume;
         }
-        if (under != 0 && (lbu(e.def + 0x19) & 4) == 0 && surface < e.pos.z) vol[i] /= 2;
+        const SoundListener* const own = ear[i] != 0 ? &ear_of[ear[i]] : nullptr;
+        if ((own != nullptr ? own->under : under) != 0 && (lbu(e.def + 0x19) & 4) == 0 && (own != nullptr ? own->surface : surface) < e.pos.z)
+            vol[i] /= 2;
         todo[i] |= 1;
         if (f < 0x20 && vol[i] < 0x20 && (e.flags & 4) != 0) {
             todo[i] = 0x20;
@@ -248,7 +356,14 @@ int32_t sound_frame() {
             }
             blocked = 0;
             for (uint32_t k = 0, j = 0; j < 0x24; ++k, j += 6) {
-                const uint32_t o = sound_line_blocked_v(e.ee_addr(), V(0x0013f2f0 + k * 0x10));
+                uint32_t o;
+                if (ear[i] != 0) {  // (host: another listener's own line)
+                    Vec4 from = Vec4{};
+                    sound_listener_point_from(from, ear_of[ear[i]].pos);
+                    o = sound_line_blocked_from(e.ee_addr(), from, ear_of[ear[i]].pos);
+                } else {
+                    o = sound_line_blocked_v(e.ee_addr(), V(0x0013f2f0 + k * 0x10));
+                }
                 e.blocked[j] = o;
                 for (uint32_t c = 1; c < 6; ++c) e.blocked[j + c] = e.blocked[j];
                 if (e.blocked[j] != 0) blocked += 6;
@@ -266,7 +381,8 @@ int32_t sound_frame() {
                 uint32_t now = (i ^ fc) & 1;
                 if ((e.flags & 4) == 0) now = ((fc ^ i) & 3) == 0 ? 1 : 0;
                 if (now != 0) {
-                    e.blocked[e.ring_index] = sound_line_blocked_v(e.ee_addr(), listener);
+                    e.blocked[e.ring_index] = ear[i] != 0 ? sound_line_blocked_from(e.ee_addr(), ear_point[ear[i]], ear_of[ear[i]].pos)
+                                                          : sound_line_blocked_v(e.ee_addr(), listener);
                 } else {
                     e.blocked[k] = e.blocked[(k + 0x23) % 0x24];
                 }
@@ -282,6 +398,8 @@ int32_t sound_frame() {
     }
     Mat4 view = Mat4{};
     mat3_transpose(view, camera_view().rows.ref());
+    Mat4 ear_view[kSoundListenersMax] = {};
+    for (int k = 1; k < ears; ++k) mat3_transpose(ear_view[k], ear_of[k].rows);
     const bool surround = advanced_audio_channels() > 2;  // (host: the places below, 5.1 / 7.1 only)
     for (uint32_t i = 0; i < 30; ++i) {
         const uint32_t t = todo[i];
@@ -309,14 +427,15 @@ int32_t sound_frame() {
         uint32_t flags = pb != 0 ? 0x11 : 1;
         int32_t pan = 0, pm = 0;
         if ((t & 2) != 0) {
-            pan = sound_pan(e.ee_addr(), e.ee_addr() + offsetof(SoundSlot, pos), view);
+            pan = ear[i] != 0 ? sound_pan_from(e.ee_addr() + offsetof(SoundSlot, pos), ear_view[ear[i]], ear_of[ear[i]].pos)
+                              : sound_pan(e.ee_addr(), e.ee_addr() + offsetof(SoundSlot, pos), view);
             flags |= 6;
         }
         if ((todo[i] & 4) != 0) {
             flags |= 8;
             pm = snd_pitch_from_cents(float_to_int(dop[i] * 300.0f));
         }
-        if (under != 0 && (lbu(e.def + 0x19) & 8) == 0) {
+        if ((ear[i] != 0 ? ear_of[ear[i]].under : under) != 0 && (lbu(e.def + 0x19) & 8) == 0) {
             flags |= 8;
             pm -= 0x5f4;
         }
@@ -332,11 +451,13 @@ int32_t sound_frame() {
             const bool hero = mob != 0 && (mob == hero_view().moby || mob == hero_view().slots[0].moby || mob == hero_view().rider_moby);
             if ((f & 0x11) == 1 && !hero) {
                 place = 1;
-                place_pan = sound_pan(e.ee_addr(), e.ee_addr() + offsetof(SoundSlot, pos), view);
+                place_pan = ear[i] != 0 ? sound_pan_from(e.ee_addr() + offsetof(SoundSlot, pos), ear_view[ear[i]], ear_of[ear[i]].pos)
+                                        : sound_pan(e.ee_addr(), e.ee_addr() + offsetof(SoundSlot, pos), view);
             } else if (f == 0x15 && e.emitter != 0) {
                 place = 2;
             }
         }
+        if (own >= 0) own_next(e, t, ear[i], own, ear_of, own == 0 ? view : ear_view[own], vol[i], fsim[i]);
         if (e.state == 7) {
             e.state = 1;
             const uint32_t def = e.def;
@@ -407,7 +528,8 @@ bool emitter_playing(uint32_t em, uint32_t prm) {
 void emitter_sphere_update(uint32_t em) {
     const uint32_t prm = lvd::emitter_u32(em + 8);
     if (lw(prm) < 0) return;
-    const float d = vec3_distance(camera_view().position.ref(), lvd::emitter_row(em + 0x40));
+    float d = vec3_distance(camera_view().position.ref(), lvd::emitter_row(em + 0x40));
+    (void)sound_nearest_listener(lvd::emitter_row(em + 0x40), &d);  // (host: a split screen's nearest player)
     const float r = lvd::emitter_f32(em + 0xc);
     if (d < r) {
         const uint32_t flags = lbu(lwu(OV(0x0015f5f4)) + lwu(prm) * 0x20 + 0x18) != 0 ? 4u : 0u;
@@ -430,16 +552,23 @@ void emitter_sphere_update(uint32_t em) {
 void emitter_box_update(uint32_t em) {
     const uint32_t prm = lvd::emitter_u32(em + 8);
     Vec4 d = Vec4{};
-    vec3_sub(d, camera_view().position.ref(), lvd::emitter_row(em + 0x40));
-    d.w = 0.0f;
     const float h = lvd::emitter_f32(em + 0xc);
     const Vec4 ext = Vec4{h, h, h, 0.0f};
     Vec4 a = Vec4{}, b = Vec4{};
-    mat3_transform(a, d, lvd::emitter_mat(em + 0x50));
-    mat3_transform(b, ext, lvd::emitter_mat(em + 0x50));
-    if (!(abs_f(a.x) <= abs_f(b.x) + 1.0f)) return;
-    if (!(abs_f(a.y) <= abs_f(b.y) + 1.0f)) return;
-    if (!(abs_f(a.z) <= abs_f(b.z) + 1.0f)) return;
+    const auto inside = [&](const Vec4& cam) {
+        vec3_sub(d, cam, lvd::emitter_row(em + 0x40));
+        d.w = 0.0f;
+        mat3_transform(a, d, lvd::emitter_mat(em + 0x50));
+        mat3_transform(b, ext, lvd::emitter_mat(em + 0x50));
+        return abs_f(a.x) <= abs_f(b.x) + 1.0f && abs_f(a.y) <= abs_f(b.y) + 1.0f && abs_f(a.z) <= abs_f(b.z) + 1.0f;
+    };
+    bool in = inside(camera_view().position.ref());
+    if (!in && g_sound_listeners_hook != nullptr) {  // (host: any of a split screen's players)
+        SoundListener l[kSoundListenersMax];
+        const int n = g_sound_listeners_hook(l, kSoundListenersMax);
+        for (int k = 0; k < n && !in; ++k) in = inside(l[k].pos);
+    }
+    if (!in) return;
     if (emitter_playing(em, prm)) return;
     int32_t& timer = *static_cast<int32_t*>(ee_ram_ptr(prm + 0xc));
     if (timer_tick_i32(timer) == 0) {

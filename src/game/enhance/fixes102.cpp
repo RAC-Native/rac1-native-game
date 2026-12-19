@@ -2,6 +2,7 @@
 // the levels' ports. Each fix's own change is at its site, in the North American port, behind fixes102_on(n) /
 // gameplay102_on(n).
 #include <game/hero/hero.h>
+#include <game/enhance/bug_fixes.h>
 #include <game/enhance/fixes102.h>
 
 #include <game/camera/cameras.h>
@@ -402,8 +403,9 @@ bool gameplay102_quicksand_lost() {
 }
 
 // orig: (none) — enhancement (fixes102.h); the 1.02 build's 0x222d60 (hero_set_state)
+// (fix 13's, on a row of its own: Bug Fixes, fix 3, the Hologuise at Rilgar's race (#193); RAC1_GAMEPLAY102, testing, over it)
 void gameplay102_mode3_left(uint32_t state) {
-    if (gameplay102_on(13)) hero_view().state = state;
+    if (env_gameplay().set ? gameplay102_on(13) : bug_fix_on(BUG_FIX_HOLOGUISE_STATE)) hero_view().state = state;
 }
 
 // orig: (none) — enhancement (fixes102.h): the 1.02 build's RYNO target search (PAL 2.00 0x2cd7b0), the North American

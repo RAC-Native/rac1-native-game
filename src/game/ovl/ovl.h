@@ -184,6 +184,7 @@ int32_t hero_hurt(int32_t knock);                        // orig: 0x00210ce8
 int32_t hero_item_use();                                 // orig: 0x00227fa0
 void hero_input_update();                                // orig: 0x00229b70
 void hero_lost();                                        // orig: 0x00211250
+extern unsigned long long g_hero_lost_calls;            // (host, testing: hero_lost's calls; the two heroes' hold line, docs/multiplayer-modes.md 13.4)
 void hero_stat_use(uint32_t rec);                        // (inlined in 0x2223f8 / 0x217970)
 void hero_mode3_exit();                                   // orig: 0x0020b930
 void hero_mode_exit();                                    // orig: 0x00210b30
@@ -733,6 +734,11 @@ uint32_t spawn_particle_35(uint32_t pos, uint32_t a, uint32_t colour, int32_t mo
 int32_t sphere_mesh_collide(uint32_t pos, float radius);  // orig: 0x001f3170
 int32_t sphere_mesh_collide_v(float x, float y, float z, float radius);  // orig: 0x001f3170 (host form: the centre as values)
 int32_t mobys_in_sphere_v(const Vec4& pos, float radius, uint32_t flags, uint32_t ignore, const uint32_t* rec);  // orig: 0x001f2868
+// orig: (host) called by each query that takes a query number (the counter 0x173e50: kind 0 mobys_in_sphere_v,
+// 1 sphere_collide_v, 2 capsule_collide_v, 3 segment_collide_v): testing, which code runs the queries (rac1
+// docs/multi-hero-n.md 14.15-14.16); null unless a dev tool sets it
+using CollQueryHook = void (*)(int kind);
+extern CollQueryHook g_coll_query_hook;
 int32_t mobys_in_sphere(uint32_t pos, float radius, uint32_t flags, uint32_t ignore, uint32_t rec);  // orig: 0x001f2868
 int32_t sphere_collide_v(const Vec4& pos, float radius, uint32_t flags, uint32_t ignore);  // orig: 0x001f0d60
 int32_t sphere_collide(uint32_t pos, float radius, uint32_t flags, uint32_t ignore);  // orig: 0x001f0d60
@@ -954,7 +960,7 @@ void draw_list_d880();                                                       // 
 void draw_list_dc80();                                                       // orig: 0x001f94a8
 void draw_list_de80();                                                       // orig: 0x001f9520
 void draw_list_da80();                                                       // orig: 0x001f95e8
-void screen_bars();                                                          // orig: 0x001f9bd8
+void screen_bars(bool draw = true);                                          // orig: 0x001f9bd8 (draw false: host, the counter only)
 void dma_wait(uint32_t mask);                                                // orig: 0x002a09d8
 void hud_draw();                                                             // orig: 0x0023af48
 int32_t hud_frame(uint32_t key, int32_t i);                                  // orig: 0x0023b208

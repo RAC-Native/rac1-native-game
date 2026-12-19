@@ -11,6 +11,7 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/arrival.h>
+#include <game/ovl/frame_stages.h>  // (g_frame_stage_hook defined here)
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/game_skips.h>
 #include <game/ovl/pause_menu.h>
@@ -32,6 +33,44 @@ void debug_view_4() {}
 void debug_view_5() {}
 // orig: 0x001f6c18 — debug view 6 (empty in this build).
 void debug_view_6() {}
+
+// (host) the testing hook around four updates (frame_stages.h); null unless a dev tool sets it
+FrameStageHook g_frame_stage_hook = nullptr;
+// (host) the extra heroes' hook (frame_stages.h); null unless a dev tool sets it
+ExtraHeroesHook g_extra_heroes_hook = nullptr;
+// (host) the after-display hook (frame_stages.h); null unless a dev tool sets it
+AfterDisplayHook g_after_display_hook = nullptr;
+ViewSwapHook g_view_swap_hook = nullptr;
+PictureHook g_picture_hook = nullptr;
+SoundQueriesHook g_sound_queries_hook = nullptr;
+// (host) the moby updates' per-moby hook (frame_stages.h); null unless a dev tool sets it
+MobyUpdateHook g_moby_update_hook = nullptr;
+HeroLostHook g_hero_lost_hook = nullptr;
+FinaleCreditsHook g_finale_credits_hook = nullptr;
+SceneHeroesHook g_scene_heroes_hook = nullptr;
+SceneSkipHook g_scene_skip_hook = nullptr;
+bool g_draw_as_play = false;
+EndChoiceHook g_end_choice_hook = nullptr;
+EndChosenHook g_end_chosen_hook = nullptr;
+// (host) the level load's clearing of the spawned pvars (frame_stages.h); false unless the network's play sets it
+bool g_level_load_clear_spawn_pvars = false;
+bool g_frame_draw_at_once = false;
+// (host) local split screen (frame_stages.h); one view unless a dev tool sets it
+SplitViewHook g_split_view_hook = nullptr;
+int g_split_views = 0;
+bool g_split_par_ok = false;  // (host) the views may be drawn beside the game's next one: a local split screen (orig_main.cpp split_par)
+void (*g_hud_draw_hook)(bool begin) = nullptr;
+void (*g_frame_overlay_hook)() = nullptr;
+bool (*g_menu_leave_hook)() = nullptr;
+// (host) a local split screen's pause menus, one for each player (net/players.cpp): after the frame's menu update; what view v
+// shows (0 its picture, 1 the menu in memory, 2 its player's own); view v's own menu in place and drawn, then out
+void (*g_menu_updated_hook)() = nullptr;
+int (*g_split_menu_kind_hook)(int view) = nullptr;
+bool (*g_split_menu_layer_hook)(int view, bool begin) = nullptr;
+int g_split_layout = 1;  // (testing's RAC1_MULTIHERO_SPLIT: top and bottom, as before G3)
+// (host) the extra view centres (frame_stages.h); none unless a dev tool sets them
+int g_extra_view_centres = 0;
+float g_extra_view_centre[kExtraViewCentresMax][3] = {};
 
 namespace {
 constexpr OvConst<0x0016c058u> C{};      // the frame's control block (+8 enable bits, +0x14 cutscene, +0x18 debug view)
@@ -195,6 +234,7 @@ void gameplay_frame() {
         if (lw(C + 0x14) == 2) TODO_PORT(0x001f4490, "cutscene camera target")();
     }
     advanced_aim_after_camera();
+    frame_extra_heroes();  // (host: testing, two heroes, frame_stages.h; nothing unless set)
     if (g_mod_code_any) mod_code_camera();  // enhancement: the mods' code
     prof_mark(OV(0x00161028), 8);
     if (!g_skip_sound) sound_frame();

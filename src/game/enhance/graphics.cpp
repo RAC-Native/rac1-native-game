@@ -1,3 +1,4 @@
+#include <game/enhance/options_ui.hpp>
 // The Display and Graphics pages and the new game's mode popup (see graphics.h). Not a port: everything here is
 // new, written on top of the original's menu data
 // so that the pages look and behave like the game's own.
@@ -20,17 +21,17 @@
 // once (the widget spreads them over its height): the widget is given a window of VISIBLE of them,
 // moved when up / down go past its ends (as the Controls page, controls.cpp).
 //
-// New Game opens two windows, each a copy of the pause menu's Options page (0x1b4950: its title, list, help label and
-// picture). The first, the mode: Original / Modern (the gameplay rows of the Advanced page, advanced_apply_mode), each
-// entry going to the second window (action 3). The second, the graphics preset: Current / Original / Low / Medium / High
-// (the Graphics page only; the Display page is never touched), each with the original New Game entry's action (4) and
-// page: picking one runs New Game as the original does, after the mode and the preset are applied
-// (graphics_new_game_choice, a hook in the list's action 4). The main menu's New Game entry points at the first window
-// (action 3).
+// New Game, once its save slot is chosen, opens two windows, each a copy of the pause menu's Options page (0x1b4950: its
+// title, list, help label and picture). The first, the mode: Original / Modern (the gameplay rows of the Advanced page,
+// advanced_apply_mode). The second, the graphics preset: Current / Original / Low / Medium / High (the Graphics page only;
+// the Display page is never touched). Then the lobby, when the game is opened online (mp_menu.cpp), after a save too. The last
+// choice opens the slot page again, which starts the game, the mode and the preset applied then (game_start_ask,
+// game_start_go; docs/multiplayer-menus.md 12).
 //
 // EE RAM block GFX (0xf2000..0xf8000), in the PS2 kernel's first megabyte as the Advanced block
 // (0xf0000..0xf2000): nothing of the game or the runtime lives there.
 #include <game/enhance/graphics.h>
+#include <game/render/texture_mods.h>
 
 #include <game/enhance/advanced.h>
 #include <game/enhance/bug_fixes.h>
@@ -53,11 +54,16 @@
 
 #include <platform/gpu_select.h>
 #include <platform/platform.h>
+#include <runtime/vk/vk_backend.h>
+#if defined(RAC1_HAVE_D3D12)
+#include <rac/vk/d3d12/d3d12_host.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <any>
 #include <cstring>
 #include <filesystem>
 #include <string>
@@ -75,7 +81,6 @@ constexpr uint32_t DSTEPS = GFX + 0x30;       // the Display page's
 constexpr uint32_t POP_ENTRIES = GFX + 0x100;  // the popup's list entries (0xc each)
 constexpr uint32_t POP_HELP = GFX + 0x140;    // its help label's texts
 constexpr uint32_t POP_PICTURES = GFX + 0x160;  // its picture's images (sector, count)
-constexpr uint32_t ROOT_ENTRY = GFX + 0x180;  // the main menu's New Game entry, pointed at the popup
 constexpr uint32_t NG_ENTRY = GFX + 0x1a0;    // the game's own New Game entry, kept (..0x1b8)
 constexpr uint32_t PAGE = GFX + 0x200;        // the Graphics page (a copy of Camera's)
 constexpr uint32_t TITLE = GFX + 0x290;       // its title (a copy of Camera's label)
@@ -88,7 +93,7 @@ constexpr uint32_t POP_TITLE = GFX + 0x690;
 constexpr uint32_t POP_LIST = GFX + 0x6e0;
 constexpr uint32_t POP_LABEL = GFX + 0x730;
 constexpr uint32_t POP_PICTURE = GFX + 0x780;
-constexpr uint32_t MAIN_ENTRIES = GFX + 0x800;  // the main menu's Options entries, ours added (..0x89c: six of the game's, six of ours, the end)
+constexpr uint32_t MAIN_ENTRIES = GFX + 0x800;  // the main menu's Options entries, ours added (..0x8b4: six of the game's, eight of ours, the end)
 constexpr uint32_t DPAGE = GFX + 0x900;       // the Display page (a copy of Camera's), as the Graphics page's above
 constexpr uint32_t DTITLE = GFX + 0x990;
 constexpr uint32_t DROWS_WIDGET = GFX + 0x9e0;
@@ -133,6 +138,13 @@ constexpr OvConst<0x001b6678u> TALL_PAGE{};  // a page (state 0x1a) whose slot 3
 // The main menu (its pages are in every build; the boot module's, 0x1d45c8.., are the ones run: relocated)
 constexpr OvConst<0x001b8798u> ROOT_NEW_GAME{};  // the root page's New Game button (a one-entry list)
 constexpr OvConst<0x001b86c8u> ROOT_PAGE{};
+// The main menu's game about to start (game_start_ask): the slot page it was asked on, what (0 a new game, 1 one without a
+// save, 2 a save loaded), whether the lobby follows, the last choice made
+struct Start {
+    uint32_t page = 0;
+    int32_t what = -1;
+    bool players = false, go = false;
+} g_start;
 constexpr int32_t TEXT_NEW_GAME = 0x4f2a;        // the game's "New Game"
 
 // Our menu pictures (advanced.cpp makes them: sectors past the end of the disc)
@@ -144,7 +156,7 @@ enum : uint32_t { PIC_GFX = 1, PIC_ORIGINAL = 2, PIC_MODERN = 3 };  // (advanced
 // S_GPU: the GPU row, the choice kept by name and UUID (State::gpu_name), never in the EE bytes (after S_PRESET: the RAM hashes);
 // 1 Medium, 2 High, 3 Original (LIGHTING_ORIGINAL, #138: the original's lighting under the effects) - until the switch, 0 was
 // Original and 1..3 Low..High)
-enum Setting : uint32_t { S_DISPLAY, S_MONITOR, S_WINDOW, S_SCALE, S_ASPECT, S_FIT, S_LOD, S_FOV, S_VSYNC, S_CAP, S_LIGHTING, S_DYN_SHADOWS, S_SEC_LIGHTS, S_SHADOW_DIST, S_AO, S_MIPS, S_SHADOW_STR, S_SUN_RAYS, S_AO_STR, S_HUD, S_RENDERER, S_SURFACE, S_PARTICLES, S_GRASS, S_WREFL, S_GFX, S_PRESET, S_GPU, S_COUNT };
+enum Setting : uint32_t { S_DISPLAY, S_MONITOR, S_WINDOW, S_SCALE, S_ASPECT, S_FIT, S_LOD, S_FOV, S_VSYNC, S_CAP, S_LIGHTING, S_DYN_SHADOWS, S_SEC_LIGHTS, S_SHADOW_DIST, S_AO, S_MIPS, S_SHADOW_STR, S_SUN_RAYS, S_AO_STR, S_HUD, S_RENDERER, S_SURFACE, S_PARTICLES, S_GRASS, S_WREFL, S_GFX, S_PRESET, S_GPU, S_DETAIL_LAYERS, S_COUNT };
 static_assert(S_COUNT <= 0x20, "the settings' values end where the step bytes begin");
 constexpr int LIGHTING_ORIGINAL = 3;  // the Lighting row's Original: the modern lighting's sun off (mrp_lighting.cpp g_lighting_original)
 constexpr float SHADOW_DISTS[] = {40.0f, 80.0f, 140.0f, 0.0f};  // Low, Medium, High, Maximum (0: as far as the cascades reach)
@@ -368,6 +380,16 @@ constexpr const char* RENDERER_WHY[4][10] = {
      "Scelto per questa esecuzione da RAC1_RENDERER."},
 };
 #endif
+#if defined(RAC1_HAVE_D3D12)
+// The Renderer row's third value, DirectX 12 (Windows; the engine's docs/d3d12.md), and its help when another renderer runs, per
+// language as TEXTS: Vulkan runs (it could not start), OpenGL runs (the safety net: its last run went wrong)
+constexpr const char* D3D12_WHY[4][2] = {
+    {"Vulkan now: DirectX 12 could not start (the log says why).", "OpenGL now: the last DirectX 12 run failed. Choose it again to retry."},
+    {"Jetzt Vulkan: DirectX 12 konnte nicht starten (siehe Log).", "Jetzt OpenGL: der letzte DirectX-12-Lauf schlug fehl. Erneut wahlen."},
+    {"Ahora Vulkan: DirectX 12 no pudo arrancar (ver el log).", "Ahora OpenGL: DirectX 12 fallo la ultima vez. Eligelo otra vez."},
+    {"Ora Vulkan: DirectX 12 non e partito (vedi il log).", "Ora OpenGL: l'ultimo avvio con DirectX 12 e fallito. Risceglilo per riprovare."},
+};
+#endif
 // The Lighting row's Original (#138; not texts asked for by id - the ids end at the Controls page's): its help, and the help of the rows
 // it greys (they need the modern lighting's sun), per language as TEXTS
 constexpr const char* LIGHT_ORIGINAL_TEXTS[4][2] = {
@@ -408,6 +430,19 @@ struct Row {
     Setting s;
     int32_t name, help;
 };
+enum : int { P_DISPLAY, P_GRAPHICS, PAGE_COUNT };
+// Two ids after the visible value strings. All 96 Graphics text ids are taken.
+constexpr int32_t DETAIL_FIRST = VALUE_FIRST + PAGE_COUNT * VISIBLE;
+constexpr int32_t T_DETAIL = DETAIL_FIRST - TEXT_FIRST, H_DETAIL = T_DETAIL + 1;
+static_assert(DETAIL_FIRST + 2 <= RT_FIRST);
+constexpr const char* DETAIL_TEXTS[][2] = {
+    {"Detail layers", "Show locally generated texture details after restart."},
+    {"Detail layers", "Show locally generated texture details after restart."},
+    {"Details textures", "Afficher les details locaux au prochain demarrage."},
+    {"Texturdetails", "Lokale Texturdetails nach dem Neustart anzeigen."},
+    {"Detalles extra", "Ver detalles locales al reiniciar."},
+    {"Dettagli extra", "Mostra i dettagli delle texture generati in locale al prossimo avvio."},
+};
 // The Display page (0): the renderer, the window, the picture, the view, the detail
 #if defined(__WIIU__)
 constexpr Row DISPLAY_ROWS[] = {
@@ -429,7 +464,7 @@ constexpr Row DISPLAY_ROWS[] = {
     {S_DISPLAY, T_DISPLAY, H_DISPLAY},       {S_MONITOR, T_MONITOR, H_MONITOR},                {S_WINDOW, T_WINDOW_SIZE, H_WINDOW_SIZE},          {S_VSYNC, T_VSYNC, H_VSYNC},
     {S_CAP, T_CAP, H_CAP},                   {S_SCALE, T_SCALE, H_SCALE},                       {S_ASPECT, T_ASPECT, H_ASPECT},
     {S_FIT, T_FIT, H_FIT},                   {S_HUD, T_HUD, H_HUD},                             {S_FOV, T_FOV, H_FOV},                             {S_LOD, T_LOD, H_LOD},
-    {S_MIPS, T_MIPS, H_MIPS},
+    {S_MIPS, T_MIPS, H_MIPS}, {S_DETAIL_LAYERS, T_DETAIL, H_DETAIL},
 };
 // The Graphics page (1): the switch, the preset, then the additions (the light, the surfaces, the particles). With Graphics:
 // Original only the switch is shown
@@ -443,7 +478,7 @@ constexpr Row GRAPHICS_ROWS[] = {
     {S_PARTICLES, T_PARTICLES, H_PARTICLES},
 };
 #endif
-enum : int { P_DISPLAY, P_GRAPHICS, PAGE_COUNT };
+
 // A page's EE blocks and rows
 struct PageDef {
     uint32_t page, title, rows_widget, help_widget, rows, row_help, steps;
@@ -474,10 +509,15 @@ static_assert(texts_fit(), "a Graphics page text is longer than its string");
 constexpr int32_t WORDS = T_CUSTOM - T_WINDOW + 1;
 constexpr int32_t string_slot(int32_t k) { return k > T_CUSTOM ? k - WORDS : k; }
 constexpr int32_t VALUE_SLOT = T_COUNT - WORDS;  // (the value texts' first string)
-static_assert(0x1000 + (VALUE_SLOT + PAGE_COUNT * VISIBLE) * STRING_SIZE <= 0x3a00, "the Graphics page's texts end where the restart popup's block begins");
+static_assert(0x1000 + (VALUE_SLOT + PAGE_COUNT * VISIBLE + 2) * STRING_SIZE <= 0x3a00, "the Graphics page's texts end where the restart popup's block begins");
 
 // The state the host reads (C++ side: the window is not the game's)
-struct State {
+struct PageState {  // (a menu's: a split screen's players each have the pages in theirs, graphics_menu_state)
+    int top[PAGE_COUNT] = {}, prev_sel[PAGE_COUNT] = {};  // each page's window: the first row shown; the selection the last frame
+    int shown[PAGE_COUNT][32] = {};  // each page's rows shown (indexes into its PageDef's rows), and their count
+    int shown_count[PAGE_COUNT] = {};
+};
+struct State : PageState {
     // (the defaults: window, 100 %, 4:3 with bars, original LOD, 100 %, v-sync, 60, Graphics: Original with the rows under it
     // at the preset High; the monitor: the first of the host's list; full textures)
     int value[S_COUNT] = {};
@@ -490,9 +530,6 @@ struct State {
     }
     std::vector<std::string> monitors;  // the host's monitors as it named them (graphics_set_monitors), GLFW's order
     std::string monitor_name;           // the monitor chosen, by name: what the preferences keep (the order is not stable)
-    int top[PAGE_COUNT] = {}, prev_sel[PAGE_COUNT] = {};  // each page's window: the first row shown; the selection the last frame
-    int shown[PAGE_COUNT][32] = {};  // each page's rows shown (indexes into its PageDef's rows), and their count
-    int shown_count[PAGE_COUNT] = {};
     // the switch as it acts now (graphics_enhanced): the setting, or the debug menu's live choice; the renderer's live switches
     // kept aside while the debug menu holds Original
     bool live_enh = false;
@@ -510,6 +547,7 @@ struct State {
     // the renderer running (graphics_set_renderer_running; run_known false until the host says), why it is not the row's, the
     // row's value it started from (another value chosen since: "until restart"), the host's hook for a new choice
     bool run_known = false, run_vulkan = false;
+    int run_renderer = 0;  // (the renderer running as the row's value: 0 OpenGL, 1 Vulkan, 2 DirectX 12 - run_vulkan is true for both)
     RendererWhy run_why = RendererWhy::kNone;
     int run_choice = 0, renderer_seen = 0;  // (renderer_seen: the row's value at the last change, for the hook)
     void (*chosen_hook)() = nullptr;
@@ -536,7 +574,13 @@ struct State {
 // orig: (none) — enhancement: the number of values of a setting
 uint32_t value_count(Setting s) {
     switch (s) {
-        case S_DISPLAY: case S_FIT: case S_VSYNC: case S_DYN_SHADOWS: case S_MIPS: case S_RENDERER: case S_GFX: return 2;
+        case S_DETAIL_LAYERS: case S_DISPLAY: case S_FIT: case S_VSYNC: case S_DYN_SHADOWS: case S_MIPS: case S_GFX: return 2;
+        case S_RENDERER:  // OpenGL, Vulkan, DirectX 12 (Windows)
+#if defined(RAC1_HAVE_D3D12)
+            return 3;
+#else
+            return 2;
+#endif
         case S_PRESET: return PRESET_COUNT;  // (Custom is shown, never chosen)
         case S_AO: return 11;  // Off, SSAO, SSAO+, HBAO, GTAO, GTAO 1/2, SSAO 1/2, SSAO+ 1/2, HBAO 1/2, MXAO, MXAO 1/2 (the new ones after the old: the saves' values kept)
         case S_SEC_LIGHTS: return 3;
@@ -704,7 +748,9 @@ void apply() {
     d.vulkan_auto = !g_advanced_disabled && gs_.renderer_auto;
     if (const char* env = std::getenv("RAC1_RENDERER")) {
         d.vulkan_auto = std::strcmp(env, "auto") == 0;
-        d.vulkan = d.vulkan_auto || std::strcmp(env, "vulkan") == 0 || std::strcmp(env, "vk") == 0;
+        // (d3d12 / dx12: the Direct3D 12 renderer, Windows; the Vulkan renderer's code on Direct3D 12, the engine's docs/d3d12.md)
+        d.vulkan = d.vulkan_auto || std::strcmp(env, "vulkan") == 0 || std::strcmp(env, "vk") == 0 || std::strcmp(env, "d3d12") == 0 ||
+                   std::strcmp(env, "dx12") == 0;
     }
 #if defined(__APPLE__)
     d.vulkan = true;  // (macOS: the Vulkan renderer's code on Metal, the one renderer there: docs/metal.md)
@@ -760,6 +806,11 @@ bool prefs_read(const std::filesystem::path& path) {
             if (std::fscanf(f, "%31s", name) == 1) {
                 std::memcpy(renderer, name, sizeof renderer);
                 gs_.value[S_RENDERER] = std::strcmp(name, "vulkan") == 0 ? 1 : 0;
+#if defined(RAC1_HAVE_D3D12)
+                if (std::strcmp(name, "d3d12") == 0) gs_.value[S_RENDERER] = 2;
+#else
+                if (std::strcmp(name, "d3d12") == 0) gs_.value[S_RENDERER] = 1;  // (a Windows file read by a build without it)
+#endif
             }
             continue;
         }
@@ -823,6 +874,7 @@ bool prefs_read(const std::filesystem::path& path) {
         else if (std::strcmp(key, "secondary_lights") == 0 && a >= 0 && a < 3) gs_.value[S_SEC_LIGHTS] = a;
         else if (std::strcmp(key, "shadow_distance") == 0 && a >= 0 && a < 4) gs_.value[S_SHADOW_DIST] = a;
         else if (std::strcmp(key, "ambient_occlusion") == 0 && a >= 0 && a < 11) gs_.value[S_AO] = a;
+        else if (std::strcmp(key, "detail_layers") == 0) gs_.value[S_DETAIL_LAYERS] = a == 1;
         else if (std::strcmp(key, "texture_detail") == 0) gs_.value[S_MIPS] = a != 0;  // (0 full, 1 original)
         else if (std::strcmp(key, "sun_rays") == 0 && a >= 0 && a < 3) gs_.value[S_SUN_RAYS] = a == 0 ? 0 : a + 1;  // (until 0.4.x: Off, Low, High - Low is Medium now)
         else if (std::strcmp(key, "sun_rays_quality") == 0 && a >= 0 && a < 4) gs_.value[S_SUN_RAYS] = a;
@@ -840,7 +892,7 @@ bool prefs_read(const std::filesystem::path& path) {
     std::fclose(f);
     // the Renderer row: `vulkan` kept; `auto`, or a file whose row the player never chose (no `renderer_set`: the
     // `renderer opengl` every file got as the default from 0.5.0 to 0.7.x) moves to auto once; chosen, kept
-    const bool explicit_vk = std::strcmp(renderer, "vulkan") == 0;
+    const bool explicit_vk = std::strcmp(renderer, "vulkan") == 0 || std::strcmp(renderer, "d3d12") == 0;
     gs_.renderer_auto = std::strcmp(renderer, "auto") == 0 || (!gs_.renderer_set && !explicit_vk);
     if (gs_.renderer_auto) gs_.value[S_RENDERER] = 0;
     if (gs_.renderer_auto && std::strcmp(renderer, "auto") != 0)
@@ -897,13 +949,13 @@ void prefs_write() {
     {
         const int* v = gs_.value;
         static constexpr const char* kFormat =
-            "display %d\nmonitor %s\nwindow %d %d\nrender_scale %d\naspect %d\nfit %d\nlod %d\nfov %d\nvsync %d\nfps_cap %d\nlighting %d\ndynamic_shadows %d\nsecondary_lights %d\nshadow_distance %d\nambient_occlusion %d\ntexture_detail %d\nshadow_strength %d\nsun_rays_quality %d\nao_intensity %d\nambient_particles %d\nhud %d\nrenderer %s\nrenderer_set %d\nsurface_detail %d\ngrass %d\nwater_reflections %d\ngraphics %d\nlighting_quality %d\n";
+            "display %d\nmonitor %s\nwindow %d %d\nrender_scale %d\naspect %d\nfit %d\nlod %d\nfov %d\nvsync %d\nfps_cap %d\nlighting %d\ndynamic_shadows %d\nsecondary_lights %d\nshadow_distance %d\nambient_occlusion %d\ntexture_detail %d\nshadow_strength %d\nsun_rays_quality %d\nao_intensity %d\nambient_particles %d\nhud %d\nrenderer %s\nrenderer_set %d\nsurface_detail %d\ngrass %d\nwater_reflections %d\ngraphics %d\nlighting_quality %d\ndetail_layers %d\n";
         // (`lighting` as the versions before the switch read it: 0 Original, 1..3 Low..High; Lighting: Original their Original)
         const int old_lighting = v[S_GFX] != 0 && v[S_LIGHTING] != LIGHTING_ORIGINAL ? v[S_LIGHTING] + 1 : 0;
         auto format = [&](char* out, size_t n) {
             return std::snprintf(out, n, kFormat, v[S_DISPLAY], gs_.monitor_name.c_str(), gs_.win_w, gs_.win_h, SCALES[v[S_SCALE]], v[S_ASPECT], v[S_FIT], v[S_LOD], FOVS[v[S_FOV]], v[S_VSYNC], CAPS[v[S_CAP]], old_lighting, v[S_DYN_SHADOWS],
-                     v[S_SEC_LIGHTS], v[S_SHADOW_DIST], v[S_AO], v[S_MIPS], SHADOW_STRS[v[S_SHADOW_STR]], v[S_SUN_RAYS], AO_STRS[v[S_AO_STR]], v[S_PARTICLES], v[S_HUD], gs_.renderer_auto ? "auto" : v[S_RENDERER] != 0 ? "vulkan" : "opengl", gs_.renderer_set ? 1 : 0, v[S_SURFACE], v[S_GRASS], v[S_WREFL],
-                     v[S_GFX], v[S_LIGHTING]);
+                     v[S_SEC_LIGHTS], v[S_SHADOW_DIST], v[S_AO], v[S_MIPS], SHADOW_STRS[v[S_SHADOW_STR]], v[S_SUN_RAYS], AO_STRS[v[S_AO_STR]], v[S_PARTICLES], v[S_HUD], gs_.renderer_auto ? "auto" : v[S_RENDERER] == 2 ? "d3d12" : v[S_RENDERER] != 0 ? "vulkan" : "opengl", gs_.renderer_set ? 1 : 0, v[S_SURFACE], v[S_GRASS], v[S_WREFL],
+                     v[S_GFX], v[S_LIGHTING], v[S_DETAIL_LAYERS]);
         };
         // (through a temporary file: a crash or a full disk never leaves the preferences half written)
         const int len = format(nullptr, 0);
@@ -1042,9 +1094,10 @@ std::string value_text(Setting s) {
         case S_RENDERER: return "Metal";
 #else
         case S_RENDERER: {  // (the choice; the renderer running when it is another: "Vulkan (OpenGL)"; auto: the one running, its value)
-            const char* chosen = v != 0 ? "Vulkan" : "OpenGL";
-            if (!gs_.run_known || gs_.run_vulkan == (v != 0)) return chosen;
-            return std::string(chosen) + (gs_.run_vulkan ? " (Vulkan)" : " (OpenGL)");  // (why: the row's help, renderer_help)
+            static constexpr const char* NAMES[3] = {"OpenGL", "Vulkan", "DirectX 12"};
+            if (!gs_.run_known || gs_.run_renderer == v) return NAMES[v];
+            static constexpr const char* SHORT[3] = {"OpenGL", "Vulkan", "DX12"};  // (two names beside the row's: the long one does not fit)
+            return std::string(SHORT[v]) + " (" + SHORT[gs_.run_renderer] + ")";  // (why: the row's help, renderer_help)
         }
 #endif
         case S_GPU: {
@@ -1065,7 +1118,7 @@ std::string value_text(Setting s) {
             const int p = preset_of(gs_.value);
             return t[p >= PRESET_COUNT ? T_CUSTOM : T_LOW + p];
         }
-        case S_DYN_SHADOWS: return t[v != 0 ? T_ON : T_OFF];
+        case S_DETAIL_LAYERS: case S_DYN_SHADOWS: return t[v != 0 ? T_ON : T_OFF];
         case S_SEC_LIGHTS: return t[v == 0 ? T_OFF : v == 1 ? T_SEC_GAME : T_SEC_ALL];
         case S_SHADOW_DIST: return t[T_LOW + v];
         case S_SUN_RAYS: return t[v == 0 ? T_OFF : T_LOW + v - 1];
@@ -1098,8 +1151,12 @@ std::string renderer_help() {
     const int v = gs_.value[S_RENDERER];
     // (auto fell back to OpenGL: the row says OpenGL, the help why)
     const bool auto_fell = gs_.renderer_auto && gs_.run_known && !gs_.run_vulkan && gs_.run_why != RendererWhy::kNone && gs_.run_why != RendererWhy::kEnv;
-    if (auto_fell || (gs_.run_known && gs_.run_vulkan != (v != 0))) {
+    if (auto_fell || (gs_.run_known && gs_.run_renderer != v)) {
         const int why = v != gs_.run_choice ? 0 : static_cast<int>(gs_.run_why);
+#if defined(RAC1_HAVE_D3D12)
+        if (v == 2 && why != 0 && gs_.run_why != RendererWhy::kEnv)
+            return D3D12_WHY[t == TEXTS[1] ? 1 : t == TEXTS[2] ? 2 : t == TEXTS[3] ? 3 : 0][gs_.run_renderer == 1 ? 0 : 1];
+#endif
         return RENDERER_WHY[t == TEXTS[1] ? 1 : t == TEXTS[2] ? 2 : t == TEXTS[3] ? 3 : 0][why];
     }
 #endif
@@ -1112,6 +1169,9 @@ std::string renderer_help() {
 // be picked; a value chosen before (another display) stays, shown as it is
 bool value_supported(Setting s, int v) {
     constexpr float kSlack = 0.01f;
+#if defined(RAC1_HAVE_D3D12)
+    if (s == S_RENDERER && v == 2) return ::rac::d3d12::have_shaders();  // (a build made without dxc: not offered)
+#endif
     if (s == S_WREFL && v >= 2) return mrp_rt_supported();  // (the RT values: Vulkan with ray queries; a saved one elsewhere plays as Medium)
     if (gs_.out_w <= 0 || gs_.out_h <= 0) return true;
     if (s == S_ASPECT && v == 1) return std::fabs(static_cast<float>(gs_.out_w) / static_cast<float>(gs_.out_h) - 16.0f / 9.0f) > kSlack;
@@ -1333,6 +1393,7 @@ void graphics_load() {
         gs_.value[S_HUD] = std::min(gs_.value[S_HUD], 1);
 #endif
     }
+    texture_mods::enable_details(!g_advanced_disabled && gs_.value[S_DETAIL_LAYERS] == 1);
     gs_.gpu_start_name = gs_.gpu_name;
     gs_.gpu_start_uuid = gs_.gpu_uuid;
     apply();
@@ -1374,6 +1435,13 @@ void graphics_set_render_scale_percent(int pct) { gs_.scale_override = std::clam
 namespace {
 void restart_page_build();
 }
+// orig: (none) — the pages' host side of one pause menu, as controls_menu_state (controls.cpp)
+void graphics_menu_state(std::any* out, const std::any* in) {
+    PageState& here = gs_;
+    if (out != nullptr) *out = here;
+    const PageState* const s = in != nullptr ? std::any_cast<PageState>(in) : nullptr;
+    here = s != nullptr ? *s : PageState{};
+}
 // orig: (none) — enhancement (graphics.h)
 uint32_t graphics_page_install(uint32_t parent) {
     graphics_load();
@@ -1414,7 +1482,10 @@ uint32_t graphics_text(int32_t id) {
 #endif
         return at;
     }
-    if (id >= VALUE_FIRST && id < VALUE_FIRST + PAGE_COUNT * VISIBLE) {  // a shown row's value
+    if (id >= DETAIL_FIRST && id < DETAIL_FIRST + 2) {
+        s = DETAIL_TEXTS[std::min(lwu(0x0015ed88), 5u)][id - DETAIL_FIRST];
+        slot = VALUE_SLOT + PAGE_COUNT * VISIBLE + id - DETAIL_FIRST;
+    } else if (id >= VALUE_FIRST && id < VALUE_FIRST + PAGE_COUNT * VISIBLE) {  // a shown row's value
         const int p = (id - VALUE_FIRST) / VISIBLE, i = (id - VALUE_FIRST) % VISIBLE;
         const Setting st = slot_setting(p, i);
         if (st != S_COUNT) s = value_text(st);
@@ -1450,6 +1521,12 @@ uint32_t exit_menu_page();
 uint32_t exit_menu_root_widget();
 uint32_t exit_menu_slot();
 uint32_t exit_menu_set();
+bool mp_menu_is_page(uint32_t page);  // (mp_menu.cpp's)
+bool mp_menu_slot_page(uint32_t page);
+void mp_menu_main_install();
+uint32_t mp_menu_start_page(uint32_t home);
+void mp_menu_lobby_open();
+void game_start_commit();  // (below)
 
 // orig: (none) — enhancement (graphics.h)
 void graphics_set_monitors(std::vector<std::string> names) {
@@ -1481,10 +1558,19 @@ void graphics_set_renderer_running(bool vulkan, RendererWhy why) {
     gs_.display.vulkan = vulkan;
     gs_.run_known = true;
     // (auto: the row's value is the renderer running - not written to the EE byte, which only the row's changes write)
-    if (gs_.renderer_auto) gs_.value[S_RENDERER] = vulkan ? 1 : 0;
+    gs_.run_renderer = !vulkan ? 0 : vk::backend() == vk::Backend::kD3D12 ? 2 : 1;
+    if (gs_.renderer_auto) gs_.value[S_RENDERER] = gs_.run_renderer;
     gs_.run_vulkan = vulkan;
     gs_.run_choice = gs_.renderer_seen = gs_.value[S_RENDERER];
-    gs_.run_why = why == RendererWhy::kNone && vulkan != (gs_.value[S_RENDERER] != 0) ? RendererWhy::kEnv : why;
+    gs_.run_why = why;
+    if (why == RendererWhy::kNone && gs_.run_renderer != gs_.value[S_RENDERER])  // (DirectX 12 chosen, Vulkan running: it could not start)
+        gs_.run_why = std::getenv("RAC1_RENDERER") == nullptr && gs_.value[S_RENDERER] == 2 ? RendererWhy::kOther : RendererWhy::kEnv;
+}
+// orig: (none) — enhancement: DirectX 12 asked for, by RAC1_RENDERER or by the Renderer row (the host, orig_main.cpp, which declares it:
+// the headers of src/game are the generated code's fingerprint)
+bool graphics_d3d12_chosen() {
+    if (const char* env = std::getenv("RAC1_RENDERER")) return std::strcmp(env, "d3d12") == 0 || std::strcmp(env, "dx12") == 0;
+    return !g_advanced_disabled && !gs_.renderer_auto && gs_.value[S_RENDERER] == 2;
 }
 // orig: (none) — enhancement (gpu_select.h)
 void graphics_set_gpu_lister(std::vector<GraphicsGpu> (*fn)()) { gs_.gpu_lister = fn; }
@@ -1588,14 +1674,16 @@ void graphics_menu_back(uint32_t cur, uint32_t to, uint32_t mobys) {
         moby_set_anim(mx, exit_menu_set(), static_cast<int32_t>(lbu(seqx + 0x10)) - 1);
         swc1(mx + 0x58, -1.0f);
     }
-    if (cur != PAGE && cur != DPAGE && cur != RPAGE && cur != POP_PAGE && cur != POP2_PAGE && cur != advanced_page() && cur != controls_page() && cur != language_page() && cur != mods_page() && cur != bug_fixes_page() && cur != update_notice_page() && cur != updates_page() &&
-        cur != exit_menu_page()) return;
+    if (cur != PAGE && cur != DPAGE && cur != RPAGE && cur != POP_PAGE && cur != POP2_PAGE && cur != advanced_page() && cur != options_ui::gameplay_page && cur != controls_page() && cur != language_page() && cur != mods_page() && cur != bug_fixes_page() && cur != update_notice_page() && cur != updates_page() &&
+        cur != exit_menu_page() && !mp_menu_is_page(cur) && !(mp_menu_slot_page(cur) && mp_menu_is_page(to))) return;
     boxes_hold(to, mobys);
 }
 
 // orig: (none) — enhancement (graphics.h)
 void graphics_menu_forward(uint32_t cur, uint32_t to, uint32_t mobys) {
-    if (cur == POP_PAGE && to == POP2_PAGE) boxes_hold(to, mobys);
+    // (our windows on the same boxes: the pages opened from one another, and the slot page opened again by the last choice)
+    const bool ours = cur == POP_PAGE || cur == POP2_PAGE || mp_menu_is_page(cur);
+    if (ours && (to == POP2_PAGE || mp_menu_is_page(to) || mp_menu_slot_page(to) || (to != 0 && to == g_start.page))) boxes_hold(to, mobys);
 }
 
 // orig: (none) — enhancement (graphics.h)
@@ -1808,34 +1896,34 @@ bool graphics_restart_choice(uint32_t w) {
 void graphics_main_menu_install() {
     if (g_advanced_disabled) return;
     graphics_load();
-    // the two windows: the pause menu's Options page (its copy in the boot module), our lists, helps, pictures
+    // the two windows: the pause menu's Options page (its copy in the boot module), our lists, helps, pictures. The root's New
+    // Game opens the game's slot page as the original does; the windows come once its slot is chosen (game_start_ask), which
+    // gives them the page before and the one after
     const uint32_t opt = OPTIONS_PAGE;
-    // the root's New Game entry (action 4, its page), kept: the main menu started again finds ours there
-    if (lwu(ROOT_NEW_GAME + 0x34) != ROOT_ENTRY) ee_copy(NG_ENTRY, lwu(ROOT_NEW_GAME + 0x34), 0x18);
+    ee_copy(NG_ENTRY, lwu(ROOT_NEW_GAME + 0x34), 0x18);
     const uint32_t ng = NG_ENTRY;
+    g_start = {};
     // 1. the mode (Original, Modern), each entry to the second window (action 3)
     static constexpr int32_t MODE_NAMES[] = {T_MODE_ORIGINAL, T_MODE_MODERN};
     static constexpr int32_t MODE_HELPS[] = {H_MODE_ORIGINAL, H_MODE_MODERN};
     static constexpr uint32_t MODE_PICS[] = {PIC_ORIGINAL, PIC_MODERN};
     window_build(POP_PAGE, opt, TEXT_NEW_GAME, POP_ENTRIES, POP_HELP, POP_PICTURES, 2, MODE_NAMES, MODE_HELPS, MODE_PICS, ng, 3, POP2_PAGE, ROOT_PAGE);
-    // 2. the graphics preset (Current, Original, Low, Medium, High), each entry New Game's own (action 4, its page)
+    // 2. the graphics preset (Current, Original, Low, Medium, High), each entry to the page after (action 3)
     static constexpr int32_t PRESET_NAMES[] = {T_NG_CURRENT, T_NG_ORIGINAL, T_NG_LOW, T_NG_MEDIUM, T_NG_HIGH};
     static constexpr int32_t PRESET_HELPS[] = {H_NG_CURRENT, H_NG_ORIGINAL, H_NG_LOW, H_NG_MEDIUM, H_NG_HIGH};
     static constexpr uint32_t PRESET_PICS[] = {PIC_GFX, PIC_ORIGINAL, PIC_GFX, PIC_GFX, PIC_GFX};
-    window_build(POP2_PAGE, opt, TEXT_FIRST + T_GRAPHICS, POP2_ENTRIES, POP2_HELP, POP2_PICTURES, 5, PRESET_NAMES, PRESET_HELPS, PRESET_PICS, ng, 4, 0, POP_PAGE);
-    // the root's New Game: our entry, action 3 to the first window (its list's entries copied)
-    if (lwu(ROOT_NEW_GAME + 0x34) != ROOT_ENTRY) {
-        ee_copy(ROOT_ENTRY, ng, 0x18);
-        sh(ROOT_ENTRY + 2, 3);
-        sw(ROOT_ENTRY + 4, POP_PAGE);
-        sw(ROOT_NEW_GAME + 0x34, ROOT_ENTRY);
-    }
-#if !defined(__WIIU__)
+    window_build(POP2_PAGE, opt, TEXT_FIRST + T_GRAPHICS, POP2_ENTRIES, POP2_HELP, POP2_PICTURES, 5, PRESET_NAMES, PRESET_HELPS, PRESET_PICS, ng, 3, ROOT_PAGE, POP_PAGE);
+#if !defined(__WIIU__)  // (the Wii U: no updates from the game)
     update_menu_main_install();
 #endif
     exit_menu_install();  // (the main menu's Exit, below Updates)
     exit_menu_page_slot(POP_PAGE);
     exit_menu_page_slot(POP2_PAGE);
+    if (const uint32_t slots = lwu(NG_ENTRY + 4); lhu(NG_ENTRY + 2) == 4 && slots != 0) {  // (the slot page: opened from the root itself)
+        sw(slots + 5 * 4, 0x13);
+        exit_menu_page_slot(slots);
+    }
+    mp_menu_main_install();  // (the Multiplayer button and its pages: mp_menu.cpp)
 }
 
 // orig: (none) — enhancement (graphics.h)
@@ -1849,8 +1937,9 @@ void graphics_main_options_entries(uint32_t w) {
     language_main_entries(MAIN_ENTRIES, n);  // (the game's Language entry: our Language page)
     uint32_t d = MAIN_ENTRIES + n * 0xc;
     const uint32_t gp = PAGE, ap = advanced_main_page();  // (Advanced: the global rows, when there are any)
-    const struct { int32_t text; uint32_t page; } ours[] = {{TEXT_FIRST + T_DISPLAY_PAGE, DPAGE}, {TEXT_FIRST + T_GRAPHICS, gp}, {controls_title_text(), controls_page()}, {advanced_title_text(), ap}, {bug_fixes_title_text(), bug_fixes_page()}, {mods_title_text(), mods_page()}};
+    const struct { int32_t text; uint32_t page; } ours[] = {{TEXT_FIRST + T_DISPLAY_PAGE, DPAGE}, {TEXT_FIRST + T_GRAPHICS, gp}, {controls_title_text(), controls_page()}, {options_ui::gameplay_text(), options_ui::gameplay_page}, {advanced_title_text(), ap}, {options_ui::updates_text(), updates_page()}, {bug_fixes_title_text(), bug_fixes_page()}, {mods_title_text(), mods_page()}};
     for (const auto& o : ours) {
+        if (!options_ui::enabled() && (o.page == options_ui::gameplay_page || o.text == options_ui::updates_text())) continue;
         if (o.page == 0) continue;
         sh(d, static_cast<uint32_t>(o.text));
         sh(d + 2, 3);  // action 3: the page +4
@@ -1862,9 +1951,17 @@ void graphics_main_options_entries(uint32_t w) {
     sw(w + 0x34, MAIN_ENTRIES);
 }
 
-// orig: (none) — enhancement (graphics.h)
+// orig: (none) — enhancement (graphics.h): the preset window's choice (the list `w`'s action 3): the last one
+// before the game starts, or before its lobby
 void graphics_new_game_choice(uint32_t w) {
-    if (w != POP2_LIST) return;
+    if (w != POP2_LIST || g_start.page == 0) return;
+    if (g_start.players) mp_menu_lobby_open();
+    else game_start_commit();
+}
+
+namespace {
+// orig: (none) — enhancement: the two windows' choices applied, as the new game starts
+void new_game_apply() {
     // the first window's choice (its list keeps its selection), then the second's
     const uint32_t mode = lw(POP_LIST + 0x40) == 1 ? GAME_MODE_MODERN : GAME_MODE_ORIGINAL;
 #if defined(__WIIU__)
@@ -1888,5 +1985,41 @@ void graphics_new_game_choice(uint32_t w) {
     std::printf("[graphics] new game: %s mode, graphics %s\n", mode == GAME_MODE_ORIGINAL ? "Original" : "Modern",
                 PRESETS_NAMED[preset >= 0 && preset <= 4 ? preset : 0]);
 }
+
+}  // namespace
+
+// orig: (none) — enhancement: the slot page's slot is chosen (save_menus.cpp: `what` 0 a new game, 1 one without a save, 2 a
+// save loaded): true when pages of ours open first (the main menu's alone): New Game's two windows, then the lobby of a game
+// opened online (mp_menu.cpp). The last choice opens the slot page again, where game_start_go runs what was asked
+bool game_start_ask(int32_t what) {
+    if (g_advanced_disabled || ovl_reloc_level() != OVL_FRONT) return false;
+    const uint32_t ms = OV(0x001b9cf0u), page = lwu(ms + 4);
+    const uint32_t players = mp_menu_start_page(page);
+    if (what == 2 && players == 0) return false;
+    g_start = {page, what, players != 0, false};
+    if (what != 2) {
+        sw(POP_PAGE + 0x38, page);
+        for (uint32_t i = 0; i < 5; ++i) sw(POP2_ENTRIES + i * 0xc + 4, players != 0 ? players : page);
+    }
+    if (what == 2) mp_menu_lobby_open();
+    sw(ms + 8, what == 2 ? players : static_cast<uint32_t>(POP_PAGE));
+    return true;
+}
+// orig: (none) — enhancement: the last choice made: the slot page, opened next, starts the game
+void game_start_commit() { g_start.go = g_start.page != 0; }
+// orig: (none) — enhancement: the save the pages are for (0..4), -1 a new game
+int32_t game_start_save() { return g_start.what == 2 ? lw(0x0015ee34) : -1; }
+// orig: (none) — enhancement: the level it starts on: the save's, from its summary (save_menus.cpp), a new game's 0
+int32_t game_start_level() { return g_start.what == 2 ? lw(0x0013d290u + lwu(0x0015ee34) * 0x1c + 0x20) : 0; }
+// orig: (none) — enhancement: true once, on the slot page, when the game asked (`what`) is to start now; New Game's windows'
+// choices applied
+bool game_start_go(int32_t what) {
+    if (!g_start.go || g_start.what != what) return false;
+    g_start.go = false;
+    if (what != 2) new_game_apply();
+    return true;
+}
+// orig: (none) — enhancement: the slot page left without starting it (the card gone)
+void game_start_cancel() { g_start.go = false; }
 
 }  // namespace rac1

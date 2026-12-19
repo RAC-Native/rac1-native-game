@@ -12,6 +12,12 @@
 > SDK (#145). 0.8.1 adds new music for Daino's Arena, "Awaiting Challenge" by Anya-Thoughtmane, and a
 > shorter frame in the widened view; 0.8.2 brings Windows and arena fixes (0.8.3: a Windows hotfix). See [Status](docs/status.md).
 
+**This branch, `native/1.0`,** is the work toward 1.0: the game built on [rac-engine](https://github.com/RAC-Native/rac-engine),
+the engine the native ports share, as the git submodule `engine/` (clone with `--recurse-submodules`; for a zip download
+the setup fetches it). The platform, the profiler, the job pool, the Vulkan device, the pad and the whole PS2 runtime come from the
+engine now; the game, the renderer and the setup stay here. See [The shared engine](docs/engine.md). The releases
+(0.8.x) are built from `main`, without the engine.
+
 A native PC port of **Ratchet & Clank** (PlayStation 2, 2002), for Linux and Windows, and macOS on
 Apple Silicon.
 
@@ -221,6 +227,8 @@ For players:
 - [Settings](docs/settings.md): the Display, Graphics, Language, Controls and Advanced pages, New Game's Original / Modern
   choice and graphics preset, the update check, where settings are kept, the debug tools.
 - [Input](docs/input.md): controllers, keyboard and mouse, rebinding.
+- [Multiplayer](docs/multiplayer.md): playing together (development builds only for now): split screen, LAN, over the
+  internet with a code; the Co-op, Free and Independent modes.
 - [Mods](docs/mods.md): making a texture mod and a sound swap step by step, the limits, the log's lines, sharing a mod, the reference.
 - [Custom levels: code](docs/custom-levels.md): a mod's own code (a native plugin): its callbacks and services, building, testing.
 - [The mod SDK: reference](docs/sdk.md): every struct, service and callback of the mods' C interface, the level's own objects, sounds and triggers, versions, limits.
@@ -243,6 +251,8 @@ For contributors, and for reverse-engineering and decompilation people:
 - [Decisions](docs/decisions.md): the project's architectural decisions.
 - [Architecture](docs/architecture.md): the source tree, the layers, the `// orig:` annotations, the
   per-level overlays.
+- [The shared engine](docs/engine.md): `native/1.0` on rac-engine: the modules and PS2 groups taken, what stays here,
+  getting and updating `engine/`, how a change moves between the two.
 - [Port inventory](docs/port-inventory.md): what is ported, what is left, what the game never runs.
 - [The emulated memory](docs/emulated-memory.md): which of the game's state is native data now, what still
   lives in the original's emulated memory, and the stage of the 1.0 track that moves it.
@@ -261,6 +271,8 @@ For contributors, and for reverse-engineering and decompilation people:
 - [Ambient particles](docs/particles.md): the optional dust, embers, rain and snow of our own.
 - [Audio](docs/audio.md): the 989snd sound driver, streams, movies.
 - [File formats](docs/formats/README.md): the game's formats and their decoders.
+- [Multiplayer menus](docs/multiplayer-menus.md), [Multiplayer modes](docs/multiplayer-modes.md), [Multi-hero](docs/multi-hero.md)
+  and [Multi-hero, N players](docs/multi-hero-n.md): the design and the log of the multiplayer work (rac-engine's `rac::net`).
 - [Environment variables](docs/env-vars.md): every `RAC1_*` variable, for players, debugging and
   automated tests.
 

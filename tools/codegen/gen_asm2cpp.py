@@ -20,6 +20,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 W = os.path.abspath(os.path.join(HERE, '..', '..'))
 sys.path.insert(0, HERE)
+import engine_tools  # noqa: E402,F401 (gen_common, from engine/tools/codegen)
 import asm2cpp  # noqa: E402
 import gen_common  # noqa: E402
 import ovlist  # noqa: E402

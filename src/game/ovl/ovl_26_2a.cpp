@@ -1,4 +1,6 @@
 // Ported overlay code 0x00260000..0x002affff.
+#include <game/ovl/moby_fields.h>
+#include <host/sound_listeners.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <algorithm>
@@ -147,7 +149,7 @@ uint32_t auto_aim_target(uint32_t ignore, const Vec4& from, const Vec4& dir, flo
     uint32_t best = 0;
     *yaw = atan2_f(dir.x, dir.y);
     *pitch = -atan2_f(vec2_length(dir), dir.z);
-    for (uint32_t m = lwu(OV(0x0015ffe4)); m != 0; m = lwu(m + 0x28)) {
+    for (uint32_t m = lwu(OV(0x0015ffe4)); m != 0; m = moby_next(m)) {
         if (static_cast<int8_t>(lbu(m + 0x20)) < 0) continue;
         Vec4 tgt = V(m + 0x10);
         const uint32_t pw = moby_pvar_word0(m);
@@ -553,7 +555,8 @@ int32_t sub_0028c8b0(uint32_t obj, float x, float lo, float hi) {
 // orig: 0x0028c9a0 — sub_0028c8b0 on the range object *(obj+8) with the distance of pos
 // from the camera position 0x166dc0 and the range's limits.
 int32_t sub_0028c9a0(uint32_t obj, uint32_t pos) {
-    const float d = vec3_distance(sound_view().vec_at(pos).ref(), camera_view().position.ref());
+    float d = vec3_distance(sound_view().vec_at(pos).ref(), camera_view().position.ref());
+    (void)sound_nearest_listener(sound_view().vec_at(pos).ref(), &d);  // (host: a split screen's nearest player; else as it is)
     const uint32_t r = sound_view().slot_at(obj).def;
     return sub_0028c8b0(r, d, lwc1(r + 0), lwc1(r + 4));
 }
@@ -1218,6 +1221,9 @@ uint32_t spawn_moby_5f3_v(uint32_t unused, const Vec4& pos) {
 // orig: 0x002a9aa0 (EE-address form)
 uint32_t spawn_moby_5f3(uint32_t unused, uint32_t pos) { return spawn_moby_5f3_v(unused, V(pos)); }
 
+// (host: the player the jets are spawned for, kept in their pvars; null with one hero: net/players.cpp)
+void (*g_jet_spawn_hook)(uint32_t m) = nullptr;
+
 // orig: 0x002b4138 — spawn moby 0xa7 carrying `v` in its pvars.
 uint32_t spawn_moby_a7(uint32_t v) {
     const uint32_t m = moby_spawn(0xa7);
@@ -1231,6 +1237,7 @@ uint32_t spawn_moby_a7(uint32_t v) {
     sh(m + 0x32, 0x7e);
     sb(m + 0x31, 0);
     sb(m + 0x20, 0);
+    if (g_jet_spawn_hook != nullptr) g_jet_spawn_hook(m);  // (host)
     return m;
 }
 

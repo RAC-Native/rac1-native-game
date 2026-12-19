@@ -8,6 +8,7 @@
 // (`*_sound_emitter_call`, sound.cpp). Header sound_emitter.h. An emitter's record: its update +4, its parameters +8, a size +0xc, its matrix +0x10, its position
 // +0x40, the matrix's inverse +0x50. The sound slots are 0x70 bytes: +4 playing, +0x10 volume, +0x1c emitter, +0x20 position.
 #include <game/hero/hero.h>
+#include <game/enhance/bug_fixes.h>
 #include <game/ovl/sound_emitter.h>
 
 #include <game/math/vecmath.h>
@@ -227,7 +228,9 @@ void emitter_camera_bed_update(uint32_t em) {
 void emitter_music_box_update(uint32_t em) {
     const uint32_t prm = lvd::emitter_u32(em + 8);
     if (lw(prm + 0xc) == -1) return;
-    const Vec4 local = to_local(em, hero_view().pos.ref());
+    Vec4 local{};
+    // enhancement: Bug Fixes, fix 4: the final boss's music zone where the PAL discs have it
+    if (!bug_fixes_boss_music_zone(lvd::emitter_row(em + 0x40), hero_view().pos.ref(), local)) local = to_local(em, hero_view().pos.ref());
     if (inside_unit_box(local)) {
         sw(prm + 8, 1);
         return;

@@ -9,6 +9,7 @@
 // heading around the hero, +0x30 the target moby (+0x48 its class, to tell a reused moby), +0x34 / +0x40 the pitch / heading
 // it heads for, +0x3c its height, +0x4c / +0x50 its two trail particles, +0x54 its slot, +0x56 its hit points against
 // class 0x4d6, +0x58 / +0x5c the turn rates of its heading / pitch.
+#include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/lib/libc.h>
@@ -138,7 +139,7 @@ void swarm_frame(uint32_t m) {
 uint32_t drone_target_find(uint32_t from, uint32_t taken) {
     uint32_t best = 0;
     float best_dist = u2f(0x4e6e6b28u);
-    for (uint32_t t = lwu(MOBY_LIST); t != 0; t = lwu(t + 0x28)) {
+    for (uint32_t t = lwu(MOBY_LIST); t != 0; t = moby_next(t)) {
         const uint32_t cls = lwu(t + 0x24);
         const uint32_t kind = cls != 0 ? lbu(cls + 0x46) : 0u;
         if (moby_dying(t)) continue;

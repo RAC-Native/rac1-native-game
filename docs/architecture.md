@@ -18,14 +18,16 @@ src/
                    and ambient particles, plus older renderers kept for comparison
     enhance/       the PC options: Graphics, Controls and Advanced pages
   formats/         decoders for the game's file formats
-  io/              memory-mapped files, byte readers
-  platform/        the operating system's calls (Linux, Windows) behind one small interface
-  profiler/        the host's frame profiler (the debug menu's Profiler tab, RAC1_PROFILER_*)
-  jobs/            the host's job pool: the renderer's scene building spread over the cores
+  io/              the assets' paths; memory-mapped files and byte readers (forwarding headers: rac::io)
+  platform/        the GPU choice; the operating system's calls (forwarding header: rac::platform)
+  profiler/        forwarding headers: the frame profiler (rac::profiler), the perf switches (rac::ps2)
+  jobs/            the job pool (forwarding header: rac::jobs)
+  rac_game/        RAC1's profiler zones, read by the engine (<rac_game/...>)
   host/            main, the frame loop, window and input, audio output, test scripting
   setup/           the setup mode: ISO checks, extraction, asset generation
   _devtools/       the debug menu (openly invented, never part of the port)
-runtime/           the PS2 hardware layer, no game logic
+runtime/           the PS2 hardware layer, no game logic: since native/1.0 mostly forwarding headers to the
+                   engine's rac::ps2 (engine/src/rac/ps2/), with RAC1's own parts listed below
   ee/              EE: the coroutine, the game thread, timer 1, float rounding, the R5900 interpreter
   vu/              VU0 and VU1, the VIF, the VU interpreter, building blocks of translated programs
   gs/              the GS's local memory (game state), its blending as GPU state; the GS replica (the faithful reference)
@@ -54,6 +56,7 @@ data/
                    ambient particles (our own art choices, no game data)
   regions/         the PAL discs' region tables (addresses only)
 cmake/             dependencies downloaded at configure time
+engine/            the submodule rac-engine, the shared engine, pinned to one commit (see The shared engine)
 assets/generated/src/
                    the generated code, written by the setup from the player's disc (not in the repository)
 ```
@@ -172,7 +175,7 @@ is hand-written now; the drawing and culling routines below are the generated co
 write). The generators read only:
 
 - the disc image: Veldin's overlay, read from the disc by `tools/overlay_match/`
-  (`tools/codegen/ovlist.py`), with `tools/codegen/r5900dis.py` disassembling it (from the PAL disc,
+  (`tools/codegen/ovlist.py`), with `engine/tools/codegen/r5900dis.py` disassembling it (from the PAL disc,
   through the region table: see [The region layer](#the-region-layer));
 - the boot executable, `assets/dumps/SCUS_971.99`, made from the disc by the setup;
 - their committed inputs in `tools/codegen/`, which hold no game data: `gen/units.txt` (the units this
@@ -199,13 +202,19 @@ repository, where they are committed with their instruction comments.
 
 ### `runtime/`: the hardware
 
+On `native/1.0` the code of this layer lives in the shared engine's PS2 runtime, `rac::ps2` (`engine/src/rac/ps2/`;
+RAC1's own forms of the game-specific groups in `engine/src/rac/ps2/forms/<group>/rac1/`), and `runtime/`'s headers
+forward to it. Still RAC1's own here: `runtime/kernel/ee_copy`, `bootstrap`, `mods.cpp`, `runtime/ee/game_thread.cpp`,
+`runtime/level/` and the GS replica's drawing (`runtime/gs/gs_draw`, `gs_renderer`, `gs_blend`). See
+[The shared engine](engine.md). The layer is the same as before:
+
 `runtime/` models the parts of the PS2 the game talks to, and nothing else. It takes no game decision
 and knows nothing about Ratchet & Clank. It provides:
 
 - EE memory, the scratchpad and a **journal** (`runtime/kernel/ee_journal.h`) that records writes so
   a run of ported code can be undone; the renderer uses it to run passes a second time without
   changing the game's state (see [Rendering](rendering.md#level-of-detail));
-- the **coroutine** the game frame runs on (`runtime/ee/ee_thread.cpp`; its stack switch is the
+- the **coroutine** the game frame runs on (`engine/src/rac/ps2/ee_thread.cpp`; its stack switch is the
   platform's, by hand on x86-64 and AArch64: [Platforms](platforms.md#the-host-interface)), the
   **game thread** that runs it beside the drawing (`game_thread.cpp`, see
   [Threads and the cores](#threads-and-the-cores)) and the EE's **timer 1** (`ee_timer.cpp`);
@@ -214,19 +223,19 @@ and knows nothing about Ratchet & Clank. It provides:
 - the **float rounding** of the EE (`runtime/ee/ps2_fpu.h`);
 - **VU0 and VU1** with the VIF and the GIF's output (`runtime/vu/`), running the translated programs
   or, for testing and fallbacks, the VU interpreter;
-- the **GS's local memory** (`runtime/gs/gs_memory.cpp`): the 4 MB the game's uploads write and its
+- the **GS's local memory** (`engine/src/rac/ps2/forms/gs_emu/rac1/gs_memory.cpp`): the 4 MB the game's uploads write and its
   GS -> EE transfers read back, so game state; the textures decoded from it; the GS's blending as GPU state
   (`gs_blend.cpp`), shared by every drawer;
-- the **GS replica** (`runtime/gs/gs_emu.cpp`, `gs_draw.cpp`), the faithful reference only: the MRP reads
+- the **GS replica** (`engine/src/rac/ps2/forms/gs_emu/rac1/gs_emu.cpp`, `gs_draw.cpp`), the faithful reference only: the MRP reads
   the frame's chain with its own reader ([Rendering](rendering.md#the-2d));
 - the optional **Vulkan** backend's device, frames and helpers (`runtime/vk/`, see [Vulkan](vulkan.md));
 - the **IOP side**: IOP memory, the SIF RPC servers the game calls, the 989snd sound driver and its
   streams (`runtime/iop/`, `runtime/sif/`);
-- the **disc** (`runtime/kernel/disc.cpp`), read by sector from the files the setup extracted from the
+- the **disc** (`engine/src/rac/ps2/forms/disc/rac1/disc.cpp`), read by sector from the files the setup extracted from the
   player's disc (`assets/disc/`: `layout.txt` maps every byte of the image to a file or to zero, so a
   read gives the image's bytes wherever it falls; `RAC1_READ_ISO=1` reads the image itself, to
   compare), and the **movie decoder** (`runtime/ipu/`);
-- the **R5900 interpreter** used to prove ports (`runtime/ee/ee_interpreter.cpp`), compiled but not
+- the **R5900 interpreter** used to prove ports (`engine/src/rac/ps2/ee_interpreter.cpp`), compiled but not
   used while playing.
 
 ### `src/_devtools/`: openly invented
@@ -239,14 +248,14 @@ in `src/game/` or `runtime/` includes it, and `RAC1_DEVTOOLS=OFF` compiles it ou
 ## Threads and the cores
 
 The game's own code runs on one thread at a time, in the game's own order: the EE's main thread is a coroutine
-(`runtime/ee/ee_thread.cpp`) of the thread that runs the game frames. That is the host's main thread (which also holds the GL
+(`engine/src/rac/ps2/ee_thread.cpp`) of the thread that runs the game frames. That is the host's main thread (which also holds the GL
 context, or drives the Vulkan renderer), or, beside the drawing of a pipelined frame, the **game thread** (below). Nothing of the
 game's update is split over threads or reordered, so the game's state is the same, word for word, however many cores the machine
 has and whichever thread ran a frame. What runs elsewhere is the host's work on what the game left behind:
 
 - the **MRP chain worker** (`src/game/render/mrp_chain.cpp`) reads a copy of the frame's chain: the 2D, the effects (their
   VU1 programs), the texture uploads ([Rendering](rendering.md#the-2d)); on the faithful path the GS replica's worker
-  (`runtime/gs/gs_emu.cpp`) runs the replica on it instead;
+  (`engine/src/rac/ps2/forms/gs_emu/rac1/gs_emu.cpp`) runs the replica on it instead;
 - the **MRP scene worker** (`src/game/render/mrp_world_renderer.cpp`) captures the world's scene inputs, builds the scene, then
   the frame's triangles, draw commands and batches (`build_triangles`; a texture the build meets first is decoded there, its GL /
   Vulkan image made by the main thread when it takes the frame). With the pipelined frame (on in a window) it does so during the
@@ -431,9 +440,9 @@ The game runs from the repository's root: every path is relative to the working 
 
 | Path | What | Read by |
 |---|---|---|
-| `assets/disc/` (`layout.txt` and the files it lists) | the player's disc, extracted by the setup (`tools/disc_extract.py`): every sector the game reads, each level's data WAD included | `runtime/kernel/disc.cpp`, `runtime/level/level_loader.cpp` |
-| `assets/iso/rac1-ntsc-u.iso` or `rac1-pal.iso` (or `$RAC1_ISO`) | the player's disc image, read only with `RAC1_READ_ISO=1` (to compare) and by the setup | `runtime/kernel/disc.cpp` |
-| `assets/dumps/SCUS_971.99` (`SCES_509.16` from the PAL disc) | the game's executable, extracted from the disc | `runtime/kernel/ee_memory.cpp`, `src/game/boot/front_image.cpp` |
+| `assets/disc/` (`layout.txt` and the files it lists) | the player's disc, extracted by the setup (`tools/disc_extract.py`): every sector the game reads, each level's data WAD included | `engine/src/rac/ps2/forms/disc/rac1/disc.cpp`, `runtime/level/level_loader.cpp` |
+| `assets/iso/rac1-ntsc-u.iso` or `rac1-pal.iso` (or `$RAC1_ISO`) | the player's disc image, read only with `RAC1_READ_ISO=1` (to compare) and by the setup | `engine/src/rac/ps2/forms/disc/rac1/disc.cpp` |
+| `assets/dumps/SCUS_971.99` (`SCES_509.16` from the PAL disc) | the game's executable, extracted from the disc | `engine/src/rac/ps2/ee_memory.cpp`, `src/game/boot/front_image.cpp` |
 | `assets/generated/overlay_map/` | the per-level address maps | `src/game/ovl/ovl_reloc.cpp` |
 | `assets/generated/mrp/moby/`, `assets/generated/mrp/world/` | the MRP's assets | `mrp_moby_renderer.cpp`, `mrp_world_renderer.cpp` |
 | `third_party/gamecontrollerdb/gamecontrollerdb.txt` | the controller database | `src/host/orig_main.cpp` |

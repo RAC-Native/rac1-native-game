@@ -67,6 +67,9 @@ void mrp_lod_moby_shadow(void (*pass)(), size_t real_first = 0, size_t real_coun
 // orig: (host) the run after the real pass fills the pose memo from it (RAC1_PERF_POSE_ORDER; not the extras' run, which
 // leaves out what the real pass drew)
 bool mrp_lod_moby_pose_fill();
+// orig: (host) the moby at `m` was drawn by the last widened / level of detail run of the moby pass (Bug Fixes, fix 5); false when
+// that run is not of the last frames, or none is made (the game's own view)
+bool mrp_lod_moby_seen(uint32_t m);
 // orig: (host) RAC1_PERF_POSE_ORDER (docs/performance.md; 0: the shadow run before the real pass, as before): the moby pass's
 // shadow run made after the real pass, whose poses fill the pose memo (mrp_pose_memo.h) - an animated moby the two passes both
 // draw is then posed once a frame, not twice. True when the run comes after; mrp_lod_moby_shadow_due(): it will be made this

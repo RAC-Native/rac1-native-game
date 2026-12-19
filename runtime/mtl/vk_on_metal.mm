@@ -389,8 +389,7 @@ bool is_active() { return mtl::is_active(); }
 void wait_idle() { mtl::wait_idle(); }
 void set_vsync(bool vsync) { mtl::set_vsync(vsync); }
 
-void begin_frame(int win_w, int win_h, float r, float g, float b, float a) {
-    mtl::begin_frame(win_w, win_h, r, g, b, a);
+static void frame_begun() {
     const uint32_t slot = mtl::frame_index();
     if (g_sets_frame[slot] != mtl::frame_number()) {  // (the slot's frame before last done: its descriptor sets freed)
         g_sets[slot].clear();
@@ -400,6 +399,21 @@ void begin_frame(int win_w, int win_h, float r, float g, float b, float a) {
     g_targets.clear();
     g_targets.push_back(vk_target(mtl::main_color_image(), mtl::main_depth_image()));
 }
+void begin_frame(int win_w, int win_h, float r, float g, float b, float a) {
+    mtl::begin_frame(win_w, win_h, r, g, b, a);
+    frame_begun();
+}
+void begin_view_frame(int w, int h, float r, float g, float b, float a) {
+    mtl::begin_view_frame(w, h, r, g, b, a);
+    frame_begun();
+}
+// (one GPU: no choice to make)
+const std::vector<GpuInfo>& list_gpus() {
+    static const std::vector<GpuInfo> none;
+    return none;
+}
+std::string device_name() { return mtl::is_active() ? mtl::device_name() : std::string(); }
+void set_gpu_choice(const std::string&, const std::string&) {}
 
 void render_imgui(ImDrawData* draw_data) { mtl::render_imgui(draw_data); }
 void end_frame() { mtl::end_frame(); }
@@ -662,5 +676,23 @@ const GpuImage& dummy_depth_array() { return g_dummy_darray; }
 const GpuImage& dummy_depth_cube_array() { return g_dummy_dcube; }
 
 void register_shutdown_callback(void (*fn)()) { mtl::register_shutdown_callback(fn); }
+
+// What Metal does not have here, as a Vulkan device without it answers: no ray queries (the Water Reflections' RT values
+// stay off), no fragment shading rate, no GPU frame timing (-1: none measured), no present feedback.
+bool rt_enabled() { return false; }
+bool has_shading_rate() { return false; }
+uint32_t as_scratch_alignment() { return 256u; }
+VkDeviceAddress buffer_address(VkBuffer) { return 0; }
+void set_frame_timing(bool) {}
+double last_frame_gpu_ms(uint64_t* frame) {
+    if (frame != nullptr) *frame = 0;
+    return -1.0;
+}
+double last_fence_wait_ms() { return 0.0; }
+void set_force_fifo(bool) {}
+bool present_feedback_supported() { return false; }
+void set_present_feedback(bool) {}
+void poll_presents() {}
+void take_present_times(std::vector<std::chrono::steady_clock::time_point>&) {}
 
 }  // namespace rac::vk

@@ -67,7 +67,7 @@ it gave the graphics chip, so the MRP reads it in that form:
   into a few lines of its fragment shaders.
 - **The GS's memory, as game state.** The game uploads textures into the GS's 4 MB and, now and then,
   reads parts of it back (the pause menu keeps its picture there). So that memory is kept
-  (`runtime/gs/gs_memory.cpp`), with its layouts, and the 2D's and the effects' textures are decoded
+  (`engine/src/rac/ps2/forms/gs_emu/rac1/gs_memory.cpp`), with its layouts, and the 2D's and the effects' textures are decoded
   from it once per image. Nothing is drawn into it.
 - **GS coordinates.** The 2D and the effects come as GS vertices (screen pixels in 1/16ths, the GS's
   depth). The effects are taken back to world space; the 2D is placed on the window; their depth is
@@ -79,7 +79,7 @@ it gave the graphics chip, so the MRP reads it in that form:
   them.
 
 **The reference.** The PS2's way of drawing is kept, ported: the VU programs and a replica of the GS
-(`runtime/gs/gs_emu.cpp`, `gs_draw.cpp`). It draws only on the faithful path (`RAC1_MRP=0`, the debug
+(`engine/src/rac/ps2/forms/gs_emu/rac1/gs_emu.cpp`, `gs_draw.cpp`). It draws only on the faithful path (`RAC1_MRP=0`, the debug
 menu's "VU emulation") and in testing comparisons (`RAC1_MRP_CHAIN=0`, `RAC1_MRP_FX=0`,
 `RAC1_MRP_SEAS=0`, the `*_DIFF` and `*_CHECK` variables); none of them is a player's setting. See
 [The original rendering, kept as the reference](#the-original-rendering-kept-as-the-reference).
@@ -718,7 +718,7 @@ kick set. Without it the panels took the nearest filter a font draw had left: th
 and item pictures came out blocky at any window size larger than the PS2's (the first version of the
 reader, fixed since).
 
-**The GS's local memory** (`runtime/gs/gs_memory.cpp`) is kept, as game state: the game stores parts of
+**The GS's local memory** (`engine/src/rac/ps2/forms/gs_emu/rac1/gs_memory.cpp`) is kept, as game state: the game stores parts of
 it back into its own memory (`gs_exec_store_image`: the pause menu's picture, `movie_mode_end` 0x2997c8),
 so the uploads - libgraph's and the chain's - are written into its 4 MB with the GS's layouts. Nothing is
 drawn into it. The textures the 2D and the effects sample are decoded from it at their first use and
@@ -797,7 +797,7 @@ any of the 19 levels at 4:3 and at 32:9 but the new level's first frame above.
 The PS2's way of drawing the 3D is kept, ported: the VU microprograms the game uploads were
 translated to C++ instruction by instruction (`moby_vu1.cpp` and `moby_vu1_fast.cpp`, generated: see [The generated code](architecture.md#the-generated-code),
 for the mobys, `world_vu1_{tfrag,tie,shrub}_{a,b}.cpp` and their `_fast` forms for the world,
-`particles_vu1.cpp`), and the GS replica (`runtime/gs/gs_emu.cpp`, which walks the chain into its own
+`particles_vu1.cpp`), and the GS replica (`engine/src/rac/ps2/forms/gs_emu/rac1/gs_emu.cpp`, which walks the chain into its own
 model of the GS's registers, and `gs_draw.cpp`, which draws its primitives) draws their output. It is
 exact but slow: the faithful world alone cost 56 to 58 ms a frame on Veldin. The replica is used only on
 this path, and when one of the MRP's parts is turned off for a comparison (`RAC1_MRP_FX=0`,

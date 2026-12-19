@@ -22,6 +22,7 @@
 //   +0x40, +0x44 two pumps (class 280) and +0x48, +0x4c two Trespasser pads (class 615): their goal flags 0x13d3a6 /
 //         0x13d3a7 set once the pumps are in state 5, 0x13d3a4 / 0x13d3a5 once the pads are in state 4 (solved)
 // States: 0 set up, 1 runs.
+#include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/math/vecmath.h>
@@ -117,7 +118,7 @@ void eud_class1343_update_l4(uint32_t m) {
     // ---- the boxes +0x34 / +0x38, the Hydrodisplacer in hand (state 0x3b): each frame near an unfinished pump counted,
     // the hint at the third and the sixth
     if (lhu(H + 0x210) < 4 && (in_box(pv, 0x34) || in_box(pv, 0x38)) && hero_view().prev_state == 0x3b && hero_view().state_frames == 0) {
-        for (uint32_t o = lwu(L4_ADDR(0x0015ffe4)); o != 0; o = lwu(o + 0x28)) {  // (the live mobys)
+        for (uint32_t o = lwu(L4_ADDR(0x0015ffe4)); o != 0; o = moby_next(o)) {  // (the live mobys)
             if (lh(o + 0xa6) != 0x118) continue;
             if (!(vec3_distance(V(o + 0x10), hero_view().pos.ref()) < 3.0f)) continue;
             if (lwc1(lwu(o + 0x78)) == 1.0f) continue;  // (the pump's work done)

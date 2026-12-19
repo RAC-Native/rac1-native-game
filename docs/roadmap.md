@@ -124,7 +124,10 @@ What comes next. The next big goal is **1.0, fully native code** ([#145](https:/
 no translated code generated from the player's disc and no emulated PS2 memory, a game engine written for today's hardware,
 with a typed mod SDK instead of `api->ram` and the moby offsets (mods made before 1.0 will very likely break and need updating).
 It is a long job done in stages beside the 0.x releases, which go on meanwhile with fixes, graphics, audio and
-enhancements; [The emulated memory](emulated-memory.md) says what is native so far and which stage moves the rest. Besides it, in no fixed order:
+enhancements; [The emulated memory](emulated-memory.md) says what is native so far and which stage moves the rest. On
+the branch `native/1.0` the game is built on the shared engine, rac-engine, which the other native ports use too: its
+platform layer, profiler, job pool, Vulkan device, pad and PS2 runtime are the engine's now, and the multiplayer work
+(split screen, LAN and online) builds on its `rac::net` on the multiplayer branches ([The shared engine](engine.md)). Besides it, in no fixed order:
 
 - **Playtesting and polishing** the planets after Orxon, and the fixes that come from it.
 - **ARM64 and Android:** the port is in progress on the `port/android` branch, not on `main` yet

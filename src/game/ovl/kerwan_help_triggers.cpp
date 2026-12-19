@@ -5,6 +5,7 @@
 // event: the count, the first time in 10 s units, the levels seen on). Header kerwan_mobys.h, registered in
 // kerwan_mobys.cpp. Addresses are Kerwan's (`orig: L3:`); the engine's words shared with Veldin are the level's own (OV),
 // the base ELF's (the hero 0x13f350, the game's flags 0x13d3xx, the stats, the clock 0x15eea4) are bare.
+#include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/math/vecmath.h>
@@ -97,7 +98,7 @@ void kerwan_class1342_update_l3(uint32_t m) {
     }
     // the enemies of kind 5 (their class data +0x46) within 8 of the hero, on the level's update list
     int32_t near = 0;
-    for (uint32_t o = lwu(OV(0x0015ffe4)); o != 0; o = lwu(o + 0x28)) {
+    for (uint32_t o = lwu(OV(0x0015ffe4)); o != 0; o = moby_next(o)) {
         const uint32_t cd = lwu(o + 0x24);
         if (cd == 0 || lh(cd + 0x46) != 5) continue;
         if (vec2_distance(V(o + 0x10), hero_view().pos.ref()) < 8.0f) ++near;

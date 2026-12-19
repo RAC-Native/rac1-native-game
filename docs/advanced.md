@@ -25,7 +25,7 @@ The Advanced page has these rows:
 |---|---|---|
 | Quick Select | Normal, Pause | enhancement |
 | Quick Select Rings | 1, 3 | enhancement |
-| Aiming | Original, Modern, Modern, No Zoom | enhancement |
+| Aiming | Original, Modern, Modern Centred, Lock-Strafe | enhancement (with the grid menus: Controls > Style) |
 | Movement | Original, Strafing, RAC 3 | enhancement |
 | Fades | Fast, Original | a removed compromise: Fast is the port's default, Original the PS2's |
 | Buy All Ammo | Off, On | enhancement |
@@ -74,6 +74,14 @@ Adaptive Triggers 9 have ids but are not written with the saves; 7 and 8 are rem
 now on the Language page, never written with the saves; 12, Cut Content, 13, Corrected Texts, 14, 1.02 Fixes, and 15,
 1.02 Gameplay, are global and never written with the saves either: none reused).
 
+Global preferences 17 (`grid_menus`) and 18 (`quick_tap`) use the bytes at 0xf000f and 0xf0010. They stay out of
+save files. 19 was `hud_accents`, removed. 20 to 24 are the Lock-Strafe Mode's (`lock_buttons`, `lock_speed`,
+`lock_up_down`, `lock_left_right`, `lock_aim_assist`; bytes 0xf0011..0xf0015), kept with the saves, shown on Controls >
+Style alone. 25 is Modern's Aim Height (`aim_height`, byte 0xf0016: 0 to 15 for +0.0 to +1.5, 16 to 20 for -0.5 to -0.1),
+kept and shown as those; 26 and 27 are its Aim Distance (`aim_distance`, 0xf0017: 0 to 6 for 3.0 to 6.0 by 0.5, 7 for 2.5)
+and Side Offset (`aim_side`, 0xf0018: 0 to 3 for 0.75 to 1.20 by 0.15, 4 to 8 for 0.00 to 0.60), likewise. Aiming's value 3 is the mode itself: a build from before it skips a value it does not know. The [menu notes](options-ui.md)
+cover the controls and the distinction between recent equipment and Quick Select rings.
+
 **The Language page's rows** have more values than the widget's four: each byte is a step byte with two values whose
 texts are both the row's value, made at each lookup (as the Graphics page's rows); when Cross or left / right step it,
 the setting moves on and the byte goes back to 0. Voice is kept as `voice_language same|en|fr|de|es|it|ja`, Subtitles as
@@ -90,7 +98,7 @@ DualSense, Adaptive Triggers on; "Original" turns them all off
 (`advanced_apply_mode`). Fades and the global rows are left as they are. Every setting can be changed at any time
 afterwards. The Controls page's mouse settings are the machine's and no mode changes them.
 
-**Linked settings.** Modern aiming is built on the strafe, so turning Aiming to Modern when Movement
+**Linked settings.** Modern aiming and the Lock-Strafe Mode are built on the strafe, so turning Aiming to one of them when Movement
 is Original turns Movement to Strafing (keeping RAC 3 if already chosen), and turning Movement back
 to Original turns Aiming back to Original (`advanced_setting_changed`).
 
@@ -103,6 +111,9 @@ Pause, it holds still.
 element is the one open (its update function is 0x237ba0, or 0x238b80 for the variant the hero opens
 in his other mode). `gameplay_frame` (0x297f78, `src/game/ovl/game_frame.cpp`) then skips the hero,
 the mobys, the particles and the camera for that frame, and the play-time statistic does not count it.
+
+With more than one player on (split screen or network) it is never true (18 December 2026): the pause read pad 1 and held
+player 1's frame alone while the other heroes went on, so it is ignored there, as in free mode.
 
 ## Quick Select Rings: 1 or 3
 
@@ -228,7 +239,7 @@ The triggers and the light bar go back to neutral (no effect, the pad's own colo
 during a level's loading, when the setting goes off and when the game ends. With Aiming = Original the
 triggers do not fire, so they stay neutral; the light bar still follows the health.
 
-**The pad** (`src/host/rumble.cpp`, `src/host/dualsense.cpp`). GLFW has no force feedback, and no library
+**The pad** (`engine/src/rac/pad/rumble.cpp`, `engine/src/rac/pad/dualsense.cpp`). GLFW has no force feedback, and no library
 is added for it:
 - A DualSense, on Linux and Windows: the game writes the pad's own output report, in the layout of the
   kernel's `hid-playstation` and SDL: report 0x02 over USB, 0x31 over Bluetooth (with its sequence number
@@ -238,7 +249,8 @@ is added for it:
   pad's `/dev/hidraw*` node, found by the bus, vendor and product of GLFW's GUID; Steam's and the
   systems' udev rules usually give the seated user access to it. Without access the log says why, and
   the kernel's force feedback below is used instead (rumble only, no triggers). Windows: the HID device
-  (SetupAPI, `hid.dll`), written with its own report length. `tests/rumble/dualsense_test.cpp` checks the
+  (SetupAPI, `hid.dll`), written with its own report length; over Bluetooth the game then reads the pad's input from
+  it too ([Input](input.md#vibration-the-dualsenses-triggers-and-light-bar)). `tests/rumble/dualsense_test.cpp` checks the
   layout and the CRC (`cmake --build build --target dualsense_test && ./build/dualsense_test`).
 - Linux, other pads: the kernel's force feedback (`FF_RUMBLE`) on the pad's event device, found among
   `/dev/input/event*` by the same bus / vendor / product / version numbers GLFW's GUID is made of. The
@@ -371,10 +383,14 @@ either value (#28): they are two of the board's four tricks (R1, L1, R2, L2), an
 McMarx: all four in one jump) needs them. Up to 0.7.0 the strafe took them there too (and Aiming = Modern turned R2
 into circle), so only the R1 and L1 tricks could be done and Tricky could not be earned.
 
+In the Thruster-Pack's flight (R1 twice, state 0x81) L2 and R2 are the game's own too: the original has a strafe there,
+Ratchet turned to the camera's heading while one is held (`crouch_update`, 0x21e628). Until 2026-12-16 the remap hid them
+there, so the flight lost its strafe with any Movement but Original. With Aiming = Modern L2 strafes and R2 fires.
+
 Clank (and Giant Clank) strafe too (#129): with Movement = Strafing or RAC 3, L2 held (L2 or R2 with Aiming =
 Original) keeps him facing the camera's heading while the left stick moves him in any direction, standing,
 walking and jumping (his stand 0x43, walk 0x44 / 0x50 and jumps 0x49 / 0x4c; Giant Clank's 0x5a, 0x5b, 0x5e:
-`aim_state`), and the right stick turns the aim and him with it; with Aiming = Modern (or Modern, No Zoom) the view is
+`aim_state`), and the right stick turns the aim and him with it; with Aiming = Modern (or Modern, Centred) the view is
 the aim's, as Ratchet's, and R2 is circle (Giant Clank's missiles). His attacks (square: the kick 0x51, Giant Clank's
 punches 0x60) go the way he faces, the aim's heading; the strafe pauses during them, as during Ratchet's wrench
 swing. There is no reticle (he has no weapon that aims at it), L1 is still his first-person view, and the Hologuise
@@ -523,20 +539,75 @@ on the strafe:
   their standing throw (state 0x23) so the camera, and with it the throw, is still on the reticle
   when the glove lets go. As in the original, leaning on a wall keeps the hand's own direction and
   the first-person view the camera's. Left as they are: the Taunter (its reach is flat: horizontal
-  distances and a horizontal cone), the Walloper (a punch), the Swingshot (it locks onto swing
+  distances and a horizontal cone), the Swingshot (it locks onto swing
   points), the Drone Device (no hand code: the drones pick their targets), the Hydrodisplacer and
   the Metal Detector (no direction).
+- **Never toward the camera** (#221). The original turns the Walloper's punch (state 0x20) and a glove's standing throw
+  (0x23) to the left stick, so with the stick pulled back both went at the camera; while aiming, `hero_lock_heading` takes
+  the aim's heading (`advanced_lock_heading`): the punch still looks for an enemy around it, the throw goes to the reticle.
+  A bomb, a decoy or an agent thrown more than 50 degrees off Ratchet's facing is thrown along that facing in the original;
+  while aiming, along the aim (`advanced_throw_yaw`), so also in the few frames he is still turning to it. The centre ray is
+  taken from the weapon on (`aim_shot`, `advanced_throw_eye`): what stands between the camera and the weapon is no target.
 
-### Modern, No Zoom (#70)
+### Aim Distance and Side Offset
 
-Aiming = **Modern, No Zoom** is Modern aiming without the view over the shoulder: the lock-strafe of
-*Ratchet & Clank 3* and *Deadlocked*. L2 aims and R2 fires, the right stick (or the mouse) turns the
+Modern's third and fourth rows on Controls > Style (#221), the engine's and RAC3's: how far behind Ratchet the view is, 2.5 to
+6.0 by halves (3.0), and how far over the right shoulder, 0.00 to 1.20 by 0.15 (0.75). Over the shoulder they are the view's own
+place. Centred, the view stays at the follow camera's distance, so Aim Distance moves it from there and is shown as the
+difference (-0.5 to +3.0); Side Offset is not shown, the view being in the middle. The factory values are the view as it
+was. Both ease with the aim, keep the wall test, and are each player's own.
+
+### Aim Height
+
+Modern's last row on Controls > Style: the view up to 0.5 lower or 1.5 higher than its own height, in either view (asked for on
+rac3 PR #7). 0.0, the default, is the view as it always was. It eases in and out with the aim, over 8 frames; the wall test
+still starts from the point 1.2 above Ratchet, so a raised view stops under a ceiling. Each player has his own. The shots go
+where the reticle is, whatever the height. Tricks that lean on the camera can behave differently with Modern; Third Person
+leaves the camera the original's.
+
+### Modern, Centred (#70)
+
+Aiming = **Modern, Centred** (called "Modern, No Zoom" before 2026-12-16) is Modern aiming without the view over the
+shoulder: the Modern tab's View row, Centred. It is not the Lock-Strafe Mode of *Ratchet & Clank 3* and *Deadlocked*
+(below), which needs no button held. L2 aims and R2 fires, the right stick (or the mouse) turns the
 aim's heading and pitch, the reticle is at the screen's centre and the shots go along it, as with
 Modern; but the view stays at the follow camera's own distance, behind and above Ratchet, held on the
 aim's heading and turned about the point 1.2 above him for the pitch (`aim_shoulder` is given no
 shoulder weight: only its wall test runs). The screen's centre is above Ratchet's head there, so the
 reticle is not hidden by him. It is the Aiming byte's third value (2): everything that tests "Modern"
 (the trigger mapping, the pitch, the reticle, the shots) takes it too.
+
+### Lock-Strafe ("Blocco spostamento")
+
+Aiming = **Lock-Strafe** (3) is the Lock-Strafe Mode of *Ratchet & Clank 3* and *Deadlocked*. The mode is the engine's
+`rac::control::Lock` (rac-engine `docs/control-styles.md` 3.4: its numbers come from the two games' code), RAC1 gives it
+its conditions, collision and mobys (`lock_step` and around it in `advanced.cpp`):
+
+- **No button held.** With any item in hand but the wrench Ratchet strafes all the time, facing the aim; with the wrench
+  he moves freely. Either way the camera is locked behind the aim, 6 units back from a point 2 above him, drawn in at
+  once by a wall and let out slowly; it does not follow a jump lower than 3 units.
+- **The right stick turns the aim**, with the later games' curve, acceleration and turbo; Rotation speed is their 0..64
+  (50). Up / down and left / right can be reversed, for this mode alone. A Direct mouse turns it as it is.
+- **The buttons** are R&C 3's (L2 looks, standing still; R1 fires, L1 jumps, R2 crouches; Circle, Cross, Triangle and Square as
+  they were) or Deadlocked's (R2 opens the Quick Select, L2 looks when he stands and crouches when he moves; the stick is
+  linear). `lock_pad` gives them to the game as its own.
+- **The look** is R&C1's own first-person view: the mode is suspended in it and starts again from where it looked.
+- **The reticle and the shots** are Modern's: the screen's centre, every weapon listed above, in every state the mode is in force,
+  also when he is hit (0x16), where he does not strafe (#221).
+- **The aim assist** slows the stick over an enemy and keeps the reticle on it while one of the two moves; it does not pull. An enemy
+  is what the Devastator's homing takes (the live targets' list 0x1aba00, flag 0x1000, class kind 5: no crates), found by the aim's
+  ray, else in a 15° cone (20° Deadlocked) within 30 units (45).
+
+It is **suspended**, with the original's camera and buttons, where R&C1 has a camera or a movement of its own: outside
+gameplay, under any camera but the follow camera (the levels' fixed cameras, the scripted ones), as Clank, Giant Clank
+or in the Hologuise, on magnetic surfaces, dead, and in the states `lock_suspended_state` lists: ledges, the Swingshot,
+rails, water, platforms ridden, the beam, the hoverboard, slides, talking and scripted walks, warps, dying. In the Thruster-Pack's
+flight the camera stays locked and the original's flight strafe is held for him.
+
+Not as in the later games: the camera also keeps clear of a ledge just under it (a second ray, 0.6 lower); the assist's flick is missing; its range is one for every weapon (theirs changes with the weapon); among
+several enemies in the cone the nearer and the more central wins, not their exact rule; Normal up / down is the stick up looks up,
+which was not checked against R&C 3's menu; R&C1 has no sideways run animations (the legs' twist above). The first-person
+mode of the two games is not here.
 
 ### On magnetic surfaces (#136)
 
@@ -767,7 +838,7 @@ by frame (RAC1_RAMHASH).
 | 9 | Deadly ground (collision kinds 8 and 0xc, +0x12ea; the original takes Ratchet off it to the states 0x52 / 0x79, lost after 300 frames) now also for Ratchet in the Hologuise: its stand 0x53 and walk 0x54 go to its own 0x58 (lost after 300 frames) on it, as entering them does on the ground, and its 0x59 within 0.3 of it, 0x54 within 0.2; the hoverboard's ready stance (0x3f) rides off (2) only on its ground contact (+0x300), out of deep water (+0x12e7) and tilted less than pi/4 (+0x90 / +0x94), the original's height test gone; quicksand (+0x12eb) in a vehicle mode (+0x20a4 1 or 2) makes Ratchet lost (`hero_lost`) instead of sinking him | Probably: walking in the Hologuise over deadly ground (out-of-bounds floor) without being lost, riding the hoverboard off from over deep water, sinking a vehicle in quicksand | `hero_input_update` 0x229b70 (states 0x3f, 0x53, 0x54, 0x59), `hero_set_state` 0x2223f8 (0x53, 0x54), `hero_surface_update` 0x20b960; the same in Novalis's build (the hand ports `*_l1.cpp`, `hero_l2_small.cpp`: levels 1, 2, 3) and in the levels' own copies (5, 6, 8, 11, 12, 14, 15, 16, 17, 18: they run these ports through the variants tables, `src/game/ovl/variants_l<n>.cpp`; the quicksand only in Rilgar's, Quartu's and Veldin's finale's, the others have none) |
 | 10 | The characters that take Ratchet's input: a prompted one (the triangle's "talk" message: Pokitaru's class 1242, Gemlik's 69, Drek's fleet's 1379) is not offered while Ratchet is already in the state 0x32 or 0x1d or in a vehicle mode, and its press puts him in 0x32 at once (the 1.02 build moved that call from the character's next step; on a PAL 2.00 disc Pokitaru's class 1242 applies this whatever this row says); Rilgar's 918 and Kalebo III's 1455 are not talked to (`talk_update`) while he is in 0x1d, and they lock his input (+0x20ac) as their scene starts; the card's screen (the flag 1 of 0x15eeb4) waits while he is in 0x1d | Probably: starting a talk from inside another talk, a vendor or a vehicle; a frame of free input between the press and the scene | `gameplay_frame` 0x297f78; `pok_class1242_update_l11` L11:0x313290 (`pokitaru_jet.cpp`); `gml_class69_update_l13` L13:0x2bb068 (`gemlik_ship.cpp`), `vo_class1379_update_l17` L17:0x2ed018 (`veldin_orbit_ship.cpp`), `ril_class918_update_l5` L5:0x316ab8 (`rilgar_race_organiser.cpp`); `kal_class1455_update_l16` L16:0x2e6808 (`kalebo_race_organiser.cpp`; on a PAL 2.00 disc applied whatever this row says) |
 | 12 | Ratchet's tilt to the ground where he follows it (the ground mode +0x20b3, sub_00233440: on the hoverboard, states 0x3f / 0x70 / 0x71; in deep water with 0x13d4dc set; on the ground +0x308 marks): align_to_up's spring stiffer (0.8 of the frame time 0x15ed64 instead of 0.3, the damping kept at 0.3) and its speed capped at 1.0046 x 0x15ed6c (the original's cap 0: none) | Not understood: probably a tilt that runs away on the hoverboard over steep or broken ground | `sub_002163f0` 0x2163f0 |
-| 13 | The Hologuise (item kind 0x1f): put on beyond the sub-states 0..2 in the hero states 4, 9 and 0xe (+0x2084) instead of the sub-state 4 (+0x208c); hero_place stops its countdown (+0x22de: putting it on or off 18 frames after the press); and a state forced on Ratchet in the Hologuise (hero_set_state, which takes him out of it first, `hero_mode3_exit`) stays his state | Not understood in full: the disguise put on or off across a teleport or a forced state | `sub_0020fe30` 0x20fe30, `hero_place` 0x216f90, `hero_set_state` 0x2223f8 (and its copies) |
+| 13 | The Hologuise (item kind 0x1f): put on beyond the sub-states 0..2 in the hero states 4, 9 and 0xe (+0x2084) instead of the sub-state 4 (+0x208c); hero_place stops its countdown (+0x22de: putting it on or off 18 frames after the press); and a state forced on Ratchet in the Hologuise (hero_set_state, which takes him out of it first, `hero_mode3_exit`) stays his state (that last change, the forced state, is on a row of its own: [Bug Fixes](#bug-fixes), fix 3) | Not understood in full: the disguise put on or off across a teleport or a forced state | `sub_0020fe30` 0x20fe30, `hero_place` 0x216f90, `hero_set_state` 0x2223f8 (and its copies) |
 | 14 | The Decoy Glove's decoy: while Ratchet swims at the surface (state 0x31) within 1.5 of it, the decoy gets a push from his place (the event 0x10000, strength 1000, that the game's bumps use), so it moves off instead of staying in his way | Probably: a decoy that blocks Ratchet in the water | `decoy_object_update` 0x2c4380 (`decoy_obj.json` `host_ntsc`) |
 | 21 | Rilgar's water that rises and falls (class 831): it carries Ratchet swimming in it up as it rises (his water height +0x2f0 set to its surface while it is more than 0.1 from its target and he swims, +0x208c 0x11 / 0x12), and it holds still during a cutscene (game mode 2). On a PAL 2.00 disc this applies whatever this row says | Probably: Ratchet left under the surface of rising water | `ril_class831_update_l5` L5:0x30ca80 (`rilgar_water.cpp`) |
 | 23 | Giant Clank's pad (Quartu's class 1451, Veldin's finale's 1899): the press that turns Ratchet into Giant Clank first retires a moby still linked to the pad (its pvar +0x70, when alive) and, on Quartu, saves the pad's place as the checkpoint (`checkpoint_save` 0x284e50, the point 0.1 over the ground under the pad) before Ratchet is put there. On a PAL 2.00 disc this applies whatever this row says | Probably: Giant Clank's fight on Quartu restarted from the checkpoint before the pad, and a leftover moby of an earlier boarding | `clank_pad_update` (`shared_clank_pad.cpp`, the shared port of L15:0x2ed068 / L18:0x2fb868, which both levels run) |
@@ -805,8 +876,8 @@ The others, read in the North American and the 1.02 build's code (PAL disc 2.00,
 ## Bug Fixes
 
 The main menu's Options has a page **Bug Fixes**, right after Advanced, for small fixes of the original game's own bugs:
-the ones no later build of the game fixed (the 1.02 build's own fixes are [1.02 Fixes](#102-fixes)), each a row of its
-own, **Off / On**, off by default. With every row off the original's code runs and the game's memory is the same frame by
+each a row of its own, **Off / On**, off by default. Most were never fixed by a later build of the game; a fix of a later
+build is here when a player may want the original's behaviour on its own (the other ones are [1.02 Fixes](#102-fixes)). With every row off the original's code runs and the game's memory is the same frame by
 frame (RAC1_RAMHASH). Like the Advanced page's global rows they are settings of the whole game, kept in the preferences
 only (one `bugfix_<name> 0|1` line each in `advanced_options.txt`), never with a save, and changed on the main menu only
 (the pause menu has no Bug Fixes page), so a playthrough sees them from its start. The help box under the rows says what
@@ -823,6 +894,9 @@ belongs with the gameplay rows.
 |---|---|---|---|
 | 1 | Race Music After Quitting | Rilgar's hoverboard race: quitting from its results screen (game mode 4, kind 0, Cross) brings the planet's music back. The original never switches back there: the race organiser (class 918) restarts the level's music only for the race's other endings (its states 1 and 2, the call `music_track_request(0, 8)`; the 1.02 build added it to its state 3 too, [1.02 Fixes](#102-fixes) fix 22), so after a quit the race's track (track 2) kept playing on the planet (issue #132). The fix makes the same call at the quit: the level's music routine L5:0x28f5c8 with the track 0 (the level's music) as the next track, faded over through the track 8, as those endings do. Kalebo III's hoverbike race keeps the planet's music throughout and needs none | `screen_update` 0x202aa0 (kind 0, the quit's step 2), `bug_fixes_race_quit` |
 | 2 | Hydrodisplacer Faucets | The Hydrodisplacer's faucets (class 0x155) keep Ratchet (issue #131). In the faucet's states 0x38..0x3a the hero is pulled onto the faucet's origin (the ride: 0x217970 block 0x21969c, and Rilgar's and Hoven's own builds of it); coming from the side away from zero, the position, rounded toward zero, lands exactly on that origin (from the other side it stops one float step short). Where an edge of the faucet's collision passes through its origin (Rilgar's first faucet, Hoven's first) the hero's ground probe then misses both triangles: he drops 0.06 onto the floor and leaves the ride, and the Hydrodisplacer's hand (0x2df9a0) waits for him on a faucet, so the water stays and circle does nothing until he steps off and on again or draws the item again (oracle batch 330: the original code does the same on the same memory). The fix, before the hero's update, puts him one float step short of the origin on the side toward zero, on each axis where he is on it or within 0.01 of it on the other side, while he rides a faucet: the pull stops there, as it does coming from that side | `gameplay_frame` 0x297f78, before `hero_frame_update`: `bug_fixes_faucet_ride` |
+| 3 | Hologuise at the Race | A state forced on Ratchet while he wears the Hologuise is kept (issue #193). For a state the disguise does not have, the original takes the disguise off, which sets a state of its own over the one asked for: Rilgar's hoverboard race started in the Hologuise has Ratchet off the board. The 1.02 build puts the state asked for back; that line of its Hologuise changes ([1.02 Gameplay](#102-gameplay), fix 13) is on this row alone, off by default like the others, so the trick works as in the original unless the row is on | `hero_set_state` 0x2223f8 (the 1.02 build's 0x222d60), `gameplay102_mode3_left` |
+| 4 | Final Boss Music | Veldin's finale: the fight's own music plays. The level has a second song (track 2, its header's +0x150 / +0x154) and one music zone that starts it as Ratchet leaves the zone outwards. The North American data have the zone across the east edge of the fight's first arena, at (533.6, 630.6); both PAL discs, 1.00 and 2.00, have it on the south-west edge, at (498.2, 607.8), turned to face out of the arena towards the next ones. The zone's code and parameters are the same on the three discs. The fix tests Ratchet against the PAL zone; with PAL level data it changes nothing | `emitter_music_box_update` L18:0x306fe0, `bug_fixes_boss_music_zone` |
+| 5 | Distant Enemies | What the picture shows far away keeps moving (issue #192). The game updates a moby while its own 4:3 picture shows it (+0x31) or while the camera is within its update distance (+0x30, 64 for most enemies), so in the original nothing seen ever stands still. The widened view and the longer draw distances of the Level of Detail setting show mobys past both: those stood still, and an enemy hit from afar (with the Visibomb, say) stayed half way through its death until the camera came near. The fix updates every moby the widened pass drew. It is our picture's fault, not the original's, and it lets distant enemies act, so it is a row; with the original's view and distances it changes nothing | `moby_visible_queue` 0x250768, `mrp_lod_moby_seen` |
 
 The page is built as the Mods page: a copy of the Camera page with its settings widget in the tall box and a copy of the
 Options help label (its EE block 0xf1000..0xf2000, the Advanced block's free second half; its text ids 0x7b00..,

@@ -676,7 +676,8 @@ void main() { oCol = uColor; }
 """
 
 # ---------------------------------------------------------------------------
-# 4. mrp_tfrag_gpu.cpp compute shader
+# 4. mrp_tfrag_gpu.cpp compute shader (a copy without its comments: a change there goes here too; no fma, which a Vulkan
+# device may make a multiply and an add: RADV does)
 # ---------------------------------------------------------------------------
 MRP_TFRAG_CS = """#version 460
 layout(local_size_x = 64) in;
@@ -716,11 +717,32 @@ float addz(float a, float b) {
 }
 float subz(float a, float b) { return addz(a, -b); }
 float mulz(float a, float b) {
-    precise float x = ftz(a);
-    precise float y = ftz(b);
-    precise float p = x * y;
-    precise float e = fma(x, y, -p);
-    return chop(p, e);
+    uint ua = floatBitsToUint(a), ub = floatBitsToUint(b), sg = (ua ^ ub) & 0x80000000u;
+    int ea = int((ua >> 23) & 0xffu), eb = int((ub >> 23) & 0xffu);
+    if (ea == 255 || eb == 255) return ftz(a) * ftz(b);
+    if (ea == 0 || eb == 0) return uintBitsToFloat(sg);
+    uint hi, lo;
+    umulExtended((ua & 0x7fffffu) | 0x800000u, (ub & 0x7fffffu) | 0x800000u, hi, lo);
+    int e = ea + eb - 127;
+    uint m;
+    if ((hi & 0x8000u) != 0u) {
+        m = (hi << 8) | (lo >> 24);
+        ++e;
+    } else {
+        m = (hi << 9) | (lo >> 23);
+    }
+    if (e >= 255) return uintBitsToFloat(sg | 0x7f7fffffu);
+    if (e <= 0) return uintBitsToFloat(sg);
+    return uintBitsToFloat(sg | (uint(e) << 23) | (m & 0x7fffffu));
+}
+bool prod_le(float q, float d, float n) {
+    uint uq = floatBitsToUint(q), ud = floatBitsToUint(d), un = floatBitsToUint(n);
+    uint hi, lo;
+    umulExtended((uq & 0x7fffffu) | 0x800000u, (ud & 0x7fffffu) | 0x800000u, hi, lo);
+    int k = int(un >> 23) - int(uq >> 23) - int(ud >> 23) + 150;
+    uint mn = (un & 0x7fffffu) | 0x800000u;
+    uint nhi = mn >> (32 - k), nlo = mn << k;
+    return hi < nhi || (hi == nhi && lo <= nlo);
 }
 vec4 add4(vec4 a, vec4 b) { return vec4(addz(a.x, b.x), addz(a.y, b.y), addz(a.z, b.z), addz(a.w, b.w)); }
 vec4 mul4(vec4 a, vec4 b) { return vec4(mulz(a.x, b.x), mulz(a.y, b.y), mulz(a.z, b.z), mulz(a.w, b.w)); }
@@ -728,20 +750,21 @@ vec4 mul4s(vec4 a, float b) { return vec4(mulz(a.x, b), mulz(a.y, b), mulz(a.z, 
 float divz(float a, float b) {
     a = ftz(a);
     b = ftz(b);
-    precise float q = a / b;
-    if (isinf(q) || isnan(q) || q == 0.0) return ftz(q);
-    precise float r = fma(-q, b, a);
-    precise float q2 = fma(r, 1.0 / b, q);
-    float best = q2;
-    precise float br = abs(fma(-q2, b, a));
-    float qn = uintBitsToFloat(floatBitsToUint(q2) + 1u), qp = uintBitsToFloat(floatBitsToUint(q2) - 1u);
-    precise float rn = abs(fma(-qn, b, a));
-    precise float rp = abs(fma(-qp, b, a));
-    if (rn < br) { best = qn; br = rn; }
-    if (rp < br) best = qp;
-    precise float res = fma(-best, b, a);
-    if (res != 0.0 && ((res < 0.0) != (a < 0.0))) best = uintBitsToFloat(floatBitsToUint(best) - 1u);
-    return ftz(best);
+    precise float q0 = a / b;
+    if (isinf(q0) || isnan(q0) || q0 == 0.0) return ftz(q0);
+    uint sg = floatBitsToUint(q0) & 0x80000000u;
+    float n = abs(a), d = abs(b), q = abs(q0);
+    for (int i = 0; i < 4; ++i) {
+        if ((floatBitsToUint(q) & 0x7f800000u) == 0u) return uintBitsToFloat(sg);
+        if (prod_le(q, d, n)) break;
+        q = uintBitsToFloat(floatBitsToUint(q) - 1u);
+    }
+    for (int i = 0; i < 4; ++i) {
+        float q1 = uintBitsToFloat(floatBitsToUint(q) + 1u);
+        if (isinf(q1) || !prod_le(q1, d, n)) break;
+        q = q1;
+    }
+    return uintBitsToFloat(floatBitsToUint(q) | sg);
 }
 double dstep(double s) {
     uvec2 u = unpackDouble2x32(s);
@@ -761,7 +784,10 @@ double daddz(double a, double b) {
 }
 double dmulz(double a, double b) {
     precise double p = a * b;
-    precise double e = fma(a, b, -p);
+    precise double ca = a * 134217729.0LF, cb = b * 134217729.0LF;
+    precise double ah = ca - (ca - a), bh = cb - (cb - b);
+    precise double al = a - ah, bl = b - bh;
+    precise double e = ((ah * bh - p) + ah * bl + al * bh) + al * bl;
     return dchop(p, e);
 }
 float d2fz(double d) {

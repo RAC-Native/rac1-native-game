@@ -264,6 +264,12 @@ public:
                 ++frame.tags;
                 const uint8_t sb = in_sub ? static_cast<uint8_t>(cur + 1) : 0;
                 marks(addr, sb, in_sub);
+                // (the effects block's HUD part, MrpChainInput::keep: the substitute's not drawn, the real range's drawn as if alone)
+                sub_skip_ = false;
+                if ((in_sub || drop) && keep_at(addr, sb)) {
+                    if (in_sub) sub_skip_ = true;
+                    else sub_wide_ = sub_drop_ = false;
+                }
                 const bool dry = skip >= 0 && in.skips[static_cast<size_t>(skip)].dry;
                 if (skip >= 0) {
                     if (dry) ++frame.skipped_tags;
@@ -346,6 +352,7 @@ private:
     bool vu_kick_ = false;
     std::vector<bool> skip_started_;
     bool sub_wide_ = false, sub_drop_ = false;
+    bool sub_skip_ = false;  // (a substitute's HUD part: nothing of it drawn, MrpChainInput::keep)
     uint8_t fx_now_ = 0;
     uint32_t fx_id_ = 0;
     bool layer_now_ = false;
@@ -396,6 +403,15 @@ private:
     bool kicked_done_ = false;  // (vu7_kick: the kept batch's ADC flags already taken)
     bool vu7_kick(const uint8_t* d, uint32_t qwc);
 
+    // the tag at `addr` in a HUD part (MrpChainInput::keep) of the real chain (sb 0) or of substitute sb - 1
+    bool keep_at(uint32_t addr, uint8_t sb) const {
+        const MrpChainInput& in = *in_;
+        if (in.keep.empty()) return false;
+        auto it = std::upper_bound(in.keep.begin(), in.keep.end(), std::make_pair(sb, addr), [](const std::pair<uint8_t, uint32_t>& k, const MrpChainInput::Keep& r) {
+            return k.first != r.sub ? k.first < r.sub : k.second < r.first;
+        });
+        return it != in.keep.begin() && std::prev(it)->sub == sb && addr >= std::prev(it)->first && addr <= std::prev(it)->last;
+    }
     // the ranges the tag at `addr` is in (`sb`: the substitute's index + 1, 0 the real chain)
     void marks(uint32_t addr, uint8_t sb, bool in_sub) {
         const MrpChainInput& in = *in_;
@@ -489,7 +505,7 @@ void Reader::vif_stream(const uint8_t* p, uint32_t n, uint32_t i) {
 // panels draw with it).
 // orig: (host)
 void Reader::mscal(uint32_t code) {
-    const bool range = (fx_now_ != 0 || vu7_now_) && !sub_drop_;
+    const bool range = (fx_now_ != 0 || vu7_now_) && !sub_drop_ && !sub_skip_;
     kicks_dropped_ = !range;
     ++frame.program_runs;
     const uint64_t t0 = ctl::now();  // ((2026-10-30) the Wii U's timing: the run's time by program, its kicks apart)
@@ -680,7 +696,7 @@ void Reader::vertex_kick(const Vertex& vin, bool draw) {
     if (static_cast<int>(queue_.size()) < need) return;
     // kept: not a kick of program 7's kept batch (the MRP draws the batch from its input), not a kick of a program run only for
     // its GS state, not an effect of a real range a substitute stood in for (the substitute's are drawn)
-    const bool keep = draw && type != 0 && !(vu_kick_ && (vu7_drop_ || kicks_dropped_)) && !(sub_drop_ && fx_now_ != 0);
+    const bool keep = draw && type != 0 && !(vu_kick_ && (vu7_drop_ || kicks_dropped_)) && !(sub_drop_ && fx_now_ != 0) && !sub_skip_;
     if (draw && type != 0 && vu_kick_ && kicks_dropped_) ++frame.dropped_3d;
     if (keep) {
         if (scr_prim_ >= 0) screen_picture();  // (the frame's picture put back before this primitive)

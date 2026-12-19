@@ -3,6 +3,7 @@
 // block comments are Novalis's.
 #include <host/mod_code.h>
 #include <game/enhance/advanced.h>
+#include <game/enhance/quick_tap.hpp>
 #include <game/enhance/fixes102.h>
 #include <initializer_list>
 
@@ -1696,7 +1697,8 @@ void hero_input_update_l1() {
         if (hero_item_use() != 0) return;
         if (!on_aridia() && (hero_water_entry() != 0 || hero_water_air() != 0)) return;  // (not in Aridia's build)
         if (hero_try_item_stance() != 0) return;
-        if (((pressed() & 0x10) != 0 || (lwu(PAD + 0x1c4) & 0x10) != 0) && hero_view().slots[0].byte_3c != 2 && lw(OV(0x0015f594)) == 0) {
+        const auto select = quick_tap_decide((pressed() & 0x10) != 0 || (lwu(PAD + 0x1c4) & 0x10) != 0);
+        if (select.open && hero_view().slots[0].byte_3c != 2 && lw(OV(0x0015f594)) == 0) {
             const bool free_a = hero_view().byte_20ac == 0 || hero_view().form == 1 || hero_view().half_1b2 != 0;
             const bool free_b = hero_view().byte_20a7 == 0 || hero_view().form == 1 || hero_view().half_1b2 != 0;
             const uint32_t mode = hero_view().form;
@@ -1713,9 +1715,9 @@ void hero_input_update_l1() {
         }
         timer_tick_i16(hero_view().half_22d4.ref());
         timer_tick_i16(hero_view().half_22d6.ref());
-        if ((pressed() & 0x10) != 0) hero_view().half_22d4 = static_cast<uint32_t>(frame_scale_i(0x14));
+        if (select.classic && (pressed() & 0x10) != 0) hero_view().half_22d4 = static_cast<uint32_t>(frame_scale_i(0x14));
         const bool select_released = (hero_view().field_at<uint64_t>(offsetof(Hero, pad_22d0)) >> 32) != 0 && (lwu(PAD + 0x1b8) & 0x10) != 0;
-        if (select_released) {  // select released in the window
+        if (select.classic && select_released) {  // select released in the window
             if (hero_view().half_22d6 == 0) {
                 hero_view().half_22d6 = static_cast<uint32_t>(frame_scale_i(0x14));
             } else {

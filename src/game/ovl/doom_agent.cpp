@@ -6,6 +6,7 @@
 // +0x10 the last contact point (its normal +0x20), +0x30 the glove moby, +0x34 the glow timer, +0x38
 // the bounce / spawn timer (u16), +0x3a a flag (the throw is under way), +0x3c the agents spawned.
 // The draw callback 0x2c7df8 (two crossed discs at the contact point) is queued by the collision step.
+#include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/collision/collision.h>
@@ -487,7 +488,7 @@ void doom_agent_update(uint32_t m) {
         int32_t v0;
         if (timer_tick_i16(ee_ref<int16_t>(pv + 0x38)) != 0) {
             int32_t n = 0;
-            for (uint32_t v = lwu(OV(0x0015ffe4)); v != 0; v = lwu(v + 0x28)) {
+            for (uint32_t v = lwu(OV(0x0015ffe4)); v != 0; v = moby_next(v)) {
                 if (lh(v + 0xa6) == 0xba && (lbu(v + 0x20) & 0xf0u) != 0xf0u) ++n;
             }
             if (n < 8) {

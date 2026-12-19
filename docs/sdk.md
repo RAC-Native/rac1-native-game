@@ -46,7 +46,8 @@ Contents:
 | 16 | the first with the free hoverboard | the hoverboard outside a race: `board_rule`, `board_return`, `board_fall`, `board_touching`, `RAC1_BOARD_*` ([The hoverboard outside a race](#the-hoverboard-outside-a-race-abi-16)) |
 | 17 | the first with fresh sections | a section put back as at its first entry: `section_reset`; level.txt's `fresh` ([Putting a section back](#putting-a-section-back-abi-17)) |
 | 18 | the first with Giant Clank's energy | Giant Clank's energy: `hero_energy`, `RAC1_GIANT_ENERGY_MAX` ([Hero modes](#hero-modes-abi-12)) |
-| 19 | this one | the mod's other music: `music_track`, `music_track_now`; level.txt's `music_track` lines ([Music tracks](#music-tracks-abi-19)) |
+| 19 | 0.8.x | the mod's other music: `music_track`, `music_track_now`; level.txt's `music_track` lines ([Music tracks](#music-tracks-abi-19)) |
+| 20 | `native/1.0` (this one) | typed reads and writes of what plugins read through `api->ram`: `moby_pos` .. `level_path`, `RAC1_AXIS_*`, `RAC1_MOBY_HIDDEN`; `RAC1_MOD_DECLARE_ABI_MIN` ([Typed reads and writes](#typed-reads-and-writes-abi-20)) |
 
 How compatibility works:
 
@@ -665,6 +666,33 @@ static void challenge_end(void)   { if (api->abi >= 19) api->music_track(NULL, 6
 
 The log says what plays: `[music_track] "fight" plays (sectors ...)`, `[music_track] the level's music again`.
 
+### Typed reads and writes (ABI 20)
+
+On `native/1.0` only (0.8.x is ABI 19). The first step of 1.0's typed API (rac-engine `docs/modding.md`, section 13):
+what a plugin read and wrote through `api->ram` and `sw` / `sb` / `swf` at fixed places, as named services. Each does the
+same reads and writes, in the same order, as the raw access it names (writes journaled as `sw`'s are), so a plugin moved
+to them behaves the same; on a game whose memory is laid out otherwise, they give the same answers from that game's own
+storage, which the raw offsets cannot. Test `RAC1_API_HAS(api, moby_pos)` first. A moby is any moby's address (not
+checked to be a live one, as the raw access was not); an address the game's memory does not hold reads 0 and is not written.
+
+| Area | Services | Was |
+|---|---|---|
+| a moby | `moby_pos`, `moby_set_pos` (axes `RAC1_AXIS_X/Y/Z/ALL`; call `moby_moved` after, as before), `moby_yaw`, `moby_set_yaw`, `moby_state`, `moby_set_state`, `moby_flags` (`RAC1_MOBY_HIDDEN`), `moby_class`, `moby_uid` | +0x10, +0x48, +0x20, +0x34, +0xa6, +0xb2 |
+| its class's values | `moby_has_pvars`, `moby_pvar`, `moby_pvarf`, `moby_set_pvar`, `moby_set_pvarf` | +0x78 and the pvars' offsets |
+| the hero | `hero_state`, `hero_item`, `hero_set_health` | the hero's addresses |
+| the items | `item_owned`, `item_set_owned` (no HUD message, no weapon given: `weapon_allow` / `weapon_equip` for that), `item_gold`, `item_text_id` | the items' bytes |
+| the texts | `game_language` (1 English .. 5 Italian), `text_count`, `text_at`, `text_find` (the game's bytes, not ASCII: accented letters are 0x80..0xac) | the text table |
+| the level | `level_current`, `grind_rail_count`, `grind_rail`, `level_path_count`, `level_path` (the game's own rails and paths; `rail_find` for level.txt's) | the level's tables |
+
+`RAC1_MOD_DECLARE_ABI_MIN(n)`, in place of `RAC1_MOD_DECLARE_ABI()`, declares the oldest ABI the plugin runs on: a
+plugin that tests `RAC1_API_HAS` before each newer service and does without it then loads on an older game too
+(`rac1_mod` is unchanged since ABI 13). Daino's Arena (`examples/night-arena/`) uses the typed services on `native/1.0`.
+
+```c
+float p[3];
+if (RAC1_API_HAS(api, moby_pos) && api->moby_pos(obj, p)) { p[2] += 1.0f; api->moby_set_pos(obj, p, RAC1_AXIS_Z); api->moby_moved(obj); }
+```
+
 ### Saving (ABI 15)
 
 Test `api->abi >= 15` (or `RAC1_API_HAS(api, game_save)`) first. A plugin can save the game, as leaving a planet does: into
@@ -990,7 +1018,8 @@ typedef struct rac1_ray_hit {       /* (ABI 2) collide_ray */
 
 ## The game's memory
 
-> **Planned for 1.0: offsets give way to a typed API.** Version 1.0 makes the game fully native ([#145](https://github.com/RAC-Native/rac1-native-game/issues/145)):
+> **Planned for 1.0: offsets give way to a typed API.** Begun on `native/1.0`: ABI 20's [typed reads and writes](#typed-reads-and-writes-abi-20)
+> name what plugins read by offset; use them where they exist. Version 1.0 makes the game fully native ([#145](https://github.com/RAC-Native/rac1-native-game/issues/145)):
 > no emulated PS2 memory, so no `api->ram`, no game addresses and no moby offsets. A typed API on moby handles (class,
 > state, position, rotation, pvars, ...) replaces them, as a new ABI. Mods that read or write the game's memory by
 > address or offset (`rac1_lw` / `rac1_lh` / `rac1_lb` / `rac1_lwf`, `sw` / `sh` / `sb` / `swf`, `ov`, `ee_alloc`, the

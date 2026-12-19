@@ -2,6 +2,7 @@
 // level_file.h, level_gameplay.h, level_collision.h); which parts of the base level are kept follows what the game's
 // level setup (src/game/ovl/level_setup.cpp, level_load.cpp) reads.
 #include "level_compose.h"
+#include "mod_cookers.h"
 
 #include "level_music.h"
 #include "level_pictures.h"
@@ -14,6 +15,7 @@
 #include <formats/scene_wad.h>
 #include <formats/wad_encode.h>
 #include <formats/world_mrp.h>
+#include <io/asset_paths.h>
 #include <game/enhance/pool.h>
 #include <platform/platform.h>
 #include <runtime/kernel/disc.h>
@@ -3312,8 +3314,27 @@ bool compose_imports(const LevelTxt& lt, int base, const fs::path& out_dir, Log&
 
 }  // namespace
 
-// orig: (host) see level_compose.h
+// orig: (host) see level_compose.h: the setup's entry, through the engine's cooker interface (mod_cookers.h): the check
+// first (unless `force`), then the level cooker's cook, which is compose_level_build below
 bool compose_level_mod(const std::string& folder, bool force) {
+    if (!force) {
+        ModInfo m;
+        m.folder = folder;
+        m.dir = mods_dir() / folder;
+        if (mods_manifest_read(m) && m.level && mods_level_build_check(m).empty()) {
+            std::cout << "[compose] " << folder << ": up to date\n";
+            return true;
+        }
+    }
+    rac::content::CookRequest r;
+    r.mod_dir = mods_dir() / folder;
+    r.build_dir = mods_level_build_dir(folder);
+    r.data_root = io::asset_path("");
+    return level_cooker().cook(r).ok;
+}
+
+// orig: (host) see level_compose.h
+bool compose_level_build(const std::string& folder) {
     ModInfo m;
     m.folder = folder;
     m.dir = mods_dir() / folder;
@@ -3326,10 +3347,6 @@ bool compose_level_mod(const std::string& folder, bool force) {
         return false;
     }
     const fs::path out_dir = mods_level_build_dir(folder);
-    if (!force && mods_level_build_check(m).empty()) {
-        std::cout << "[compose] " << folder << ": up to date\n";
-        return true;
-    }
     Log log;
     log.say(fmt("%s: the level \"%s\" (format %d) on level %d", folder.c_str(), m.level_id.c_str(), m.level_format, m.level_base));
     const fs::path ldir = m.dir / "level";

@@ -4,7 +4,9 @@ The game's code is ported (see the [Port inventory](port-inventory.md)), but muc
 where the original keeps it: in the original's emulated memory (the EE's 32 MB and the 16 KB scratchpad at 0x70000000), read
 and written through `OV()`, `lwu`, `V()` and the overlay maps' translation. The native 1.0 track moves that state onto
 native data in stages; version 1.0 is the build with no emulated memory left. This page says where the move stands after
-stage 5 (the collision, the level data and the overlay's static tables). The bridge guard (`RAC1_BRIDGE_GUARD`,
+stage 5 (the collision, the level data and the overlay's static tables), with stage 6's objects (the cameras, below) and the
+first words of stage 7's mobys (state of 2026-12-14, `native/1.0` b823054). The emulated memory itself, its journal and
+the accessors are the shared engine's `rac::ps2` now (`engine/src/rac/ps2/ee_memory.*`, [The shared engine](engine.md)). The bridge guard (`RAC1_BRIDGE_GUARD`,
 [Environment variables](env-vars.md)) is how each claim below is checked at run time: its census counts every access to a
 range of emulated memory by function, its trap stops the game at the first access outside the bridge's own code.
 
@@ -17,6 +19,7 @@ range of emulated memory by function, its trap stops the game at the first acces
 | A query's results: the last hit, its triangle, the moby hit list | native state (`src/game/collision/collision_state.h`), read through `collision.h` | the EE words are written only by a flush of the whole state where something looks at memory (the RAM hash and its dump, the dev menu's state snapshot, the oracle after each compared port run); a hit list of 128 mobys or more overflows into the contact ring's words, as the original's does |
 | The level data's records: paths, shapes, volumes, level camera placements, grind rails | native records in a registry per level, world section and session (`src/game/level/level_registry.h`), found by their EE address and read through `level_read.h` / `level_data.h`; the table lookups answer from the current registry | the records' EE image: every run-time writer writes the record and its EE words together (`level_write.h`), because a record's EE address is game state (moby variables hold it) and plugins read paths and rails at those addresses |
 | The zone grid and the camera-volume grid | host copies parsed from the EE grids, keyed by the grids' pointer words (`src/game/level/level_grids.h`) | the grids' bytes and their pointer words (the keys) |
+| Three words of each moby (stage 7b, opt-in): the update chain's link `+0x28`, the last collision query's stamp `+0x9c`, the posed-joint cache's key `+0xa8` | read and written through `moby_fields.h` (`moby_next`, `moby_query_stamp`, `moby_pose_key`: 63 sites); with `RAC1_MOBYS=native`, host arrays by slot for the level's moby array (`src/game/ovl/mobys_state.h`), from the end of the level's load to where the level is left; `RAC1_MOBYS_CHECK=1` checks them | the default is still `ee`; with `native`, the records' bytes are an image, written where something reads emulated memory (the RAM hash, the state snapshot, a plugin's callback, a record copied whole, the oracle) |
 | The overlay's static tables TALK, CLSR, CAMT, HNDL | the level cache's tables chunk, held from the level's overlay load (`src/game/ovl/cached_tables.h`) | read from EE memory where a level has no cache file of its own: the title (the boot module), a level mod's composed overlay, a session's own copy of the camera types, `RAC1_LEVEL_CACHE=0` |
 | `wad_decompress`'s input | a host buffer filled on the original's transfer schedule | one 16 KB copy of that buffer to the scratchpad at each exit, because posing, skinning and the drawing passes read the words it leaves there |
 

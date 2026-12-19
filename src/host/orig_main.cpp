@@ -44,16 +44,20 @@
 //   RAC1_VIEW_AT=ex,ey,ez,ax,ay,az (testing: the host view fixed at that eye looking at that point)
 //   RAC1_MRP=1 (the Modern Rendering Pipeline for the mobys, the world and the sky: RAC1_MOBY_MRP=1 + RAC1_WORLD_MRP=1; either set
 // explicitly decides for its part)
+#include <game/ovl/mobys_state.h>
+#include <game/ovl/frame_stages.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <runtime/ee/ps2_fpu.h>
 #include <io/asset_paths.h>
 #include <algorithm>
+#include <cctype>
 #include <array>
 #include <cmath>
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
 
+#include <bitset>
 #include <chrono>
 #include <ctime>
 #include <cstdio>
@@ -82,10 +86,12 @@
 #include "host_language.h"
 #include "dualsense.h"
 #include "rumble.h"
+#include "pad_choose.h"  // (the engine's gamepad choice, rac-engine docs/pad-choose.md; older engines: every pad)
 
 #include <atomic>
 #include <mutex>
 
+#include <game/enhance/options_ui.hpp>
 #include <game/enhance/session.h>
 #include <game/save/save_system.h>
 #include <game/enhance/section_world.h>
@@ -96,6 +102,7 @@
 #include <game/enhance/hero_modes.h>
 #include <host/level_slots.h>
 #include <host/mod_code.h>
+#include <host/edit_mode.h>
 #include <host/host_window.h>
 #include <host/host_gpu_watch.h>
 #include <game/enhance/controls.h>
@@ -171,6 +178,13 @@
 #include <runtime/gs/gs_emu.h>
 #include <runtime/gs/static_geom_cache.h>
 #include <runtime/vk/vk_context.h>
+#include <runtime/vk/vk_backend.h>
+#if defined(RAC1_HAVE_D3D12)
+namespace rac1 {
+void register_d3d12_shaders();  // (made when the game is built: tools/gen_d3d12_shaders.py)
+bool graphics_d3d12_chosen();   // (src/game/enhance/graphics.cpp)
+}
+#endif
 #include <runtime/vk/vk_shaders.h>
 #include <runtime/iop/snd989_iop.h>
 #include <game/enhance/voice_language.h>
@@ -183,12 +197,15 @@
 #include <runtime/kernel/ee_copy.h>
 #include <runtime/ee/ee_timer.h>
 #include <game/ovl/vsync_callback.h>
+#include <game/ovl/credits_tr.h>
 #include <game/ovl/vendor_frame.h>
 #include <runtime/kernel/disc.h>
 #include <runtime/kernel/mods.h>
 #include <runtime/kernel/ee_memory.h>
 #include <runtime/level/level_loader.h>
 #include "host_priority.h"
+#include <host/menu_pointer.h>
+#include <rac/ui/cursor.h>
 #include "host_input.h"
 #if defined(__WIIU__)
 rac1::host_input::HostState rac1_wiiu_pad_state();  // ports/wiiu/game/wiiu_input.cpp: the GamePad and the Pro / Classic controllers
@@ -220,11 +237,23 @@ extern std::vector<std::pair<uint32_t, uint32_t>> g_world_pass_ranges;
 #include <_devtools/item_give_quiet.h>  // (header only: also without the dev tools)
 #ifdef RAC1_DEVTOOLS
 #include <_devtools/dev_menu.h>
+#include <_devtools/dev_hero_footprint.h>
+#include <_devtools/dev_save_map.h>
+#include <game/net/players.h>
+#include <_devtools/dev_rollback_probe.h>
+#if defined(RAC1_NET_LOBBY)
+#include <game/net/net_play.h>  // (testing: online play's lockstep, -DRAC1_NET_LOBBY=ON)
+#include <game/net/mp_page.h>   // (the Multiplayer page)
+#include <game/net/room_menu.h>  // (free mode: a player's own pause menu)
+#endif
 #include <_devtools/dev_unlocks.h>
 #endif
 
 using namespace rac1;
 namespace rac1 {
+void vibration_take_player(int player, VibeOut& out);  // (vibration.cpp, as the next)
+void vibration_set_dualsense_players(uint32_t players);
+extern int (*g_controls_player_hook)(int* device);  // (controls.cpp)
 // orig: (host) Vulkan, right after the frame's begin (nothing recorded yet binds the ray tracing's set): the change mrp_rt_level /
 // mrp_rt_level_drop asked during a frame made (mrp_rt.cpp; declared here)
 void mrp_rt_frame_begin();
@@ -237,6 +266,9 @@ bool audio_out_hp();
 namespace rac1 {
 int advanced_audio_channels();  // advanced.cpp: Options > Sound's 5.1 / 7.1 (the device's channels)
 extern void (*g_advanced_audio_reopen)(int channels);
+extern int (*g_split_menu_kind_hook)(int view);  // (game_frame.cpp)
+extern bool (*g_split_menu_layer_hook)(int view, bool begin);
+extern bool g_split_par_ok;  // (a local split screen, not the network's)
 bool advanced_audio_hp();  // advanced.cpp: Options > Sound's Mix: High Precision
 extern void (*g_advanced_audio_mix)(bool hp);
 bool exit_menu_take();  // exit_menu.cpp: the main menu's Exit confirmed (once)
@@ -271,11 +303,12 @@ namespace {
 // variable but the player-facing ones below is removed from the environment before anything reads it (this runs before
 // the C++ static initialisers, which read some of them).
 bool g_debug_tools = false;   // the debug tools asked for
-bool g_test_switches = false; // the RAC1_* testing variables and --level honoured (headless, or the debug tools)
+bool g_test_switches = false; // the RAC1_* testing variables and --level honoured (headless, the debug tools, or RAC1_TESTING=1)
 constexpr const char* PLAYER_ENV[] = {
     "RAC1_DEBUG_TOOLS", "RAC1_HEADLESS", "RAC1_NO_GRAPHICS", "RAC1_ISO", "RAC1_MEMCARD_DIR", "RAC1_SAVES_DIR", "RAC1_SAVE_FORMAT", "RAC1_ADVANCED_FILE", "RAC1_GRAPHICS_FILE", "RAC1_CONTROLS_FILE",
     "RAC1_RENDERER", "RAC1_GPU", "RAC1_RELAUNCHED", "RAC1_WINDOW", "RAC1_FULLSCREEN", "RAC1_VSYNC", "RAC1_FPS_CAP", "RAC1_NO_AUDIO", "RAC1_AUDIO_DEVICE",
     "RAC1_AUDIO_PERIOD_MS", "RAC1_AUDIO_PERIODS", "RAC1_MOVIE_VOLUME", "RAC1_PRIORITY", "RAC1_IOP_MIRROR",
+    "RAC1_DUALSENSE_BT",  // (0: Windows, a Bluetooth DualSense left to DirectInput: docs/input.md)
     "RAC1_PROGRESS",  // (where progress.json goes for the launcher, or 0: docs/launcher.md)
     "RAC1_MODS", "RAC1_MODS_FILE",  // (0: every mod off; the Mods menu's choices file: docs/mods.md)
     "RAC1_PYTHON",  // (set by tools/setup.py for the setup mode: the Python it runs the overlay matcher with)
@@ -289,12 +322,23 @@ void debug_tools_gate_args(int argc, char** argv) {
     g_debug_tools = env != nullptr && std::atoi(env) != 0;
     for (int i = 1; argv != nullptr && i < argc; ++i)
         if (argv[i] != nullptr && std::strcmp(argv[i], "--debug-tools") == 0) g_debug_tools = true;
-    // (RAC1_NO_GRAPHICS is a headless run: kept whatever the gate decides, never a window instead)
-    g_test_switches = g_debug_tools || std::getenv("RAC1_HEADLESS") != nullptr || std::getenv("RAC1_NO_GRAPHICS") != nullptr;
+    // (RAC1_NO_GRAPHICS is a headless run: kept whatever the gate decides, never a window instead; RAC1_TESTING=1: the
+    // testing switches honoured without the debug menu, as a player's window has it: the PC's runs of the game's own
+    // menus, docs/multiplayer-menus.md 6)
+    const char* testing = std::getenv("RAC1_TESTING");
+    g_test_switches = g_debug_tools || std::getenv("RAC1_HEADLESS") != nullptr || std::getenv("RAC1_NO_GRAPHICS") != nullptr ||
+                      (testing != nullptr && std::atoi(testing) != 0);
     if (g_test_switches) return;
+    // the setup mode (--setup / -s) keeps RAC1_MODS_DIR: a tool (the engine's editor, its cooker) composes a mods folder
+    // that is not the game's own; the game itself, in a window, still drops it (docs/mods.md)
+    bool setup = false;
+    for (int i = 1; argv != nullptr && i < argc; ++i)
+        if (argv[i] != nullptr && (std::strcmp(argv[i], "--setup") == 0 || std::strcmp(argv[i], "-s") == 0)) setup = true;
     std::vector<std::string> drop;
     for (const std::string& name : rac1::platform::environment_names("RAC1_"))
-        if (std::none_of(std::begin(PLAYER_ENV), std::end(PLAYER_ENV), [&name](const char* n) { return name == n; })) drop.push_back(name);
+        if (std::none_of(std::begin(PLAYER_ENV), std::end(PLAYER_ENV), [&name](const char* n) { return name == n; }) &&
+            !(setup && name == "RAC1_MODS_DIR"))
+            drop.push_back(name);
     for (const std::string& n : drop) {
         std::fprintf(stderr, "[orig] %s ignored: testing switches need --debug-tools (or RAC1_DEBUG_TOOLS=1)\n", n.c_str());
         rac1::platform::unset_environment(n.c_str());
@@ -409,6 +453,9 @@ void vsync_passed() {
     }
     float movie_gl = 1.0f, movie_gr = 1.0f;
     snd989_movie_gain(movie_gl, movie_gr);  // (the IRX's volumes of the movie's voices, not unity)
+#ifdef RAC1_DEVTOOLS
+    if (!rac1::mp::players_movie_mine()) movie_gl = movie_gr = 0.0f;  // (free mode, F7 part 5: another player's movie is not heard here; its samples are still taken, the player's clock goes on)
+#endif
     int16_t movie[800 * 2];
     const int movie_frames = movie_hw_audio_take(movie, 800);
     if (mp != nullptr) snd989_movie_add_multi(mp, multi_ch, movie, movie_frames, movie_gl, movie_gr);
@@ -588,6 +635,10 @@ static void moby_skips_note_undrawn() {
 }
 // orig: (host) a vsync wait inside a blocking loop (ee_thread_vsync): the chain a Kicked wait sent, then the vsync's work
 void blocking_loop_vsync(rac1::EeVsyncFrame kind) {
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+    // (free mode's own pause menu waits for one as it starts, 0x276368: not the world's, whose sounds and timer step once a tick)
+    if (rac1::mp::room_menu_in()) return;
+#endif
     if (kind == rac1::EeVsyncFrame::Kicked) {
         const uint32_t idx = lwu(OV(0x001611d0));
         g_loop_kicked = KickedChain{lwu(OV(0x001611b8) + (idx & 1) * 4), lwu(OV(0x001611c0))};
@@ -602,6 +653,7 @@ static void ram_hash_frame(FILE* f, uint64_t frame) {
     inventory_state_flush();  // (the inventory's host copy written to its EE image: inventory_state.h; RAC1_INVENTORY=native only)
     hero_state_flush();  // (and the hero's object: hero_state.h; RAC1_HERO=native only)
     cameras_state_flush();  // (and the cameras' object: cameras_state.h; RAC1_CAMERAS=native only)
+    mobys_state_flush();  // (and the mobys' native words: mobys_state.h; RAC1_MOBYS=native only)
     static std::vector<uint64_t> h;
     h.assign(8192 + 4, 0);
     auto hash_page = [](const uint8_t* p) {
@@ -1142,18 +1194,15 @@ struct FrozenFrame {
         if (vk_tex.image != VK_NULL_HANDLE) rac1::vk::destroy_image_now(vk_tex);
         if (rac1::vk::is_active()) w = h = 0;
     }
-    void capture(int cw, int ch) {
-        if (rac1::vk::is_active()) {
-            if (vk_tex.image == VK_NULL_HANDLE || cw != w || ch != h) {
-                w = cw;
-                h = ch;
-                rac1::vk::create_image(static_cast<uint32_t>(w), static_cast<uint32_t>(h), VK_FORMAT_R8G8B8A8_UNORM,
-                                       VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                                       VK_IMAGE_ASPECT_COLOR_BIT, vk_tex);
-            }
-            rac1::vk::blit_image(rac1::vk::main_color_image(), 0, 0, w, h, vk_tex, 0, 0, w, h, VK_FILTER_NEAREST);
-            return;
-        }
+    void vk_size(int cw, int ch) {
+        if (vk_tex.image != VK_NULL_HANDLE && cw == w && ch == h) return;
+        w = cw;
+        h = ch;
+        rac1::vk::create_image(static_cast<uint32_t>(w), static_cast<uint32_t>(h), VK_FORMAT_R8G8B8A8_UNORM,
+                               VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                               VK_IMAGE_ASPECT_COLOR_BIT, vk_tex);
+    }
+    void gl_size(int cw, int ch) {
         if (fbo == 0) {
             glGenFramebuffers(1, &fbo);
             glGenTextures(1, &tex);
@@ -1167,9 +1216,30 @@ struct FrozenFrame {
             glBindFramebuffer(GL_FRAMEBUFFER, fbo);
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
         }
+    }
+    void capture(int cw, int ch) {
+        if (rac1::vk::is_active()) {
+            vk_size(cw, ch);
+            rac1::vk::blit_image(rac1::vk::main_color_image(), 0, 0, w, h, vk_tex, 0, 0, w, h, VK_FILTER_NEAREST);
+            return;
+        }
+        gl_size(cw, ch);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
         glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
+    // the part (x0, y0)..(x1, y1) of the picture over the whole of a `dw` x `dh` frame (a split screen's view of the pause menu)
+    void blit_part(int x0, int y0, int x1, int y1, int dw, int dh) const {
+        const bool same = x1 - x0 == dw && y1 - y0 == dh;
+        if (rac1::vk::is_active()) {
+            rac1::vk::blit_image(const_cast<rac1::vk::GpuImage&>(vk_tex), x0, y0, x1, y1, rac1::vk::main_color_image(), 0, 0, dw, dh,
+                                 same ? VK_FILTER_NEAREST : VK_FILTER_LINEAR, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            return;
+        }
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+        glBlitFramebuffer(x0, y0, x1, y1, 0, 0, dw, dh, GL_COLOR_BUFFER_BIT, same ? GL_NEAREST : GL_LINEAR);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
     }
     void blit_to_screen() const {
@@ -1206,6 +1276,136 @@ struct LazyShown {
     }
 };
 LazyShown g_lazy_shown;
+
+// Local split screen (docs/multi-hero-n.md 12, S1; testing, the extra heroes' RAC1_MULTIHERO_SPLIT): each view drawn as a
+// whole frame by the usual draw (a path that is proven), copied into its part of a picture of the window's size, the
+// picture put on the window once all views are in, then the debug menu over it. Two views: top and bottom, each drawn
+// at its own size (the window's width, half its height: a 2:1 view, HUD whole); three or four: quarters, each its frame
+// scaled to half. Vulkan: each view is a frame of its own that is not shown (rac::vk::begin_view_frame: what the drawers keep per
+// frame stays the view's), the composed picture put on the window's frame after them. `g_split_overlay_off`: the views' draws leave out the debug menu
+// and the screenshots (drawn once, over the composed picture)
+struct SplitCompose {
+    GLuint tex = 0, fbo = 0;
+    rac1::vk::GpuImage vk_tex{};
+    bool vk_clear = false;  // the Vulkan picture made dark at the next copy into it (inside a frame)
+    int w = 0, h = 0;
+    void vk_reset() {
+        if (vk_tex.image != VK_NULL_HANDLE) rac1::vk::destroy_image_now(vk_tex);
+        if (rac1::vk::is_active()) w = h = 0;
+    }
+    // `clear` false: the parts keep the last composed views (a host frame with no new game frame redraws view 1 alone)
+    void begin(int win_w, int win_h, bool clear = true) {
+        if (rac1::vk::is_active()) {
+            if (vk_tex.image == VK_NULL_HANDLE || w != win_w || h != win_h) {
+                clear = true;
+                w = win_w;
+                h = win_h;
+                rac1::vk::create_image(static_cast<uint32_t>(w), static_cast<uint32_t>(h), VK_FORMAT_R8G8B8A8_UNORM,
+                                       VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                                       VK_IMAGE_ASPECT_COLOR_BIT, vk_tex);
+            }
+            vk_clear = clear;
+            return;
+        }
+        if (tex == 0 || w != win_w || h != win_h) {
+            clear = true;
+            if (tex == 0) glGenTextures(1, &tex), glGenFramebuffers(1, &fbo);
+            glBindTexture(GL_TEXTURE_2D, tex);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, win_w, win_h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glBindTexture(GL_TEXTURE_2D, 0);
+            glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            w = win_w;
+            h = win_h;
+        }
+        if (!clear) return;
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glDisable(GL_SCISSOR_TEST);
+        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
+    // the window's picture (the view just drawn, `src_w` x `src_h` at its bottom-left) into view v's part (1-based) of
+    // `views` (bottom-left origin: view 1 on top). Two views are drawn at their own size, half the window's height (the
+    // prepare's split_half): copied as they are; three or four are whole frames, scaled to half
+    static void part(int v, int views, int w, int h, int& dx0, int& dy0, int& dx1, int& dy1) {
+        dx0 = 0, dy0 = 0, dx1 = w, dy1 = h;
+        if (views == 2 && rac1::g_split_layout == 0) {  // (side by side, G3: view 1 on the left)
+            dx0 = v == 1 ? 0 : w - w / 2, dx1 = dx0 + w / 2;
+        } else if (views == 2 && rac1::g_split_layout == 1) {  // (top and bottom: view 1 on top)
+            dy0 = v == 1 ? h - h / 2 : 0, dy1 = dy0 + h / 2;
+        } else {
+            const int col = (v - 1) % 2, row = (v - 1) / 2;
+            dx0 = col * (w / 2), dx1 = dx0 + w / 2;
+            dy0 = row == 0 ? h - h / 2 : 0, dy1 = dy0 + h / 2;
+        }
+    }
+    void take(int v, int views, int src_w, int src_h) {
+        int sx0 = 0, sy0 = 0, sx1 = src_w, sy1 = src_h, dx0, dy0, dx1, dy1;
+        part(v, views, w, h, dx0, dy0, dx1, dy1);
+        if (rac1::vk::is_active()) {  // (the view's frame, still open: its colour image, the rows bottom-up as OpenGL's)
+            if (vk_clear) {
+                vk_clear = false;
+                rac1::vk::end_rendering();
+                rac1::vk::transition_image(rac1::vk::cmd(), vk_tex, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+                const VkClearColorValue dark{{0.0f, 0.0f, 0.0f, 1.0f}};
+                const VkImageSubresourceRange all{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+                vkCmdClearColorImage(rac1::vk::cmd(), vk_tex.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &dark, 1, &all);
+            }
+            const bool same = sx1 == dx1 - dx0 && sy1 == dy1 - dy0;
+            rac1::vk::blit_image(rac1::vk::main_color_image(), sx0, sy0, sx1, sy1, vk_tex, dx0, dy0, dx1, dy1, same ? VK_FILTER_NEAREST : VK_FILTER_LINEAR);
+            return;
+        }
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
+        glDisable(GL_SCISSOR_TEST);
+        glBlitFramebuffer(sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
+    void keep(FrozenFrame& f) {  // the composed picture as the last shown, not yet on the window (a frame completed the host frame after)
+        if (rac1::vk::is_active()) {  // (in the last view's frame, still open)
+            f.vk_size(w, h);
+            rac1::vk::blit_image(vk_tex, 0, 0, w, h, f.vk_tex, 0, 0, w, h, VK_FILTER_NEAREST);
+            return;
+        }
+        f.gl_size(w, h);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, f.fbo);
+        glDisable(GL_SCISSOR_TEST);
+        glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
+    void put() {  // the composed picture on the window
+        if (rac1::vk::is_active()) {  // (the window's own frame: the last view's ended by it)
+            rac1::vk::begin_frame(w, h, 0.0f, 0.0f, 0.0f, 1.0f);
+            rac1::vk::blit_image(vk_tex, 0, 0, w, h, rac1::vk::main_color_image(), 0, 0, w, h, VK_FILTER_NEAREST,
+                                 VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            return;
+        }
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+        glDisable(GL_SCISSOR_TEST);
+        glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
+};
+SplitCompose g_split;
+SplitCompose g_split_done;  // (a composed picture completed beside the next update, put on the window at that host frame's end)
+bool g_split_overlay_off = false;
+// free mode's own pause menu (15.16): the room menu's frame is drawn over the world's picture of this very host frame, kept as `last_shown`
+// (RAC1_ROOM_MENU_LIVE=0: the still picture the menu opened on)
+bool g_room_live_bg = false;
+// the pause menu in a split screen (Daino, 12/12, as Deadlocked's): the one menu's frame drawn once for each view, at the view's
+// size, over that view's part of the picture the menu opened on. The view being drawn (1-based; 0: none), and of how many
+int g_split_menu_view = 0, g_split_menu_views = 0;
+bool g_split_shadows_on = false;  // (the update's mrp_shadows_begin_frame argument: each split view's drawing starts the same)
+// the 3D's render scale while a split frame's views are drawn, times the options' (Render Resolution). 1 by default: half
+// scale for three or four views (each shown at half) gained nothing, the views' cost being the CPU's (the MRP world's scene
+// per view, multi-hero-n.md 12.13). Testing: RAC1_MULTIHERO_SPLIT_SCALE=<percent>
+float g_split_scale = 1.0f;
 
 // Options > Graphics > Render Resolution: the MRP's 3D (world, sky, mobys) drawn into a buffer of its own at a
 // fraction of the window's resolution (0.5 .. 2), then put on the window - its colour scaled (linear), its depth (nearest: the
@@ -1657,11 +1857,13 @@ void engine_image_load(int played) {
         return e == nullptr || std::strcmp(e, "0") != 0;
     }();
     const int level = own ? played : 0;
+    mobys_state_close();  // (the mobys' native words back in EE memory before the files' copies: mobys_state.h)
     LevelLoader::load_level_overlay(level);  // (after the level's files, as the PS2: their load writes into the overlay's data, which this copy restores)
     ovl_reloc_set_level(level);
     tables::overlay_loaded(level);  // (the overlay's static tables from the level cache: game/ovl/cached_tables.h)
     coll_state_import();  // (the image's words of the collision's hit and hit list taken into their native state)
     cameras_state_import();  // (the overlay's image carries the cameras' words: their object taken from it, cameras_state.h)
+    mobys_state_close();  // (no level's mobys until its load ends: mobys_state.h)
 }
 
 // The boot module's loader (0x204428: the level's files and sound bank, its reply callback
@@ -1751,6 +1953,7 @@ bool level_enter(bool files_read) {
     }
     std::printf("[orig] level %d started: mode %d, mobys %08x..%08x\n", level, lw(OV(0x0015f5c4)), lwu(OV(0x0015ffd8)), lwu(OV(0x0015ffdc)));
     level_started_hold_sound();
+    rac1::edit_mode::level_started(level);  // (the edit mode's level_loaded: nothing when it is off)
     return true;
 }
 
@@ -1778,6 +1981,7 @@ bool title_return() {
     inventory_state_import();  // (and the inventory: inventory_state.h)
     hero_state_import();  // (and the hero's object: hero_state.h)
     cameras_state_import();  // (and the cameras' object, from the boot module's image: cameras_state.h)
+    mobys_state_close();  // (no level's mobys until its load ends: mobys_state.h)
     boot_return_start();
     std::printf("[orig] quit to the title: the boot module started again\n");
     return true;
@@ -1815,16 +2019,93 @@ hi::WheelPulse g_wheel;                      // the wheel's notches, a press eac
 // given to the pad last used (g_pad_guid) once a host frame (host_input_poll: the main thread); neutral when the game's
 // thread has given nothing for 150 ms (a stalled game leaves the pad still)
 std::mutex g_rumble_lock;
-rac1::rumble::Output g_rumble;
+rac1::rumble::Output g_rumble;          // player 1's, or over the network the machine's own player's
+constexpr int kRumblePlayers = 4;
+rac1::rumble::Output g_rumbles[kRumblePlayers + 1];  // a split screen's, by player (docs/multi-hero-n.md 20.6)
+int g_rumble_count = 0;                 // how many it has (below 2: g_rumble alone)
 std::chrono::steady_clock::time_point g_rumble_time{};
 std::mutex g_pad_guid_lock;
 std::string g_pad_guid;  // (the GUID of the pad g_pad_name names)
+int g_pad_joystick = -1;  // (and its GLFW joystick)
+GLFWcharfun g_prev_char = nullptr;           // (and the characters' and keys', for the menus' text field)
+GLFWkeyfun g_prev_key = nullptr;
+// Which gamepad plays (2026-12-15, Daino: with an Xbox pad left on beside the DualSense he could not choose; rac-engine
+// docs/pad-choose.md): the engine's chooser, the Controls page's Controller row, kept in pads.txt beside controls.txt
+// (written only where controls.txt is: g_controls_save). host_state (the game's input) and the page (the game thread) share it.
+#if RAC1_PAD_CHOOSE
+std::mutex g_chooser_lock;
+rac::pad::Chooser g_chooser;
+uint32_t g_chooser_saved = 0;
+std::string pads_path() { return (std::filesystem::path(hi::controls_path()).parent_path() / "pads.txt").string(); }
+#endif
+}  // namespace (closed for with_chooser, then opened again)
+#if RAC1_PAD_CHOOSE
+void rac1::host_input::with_chooser(const std::function<void(rac::pad::Chooser&)>& f) {
+    std::lock_guard<std::mutex> lock(g_chooser_lock);
+    f(g_chooser);
+}
+#endif
+namespace {
+extern bool g_controls_save;
+void pads_load() {
+#if RAC1_PAD_CHOOSE
+    std::ifstream f(pads_path());
+    std::stringstream ss;
+    if (f) ss << f.rdbuf();
+    std::lock_guard<std::mutex> lock(g_chooser_lock);
+    g_chooser.load(ss.str());
+    g_chooser_saved = g_chooser.revision();
+    const rac::pad::Choice c = g_chooser.choice(1);
+    std::printf("[controls] controller: %s\n", c.kind == rac::pad::Choice::Kind::kPad ? (c.name + " (GUID " + c.guid + ")").c_str() : "auto");
+#endif
+}
+void pads_save() {
+#if RAC1_PAD_CHOOSE
+    std::string text;
+    {
+        std::lock_guard<std::mutex> lock(g_chooser_lock);
+        if (g_chooser.revision() == g_chooser_saved) return;
+        g_chooser_saved = g_chooser.revision();
+        text = g_chooser.save();
+    }
+    if (!g_controls_save) return;
+    std::ofstream f(pads_path());
+    f << text;
+    if (!f) std::fprintf(stderr, "[controls] %s: not written\n", pads_path().c_str());
+#endif
+}
+// The mouse in the game's own menus (src/host/menu_pointer.h): while one is open the cursor is free and its clicks and wheel
+// are the menu's, not the bindings' (a rebinding on the Controls page takes them all: host_input_poll)
+bool g_menu_mouse = false;
+bool g_menu_was = false;              // a menu was open in the last poll
+bool g_menu_resume = false;           // the mouse goes back to the game when it closes
+GLFWcursor* g_menu_cursors[2] = {};   // the game's: over nothing, over an item
+int g_menu_cursor_size = 0, g_menu_cursor_now = -1;  // (-1: the system's, -2: hidden, 0 / 1 ours)
 GLFWscrollfun g_prev_scroll = nullptr;       // the callback before ours (chained)
 // orig: (host) the window's wheel: its notches for the game (not while the debug menu has the cursor)
 void scroll_callback(GLFWwindow* win, double x, double y) {
-    if (!g_cursor_free) g_wheel.scroll(y);
+    if (!g_cursor_free) {
+        if (g_menu_mouse) rac1::menu_pointer::pointer().wheel(y);
+        else g_wheel.scroll(y);
+    }
     if (g_prev_scroll != nullptr) g_prev_scroll(win, x, y);
 }
+
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+// orig: (host) a text typed on a real keyboard into the game's menus (mp_page.h: a game's code)
+GLFWwindow* g_typed_win = nullptr;
+bool g_key_repeat = false;  // (the last key's event is a held key's, its character too)
+void char_callback(GLFWwindow* win, unsigned int c) {
+    rac1::mp::page_char(c, g_key_repeat);
+    if (g_prev_char != nullptr) g_prev_char(win, c);
+}
+void key_callback(GLFWwindow* win, int key, int scan, int action, int mods) {
+    g_typed_win = win;
+    g_key_repeat = action == GLFW_REPEAT;
+    if (action != GLFW_RELEASE) rac1::mp::page_key(key, mods, [] { return glfwGetClipboardString(g_typed_win); });
+    if (g_prev_key != nullptr) g_prev_key(win, key, scan, action, mods);
+}
+#endif
 
 // The standard game controller database (SDL's gamecontrollerdb.txt format, which GLFW reads): the copy bundled in
 // third_party/gamecontrollerdb, then the player's own additions (~/.config/rac1-native/gamecontrollerdb.txt), then
@@ -1894,6 +2175,7 @@ void joystick_check(int j) {
 void host_input_init(GLFWwindow* win) {
     load_controller_db();
     g_bindings = hi::load_or_create(hi::controls_path());
+    pads_load();
     for (int j = GLFW_JOYSTICK_1; j <= GLFW_JOYSTICK_LAST; ++j) joystick_check(j);
     // every joystick GLFW sees, on one line (for bug reports: issue #98)
     std::string list;
@@ -1910,7 +2192,39 @@ void host_input_init(GLFWwindow* win) {
     std::printf("[controls] mouse: %s, raw motion %s\n", g_bindings.mouse_mode == hi::MouseMode::kDirect ? "direct" : "stick",
                 glfwRawMouseMotionSupported() ? "on" : "not supported");
     g_prev_scroll = glfwSetScrollCallback(win, scroll_callback);
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+    g_prev_char = glfwSetCharCallback(win, char_callback);
+    g_prev_key = glfwSetKeyCallback(win, key_callback);
+#endif
     g_input_ready = true;
+}
+
+// The menus' cursor: `which` as g_menu_cursor_now. Ours is drawn by the system (no lag, the same under every renderer), in
+// the menus' blue, their highlight's yellow over an item
+void menu_cursor(GLFWwindow* win, int which) {
+    if (which >= 0) {
+        int ww = 0, wh = 0;
+        glfwGetWindowSize(win, &ww, &wh);
+        // (a cursor's picture is in the window's units on Wayland and macOS, in pixels on X11 and Windows, where the window's
+        // size is in pixels too)
+        if (const int size = rac::ui::cursor_size(wh); size != g_menu_cursor_size) {
+            constexpr rac::ui::CursorStyle kStyles[2] = {{{0xc4, 0xd6, 0xff}, {0x6c, 0x8c, 0xf4}, {0x2e, 0x3c, 0x86}, {8, 8, 14}},
+                                                         {{0xff, 0xff, 0xa0}, {0xff, 0xd8, 0x10}, {0x96, 0x6c, 0x08}, {8, 8, 14}}};
+            glfwSetCursor(win, nullptr);
+            for (int i = 0; i < 2; ++i) {
+                if (g_menu_cursors[i] != nullptr) glfwDestroyCursor(g_menu_cursors[i]);
+                rac::ui::CursorImage img = rac::ui::cursor_image(size, kStyles[i]);
+                const GLFWimage g{img.size, img.size, img.rgba.data()};
+                g_menu_cursors[i] = glfwCreateCursor(&g, img.hot_x, img.hot_y);  // (null: the system's arrow)
+            }
+            g_menu_cursor_size = size;
+            g_menu_cursor_now = -3;
+        }
+    }
+    if (which == g_menu_cursor_now) return;
+    g_menu_cursor_now = which;
+    glfwSetCursor(win, which >= 0 ? g_menu_cursors[which] : nullptr);
+    if (!g_cursor_captured) glfwSetInputMode(win, GLFW_CURSOR, which == -2 ? GLFW_CURSOR_HIDDEN : GLFW_CURSOR_NORMAL);
 }
 
 void cursor_capture(GLFWwindow* win, bool on) {
@@ -1923,33 +2237,99 @@ void cursor_capture(GLFWwindow* win, bool on) {
 
 // Once per host frame: the cursor captured by a click in the window (when a mouse movement is bound and mouse_look is
 // on), let go when the window loses the focus or the debug menu opens; its movement gathered for the next game frame.
-void host_input_poll(GLFWwindow* win, bool cursor_free) {
+// a split screen's vibration, triggers and lights: each player's to the pad it plays with (player 1: `first`, the pad
+// host_state reads for him), told from its twins by its place among the joysticks of its model. Elsewhere all given back
+bool g_split_rumble = false;
+void split_rumble(int first) {
+#if defined(RAC_RUMBLE_PADS)
+    std::vector<rac1::rumble::PadOutput> pads;
+    uint32_t dualsense = 0;
+    int count = 0;
+    rac1::rumble::Output outs[kRumblePlayers + 1];
+    {
+        std::lock_guard<std::mutex> lock(g_rumble_lock);
+        count = g_rumble_count;
+        if (std::chrono::steady_clock::now() - g_rumble_time < std::chrono::milliseconds(150)) std::copy(std::begin(g_rumbles), std::end(g_rumbles), outs);
+    }
+    for (int n = 1; n <= count; ++n) {
+        const int device = n == 1 ? 3 + first : rac1::mp::players_device(n);
+        const char* guid = device >= 3 ? glfwGetJoystickGUID(device - 3) : nullptr;
+        if (guid == nullptr) continue;
+        rac1::rumble::PadOutput p;
+        p.guid = guid;
+        for (int j = 0; j < device - 3; ++j)
+            if (const char* other = glfwGetJoystickGUID(j); other != nullptr && p.guid == other) ++p.nth;
+        p.out = outs[n];
+        p.out.player = n;  // (its colour, a stalled game's too)
+        if (rac1::dualsense::is_dualsense(p.guid)) dualsense |= 1u << n;
+        pads.push_back(std::move(p));
+    }
+    const bool on = count >= 2;
+    if (on && !g_split_rumble) rac1::rumble::set("", {});  // (the one pad's way let go first)
+    if (on || g_split_rumble) rac1::rumble::set_pads(pads);
+    g_split_rumble = on;
+    rac1::vibration_set_dualsense_players(on ? dualsense : ~0u);
+    if (on) rac1::vibration_set_dualsense(dualsense != 0);
+#else
+    (void)first;
+#endif
+}
+void host_input_poll(GLFWwindow* win, bool cursor_free, bool rebinding) {
     if (!g_input_ready) return;
     g_cursor_free = cursor_free;
     bool mouse_bound = false;
     for (const auto& v : g_bindings.map)
         for (const auto& in : v) mouse_bound |= in.kind == hi::InputKind::kMouseAxis;
     const bool focused = glfwGetWindowAttrib(win, GLFW_FOCUSED) != 0;
-    if (g_cursor_captured && (!focused || cursor_free || !g_bindings.mouse_look)) cursor_capture(win, false);
-    if (!g_cursor_captured && focused && !cursor_free && g_bindings.mouse_look && mouse_bound &&
+    const bool menu = rac1::menu_pointer::open() && !cursor_free;
+    if (menu && !g_menu_was) g_menu_resume = g_cursor_captured;
+    if (g_cursor_captured && (!focused || cursor_free || menu || !g_bindings.mouse_look)) cursor_capture(win, false);
+    g_menu_mouse = menu && !rebinding;
+    {  // the menus' pointer
+        rac::ui::Pointer& p = rac1::menu_pointer::pointer();
+        p.set_active(menu);
+        if (menu) {
+            int ww = 0, wh = 0;
+            double x = 0.0, y = 0.0;
+            glfwGetWindowSize(win, &ww, &wh);
+            glfwGetCursorPos(win, &x, &y);
+            p.set_mapping(rac1::menu_pointer::mapping(static_cast<float>(ww), static_cast<float>(wh)));
+            p.sample(x, y, glfwGetMouseButton(win, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS, glfwGetMouseButton(win, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS,
+                     focused && !rebinding && x >= 0.0 && y >= 0.0 && x < ww && y < wh);
+            menu_cursor(win, !focused ? -1 : !p.cursor_shown() ? -2 : rac1::menu_pointer::over_item() ? 1 : 0);
+        } else {
+            menu_cursor(win, -1);
+        }
+    }
+    if (g_menu_was && !menu && !cursor_free) {  // (the menu left: the mouse the game's again, if it was or if it was used there)
+        if ((g_menu_resume || rac1::menu_pointer::pointer().used()) && focused && g_bindings.mouse_look && mouse_bound) {
+            cursor_capture(win, true);
+            g_capture_click_held = glfwGetMouseButton(win, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
+        }
+    }
+    g_menu_was = menu;
+    if (!g_cursor_captured && focused && !cursor_free && !menu && g_bindings.mouse_look && mouse_bound &&
         glfwGetMouseButton(win, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS) {
         cursor_capture(win, true);
         g_capture_click_held = true;
     }
     if (g_capture_click_held && glfwGetMouseButton(win, GLFW_MOUSE_BUTTON_LEFT) != GLFW_PRESS) g_capture_click_held = false;
-    {  // the vibration: the pad last used (none: stilled)
+    {  // the vibration: the pad last used (none: stilled); in a split screen each player's own pad
         std::string guid;
+        int joystick = -1;
         {
             std::lock_guard<std::mutex> lock(g_pad_guid_lock);
             guid = g_pad_guid;
+            joystick = g_pad_joystick;
         }
-        rac1::vibration_set_dualsense(rac1::dualsense::is_dualsense(guid));  // (the Adaptive Triggers row)
+        split_rumble(joystick);
+        if (!g_split_rumble) rac1::vibration_set_dualsense(rac1::dualsense::is_dualsense(guid));  // (the Adaptive Triggers row)
         rac1::rumble::Output out;
         {
             std::lock_guard<std::mutex> lock(g_rumble_lock);
             if (std::chrono::steady_clock::now() - g_rumble_time < std::chrono::milliseconds(150)) out = g_rumble;
         }
-        rac1::rumble::set(guid, out);
+        if (!g_split_rumble) rac1::rumble::set(guid, out);
     }
     if (g_cursor_captured) {
         double x = 0.0, y = 0.0;
@@ -1976,11 +2356,51 @@ struct PadSeen {
 };
 std::array<PadSeen, GLFW_JOYSTICK_LAST + 1> g_pads_seen;
 uint64_t g_pad_polls = 0;
+// Which gamepads this window reads (RAC1_PADS=all | focus | none): all (the default), or only while the window is
+// focused, or none. Unset: all, but focus while a multiplayer lobby or game is on here, so two windows on one PC do not
+// both follow one controller (docs/multiplayer-menus.md, the same-PC test)
+bool pads_read_now(GLFWwindow* win) {
+    static const int policy = [] {
+        const char* v = std::getenv("RAC1_PADS");
+        if (v == nullptr) return -1;
+        if (std::strcmp(v, "none") == 0) return 2;
+        if (std::strcmp(v, "focus") == 0) return 1;
+        return 0;
+    }();
+    int p = policy;
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+    if (p < 0) p = rac1::mp::session_active() ? 1 : 0;
+#endif
+    if (p == 2) return false;
+    if (p == 1) return win != nullptr && glfwGetWindowAttrib(win, GLFW_FOCUSED) != 0;
+    return true;
+}
+// Windows: the slot whose DualSense is read by the game itself when it is on Bluetooth (dualsense.h, input_poll; #191), -1
+// none. Two DualSenses cannot be told apart by GLFW's GUIDs: the first one keeps it, two at once get none (and so no output
+// reports over Bluetooth).
+int dualsense_slot() {
+    static int slot = -1;
+#if defined(_WIN32)
+    auto at = [](int j) {
+        const char* g = glfwJoystickIsGamepad(j) ? glfwGetJoystickGUID(j) : nullptr;
+        return g != nullptr && rac1::dualsense::is_dualsense(g);
+    };
+    if (slot >= 0 && at(slot)) return slot;
+    slot = -1;
+    int n = 0;
+    for (int j = GLFW_JOYSTICK_1; j <= GLFW_JOYSTICK_LAST; ++j)
+        if (at(j) && ++n == 1) slot = j;
+    if (n > 1) slot = -1;
+#endif
+    return slot;
+}
 hi::HostState host_state(GLFWwindow* win, bool raw = false) {
     hi::HostState st;
     for (int k = GLFW_KEY_SPACE; k <= GLFW_KEY_LAST; ++k) st.keys[k] = glfwGetKey(win, k) == GLFW_PRESS;
     if (!g_cursor_free) {  // (the debug menu's clicks are not the game's)
         for (int m = 0; m < static_cast<int>(st.mouse_buttons.size()); ++m) st.mouse_buttons[m] = glfwGetMouseButton(win, m) == GLFW_PRESS;
+        if (!raw && g_menu_mouse)  // (nor the menus': their pointer's)
+            for (const int m : {GLFW_MOUSE_BUTTON_LEFT, GLFW_MOUSE_BUTTON_RIGHT}) st.mouse_buttons[m] = false;
         // (the click that captured the cursor is not the game's; nor a left click while the cursor is not captured)
         if (!raw && (g_capture_click_held || (g_bindings.mouse_look && !g_cursor_captured))) st.mouse_buttons[GLFW_MOUSE_BUTTON_LEFT] = false;
     }
@@ -1989,6 +2409,11 @@ hi::HostState host_state(GLFWwindow* win, bool raw = false) {
     g_mouse_dx = g_mouse_dy = 0.0f;
     g_wheel.frame(st);  // (one game frame: a notch's press, or its release)
     ++g_pad_polls;
+    // (a key or a pad newly pressed: the menus' pointer rests. Newly: a device that holds an input for ever is not a player)
+    constexpr size_t kPadInputs = 17;
+    static std::bitset<GLFW_KEY_LAST + 1 + (GLFW_JOYSTICK_LAST + 1) * kPadInputs> was_held;
+    std::remove_cv_t<decltype(was_held)> held;
+    for (size_t k = 0; k < st.keys.size(); ++k) held[k] = st.keys[k];
     struct Pad {
         int j;
         bool buttons[15];
@@ -1996,14 +2421,35 @@ hi::HostState host_state(GLFWwindow* win, bool raw = false) {
     };
     std::array<Pad, GLFW_JOYSTICK_LAST + 1> pads;
     int n = 0;
+    const bool pads_on = pads_read_now(win);
+    const int ds_slot = dualsense_slot();
+    const char* ds_guid = ds_slot >= 0 ? glfwGetJoystickGUID(ds_slot) : nullptr;
+    rac1::dualsense::Input ds_in;
+    const bool ds_read = rac1::dualsense::input_poll(ds_guid != nullptr ? ds_guid : "", ds_in);
+    rac1::dualsense::g_read_slot = ds_read ? ds_slot : -1;  // (the extra heroes' own pads: players.cpp)
+    rac1::dualsense::g_read = ds_in;
     for (int j = GLFW_JOYSTICK_1; j <= GLFW_JOYSTICK_LAST; ++j) {
         if (g_input_ready) joystick_check(j);  // (a pad connected while the game runs)
+#if !RAC1_PAD_CHOOSE  // (the chooser sees every pad: whose each is; player 1 merges only its own, below)
+        if (!pads_on) continue;  // (RAC1_PADS: not this window's now)
+        if ((hi::g_pads_reserved >> j) & 1u) continue;  // (testing: the extra heroes' own pads, host_input.h; none by default)
+#endif
         GLFWgamepadstate s;
         if (!glfwJoystickIsGamepad(j) || !glfwGetGamepadState(j, &s)) continue;
         Pad& p = pads[n++];
         p.j = j;
         for (int b = 0; b < 15; ++b) p.buttons[b] = s.buttons[b] == GLFW_PRESS;
         for (int a = 0; a < 6; ++a) p.axes[a] = s.axes[a];
+        if (ds_read && j == ds_slot) {
+            std::copy(std::begin(ds_in.buttons), std::end(ds_in.buttons), p.buttons);
+            std::copy(std::begin(ds_in.axes), std::end(ds_in.axes), p.axes);
+        }
+        if (pads_on) {
+            const size_t at = GLFW_KEY_LAST + 1 + static_cast<size_t>(j) * kPadInputs;
+            for (size_t b = 0; b < 15; ++b) held[at + b] = p.buttons[b];
+            for (size_t a = 0; a < 2; ++a) held[at + 15 + a] = std::fabs(p.axes[a]) > 0.6f;
+        }
+#if !RAC1_PAD_CHOOSE
         PadSeen& seen = g_pads_seen[j];
         const char* g = glfwGetJoystickGUID(j);
         const std::string guid = g != nullptr && *g != 0 ? g : "?";
@@ -2014,15 +2460,55 @@ hi::HostState host_state(GLFWwindow* win, bool raw = false) {
         }
         for (int a = 0; a < 6 && !seen.active; ++a) seen.active = std::fabs(p.axes[a] - seen.first[a]) > 0.3f;
         for (int b = 0; b < 15 && !seen.active; ++b) seen.active = p.buttons[b];
-        if (hi::pad_held(p.buttons, p.axes)) seen.last_held = g_pad_polls;
+        if (hi::pad_held(p.buttons, p.axes)) {
+            seen.last_held = g_pad_polls;
+            if (seen.active) hi::g_last_device = 3 + j;
+        }
+#endif
     }
-    int named = -1;  // (the pad last used; the first one when none has been)
+    if (g_menu_mouse && (held & ~was_held).any()) rac1::menu_pointer::pointer().other_input();
+    was_held = held;
+    int named = -1;  // (the pad that leads: last used; the first one when none has been)
+    bool pads_ours = n > 0;  // (a pad player 1 may read)
+#if RAC1_PAD_CHOOSE
+    // the engine's chooser (the Controls page's Controller row): Auto, every pad used (#98's rule, the engine's now), the
+    // last pressed leading; or the one pad chosen
+    {
+        std::vector<rac::pad::Present> present;
+        for (int i = 0; i < n; ++i) {
+            rac::pad::Present pr;
+            pr.handle = pads[i].j;
+            if (const char* g = glfwGetJoystickGUID(pads[i].j)) pr.guid = g;
+            if (const char* nm = glfwGetGamepadName(pads[i].j)) pr.name = nm;
+            std::copy(std::begin(pads[i].buttons), std::end(pads[i].buttons), pr.buttons);
+            std::copy(std::begin(pads[i].axes), std::end(pads[i].axes), pr.axes);
+            present.push_back(std::move(pr));
+        }
+        std::lock_guard<std::mutex> lock(g_chooser_lock);
+        g_chooser.update(present);
+        // (player 1's pads: not another local player's - the split screen's, players.cpp G3b, or the network's local players
+        // g_pads_reserved names -, and only while this window reads pads: RAC1_PADS)
+        auto ours = [&](int j) { return pads_on && !((hi::g_pads_reserved >> j) & 1u); };
+        pads_ours = false;
+        for (int i = 0; i < n; ++i) pads_ours |= ours(pads[i].j);
+        for (const int h : g_chooser.pads(1))
+            for (int i = 0; i < n; ++i)
+                if (pads[i].j == h && ours(h)) {
+                    hi::merge_pad(st, pads[i].buttons, pads[i].axes);
+                    if (hi::pad_held(pads[i].buttons, pads[i].axes)) hi::g_last_device = 3 + h;
+                }
+        for (int i = 0; i < n; ++i)
+            if (pads[i].j == g_chooser.lead(1) && ours(pads[i].j)) named = i;
+    }
+    pads_save();
+#else
     for (int i = 0; i < n; ++i) {
         const PadSeen& seen = g_pads_seen[pads[i].j];
         if (n == 1 || seen.active) hi::merge_pad(st, pads[i].buttons, pads[i].axes);
         if (named < 0 || seen.last_held > g_pads_seen[pads[named].j].last_held) named = i;
     }
-    st.pad_present = n > 0;
+#endif
+    st.pad_present = pads_ours;
     g_pad_name.clear();
     if (named >= 0)
         if (const char* nm = glfwGetGamepadName(pads[named].j)) g_pad_name = nm;
@@ -2030,6 +2516,7 @@ hi::HostState host_state(GLFWwindow* win, bool raw = false) {
         std::lock_guard<std::mutex> lock(g_pad_guid_lock);
         const char* g = named >= 0 ? glfwGetJoystickGUID(pads[named].j) : nullptr;
         g_pad_guid = g != nullptr ? g : "";
+        g_pad_joystick = g != nullptr ? pads[named].j : -1;
     }
     return st;
 }
@@ -2057,20 +2544,83 @@ bool g_controls_save = false;
 // press them, one input of the list for each `h` in turn (the input names of controls.txt: key:k, pad:b, pad:-lefty, mouse:+x)
 hi::HostState g_sim_host;
 
-void controls_save() {
+// (docs/multi-hero-n.md 20, step 3) whose Controls page is open: 1, or in the local split screen the player who opened the
+// menu, whose own bindings it shows and changes
+int controls_player() { return rac1::g_split_views >= 2 ? std::clamp(rac1::mp::players_menu_player(), 1, hi::kPlayers) : 1; }
+const hi::Bindings& controls_shown() { return controls_player() >= 2 ? hi::player_bindings(controls_player()) : g_bindings; }
+hi::Bindings& controls_edited() { return controls_player() >= 2 ? hi::player_bindings_own(controls_player()) : g_bindings; }
+int g_remap_player = 1;  // (whose rebinding g_remap is)
+
+void controls_save(int player) {
+    if (player >= 2) return hi::player_bindings_save(player);
     if (!g_controls_save) return;
     if (!hi::save(g_bindings, hi::controls_path())) std::fprintf(stderr, "[controls] %s: not written\n", hi::controls_path().c_str());
 }
 
 class HostControls final : public rac1::ControlsHost {
 public:
-    std::string row_value(int row, int device) override { return hi::row_label(g_bindings, row, dev(device), style()); }
+    std::string row_value(int row, int device) override { return hi::row_label(controls_shown(), row, dev(device), style()); }
 #if defined(__WIIU__)
     std::string pad_name() override { return "Wii U GamePad / Pro Controller"; }
 #else
-    std::string pad_name() override { return g_pad_name; }
+    std::string pad_name() override { return pad_now(); }
 #endif
-    void rebind_begin(int row, int device) override { g_remap.begin(row, dev(device)); }
+    // the Controller row (rac-engine docs/pad-choose.md): the page's player's own (controls_player: in the local split
+    // screen each player's page shows and changes that player's pad, the same choice as G3b's Controllers page)
+    int controller(std::string* label) override {
+        if (label != nullptr) label->clear();
+#if RAC1_PAD_CHOOSE
+        const int player = controls_player();
+        if (rac1::mp::players_local_count() >= 2 && rac1::mp::players_device_listening() == player) return 3;
+        if (rac1::mp::players_local_count() >= 2 && player >= 2 && rac1::mp::players_device(player) == 2) {
+            if (label != nullptr) *label = "-";  // (that player plays with the keyboard)
+            return 1;
+        }
+        std::lock_guard<std::mutex> lock(g_chooser_lock);
+        if (g_chooser.listening() == player) return 3;
+        const rac::pad::Choice c = g_chooser.choice(player);
+        if (c.kind == rac::pad::Choice::Kind::kPad) {
+            if (label != nullptr) *label = g_chooser.label(c);
+            return g_chooser.present(c) ? 1 : 2;
+        }
+        if (label != nullptr)
+            for (const rac::pad::Entry& e : g_chooser.list())
+                if (e.handle == g_chooser.lead(player)) *label = e.label;
+#endif
+        return 0;
+    }
+    void controller_step(int dir) override {
+#if RAC1_PAD_CHOOSE
+        const int player = controls_player();
+        if (rac1::mp::players_local_count() >= 2) {  // (the split screen: through G3b, which also swaps a keyboard player's)
+            if (dir == 0) return rac1::mp::players_device_listen(player);
+            int code = 0;
+            {
+                std::lock_guard<std::mutex> lock(g_chooser_lock);
+                const rac::pad::Choice c = g_chooser.step(player, dir);
+                if (c.kind == rac::pad::Choice::Kind::kAuto) code = player == 1 ? 2 : 1;
+                else
+                    for (const rac::pad::Entry& e : g_chooser.list())
+                        if (c.kind == rac::pad::Choice::Kind::kPad && e.guid == c.guid && e.nth == c.nth) code = 3 + e.handle;
+                if (code == 0) {  // (a pad away: kept as the choice, G3b unchanged)
+                    g_chooser.set_choice(player, c);
+                    return;
+                }
+            }
+            rac1::mp::players_device_set(player, code);
+            return;
+        }
+        std::lock_guard<std::mutex> lock(g_chooser_lock);
+        if (dir == 0) g_chooser.listen(player);
+        else g_chooser.set_choice(player, g_chooser.step(player, dir));
+#else
+        (void)dir;
+#endif
+    }
+    void rebind_begin(int row, int device) override {
+        g_remap_player = controls_player();
+        g_remap.begin(row, dev(device));
+    }
     bool rebind_waiting(int* step) override {
         if (step != nullptr) *step = g_remap.step();
         return g_remap.waiting();
@@ -2080,7 +2630,7 @@ public:
         const hi::Remapper::Result r = g_remap.take_result(&controls);
         if (r == hi::Remapper::Result::kNone) return 0;
         if (r == hi::Remapper::Result::kCancelled) return 2;
-        controls_save();
+        controls_save(g_remap_player);
         if (swapped != nullptr) {  // (the controls as the page's rows)
             swapped->clear();
             for (const int c : controls)
@@ -2094,28 +2644,28 @@ public:
         return 1;
     }
     void reset(int device) override {
-        hi::reset_device(g_bindings, dev(device));
-        controls_save();
+        hi::reset_device(controls_edited(), dev(device));
+        controls_save(controls_player());
     }
-    bool invert_look() override { return g_bindings.invert_look_y; }
+    bool invert_look() override { return controls_shown().invert_look_y; }
     void set_invert_look(bool on) override {
-        g_bindings.invert_look_y = on;
-        controls_save();
+        controls_edited().invert_look_y = on;
+        controls_save(controls_player());
     }
-    float mouse_sensitivity() override { return g_bindings.mouse_sensitivity; }
+    float mouse_sensitivity() override { return controls_shown().mouse_sensitivity; }
     void set_mouse_sensitivity(float s) override {
-        g_bindings.mouse_sensitivity = s;
-        controls_save();
+        controls_edited().mouse_sensitivity = s;
+        controls_save(controls_player());
     }
-    bool mouse_direct() override { return g_bindings.mouse_mode == hi::MouseMode::kDirect; }
+    bool mouse_direct() override { return controls_shown().mouse_mode == hi::MouseMode::kDirect; }
     void set_mouse_direct(bool on) override {
-        g_bindings.mouse_mode = on ? hi::MouseMode::kDirect : hi::MouseMode::kStick;
-        controls_save();
+        controls_edited().mouse_mode = on ? hi::MouseMode::kDirect : hi::MouseMode::kStick;
+        controls_save(controls_player());
     }
-    float aim_sensitivity() override { return g_bindings.aim_sensitivity; }
+    float aim_sensitivity() override { return controls_shown().aim_sensitivity; }
     void set_aim_sensitivity(float s) override {
-        g_bindings.aim_sensitivity = s;
-        controls_save();
+        controls_edited().aim_sensitivity = s;
+        controls_save(controls_player());
     }
 
 private:
@@ -2124,10 +2674,26 @@ private:
 #if defined(__WIIU__)
     static hi::PadStyle style() { return hi::PadStyle::kNintendo; }
 #else
-    static hi::PadStyle style() { return g_pad_name.empty() ? hi::PadStyle::kPlayStation : hi::pad_style(g_pad_name); }
+    static hi::PadStyle style() {
+        const std::string name = pad_now();
+        return name.empty() ? hi::PadStyle::kPlayStation : hi::pad_style(name);
+    }
 #endif
+    static std::string pad_now() {  // (another player's: its own gamepad)
+        if (controls_player() < 2) return g_pad_name;
+        const int j = rac1::mp::players_device(controls_player()) - 3;
+        const char* name = j >= 0 ? glfwGetGamepadName(j) : nullptr;
+        return name != nullptr ? name : "";
+    }
 };
 HostControls g_host_controls;
+// the Controls page's player and the device it opens on (controls.cpp): what that player plays with (0 a gamepad, 1 the
+// keyboard and mouse); player 1 (and alone) as ever: -1, the page's own choice
+int controls_player_hook(int* device) {
+    const int n = controls_player();
+    *device = n < 2 ? -1 : rac1::mp::players_device(n) == 2 ? 1 : 0;
+    return n;
+}
 
 // (testing) the `h` key at `pos` of a script: the next RAC1_SIM_HOST input held this frame
 void sim_host_press(const char* keys, size_t pos) {
@@ -2212,6 +2778,24 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
     if (win != nullptr && !simulated && g_input_ready) {
         devices = pre >= 0 && static_cast<size_t>(pre) < g_pad_pre.size() ? g_pad_pre[static_cast<size_t>(pre)] : host_state(win, g_remap.active());
         have_devices = true;
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+        rac1::mp::chat_keys(devices, !g_remap.active() && !g_cursor_free);  // (the chat's key; while a message is written the keys are its own)
+#endif
+        hi::g_keys_any = std::any_of(devices.keys.begin(), devices.keys.end(), [](bool k) { return k; }) ||
+                         std::any_of(devices.mouse_buttons.begin(), devices.mouse_buttons.end(), [](bool k) { return k; });
+        if (hi::g_keys_any) hi::g_last_device = 2;
+        if (hi::g_keyboard_reserved) {  // (G3b: the keyboard and mouse another local player's, their own packet; pad 1 the pads)
+            hi::HostState kb = devices;
+            kb.pad_present = false;
+            kb.pad_buttons = {};
+            kb.pad_axes = {0, 0, 0, 0, -1.0f, -1.0f};
+            hi::to_packet(hi::compute(hi::player_bindings(hi::g_keyboard_player), kb, false), hi::g_keyboard_packet);
+            if (hi::g_keyboard_player >= 2 && hi::g_keyboard_player <= hi::kPlayers) hi::g_player_state[hi::g_keyboard_player] = kb;
+            devices.keys = {};
+            devices.mouse_buttons = {};
+            devices.mouse_dx = devices.mouse_dy = 0.0f;
+            devices.wheel_up = devices.wheel_down = false;
+        }
         hi::PadOutput o = hi::compute(g_bindings, devices, direct);
         // (enhancement, #186: on the hoverboard a held side key steers as the stick pushed to that side)
         if (!rac1::g_advanced_disabled && rac1::hero_mode_now() == rac1::HERO_MODE_BOARD) hi::board_steer_keys(o);
@@ -2258,6 +2842,27 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
             p = std::strchr(p, ';');
             if (p != nullptr) ++p;
         }
+        // RAC1_SIM_KB=<from>:<to>:<keys>[;...]: (G3b, the keyboard as another local player) the keys (letters and digits,
+        // GLFW's codes; space ' ' as '_') held in the game frames from..to-1, made the keyboard player's packet when a
+        // player has the keyboard (host_input g_keyboard_reserved), as pad_packet makes it from the real keys
+        if (static const char* sim_kb_set = std::getenv("RAC1_SIM_KB"); sim_kb_set != nullptr) {
+            static const char* sim_kb = sim_kb_set;
+            hi::HostState kb;
+            for (const char* p = sim_kb; p != nullptr && *p != 0;) {
+                unsigned long long f0 = 0, f1 = 0;
+                char keys[32] = {};
+                if (std::sscanf(p, "%llu:%llu:%31[^;]", &f0, &f1, keys) == 3 && frame >= f0 && frame < f1)
+                    for (const char* k = keys; *k != 0; ++k) {
+                        const int c = *k == '_' ? GLFW_KEY_SPACE : std::toupper(static_cast<unsigned char>(*k));
+                        if (c >= 0 && c < static_cast<int>(kb.keys.size())) kb.keys[static_cast<size_t>(c)] = true;
+                    }
+                p = std::strchr(p, ';');
+                if (p != nullptr) ++p;
+            }
+            // (also a press for a player choosing its device, G6: the listen takes it)
+            hi::g_keys_any = std::any_of(kb.keys.begin(), kb.keys.end(), [](bool k) { return k; });
+            if (hi::g_keyboard_reserved) hi::to_packet(hi::compute(hi::player_bindings(hi::g_keyboard_player), kb, false), hi::g_keyboard_packet);
+        }
         static const char* sim_item = std::getenv("RAC1_SIM_ITEM");
         for (const char* p = sim_item; p != nullptr && *p != 0;) {
             unsigned long long f = 0;
@@ -2269,24 +2874,44 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
     }
     rac1::advanced_host_input(extra);
     {  // the vibration of the game frame before (#10), for the pad (host_input_poll)
-        rac1::VibeOut v;
-        rac1::vibration_take(v);
-        rac1::rumble::Output out;
-        out.low = v.low;
-        out.high = v.high;
-        out.left = v.left;
-        out.right = v.right;
-        out.dualsense = v.dualsense;
-        out.r2 = rac1::rumble::Trigger{v.r2.kind, v.r2.a, v.r2.b, v.r2.c};
-        out.l2 = rac1::rumble::Trigger{v.l2.kind, v.l2.a, v.l2.b, v.l2.c};
-        out.health = v.health;
+        auto take = [](int player) {
+            rac1::VibeOut v;
+            rac1::vibration_take_player(player, v);
+            rac1::rumble::Output out;
+            out.low = v.low;
+            out.high = v.high;
+            out.left = v.left;
+            out.right = v.right;
+            out.dualsense = v.dualsense;
+            out.r2 = rac1::rumble::Trigger{v.r2.kind, v.r2.a, v.r2.b, v.r2.c};
+            out.l2 = rac1::rumble::Trigger{v.l2.kind, v.l2.a, v.l2.b, v.l2.c};
+            out.health = v.health;
+            return out;
+        };
+        const int players = std::min(rac1::mp::players_local_count(), kRumblePlayers);
+        rac1::rumble::Output out = take(rac1::mp::players_pad_player()), others[kRumblePlayers + 1];
+        out.player = rac1::g_split_views >= 2 ? 1 : 0;  // (G3b: local split screen, player 1's pad in its colour)
+        others[1] = out;
+        for (int n = 2; n <= players; ++n) {
+            others[n] = take(n);
+            others[n].player = n;
+        }
         {
             std::lock_guard<std::mutex> lock(g_rumble_lock);
             g_rumble = out;
+            std::copy(std::begin(others), std::end(others), g_rumbles);
+            g_rumble_count = players;
             g_rumble_time = std::chrono::steady_clock::now();
         }
         // (testing) RAC1_DUALSENSE_OUT in a headless run: the reports written here, once a game frame (no pad is polled)
         static const bool fake_pad = std::getenv("RAC1_HEADLESS") != nullptr && std::getenv("RAC1_DUALSENSE_OUT") != nullptr;
+#if defined(RAC_RUMBLE_PADS)
+        if (fake_pad && players >= 2) {  // (a file a player: <file>, <file>.1, ...)
+            std::vector<rac1::rumble::PadOutput> pads;
+            for (int n = 1; n <= players; ++n) pads.push_back({"fake-dualsense", n - 1, others[n]});
+            rac1::rumble::set_pads(pads);
+        } else
+#endif
         if (fake_pad) rac1::rumble::set("fake-dualsense", out);
 #if defined(__WIIU__)
         rac1::rumble::set(g_pad_guid, out);  // (the GamePad's motor: no host_input_poll pad on the Wii U)
@@ -2346,7 +2971,10 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
                 lx = 0.25f;
                 if ((frame - 2340) % 60 < 5) held |= 0x0040;
             }
-            if (all) {
+            // (RAC1_SIM_SKIP_UNTIL=<frame>: no more skipping from that frame: the free mode's credits watched, F8, run f8a on
+            // 6e0fa12, where shipwalk's Start ended them at once)
+            static const uint64_t skip_until = std::getenv("RAC1_SIM_SKIP_UNTIL") != nullptr ? std::strtoull(std::getenv("RAC1_SIM_SKIP_UNTIL"), nullptr, 10) : 0;
+            if (all && (skip_until == 0 || frame < skip_until)) {
                 if (md != 0 && md != 3 && frame % 20 == 0) held |= 0x0800;  // one frame a press, never in gameplay (the pause menu)
             } else if (md == 2 && frame < 1000 && frame % 20 < 4) {
                 held |= 0x0800;
@@ -2627,13 +3255,22 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
             }
         }
         if (std::strncmp(sim, "seq:", 4) == 0) sim_script(sim + 4, frame, held, lx, ly, rx, ry);  // (a timed script, sim_script.h)
+        // (testing: RAC1_SIM_EXTRA=<script>, a seq script's presses added over the input above, e.g. shipwalk with the HUD
+        // button or Start at chosen frames: "1000+4:l3;1400+2:st". Not with a seq input: sim_script parses one script a run)
+        if (static const char* s_extra = std::getenv("RAC1_SIM_EXTRA"); s_extra != nullptr && std::strncmp(sim, "seq:", 4) != 0) sim_script(s_extra, frame, held, lx, ly, rx, ry);
         sim_autopilot(frame, held, lx, ly);  // (RAC1_AUTOPILOT, sim_autopilot.h)
         if (std::strcmp(sim, "hud") == 0 && frame >= 30 && (frame % 120) < 4) held |= 0x0200;  // the HUD shown (L3)
         if (std::strcmp(sim, "throw") == 0 && frame >= 30 && (frame % 120) < 30) held |= (frame % 120) < 4 ? 0x0088 : 0x0008;  // throw the wrench (R1 + square)
     }
     // the Controls page awaits a new input: the devices go to the rebinding, the game's pad is idle (until the
     // new input is let go: no press of it reaches the game)
-    if (g_remap.active() && g_remap.frame(g_bindings, have_devices ? devices : g_sim_host)) {
+    // (another player's, in the split screen: that player's device, its bindings and its packet)
+    hi::g_player_idle = 0;
+    if (g_remap.active() && g_remap_player >= 2) {
+        hi::Bindings b = hi::player_bindings(g_remap_player);  // (its own made only when something changed: not by one cancelled)
+        if (g_remap.frame(b, hi::g_player_state[g_remap_player])) hi::g_player_idle = g_remap_player;
+        if (b.map != hi::player_bindings(g_remap_player).map) hi::player_bindings_own(g_remap_player) = b;
+    } else if (g_remap.active() && g_remap.frame(g_bindings, have_devices ? devices : g_sim_host)) {
         held = 0;
         lx = ly = rx = ry = 0.0f;
     }
@@ -2683,6 +3320,12 @@ void check_mrp_assets(bool moby, bool world) {
 
 }  // namespace
 
+namespace rac1 {
+// orig: (host) testing: the vsyncs passed so far (the game's IOP advances one 800-sample step at each: a net game's
+// machines need the same count in each game frame, docs/multi-hero-n.md 14.18)
+uint64_t host_vsyncs() { return g_vsyncs; }
+}  // namespace rac1
+
 // (the restart, rac1::platform::relaunch_self: main's arguments, and the loop's ask for it)
 static int g_argc = 0;
 static char** g_argv = nullptr;
@@ -2700,6 +3343,7 @@ int main(int argc, char** argv) {
     // (Windows: the console's QuickEdit off - a click in the console window froze the game - and the timer at 1 ms;
     // put back at the exit: platform.h)
     rac1::platform::process_begin();
+    hi::set_game(hi::rac1_controls());
     std::atexit(rac1::platform::process_end);
     // (a fatal error ends the process at once, its window out of the way: no frozen fullscreen window, host_window.h)
     rac1::host_fatal_handlers_install();
@@ -2762,6 +3406,10 @@ int main(int argc, char** argv) {
     // takes the mobys from the MRP scene state, as the Wii U's will (its game state is then that of a run with the MRP)
     const bool no_graphics_skip = no_graphics && std::atoi(std::getenv("RAC1_NO_GRAPHICS")) == 2;
     const bool headless = no_graphics || std::getenv("RAC1_HEADLESS") != nullptr;
+    // the edit mode (edit_mode.h): --edit [port], the engine's editor's view; off, nothing of it runs
+    int edit_port = 0;
+    const bool edit = rac1::edit_mode::wanted(argc, argv, edit_port);
+    if (edit && !rac1::edit_mode::start(edit_port)) return 1;
     // the game's own start (the boot module): by default in a window when no level is
     // asked for; RAC1_BOOT=0 / 1 decides
     bool boot = !headless && !level_asked;
@@ -2785,7 +3433,7 @@ int main(int argc, char** argv) {
     rac1::update_check::start(headless);
     rac1::progress::start(headless);  // (the launcher's progress.json: host/progress.h)
     if (const char* ck = std::getenv("RAC1_CLOCK")) g_host_clock_fixed = static_cast<std::time_t>(std::strtoll(ck, nullptr, 0));
-    const uint64_t max_frames = std::getenv("RAC1_FRAMES") ? std::strtoull(std::getenv("RAC1_FRAMES"), nullptr, 10) : (headless ? 300 : 0);
+    const uint64_t max_frames = std::getenv("RAC1_FRAMES") ? std::strtoull(std::getenv("RAC1_FRAMES"), nullptr, 10) : (headless && !edit ? 300 : 0);  // (an edit session ends when the editor says)
 
     // EE memory with the base ELF image; the level overlay's image (what the base ELF's loader
     // reads from the disc).
@@ -2887,18 +3535,37 @@ int main(int argc, char** argv) {
         if (m != rac1::vk_safety::Marker::kNone) {
             want_vk = false;
             renderer_why = m == rac1::vk_safety::Marker::kDeviceLost ? rac1::RendererWhy::kDeviceLost : rac1::RendererWhy::kStartFailed;
-            renderer_text += ". Options > Display > Renderer: choose Vulkan again to try it";
+            renderer_text += ". Options > Display > Renderer: choose it again to try it";
         }
     }
+#if defined(RAC1_HAVE_D3D12)
+    // Options > Display > Renderer: DirectX 12, or RAC1_RENDERER=d3d12 (Windows): the Vulkan renderer's code on Direct3D 12 (the engine's docs/d3d12.md); Vulkan when it cannot start
+    rac1::register_d3d12_shaders();  // (always: the Renderer row offers DirectX 12 only when the build has its shaders)
+    const bool want_d3d12 = rac1::graphics_d3d12_chosen();
+#endif
     if (want_vk) {
         glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
         window = glfwCreateWindow(win_w0, win_h0, "Ratchet & Clank - original runtime", fs_monitor, nullptr);
         const bool vsync0 = !headless && (env_vsync >= 0 ? env_vsync != 0 : rac1::graphics_display().vsync);
         if (vk_by_row) rac1::vk_safety::starting();
         rac1::vk::set_gpu_choice(rac1::graphics_gpu_name(), rac1::graphics_gpu_uuid());  // (Options > Display > GPU; RAC1_GPU in vk::init)
+        bool started = false;
+#if defined(RAC1_HAVE_D3D12)
+        if (want_d3d12 && window != nullptr) {
+            rac1::vk::select_backend(rac1::vk::Backend::kD3D12);
+            started = rac1::vk::init(window, vsync0, headless);
+            if (started) {
+                std::printf("[renderer] Direct3D 12\n");
+            } else {
+                std::fprintf(stderr, "[renderer] Vulkan instead of Direct3D 12: %s\n", rac1::vk::init_failure_text().c_str());
+                rac1::vk::shutdown();
+                rac1::vk::select_backend(rac1::vk::Backend::kVulkan);
+            }
+        }
+#endif
         // (a build without the Vulkan shaders: init_no_shaders notes init's failure, kNoShaders)
-        if (window != nullptr && (rac1::vk::shaders::kAvailable ? rac1::vk::init(window, vsync0, headless)
-                                                                 : rac1::vk::init_no_shaders())) {
+        if (window != nullptr && (started || (rac1::vk::shaders::kAvailable ? rac1::vk::init(window, vsync0, headless)
+                                                                             : rac1::vk::init_no_shaders()))) {
             if (!headless && fs_monitor == nullptr) host_window_on_monitor(window, rac1::graphics_display().monitor);
             if (vk_by_row) rac1::vk::set_device_lost_hook(rac1::vk_safety::device_lost);
             if (vk_auto) std::printf("[renderer] auto: Vulkan (Options > Display > Renderer to choose)\n");
@@ -2940,7 +3607,9 @@ int main(int argc, char** argv) {
     g_controls_save = !headless || std::getenv("RAC1_CONTROLS_FILE") != nullptr;
 #endif
     if (headless && g_controls_save) g_bindings = hi::load_or_create(hi::controls_path());
+    hi::player_bindings_start(&g_bindings, g_controls_save);
     rac1::controls_set_host(&g_host_controls);
+    rac1::g_controls_player_hook = controls_player_hook;
     if (gl_host) {
         if (headless) glfwSwapInterval(0);
         else host_apply_swap_interval(env_vsync >= 0 ? env_vsync != 0 : rac1::graphics_display().vsync, env_vsync >= 0 ? "start (RAC1_VSYNC)" : "start");
@@ -3254,6 +3923,7 @@ int main(int argc, char** argv) {
         inventory_state_import();  // (and the inventory: inventory_state.h)
         hero_state_import();  // (and the hero's object: hero_state.h)
     cameras_state_import();  // (and the cameras' object, from the boot module's image: cameras_state.h)
+    mobys_state_close();  // (no level's mobys until its load ends: mobys_state.h)
         // the title's scene: its own passes' chain (MRP / faithful); RAC1_TITLE_HOST=1 the old host renderers
         if (const char* th = std::getenv("RAC1_TITLE_HOST")) g_title_scene_host = std::atoi(th) != 0;
         if (g_title_scene_host) g_boot_title_loaded_hook = title_scene_host_load;
@@ -3280,6 +3950,7 @@ int main(int argc, char** argv) {
         }
     std::printf("[orig] level %d started: mode %d, mobys %08x..%08x\n", level, lw(OV(0x0015f5c4)), lwu(OV(0x0015ffd8)), lwu(OV(0x0015ffdc)));
     level_started_hold_sound();
+    rac1::edit_mode::level_started(level);  // (the edit mode's level_loaded: nothing when it is off)
     if (std::getenv("RAC1_MUSIC_ON") != nullptr) {  // testing: the music's pause lifted at once (0x265860), as a menu
         music_volumes_default();                      // closing or the end of a landing (0x290960) does
         std::printf("[orig] RAC1_MUSIC_ON: the music unpaused (0x265860)\n");
@@ -3295,7 +3966,8 @@ int main(int argc, char** argv) {
 #ifdef RAC1_DEVTOOLS
     namespace dt = rac1::devtools;
     const bool menu_shot = std::getenv("RAC1_DEVMENU_SHOT") != nullptr;  // testing: the menu open in a headless screenshot
-    if (!headless || menu_shot) dt::dev_menu_init(window, g_debug_tools || menu_shot);  // (its saved settings always; the menu with the debug tools)
+    const bool menu_imgui = !headless || menu_shot || edit;  // (ImGui there: a window, the menu's screenshot, the edit mode's overlay)
+    if (menu_imgui) dt::dev_menu_init(window, g_debug_tools || menu_shot || edit);  // (its saved settings always; the menu with the debug tools or the edit mode)
     if (g_debug_tools) std::printf("[orig] debug tools on: F1 / R3 the debug menu, F2 / L3 moves Ratchet by hand\n");
     if (env_vsync >= 0 && !headless) {
         if (rac1::vk::is_active()) rac1::vk::set_vsync(env_vsync != 0);
@@ -3523,7 +4195,10 @@ int main(int argc, char** argv) {
 #ifdef RAC1_DEVTOOLS
             cursor_free = g_debug_tools && dt::dev_settings().open;
 #endif
-            host_input_poll(window, cursor_free);
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+            cursor_free = cursor_free || rac1::mp::page_wants_cursor();  // (the Multiplayer / pause / Vendor page: clickable)
+#endif
+            host_input_poll(window, cursor_free, g_remap.active());
             rac1::host_window_frame(window);  // (GLFW's fullscreen made it topmost again: an ordinary window, host_window.h)
         }
         const auto now0 = std::chrono::steady_clock::now();
@@ -3614,6 +4289,15 @@ int main(int argc, char** argv) {
                 }
             }
         }
+        if (edit) {  // (the edit mode: the editor's requests answered, its clock decides this host frame's game frames)
+            steps = rac1::edit_mode::host_frame(steps, frame);
+            if (rac1::edit_mode::quit_asked()) running = false;
+            if (steps == 0) {  // (held: as the debug menu's pause, the frames still drawn)
+                host_paused = true;
+                iop_alone = false;
+                game_time = 0.0;
+            }
+        }
         audio_out_set_alone(iop_alone);
         g_last_steps_ms = 0.0;
         fprof.begin();
@@ -3630,6 +4314,10 @@ int main(int argc, char** argv) {
         struct FrameDraw {
             int w = 0, h = 0, vx = 0, vy = 0, vw = 0, vh = 0;
             bool menu_mode = false, title = false, story = false, exiting = false;
+            bool split_menu = false;  // (local split screen: a pause menu's frame, drawn for each view: g_split_menu_view)
+            bool split_hold = false;  // (local split screen: the frame the pause menu opens in, the last composed picture kept)
+            int split_last = 0, split_views = 0;  // (local split screen: a frame's last view, of so many, drawn beside the next update; 0: not one)
+            bool split_half = false;  // (local split screen, two views: prepared at half the window's height, its own view's size)
             // the boot's title with its main menu (game mode 3, mrp_title_view.h): the menu's boxes (its mobys seen from the menu's
             // camera) drawn by the MRP as the full-screen menu's mobys are - the game's own 4:3 projection, cut at its 4:3 frame -, the
             // title scene's own mobys under them in the scene's widened view (mrp_moby_begin_frame)
@@ -3646,6 +4334,7 @@ int main(int argc, char** argv) {
             bool scene = false, vendor_pic = false;
             bool prev_chain = false;  // the chain walked is the frame before's (a frame that built none of its own)
             const std::vector<uint8_t>* movie_pic = nullptr;
+            bool movie_hold = false;  // (free mode, F7 part 5: a movie that is another player's: this frame is a movie's in every way but the picture, the last world one kept)
             int mw = 0, mh = 0;
             uint64_t frame = 0;
             int32_t level = 0;
@@ -3672,6 +4361,8 @@ int main(int argc, char** argv) {
         // state is the same word for word. Never in a deterministic headless run (no pipelined frame there), nor for a frame the
         // game runs in a blocking loop, a level's exit or load, the boot, the debug menu open (its tabs write the game's memory)
         bool overlap = false;
+        bool split_pend = false;  // (and the frame's last view beside the next update, as a pipelined frame)
+        bool split_par = false;  // (local split screen: each extra view's drawing by the game on the game thread, beside the host's of the view before)
         {
             static const int gt_env = std::getenv("RAC1_GAME_THREAD") != nullptr ? std::atoi(std::getenv("RAC1_GAME_THREAD")) : -1;
             bool gt = gt_env != 0;
@@ -3682,12 +4373,22 @@ int main(int argc, char** argv) {
 #endif
             int fb_w = 1, fb_h = 1;
             if (!headless) glfwGetFramebufferSize(window, &fb_w, &fb_h);
+            rac1::options_ui::resize(headless ? win_w0 : fb_w, headless ? win_h0 : fb_h);
             // (testing: RAC1_GAME_THREAD=2 also in a deterministic headless run with RAC1_PIPELINE=1 - its RAM hashes against =0's)
             overlap = gt && pipeline && have_pend && steps > 0 && running && (!headless || realtime_test || gt_env >= 2) && !host_paused && !menu_open && !exiting &&
                       !boot_active() && !ee_thread_suspended() && fb_w > 0 && fb_h > 0 && !(headless && test_zero_fb(frame)) && pend.level == lw(0x0015ed84);
+            // (as the overlap above: not beside a blocking loop, an exit or a load, the boot, the debug menu. Headless only when asked:
+            // RAC1_MULTIHERO_SPLIT_PAR=1; 0 draws the views in a row, to compare)
+            static const int par_env = std::getenv("RAC1_MULTIHERO_SPLIT_PAR") != nullptr ? std::atoi(std::getenv("RAC1_MULTIHERO_SPLIT_PAR")) : -1;
+            split_par = rac1::g_split_views >= 2 && rac1::g_split_view_hook != nullptr && rac1::g_split_par_ok && (par_env >= 0 ? par_env != 0 : pipeline && gt) &&
+                        !pipe_testing && running && !host_paused && !menu_open && !exiting && !boot_active() && !ee_thread_suspended();
+            split_pend = split_par && pipeline && gt && (!headless || realtime_test || gt_env >= 2) && (par_env < 0 || par_env >= 2);
         }
         // (the pads' devices read here, on the main thread, for each game frame the game thread runs: GLFW's input is the main thread's)
         if (overlap && !headless) pad_presample(window, steps);
+#ifdef RAC1_DEVTOOLS
+        if (overlap && !headless && rac1::g_split_views >= 2) rac1::mp::players_pads_presample();
+#endif
         auto game_frames = [&]() {
 #if defined(__WIIU__)
             mrp_chain_wait_captured();  // ((2026-11-09) the workers' EE reads done before the update writes EE memory: at once, normally)
@@ -3703,6 +4404,16 @@ int main(int argc, char** argv) {
                     static const uint8_t idle[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
                     std::memcpy(g_host_pad_packet, idle, 6);
                 }
+    #endif
+    #if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+                // (the Multiplayer page, mp_page.h: Select in the pause menu opens it; pad 1 idle while it is open)
+                if (!ee_thread_suspended()) rac1::mp::page_pad(game_frame, g_host_pad_packet, boot_active() ? -1 : lw(OV(0x0015f5c4)));
+                // (testing: online play, net_play.h: the frame held until every player's record for it is here; the
+                // packet then every machine's same)
+                if (!rac1::mp::net_game_frame(game_frame)) break;
+    #endif
+    #ifdef RAC1_DEVTOOLS
+                rac1::mp::players_pad(g_host_pad_packet);  // (testing: extra heroes, the menus of another player, multi-hero-n.md 12.19)
     #endif
                 const auto t0 = std::chrono::steady_clock::now();
                 {
@@ -3734,7 +4445,8 @@ int main(int argc, char** argv) {
                     g_moby_pass_mrp = s_moby_pass_mrp_mode != 0 && g_moby_mrp_skip && (g_moby_mrp_skip_parts & 0xf) == 0xf && !g_moby_mrp_skip_verify;
                     g_moby_pass_mrp_verify = g_moby_pass_mrp && s_moby_pass_mrp_mode == 2;
                     // the MRP's drop shadows: the shadow pass's data captured on a frame the MRP draws (whatever the skipping; the boot's title loop too)
-                    mrp_shadows_begin_frame(mrp_moby_ready() && (!boot_active() || boot_in_title()) && !exiting && movie_hw_shown(mw0, mh0) == nullptr);
+                    g_split_shadows_on = mrp_moby_ready() && (!boot_active() || boot_in_title()) && !exiting && movie_hw_shown(mw0, mh0) == nullptr;
+                    mrp_shadows_begin_frame(g_split_shadows_on);
                 }
     #ifdef RAC1_DEVTOOLS
                 if (die_at >= 0 && static_cast<long long>(game_frame) == die_at && !exiting && !ee_thread_suspended()) {
@@ -3748,6 +4460,10 @@ int main(int argc, char** argv) {
                     }
     #endif
                 mrp_scene_begin_frame();
+                // A pause frame can reuse the DMA ring without running the moby pass.
+                // Its old upload range would then hide unrelated menu glyphs every
+                // other frame. Replayed chains have their own hash-checked skip memo.
+                g_moby_upload_chain_first = g_moby_upload_chain_last = 0;
                 rac1::mrpw::scene_begin_update();  // (the MRP world: the world passes' chain ranges of this update)
 #if defined(__WIIU__)
                 g_world_chain_forced = false;
@@ -3803,6 +4519,18 @@ int main(int argc, char** argv) {
                         int mw = 0, mh = 0;
                         std::printf("[orig] RAC1_GOTO: the level change to %d asked for at frame %llu (movie: %s, picture %s)\n", goto_level, static_cast<unsigned long long>(frame),
                                     movie_hw_is_open() ? "open" : "closed", movie_hw_shown(mw, mh) != nullptr ? "shown" : "none");
+                    }
+                }
+                {  // (the edit mode's reload: the game's level change to the level it is on, as RAC1_GOTO's)
+                    std::string rid;
+                    int rlevel = -1;
+                    if (edit && !exiting && !ee_thread_suspended() && !boot_active() && rac1::edit_mode::reload_wanted(rid, rlevel)) {
+                        if (!rid.empty()) rlevel = rac1::level_slots_choose_id(rid);
+                        if (rlevel >= 0) {
+                            level_change_request(0, rlevel);
+                            level_exit_to(rlevel);
+                        }
+                        std::printf("[edit] reload: the level change to %d (%s) at frame %llu\n", rlevel, rid.c_str(), static_cast<unsigned long long>(game_frame));
                     }
                 }
                 // the game's frame on the EE thread's coroutine (ADR 0012): a vsync wait inside a blocking loop (the screen fade
@@ -3871,8 +4599,16 @@ int main(int argc, char** argv) {
                     vsync_passed();
                     hero_state_frame_end();  // (the hero's lent words taken back into its object: hero_state.h; RAC1_HERO=native only)
                     cameras_state_frame_end();  // (and the cameras': cameras_state.h; RAC1_CAMERAS=native only)
+                    mobys_state_frame_end();  // (the check of the mobys' native words: RAC1_MOBYS_CHECK=1, mobys_state.h)
                     // (a game frame's RAM, also with "Original fades": the hashes of a run compare to another's game frame by game frame)
                     if (ramhash != nullptr) ram_hash_frame(ramhash, game_frame);
+    #ifdef RAC1_DEVTOOLS
+                    dt::dev_rollback_probe(game_frame);  // (testing: RAC1_ROLLBACK_PROBE, off unless set)
+                    dt::dev_hero_footprint(game_frame);  // (testing: RAC1_HERO_FOOTPRINT, off unless set)
+                    dt::dev_save_map(game_frame);  // (testing: RAC1_SAVE_MAP, off unless set: multiplayer-modes.md F0)
+                    rac1::mp::players_frame(game_frame);  // (testing: RAC1_MULTIHERO=2, off unless set)
+                    rac1::mp::players_part_apply(game_frame);  // (testing: RAC1_PLAYER_PART_APPLY=<file>, off unless set)
+    #endif
                     behav_trace_frame(game_frame);
                     ++game_frame;
                 }
@@ -4366,10 +5102,43 @@ int main(int argc, char** argv) {
             }
             glfwGetFramebufferSize(window, &fd.w, &fd.h);
             if (test_zero_fb(frame)) fd.w = fd.h = 0;  // (testing: RAC1_TEST_ZERO_FB with raw)
+            // (local split screen with two views, testing: a play frame is prepared and drawn at the view's own size, the
+            // window's width and half its height, so its projection and 2D are a 2:1 view's (the HUD whole, the 3D widened);
+            // the host composes the halves. The same tests as the split's own below, from the state the flags are made of;
+            // in a scene (game mode 2, 6) the frame is one, whole. multi-hero-n.md 12.14)
+            fd.split_half = false;
+            if (rac1::g_split_views == 2 && rac1::g_split_view_hook != nullptr && fd.h >= 2 &&
+                lw(OV(0x0015f5c4)) == 0 && g_mode_at_update != 3 && !boot_active() && !exiting && !ee_thread_suspended() &&
+                !vendor_picture_frame()) {
+                int mw1 = 0, mh1 = 0;
+                if (movie_hw_shown(mw1, mh1) == nullptr && rac1::g_split_layout != 2) {
+                    // (top and bottom: the window's width, half its height; side by side, G3: half its width, its height)
+                    if (rac1::g_split_layout == 0) fd.w /= 2;
+                    else fd.h /= 2;
+                    fd.split_half = true;
+                }
+            }
+            // (the pause menu: the same for its frames. The one it opens in is the gameplay's chain with the mode already 3: no view
+            // can be drawn from it but player 1's, so the last composed picture stays, which the menu then has behind it)
+            fd.split_menu = fd.split_hold = false;
+            if (rac1::g_split_views >= 2 && rac1::g_split_view_hook != nullptr && fd.w >= 2 && fd.h >= 2 && lw(OV(0x0015f5c4)) == 3 &&
+                !boot_active() && !exiting && last_shown.valid() && last_shown.w == fd.w && last_shown.h == fd.h) {
+                if (g_mode_at_update == 3) fd.split_menu = true;
+                else fd.split_hold = !ee_thread_suspended();
+                if (fd.split_menu && rac1::g_split_views == 2 && rac1::g_split_layout != 2) {
+                    if (rac1::g_split_layout == 0) fd.w /= 2;
+                    else fd.h /= 2;
+                }
+            }
             w = fd.w;
             h = fd.h;
             fd.vx = 0, fd.vy = 0, fd.vw = fd.w, fd.vh = fd.h;
             render_view_rect(fd.w, fd.h, fd.vx, fd.vy, fd.vw, fd.vh);
+            if (fd.w > 0 && fd.h > 0) {  // (the menus' mouse: where the frame is in the window)
+                const float iw = 1.0f / static_cast<float>(fd.w), ih = 1.0f / static_cast<float>(fd.h);
+                rac1::menu_pointer::view(static_cast<float>(fd.vx) * iw, static_cast<float>(fd.vy) * ih, static_cast<float>(fd.vw) * iw,
+                                         static_cast<float>(fd.vh) * ih, 1.0f / g_view_widen, static_cast<float>(lw(0x0013e504)));
+            }
             render_view_projection(fd.w, fd.h);  // the debug menu's fov / widescreen on the game's projection
             // the full-screen menu (mode 3) draws no world: its background is the frame captured
             // when it opened (0x2a0f18, uploaded back each frame by 0x2a0fc8), here the host's last
@@ -4377,7 +5146,17 @@ int main(int argc, char** argv) {
             // and the frame's packets are the menu's: the update began in mode 3 (the frame Start opens the menu
             // in is the gameplay frame's chain: drawn as one, not as a menu frame - that was a frame of partial pictures)
             fd.menu_mode = lw(OV(0x0015f5c4)) == 3 && g_mode_at_update == 3;
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+            fd.menu_mode = fd.menu_mode || rac1::mp::room_menu_in();  // (its closing frame too: its memory has no world's chain)
+#endif
             fd.movie_pic = movie_hw_shown(fd.mw, fd.mh);
+            // (free mode, F7 part 5, docs/multiplayer-modes.md 15.17: a movie that belongs to another player of the room is not shown
+            // here. The frame stays a movie's for everything else (no world chain is walked: the game in game mode 1 builds none, and
+            // drawing one would write the GS's local memory the movie's end stores back into the game's memory), only its picture is
+            // the last one of the world, held)
+#ifdef RAC1_DEVTOOLS
+            fd.movie_hold = fd.movie_pic != nullptr && !rac1::mp::players_movie_mine();
+#endif
             // the boot (its own image): the host's level data is not loaded (the title's scene draws
             // its mobys through the original pass; its ties, shrubs and sky: see title_scene_draw)
             fd.title = boot_active();
@@ -4391,7 +5170,8 @@ int main(int argc, char** argv) {
             fd.scene = ee_thread_suspended() && ee_thread_frame() == rac1::EeVsyncFrame::Scene;
             fd.fade = ee_thread_suspended() && !fd.scene;
             fd.fade_held = fd.fade && ee_thread_frame() == rac1::EeVsyncFrame::Held;
-            fd.vendor_pic = !fd.title && !fd.scene && vendor_picture_frame();
+            // (the credits' slides too: the whole picture sent into the frame each frame, 0x1fc558; from their first own frame on)
+            fd.vendor_pic = !fd.title && !fd.scene && (vendor_picture_frame() || (credits_picture_frame() && g_mode_at_update == 7));
             const bool fade = fd.fade;
             const bool menu_mode = fd.menu_mode, title = fd.title;
             const std::vector<uint8_t>* movie_pic = fd.movie_pic;
@@ -4551,6 +5331,24 @@ int main(int argc, char** argv) {
                         if (!effects_sub || !shadow.empty()) ci.proj = std::move(real);
                         ci.proj.insert(ci.proj.end(), shadow.begin(), shadow.end());
                     }
+                // the effects block's HUD part when the effects' shadow stands in for the real block (render_view_keep_note): the real
+                // range's drawn, the shadow's not. Both runs' notes needed (else as before). multi-hero-n.md 12.16
+                if (chain_runs && !prev_chain && !menu_mode && sub_of(kMrpLodSlotEffects) > 0)
+                    if (const auto notes = render_view_keep_notes(); !notes.empty()) {
+                        std::vector<MrpChainInput::Keep> real, shadow;
+                        for (const KeepNote& n : notes) {
+                            const int sub = sub_of(n.slot);
+                            if (sub == 0) real.push_back({n.first, n.last, 0});
+                            else if (sub > 0 && n.slot == kMrpLodSlotEffects) shadow.push_back({n.first, n.last, static_cast<uint8_t>(sub)});
+                        }
+                        if (!real.empty() && !shadow.empty()) {
+                            ci.keep = std::move(real);
+                            ci.keep.insert(ci.keep.end(), shadow.begin(), shadow.end());
+                            std::sort(ci.keep.begin(), ci.keep.end(), [](const MrpChainInput::Keep& a, const MrpChainInput::Keep& b) {
+                                return a.sub != b.sub ? a.sub < b.sub : a.first < b.first;
+                            });
+                        }
+                    }
                 {  // the frame: an IMAGE transfer into it a type-7 primitive, on the Vendor's screens' frames
                     const uint32_t fr = lwu(0x0013cf20);
                     if (fd.vendor_pic) {
@@ -4683,6 +5481,10 @@ int main(int argc, char** argv) {
                     devtools::item_give_quiet(static_cast<int32_t>(id), 0);  // (no placeholder message for another level's item)
                     q = *e == ',' ? e + 1 : e;
                 }
+            }
+            if (const char* f = edit ? rac1::edit_mode::shot_wanted() : nullptr) {  // (the edit mode's `shot`: this picture)
+                save_ppm(f, w, h);
+                rac1::edit_mode::shot_done(w, h);
             }
 #ifdef RAC1_DEVTOOLS
             devtools::unlocks_testing(frame);  // testing: RAC1_UNLOCKS=<frame>:<op>,.. (the debug menu's Unlocks tab)
@@ -4851,12 +5653,19 @@ int main(int argc, char** argv) {
                     mrp_moby_begin_frame(true, false, false);
                 }
             }
+            if (fd.split_hold && !fd.fade) {
+                rac1::gs::memory_join();
+                fd.fade = fd.fade_held = true;
+                mrp_moby_begin_frame(true, false, false);
+            }
             // (a frame that is not the game's own may show the last one: kept in the 3D's colour image until now, copied before the clear)
             if (menu_mode || fd.fade || fd.vendor_pic || title || movie_pic != nullptr || fd.exiting) g_lazy_shown.resolve();
             else g_lazy_shown.pending = false;  // (a frame of the game: it will be the last shown)
             if (rac1::vk::is_active()) {
                 RAC1_PROF_ZONE(kFrameBegin);
-                rac1::vk::begin_frame(w, h, 0.02f, 0.02f, 0.04f, 1.0f);  // (colour, depth and stencil cleared)
+                // (colour, depth and stencil cleared; a split screen's view: a frame of its own, not shown, SplitCompose)
+                if (g_split_overlay_off) rac1::vk::begin_view_frame(w, h, 0.02f, 0.02f, 0.04f, 1.0f);
+                else rac1::vk::begin_frame(w, h, 0.02f, 0.02f, 0.04f, 1.0f);
                 mrp_rt_frame_begin();  // (a level's ray tracing structures changed here, nothing bound yet: mrp_rt.h)
                 rac1::vk::set_viewport(vx, vy, vw, vh);
             } else {
@@ -4870,7 +5679,10 @@ int main(int argc, char** argv) {
             mrp_world_finish_frame();  // (the scene: waited for, its triangles and draw lists)
             mrp_lighting_frame_begin();  // (the modern lighting: off until this frame's shadow pass)
             bool world_3d = false;       // (the MRP drew the level's world this frame: the ambient particles over it)
-            if (movie_pic != nullptr) {  // a movie plays: its picture is the whole frame
+            if (movie_pic != nullptr && fd.movie_hold) {  // another player's movie (free mode): the last world picture stays
+                const FrozenFrame& disp = displayed_is_last_shown ? last_shown : displayed;
+                if (disp.valid() && disp.w == w && disp.h == h) disp.blit_to_screen();
+            } else if (movie_pic != nullptr) {  // a movie plays: its picture is the whole frame
                 movie_picture.draw(*movie_pic, mw, mh, vx, vy, vw, vh);
             } else if (fd.fade) {  // a frame of the screen fade (ADR 0012): the display buffer, the picture shown, its packets drawn over it
                 const FrozenFrame& disp = displayed_is_last_shown ? last_shown : displayed;
@@ -4886,6 +5698,12 @@ int main(int argc, char** argv) {
                 } else if (g_title_scene_host && !rac1::vk::is_active()) {  // (RAC1_TITLE_HOST=1) the old host renderers
                     title_scene_host_draw();
                 }  // (else the chain's: the ported VU1 programs and the GS replica)
+            } else if (menu_mode && g_split_menu_view != 0) {  // (a split screen's view: its part of the picture the menu opened on)
+                int x0, y0, x1, y1;
+                SplitCompose::part(g_split_menu_view, g_split_menu_views, last_shown.w, last_shown.h, x0, y0, x1, y1);
+                last_shown.blit_part(x0, y0, x1, y1, w, h);
+            } else if (menu_mode && g_room_live_bg && last_shown.valid() && last_shown.w == w && last_shown.h == h) {  // (the room menu's: the world's picture of this host frame)
+                last_shown.blit_to_screen();
             } else if (menu_mode && g_scene_pic.menu_pic && g_scene_pic.pic.w == w && g_scene_pic.pic.h == h) {
                 // the frame the menu's start stored (0x2a0f18), put back each frame by 0x2a0fc8: the picture shown then
                 g_scene_pic.pic.blit_to_screen();
@@ -4899,7 +5717,7 @@ int main(int argc, char** argv) {
                     wv.xscale = 1.0f / g_view_widen;
                     wv.xscale_3d = 1.0f;
                     // the render scale: the MRP's 3D (world, sky, mobys) into its own buffer, put on the window before the effects
-                    if (const float rs = rac1::graphics_render_scale(); rs != 1.0f && !g_render_wireframe) {
+                    if (const float rs = rac1::graphics_render_scale() * g_split_scale; rs != 1.0f && !g_render_wireframe) {
                         g_scaled_scene.begin(w, h, rs);
                         wv = g_scaled_scene.scaled(wv);
                         if (rac1::vk::is_active()) rac1::vk::set_viewport(wv.x, wv.y, wv.w, wv.h);
@@ -5108,13 +5926,15 @@ int main(int argc, char** argv) {
                 fprof.mark(6);
             }
             const int prof_capture = rac1::prof::begin(rac1::prof::kFrameCapture);
-            if (!menu_mode && !fd.fade && !fd.vendor_pic && !title && movie_pic == nullptr && !fd.exiting) {
+            if (g_split_overlay_off) {
+                // (a split screen's view: the last shown is the composed picture, captured once it is put on the window)
+            } else if (!menu_mode && !fd.fade && !fd.vendor_pic && !title && movie_pic == nullptr && !fd.exiting) {
                 // the last frame of the game shown: what the frame buffer holds when the pause menu's start stores it (the
                 // frame drawn when the menu opens is the gameplay chain drawn as a menu frame here: not that one)
                 static const bool lazy_on = std::getenv("RAC1_LAZY_CAPTURE") == nullptr || std::atoi(std::getenv("RAC1_LAZY_CAPTURE")) != 0;
                 bool lazy = lazy_on && rac1::vk::is_active() && last_shown.valid() && last_shown.w == w && last_shown.h == h;
 #ifdef RAC1_DEVTOOLS
-                lazy = lazy && !((!headless || menu_shot) && dt::dev_menu_drawing());  // (drawn over the frame after this point)
+                lazy = lazy && !(menu_imgui && dt::dev_menu_drawing());  // (drawn over the frame after this point)
 #endif
                 if (lazy) {
                     g_lazy_shown.pending = true;
@@ -5142,13 +5962,13 @@ int main(int argc, char** argv) {
             }
             rac1::prof::end(prof_capture);
 #ifdef RAC1_DEVTOOLS
-            if (!headless || menu_shot) {
+            if ((menu_imgui || menu_shot) && !g_split_overlay_off) {
                 RAC1_PROF_ZONE(kDebugMenu);
                 dt::dev_menu_draw(update_shown_draw, presents.ema_ms);
             }
 #endif
             const uint64_t shown = fd.frame;  // (the game frame this picture is)
-        if (const char* shots = std::getenv("RAC1_SHOTS")) {  // testing: screenshots at the frames listed
+        if (const char* shots = std::getenv("RAC1_SHOTS"); shots != nullptr && !g_split_overlay_off) {  // testing: screenshots at the frames listed
                 RAC1_PROF_ZONE(kScreenshots);
                 for (const char* q = shots; *q != 0;) {
                     char* e;
@@ -5207,7 +6027,7 @@ int main(int argc, char** argv) {
         // game's frames, their state and their order are unchanged (the drawing reads only the frame's snapshot, as the first
         // picture's). Only there: the pipelined frames of play; menus, fades, movies, loads, the debug menu open: 60 as before
         int extrap_k = 1;  // (the most pictures a step: the cap's; extrap_pictures chooses how many it draws)
-        if (overlap && g_frame_extrap && pend.frame != 0) {
+        if (overlap && g_frame_extrap && pend.frame != 0 && pend.split_last == 0) {
             int cap = env_fps_cap >= 0 ? env_fps_cap : 60;
             if (!headless) cap = env_fps_cap >= 0 ? env_fps_cap : rac1::graphics_display().fps_cap;
             static const int k_env = std::getenv("RAC1_EXTRAP") != nullptr ? std::atoi(std::getenv("RAC1_EXTRAP")) : 0;
@@ -5437,6 +6257,75 @@ int main(int argc, char** argv) {
         };
         // the pipelined frame of the last host frame: drawn now, after this host frame's game frames (its scene built meanwhile)
         bool presented = false;
+        // (a split screen's: its last view, the composed picture then complete: kept as the last shown at once, since the update may have
+        // opened the pause menu, which stores it, and put on the window by split_show)
+        bool split_composed = false;
+        uint64_t split_composed_frame = 0;
+        auto split_shown_is = [&](int win_w, int win_h) {  // (what a fade darkens and the pause menu's start stores: every view)
+            displayed_is_last_shown = true;
+            g_scene_pic.pf_valid = false;
+            g_scene_pic.shown = &last_shown;
+            g_scene_pic.shown_view[0] = g_scene_pic.shown_view[1] = 0;
+            g_scene_pic.shown_view[2] = win_w;
+            g_scene_pic.shown_view[3] = win_h;
+        };
+        auto split_scale = [] {
+            static const char* s_sc = std::getenv("RAC1_MULTIHERO_SPLIT_SCALE");
+            return s_sc != nullptr ? std::clamp(std::atoi(s_sc), 25, 100) / 100.0f : 1.0f;
+        };
+        auto draw_pend = [&] {
+            if (pend.split_last == 0) {
+                draw(pend);
+                presented = true;
+                return;
+            }
+            g_split_overlay_off = true;
+            g_split_scale = split_scale();
+            draw(pend);
+            g_split.take(pend.split_last, pend.split_views, pend.w, pend.h);
+            g_split.keep(last_shown);
+            split_shown_is(g_split.w, g_split.h);
+            g_split_overlay_off = false;
+            g_split_scale = 1.0f;
+            std::swap(g_split, g_split_done);
+            split_composed = true;
+            split_composed_frame = pend.frame;
+        };
+        // (the composed picture's extras: the debug menu over it, the shots)
+        auto split_over = [&](uint64_t shown) {
+#ifdef RAC1_DEVTOOLS
+            if (!headless || menu_shot) {
+                RAC1_PROF_ZONE(kDebugMenu);
+                if (!rac1::vk::is_active()) glViewport(0, 0, w, h);
+                dt::dev_menu_draw(update_shown_draw, presents.ema_ms);
+            }
+#endif
+            if (const char* shots = std::getenv("RAC1_SHOTS")) {  // (testing: the composed picture at the frames listed)
+                for (const char* q = shots; *q != 0;) {
+                    char* e;
+                    const unsigned long f = std::strtoul(q, &e, 10);
+                    if (e == q) break;
+                    // (the first split frame shown at or after f, within 8: a host frame that ran behind shows no
+                    // picture for some frames, and an exact match missed the shot)
+                    static std::vector<unsigned long> s_taken;
+                    if (f <= shown && shown - f < 8 && std::find(s_taken.begin(), s_taken.end(), f) == s_taken.end()) {
+                        s_taken.push_back(f);
+                        char fn[64];
+                        std::snprintf(fn, sizeof fn, "shot_%lu.ppm", f);
+                        save_ppm(fn, w, h);
+                    }
+                    q = *e == ',' ? e + 1 : e;
+                }
+            }
+        };
+        auto split_show = [&] {  // (the picture draw_pend completed, on the window)
+            g_split_done.put();
+            w = g_split_done.w;
+            h = g_split_done.h;
+            split_over(split_composed_frame);
+            split_composed = false;
+            presented = true;
+        };
         update_shown_draw = update_shown;  // (the debug menu's figure: the game thread may write update_shown meanwhile)
         if (overlap) {  // the game frames on the game thread, the pipelined frame drawn meanwhile (from what its prepare took)
             ++g_overlapped;
@@ -5447,11 +6336,10 @@ int main(int argc, char** argv) {
             g_draw_from_snapshot = true;
             rac1::ee_copy_use(true);
             const auto draw_t0 = std::chrono::steady_clock::now();
-            draw(pend);
+            draw_pend();
             const double draw_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - draw_t0).count();
             rac1::ee_copy_use(false);
             g_draw_from_snapshot = false;
-            presented = true;
             if (extrap_k > 1) {  // the frame extrapolation: this picture shown now, then more carried forward until the next step's
                 extrap_pictures(pend.frame, draw_ms);
                 presented = false;  // (every picture of this frame presented)
@@ -5470,21 +6358,78 @@ int main(int argc, char** argv) {
             if (pend.level != lw(0x0015ed84) || (exiting && !pend.exiting)) {  // (the level changed or left meanwhile: its picture dropped)
                 mrp_world_drop_frame();
             } else {
+                rac1::frame_picture(true, 0);  // (testing: two heroes over the network, the picture's writes to the simulation put back)
                 g_draw_from_snapshot = true;
                 rac1::ee_copy_use(true);
-                draw(pend);
+                draw_pend();
                 rac1::ee_copy_use(false);
                 g_draw_from_snapshot = false;
-                presented = true;
+                rac1::frame_picture(false, 0);
             }
         }
         static FrameDraw cur;
-        const bool pipelined_ok = pipeline && !(max_frames != 0 && frame >= max_frames);  // (a run's last frame drawn at once)
+        // (a run's last frame drawn at once; testing: so is every frame of the network's two heroes keeping their drawing
+        // apart, frame_stages.h g_frame_draw_at_once)
+        const bool pipelined_ok = pipeline && !rac1::g_frame_draw_at_once && !(max_frames != 0 && frame >= max_frames);
         // the boot's title: its world passes' view in EE memory while the host prepares and draws the frame (the menu's
         // draw set its own after them), the game's bytes back after (mrp_title_view.h); a title frame is never pipelined
         const bool title_view = boot_active() && mrp_title_view_swap_in();
         const auto prep_t0 = std::chrono::steady_clock::now();
-        prepare(cur, pipelined_ok);
+        rac1::frame_picture(true, 1);
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+        // (free mode: this machine's own pause menu over the world that goes on, room_menu.h: its updates on its copy of the
+        // game's memory, which stays in place until its frame is drawn)
+        bool room_menu = false;
+        bool room_live = false;
+        // (the world's own picture first, this player's view and HUD, as a gameplay frame of this machine: prepared in the world's
+        // memory before the menu's frame swaps its own in, drawn as a view frame that is not shown and kept as `last_shown`, which the
+        // menu's frame then draws over. Not pipelined, not extrapolated. A local split screen keeps the still picture)
+        static const bool room_live_on = std::getenv("RAC1_ROOM_MENU_LIVE") == nullptr || std::atoi(std::getenv("RAC1_ROOM_MENU_LIVE")) != 0;
+        if (room_live_on && rac1::g_split_views < 2 && rac1::mp::room_menu_ready() && !ee_thread_suspended() && !exiting && !boot_active()) {
+            if (presented) {  // (a pipelined picture drawn this host frame: shown before this one's frames begin)
+                fprof.mark(7);
+                RAC1_PROF_ZONE(kPresent);
+                presents.swap(window);
+                presented = false;
+            }
+            if (g_mode_at_update == 3) g_mode_at_update = lw(OV(0x0015f5c4));  // (a menu frame's mark from the host frame before: the world's own mode)
+            static FrameDraw room_fd;
+            rac1::frame_view_swap(true);
+            prepare(room_fd, false);
+            if (!room_fd.menu_mode && !room_fd.title && room_fd.movie_pic == nullptr && !room_fd.exiting && !room_fd.fade && !room_fd.scene &&
+                !room_fd.vendor_pic && room_fd.w > 0 && room_fd.h > 0) {
+                g_split_overlay_off = true;  // (a frame of its own, not shown; no debug menu nor screenshots over it)
+                draw(room_fd);
+                g_split_overlay_off = false;
+                last_shown.capture(w, h);  // (a GPU copy, inside the view's frame in Vulkan)
+                displayed_is_last_shown = true;
+                g_scene_pic.pf_valid = false;
+                g_scene_pic.shown = &last_shown;
+                g_scene_pic.shown_view[0] = room_fd.vx;
+                g_scene_pic.shown_view[1] = room_fd.vy;
+                g_scene_pic.shown_view[2] = room_fd.vw;
+                g_scene_pic.shown_view[3] = room_fd.vh;
+                room_live = true;
+            } else {
+                mrp_world_drop_frame();  // (not a plain gameplay frame: the still picture, as with the switch off)
+            }
+            rac1::frame_view_swap(false);
+        }
+        if (rac1::mp::room_menu_ready() && !ee_thread_suspended() && !exiting && !boot_active()) {  // (else the world's scene stays as its update left it)
+            render_view_projection_undo();
+            mrp_shadows_begin_frame(false);
+            mrp_scene_begin_frame();
+            rac1::mrpw::scene_begin_update();
+            room_menu = rac1::mp::room_menu_frame();
+            mrp_scene_end_frame();
+            if (room_menu) g_mode_at_update = 3;
+        }
+        g_room_live_bg = room_live && room_menu;
+        if (!room_menu)
+#endif
+        rac1::frame_view_swap(true);  // (testing: two heroes, another player's view in place for the picture; frame_stages.h)
+        split_par = split_par && !exiting && !ee_thread_suspended();  // (the update may have changed them)
+        prepare(cur, pipelined_ok || split_par);
         if (g_frame_extrap && overlap) {  // (the frame extrapolation's budget: the prepare that follows the carried pictures)
             const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - prep_t0).count();
             g_extrap.cpu_prepare.add(ms);
@@ -5494,6 +6439,12 @@ int main(int argc, char** argv) {
             g_extrap.gap();
         }
         const bool pipe_this = pipelined_ok && mrp_world_pending() && !cur.menu_mode && cur.movie_pic == nullptr && !cur.title && !cur.exiting && !cur.fade && !cur.scene;
+        // (a split screen's last picture first, unless this frame's last view waits too: then it is put at this host frame's end)
+        static uint64_t s_split_frame = ~0ull;
+        split_pend = split_pend && split_par && !pipe_this && cur.split_half == (std::min(rac1::g_split_views, 4) == 2 && rac1::g_split_layout != 2) && !cur.menu_mode &&
+                     !cur.split_hold && !cur.title && cur.movie_pic == nullptr && !cur.exiting && !cur.fade && !cur.scene && !cur.vendor_pic && game_frame != s_split_frame &&
+                     mrp_world_pending() && !(max_frames != 0 && frame >= max_frames);
+        if (split_composed && !split_pend) split_show();
         if (pipe_this) {
             pend = cur;
             have_pend = true;
@@ -5503,11 +6454,167 @@ int main(int argc, char** argv) {
                 RAC1_PROF_ZONE(kPresent);
                 presents.swap(window);
             }
-            draw(cur);
-            presented = true;
+            // (local split screen, testing: the frame's own view, then the others, composed: SplitCompose)
+            const bool split = rac1::g_split_views >= 2 && rac1::g_split_view_hook != nullptr &&
+                               !cur.menu_mode && !cur.split_hold && !cur.title && cur.movie_pic == nullptr && !cur.exiting && !cur.fade && !cur.scene &&
+                               !cur.vendor_pic && (std::min(rac1::g_split_views, 4) != 2 || rac1::g_split_layout == 2 || cur.split_half);
+            const bool split_menu = cur.split_menu && cur.menu_mode && cur.movie_pic == nullptr && !cur.fade && !cur.scene;
+            g_split_overlay_off = split || split_menu;
+            if (split_menu) g_split_menu_view = 1, g_split_menu_views = std::min(rac1::g_split_views, 4);
+            if (split) {
+                g_split_scale = split_scale();
+            }
+            // an extra view drawn by the game (its packets and the MRP's notes), after the view before it was prepared
+            // (each view's drawing is an update's as far as the MRP's notes go: the moby scene, the world passes' ranges
+            // and chained notes, the shadows' capture start empty and the moby scene is decoded after it. Without that the
+            // views' notes piled up on the frame's: from the third view on the world's notes named a buffer the view had
+            // overwritten, the MRP world fell back to walking the chain and hung in particles_vu1, multi-hero-n.md 12.8)
+            // (and the game's own projection back first, as before an update: the frame's prepare widened it in EE
+            // memory, and the view's render_frame then computed player 1's view block (render_view_setup, which the
+            // simulation reads) from the widened projection: the runs parted from the unsplit one, 12.8. The view's
+            // prepare widens it again)
+            auto split_game_draw = [&](int v) {
+                render_view_projection_undo();
+                mrp_shadows_begin_frame(g_split_shadows_on);
+                mrp_scene_begin_frame();
+                rac1::mrpw::scene_begin_update();
+                const bool drawn = rac1::g_split_view_hook(v, true);
+                mrp_scene_end_frame();
+                return drawn;
+            };
+            // (split_par: view v's picture drawn from what its prepare took, as a pipelined frame's, while the game thread draws
+            // view v + 1 in EE memory: multi-hero-n.md 22. `split_next`: that view was drawn)
+            const bool par = split && split_par && game_frame != s_split_frame && mrp_world_pending();
+            bool split_next = false;
+            auto split_draw_beside = [&](FrameDraw& fd, int next) {
+                const bool more = next <= std::min(rac1::g_split_views, 4);
+                split_next = false;
+                if (more) rac1::game_thread::run_async([&split_next, &split_game_draw, next] { split_next = split_game_draw(next); });
+                g_draw_from_snapshot = true;
+                rac1::ee_copy_use(true);
+                draw(fd);
+                rac1::ee_copy_use(false);
+                g_draw_from_snapshot = false;
+                if (more) rac1::game_thread::finish();
+            };
+            if (par) {
+                static bool s_said = false;
+                if (!s_said) std::printf("[orig] split screen: the views drawn beside the game's drawing of the next (game frame %llu)\n", static_cast<unsigned long long>(game_frame));
+                s_said = true;
+                split_draw_beside(cur, 2);
+            }
+            else draw(cur);
+            if (!split_pend) presented = true;
+            if (split || split_menu) {
+                const int views = std::min(rac1::g_split_views, 4);
+                int win_w = w, win_h = h;  // (the window's size: a view of two was drawn at its own, half the height)
+                glfwGetFramebufferSize(window, &win_w, &win_h);
+                // (the extra views only once per game frame: a host frame that ran no game frame, as the network's held
+                // frames give, redraws view 1 and keeps the other parts. Their drawing again over the same game frame
+                // flips the packet buffers and runs render_frame with no update between: the networked split's runs hung
+                // the renderer, VU1 fed garbage, multi-hero-n.md 13.4)
+                const bool fresh = split_menu || game_frame != s_split_frame;
+                if (split) s_split_frame = game_frame;
+                if (!fresh && g_split_done.w != 0) std::swap(g_split, g_split_done);  // (the parts kept: the last picture's)
+                g_split.begin(win_w, win_h, fresh);
+                g_split.take(1, views, cur.w, cur.h);
+                static FrameDraw split_fd;
+                // (each player's own menu over his view's picture, the picture alone for a player with none: multi-hero-n.md 21.4.
+                // Over the network, the same menu in every view. The menu in memory before the layers: preparing a layer's
+                // frame replaces what the drawers hold of `cur`, and a view of `cur` after it showed the layer's menu)
+                for (int i = 0; i < 2 * views && split_menu; ++i) {
+                    const int v = i % views + 1;
+                    const int kind = rac1::g_split_menu_kind_hook != nullptr ? rac1::g_split_menu_kind_hook(v) : 1;
+                    if ((kind == 2) != (i >= views)) continue;
+                    if (v == 1 && kind == 1) continue;  // (drawn)
+                    g_split_menu_view = v;
+                    if (kind == 2) {
+                        render_view_projection_undo();
+                        mrp_shadows_begin_frame(g_split_shadows_on);
+                        mrp_scene_begin_frame();
+                        rac1::mrpw::scene_begin_update();
+                        const bool in = rac1::g_split_menu_layer_hook(v, true);
+                        mrp_scene_end_frame();
+                        if (in) {
+                            prepare(split_fd, false);
+                            draw(split_fd);
+                            g_split.take(v, views, split_fd.w, split_fd.h);
+                            render_view_projection_undo();
+                            rac1::g_split_menu_layer_hook(v, false);
+                            continue;
+                        }
+                    }
+                    if (kind == 1) {  // (before any layer: above)
+                        draw(cur);
+                    } else {
+                        if (rac1::vk::is_active()) rac1::vk::begin_view_frame(cur.w, cur.h, 0.0f, 0.0f, 0.0f, 1.0f);
+                        int x0, y0, x1, y1;
+                        SplitCompose::part(v, views, last_shown.w, last_shown.h, x0, y0, x1, y1);
+                        last_shown.blit_part(x0, y0, x1, y1, cur.w, cur.h);
+                    }
+                    g_split.take(v, views, cur.w, cur.h);
+                }
+                g_split_menu_view = 0;
+                for (int v = 2; v <= views && fresh && split; ++v) {
+                    const bool drawn = par ? split_next : split_game_draw(v);
+                    if (par && !drawn) {  // (no such view now: its part stays dark; the next one's turn, with nothing to draw beside it)
+                        if (v < views) split_next = split_game_draw(v + 1);
+                        continue;
+                    }
+                    if (!drawn) continue;  // (no such view now: its part stays dark)
+                    prepare(split_fd, par);
+                    if (par) {  // (all its drawing reads is taken: the view's bytes out before the next one's)
+                        rac1::g_split_view_hook(v, false);
+                        if (v == views && split_pend) {  // (drawn beside the next update)
+                            pend = split_fd;
+                            pend.split_last = v;
+                            pend.split_views = views;
+                            have_pend = true;
+                            break;
+                        }
+                        split_draw_beside(split_fd, v + 1);
+                    } else {
+                        draw(split_fd);
+                    }
+                    g_split.take(v, views, split_fd.w, split_fd.h);
+                    if (!par) rac1::g_split_view_hook(v, false);
+                }
+                if (split) rac1::g_split_view_hook(0, false);  // (the frame's views done: its packet words back)
+                g_split_overlay_off = false;
+                g_split_scale = 1.0f;
+                if (split_composed) split_show();  // (the frame before's, complete)
+                if (!(split_pend && have_pend)) {
+                    if (presented && split_pend) {  // (no last view to wait for after all: this one complete too)
+                        RAC1_PROF_ZONE(kPresent);
+                        presents.swap(window);
+                    }
+                    presented = true;
+                    g_split.put();
+                    w = win_w;  // (the debug menu and the shots over the composed picture: the window's size)
+                    h = win_h;
+                    if (split) {
+                        last_shown.capture(w, h);
+                        split_shown_is(w, h);
+                    } else {
+                        displayed.capture(w, h);  // (the menu in every view: what a fade darkens)
+                        displayed_is_last_shown = false;
+                    }
+                    split_over(cur.frame);
+                    if (split) std::swap(g_split, g_split_done);
+                }
+            }
         }
         if (title_view) mrp_world_drop_frame();  // (a pending scene's capture done before the bytes go back: none when drawn)
         mrp_title_view_swap_out();
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+        g_room_live_bg = false;
+        if (room_menu) {
+            render_view_projection_undo();
+            rac1::mp::room_menu_frame_end();
+        } else
+#endif
+        rac1::frame_view_swap(false);
+        rac1::frame_picture(false, 1);
         if (max_frames != 0 && frame >= max_frames) {
             if (g_overlapped != 0) std::printf("[game-thread] %llu host frames ran their game frames on the game thread beside the drawing\n", static_cast<unsigned long long>(g_overlapped));
             rac1::game_thread::report();
@@ -5607,19 +6714,24 @@ int main(int argc, char** argv) {
         std::printf("[prof] pacing: %llu frames late for their slot, %llu re-anchored\n", static_cast<unsigned long long>(pacer.late),
                     static_cast<unsigned long long>(pacer.resync));
 #ifdef RAC1_DEVTOOLS
-    if (!headless || menu_shot) dt::dev_menu_shutdown();
+    if (menu_imgui) dt::dev_menu_shutdown();
 #endif
     if (rac1::vk::is_active()) {
         g_lazy_shown.pending = false;
         displayed.vk_reset();
         last_shown.vk_reset();
+        g_split.vk_reset();
+        g_split_done.vk_reset();
         g_scene_pic.vk_reset();
         movie_picture.vk_reset();
         rac1::vk::shutdown();
     }
     rac1::rumble::shutdown();
+    rac1::dualsense::input_close();
     if (window != nullptr) glfwDestroyWindow(window);
     if (g_audio_dump != nullptr) std::fclose(g_audio_dump);
+    // _Exit skips stdio cleanup. Keep the final partial buffer of page hashes.
+    if (ramhash != nullptr && std::fclose(ramhash) != 0) std::perror("RAC1_RAMHASH");
     if (g_mirror_test) {  // (testing)
         snd989_mirror_report();
         if (g_mirror_dump != nullptr) std::fclose(g_mirror_dump);
@@ -5641,10 +6753,14 @@ int main(int argc, char** argv) {
     rac1::inventory_state_report();  // (testing: printed with RAC1_INVENTORY=native)
     rac1::hero_state_report();  // (testing: printed with RAC1_HERO=native)
     rac1::cameras_state_report();  // (testing: printed with RAC1_CAMERAS=native)
+    rac1::mobys_state_report();  // (testing: printed with RAC1_MOBYS=native)
     rac1::tables::report();  // (testing: printed when RAC1_CACHE_TABLES is set or with RAC1_CACHE_TABLES_CHECK)
     if (std::getenv("RAC1_VU0_CHAIN") != nullptr) std::fprintf(stderr, "[vu0-chain] %016llx\n", static_cast<unsigned long long>(rac1::vu0::chain_hash()));
     behav_trace_shutdown();
     rac1::progress::finish();  // (the launcher's progress.json: the time played since its last write)
+#if defined(RAC1_NET_LOBBY)
+    rac1::mp::net_play_at_exit();  // (the network session left, its members told: std::_Exit below runs no atexit handler)
+#endif
     rac1::platform::process_end();  // (std::_Exit runs no atexit handler)
     if (g_restart_after_exit) {  // the GPU / Renderer rows' Restart now: the same program, arguments, environment and folder (a test's trigger dropped)
         rac1::platform::unset_environment("RAC1_RESTART_TEST");

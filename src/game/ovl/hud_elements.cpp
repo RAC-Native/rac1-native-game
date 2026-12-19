@@ -4,6 +4,7 @@
 // / +0x5c its size, +0x70 / +0x71 the fade of its box / its contents, +0x74 / +0x78 the value
 // shown / to show, +0x7c the time it stays up, +0x80 its animation counters.
 #include <game/hero/hero.h>
+#include <game/ovl/pause_menu.h>
 #include <game/hero/inventory.h>
 #include <game/lib/libc.h>
 #include <game/ovl/hud_o2.h>

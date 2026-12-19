@@ -1,5 +1,6 @@
 // The collision module (moved from ovl_1e_1f.cpp unchanged): mobys_in_sphere 0x1f2868, the mobys a sphere touches, with
 // its test of a moby's primitive records.
+#include <game/ovl/moby_fields.h>
 #include <game/collision/collide_common.h>
 #include <game/collision/collide_hit.h>
 #include <game/bridge/guard.h>
@@ -81,6 +82,9 @@ static bool moby_prims_hit(uint32_t m, uint32_t col, uint32_t flags, uint32_t s0
 // The original's cell list (0x70003800) and vertices (0x70002000) are not kept: the cells are walked directly, the vertices
 // are on the stack (4 KB) (stage 5, task C2a); the joint positions moby_pose_matrices leaves at 0x70000000 are still read
 // from there.
+// orig: (host) see ovl.h
+CollQueryHook g_coll_query_hook = nullptr;
+
 // orig: 0x001f2868
 int32_t mobys_in_sphere_v(const Vec4& pos, float radius, uint32_t flags, uint32_t ignore, const uint32_t* rec) {
     const SprScope spr_scope(SprScopeId::MobysInSphere);  // (RAC1_BRIDGE_GUARD=spr: the scratchpad's data flow, src/game/bridge/guard.h)
@@ -90,6 +94,7 @@ int32_t mobys_in_sphere_v(const Vec4& pos, float radius, uint32_t flags, uint32_
     if (q0 < 0) return 0;
     const uint32_t query = static_cast<uint32_t>(q0 + 1);
     sw(OUTB + 0x10, query);
+    if (__builtin_expect(g_coll_query_hook != nullptr, false)) g_coll_query_hook(0);
     const L3 p0 = L3{pos.x, pos.y, pos.z};
     const float r0 = radius;
     const L3 lo = L3{qsub(p0.x, r0), qsub(p0.y, r0), qsub(p0.z, r0)};
@@ -124,12 +129,12 @@ int32_t mobys_in_sphere_v(const Vec4& pos, float radius, uint32_t flags, uint32_
                 const uint32_t col = lwu(m + 0x94);
                 const L3 d = mul3(sub3(c, p), sub3(c, p));
                 const float ov = qmadd(qmadd(qsub(d.x, qmul(sr, sr)), 1.0f, d.y), 1.0f, d.z);
-                if (lwu(m + 0x9c) == query) continue;
+                if (moby_query_stamp(m) == query) continue;
                 if (col == 0) continue;
                 if (static_cast<int32_t>(fbits(ov)) > 0) continue;
                 const uint32_t nj = lhu(col + ((flags & 4) == 0 ? 2u : 0u));
-                const uint32_t key = lwu(m + 0xa8);
-                sw(m + 0x9c, query);
+                const uint32_t key = moby_pose_key(m);
+                moby_set_query_stamp(m, query);
                 if (nj != 0) {
                     const uint32_t ring = lwu(OUTB + 8);
                     uint32_t buf = lwu(OUTB + 4);

@@ -9,9 +9,16 @@ file(GET_RUNTIME_DEPENDENCIES
     DIRECTORIES "${SEARCH_DIR}"
     RESOLVED_DEPENDENCIES_VAR dlls
     UNRESOLVED_DEPENDENCIES_VAR unresolved
+    CONFLICTING_DEPENDENCIES_PREFIX conflict  # (a DLL already beside the program and the compiler's: not an error)
     PRE_EXCLUDE_REGEXES "^api-ms-.*" "^ext-ms-.*"
     POST_EXCLUDE_REGEXES ".*[/\\\\][Ww][Ii][Nn][Dd][Oo][Ww][Ss][/\\\\].*")  # (Windows' own: System32 and the like)
 get_filename_component(exe_dir "${EXE}" DIRECTORY)
 foreach(dll IN LISTS dlls)
     file(COPY "${dll}" DESTINATION "${exe_dir}")
+endforeach()
+# (a DLL found both beside the program, from an earlier build, and in the compiler's folder: the compiler's is taken)
+foreach(name IN LISTS conflict_FILENAMES)
+    if(EXISTS "${SEARCH_DIR}/${name}")
+        file(COPY "${SEARCH_DIR}/${name}" DESTINATION "${exe_dir}")
+    endif()
 endforeach()

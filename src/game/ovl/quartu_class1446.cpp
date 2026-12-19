@@ -17,6 +17,7 @@
 // the hero's head (0x13f420) while he is within 8 in front of it and moving (two seconds after he stops), else a point it
 // picks at random around itself every 3 to 5 seconds. The original's order of calls and float operations is kept. Header
 // quartu_mobys.h.
+#include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/level/level_read.h>
 #include <game/ovl/quartu_mobys.h>
@@ -50,7 +51,7 @@ bool in_scene() { return lw(L15_ADDR(0x0015f5c4u)) == 2; }
 
 // the level's other live mobys of its checkpoint (+0x280: their +0xb0) retired
 void retire_checkpoint_mates(uint32_t m, uint32_t pv) {
-    for (uint32_t o = lwu(L15_ADDR(0x0015ffe4u)); o != 0; o = lwu(o + 0x28)) {
+    for (uint32_t o = lwu(L15_ADDR(0x0015ffe4u)); o != 0; o = moby_next(o)) {
         if (lbu(o + 0xb0) != lwu(pv + 0x280) || o == m) continue;
         const uint32_t st = lbu(o + 0x20);
         if (st == 0xfe || st == 0xfd) continue;

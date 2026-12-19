@@ -5,6 +5,7 @@
 //
 // The GS packets go into the frame's packet buffer (its cursor 0x1611c0, CUR below) word for word as the original writes
 // them: the oracle compares all of the EE memory.
+#include <host/menu_pointer.h>  // (enhancement: the mouse in the menus)
 #include <game/camera/cameras.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/vendor_screens.h>
@@ -600,11 +601,28 @@ ScreenPlace screen_place(uint32_t m, int32_t k, uint32_t margins) {
 }
 }  // namespace
 
+namespace {
+// enhancement: the mouse's items of a screen at its place on the frame: the list's entries, the two prompts (src/host/menu_pointer.h)
+void pointer_panel(int32_t k, const Box& at) {
+    if (k == 3 || k == 4) menu_pointer::button_at(1, at.x, at.y, at.w, at.h, k == 3 ? BTN_CROSS : BTN_TRIANGLE);  // (Buy on the left, Exit)
+    if (k != 5 || lw(VS + STEP) != 0) return;
+    const int32_t n = lw(VS + COUNT);
+    for (int32_t i = 0; i < (n < 8 ? n : 11); ++i) {
+        const float x = static_cast<float>(n < 8 ? 8 + i * 0x38 : lw(VS + SCROLL) - 0x68 + i * 0x38);
+        const float x0 = std::max(x, 0.0f), x1 = std::min(x + 0x38, at.w);
+        if (x1 <= x0) continue;
+        const int32_t entry = n < 8 ? i : ee_rem(n * 2 + i - 5 + lw(VS + CURSOR), n);
+        menu_pointer::button_at(1, at.x + x0, at.y, x1 - x0, at.h, menu_pointer::kVendor + static_cast<uint32_t>(entry));
+    }
+}
+}  // namespace
+
 // The Vendor's six screens: each drawn into the 512 x 128 target (its panel, its static), then laid on its place on the
 // Vendor model (the moby `m`) as a quad of the target's texture; while the screens open / close they grow / shrink from
 // their middles.
 // orig: 0x0029f3c0
 void screens_draw(uint32_t m) {
+    menu_pointer::begin();  // enhancement: the mouse's items, registered by the panels below (src/host/menu_pointer.h)
     for (int32_t k = 0; k < 6; ++k) {
         ScreenPlace s = screen_place(m, k, OV(0x001ca318) + static_cast<uint32_t>(k) * 16);
         Vec4 far;
@@ -644,6 +662,7 @@ void screens_draw(uint32_t m) {
         case 4: panel_prompt(); break;  // (0x0029f7e8)
         default: panel_list(); break;   // 5 (0x0029f7f8)
         }
+        pointer_panel(k, shown);
         screen_static(k, shown.w, shown.h);
         target_end();
         gs_target_clear(0x200, 0x200);
@@ -740,6 +759,14 @@ void quantity_screen(uint32_t m) {
     sub_002a0ba8(GS_ALPHA, ALPHA_SCREEN);
     moby_draw_list(m, 1);
     const int32_t w = lw(box + 0), h = lw(box + 4);
+    {  // enhancement: the mouse's: the box itself accepts, an ammo's "<" and ">" change the quantity
+        const float x = static_cast<float>(lw(box + 8)), y = static_cast<float>(lw(box + 0xc));
+        menu_pointer::button_at(1, x, y, static_cast<float>(w), static_cast<float>(h), BTN_CROSS);
+        if (lw(QUANTITY_BOX) == 1) {
+            menu_pointer::button_at(1, x, y + 0x28, 0x1c, 0x22, BTN_LEFT);
+            menu_pointer::button_at(1, x + 0x3a, y + 0x28, 0x1c, 0x22, BTN_RIGHT);
+        }
+    }
     glyph_sprite(lw(box + 8), lw(box + 0xc), w, h, 0, 0, w, h, 0x80808080u, ld(TARGET_TEX0));
     ee_stack_free(0x80);
 }

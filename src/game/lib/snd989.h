@@ -31,6 +31,10 @@ void snd_cmd_16(uint32_t a);                                             // orig
 void snd_cmd_17(uint32_t a);                                             // orig: 0x0012e418
 void snd_sound_is_playing(uint32_t handle, uint32_t cb, uint64_t data);  // orig: 0x0012e448
 void snd_set_sound(uint32_t handle, uint32_t flags, int32_t vol, int32_t pan, int32_t pm, int32_t pb, uint32_t cb, uint64_t data);  // orig: 0x0012e4c0
+// Host, network play (each machine hears from its own player, snd989_host_own): while fed, each play / set command gives this
+// machine's own volume and pan, the one set by snd_own_next just before it (else the game's words)
+void snd_own_feed(bool on);
+void snd_own_next(int32_t vol, int32_t pan);
 int32_t snd_command_sync(uint32_t cmd, int32_t size, uint32_t data);     // orig: 0x0012e548
 int32_t snd_command_sync_bytes(uint32_t cmd, int32_t size, const uint8_t* data);  // orig: 0x0012e548
 void snd_command_bytes(uint32_t cmd, int32_t size, const uint8_t* data, uint32_t cb, uint64_t cbdata);  // orig: 0x0012e6e0

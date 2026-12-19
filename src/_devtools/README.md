@@ -8,6 +8,60 @@ support development:
   retire them), Camera (free camera), Rendering (wireframe and shading views, the renderers' switches), Lights,
   Sun and Textures (the editors below), Display, Audio, Levels (level select), Engine and Profiler
 - The free hoverboard on every level (`dev_hoverboard.cpp`, the Player tab's Hoverboard anywhere)
+- Testing, off by default: the Online tab (`dev_net_lobby.cpp`, below), the rollback probe (`dev_rollback_probe.cpp`,
+  `RAC1_ROLLBACK_PROBE`) and the hero footprint probe (`dev_hero_footprint.cpp`, `RAC1_HERO_FOOTPRINT`: which bytes each
+  stage of the gameplay frame changes, for two heroes in one world, `docs/multi-hero.md`). The extra heroes themselves
+  (`RAC1_MULTIHERO=2`) and the play over the network moved to `src/game/net/` (`players.*`, `net_play.*`;
+  `docs/multiplayer-menus.md` 5, U3); this folder keeps the tab and the scripted lobby over them
+
+## The Online tab (testing)
+
+A bare page over rac-engine's `rac::net::LobbyModel` (rac-engine `docs/online-ui.md`), to try hosting, joining, the LAN
+list and the lobby between two PCs before any game menu exists, and then the game itself in lockstep (`src/game/net/net_play.h`):
+every machine runs the whole game and only the pad records travel. rac1 has one hero: the lobby's Driver says whether the
+host's pad steers it or every pad together (co-pilot). Before the start, put every machine on the same level (the Levels
+tab); at the start the host sends the guest its state (the pages that differ), then both play. The tab shows the tick, the
+frames held waiting for a record, and any desync the host found (a state hash every 60 frames).
+
+Only in a build made for it, because the engine module it needs (`net`) is on rac-engine's branch `net`, not in the
+submodule's `engine-1.0`:
+
+    git clone -b net https://github.com/RAC-Native/rac-engine ../rac-engine-net
+    cmake -B build-net -DRAC1_NET_LOBBY=ON -DRAC_ENGINE_DIR=$PWD/../rac-engine-net   (the other options as usual)
+
+(the submodule `engine/` must be checked out too, as `./setup.sh` does: rac1's forwarding headers reach the engine's
+headers through it.)
+
+Then on both PCs: `--debug-tools`, F1 (or R3), the Online tab.
+- **LAN**: one PC presses Host (UDP port 47100 open in its firewall); the other sees it under "On the LAN" and joins.
+  Or Join address with the host's IP.
+- **With a code**: run a relay somewhere both reach (`rac-net-server --relay`, rac-engine `tools/net_server`, UDP port
+  47110), put its address in the Relay field (or `RAC1_NET_RELAY`) on the host, Host, and give the code shown
+  (`K7QM-2XA@relay-address`) to the other PC, which types it in Code. Hole punching makes the path direct when the NATs
+  allow it (the Path column).
+- In the lobby: Ready, Add a local player (a second player on this machine), Host can pause, Driver, Kick, Start, Leave.
+- Then close the debug menu and play. While online the game's update runs on the main thread (its own thread turned off)
+  at speed 1; the lockstep's delay is 3 frames (50 ms).
+
+**Scripted, unattended** (two headless runs on one machine; `RAC1_NET_AUTO`, `dev_net_lobby.h`): both runs go to the
+same level, the lobby opens at a game frame, the host starts when both are ready, then the host's scripted input drives
+both games. `[net]` lines report each step; the RAM hashes are compared afterwards:
+
+    RAC1_HEADLESS=1 RAC1_NO_MOVIES=1 RAC1_FRAMES=3000 RAC1_GOTO=1@100 RAC1_SIM_INPUT=forward \
+      RAC1_NET_AUTO=host RAC1_NET_AUTO_AT=400 RAC1_RAMHASH=host.bin ./build-net/rac1-native > host.log &
+    RAC1_HEADLESS=1 RAC1_NO_MOVIES=1 RAC1_FRAMES=3000 RAC1_GOTO=1@100 \
+      RAC1_NET_AUTO=join:127.0.0.1 RAC1_NET_AUTO_AT=400 RAC1_RAMHASH=guest.bin ./build-net/rac1-native > guest.log
+    tools/net/ramhash_diff.py host.bin guest.bin --from 400
+
+From frame 400 on, the two files should be the same frame by frame (both runs hold at 400 until the start, then play the
+same frames); a difference names the first frame and the pages. Known risk in a window (not headless): while frames are
+held, the sound's IOP mirror may run game frames alone (`audio_out_alone_total`), which would differ between machines.
+
+First run (2026-12-10, `a83d467` with rac-engine `net` at `6bec1ae`, the user's PC): both runs exited 0;
+`ramhash_diff.py --from 400` found the 2,599 frames identical, no desync, 4 pages moved by the state transfer (the host
+held frames 649 to 1,527 waiting, the guest 817 to 1,565). The co-pilot run (`RAC1_NET_AUTO_DRIVER=copilot`, the guest's
+input steering too) was identical as well; the guest ended on its timeout after the host quit, as expected. Two windows
+by hand: no desync in the first 30 s.
 
 ## Policy
 

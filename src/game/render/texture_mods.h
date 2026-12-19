@@ -19,12 +19,19 @@
 
 namespace rac1::texture_mods {
 
+// Called once at startup, before the texture index is built.
+void enable_details(bool enabled);
+
 // A replacement: RGBA with the GS's alpha, its mip chain down to 1 x 1 (each level a box filter of the one above)
 struct Image {
     uint32_t w = 0, h = 0;
     std::vector<std::vector<uint32_t>> mips;
+    bool generated = false;  // a local detail layer, eligible for 2D filtering
     bool opaque = true;  // every texel's alpha at 0x80
 };
+
+// Only level zero is consumed by the 2D upload. Full-size 3D mips stay in the shared cache.
+std::shared_ptr<const Image> prefilter_2d(std::shared_ptr<const Image> src, uint32_t w, uint32_t h, uint32_t scale);
 
 // orig: (none) — enhancement: textures replaced (a mod on has some) or dumped: the drawers look textures up (else nothing
 // here runs: vanilla)

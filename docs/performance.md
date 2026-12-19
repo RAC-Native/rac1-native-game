@@ -503,7 +503,7 @@ sources, each behind a `RAC1_PERF_*` switch whose `=2` runs both ways and compar
   decisions (the resident colours, `static_frame_build`, the casters, `tfrag_decide`), its capture, its walk (or the direct world's
   build) and `build_triangles`. `src/profiler/perf_switch.h` holds what the switches share: the value, and a dual mode's account
   (comparisons, differences, the first few described, the line at the end of a run).
-- **The upload memo** (`RAC1_PERF_UPLOAD_MEMO`, `runtime/gs/gs_memory.cpp`). Every frame the chain reader wrote every texture upload
+- **The upload memo** (`RAC1_PERF_UPLOAD_MEMO`, `engine/src/rac/ps2/forms/gs_emu/rac1/gs_memory.cpp`). Every frame the chain reader wrote every texture upload
   into the 4 MB model pixel by pixel, swizzled, comparing each pixel only after computing its address: 40-55 % of the chain worker.
   Most uploads write the same bytes as the frame before. Each piece of a transfer (its BITBLTBUF / TRXPOS / TRXREG, where in the
   transfer it starts, its size) now keeps the bytes it wrote last, the range of the memory its pixels cover and the write log's number
@@ -892,7 +892,7 @@ thread, `RAC1_PIPELINE=1`, the last 1500 of 2400 frames of a forward walk) on Ke
   the one before freed. The shadow's scene, the real pass's and the one put aside now take turns in three frames that keep
   their vectors' storage. `RAC1_MRP_SCENE_HASH` identical on the 19 levels. `Host: LOD / wide view moby re-run`: Kerwan 0.63
   to 0.57 ms a frame, Rilgar 0.57 to 0.53; the game thread busy 3.05 to 2.97 and 2.44 to 2.38.
-- **The upload memo's pieces keep up with the write log** (`RAC1_PERF_UPLOAD_MEMO_KEEP`, `runtime/gs/gs_memory.cpp`): a piece of
+- **The upload memo's pieces keep up with the write log** (`RAC1_PERF_UPLOAD_MEMO_KEEP`, `engine/src/rac/ps2/forms/gs_emu/rac1/gs_memory.cpp`): a piece of
   a texture upload the memo skips kept the write log's number of its one write. Every later check of it then walked the
   log back to that number - through up to 8192 entries, for every piece that never changes, every frame - and once the log
   had forgotten that number the piece was written again. A skipped piece now takes the log's number at the skip (the
@@ -1121,7 +1121,7 @@ TSAN_OPTIONS=log_path=tsan RAC1_GAME_THREAD=2 RAC1_PIPELINE=1 RAC1_HEADLESS=1 RA
       ./build-tsan/rac1-native --debug-tools --level 5
 ```
 
-The coroutine's stack switches are told to ThreadSanitizer as fibers (`src/platform/platform_posix.cpp`). Its reports from the
+The coroutine's stack switches are told to ThreadSanitizer as fibers (`engine/src/rac/platform/platform_posix.cpp`). Its reports from the
 GL driver's and GLib's own threads are not ours. `RAC1_DRAW_MEM_CHECK=1` names any read of the game's memory a pipelined
 frame's drawing makes outside the copy taken at its preparation.
 

@@ -14,6 +14,7 @@
 // +0x1cc, the zone polygon (a path index) +0x1d0, "no jump paths" +0x1d4, "no walking" +0x1d8, the start box +0x1dc, the
 // jets' sound slot +0x1e0, the jets' joint node +0x200. The original's order of calls and float operations is kept.
 // Header quartu_mobys.h.
+#include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/ovl/quartu_mobys.h>
 
@@ -190,7 +191,7 @@ float qua_2cf110_l15(uint32_t m, uint32_t out, float range) {
     float weight = 0.0f;
     const float to_target = vec2_distance(V(pos), V(target));
     vec_clear(V(out));
-    for (uint32_t mate = lwu(L15_ADDR(0x0015ffe4u)); mate != 0; mate = lwu(mate + 0x28)) {
+    for (uint32_t mate = lwu(L15_ADDR(0x0015ffe4u)); mate != 0; mate = moby_next(mate)) {
         if (mate == m || lh(mate + 0xa6) != lh(m + 0xa6)) continue;
         if (vec2_distance(V(mate + 0x10), V(pos)) < 3.0f) {
             weight = fpu_add(weight, 6.0f);

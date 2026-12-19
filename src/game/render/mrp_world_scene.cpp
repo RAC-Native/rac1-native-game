@@ -255,6 +255,15 @@ void chk_clip(Build& b, int kind, uint32_t src, const void* pk, const float* mor
     b.chk[kind].push_back(r);
 }
 
+// (host) an instance's colours as the resident table keeps them, in the form VU1 memory has them (the bytes alone replaced)
+template <class C>
+void frozen_colours(const uint32_t* m, C& colour, uint32_t n, int lanes) {
+    for (uint32_t c = 0; c < n; ++c)
+        for (int l = 0; l < lanes; ++l) {
+            auto& w = colour[c][l];
+            w = static_cast<std::remove_reference_t<decltype(w)>>((static_cast<uint32_t>(w) & ~0xffu) | ((m[c] >> (8 * l)) & 0xff));
+        }
+}
 // orig: (host) a tie A instance's 64 colours (VU1 `table`, STMOD 1 with the row 0x4b000000: 2^23 + byte) are the resident
 // table's when their UNPACK's data was the instance data's +0x40 (the walker notes each UNPACK's EE source): its slot named
 // instead of a copy (RAC1_MRPW_STATIC_VERIFY=1: compared word by word with the mirror)
@@ -389,6 +398,12 @@ void draw_shrub_impl(Build& b, VUState& st, Program prog) {
         for (uint32_t cc = 0; cc < 24; ++cc)
             for (int l = 0; l < 4; ++l) in.colour[cc][l] = static_cast<int32_t>(w32(mem, in.block + 5 + cc, l));
         in.alpha = static_cast<int32_t>(w32(mem, in.block + 5, 3));
+        if (!gpu && b.in.colours_frozen && b.in.colours != nullptr) {
+            int64_t slot = b.in.colours->shrub_slot(b.walker->unpack_src[(in.block + 5) & 0x3ff]);
+            const uint32_t a6 = b.walker->unpack_src[(in.block + 6) & 0x3ff];
+            if (slot < 0 && a6 >= 4) slot = b.in.colours->shrub_slot(a6 - 4);
+            if (slot >= 0) frozen_colours(b.in.colours->mirror.data() + slot, in.colour, kShrubColours, 3);
+        }
         Kicked k;
         if (!gpu || b.kicks) {
             k.want_hp = true;
@@ -521,6 +536,10 @@ void draw_tie_impl(Build& b, VUState& st, Program prog) {
     }
     for (uint32_t c = 0; c < 64; ++c)
         for (int l = 0; l < 4; ++l) in.colour[c][l] = w32(mem, table + c, l);
+    if (clip && b.in.colours_frozen && b.in.colours != nullptr) {
+        const int64_t slot = b.in.colours->tie_slot(b.walker->unpack_src[table & 0x3ff]);
+        if (slot >= 0) frozen_colours(b.in.colours->mirror.data() + slot, in.colour, kTieColours, 4);
+    }
     std::vector<std::array<uint32_t, 4>> tex;
     for (uint32_t q = 0; q < 5 * p.prims.size(); ++q) tex.push_back(q128(mem, 1 + q));
     if (clip) {

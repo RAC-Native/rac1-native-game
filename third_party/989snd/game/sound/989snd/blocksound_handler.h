@@ -9,7 +9,6 @@
 
 namespace snd {
 
-extern std::array<s8, 32> g_block_reg;
 
 class BlockSoundVoice : public VagVoice {
  public:

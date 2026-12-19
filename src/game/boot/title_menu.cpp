@@ -1,6 +1,8 @@
 // See title_menu.h. The addresses below are the boot module's.
+#include <host/menu_pointer.h>  // (enhancement: the mouse in the menus)
 #include <game/boot/title_menu.h>
 
+#include <game/enhance/options_ui.hpp>
 #include <game/enhance/advanced.h>
 #include <game/enhance/graphics.h>
 #include <game/enhance/update_notice.h>
@@ -12,9 +14,25 @@
 #include <game/port_stubs.h>
 
 #include <game/ovl/ovl_reloc.h>
+
+#include <cstdio>
+#include <cstdlib>
 namespace rac1 {
 
 namespace {
+// testing (G0, docs/multiplayer-menus.md "In the game's menus"): RAC1_MENU_PROBE=1 prints each main menu page's rows
+// once it has settled (its slots' animations, the mobys' places, the boxes on the screen, the buttons and their texts),
+// and once the menu moby class's animations: the numbers the Multiplayer button and the column's centring are made from.
+// Reads only.
+struct MenuProbe {
+    bool on = false;
+    uint32_t page = 0;      // the page last seen
+    uint32_t frames = 0;    // frames on it
+    bool printed = false;   // printed for this page
+    bool sets_printed = false;
+    bool sweep_done = false;  // every animation's first and last frame boxes printed (once)
+};
+MenuProbe g_probe;
 constexpr FrConst<0x001d5bf0u> MS{};     // the menu's block (the overlays' 0x1b9cf0)
 constexpr FrConst<0x001d5d90u> MOBYS{};  // its 14 mobys (the overlays' 0x1b9e90)
 constexpr FrConst<0x001ce2c0u> SLOTS{};  // the slots in use (the overlays' 0x1b23c0)
@@ -115,6 +133,14 @@ void title_menu_close() {
     sw(MS + 0x14, 2);
 }
 
+static void menu_probe_sweep();  // (testing: below)
+// (mp_menu.cpp's: Join, back on the root page)
+void mp_menu_page_forward(uint32_t cur, uint32_t to, uint32_t mobys);
+// (mp_menu.cpp's: the main menu's Multiplayer button, G1)
+void mp_menu_title_frame(uint32_t mobys, float base_z, float root);
+void mp_menu_page_leave(uint32_t cur, uint32_t to);
+void mp_menu_page_back(uint32_t cur, uint32_t to, uint32_t mobys);
+
 // The main menu's frame (mode 3): the closing countdown then back to the title (mode 0), the
 // start of a state, the memory card's screens asked (0x15eeb4 & 1), a page change (12 frames of
 // the mobys' animations), the widgets' updates and the focus change, the mobys, the closing.
@@ -168,6 +194,7 @@ void title_menu_update() {
         const uint32_t cur = lwu(MS + 4), to = lwu(MS + 8);
         bool back = to == lwu(cur + 0x38);
         if (cur == to) back = !back;
+        if (!back) mp_menu_page_leave(cur, to);  // enhancement: the Multiplayer button's box leaves with the others (G1)
         for (uint32_t i = 0; i < 0xe; ++i) {
             const uint32_t w = widget_of(lwu(MS + 8), i);
             if (w != 0) sw(w + 0x14, lwu(MOBYS + i * 4));
@@ -181,7 +208,9 @@ void title_menu_update() {
             }
         }
         if (back) graphics_menu_back(cur, to, MOBYS);  // enhancement: leaving our pages, the parent's boxes
-        else graphics_menu_forward(cur, to, MOBYS);    // enhancement: New Game's second window, the boxes held
+        if (back) mp_menu_page_back(cur, to, MOBYS);   // enhancement: the Multiplayer button back in its row (G1)
+        if (!back) mp_menu_page_forward(cur, to, MOBYS);  // enhancement: our choices back on the root, its rows played in (G1)
+        if (!back) graphics_menu_forward(cur, to, MOBYS);    // enhancement: our windows opened from one another, the boxes held
         const uint32_t shown = lwu(MS + 4);
         sw(MS, 1);
         sw(MS + 0x14, 0xc);
@@ -189,7 +218,8 @@ void title_menu_update() {
         sw(MS + 4, 0);
     }
     const uint32_t page = lwu(MS + 4);
-    if (page != 0) {
+    menu_pointer::frame(MS);  // enhancement: the mouse (src/host/menu_pointer.h)
+    if (page != 0 && !options_ui::update(MS)) {
         const uint32_t ws = page + 0x44;
         uint32_t a = ws;
         for (int32_t k = 0xd; k >= 0; --k, a += 4) {
@@ -207,6 +237,16 @@ void title_menu_update() {
             const uint32_t g = lwu(lwu(MS + 4) + 0x40);
             if (lwu(g + 8) != 0) menu_widget_call(lwu(g + 8), g, 1);
         }
+    }
+    menu_probe_sweep();  // testing: RAC1_MENU_PROBE's animation sweep (reads only: the moby put back)
+    {  // enhancement: the column centred (G1; else nothing): how much the root page is shown, 0..1 over a page change's 12 frames
+        float root = lwu(MS + 4) == ROOT ? 1.0f : 0.0f;
+        if (lw(MS) == 1) {  // (a page change: MS+0x14 counts 12 frames down; MS+0xd0 the page left, MS+8 the page coming)
+            const float t = static_cast<float>(lw(MS + 0x14)) / 12.0f;
+            if (lwu(MS + 8) == ROOT) root = 1.0f - t;
+            else if (lwu(MS + 0xd0) == ROOT) root = t;
+        }
+        mp_menu_title_frame(MOBYS, lwc1(FR(0x00186f40u) + 0x148), root < 0.0f ? 0.0f : root > 1.0f ? 1.0f : root);
     }
     moby_update_visible();
     if (lw(MS + 0xc) != 0) title_menu_close();
@@ -245,7 +285,92 @@ int32_t title_nop_focus(uint32_t) { return 0; }
 // one moby list call, each slot's moby), the camera, each widget's box from its moby, the widgets
 // drawn into textures and copied (flag 2 before the mobys' flush, the others after), the panels.
 // orig: front:0x002196b8
+// orig: (none) — testing: RAC1_MENU_PROBE's sweep, once the root page was printed: slot 2's moby posed at the first and
+// the last frame of each of its class's animations, its panel's box projected as title_menu_draw does, printed; the moby's
+// first 0x100 bytes and its corners block put back after (the frame's own update then poses it as before)
+static void menu_probe_sweep() {
+    if (!g_probe.printed || g_probe.sweep_done || g_probe.page != static_cast<uint32_t>(ROOT)) return;
+    g_probe.sweep_done = true;
+    const uint32_t m = lwu(MOBYS + 2 * 4);
+    if (m == 0) return;
+    const uint32_t d = lwu(m + 0x78), cls = lwu(m + 0x24);
+    uint32_t saved[0x40], saved_d[0x18];
+    for (uint32_t i = 0; i < 0x40; ++i) saved[i] = lwu(m + i * 4);
+    for (uint32_t i = 0; i < 0x18; ++i) saved_d[i] = lwu(d + i * 4);
+    const uint32_t box = ee_stack_alloc(0x60);
+    for (uint32_t set = 0; set < 0x30; ++set) {
+        const uint32_t seq = lwu(cls + 0x48 + set * 4);
+        if (seq == 0) continue;
+        const int32_t n = lbu(seq + 0x10);
+        std::printf("[menu] set 0x%02x frames %d:", set, n);
+        for (int32_t f : {0, n - 1}) {
+            moby_set_anim(m, set, f);
+            menu_moby_corners(m);
+            lq_sq(box, d);
+            lq_sq(box + 0x10, d + 0x30);
+            menu_box_project(box, box + 0x10, box + 0x20, box + 0x24, box + 0x28, box + 0x2c);
+            std::printf("  f%d box %d %d %d x %d", f, lw(box + 0x28) + 1, lw(box + 0x2c) + 1, lw(box + 0x20), lw(box + 0x24));
+        }
+        std::printf("\n");
+    }
+    ee_stack_free(0x60);
+    for (uint32_t i = 0; i < 0x40; ++i) sw(m + i * 4, saved[i]);
+    for (uint32_t i = 0; i < 0x18; ++i) sw(d + i * 4, saved_d[i]);
+    std::fflush(stdout);
+}
+
+// orig: (none) — testing: RAC1_MENU_PROBE's lines (above), at the boxes' placing of title_menu_draw
+static void menu_probe(uint32_t page) {
+    static const bool on = [] {
+        const char* e = std::getenv("RAC1_MENU_PROBE");
+        return e != nullptr && std::atoi(e) != 0;
+    }();
+    if (!on || page == 0) return;
+    auto rf = [](uint32_t a) { return ee_read<float>(a); };
+    if (page != g_probe.page) {
+        g_probe.page = page;
+        g_probe.frames = 0;
+        g_probe.printed = false;
+    }
+    if (g_probe.printed || ++g_probe.frames < 30) return;  // (a page change animates 12 frames)
+    g_probe.printed = true;
+    const uint32_t C = FR(0x00186f40u);
+    std::printf("[menu] page 0x%x (root 0x%x) camera %.3f %.3f %.3f\n", page, static_cast<uint32_t>(ROOT), rf(C + 0x140), rf(C + 0x144),
+                rf(C + 0x148));
+    for (uint32_t i = 0; i < 0xe; ++i) {
+        const uint32_t m = lwu(MOBYS + i * 4);
+        const uint32_t w = widget_of(page, i);
+        const uint32_t e = w != 0 ? lwu(w + 0x34) : 0;
+        std::printf("[menu]  slot %2u in use %u set 0x%02x moby 0x%x", i, lwu(SLOTS + i * 4), lwu(page + i * 4), m);
+        if (m != 0) {
+            const uint32_t d = lwu(m + 0x78);
+            std::printf(" at %.3f %.3f %.3f box %d %d %d x %d bounds %.3f %.3f %.3f .. %.3f %.3f %.3f", rf(m + 0x10), rf(m + 0x14),
+                        rf(m + 0x18), lw(d + 0x50), lw(d + 0x54), lw(d + 0x58), lw(d + 0x5c), rf(d), rf(d + 4), rf(d + 8), rf(d + 0x30),
+                        rf(d + 0x34), rf(d + 0x38));
+        }
+        if (w != 0)
+            std::printf(" widget 0x%x update 0x%x draw 0x%x up 0x%x down 0x%x entry 0x%x text 0x%x action %u", w, lwu(w + 8), lwu(w + 4),
+                        lwu(w + 0x38), lwu(w + 0x3c), e, e != 0 ? lhu(e) : 0u, e != 0 ? lhu(e + 2) : 0u);
+        std::printf("\n");
+    }
+    if (!g_probe.sets_printed) {  // (the class's animations: the rows' sets and their frame counts)
+        g_probe.sets_printed = true;
+        const uint32_t m = lwu(MOBYS);
+        if (m != 0) {
+            const uint32_t cls = lwu(m + 0x24);
+            std::printf("[menu] class 0x472 at 0x%x, animations:", cls);
+            for (uint32_t set = 0; set < 0x30; ++set) {
+                const uint32_t seq = lwu(cls + 0x48 + set * 4);
+                if (seq != 0) std::printf(" 0x%02x:%u", set, lbu(seq + 0x10));
+            }
+            std::printf("\n");
+        }
+    }
+    std::fflush(stdout);
+}
+
 void title_menu_draw() {
+    menu_pointer::begin();  // enhancement: the mouse's items, registered by what is drawn below
     sub_002a0ba8(0x47, 0x5360b);
     moby_pass_start();
     spr_moby_fill();
@@ -253,6 +378,13 @@ void title_menu_draw() {
     moby_draw_list(lwu(FR(0x0015ff18)), 4);  // (the boot module's 0x20d330: the overlays' 0x24ff08)
     menu_camera_set();
     render_view_setup();
+    if (options_ui::active(MS)) {
+        spr_moby_load();
+        moby_pass_end();
+        options_ui::draw(MS);
+        return;
+    }
+    options_ui::begin_projection(MS);
     for (uint32_t i = 0; i < 0xe; ++i) {
         if (lwu(SLOTS + i * 4) == 0) continue;
         const uint32_t m = lwu(MOBYS + i * 4);
@@ -272,6 +404,7 @@ void title_menu_draw() {
         lq_sq(box + 0x10, d + 0x30);
         menu_box_project(box, box + 0x10, box + 0x20, box + 0x24, box + 0x28, box + 0x2c);
         const int32_t x = lw(box + 0x28) + 1, y = lw(box + 0x2c) + 1, bw = lw(box + 0x20), bh = lw(box + 0x24);
+        options_ui::remember(MS, x, y, bw, bh);
         if (ws != 0) {
             const uint32_t w = lwu(ws + i * 4);
             if (w != 0) {
@@ -288,6 +421,7 @@ void title_menu_draw() {
         gs_flat_rect(x + 1, y + 1, x + bw - 1, y + bh - 1, static_cast<uint64_t>(static_cast<int64_t>(lw(FR(0x001601b0)))), 0);
     }
     ee_stack_free(0x60);
+    menu_probe(page);
     for (int32_t pass = 0; pass < 2; ++pass) {
         for (uint32_t i = 0; i < 0xe; ++i) {
             const uint32_t m = lwu(MOBYS + i * 4);

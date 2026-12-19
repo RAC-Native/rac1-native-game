@@ -4,6 +4,7 @@
 // mine flying (0x2aa008) on the arc 0x2c1928 computes. The glove's pvars: +0x40 the mine's place
 // in the hand, +0x50 the mine held, +0x54 the refill timer, +0x58 the throw timer, +0x5c its first
 // frames.
+#include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/collision/collision.h>
@@ -116,7 +117,7 @@ void mine_throw_start(const Vec4& from, uint32_t mine, uint32_t vel) {
     sh(pv + 0x34, static_cast<uint32_t>(frame_scale_i(0x78)));
     uint32_t count = 0, oldest = 0;
     int32_t t0 = 0;
-    for (uint32_t a = lwu(OV(0x0015ffe4)); a != 0; a = lwu(a + 0x28)) {
+    for (uint32_t a = lwu(OV(0x0015ffe4)); a != 0; a = moby_next(a)) {
         const uint32_t st = lbu(a + 0x20);
         if (st == 0xfe || st == 0xfd) continue;
         if (lh(a + 0xa6) != lh(mine + 0xa6)) continue;
@@ -238,8 +239,9 @@ void mine_glove_update(uint32_t m) {
                 aim.y = sin_vu(yaw) * reach;
                 aim.z = slope_reach;
                 Vec4 end;
-                vec3_add(end, camera_view().position.ref(), aim);
-                if (segment_collide_v(camera_view().position.ref(), end, 2, m, nullptr) != 0 && coll_hit_moby() != hero_view().moby) {
+                const Vec4 eye = advanced_throw_eye(from);  // enhancement: the camera, or beside the hand (advanced.h)
+                vec3_add(end, eye, aim);
+                if (segment_collide_v(eye, end, 2, m, nullptr) != 0 && coll_hit_moby() != hero_view().moby) {
                     target = coll_hit_point();
                     hit = true;
                     yaw = atan2_f(target.x - from.x, target.y - from.y);
@@ -248,7 +250,7 @@ void mine_glove_update(uint32_t m) {
                     target.x = (cos_vu(yaw) * reach) * 5.0f;
                     target.y = (sin_vu(yaw) * reach) * 5.0f;
                     target.z = slope_reach * 5.0f;
-                    vec3_add(target, target, camera_view().position.ref());
+                    vec3_add(target, target, eye);
                 }
             }
         }

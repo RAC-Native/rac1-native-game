@@ -19,6 +19,7 @@
 // the lock's timer, +0xe0 / +0xe4 the crosshair, +0xe8 the reticled targets counted, +0xec the target locked (for the missiles), +0xf0 /
 // +0xf4 the health bar's value and index, +0x104 the radar's textures' base, +0x114 the arrows' phase, +0x118 the frames off target,
 // +0x124 the target's class, +0x138 a new lock's timer.
+#include <game/ovl/moby_fields.h>
 #include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/gemlik_mobys.h>
@@ -128,7 +129,7 @@ uint32_t gml_2b8be0_l13(uint32_t ship, uint32_t pv, uint32_t cam_pos, uint32_t r
         if (lbu(m + 0x31) != 0) reticle(sp, 0xff00ff00u, 1.0f, true);
         blip(m, 1, 0x75808080u);
     };
-    for (uint32_t m = lwu(L13_ADDR(0x0015ffe4u)); m != 0; m = lwu(m + 0x28)) {
+    for (uint32_t m = lwu(L13_ADDR(0x0015ffe4u)); m != 0; m = moby_next(m)) {
         // a target candidate: flags 0x1000 (without 1 / 2), drawn, an enemy, inside its lock radius (its size +0xc over 1280 in the
         // camera's row L13:0x1672e0, projected) about the crosshair
         const uint32_t cls_rec = lwu(m + 0x24);

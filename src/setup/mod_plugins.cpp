@@ -1,6 +1,8 @@
 // See mod_plugins.h. Not a port: our own tool.
 #include "mod_plugins.h"
+#include "mod_cookers.h"
 
+#include <io/asset_paths.h>
 #include <runtime/kernel/mods.h>
 
 #include <algorithm>
@@ -67,8 +69,27 @@ std::string stamp_hex(uint64_t v) {
 
 }  // namespace
 
-// orig: (host) see mod_plugins.h
+// orig: (host) see mod_plugins.h: the setup's entry, through the engine's cooker interface (mod_cookers.h)
 bool build_mod_plugin(const std::string& folder, bool force) {
+    std::error_code ec;
+    if (!force && fs::is_directory(mods_dir() / folder / "plugin", ec)) {
+        ModInfo m;
+        m.folder = folder;
+        m.dir = mods_dir() / folder;
+        if (mods_plugin_build_check(m).empty()) {
+            std::cout << "[plugin] " << folder << ": up to date\n";
+            return true;
+        }
+    }
+    rac::content::CookRequest r;
+    r.mod_dir = mods_dir() / folder;
+    r.build_dir = mods_level_build_dir(folder) / "plugin";
+    r.data_root = io::asset_path("");
+    return plugin_cooker().cook(r).ok;
+}
+
+// orig: (host) see mod_plugins.h
+bool build_plugin_now(const std::string& folder) {
     ModInfo m;
     m.folder = folder;
     m.dir = mods_dir() / folder;
@@ -79,10 +100,6 @@ bool build_mod_plugin(const std::string& folder, bool force) {
     std::error_code ec;
     const fs::path src = m.dir / "plugin";
     if (!fs::is_directory(src, ec)) return fail("no plugin/ folder");
-    if (!force && mods_plugin_build_check(m).empty()) {
-        std::cout << "[plugin] " << folder << ": up to date\n";
-        return true;
-    }
     const fs::path out = fs::absolute(mods_level_build_dir(folder) / "plugin", ec);
     const fs::path work = fs::absolute(mods_level_build_dir(folder) / "plugin-build", ec);
     fs::remove_all(out, ec);

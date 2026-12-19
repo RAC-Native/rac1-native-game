@@ -73,9 +73,48 @@ struct Vibe {
     uint32_t frame = 0;         // gameplay frames counted (the log's)
     float hum_pan = 0.0f;       // (the log: the moving source's pan last logged)
     uint32_t hum_moby = 0;
-} g_vibe;
+};
+// Each player of a split screen his own (docs/multi-hero-n.md 20.6): g_player is whose context is in place, 1 unless
+// vibration_context says otherwise (players.cpp, each time contexts are exchanged)
+constexpr int kPlayers = 8;
+Vibe g_vibes[kPlayers + 1];
+int g_player = 1;
+Vibe& vibe() { return g_vibes[g_player]; }
+// (the log's lines of the players other than the first)
+const char* who() {
+    static const char* const kNames[kPlayers + 1] = {"", "", "player 2 ", "player 3 ", "player 4 ", "player 5 ", "player 6 ", "player 7 ", "player 8 "};
+    return kNames[g_player];
+}
+// What the players have in one copy: the hits counted, and with one inventory the bolts and the ammo. A change belongs to
+// the player in place when it was made; `g_others` is what the others changed, taken off what each player reads
+struct Common {
+    int32_t hits = 0, bolts = 0, ammo[0x40] = {};
+};
+Common g_last, g_others[kPlayers + 1];
+bool g_counting = false, g_one_inventory = false;
+// orig: (none) — enhancement: the changes since the last call given to the player in place
+void common_count() {
+    if (!g_counting) return;
+    Common now;
+    now.hits = lw(0x0015eea8);
+    if (g_one_inventory) {
+        now.bolts = lw(0x0015ed98);
+        for (int i = 0; i < 0x40; ++i) now.ammo[i] = inventory_view().ammo[i];
+    }
+    for (int p = 1; p <= kPlayers; ++p) {
+        if (p == g_player) continue;
+        Common& o = g_others[p];
+        o.hits += now.hits - g_last.hits;
+        o.bolts += now.bolts - g_last.bolts;
+        for (int i = 0; i < 0x40; ++i) o.ammo[i] += now.ammo[i] - g_last.ammo[i];
+    }
+    g_last = now;
+}
+// orig: (none) — enhancement: the ammo of the item, as the player in place changed it
+int32_t own_ammo(uint32_t item) { return item < 0x40 ? inventory_view().ammo[item] - g_others[g_player].ammo[item] : 0; }
 
 std::atomic<bool> g_dualsense{false};
+std::atomic<uint32_t> g_dualsense_players{~0u};  // (bit n: player n's pad is one, when any is)
 
 // orig: (none) — enhancement: RAC1_VIBRATION_LOG
 bool log_on() {
@@ -104,7 +143,7 @@ bool moby_ok(uint32_t m) { return m >= 0x00100000u && m < 0x01fff000u && (m & 0x
 // orig: (none) — enhancement: a pulse started (replacing the weakest when all are in use): its motors at the peak, its
 // length in milliseconds (held for `hold` of it, then cut down to 0), its pan (positional) or centred
 void pulse(const char* name, float low, float high, float ms, float hold, bool positional = false, float pan = 0.0f, float d = -1.0f) {
-    Vibe& v = g_vibe;
+    Vibe& v = vibe();
     Pulse* slot = &v.pulses[0];
     float weakest = 2.0f;
     for (Pulse& p : v.pulses) {
@@ -121,7 +160,7 @@ void pulse(const char* name, float low, float high, float ms, float hold, bool p
     const int32_t frames = std::max(1, static_cast<int32_t>(std::lround(ms / kFrameMs)));
     *slot = Pulse{std::min(low, 1.0f), std::min(high, 1.0f), pan, positional, frames, std::clamp(static_cast<int32_t>(std::lround(frames * hold)), 1, frames), 0};
     if (log_on()) {
-        std::printf("[vibe] f%u %s: low %.2f high %.2f, %d frames (%.0f ms, held %d)", v.frame, name, slot->low, slot->high, frames,
+        std::printf("[vibe] %sf%u %s: low %.2f high %.2f, %d frames (%.0f ms, held %d)", who(), v.frame, name, slot->low, slot->high, frames,
                     frames * kFrameMs, slot->hold);
         if (positional) std::printf(", pan %+.2f", pan);
         else std::printf(", centred");
@@ -188,7 +227,7 @@ void shot_pulse(Weight w) {
 void slots_read(bool valid) {
     for (int i = 0; i < kSlots; ++i) {
         const SoundSlotView& e = sound_view().slots[i];
-        SlotSeen& s = g_vibe.slots[i];
+        SlotSeen& s = vibe().slots[i];
         const uint32_t st = e.state, sound = e.def, moby = e.moby;
         const bool active = st != 0 && st != 4 && st != 6 && sound != 0;  // (7 to start, 1 started, 2 playing; 4 / 6 stopping)
         const Vec pos = Vec{e.pos.x, e.pos.y, e.pos.z};
@@ -208,7 +247,7 @@ bool explosion_source(float shake, Vec& pos, float& d) {
     const Vec cam = vec_at(camera_view().position.ee_addr());  // (the blasts measure their shake from the camera)
     const float want = shake > 0.05f ? (0.4f - shake) / 0.0175f : 20.0f;
     float best = 1e9f;
-    for (const SlotSeen& s : g_vibe.slots) {
+    for (const SlotSeen& s : vibe().slots) {
         if (!s.active || s.age != 0) continue;
         const float sd = dist(s.pos, cam);
         const float err = want >= 20.0f ? std::max(0.0f, 14.0f - sd) : std::fabs(sd - want);
@@ -223,10 +262,10 @@ bool explosion_source(float shake, Vec& pos, float& d) {
 
 // orig: (none) — enhancement: the events of this gameplay frame against the last one's
 void events(Seen& s) {
-    const int32_t nanotech = hero_view().health, hits = lw(0x0015eea8), st = hero_view().state, bolts = lw(0x0015ed98);
+    const int32_t nanotech = hero_view().health, hits = lw(0x0015eea8) - g_others[g_player].hits, st = hero_view().state, bolts = lw(0x0015ed98) - g_others[g_player].bolts;
     const int32_t shake_frames = camera_view().shake.z.as<int32_t>();
     const uint32_t item = hero_view().slots[0].item.as<uint32_t>(), level = lwu(0x0015ed84);
-    const int32_t ammo = item < 0x40 ? inventory_view().ammo[item] : 0;
+    const int32_t ammo = own_ammo(item);
     const bool lost = hero_view().respawn != 0, wrench_hit = hero_view().swing_hit != 0;
     const float z = hero_view().pos.z;
     const bool ship = hero_view().form == 2;
@@ -304,7 +343,7 @@ void add_source(VibeOut& o, float low, float high, float a, bool positional, flo
 
 // orig: (none) — enhancement: the sources that last (the ship's hum, the thrown wrench, the nearest moving sound)
 void sources(VibeOut& o) {
-    Vibe& v = g_vibe;
+    Vibe& v = vibe();
     if (hero_view().form == 2) add_source(o, 0.12f, 0.04f, 0.12f, false, 0.0f);  // the ship flying: a low hum
     const Vec hero = hero_pos();
     const uint32_t wrench = hero_view().slots[0].moby, hero_moby = hero_view().moby;
@@ -327,10 +366,10 @@ void sources(VibeOut& o) {
     if (best > 0.0f) add_source(o, 0.6f * best, 0.15f * best, best, true, best_pan);
     if (log_on() && (best_moby != v.hum_moby || std::fabs(best_pan - v.hum_pan) > 0.25f)) {
         if (best_moby != 0)
-            std::printf("[vibe] f%u moving source: moby %06x class %d, strength %.2f, pan %+.2f\n", v.frame, best_moby, lh(best_moby + 0xa6), best,
+            std::printf("[vibe] %sf%u moving source: moby %06x class %d, strength %.2f, pan %+.2f\n", who(), v.frame, best_moby, lh(best_moby + 0xa6), best,
                         best_pan);
         else
-            std::printf("[vibe] f%u moving source: none\n", v.frame);
+            std::printf("[vibe] %sf%u moving source: none\n", who(), v.frame);
         v.hum_moby = best_moby;
         v.hum_pan = best_pan;
     }
@@ -338,7 +377,7 @@ void sources(VibeOut& o) {
 
 // orig: (none) — enhancement: the adaptive triggers and the light bar (Adaptive Triggers on, Aiming = Modern, on foot)
 void triggers(VibeOut& o, bool modern) {
-    const Shot& s = g_vibe.shot;
+    const Shot& s = vibe().shot;
     o.dualsense = true;
     const int32_t hp = hero_view().health, most = hero_view().form == 1 ? 4 : lw(0x0015eda0);  // (as hero_health_max: Clank's 4)
     o.health = most > 0 ? std::clamp(static_cast<float>(hp) / static_cast<float>(most), 0.0f, 1.0f) : -1.0f;
@@ -361,14 +400,14 @@ void triggers(VibeOut& o, bool modern) {
 
 // orig: (none) — enhancement: the log's lines when the result changes
 void log_out(const VibeOut& o) {
-    Vibe& v = g_vibe;
+    Vibe& v = vibe();
     VibeOut& l = v.logged;
     auto q = [](float x) { return std::lround(x * 100.0f); };
     if (q(o.low) != q(l.low) || q(o.high) != q(l.high) || q(o.left) != q(l.left) || q(o.right) != q(l.right))
-        std::printf("[vibe] f%u motors low %.2f high %.2f | left %.2f right %.2f\n", v.frame, o.low, o.high, o.left, o.right);
+        std::printf("[vibe] %sf%u motors low %.2f high %.2f | left %.2f right %.2f\n", who(), v.frame, o.low, o.high, o.left, o.right);
     auto same = [](const VibeTrigger& a, const VibeTrigger& b) { return a.kind == b.kind && a.a == b.a && a.b == b.b && a.c == b.c; };
     if (o.dualsense != l.dualsense || !same(o.r2, l.r2) || !same(o.l2, l.l2) || q(o.health) != q(l.health))
-        std::printf("[vibe] f%u triggers %s: r2 %d %02x %02x %02x, l2 %d %02x %02x %02x, health %.2f\n", v.frame, o.dualsense ? "on" : "off",
+        std::printf("[vibe] %sf%u triggers %s: r2 %d %02x %02x %02x, l2 %d %02x %02x %02x, health %.2f\n", who(), v.frame, o.dualsense ? "on" : "off",
                     o.r2.kind, o.r2.a, o.r2.b, o.r2.c, o.l2.kind, o.l2.a, o.l2.b, o.l2.c, o.health);
     l = o;
 }
@@ -376,7 +415,8 @@ void log_out(const VibeOut& o) {
 
 // orig: (none) — enhancement (vibration.h)
 void vibration_frame(uint32_t level, uint32_t trig, bool modern_aim) {
-    Vibe& v = g_vibe;
+    common_count();
+    Vibe& v = vibe();
     if (level == 0 && trig == 0) {
         const uint32_t frame = v.frame;
         v = Vibe{};
@@ -410,25 +450,57 @@ void vibration_frame(uint32_t level, uint32_t trig, bool modern_aim) {
     {  // the shots, for the triggers' feedback
         Shot& s = v.shot;
         const uint32_t item = hero_view().slots[0].item.as<uint32_t>();
-        const int32_t ammo = item < 0x40 ? inventory_view().ammo[item] : 0;
+        const int32_t ammo = own_ammo(item);
         if (s.fired < 1000) ++s.fired;
         if (s.valid && item == s.item && ammo < s.ammo) s.fired = 0;
         s.valid = true;
         s.item = item;
         s.ammo = ammo;
     }
-    if (trig != 0 && vibration_dualsense()) triggers(o, modern_aim);
+    if (trig != 0 && vibration_dualsense() && (g_dualsense_players.load() >> g_player & 1u) != 0) triggers(o, modern_aim);
     if (log_on()) log_out(o);
     v.out = o;
     v.fresh = true;
 }
 
-// orig: (none) — enhancement (vibration.h)
-void vibration_take(VibeOut& out) {
-    Vibe& v = g_vibe;
+// orig: (none) — enhancement: player `player`'s, as vibration_take. Declared in the host
+void vibration_take_player(int player, VibeOut& out) {
+    if (player < 1 || player > kPlayers) player = 1;
+    Vibe& v = g_vibes[player];
     out = v.fresh ? v.out : VibeOut{};
     v.fresh = false;
 }
+
+// orig: (none) — enhancement (vibration.h)
+void vibration_take(VibeOut& out) { vibration_take_player(1, out); }
+
+// orig: (none) — enhancement: called before player `player`'s context is exchanged with the one in place (its own inverse);
+// `one_inventory` whether the bolts and the ammo are one copy for everyone. 0: player 1 alone again. Declared in players.cpp
+void vibration_context(int player, bool one_inventory) {
+    if (player < 2 || player > kPlayers) {
+        if (player == 0) {
+            g_player = 1;
+            g_counting = false;
+            for (Common& o : g_others) o = Common{};
+            for (int p = 2; p <= kPlayers; ++p) g_vibes[p] = Vibe{};
+        }
+        return;
+    }
+    if (!g_counting || g_one_inventory != one_inventory) {  // (counted from here: what is there is nobody's change)
+        g_counting = true;
+        g_one_inventory = one_inventory;
+        g_last = Common{};
+        common_count();
+        for (Common& o : g_others) o = Common{};
+        for (Vibe& v : g_vibes) v.seen.valid = v.shot.valid = false;
+    } else {
+        common_count();
+    }
+    g_player = g_player == player ? 1 : player;
+}
+
+// orig: (none) — enhancement: the players whose pad is a DualSense (bit n: player n), of a split screen. Declared in the host
+void vibration_set_dualsense_players(uint32_t players) { g_dualsense_players.store(players); }
 
 // orig: (none) — enhancement (vibration.h)
 void vibration_set_dualsense(bool present) { g_dualsense.store(present); }

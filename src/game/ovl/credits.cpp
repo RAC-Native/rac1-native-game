@@ -200,6 +200,9 @@ uint32_t cr_1fc558_tr(uint32_t src) {
     return last_cursor;
 }
 
+// orig: (host) (credits_tr.h)
+bool credits_picture_frame() { return lw(OV(0x0015f5c4u)) == 7; }
+
 // orig: 0x001fcb28
 void cr_1fcb28_tr(int32_t x_in, int32_t y, int32_t align, uint32_t str, float box_scale, float text_scale) {
     const int32_t raw_w = text_width_small(str, -1);

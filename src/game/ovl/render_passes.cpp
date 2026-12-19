@@ -182,6 +182,11 @@ bool ship_hud_fn(uint32_t fn) {
     return f != nullptr && (f == pok_cb_311d50_l11 || f == gml_cb_2b97f8_l13 || f == vo_cb_2eb9a8_l17);
 }
 
+// (host: the argument's owner's state in place around its callback; null with one hero: net/players.cpp)
+}  // namespace
+void (*g_draw_callback_hook)(uint32_t arg, bool begin) = nullptr;
+namespace {
+
 // orig: (helper) repeated in 0x001f9430 / 0x001f94a8 / 0x001f9520 / 0x001f95e8
 void draw_list_run(uint32_t count, uint32_t fns, uint32_t args) {
     static const bool inventory = std::getenv("RAC1_MRP_FX_INVENTORY") != nullptr;  // (host: testing)
@@ -194,7 +199,10 @@ void draw_list_run(uint32_t count, uint32_t fns, uint32_t args) {
         const bool ship = g_view_widen > 1.0f && ship_hud_fn(fn);  // (host: a space fight's HUD, in the real block and the shadows)
         const uint32_t at = lwu(CUR);  // (host: the callback's chain range: the MRP's program 7 surfaces, the notes below)
         if (inventory) mrp_fx_list_call(0, 0, 0);
-        ovl_call_moby_fn(fn, lwu(args + static_cast<uint32_t>(i) * 4));
+        const uint32_t owned = lwu(args + static_cast<uint32_t>(i) * 4);
+        if (g_draw_callback_hook != nullptr) g_draw_callback_hook(owned, true);  // (host)
+        ovl_call_moby_fn(fn, owned);
+        if (g_draw_callback_hook != nullptr) g_draw_callback_hook(owned, false);
         if (inventory) mrp_fx_list_call(fn, at, lwu(CUR));
         {  // (host: its VU1 program 7 batches drawn by the MRP, mrp_fx.h; the argument's class when it is a moby, for the emissive surfaces)
             const uint32_t arg = lwu(args + static_cast<uint32_t>(i) * 4), m0 = lwu(OV(0x0015ffd8u)), m1 = lwu(OV(0x0015ffdcu));
@@ -221,7 +229,7 @@ void draw_list_da80() { draw_list_run(OV(0x0015f428), OV(0x0016da80), OV(0x0016d
 // The screen's black bars (0x15f408 lines, growing by 0x15f404 up to 0x18): two sprites at the
 // top and the bottom of the screen area 0x13e510..0x13e51c (the GS packet 0x1608e0 / 0x1608f0).
 // orig: 0x001f9bd8
-void screen_bars() {
+void screen_bars(bool draw) {
     int32_t n;
     if (lw(OV(0x0015f404)) == 0) {
         n = lw(OV(0x0015f408)) - 1;
@@ -231,7 +239,7 @@ void screen_bars() {
         if (lw(OV(0x0015f408)) < 0x18) n = lw(OV(0x0015f408)) + 1;
     }
     sw(OV(0x0015f408), static_cast<uint32_t>(n));
-    if (n == 0) return;
+    if (n == 0 || !draw) return;  // (host: !draw, F7's view of a player at play: the counter only)
     const uint32_t p = lwu(CUR);
     sw(p, 0x10000007);
     sw(p + 4, 0);

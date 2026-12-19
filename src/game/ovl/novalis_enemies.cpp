@@ -1,6 +1,7 @@
 // Novalis's own moby classes, part 3: the enemies. Header novalis_mobys.h. Addresses are Novalis's (`orig: L1:`);
 // Novalis-only data is L1_ADDR, the globals the
 // engine shares with Veldin are the level's own (OV).
+#include <game/ovl/moby_fields.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/enemy_749.h>
@@ -490,7 +491,7 @@ void peckbot_update_l1(uint32_t m) {
         sw(va + 8, 0);
         swc1(va + 4, sn * (lwc1(pv + 0x204) * lwc1(0x0015ed6c)));
         vec3_add(V(wp), V(m + 0x10), V(va));
-        for (uint32_t o = lwu(OV(0x0015ffe4)); o != 0; o = lwu(o + 0x28)) {
+        for (uint32_t o = lwu(OV(0x0015ffe4)); o != 0; o = moby_next(o)) {
             if (o == m) continue;
             if (static_cast<int8_t>(lbu(o + 0x20)) < 0) continue;
             const int16_t cls = lh(o + 0xa6);

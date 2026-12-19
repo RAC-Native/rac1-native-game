@@ -94,7 +94,7 @@
 // - 10: the characters' talk guards (gameplay_frame 0x297f78; pokitaru_jet.cpp and four levels' classes' hand ports)
 // - 12: the tilt to the ground stiffer and its speed capped (sub_002163f0 0x2163f0)
 // - 13: the Hologuise's use test (sub_0020fe30 0x20fe30), its countdown stopped by hero_place 0x216f90, the state a forced
-//   hero_set_state leaves it with
+//   hero_set_state leaves it with (that one on the row Bug Fixes, fix 3, instead: bug_fixes.h)
 // - 14: the Decoy Glove's decoy pushed off by Ratchet swimming into it (state 0x31 within 1.5: decoy_object_update
 //   0x2c4380: decoy_obj.cpp)
 // - 21: Rilgar's moving water (class 831, L5:0x30ca80): its surface carries Ratchet swimming in it as it rises (his

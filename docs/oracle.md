@@ -20,7 +20,7 @@ the C++ function that ports it, and runs both many times:
    a RAM dump of the game running).
 2. The check varies the state the function reads: a moby's state byte, a timer, the pad, the
    random seed, a position. Every case is different.
-3. The original function runs in the R5900 interpreter (`runtime/ee/ee_interpreter.cpp`), from the
+3. The original function runs in the R5900 interpreter (`engine/src/rac/ps2/ee_interpreter.cpp`), from the
    game's own MIPS code. Its memory and its return value are kept.
 4. The memory is put back as it was, and the port runs on it.
 5. The whole of the EE's 32 MB of RAM and the scratchpad must be identical, word for word, and so
@@ -264,6 +264,28 @@ statement into the original's run at the same address: `ExtraProbes` (`oracle_en
 run on the interpreter's registers when the original's code reaches the address, before the instruction there. Batches 114 and
 250's `race_fix19_meter` / `race_fix19_bar` (`race_hud_checks.h`) run the hoverboard races' HUD that way with fix 19's three
 `fixes102_race_text` calls (`RAC1_FIXES102=19`), and `race_pal_meter` / `race_pal_bar` with the PAL discs' lines.
+
+### Vendor purchase demos (batch 131)
+
+Batch 131 includes 232 purchase-demo cases: all 14 NTSC-U demo scenes started through
+`vendor_demo_start`, actor interpolation on odd/even frames and camera cuts, the next scene
+block, both exit paths, and randomized camera/fade cases. It builds the fixtures from the
+disc; no recorded RAM dump is needed.
+The mock sound server lets an old voice finish and a new stream start, so the demo's
+readiness wait terminates on every tested level.
+
+```sh
+build/tests/ovl_oracle --batch 131 --level 1
+```
+
+The interpreted demo code uses the same host world-moby and particle passes as the port:
+some world callbacks are registered only in the native dispatcher. The demo's own camera,
+animation, block loading and exit code remain interpreted. Around those passes the collision's
+native state is taken from and written back to its EE words, and the collision's scratchpad is
+left out (`CollisionScratchIgnored`). One stale collision-record VU0
+`w` lane is excluded, as in batches 124/200. Level 0 borrows Novalis data on Veldin's image,
+so its incompatible vendor-class callback is disabled in the demo fixture. Run other levels
+to compare their own overlays and physical vendors. These cases do not verify PAL behavior.
 
 ### The reference batches
 

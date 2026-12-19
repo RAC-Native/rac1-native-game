@@ -1,5 +1,7 @@
 // See level_slots.h. Not a port: the host's level slots, written on top of the game's own level change, saves and planet
 // list (the experiment that tried a level mod on Veldin's slot first is its source for the records' swap and the row).
+#include <any>
+#include <array>
 #include <host/level_slots.h>
 #include "io/host_endian.h"
 
@@ -952,6 +954,17 @@ bool level_slots_picture_take(uint32_t buf) {
             return true;
         }
     return false;
+}
+
+// orig: (none) — the pictures' host side of one pause menu (its buffers holding one of ours), as controls_menu_state
+void level_slots_menu_state(std::any* out, const std::any* in) {
+    using S = std::array<uint32_t, std::size(g_fresh_pictures)>;
+    S here;
+    std::copy(std::begin(g_fresh_pictures), std::end(g_fresh_pictures), here.begin());
+    if (out != nullptr) *out = here;
+    const S* const s = in != nullptr ? std::any_cast<S>(in) : nullptr;
+    const S v = s != nullptr ? *s : S{};
+    std::copy(v.begin(), v.end(), std::begin(g_fresh_pictures));
 }
 
 // orig: (none) — enhancement (level_slots.h)

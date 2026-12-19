@@ -8,6 +8,7 @@
 // (5 + upgrade bounces) and leaves a trail of 16 glows (type 0x48) behind its head glow, sparks
 // (type 0x1b) where it hits; 0x2cbcc0 ends it. The hand's pvars: +0 the fire timer, +4 the
 // lock-on timer, +0x10 the light slot, +0x14 the light's frames.
+#include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/collision/collision.h>
@@ -507,7 +508,7 @@ uint32_t blaster_auto_aim(uint32_t m, uint32_t pos, uint32_t yaw, uint32_t pitch
     uint32_t best = 0;
     float near = 20.0f;
     V(from) = V(pos);
-    for (uint32_t t = lwu(OV(0x0015ffe4)); t != 0; t = lwu(t + 0x28)) {
+    for (uint32_t t = lwu(OV(0x0015ffe4)); t != 0; t = moby_next(t)) {
         if (static_cast<int8_t>(lbu(t + 0x20)) < 0) continue;
         aim_point(at, t);
         if ((lhu(t + 0x34) & 0x1000) == 0) continue;

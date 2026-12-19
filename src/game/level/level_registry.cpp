@@ -878,9 +878,14 @@ uint32_t g_gameplay_bytes = 0;
 // orig: (host) see level_registry.h
 void registry_gameplay_bytes(uint32_t n) { g_gameplay_bytes = n; }
 #endif
+static uint32_t g_level_loads = 0;  // (registry_loads)
+
+// orig: (host) see level_registry.h
+uint32_t registry_loads() { return g_level_loads; }
 
 // orig: (host) see level_registry.h
 void registry_level_loaded(uint32_t gameplay) {
+    ++g_level_loads;
     read_env();
     const auto t0 = std::chrono::steady_clock::now();
     if (g_base != nullptr) summary(KEY_BASE, *g_base);

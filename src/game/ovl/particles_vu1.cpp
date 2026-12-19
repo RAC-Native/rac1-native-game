@@ -32,6 +32,15 @@ namespace rac1 {
 
 namespace {
 
+// (host) the last starts, printed with the guard's first lines (multi-hero-n.md 14.6): start, vi15 after its flip, TOP,
+// the count read there (the exact and the fast program's both)
+struct Seen {
+    uint32_t start;
+    uint16_t vi15, top, count;
+};
+thread_local Seen t_seen[16];
+thread_local unsigned t_seen_n = 0;
+
 constexpr int X = 1, Y = 2, Z = 4, W = 8, XY = X | Y, XYZ = X | Y | Z, XYZW = 15;
 
 #include <game/ovl/vu1_fast.inc>

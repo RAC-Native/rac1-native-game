@@ -34,6 +34,7 @@
 #include <filesystem>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace rac1::save_system {
@@ -158,6 +159,28 @@ struct ItemList {
     // The items of a save<N>.pc's bytes, in the file's order (`out` replaced). False when the bytes are not such a file (under 8
     // bytes, or not "R1PC"); an item that runs past the end ends the list there, the items before it kept
     static bool from_pc(std::span<const uint8_t> bytes, ItemList& out);
+};
+
+// The bytes of the item that keeps a split screen's players' own options (advanced.cpp; docs/multi-hero-n.md 20.7): u8 version
+// (1), u8 the number of players, then each: u8 his number (2..), u8 the number of rows, then each row: u16 its id, u8 its value.
+// What the reader does not know (a row, a player) is kept and written back; a later version's item is kept whole, unread, until
+// a value is set here
+struct PlayersItem {
+    static constexpr uint8_t VERSION = 1;
+    struct Player {
+        uint8_t number = 0;
+        std::vector<std::pair<uint16_t, uint8_t>> rows;
+    };
+    std::vector<Player> players;
+    std::vector<uint8_t> later;  // (a later version's bytes)
+
+    const Player* find(int number) const;
+    // Player `number`'s row `id` set (a later version's bytes dropped)
+    void set(int number, uint16_t id, uint8_t value);
+    // The item's bytes; none when there is nothing to keep
+    std::vector<uint8_t> bytes() const;
+    // The item read (what was held dropped); one cut short keeps the players before the cut
+    void read(std::span<const uint8_t> d);
 };
 
 // The owner of a chunk's items: the code that makes them from the game's state and puts them back

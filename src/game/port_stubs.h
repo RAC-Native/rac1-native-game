@@ -2,6 +2,7 @@
 #define RAC1_GAME_PORT_STUBS_H
 
 #include <iostream>
+#include <mutex>
 #include <unordered_set>
 #include <string>
 #include <cstdint>
@@ -16,6 +17,8 @@ struct PairHash {
     }
 };
 
+// the two sets below: written by every thread that reaches an unported call, read by the debug menu
+inline std::mutex g_logged_port_stubs_lock;
 // Global set to keep track of unported call logs across all translation units.
 inline std::unordered_set<std::pair<std::uint32_t, std::string>, PairHash> g_logged_port_stubs;
 // the call sites already logged, by the caller name's address (__func__ is one array per function): a stub called
@@ -38,6 +41,7 @@ struct PortStubHelper {
     }
 
     void log_once() {
+        const std::scoped_lock lock(g_logged_port_stubs_lock);
         if (g_logged_port_stub_sites.count({addr, caller}) != 0) return;
         g_logged_port_stub_sites.insert({addr, caller});
         std::pair<std::uint32_t, std::string> key = {addr, caller};

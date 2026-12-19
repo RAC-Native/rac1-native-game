@@ -78,6 +78,11 @@ std::vector<uint8_t> mc_card_get(const std::string& path);
 // directory) when the card is present and DIR exists, else false; read: false when absent.
 bool mc_card_file_write(const std::string& path, const std::vector<uint8_t>& data);
 bool mc_card_file_read(const std::string& path, std::vector<uint8_t>& out);
+// The network's card (docs/multi-hero.md 41): the host's card and pending command as bytes (sent at the join); a guest
+// holds that card in memory only (false: a bad image, the card kept), and gets its own back at the session's end
+std::vector<uint8_t> mc_net_image();
+bool mc_net_mount(const std::vector<uint8_t>& image);
+void mc_net_unmount();
 
 }  // namespace rac1
 

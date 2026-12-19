@@ -1,5 +1,6 @@
 // Ported overlay code: the R.Y.N.O. (item 0x17, hand update 0x002cc608), its target
 // acquisition scan (0x002cc360), and rocket spawner (0x002ccee0).
+#include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/ovl/ryno.h>
 
@@ -131,7 +132,7 @@ int32_t ryno_2cc360(uint32_t p0, uint32_t p1, uint32_t p2, float pf12, float pf1
     uint32_t best = 0;
     float best_score = u2f(0x4e6e6b28u);
 
-    for (uint32_t cand = lwu(OV(0x0015ffe4u)); cand != 0; cand = lwu(cand + 0x28)) {
+    for (uint32_t cand = lwu(OV(0x0015ffe4u)); cand != 0; cand = moby_next(cand)) {
         if (lh(cand + 0x32) == 0) continue;
 
         if (p2 != 0) {

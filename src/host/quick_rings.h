@@ -15,6 +15,7 @@
 #ifndef RAC1_HOST_QUICK_RINGS_H
 #define RAC1_HOST_QUICK_RINGS_H
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -37,6 +38,19 @@ uint32_t quick_rings_shown_item(int32_t place);
 // select open, the shoulder buttons' presses noted (the ring switch) and taken from the game until they are let go; the
 // held buttons `held` as the game must see them
 uint32_t quick_rings_pad(uint32_t pad, uint32_t held);
+
+// orig: (none) — enhancement: with two or more heroes, each pad's own last held buttons and kept shoulder buttons (pad 1's
+// state as each player's packet builds it) exchanged with slot `slot` (the player's number): its own inverse, called with the
+// player's context going in and out (src/game/net/players.cpp, docs/multiplayer-modes.md 13.3)
+void quick_rings_hero_swap(int slot);
+
+// orig: (none) — enhancement: the rings' state the simulation reads (each player's last held buttons, kept shoulder buttons, ring
+// shown and switch asked for, the one in place and every slot as they lie; rings 2 and 3, the pause page's ring, the rings kept for
+// a challenge game), in a canonical byte form (little endian 32-bit words, a version word and the counts first), appended to `out`;
+// and read back (false, nothing changed, for another form). For a machine that joins or is resynced (players.cpp players_net_state)
+// and the "controls" part of the checksum (docs/multiplayer-modes.md 13.3)
+void quick_rings_heroes_state(std::vector<uint8_t>& out);
+bool quick_rings_heroes_set_state(const uint8_t* p, size_t n);
 
 // orig: (none) — enhancement: the quick select's start (quick_select_start 0x237ae8, its slots made from ring 1): the ring
 // last used put in them instead

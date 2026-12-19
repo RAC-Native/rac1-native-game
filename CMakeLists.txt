@@ -99,10 +99,17 @@ set(RAC_GAME_APP_NAME rac1-native)  # (the settings' and data's folders: ~/.conf
 set(RAC_GAME_ENV_PREFIX RAC1_)      # (every variable the engine reads keeps its RAC1_ name: RAC_ENV("DUALSENSE_OUT"))
 set(RAC_GAME_NAMESPACE rac1)
 set(RAC_GAME_ENGINE_API 0)
+# the engine release engine/ is pinned to (the tag v0.1.0, engine/CHANGELOG.md): the configure stops when they differ
+set(RAC_GAME_ENGINE_VERSION 0.1.0)
 set(RAC_GAME_TRACE_ID 0)            # (the behaviour trace's header word: the goldens hold 0)
 set(RAC_GAME_REQUIRED_OPTIONS -frounding-math -ffp-contract=off -fno-strict-aliasing)  # (checked by the engine)
 # (the modules taken from the engine so far; the rest of the description comes with each later module)
-set(RAC_GAME_MODULES pad platform io audio vk_safety profiler jobs vk verify ps2 content)
+set(RAC_GAME_MODULES pad platform io audio vk_safety profiler jobs vk verify ps2 content edit skin control input ui)  # (control: game/enhance/advanced.cpp; skin: game/render/skins.h; input: host/host_input.h; ui: src/host/menu_pointer.h)
+# (the multiplayer, on the main menu and in the pause menu: src/game/net/ over the engine's net module. OFF leaves it out)
+option(RAC1_NET_LOBBY "the multiplayer: online and split screen (the engine's net module)" ON)
+if(RAC1_NET_LOBBY)
+    list(APPEND RAC_GAME_MODULES net)
+endif()
 # (the profiler's stages, workers, parts and options: R&C1's file, also on the game's include path as <rac_game/...>)
 set(RAC_GAME_PROFILER_ZONES ${CMAKE_CURRENT_SOURCE_DIR}/src/rac_game/profiler_zones.def)
 # (the knobs, RAC1's behaviour where rac3-native-game's differs: the engine's src/rac/<module>/CMakeLists.txt)
@@ -113,12 +120,82 @@ set(RAC_KNOB_JOBS_PLACED 0)         # (the job pool: the workers never placed on
 set(RAC_KNOB_VK_RAY_TRACING 1)      # (Vulkan: ray queries turned on when the device has them, unless RAC1_RT=0: Water Reflections' RT values)
 set(RAC_KNOB_VK_GPU_CHOICE 1)       # (Vulkan: the GPU row, Options > Display > GPU, RAC1_GPU)
 set(RAC_KNOB_VK_PERF 0)             # (Vulkan: none of rac3-native-game's extra device features; its frame switches off unless set to 1)
+# (Windows: the Direct3D 12 renderer beside Vulkan, RAC1_RENDERER=d3d12, the engine's docs/d3d12.md. RAC1_D3D12: AUTO, without dxc
+# built without its shaders and never starting; REQUIRED, no dxc an error; OFF, left out)
+if(WIN32)
+    set(RAC1_D3D12 AUTO CACHE STRING "the Direct3D 12 renderer: AUTO (no shaders without dxc), REQUIRED (no dxc: an error) or OFF")
+    set_property(CACHE RAC1_D3D12 PROPERTY STRINGS AUTO REQUIRED OFF)
+    if(NOT RAC1_D3D12 STREQUAL "OFF")
+        # (what the layer and ImGui's DX12 backend use that an old MinGW-w64's headers have not: Ubuntu 24.04's, 11)
+        include(CheckCXXSourceCompiles)
+        check_cxx_source_compiles("
+            #include <windows.h>
+            #include <d3d12.h>
+            #include <dxgi1_6.h>
+            int main() {
+                PFN_D3D12_SERIALIZE_ROOT_SIGNATURE serialize = nullptr;
+                ID3D12GraphicsCommandList5* list = nullptr;
+                ID3D12DeviceRemovedExtendedData* dred = nullptr;
+                ID3D12InfoQueue* queue = nullptr;
+                IDXGIFactory6* factory = nullptr;
+                D3D12_FEATURE_DATA_D3D12_OPTIONS6 options = {};
+                D3D12_RAYTRACING_INSTANCE_DESC instance = {};
+                (void)serialize; (void)list; (void)dred; (void)queue; (void)factory; (void)options; (void)instance;
+                return D3D12_RAYTRACING_TIER_1_1 + D3D_SHADER_MODEL_6_6 + D3D12_SHADING_RATE_2X2;
+            }" RAC1_D3D12_HEADERS)
+        if(RAC1_D3D12_HEADERS)
+            set(RAC_KNOB_VK_D3D12 1)
+        elseif(RAC1_D3D12 STREQUAL "REQUIRED")
+            message(FATAL_ERROR "RAC1_D3D12=REQUIRED: this compiler's Direct3D 12 headers are too old (MinGW-w64 12 or later).")
+        else()
+            message(STATUS "Direct3D 12: this compiler's headers are too old - left out")
+        endif()
+    endif()
+endif()
 set(RAC_GAME_RENDERER_ROW "Options > Display > Renderer")  # (the log's line when the GPU is lost)
 set(RAC_KNOB_GUARD_FULL 1)          # (the bridge guard: the engine's core with what RAC1's has beyond it, and RAC1's log lines)
 set(RAC_KNOB_TRACE_FLUSH 0)         # (the behaviour trace: not flushed at each frame, RAC1's log lines)
 # (the PS2 runtime, rac::ps2, stage A5: the EE's memory, the interpreters, VU0, the SIF; runtime/{kernel,ee,vu,iop,sif}'s
 # headers forward to <rac/ps2/...>)
-set(RAC_GAME_PS2_GROUPS xgkick ee_memory ee_interp vu_interp vu0 sif)  # (the engine's definitions RAC1 takes: engine docs/a5.md, Groups)
+# The movies' MPEG-2 pictures (the engine's ps2 group movie, its form rac1: engine docs/a5-gs-movie.md): FFmpeg's libavcodec
+# when pkg-config finds it (optional), the target ffmpeg_avcodec the engine links (RAC_KNOB_MOVIE_DECODER: 1 when it exists). Without it the game runs and its movies are skipped (logged).
+option(RAC1_MOVIES "Decode the game's movies with libavcodec when found" ON)
+option(RAC1_MOVIES_REQUIRED "Stop the configuration when libavcodec is not found (a package to hand out: its movies must play)" OFF)
+if(RAC1_MOVIES)
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(RAC1_AVCODEC QUIET IMPORTED_TARGET libavcodec libavutil)
+        # (a Homebrew FFmpeg when the system has no development files for it)
+        if(NOT RAC1_AVCODEC_FOUND AND NOT CMAKE_CROSSCOMPILING AND EXISTS "/home/linuxbrew/.linuxbrew/lib/pkgconfig/libavcodec.pc")
+            set(ENV{PKG_CONFIG_PATH} "/home/linuxbrew/.linuxbrew/lib/pkgconfig:$ENV{PKG_CONFIG_PATH}")
+            pkg_check_modules(RAC1_AVCODEC QUIET IMPORTED_TARGET libavcodec libavutil)
+        endif()
+    endif()
+    if(RAC1_AVCODEC_FOUND)
+        message(STATUS "Movies: libavcodec ${RAC1_AVCODEC_libavcodec_VERSION}")
+        add_library(ffmpeg_avcodec INTERFACE)
+        target_link_libraries(ffmpeg_avcodec INTERFACE PkgConfig::RAC1_AVCODEC)
+    elseif(APPLE)
+        # (macOS without pkg-config: Homebrew's FFmpeg found by its headers and libraries)
+        find_path(RAC1_AVCODEC_INCLUDE_DIR libavcodec/avcodec.h HINTS /opt/homebrew/include /usr/local/include)
+        find_library(RAC1_AVCODEC_LIBRARY avcodec HINTS /opt/homebrew/lib /usr/local/lib)
+        find_library(RAC1_AVUTIL_LIBRARY avutil HINTS /opt/homebrew/lib /usr/local/lib)
+        if(RAC1_AVCODEC_INCLUDE_DIR AND RAC1_AVCODEC_LIBRARY AND RAC1_AVUTIL_LIBRARY)
+            message(STATUS "Movies: libavcodec (${RAC1_AVCODEC_LIBRARY})")
+            add_library(ffmpeg_avcodec INTERFACE)
+            target_include_directories(ffmpeg_avcodec SYSTEM INTERFACE ${RAC1_AVCODEC_INCLUDE_DIR})
+            target_link_libraries(ffmpeg_avcodec INTERFACE ${RAC1_AVCODEC_LIBRARY} ${RAC1_AVUTIL_LIBRARY})
+        else()
+            message(STATUS "Movies: libavcodec not found (brew install ffmpeg): the game's movies are skipped")
+        endif()
+    else()
+        message(STATUS "Movies: libavcodec not found (pkg-config): the game's movies are skipped")
+    endif()
+    if(RAC1_MOVIES_REQUIRED AND NOT TARGET ffmpeg_avcodec)
+        message(FATAL_ERROR "Movies: libavcodec not found, and RAC1_MOVIES_REQUIRED is on")
+    endif()
+endif()
+set(RAC_GAME_PS2_GROUPS xgkick ee_memory ee_interp vu_interp vu0 sif vu1=rac1 iop=rac1 movie=rac1 gs_emu=rac1 disc=rac1)  # (the engine's definitions RAC1 takes: engine docs/a5.md, Groups)
 set(RAC_KNOB_EE_SESSION 1)          # (the custom-level session RAM, the bridge guard's scratchpad switch, ee_journal_unsaved)
 if(RAC1_INLINE_HELPERS)             # (the accessors: 2 forced inline, 1 declared inline, 0 as they were; RAC1_INLINE_HELPERS /
     set(RAC_KNOB_EE_ACCESSORS 2)    # RAC1_ACCESSORS_INLINE choose, as before)
@@ -152,6 +229,9 @@ elseif(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/engine/CMakeLists.txt)
     add_subdirectory(engine)
 else()
     message(FATAL_ERROR "engine/ (the submodule rac-engine) is empty: git submodule update --init (./setup.sh does it)")
+endif()
+if(RAC1_NET_LOBBY AND NOT TARGET rac::net)
+    message(FATAL_ERROR "RAC1_NET_LOBBY needs an engine with the module net: -DRAC_ENGINE_DIR=<rac-engine checkout of branch net>")
 endif()
 
 # ---- the operating system's calls, behind one interface (Linux, macOS: POSIX; Windows: Win32): the engine's rac::platform
@@ -272,23 +352,16 @@ endif()
 
 add_library(rac1_runtime STATIC
     runtime/kernel/ee_copy.cpp
-    runtime/kernel/disc.cpp
     runtime/kernel/mods.cpp
     src/io/asset_paths.cpp  # (the run-time data's root: RAC1_ASSETS, assets.txt, assets/)
     runtime/kernel/bootstrap.cpp
     runtime/ee/game_thread.cpp
-    runtime/vu/vu1.cpp
     runtime/gs/gs_blend.cpp
-    runtime/gs/gs_memory.cpp
-    runtime/gs/gs_emu.cpp
     runtime/gs/gs_draw.cpp
     runtime/gs/gs_renderer.cpp
     runtime/gs/static_geom_cache.cpp
     src/game/render/texture_decode.cpp
-    runtime/iop/snd989_iop.cpp
-    runtime/iop/snd989_stream.cpp
     runtime/iop/stash_iop.cpp
-    runtime/ipu/movie_hw.cpp
     ${RAC1_VK_SHADERS_CPP}
     # file I/O (hardware-adjacent, no game decisions)
     runtime/level/level_loader.cpp
@@ -299,6 +372,9 @@ target_include_directories(rac1_runtime PUBLIC ${CMAKE_SOURCE_DIR} ${CMAKE_SOURC
 target_link_libraries(rac1_runtime PUBLIC rac1_platform rac1_profiler rac1_jobs rac1_formats rac::vk rac::verify rac::ps2 glad glfw glm_headers OpenGL::GL volk imgui opengoal_989snd)
 # (rac::content: the mods' file lookup, runtime/kernel/mods.cpp; link only, rac1_runtime's flags unchanged)
 target_link_libraries(rac1_runtime PRIVATE $<LINK_ONLY:rac::content>)
+# (the engine's PS2 runtime calls back into the game's: the mods' files, the assets' paths, the bridge guard. Said here, a
+#  program that links little else, as ee_frame_journal_test, gets both libraries in an order that resolves)
+target_link_libraries(rac_ps2 INTERFACE $<LINK_ONLY:rac1_runtime>)
 
 # ---- the Metal renderer (macOS; docs/metal.md): its shaders are MSL made from the Vulkan renderer's GLSL at build time by
 # tools/gen_metal_shaders.py (glslc, then SPIRV-Cross: brew install shaderc spirv-cross), embedded as text and compiled
@@ -337,39 +413,22 @@ if(APPLE)
     target_link_libraries(rac1_runtime PUBLIC "-framework Metal" "-framework QuartzCore" "-framework Cocoa")
 endif()
 
-# The movies' MPEG-2 pictures (runtime/ipu/movie_hw.cpp, the IPU's stand-in): FFmpeg's libavcodec
-# when pkg-config finds it (optional). Without it the game runs and its movies are skipped (logged).
-option(RAC1_MOVIES "Decode the game's movies with libavcodec when found" ON)
-if(RAC1_MOVIES)
-    find_package(PkgConfig QUIET)
-    if(PkgConfig_FOUND)
-        pkg_check_modules(RAC1_AVCODEC QUIET IMPORTED_TARGET libavcodec libavutil)
-        # (a Homebrew FFmpeg when the system has no development files for it)
-        if(NOT RAC1_AVCODEC_FOUND AND NOT CMAKE_CROSSCOMPILING AND EXISTS "/home/linuxbrew/.linuxbrew/lib/pkgconfig/libavcodec.pc")
-            set(ENV{PKG_CONFIG_PATH} "/home/linuxbrew/.linuxbrew/lib/pkgconfig:$ENV{PKG_CONFIG_PATH}")
-            pkg_check_modules(RAC1_AVCODEC QUIET IMPORTED_TARGET libavcodec libavutil)
-        endif()
+# ---- the Direct3D 12 renderer's shaders (Windows; the engine's docs/d3d12.md; RAC1_D3D12 above): made from the Vulkan renderer's
+# GLSL when the game is built, by tools/gen_d3d12_shaders.py with the engine's tools/d3d12/gen_shaders.py (glslc, SPIRV-Cross, then
+# DXC: Microsoft's DirectXShaderCompiler, which tools/windows/toolchain.ps1 puts in .toolchain/dxc/) ----
+if(RAC_KNOB_VK_D3D12)
+    set(_rac1_d3d12_required "")
+    if(RAC1_D3D12 STREQUAL "REQUIRED")
+        set(_rac1_d3d12_required REQUIRED)
     endif()
-    if(RAC1_AVCODEC_FOUND)
-        message(STATUS "Movies: libavcodec ${RAC1_AVCODEC_libavcodec_VERSION}")
-        target_link_libraries(rac1_runtime PUBLIC PkgConfig::RAC1_AVCODEC)
-        target_compile_definitions(rac1_runtime PRIVATE RAC1_HAVE_AVCODEC=1)
-    elseif(APPLE)
-        # (macOS without pkg-config: Homebrew's FFmpeg found by its headers and libraries)
-        find_path(RAC1_AVCODEC_INCLUDE_DIR libavcodec/avcodec.h HINTS /opt/homebrew/include /usr/local/include)
-        find_library(RAC1_AVCODEC_LIBRARY avcodec HINTS /opt/homebrew/lib /usr/local/lib)
-        find_library(RAC1_AVUTIL_LIBRARY avutil HINTS /opt/homebrew/lib /usr/local/lib)
-        if(RAC1_AVCODEC_INCLUDE_DIR AND RAC1_AVCODEC_LIBRARY AND RAC1_AVUTIL_LIBRARY)
-            message(STATUS "Movies: libavcodec (${RAC1_AVCODEC_LIBRARY})")
-            target_include_directories(rac1_runtime SYSTEM PRIVATE ${RAC1_AVCODEC_INCLUDE_DIR})
-            target_link_libraries(rac1_runtime PUBLIC ${RAC1_AVCODEC_LIBRARY} ${RAC1_AVUTIL_LIBRARY})
-            target_compile_definitions(rac1_runtime PRIVATE RAC1_HAVE_AVCODEC=1)
-        else()
-            message(STATUS "Movies: libavcodec not found (brew install ffmpeg): the game's movies are skipped")
-        endif()
-    else()
-        message(STATUS "Movies: libavcodec not found (pkg-config): the game's movies are skipped")
-    endif()
+    rac_vk_d3d12_shaders(rac1_runtime SCRIPT ${CMAKE_SOURCE_DIR}/tools/gen_d3d12_shaders.py
+        DEPENDS ${CMAKE_SOURCE_DIR}/tools/gen_vk_shaders.py ${CMAKE_SOURCE_DIR}/tools/gen_metal_shaders.py
+                ${CMAKE_SOURCE_DIR}/src/game/render/mrp_materials_glsl.inc
+        DXC_HINTS ${CMAKE_SOURCE_DIR}/.toolchain/dxc/bin/x64
+        ${_rac1_d3d12_required})
+    target_compile_definitions(rac1_runtime PUBLIC RAC1_HAVE_D3D12=1)
+    target_sources(imgui PRIVATE ${imgui_SOURCE_DIR}/backends/imgui_impl_dx12.cpp)
+    target_link_libraries(imgui PUBLIC d3d12 dxgi d3dcompiler)  # (ImGui's DX12 backend compiles its two shaders with d3dcompiler_47, part of Windows)
 endif()
 
 # Without the generated sources (they are made from the player's disc by ./setup.sh): everything that does
@@ -382,6 +441,10 @@ add_subdirectory(src/game)
 
 # ---- src/_devtools/ : the debug menu (host code, behind --debug-tools) ----
 option(RAC1_DEVTOOLS "Compile src/_devtools/ (the debug menu)" ON)
+# ---- src/game/net/ : the players and the play over the network (opt-in, with the debug tools for now: multiplayer-menus.md U3) ----
+if(RAC1_DEVTOOLS)
+    add_subdirectory(src/game/net)
+endif()
 add_subdirectory(src/_devtools)
 
 # ---- tests/oracle/ : the oracle, the ports proved against the original code (developers only: docs/oracle.md) ----
@@ -402,6 +465,12 @@ endif()
 option(RAC1_UNIT_TESTS "Build the host unit tests (tests/unit: build/tests/level_cache_test, save_r1s_test)" ${RAC1_ORACLE})
 if(RAC1_UNIT_TESTS)
     enable_testing()
+    add_executable(options_layout_test tests/unit/options_layout_test.cpp)
+    target_include_directories(options_layout_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    add_test(NAME options_layout_test COMMAND options_layout_test)
+    add_executable(quick_tap_test tests/unit/quick_tap_test.cpp)
+    target_include_directories(quick_tap_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    add_test(NAME quick_tap_test COMMAND quick_tap_test)
     add_executable(level_cache_test tests/unit/level_cache_test.cpp)
     target_link_libraries(level_cache_test PRIVATE rac1_formats)
     set_target_properties(level_cache_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tests)
@@ -410,6 +479,15 @@ if(RAC1_UNIT_TESTS)
     target_link_libraries(save_r1s_test PRIVATE rac1_formats)
     set_target_properties(save_r1s_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tests)
     add_test(NAME save_r1s_test COMMAND save_r1s_test)
+endif()
+
+# ---- tests/unit/ee_frame_journal_test.cpp : the EE memory journal's frame layer (runtime/kernel/ee_journal.h, the rollback
+#      probe's: docs/rollback-state.md section 2), with the host unit tests (RAC1_UNIT_TESTS) ----
+if(RAC1_UNIT_TESTS)
+    add_executable(ee_frame_journal_test tests/unit/ee_frame_journal_test.cpp)
+    target_link_libraries(ee_frame_journal_test PRIVATE rac1_runtime)
+    set_target_properties(ee_frame_journal_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tests)
+    add_test(NAME ee_frame_journal_test COMMAND ee_frame_journal_test)
 endif()
 
 # ---- tests/rumble/ : the DualSense output report's layout and CRC (host code only, no pad: not built by default) ----
@@ -448,6 +526,12 @@ if(RAC1_UNIT_TESTS)
     set_target_properties(save_system_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tests)
     add_test(NAME save_system_test COMMAND save_system_test)
 endif()
+
+# ---- tests/host/ : the Controls page's rebinding (host code only, no window: not built by default) ----
+#   cmake --build build --target remapper_test && ./build/remapper_test
+add_executable(remapper_test EXCLUDE_FROM_ALL tests/host/remapper_test.cpp)
+target_include_directories(remapper_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(remapper_test PRIVATE rac::input glfw)
 
 # ---- tests/gpu/ : the GPU row's short names on real-world device strings (header only: not built by default) ----
 #   cmake --build build --target gpu_name_test && ./build/gpu_name_test
@@ -500,11 +584,13 @@ add_library(rac1_setup STATIC
     src/setup/level_music.cpp
     src/setup/level_pictures.cpp
     src/setup/mod_plugins.cpp
+    src/setup/mod_cookers.cpp
     src/setup/save_cli.cpp
 )
 target_include_directories(rac1_setup PUBLIC ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(rac1_setup PUBLIC rac1_formats rac1_game rac1_runtime)
-target_link_libraries(rac1_setup PRIVATE stb_vorbis)  # a level mod's .ogg music and sounds (level_music.cpp)
+target_link_libraries(rac1_setup PRIVATE stb_vorbis)
+target_link_libraries(rac1_setup PRIVATE $<LINK_ONLY:rac::content>)  # (M4: the cookers, src/setup/mod_cookers.cpp)  # a level mod's .ogg music and sounds (level_music.cpp)
 # the mods' plugins (src/setup/mod_plugins.cpp) are built with the tools the game was built with
 target_compile_definitions(rac1_setup PRIVATE RAC1_PLUGIN_CMAKE="${CMAKE_COMMAND}" RAC1_PLUGIN_GENERATOR="${CMAKE_GENERATOR}"
                                               RAC1_PLUGIN_CC="${CMAKE_C_COMPILER}" RAC1_PLUGIN_CXX="${CMAKE_CXX_COMPILER}"
@@ -515,13 +601,14 @@ set(RAC1_HOST_SOURCES
     src/host/orig_main.cpp
     src/host/audio_out.cpp
     src/host/sample_prof.cpp
-    src/host/host_input.cpp
     src/host/host_language.cpp
     src/host/sim_script.cpp
+    src/host/edit_mode.cpp
     src/host/sim_autopilot.cpp
     src/host/update_check.cpp
     src/host/progress.cpp
     src/host/behav_trace.cpp
+    src/host/sim_state.cpp
     src/host/host_window.cpp
     src/host/host_gpu_watch.cpp
 )
@@ -538,11 +625,14 @@ else()
     add_executable(rac1-native ${RAC1_HOST_SOURCES})
 endif()
 target_link_libraries(rac1-native PRIVATE rac1_runtime rac1_game rac1_setup miniaudio_headers)
+target_link_libraries(rac1-native PRIVATE $<LINK_ONLY:rac::edit>)  # (E1: the edit mode's link, src/host/edit_mode.cpp; the engine's docs/editor.md)
+target_link_libraries(rac1-native PRIVATE rac::ui)  # (the engine's: the mouse in the menus, src/host/menu_pointer.h)
 target_link_libraries(rac1-native PRIVATE rac::pad)  # (the engine's: the gamepad's rumble and a DualSense's report; src/host/rumble.h, dualsense.h forward)
+target_link_libraries(rac1-native PRIVATE rac::input)  # (the engine's: keyboard, mouse and gamepads to the pad's packet; src/host/host_input.h forwards)
 target_link_libraries(rac1-native PRIVATE rac::platform)  # (the engine's: the operating system; src/platform/platform.h forwards)
 target_link_libraries(rac1-native PRIVATE rac::audio)  # (the engine's: the high-precision mix's limiter; src/host/audio_limiter.h forwards)
 target_link_libraries(rac1-native PRIVATE rac::vk_safety)  # (the engine's: the Vulkan renderer's safety net, without its device context; src/host/vk_safety.h forwards)
-foreach(t rac1_runtime rac1_game rac1_devtools rac1-native)  # (their sources include the shaders' header, made at build time)
+foreach(t rac1_runtime rac1_game rac1_mp rac1_devtools rac1-native)  # (their sources include the shaders' header, made at build time)
     if(TARGET ${t})
         add_dependencies(${t} rac1_vk_shaders)
     endif()
@@ -564,6 +654,9 @@ target_include_directories(rac1-native PRIVATE "${CMAKE_BINARY_DIR}/version")
 if(RAC1_DEVTOOLS)
     target_link_libraries(rac1-native PRIVATE rac1_devtools)
     target_compile_definitions(rac1-native PRIVATE RAC1_DEVTOOLS=1)
+    if(RAC1_NET_LOBBY)  # (testing: the game frames' lockstep hook in orig_main.cpp, src/game/net/net_play.h)
+        target_compile_definitions(rac1-native PRIVATE RAC1_NET_LOBBY=1)
+    endif()
 endif()
 if(WIN32 AND NOT RAC1_NO_GENERATED)
     # a main thread's stack of 64 MB reserved (Linux gives 8 MB or more, Windows 1 MB): the game's code
@@ -571,7 +664,8 @@ if(WIN32 AND NOT RAC1_NO_GENERATED)
     target_link_options(rac1-native PRIVATE -Wl,--stack,67108864)
     # the C++ runtime linked in (no MinGW DLLs beside the program); with FFmpeg, whose static libraries need
     # more than pkg-config lists, everything stays a DLL, and the DLLs it uses are copied beside the program
-    if(NOT RAC1_AVCODEC_FOUND)
+    # (a cross build with RAC1_WIN_PREFIX links its own static FFmpeg, the MPEG-2 decoder alone: nothing more is needed)
+    if(NOT RAC1_AVCODEC_FOUND OR (CMAKE_CROSSCOMPILING AND RAC1_WIN_PREFIX))
         target_link_options(rac1-native PRIVATE -static)
     else()
         get_filename_component(RAC1_COMPILER_BIN "${CMAKE_CXX_COMPILER}" DIRECTORY)

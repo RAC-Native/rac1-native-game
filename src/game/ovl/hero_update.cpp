@@ -1,4 +1,5 @@
 // Ported overlay code: the hero's per-frame update root (0x2070d0) and its direct helpers.
+#include <game/ovl/frame_stages.h>
 #include <game/hero/hero.h>
 #include <game/hero/hero_state.h>
 #include <game/hero/inventory.h>
@@ -468,6 +469,7 @@ void hero_items_update() {
 // hero moby's lighting, the clank glow and the shadow.
 // orig: 0x002070d0
 void hero_frame_update() {
+    const FrameStageScope stage_scope(FrameStage::Hero);  // (host: the testing hook, frame_stages.h; nothing unless set)
     const SessionHeroFrame hero_frame;  // (enhancement: a session: the mobys spawned meanwhile are the hero's, session_runtime.h)
     if (on_l1_family() || on_rilgar()) return hero_frame_update_l1();
     const float x = hero_view().pos.x;

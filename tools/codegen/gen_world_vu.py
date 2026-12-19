@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Regenerates src/game/ovl/world_vu1_<set>.cpp (exact step functions) and world_vu1_<set>_fast.cpp (the fast
-# form, tools/codegen/vu2cpp_fast.py) for the world's VU1 micro programs: the tfrag, tie and shrub
+# form, engine/tools/codegen/vu2cpp_fast.py) for the world's VU1 micro programs: the tfrag, tie and shrub
 # passes' sets, each uploaded by MPGs from the ELF's own data (0x103570 ...) into micro memory from address 0.
 #   gen_world_vu.py [<setsdir> | --elf ELF] [outdir]
 # The sets: by default read from the boot ELF (assets/dumps/SCUS_971.99: the MPGs from each set's address below, tools/codegen/vu_micro.py,
@@ -13,6 +13,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import engine_tools  # noqa: F401 (the next ones, from engine/tools/codegen)
 import vu2cpp
 import vu2cpp_fast
 import vu_micro
@@ -28,7 +29,7 @@ SETS = [
     ('shrub_b', 0x24d, 0x202c265b05300479, 0x001022e0, [0x000, 0x011, 0x015, 0x063]),
 ]
 
-HEAD_EXACT = '''// Ported VU1 micro code (tools/codegen/gen_world_vu.py: tools/codegen/vu2cpp.py, instruction by instruction): the world's
+HEAD_EXACT = '''// Ported VU1 micro code (tools/codegen/gen_world_vu.py: engine/tools/codegen/vu2cpp.py, instruction by instruction): the world's
 // {what} -- {n} instructions, MPG'd from the ELF's data at {src:#010x} into micro memory 0x000..{last:#05x} by the
 // frame chain of the world pass. Each step runs the instruction at the pipeline's pc exactly as the VU
 // interpreter does (runtime/vu/vu_native.h); proved against the interpreter on the uploaded original.
@@ -41,7 +42,7 @@ namespace rac1 {{
 // orig: {src:#010x} (micro 0x000..{last:#05x}: {what})
 '''
 
-HEAD_FAST = '''// Ported VU1 micro code, fast form (tools/codegen/gen_world_vu.py: tools/codegen/vu2cpp.py --fast): the same program as
+HEAD_FAST = '''// Ported VU1 micro code, fast form (tools/codegen/gen_world_vu.py: engine/tools/codegen/vu2cpp.py --fast): the same program as
 // world_vu1_{name}.cpp, as basic blocks in one function, the flags kept only where a later instruction (or the
 // caller) can read them, the float ops on four lanes at once (runtime/vu/vu_native_fast.h). Observably identical to
 // the exact port and to the VU interpreter (the state compared where it can be seen -- block exits,

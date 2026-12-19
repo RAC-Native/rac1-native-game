@@ -13,6 +13,7 @@
 // start ahead, +0x14 a target's height (with no pvars), +0x18 the rest, +0x1c the shots it fires, +0x20 the height above
 // the floor it walks at, +0x24 the out time, +0x28 / +0x2c the dust's count, +0x30 the burrow's size, +0x34 / +0x38 the
 // dust's size, +0x3c its alpha, +0x40 its spread, +0x44 .. +0x4c the turn toward a target.
+#include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/shared_class437.h>
@@ -155,7 +156,7 @@ uint32_t class437_find_target(uint32_t m, uint32_t from, uint32_t angles, float 
     float best_score = u2f(0x4e6e6b28u);  // (1e9)
     const uint32_t sp = ee_stack_alloc(0x100);
     const uint32_t aim = sp;
-    for (uint32_t o = lwu(OV(0x0015ffe4)); o != 0; o = lwu(o + 0x28)) {
+    for (uint32_t o = lwu(OV(0x0015ffe4)); o != 0; o = moby_next(o)) {
         if (lh(o + 0x32) == 0) continue;
         const uint32_t word = moby_pvar_word0(o);
         if ((lhu(o + 0x34) & 0x1000) == 0) continue;

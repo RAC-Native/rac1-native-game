@@ -176,6 +176,8 @@ void registry_level_loaded(uint32_t gameplay);
 // bytes out in the PS2's order and not all of EE memory above it - 1.15 s a level on the Wii U, 2026-12-10)
 void registry_gameplay_bytes(uint32_t n);
 #endif
+// orig: (host) how many levels have loaded (registry_level_loaded's calls): the rollback's barrier (src/host/sim_state.h)
+uint32_t registry_loads();
 // orig: (host) ld_registry_make (leveldata.cpp): registry `key`'s twin built from `gameplay` (level `level`'s gameplay file),
 // the one lay_out has just laid out into the session heap block `block`
 void registry_context_made(int key, int level, const std::vector<uint8_t>& gameplay, uint32_t block);

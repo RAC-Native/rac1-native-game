@@ -1,3 +1,4 @@
+#include <game/ovl/mobys_state.h>
 #include <optional>
 #include <stdexcept>
 #include <game/collision/collision_state.h>
@@ -169,6 +170,7 @@ std::unordered_set<uint32_t> g_ee_cover;  // ORACLE_COVER_EE=<end address>: the 
 OrigResult call_original(uint32_t addr, const std::vector<uint32_t>& args, const std::vector<float>& fargs) {
     const InventoryEeOnly inventory_ee;  // (the original's run reads the inventory from EE memory, its hooks' ports too: inventory_state.h)
     const HeroEeOnly hero_ee;  // (and the hero's block: hero_state.h)
+    const MobysEeOnly mobys_ee;  // (and the mobys' native words: mobys_state.h)
     const CamerasEeOnly cameras_ee;  // (and the cameras': cameras_state.h)
     static EeInterpreter ee;
     static bool hooked = false;
@@ -474,6 +476,39 @@ void ld_read_oracle_report() {
     tables::report();  // (the cached tables: the check mode is on in the oracle)
 }
 
+// The mobys' native words (RAC1_MOBYS=native, mobys_state.h) stand only while a port runs: a batch's own code (a level loaded and
+// its memory put back from a copy, queries of its own) works in EE memory, whatever it runs
+namespace {
+std::optional<MobysEeOnly> g_mobys_ee(std::in_place);
+// The checks whose states put something else inside the array (from *(0x15ffd8) to *(0x15ffe0)), which a level never does, or
+// that run a part of the level's load alone, whose start has given the words back (level_load.cpp): all in EE memory. Each found
+// by the guard (RAC1_BRIDGE_GUARD=trap RAC1_BRIDGE_RANGES=moby_native) or by the words that differed
+bool mobys_ee_check(const char* name) {
+    static const char* const kNames[] = {
+        "class1111_draw", "class1443_draw", "race_bar_draw", "race_meter_draw",  // (the packet cursor in the test area, over Quartu's array)
+        "teleporter_update", "hero_equipment_spawn",                            // (the mobys' pvars there)
+        "hero_frame_update/",                                                   // (the fixture's buffers there)
+        "menu_moby_update", "menu_update",                                      // (the pause menu's own list, its pvars at its end)
+        "title_instances",                                                      // (the title's list: never open in the game)
+        "card", "level_load_step",                                              // (the load's disc reads over the array)
+    };
+    for (const char* k : kNames) {
+        const size_t n = std::strlen(k);
+        if (std::strncmp(name, k, n) == 0 && (name[n] == 0 || k[n - 1] == '/')) return true;
+    }
+    return false;
+}
+void mobys_port_run(const char* name) {
+    if (mobys_ee_check(name)) return;
+    g_mobys_ee.reset();
+    mobys_state_import();
+}
+void mobys_port_done() {
+    mobys_state_close();
+    g_mobys_ee.emplace();
+}
+}  // namespace
+
 bool check_fn(const char* name, uint32_t orig, int iters, Ret ret, const std::function<Args()>& gen,
               const std::function<uint64_t(const Args&)>& port, Scope scope, uint32_t ignore_word, uint32_t ignore_word2) {
     int bad = 0;
@@ -533,6 +568,7 @@ bool check_fn(const char* name, uint32_t orig, int iters, Ret ret, const std::fu
                 cameras_ee.reset();
                 hero_state_import();  // (and the hero's object: RAC1_HERO=native only, hero_state.h)
                 cameras_state_import();  // (and the cameras' object: RAC1_CAMERAS=native only, cameras_state.h)
+                mobys_port_run(name);  // (and the mobys' native words: RAC1_MOBYS=native only, mobys_state.h)
                 ld_ee.port_run();
                 pr = port(args);
                 LdReadEeScope::port_done();
@@ -541,6 +577,7 @@ bool check_fn(const char* name, uint32_t orig, int iters, Ret ret, const std::fu
                 inventory_state_flush();  // (and the inventory's: RAC1_INVENTORY=native only, inventory_state.h)
                 hero_state_flush();  // (and the hero's object: RAC1_HERO=native only, hero_state.h)
                 cameras_state_flush();  // (and the cameras' object: RAC1_CAMERAS=native only, cameras_state.h)
+                mobys_port_done();  // (and the mobys' native words: RAC1_MOBYS=native only, mobys_state.h)
             } catch (const std::exception& e) {  // a port fault is a failing case, not the end of the run
                 LdReadEeScope::port_done();
                 coll_state_ee_sync();
@@ -548,6 +585,7 @@ bool check_fn(const char* name, uint32_t orig, int iters, Ret ret, const std::fu
                 inventory_state_flush();  // (and the inventory's: RAC1_INVENTORY=native only, inventory_state.h)
                 hero_state_flush();  // (and the hero's object: RAC1_HERO=native only, hero_state.h)
                 cameras_state_flush();  // (and the cameras' object: RAC1_CAMERAS=native only, cameras_state.h)
+                mobys_port_done();  // (and the mobys' native words: RAC1_MOBYS=native only, mobys_state.h)
                 std::printf("  [%s] port: %s (case %d, a0..a3 %08x %08x %08x %08x)\n", name, e.what(), it, args.i.size() > 0 ? args.i[0] : 0u,
                             args.i.size() > 1 ? args.i[1] : 0u, args.i.size() > 2 ? args.i[2] : 0u, args.i.size() > 3 ? args.i[3] : 0u);
                 ++bad;
@@ -598,6 +636,7 @@ bool check_fn(const char* name, uint32_t orig, int iters, Ret ret, const std::fu
                 cameras_ee.reset();
                 hero_state_import();  // (and the hero's object: RAC1_HERO=native only, hero_state.h)
                 cameras_state_import();  // (and the cameras' object: RAC1_CAMERAS=native only, cameras_state.h)
+                mobys_port_run(name);  // (and the mobys' native words: RAC1_MOBYS=native only, mobys_state.h)
                 ld_ee.port_run();
                 pr = port(args);
                 LdReadEeScope::port_done();
@@ -606,6 +645,7 @@ bool check_fn(const char* name, uint32_t orig, int iters, Ret ret, const std::fu
                 inventory_state_flush();  // (and the inventory's: RAC1_INVENTORY=native only, inventory_state.h)
                 hero_state_flush();  // (and the hero's object: RAC1_HERO=native only, hero_state.h)
                 cameras_state_flush();  // (and the cameras' object: RAC1_CAMERAS=native only, cameras_state.h)
+                mobys_port_done();  // (and the mobys' native words: RAC1_MOBYS=native only, mobys_state.h)
             } catch (const std::exception& e) {  // a port fault is a failing case, not the end of the run
                 LdReadEeScope::port_done();
                 coll_state_ee_sync();
@@ -613,6 +653,7 @@ bool check_fn(const char* name, uint32_t orig, int iters, Ret ret, const std::fu
                 inventory_state_flush();  // (and the inventory's: RAC1_INVENTORY=native only, inventory_state.h)
                 hero_state_flush();  // (and the hero's object: RAC1_HERO=native only, hero_state.h)
                 cameras_state_flush();  // (and the cameras' object: RAC1_CAMERAS=native only, cameras_state.h)
+                mobys_port_done();  // (and the mobys' native words: RAC1_MOBYS=native only, mobys_state.h)
                 std::printf("  [%s] port: %s (case %d, a0..a3 %08x %08x %08x %08x)\n", name, e.what(), it, args.i.size() > 0 ? args.i[0] : 0u,
                             args.i.size() > 1 ? args.i[1] : 0u, args.i.size() > 2 ? args.i[2] : 0u, args.i.size() > 3 ? args.i[3] : 0u);
                 ++bad;

@@ -1,5 +1,6 @@
 // See mod_code.h and sdk/rac1_mod.h. Not a port: the host's plugin loader and the services of its C interface, written on
 // top of the game's own functions.
+#include <game/ovl/mobys_state.h>
 #include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
@@ -228,6 +229,7 @@ std::vector<Plugin> g_plugins;
 Plugin* g_cur = nullptr;   // the plugin whose callback runs (its log's name, its files, its allocations)
 bool g_tried = false;
 bool g_in_hud = false;
+uint64_t g_level_starts = 0;  // (the edit mode: levels started, mod_code_level_starts)
 bool g_started = true;     // the current level's start given (false: at its next frame)
 int g_level_slot = -1;     // the level the plugins were last told of (its slot)
 uint32_t g_heap = HEAP;
@@ -244,6 +246,7 @@ void with(Plugin& p, F&& f) {
     inventory_state_flush();  // (and the inventory: inventory_state.h)
     hero_state_flush();  // (and the hero's object: hero_state.h)
     cameras_state_flush();  // (and the cameras' object: cameras_state.h)
+    mobys_state_flush();  // (and the mobys' native words: RAC1_MOBYS=native only, mobys_state.h)
     f();
     g_cur = prev;
 }
@@ -276,6 +279,7 @@ void api_sw(uint32_t a, uint32_t v) {
     const InventoryEeWrite iw(a, 4);
     const HeroEeWrite hw(a, 4);
     const CamerasEeWrite cw(a, 4);
+    const MobysEeWrite mw(a, 4);
     sw(a, v);
 }
 void api_sh(uint32_t a, uint32_t v) {
@@ -284,6 +288,7 @@ void api_sh(uint32_t a, uint32_t v) {
     const InventoryEeWrite iw(a, 2);
     const HeroEeWrite hw(a, 2);
     const CamerasEeWrite cw(a, 2);
+    const MobysEeWrite mw(a, 2);
     sh(a, v);
 }
 void api_sb(uint32_t a, uint32_t v) {
@@ -292,6 +297,7 @@ void api_sb(uint32_t a, uint32_t v) {
     const InventoryEeWrite iw(a, 1);
     const HeroEeWrite hw(a, 1);
     const CamerasEeWrite cw(a, 1);
+    const MobysEeWrite mw(a, 1);
     sb(a, v);
 }
 void api_swf(uint32_t a, float v) {
@@ -300,7 +306,114 @@ void api_swf(uint32_t a, float v) {
     const InventoryEeWrite iw(a, 4);
     const HeroEeWrite hw(a, 4);
     const CamerasEeWrite cw(a, 4);
+    const MobysEeWrite mw(a, 4);
     swc1(a, v);
+}
+
+// (ABI 20) the typed reads and writes (sdk/rac1_mod.h; rac-engine docs/modding.md, section 13): each the read or the write a
+// plugin made through api->ram and api_sw / api_sb / api_swf at that place, nothing more (the same journaled writes, in the
+// same order); a read the game's memory does not hold gives 0
+uint32_t rd_w(uint32_t a) { return addr_ok(a, 4) ? lwu(a) : 0; }
+uint32_t rd_h(uint32_t a) { return addr_ok(a, 2) ? static_cast<uint32_t>(lhu(a)) : 0; }
+uint32_t rd_b(uint32_t a) { return addr_ok(a, 1) ? static_cast<uint32_t>(lbu(a)) : 0; }
+float rd_f(uint32_t a) { return addr_ok(a, 4) ? lwc1(a) : 0.0f; }
+constexpr uint32_t ITEMS_OWNED = 0x0013d4c0, ITEMS_GOLD = 0x0013e520, HERO_STATE_W = 0x001413d4, HERO_ITEM_W = 0x00140408,
+                   HEALTH_W = 0x001415f8, LANGUAGE_W = 0x0015ed88, LEVEL_W = 0x0015ed84;
+
+int32_t api_moby_pos(uint32_t m, float out[3]) {
+    if (!addr_ok(m + 0x10, 12)) return 0;
+    for (uint32_t i = 0; i < 3; ++i) out[i] = lwc1(m + 0x10 + 4 * i);
+    return 1;
+}
+void api_moby_set_pos(uint32_t m, const float p[3], uint32_t axes) {
+    for (uint32_t i = 0; i < 3; ++i)
+        if (axes & (1u << i)) api_swf(m + 0x10 + 4 * i, p[i]);
+}
+float api_moby_yaw(uint32_t m) { return rd_f(m + 0x48); }
+void api_moby_set_yaw(uint32_t m, float yaw) { api_swf(m + 0x48, yaw); }
+int32_t api_moby_state(uint32_t m) { return static_cast<int8_t>(rd_b(m + 0x20)); }
+void api_moby_set_state(uint32_t m, int32_t st) { api_sb(m + 0x20, static_cast<uint32_t>(st)); }
+uint32_t api_moby_flags(uint32_t m) { return rd_h(m + 0x34); }
+uint32_t api_moby_class(uint32_t m) { return rd_h(m + 0xa6); }
+uint32_t api_moby_uid(uint32_t m) { return rd_h(m + 0xb2); }
+int32_t api_moby_has_pvars(uint32_t m) { return rd_w(m + 0x78) != 0 ? 1 : 0; }
+uint32_t api_moby_pvar(uint32_t m, uint32_t off) {
+    const uint32_t pv = rd_w(m + 0x78);
+    return pv != 0 ? rd_w(pv + off) : 0;
+}
+float api_moby_pvarf(uint32_t m, uint32_t off) {
+    const uint32_t pv = rd_w(m + 0x78);
+    return pv != 0 ? rd_f(pv + off) : 0.0f;
+}
+void api_moby_set_pvar(uint32_t m, uint32_t off, uint32_t v) {
+    const uint32_t pv = rd_w(m + 0x78);
+    if (pv != 0) api_sw(pv + off, v);
+}
+void api_moby_set_pvarf(uint32_t m, uint32_t off, float v) {
+    const uint32_t pv = rd_w(m + 0x78);
+    if (pv != 0) api_swf(pv + off, v);
+}
+uint32_t api_hero_state() { return rd_w(HERO_STATE_W); }
+uint32_t api_hero_item() { return rd_w(HERO_ITEM_W); }
+void api_hero_set_health(int32_t h) { api_sw(HEALTH_W, static_cast<uint32_t>(h)); }
+int32_t api_item_owned(int32_t item) { return item >= 0 && item < 0x40 && rd_b(ITEMS_OWNED + static_cast<uint32_t>(item)) != 0 ? 1 : 0; }
+void api_item_set_owned(int32_t item, int32_t owned) {
+    if (item >= 0 && item < 0x40) api_sb(ITEMS_OWNED + static_cast<uint32_t>(item), owned != 0 ? 1u : 0u);
+}
+int32_t api_item_gold(int32_t item) { return item >= 0 && item < 0x40 && rd_b(ITEMS_GOLD + static_cast<uint32_t>(item)) != 0 ? 1 : 0; }
+int32_t api_item_text_id(int32_t item, int32_t gold) {
+    if (item < 0 || item >= 0x40) return -1;
+    return static_cast<int16_t>(rd_h(api_ov(0x00179ac0) + 0x4cu * static_cast<uint32_t>(item) + (gold ? 0x48u : 0x46u)));
+}
+int32_t api_game_language() { return static_cast<int32_t>(rd_w(LANGUAGE_W)); }
+int32_t api_text_count() { return static_cast<int32_t>(rd_w(api_ov(0x0017943c))); }
+int32_t text_bytes(uint32_t str, uint8_t* out, int32_t cap) {
+    int32_t k = 0;
+    if (out == nullptr || cap <= 0) return 0;
+    for (; str != 0 && k + 1 < cap; ++k) {
+        const uint8_t c = static_cast<uint8_t>(rd_b(str + static_cast<uint32_t>(k)));
+        if (c == 0) break;
+        out[k] = c;
+    }
+    out[k] = 0;
+    return k;
+}
+int32_t api_text_at(int32_t i, int32_t* id, uint8_t* out, int32_t cap) {
+    const uint32_t list = rd_w(api_ov(0x0015f660));
+    if (list == 0 || i < 0 || i >= api_text_count()) return -1;
+    if (id != nullptr) *id = static_cast<int32_t>(rd_w(list + 16u * static_cast<uint32_t>(i) + 4));
+    return text_bytes(rd_w(list + 16u * static_cast<uint32_t>(i)), out, cap);
+}
+int32_t api_text_find(int32_t id, uint8_t* out, int32_t cap) {
+    const uint32_t list = rd_w(api_ov(0x0015f660));
+    const int32_t n = api_text_count();
+    for (int32_t i = 0; list != 0 && i < n; ++i)
+        if (static_cast<int32_t>(rd_w(list + 16u * static_cast<uint32_t>(i) + 4)) == id) {
+            const uint32_t str = rd_w(list + 16u * static_cast<uint32_t>(i));
+            if (str != 0) return text_bytes(str, out, cap);
+        }
+    if (out != nullptr && cap > 0) out[0] = 0;
+    return -1;
+}
+int32_t api_level_current() { return static_cast<int32_t>(rd_w(LEVEL_W)); }
+int32_t api_grind_rail_count() { return static_cast<int32_t>(rd_w(api_ov(0x0015f710))); }
+int32_t points_of(uint32_t path, float* pts, int32_t max) {
+    const int32_t n = path != 0 ? static_cast<int32_t>(rd_w(path)) : 0;
+    for (int32_t k = 0; pts != nullptr && k < n && k < max; ++k)
+        for (uint32_t c = 0; c < 4; ++c) pts[4 * k + static_cast<int32_t>(c)] = rd_f(path + 0x10 + 16u * static_cast<uint32_t>(k) + 4 * c);
+    return n;
+}
+int32_t api_grind_rail(int32_t i, float head[4], int32_t* loop, float* pts, int32_t max) {
+    if (i < 0 || i >= api_grind_rail_count()) return -1;
+    const uint32_t e = rd_w(api_ov(0x0015f70c)) + 0x20u * static_cast<uint32_t>(i);
+    for (uint32_t c = 0; head != nullptr && c < 4; ++c) head[c] = rd_f(e + 4 * c);
+    if (loop != nullptr) *loop = static_cast<int32_t>(rd_w(e + 0x14));
+    return points_of(rd_w(e + 0x10), pts, max);
+}
+int32_t api_level_path_count() { return static_cast<int32_t>(rd_w(api_ov(0x00160104))); }
+int32_t api_level_path(int32_t i, float* pts, int32_t max) {
+    if (i < 0 || i >= api_level_path_count()) return -1;
+    return points_of(rd_w(api_ov(0x001b04b0) + 4u * static_cast<uint32_t>(i)), pts, max);
 }
 
 uint32_t api_ee_alloc(uint32_t size) {
@@ -1073,7 +1186,10 @@ void pool_take(int slot) {
             o.moby = m;
             o.pvars = lwu(m + 0x78);
             o.m.resize(0x100);
-            for (uint32_t i = 0; i < 0x100; ++i) o.m[i] = static_cast<uint8_t>(lbu(m + i));
+            {
+                const MobysEeRead r(m, 0x100);  // (the record whole: mobys_state.h)
+                for (uint32_t i = 0; i < 0x100; ++i) o.m[i] = static_cast<uint8_t>(lbu(m + i));
+            }
             if (o.pvars != 0 && lp.pvar_size > 0 && addr_ok(o.pvars, static_cast<uint32_t>(lp.pvar_size))) {
                 o.pv.resize(static_cast<size_t>(lp.pvar_size));
                 for (uint32_t i = 0; i < o.pv.size(); ++i) o.pv[i] = static_cast<uint8_t>(lbu(o.pvars + i));
@@ -1096,7 +1212,10 @@ uint32_t api_base_spawn(int32_t cls, const float pos[3], float yaw) {
         if (static_cast<int8_t>(lbu(o.moby + 0x20)) >= 0) continue;  // (in play otherwise: not ours to take)
         const uint32_t m = o.moby;
         const uint32_t grid = lwu(m + 0xa0);  // (the grid's rectangle as the retire left it: none)
-        for (uint32_t k = 0; k < 0x100; ++k) sb(m + k, o.m[k]);
+        {
+            const MobysEeWrite w(m, 0x100);  // (the record whole: mobys_state.h)
+            for (uint32_t k = 0; k < 0x100; ++k) sb(m + k, o.m[k]);
+        }
         sw(m + 0xa0, grid);
         for (uint32_t k = 0; k < o.pv.size(); ++k) sb(o.pvars + k, o.pv[k]);
         sb(m + 0xb1, 0xff);  // (its bolts: moby_drop_bolts drops none for 0xfe, a placement with no spawn rule)
@@ -1881,6 +2000,36 @@ void load_all() {
     g_api.hero_energy = api_hero_energy;      // (ABI 18)
     g_api.music_track = api_music_track;      // (ABI 19)
     g_api.music_track_now = api_music_track_now;
+    g_api.moby_pos = api_moby_pos;  // (ABI 20: typed reads and writes)
+    g_api.moby_set_pos = api_moby_set_pos;
+    g_api.moby_yaw = api_moby_yaw;
+    g_api.moby_set_yaw = api_moby_set_yaw;
+    g_api.moby_state = api_moby_state;
+    g_api.moby_set_state = api_moby_set_state;
+    g_api.moby_flags = api_moby_flags;
+    g_api.moby_class = api_moby_class;
+    g_api.moby_uid = api_moby_uid;
+    g_api.moby_has_pvars = api_moby_has_pvars;
+    g_api.moby_pvar = api_moby_pvar;
+    g_api.moby_pvarf = api_moby_pvarf;
+    g_api.moby_set_pvar = api_moby_set_pvar;
+    g_api.moby_set_pvarf = api_moby_set_pvarf;
+    g_api.hero_state = api_hero_state;
+    g_api.hero_item = api_hero_item;
+    g_api.hero_set_health = api_hero_set_health;
+    g_api.item_owned = api_item_owned;
+    g_api.item_set_owned = api_item_set_owned;
+    g_api.item_gold = api_item_gold;
+    g_api.item_text_id = api_item_text_id;
+    g_api.game_language = api_game_language;
+    g_api.text_count = api_text_count;
+    g_api.text_at = api_text_at;
+    g_api.text_find = api_text_find;
+    g_api.level_current = api_level_current;
+    g_api.grind_rail_count = api_grind_rail_count;
+    g_api.grind_rail = api_grind_rail;
+    g_api.level_path_count = api_level_path_count;
+    g_api.level_path = api_level_path;
     {
         SetpiecesHost h;
         h.hero_damage = api_hero_damage;
@@ -2180,6 +2329,7 @@ void sdk_publish() {
 // the level the plugins see now
 void level_started() {
     g_started = true;
+    ++g_level_starts;
     const int slot = level_slot();
     g_level_slot = slot;
     const ModInfo* lm = slot >= kFirstLevelSlot ? mods_level_at_slot(slot) : nullptr;
@@ -2507,6 +2657,91 @@ void mod_code_items_owner_add() {
         if (g_mod_code_any) mod_code_save_loaded();  // (the plugins with no bytes in the save: theirs reset)
     };
     save_system::item_owner_add(o);
+}
+
+// orig: (none) — enhancement (mod_code.h)
+uint64_t mod_code_level_starts() { return g_level_starts; }
+
+// orig: (none) — enhancement (mod_code.h): read only, the game's memory as it is (the edit mode asks while the game is held)
+void mod_code_edit_entities(std::vector<EditEntity>& out) {
+    out.clear();
+    if (g_sdk.on) {
+        for (size_t i = 0; i < g_sdk.objs.size(); ++i) {
+            const Obj& o = g_sdk.objs[i];
+            if (!o.live) continue;
+            EditEntity e;
+            e.kind = "object";
+            std::string name;
+            if (o.placed >= 0 && param_of(g_sdk.placed[static_cast<size_t>(o.placed)].params, "name", name)) e.key = name;
+            e.cls = o.cls >= 0 && static_cast<size_t>(o.cls) < g_sdk.classes.size() ? g_sdk.classes[static_cast<size_t>(o.cls)].name : "?";
+            for (uint32_t k = 0; k < 3; ++k) e.pos[k] = rd_f(o.moby + 0x10 + 4 * k);
+            for (uint32_t k = 0; k < 4; ++k) e.sphere[k] = rd_f(o.moby + 4 * k) / 1024.0f;  // (in 1/1024 units)
+            e.yaw = rd_f(o.moby + 0x48);
+            e.moby = o.moby;
+            e.section = o.section;
+            e.placed = o.placed;
+            out.push_back(std::move(e));
+        }
+        for (const SdkTrigger& t : g_sdk.triggers) {
+            EditEntity e;
+            e.kind = "trigger";
+            e.trigger = static_cast<int32_t>(&t - g_sdk.triggers.data());
+            e.key = t.name;
+            e.box = true;
+            for (int k = 0; k < 3; ++k) e.pos[k] = t.lo[k], e.hi[k] = t.hi[k];
+            out.push_back(std::move(e));
+        }
+        for (const SdkPath& pa : g_sdk.paths) {
+            if (pa.pts.empty()) continue;
+            EditEntity e;
+            e.kind = "path";
+            e.key = pa.name;
+            for (int k = 0; k < 3; ++k) e.pos[k] = e.sphere[k] = pa.pts[0][static_cast<size_t>(k)];
+            e.sphere[3] = 0.5f;
+            e.points = pa.pts;
+            out.push_back(std::move(e));
+        }
+    }
+    const uint32_t base = moby_base();
+    if (base == 0) return;
+    // (the level's mobys come first, in their records' order; a moby the game's code spawned carries no uid of its own
+    // (0, as the level's first record): the first moby with a uid takes "moby:<uid>", a later one "moby@<slot>")
+    std::vector<bool> uid_seen;
+    for (uint32_t m = base; addr_ok(m, 0x100) && lbu(m + 0x20) != 0xff && m < 0x01fe0000u; m += 0x100) {
+        if (obj_of_moby(m) >= 0) continue;  // (an object's carrier: listed as the object)
+        EditEntity e;
+        e.kind = "moby";
+        e.uid = lh(m + 0xb2);
+        const size_t u = static_cast<uint16_t>(e.uid);
+        if (u >= uid_seen.size()) uid_seen.resize(u + 1, false);
+        e.key = uid_seen[u] ? "moby@" + std::to_string((m - base) / 0x100) : "moby:" + std::to_string(e.uid);
+        uid_seen[u] = true;
+        e.cls = std::to_string(lh(m + 0xa6));
+        e.state = static_cast<int8_t>(lbu(m + 0x20));
+        for (uint32_t k = 0; k < 3; ++k) e.pos[k] = lwc1(m + 0x10 + 4 * k);
+        for (uint32_t k = 0; k < 4; ++k) e.sphere[k] = lwc1(m + 4 * k) / 1024.0f;  // (in 1/1024 units)
+        e.yaw = lwc1(m + 0x48);
+        e.moby = m;
+        out.push_back(std::move(e));
+    }
+}
+
+bool mod_code_edit_place(const EditEntity& e, const float pos[3], const float* yaw) {
+    if (e.trigger >= 0) {
+        if (!g_sdk.on || static_cast<size_t>(e.trigger) >= g_sdk.triggers.size()) return false;
+        SdkTrigger& t = g_sdk.triggers[static_cast<size_t>(e.trigger)];
+        for (int k = 0; k < 3; ++k) {
+            const float size = t.hi[k] - t.lo[k];
+            t.lo[k] = pos[k];
+            t.hi[k] = pos[k] + size;
+        }
+        return true;
+    }
+    if (e.moby == 0 || !is_moby(e.moby)) return false;
+    api_moby_set_pos(e.moby, pos, 7);
+    if (yaw != nullptr) api_moby_set_yaw(e.moby, *yaw);
+    api_moby_moved(e.moby);
+    return true;
 }
 
 }  // namespace rac1
