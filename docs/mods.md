@@ -1324,3 +1324,33 @@ integer render-target scale. Each output sample covers an exact area of its own
 source cell and weights colour by alpha. Ordinary mods and the 3D mip chain
 keep their existing path. A resident sprite keeps the scale from its upload
 until reloaded. This filter cannot track the zoom of individual sprites.
+
+### Model data files and local generation
+
+The UV-polygon mask rasteriser, procedural material library (`fur`, `leather`, `cloth`, `metal`, `rubber`,
+`pad`, `wood`, `none`), and recipe builder live in the engine (`tools/skin/detail_*.py`). This repository
+holds only the model data files under `data/detail_layers/` (text JSON only, no images) and the thin
+command `tools/detail_layers/build_mod.py` that builds a local mod from any data file(s):
+
+- `data/detail_layers/ratchet.json` — Ratchet's default look (`14e3ea5766389479` body 256 x 256,
+  `e968945d2d9fbd6c` trousers 128 x 128, `716f98ec1a7af7f1` cap 64 x 64).
+- `data/detail_layers/crate.json` — Veldin bolt crate (`aa633d8cb6dca71b` 128 x 128).
+
+It needs Python 3 with `numpy` and `Pillow`, an engine checkout with `tools/skin/detail_recipe.py`
+(`--engine` or `RAC_ENGINE_DIR`), a built `rac1-details` executable, and your own texture dump:
+
+```sh
+python3 tools/detail_layers/build_mod.py \
+  --spec data/detail_layers/ratchet.json \
+  --engine "$ENGINE" \
+  --dump "$MODS/_dump/textures" \
+  --out "$MODS/RatchetDetails" \
+  --generator build-details/rac1-details
+```
+
+Pass `--spec` more than once to combine several data files into one mod, `--scale 2` to override the scale
+(default `4`), or `--recipe-only --out <folder>` to write only the generated masks, layers and `skin.json`
+without a dump. Adding another model requires only a new JSON data file (and optional hand-painted PNG
+layers referenced by it), with no code changes. Run the synthetic tests (no game data required) via
+`ctest --test-dir build-details` (pass `-DPython3_EXECUTABLE="$(which python3)"` if CMake picks a Python
+without `numpy` and `Pillow`).

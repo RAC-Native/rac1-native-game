@@ -1,0 +1,95 @@
+{
+  "name": "Veldin Bolt Crate Detail Layers",
+  "game": "rac1",
+  "character": "crate",
+  "description": "Data-only detail layers for the Veldin bolt crate (moby class 500, texture aa633d8cb6dca71b).",
+  "materials": {
+    "crate_wood": {
+      "generator": "wood",
+      "params": {
+        "grain_length": 44.0,
+        "grain_width": 4.0,
+        "ring_warp": 4.5,
+        "contrast": 26.0,
+        "opacity": 0.28,
+        "edge_fade_px": 4.0
+      }
+    },
+    "crate_trim": {
+      "generator": "metal",
+      "params": {
+        "brush_length": 24.0,
+        "brush_width": 2.6,
+        "contrast": 22.0,
+        "opacity": 0.22,
+        "scratches": 3,
+        "scratch_opacity": 0.08,
+        "edge_fade_px": 4.0
+      }
+    }
+  },
+  "textures": {
+    "aa633d8cb6dca71b": {
+      "label": "bolt_crate",
+      "base_size": [128, 128],
+      "scale": 4,
+      "filter": "bilinear",
+      "pad_uv": 0.008,
+      "regions": [
+        { "id": 1, "name": "wood", "material": "crate_wood" },
+        { "id": 2, "name": "trim", "material": "crate_trim" }
+      ],
+      "shapes": [
+        {
+          "name": "top_rail",
+          "region": "wood",
+          "params": { "flow_deg": 24.0, "strength": 0.85 },
+          "polygon": [[0.040, 0.014], [0.974, 0.014], [0.974, 0.314], [0.040, 0.314]]
+        },
+        {
+          "name": "face_frame_top",
+          "region": "trim",
+          "params": { "flow_deg": 0.0 },
+          "polygon": [[0.022, 0.330], [0.816, 0.330], [0.816, 0.415], [0.022, 0.415]]
+        },
+        {
+          "name": "face_frame_bottom",
+          "region": "trim",
+          "params": { "flow_deg": 0.0 },
+          "polygon": [[0.022, 0.896], [0.816, 0.896], [0.816, 0.985], [0.022, 0.985]]
+        },
+        {
+          "name": "face_frame_left",
+          "region": "trim",
+          "params": { "flow_deg": 90.0 },
+          "polygon": [[0.022, 0.415], [0.122, 0.415], [0.122, 0.896], [0.022, 0.896]]
+        },
+        {
+          "name": "face_frame_right",
+          "region": "trim",
+          "params": { "flow_deg": 90.0 },
+          "polygon": [[0.716, 0.415], [0.816, 0.415], [0.816, 0.896], [0.716, 0.896]]
+        },
+        {
+          "name": "face_center_panel",
+          "region": "wood",
+          "params": { "flow_deg": 38.0, "strength": 0.88 },
+          "polygon": [[0.122, 0.415], [0.716, 0.415], [0.716, 0.896], [0.122, 0.896]]
+        },
+        {
+          "name": "edge_strip",
+          "region": "trim",
+          "params": { "flow_deg": 90.0 },
+          "polygon": [[0.838, 0.330], [0.980, 0.330], [0.980, 0.985], [0.838, 0.985]]
+        }
+      ],
+      "seam_lines": [
+        {
+          "region": "wood",
+          "points": [[0.122, 0.415], [0.716, 0.415], [0.716, 0.896], [0.122, 0.896], [0.122, 0.415]],
+          "params": { "groove_only": true, "width_px": 2.0, "dark_opacity": 0.22 }
+        }
+      ]
+    }
+  }
+}
