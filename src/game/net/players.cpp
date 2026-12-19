@@ -281,6 +281,10 @@ struct State {
     int menu_frames = 0;           // frames the extra player's menu has been open (the host's take-over: players_pad)
     bool p1_start_was = false;     // player 1's Start held at the last frame (its packet: the record, the same everywhere)
     bool scene_play = false;       // F7: free mode's room: a scene is its starter's, the others play on (players_scene_play)
+    // after a scene every player stays where it was (Daino, 19/12: "ok le cutscene condivise, ma poi uno deve rimanere dov'è"):
+    // nobody put beside the scene's hero (after_scene, vendor_end_check). RAC1_MULTIHERO_SCENE_GATHER=1 (testing, the same on
+    // every machine: it changes the simulation) the old way. A player stuck after a scene has /respawn in the chat
+    bool scene_gather = false;
     uint8_t p1_packet[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};  // player 1's own packet this frame (pad 1 may be another's)
     unsigned long long scene_frames = 0;  // F7: the hero frames run in scenes (all players), for the scene's end line
     unsigned long long scene_from = 0;    // F7: the game frame the scene in play began (0 none)
@@ -1786,7 +1790,7 @@ void vendor_end_check() {
     Player* const p = player(g.vendor_player);
     bool moved = false;
     // (F7, 15.14: a scene played in the world leaves everyone where they are, as the others played on through it)
-    if (g.moment_scene && !g.moment_live && p != nullptr && p->ctx[1].size() == kHeroSize) {  // (player 1 beside the scene's hero)
+    if (g.scene_gather && g.moment_scene && !g.moment_live && p != nullptr && p->ctx[1].size() == kHeroSize) {  // (player 1 beside the scene's hero)
         float far2 = 0.0f;
         for (int k = 0; k < 3; ++k) {
             float a;
@@ -1804,7 +1808,7 @@ void vendor_end_check() {
     }
     std::fprintf(stderr, "[multihero] game frame %llu: player %d's %s ended: player 1's context back%s\n", g.game_frame,
                  g.vendor_player, g.moment_scene ? "scene" : g.movie_ctx ? "movie" : "menu or Vendor",
-                 moved ? " (player 1 put beside it)" : g.moment_live ? " (in the world: player 1 stays where it is)" : "");
+                 moved ? " (player 1 put beside it)" : g.moment_live ? " (in the world: player 1 stays where it is)" : " (player 1 stays where it is)");
     g.vendor_player = 0;
     g.moment_scene = false;
     g.moment_live = false;
@@ -1994,6 +1998,7 @@ void aimers_put_back() {
 }
 // at an extra player's first play frame after a scene (extra_heroes, with player 1's context in place)
 void after_scene(Player& p) {
+    if (!g.scene_gather) return;  // (everyone stays where it was: g.scene_gather)
     float far2 = 0.0f;
     for (int k = 0; k < 3; ++k) {
         float p2;
@@ -4167,6 +4172,7 @@ void players_frame(unsigned long long game_frame) {
         if (const char* v = std::getenv("RAC1_MULTIHERO_DEATH")) g.soft_death = std::strcmp(v, "level") != 0;
         if (const char* v = std::getenv("RAC1_MULTIHERO_COUNTDOWN")) g.countdown = std::strtoull(v, nullptr, 10);
         if (const char* v = std::getenv("RAC1_MULTIHERO_DOWN_HOLD")) g.down_hold = std::atoi(v) != 0;
+        if (const char* v = std::getenv("RAC1_MULTIHERO_SCENE_GATHER")) g.scene_gather = std::atoi(v) != 0;
         if (const char* v = std::getenv("RAC1_MULTIHERO_TARGET")) g.target_nearest = std::strcmp(v, "p1") != 0;
         if (const char* v = std::getenv("RAC1_MULTIHERO_GOTO"); v != nullptr && std::strchr(v, '@') != nullptr) {
             g.goto_level = std::atoi(v);
