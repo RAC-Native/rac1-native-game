@@ -102,6 +102,7 @@ void graphics_menu_state(std::any* out, const std::any* in);
 void mods_menu_state(std::any* out, const std::any* in);
 void mp_menu_state(std::any* out, const std::any* in);
 void level_slots_menu_state(std::any* out, const std::any* in);
+void options_ui_menu_state(std::any* out, const std::any* in);  // (options_ui.cpp: the grid menus' state)
 void advanced_options_swap(int slot);                              // advanced.cpp, as the next two
 int advanced_options_in();
 void advanced_options_forget();
@@ -4797,13 +4798,14 @@ namespace {
 // every menu, never a layer's (`live`): the players' contexts (each in its own slot), the heroes' moby records, the sounds,
 // the frame counter, what a save keeps, the settings. So a menu that closes while another is open is dropped: what its
 // player chose is already in his context, and the last one closes as the game's does. Never over the network
-constexpr void (*kMenuStates[6])(std::any*, const std::any*) = {advanced_menu_state, controls_menu_state, graphics_menu_state,
-                                                                mods_menu_state, mp_menu_state, level_slots_menu_state};
+constexpr void (*kMenuStates[7])(std::any*, const std::any*) = {advanced_menu_state, controls_menu_state, graphics_menu_state,
+                                                                mods_menu_state, mp_menu_state, level_slots_menu_state,
+                                                                options_ui_menu_state};
 struct MenuLayer {
     int player = 1;
     std::vector<uint32_t> pages;       // (sorted)
     std::vector<uint8_t> data, spr;    // (the pages' bytes while out)
-    std::any host[6];                  // (what our own pages keep of it outside the EE's memory: kMenuStates)
+    std::any host[std::size(kMenuStates)];                  // (what our own pages keep of it outside the EE's memory: kMenuStates)
     bool fresh = true;                 // (not drawn since its update)
     uint32_t packet[sizeof kPacketWords / sizeof kPacketWords[0]] = {};  // (the packet's words after its update)
 };

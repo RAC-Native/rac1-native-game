@@ -156,7 +156,7 @@ enum : uint32_t { PIC_GFX = 1, PIC_ORIGINAL = 2, PIC_MODERN = 3 };  // (advanced
 // S_GPU: the GPU row, the choice kept by name and UUID (State::gpu_name), never in the EE bytes (after S_PRESET: the RAM hashes);
 // 1 Medium, 2 High, 3 Original (LIGHTING_ORIGINAL, #138: the original's lighting under the effects) - until the switch, 0 was
 // Original and 1..3 Low..High)
-enum Setting : uint32_t { S_DISPLAY, S_MONITOR, S_WINDOW, S_SCALE, S_ASPECT, S_FIT, S_LOD, S_FOV, S_VSYNC, S_CAP, S_LIGHTING, S_DYN_SHADOWS, S_SEC_LIGHTS, S_SHADOW_DIST, S_AO, S_MIPS, S_SHADOW_STR, S_SUN_RAYS, S_AO_STR, S_HUD, S_RENDERER, S_SURFACE, S_PARTICLES, S_GRASS, S_WREFL, S_GFX, S_PRESET, S_GPU, S_DETAIL_LAYERS, S_COUNT };
+enum Setting : uint32_t { S_DISPLAY, S_MONITOR, S_WINDOW, S_SCALE, S_ASPECT, S_FIT, S_LOD, S_FOV, S_VSYNC, S_CAP, S_LIGHTING, S_DYN_SHADOWS, S_SEC_LIGHTS, S_SHADOW_DIST, S_AO, S_MIPS, S_SHADOW_STR, S_SUN_RAYS, S_AO_STR, S_HUD, S_RENDERER, S_SURFACE, S_PARTICLES, S_GRASS, S_WREFL, S_GFX, S_PRESET, S_GPU, S_DETAIL_LAYERS, S_GRID_MENUS, S_COUNT };
 static_assert(S_COUNT <= 0x20, "the settings' values end where the step bytes begin");
 constexpr int LIGHTING_ORIGINAL = 3;  // the Lighting row's Original: the modern lighting's sun off (mrp_lighting.cpp g_lighting_original)
 constexpr float SHADOW_DISTS[] = {40.0f, 80.0f, 140.0f, 0.0f};  // Low, Medium, High, Maximum (0: as far as the cascades reach)
@@ -433,8 +433,12 @@ struct Row {
 enum : int { P_DISPLAY, P_GRAPHICS, PAGE_COUNT };
 // Two ids after the visible value strings. All 96 Graphics text ids are taken.
 constexpr int32_t DETAIL_FIRST = VALUE_FIRST + PAGE_COUNT * VISIBLE;
-constexpr int32_t T_DETAIL = DETAIL_FIRST - TEXT_FIRST, H_DETAIL = T_DETAIL + 1;
-static_assert(DETAIL_FIRST + 2 <= RT_FIRST);
+constexpr int32_t T_DETAIL = DETAIL_FIRST - TEXT_FIRST, H_DETAIL = T_DETAIL + 1, T_GRID_MENUS = T_DETAIL + 2, H_GRID_MENUS = T_DETAIL + 3;
+constexpr int32_t EXTRA_TEXTS = 3;  // (Detail layers' two and Grid menus' help in the page's strings; its name: GRID_NAME)
+// (the Grid menus row's name: the restart popup's block's spare end, the page's strings being full)
+constexpr uint32_t GRID_NAME = R_STRINGS + R_OFFSETS[RT_COUNT];
+static_assert(R_OFFSETS[RT_COUNT] + 0x40 <= 0x300);
+static_assert(DETAIL_FIRST + 4 <= RT_FIRST);
 constexpr const char* DETAIL_TEXTS[][2] = {
     {"Detail layers", "Show locally generated texture details after restart."},
     {"Detail layers", "Show locally generated texture details after restart."},
@@ -443,13 +447,28 @@ constexpr const char* DETAIL_TEXTS[][2] = {
     {"Detalles extra", "Ver detalles locales al reiniciar."},
     {"Dettagli extra", "Mostra i dettagli delle texture generati in locale al prossimo avvio."},
 };
+// The Grid menus row (the Options and Controls grids, options_ui.cpp: this machine's choice, on unless turned off; advanced.cpp
+// reads it at each overlay load, so the pages change from the next level or restart)
+constexpr const char* GRID_TEXTS[][2] = {
+    {"Grid menus", "The new Options and Controls menus. Off: the original lists. Applies after a restart."},
+    {"Grid menus", "The new Options and Controls menus. Off: the original lists. Applies after a restart."},
+    {"Menus en grille", "Nouveaux menus Options et Commandes. Non: les listes d'origine. Au prochain demarrage."},
+    {"Rastermenus", "Neue Menus fur Optionen und Steuerung. Aus: die originalen Listen. Nach dem Neustart."},
+    {"Menus en cuadricula", "Nuevos menus de Opciones y Controles. No: las listas originales. Al reiniciar."},
+    {"Menu a griglia", "I nuovi menu Opzioni e Controlli. No: le liste originali. Vale dal prossimo avvio."},
+};
+static_assert([] {
+    for (auto& t : GRID_TEXTS)
+        if (std::char_traits<char>::length(t[0]) >= 0x40 || std::char_traits<char>::length(t[1]) >= STRING_SIZE) return false;
+    return true;
+}(), "a Grid menus text is longer than its string");
 // The Display page (0): the renderer, the window, the picture, the view, the detail
 constexpr Row DISPLAY_ROWS[] = {
     {S_RENDERER, T_RENDERER, H_RENDERER},    {S_GPU, T_GPU, H_GPU},
     {S_DISPLAY, T_DISPLAY, H_DISPLAY},       {S_MONITOR, T_MONITOR, H_MONITOR},                {S_WINDOW, T_WINDOW_SIZE, H_WINDOW_SIZE},          {S_VSYNC, T_VSYNC, H_VSYNC},
     {S_CAP, T_CAP, H_CAP},                   {S_SCALE, T_SCALE, H_SCALE},                       {S_ASPECT, T_ASPECT, H_ASPECT},
     {S_FIT, T_FIT, H_FIT},                   {S_HUD, T_HUD, H_HUD},                             {S_FOV, T_FOV, H_FOV},                             {S_LOD, T_LOD, H_LOD},
-    {S_MIPS, T_MIPS, H_MIPS}, {S_DETAIL_LAYERS, T_DETAIL, H_DETAIL},
+    {S_MIPS, T_MIPS, H_MIPS}, {S_DETAIL_LAYERS, T_DETAIL, H_DETAIL}, {S_GRID_MENUS, T_GRID_MENUS, H_GRID_MENUS},
 };
 // The Graphics page (1): the switch, the preset, then the additions (the light, the surfaces, the particles). With Graphics:
 // Original only the switch is shown
@@ -493,7 +512,7 @@ static_assert(texts_fit(), "a Graphics page text is longer than its string");
 constexpr int32_t WORDS = T_CUSTOM - T_WINDOW + 1;
 constexpr int32_t string_slot(int32_t k) { return k > T_CUSTOM ? k - WORDS : k; }
 constexpr int32_t VALUE_SLOT = T_COUNT - WORDS;  // (the value texts' first string)
-static_assert(0x1000 + (VALUE_SLOT + PAGE_COUNT * VISIBLE + 2) * STRING_SIZE <= 0x3a00, "the Graphics page's texts end where the restart popup's block begins");
+static_assert(0x1000 + (VALUE_SLOT + PAGE_COUNT * VISIBLE + EXTRA_TEXTS) * STRING_SIZE <= 0x3a00, "the Graphics page's texts end where the restart popup's block begins");
 
 // The state the host reads (C++ side: the window is not the game's)
 struct PageState {  // (a menu's: a split screen's players each have the pages in theirs, graphics_menu_state)
@@ -510,6 +529,7 @@ struct State : PageState {
         value[S_FOV] = 5;
         value[S_VSYNC] = 1;
         value[S_CAP] = 1;
+        value[S_GRID_MENUS] = 1;
         for (size_t i = 0; i < sizeof(PRESET_ROWS) / sizeof(Setting); ++i) value[PRESET_ROWS[i]] = PRESETS[PRESET_DEFAULT][i];
     }
     std::vector<std::string> monitors;  // the host's monitors as it named them (graphics_set_monitors), GLFW's order
@@ -558,7 +578,7 @@ struct State : PageState {
 // orig: (none) — enhancement: the number of values of a setting
 uint32_t value_count(Setting s) {
     switch (s) {
-        case S_DETAIL_LAYERS: case S_DISPLAY: case S_FIT: case S_VSYNC: case S_DYN_SHADOWS: case S_MIPS: case S_GFX: return 2;
+        case S_GRID_MENUS: case S_DETAIL_LAYERS: case S_DISPLAY: case S_FIT: case S_VSYNC: case S_DYN_SHADOWS: case S_MIPS: case S_GFX: return 2;
         case S_RENDERER:  // OpenGL, Vulkan, DirectX 12 (Windows)
 #if defined(RAC1_HAVE_D3D12)
             return 3;
@@ -845,6 +865,7 @@ bool prefs_read(const std::filesystem::path& path) {
         else if (std::strcmp(key, "shadow_distance") == 0 && a >= 0 && a < 4) gs_.value[S_SHADOW_DIST] = a;
         else if (std::strcmp(key, "ambient_occlusion") == 0 && a >= 0 && a < 11) gs_.value[S_AO] = a;
         else if (std::strcmp(key, "detail_layers") == 0) gs_.value[S_DETAIL_LAYERS] = a == 1;
+        else if (std::strcmp(key, "grid_menus") == 0) gs_.value[S_GRID_MENUS] = a != 0;  // (Advanced's grid_menus row until 2026-12-20: that file's key is ignored now, so the row starts on)
         else if (std::strcmp(key, "texture_detail") == 0) gs_.value[S_MIPS] = a != 0;  // (0 full, 1 original)
         else if (std::strcmp(key, "sun_rays") == 0 && a >= 0 && a < 3) gs_.value[S_SUN_RAYS] = a == 0 ? 0 : a + 1;  // (until 0.4.x: Off, Low, High - Low is Medium now)
         else if (std::strcmp(key, "sun_rays_quality") == 0 && a >= 0 && a < 4) gs_.value[S_SUN_RAYS] = a;
@@ -919,13 +940,13 @@ void prefs_write() {
     {
         const int* v = gs_.value;
         static constexpr const char* kFormat =
-            "display %d\nmonitor %s\nwindow %d %d\nrender_scale %d\naspect %d\nfit %d\nlod %d\nfov %d\nvsync %d\nfps_cap %d\nlighting %d\ndynamic_shadows %d\nsecondary_lights %d\nshadow_distance %d\nambient_occlusion %d\ntexture_detail %d\nshadow_strength %d\nsun_rays_quality %d\nao_intensity %d\nambient_particles %d\nhud %d\nrenderer %s\nrenderer_set %d\nsurface_detail %d\ngrass %d\nwater_reflections %d\ngraphics %d\nlighting_quality %d\ndetail_layers %d\n";
+            "display %d\nmonitor %s\nwindow %d %d\nrender_scale %d\naspect %d\nfit %d\nlod %d\nfov %d\nvsync %d\nfps_cap %d\nlighting %d\ndynamic_shadows %d\nsecondary_lights %d\nshadow_distance %d\nambient_occlusion %d\ntexture_detail %d\nshadow_strength %d\nsun_rays_quality %d\nao_intensity %d\nambient_particles %d\nhud %d\nrenderer %s\nrenderer_set %d\nsurface_detail %d\ngrass %d\nwater_reflections %d\ngraphics %d\nlighting_quality %d\ndetail_layers %d\ngrid_menus %d\n";
         // (`lighting` as the versions before the switch read it: 0 Original, 1..3 Low..High; Lighting: Original their Original)
         const int old_lighting = v[S_GFX] != 0 && v[S_LIGHTING] != LIGHTING_ORIGINAL ? v[S_LIGHTING] + 1 : 0;
         auto format = [&](char* out, size_t n) {
             return std::snprintf(out, n, kFormat, v[S_DISPLAY], gs_.monitor_name.c_str(), gs_.win_w, gs_.win_h, SCALES[v[S_SCALE]], v[S_ASPECT], v[S_FIT], v[S_LOD], FOVS[v[S_FOV]], v[S_VSYNC], CAPS[v[S_CAP]], old_lighting, v[S_DYN_SHADOWS],
                      v[S_SEC_LIGHTS], v[S_SHADOW_DIST], v[S_AO], v[S_MIPS], SHADOW_STRS[v[S_SHADOW_STR]], v[S_SUN_RAYS], AO_STRS[v[S_AO_STR]], v[S_PARTICLES], v[S_HUD], gs_.renderer_auto ? "auto" : v[S_RENDERER] == 2 ? "d3d12" : v[S_RENDERER] != 0 ? "vulkan" : "opengl", gs_.renderer_set ? 1 : 0, v[S_SURFACE], v[S_GRASS], v[S_WREFL],
-                     v[S_GFX], v[S_LIGHTING], v[S_DETAIL_LAYERS]);
+                     v[S_GFX], v[S_LIGHTING], v[S_DETAIL_LAYERS], v[S_GRID_MENUS]);
         };
         // (through a temporary file: a crash or a full disk never leaves the preferences half written)
         const int len = format(nullptr, 0);
@@ -1088,7 +1109,7 @@ std::string value_text(Setting s) {
             const int p = preset_of(gs_.value);
             return t[p >= PRESET_COUNT ? T_CUSTOM : T_LOW + p];
         }
-        case S_DETAIL_LAYERS: case S_DYN_SHADOWS: return t[v != 0 ? T_ON : T_OFF];
+        case S_GRID_MENUS: case S_DETAIL_LAYERS: case S_DYN_SHADOWS: return t[v != 0 ? T_ON : T_OFF];
         case S_SEC_LIGHTS: return t[v == 0 ? T_OFF : v == 1 ? T_SEC_GAME : T_SEC_ALL];
         case S_SHADOW_DIST: return t[T_LOW + v];
         case S_SUN_RAYS: return t[v == 0 ? T_OFF : T_LOW + v - 1];
@@ -1342,6 +1363,12 @@ void graphics_set_live_preset(int preset) {
 }
 
 // orig: (none) — enhancement (graphics.h)
+bool graphics_grid_menus() {
+    graphics_load();
+    return gs_.value[S_GRID_MENUS] != 0;
+}
+
+// orig: (none) — enhancement (graphics.h)
 void graphics_load() {
     if (gs_.loaded) return;
     gs_.loaded = true;
@@ -1433,9 +1460,16 @@ uint32_t graphics_text(int32_t id) {
         p[size - 1] = 0;
         return at;
     }
-    if (id >= DETAIL_FIRST && id < DETAIL_FIRST + 2) {
-        s = DETAIL_TEXTS[std::min(lwu(0x0015ed88), 5u)][id - DETAIL_FIRST];
-        slot = VALUE_SLOT + PAGE_COUNT * VISIBLE + id - DETAIL_FIRST;
+    if (id == TEXT_FIRST + T_GRID_MENUS) {  // (its own place, GRID_NAME)
+        char* p = static_cast<char*>(ee_ram_ptr(GRID_NAME));
+        std::strncpy(p, GRID_TEXTS[std::min(lwu(0x0015ed88), 5u)][0], 0x3f);
+        p[0x3f] = 0;
+        return GRID_NAME;
+    }
+    if (id >= DETAIL_FIRST && id < DETAIL_FIRST + 4) {
+        const uint32_t lang = std::min(lwu(0x0015ed88), 5u);
+        s = id < DETAIL_FIRST + 2 ? DETAIL_TEXTS[lang][id - DETAIL_FIRST] : GRID_TEXTS[lang][1];
+        slot = VALUE_SLOT + PAGE_COUNT * VISIBLE + (id < DETAIL_FIRST + 2 ? id - DETAIL_FIRST : 2);
     } else if (id >= VALUE_FIRST && id < VALUE_FIRST + PAGE_COUNT * VISIBLE) {  // a shown row's value
         const int p = (id - VALUE_FIRST) / VISIBLE, i = (id - VALUE_FIRST) % VISIBLE;
         const Setting st = slot_setting(p, i);

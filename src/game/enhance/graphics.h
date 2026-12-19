@@ -46,6 +46,8 @@ void graphics_set_renderer_chosen_hook(void (*fn)());
 // field of view, level of detail), once; nothing read while every enhancement is off (headless
 // runs, the oracle): the defaults
 void graphics_load();
+// Options > Display > Grid menus: the Options and Controls grids (options_ui.cpp) on this machine, on unless turned off
+bool graphics_grid_menus();
 // orig: (none) — enhancement: the window settings now, and a counter bumped each time the page
 // changes one of them (the host applies them when it changes)
 const GraphicsDisplay& graphics_display();

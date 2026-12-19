@@ -73,6 +73,7 @@ row changes only what the host draws, never the game's state.
 | Level of Detail | Original, Low, Medium, High, Maximum | Original |
 | Texture Detail | Full, Original (PS2) | Full |
 | Detail layers | Off, On after restart with a [local pack](mods.md#optional-local-detail-layers) | Off |
+| Grid menus | On, Off: the [new Options and Controls menus](options-ui.md), or the original lists; after a restart. This machine's choice, `grid_menus` in graphics_options.txt | On |
 
 - **The frame-rate cap** only paces the picture. The game itself always runs at 60 frames a second,
   and the port draws one picture per game frame (there is no interpolation between them): a host
@@ -259,8 +260,8 @@ the machine's, kept in `controls.txt`, not with the saves, and no New Game mode 
 
 ### Advanced
 
-With the default list, **Advanced** in pause holds the gameplay rows. With
-[Grid menus](options-ui.md) enabled, **Gameplay** appears in pause and on the title screen.
+With the original lists (Options > Display > Grid menus: Off), **Advanced** in pause holds the gameplay rows. With
+[Grid menus](options-ui.md) on (the default), **Gameplay** appears in pause and on the title screen.
 Aiming and Movement move to Controls → Style. Vibration and Adaptive Triggers move to
 Controls → Feedback. Global preferences are under Game Version.
 
@@ -283,7 +284,6 @@ preferences only:
 | Row | Values (default first) | Kept |
 |---|---|---|
 | Tap Triangle | Off, 2, 3. Tap to cycle through recent equipment and hold for the wheel | the preferences |
-| Grid menus | Off, On. Restart to apply the layout to both menus | the preferences |
 | Cut Content | Off, On: things the game has on the disc but never shows, brought back (Kerwan's citizens so far); read at a level's load | the preferences |
 | Corrected Texts | Off, On: the texts as the later discs correct them (shown only with a data disc that gives them: the PAL or the Japanese disc, beside the North American one); at once on the main menu | the preferences |
 | 1.02 Fixes | Off, On: fixes of the game's later build (1.02, the Japanese and Platinum discs) on the North American code: New Game keeping the sound settings, explosions sparing moby slots, at most 20 Glove of Doom agents, the Thruster-Pack's jump sound, Ratchet's colour pulse in cutscenes, the talk prompt, the pause menu's goals, the cutscenes' underwater view, circle skipping the ship's scenes, Aridia's sand sharks' burst, the hoverbike races' texts, Blarg's far debris, Rilgar's race music and skill point message | the preferences |

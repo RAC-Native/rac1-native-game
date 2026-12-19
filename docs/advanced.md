@@ -74,7 +74,8 @@ Adaptive Triggers 9 have ids but are not written with the saves; 7 and 8 are rem
 now on the Language page, never written with the saves; 12, Cut Content, 13, Corrected Texts, 14, 1.02 Fixes, and 15,
 1.02 Gameplay, are global and never written with the saves either: none reused).
 
-Global preferences 17 (`grid_menus`) and 18 (`quick_tap`) use the bytes at 0xf000f and 0xf0010. They stay out of
+Global preference 18 (`quick_tap`) uses the byte at 0xf0010. 17 was `grid_menus` (byte 0xf000f), now Options > Display's
+(graphics_options.txt, on by default): this file's line is read and ignored. They stay out of
 save files. 19 was `hud_accents`, removed. 20 to 24 are the Lock-Strafe Mode's (`lock_buttons`, `lock_speed`,
 `lock_up_down`, `lock_left_right`, `lock_aim_assist`; bytes 0xf0011..0xf0015), kept with the saves, shown on Controls >
 Style alone. 25 is Modern's Aim Height (`aim_height`, byte 0xf0016: 0 to 15 for +0.0 to +1.5, 16 to 20 for -0.5 to -0.1),

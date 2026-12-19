@@ -33,13 +33,15 @@ void graphics_menu_state(std::any* out, const std::any* in);
 void mods_menu_state(std::any* out, const std::any* in);
 void mp_menu_state(std::any* out, const std::any* in);
 void level_slots_menu_state(std::any* out, const std::any* in);
+void options_ui_menu_state(std::any* out, const std::any* in);  // (options_ui.cpp: the grid menus' state)
 }  // namespace rac1
 
 namespace rac1::mp {
 
 namespace {
-constexpr void (*kStates[6])(std::any*, const std::any*) = {advanced_menu_state, controls_menu_state, graphics_menu_state,
-                                                            mods_menu_state, mp_menu_state, level_slots_menu_state};
+constexpr void (*kStates[7])(std::any*, const std::any*) = {advanced_menu_state, controls_menu_state, graphics_menu_state,
+                                                            mods_menu_state, mp_menu_state, level_slots_menu_state,
+                                                            options_ui_menu_state};
 constexpr uint32_t kRequests = 0x0013f350u + 0x20b8u;                 // the hero's slots' requests: what a menu equips
 constexpr uint32_t kVolFx = 0x0015edf0u, kVolMusic = 0x0015edecu;     // Options > Sound
 constexpr int kGroups = 6;
@@ -55,7 +57,7 @@ struct Menu {
     std::deque<std::vector<uint8_t>> pads;
     std::vector<uint8_t> vram;
     std::vector<Run> runs;
-    std::any states[6];
+    std::any states[std::size(kStates)];
     uint32_t world_volume[kGroups] = {};
     bool own_volume = false;  // (this machine's volumes differ from the session's: kept from menu to menu)
     uint32_t vol_fx = 0, vol_music = 0;
