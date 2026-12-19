@@ -55,7 +55,7 @@ sends it, Escape drops it, and the keyboard does not move Ratchet meanwhile. The
 after 8 seconds; over the pause menu the new messages are under its buttons. It stays inside the HUD's width (Options >
 Graphics > HUD). The messages go through the host's game (rac-engine `docs/net-game.md` 2b): no server keeps them, nothing
 is saved, and who joins later gets the last 20. The game's font has no `& * = [ ] { } | \ ^ ~ # $ % @`: the nearest
-letters are drawn. Not yet: writing with a pad, the chat in the lobby, a side to choose, sounds.
+letters are drawn. Not yet: writing with a pad, a side to choose, sounds.
 
 *18 December 2026, the chat in Co-op.* The chat exists in every online mode from `net_play_start` (T works at once); only local
 play (split screen, no session) has none: `net_play_chat_on()` is false without `g.chat` and a live session. Its hint ("T: write
@@ -64,6 +64,20 @@ player never saw it. It now waits until this machine plays with the others (Co-o
 mode; not while a guest travels to the host's level or waits for a quiet frame) and is armed again when a machine joins while
 nobody has written. The log says it: `[mp] chat: on (mode, host|guest)`, `hint shown`, `box opened by its key`, `key refused
 (reason)`, `a line sent|not sent`, `box closed (Escape)`.
+
+*19 December 2026, the chat in the lobby.* The chat now lives as long as the lobby's session, not as long as the play: it is
+made as soon as the lobby has a session (hosting, in the lobby as a guest, connecting) and dropped when that session ends or is
+replaced (a guest that joins again after the host changed the mode gets a new session: a new chat, the earlier lines are not
+carried over). `net_play_start` adopts it, with its lines (`[mp] chat: the lobby's goes on in the play (n lines)`), and a play
+stopping no longer drops it. Until the play starts the lobby does the polling (`lobby_frame` in `net_lobby.cpp`: the lobby's own
+update, its events to the chat, the others as `GameLobby::frame` takes them); from the play's start `pump_locked` does, never
+both. T opens the box on the lobby page (not on another page of the title, not while a text field of the Multiplayer pages is
+typed); the lobby's hint ("press T to write") is shown once a session, when the page is shown with another machine in it. The
+title screen's 2D pass has no overlay hook (its fonts are the front end's), so on the lobby page the chat is shown in the page's
+own help line: the last two lines, then the field (an arriving line covers the page's help for 8 seconds). Commands: `/help`
+works; `/respawn` and `/reload` answer "Not in a game with the others". The log says `[mp] chat: on (lobby, host|guest)`, then,
+when the play starts, the play's own `[mp] chat: on (mode, host|guest)`. Not yet: the pane of the play on the lobby page (it
+needs a one-line hook in the title menu's draw and the front end's font addresses).
 
 **Each player's own menu and settings.** Any player's Start opens the pause menu on every view. Players 2-4 can open
 their own **Help**, **Camera**, **Controls** and **Advanced** pages; the other entries belong to player 1 and are shown

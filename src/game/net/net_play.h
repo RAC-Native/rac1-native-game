@@ -148,7 +148,15 @@ std::string net_play_hero_name(int hero);
 // the players' chat (rac/net/chat.h) while a play over the network is on: a line said (false: not sent), and the last lines
 bool net_play_chat_say(const std::string& text);
 std::vector<rac::net::ChatLine> net_play_chat();
-bool net_play_chat_on();
+bool net_play_chat_on();  // (true from the moment the lobby's session exists, not only in the play: 19 December 2026)
+// the chat before the play, the lobby's (net_lobby.cpp, once per host frame, main thread): the Chat lives as long as the lobby's
+// session. `session`: that session while it is alive (null: none, or ended: the chat is dropped); `owner`: the lobby's model (a
+// session replaced at the same address is still told); `probe`: the lobby's session as it is now (the chat's calls check it
+// before they touch the session). True: no play has started, so the lobby polls the session's events and gives them to the
+// chat (net_play_chat_event, net_play_chat_update); false: the play's pump polls them
+bool net_play_chat_session(rac::net::Session* session, const void* owner, rac::net::Session* (*probe)());
+bool net_play_chat_event(const rac::net::SessionEvent& e);  // true: it was the chat's own
+void net_play_chat_update(uint64_t now_us);
 // a typed chat line that starts with "/" (chat_commands.h): run as a command here and, for the lockstep ones, on every machine of this
 // machine's world at one tick. True: it was a command (answered or done: not said to the others). Main thread, no lock held
 bool net_play_chat_command(const std::string& text);

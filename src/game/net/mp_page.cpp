@@ -593,6 +593,9 @@ std::atomic<bool> g_copy_code{false};  // (the Lobby page's square: copied at th
 unsigned long long g_lobby_seen = 0;  // (the game frame the page last asked)
 std::chrono::steady_clock::time_point g_lobby_close_until{};  // (until then the host's second press closes a lobby with others in it)
 bool lobby_close_asked() { return std::chrono::steady_clock::now() < g_lobby_close_until; }
+// (the chat's last words for the page's help line while the chat shows, empty: none; the chat's code, below. The title screen's 2D
+// pass has no overlay hook for chat_draw (its fonts are the front end's), so the page's own help line carries the chat there)
+std::string chat_lobby_text();
 bool lobby_others(const LobbyModel& l) {
     for (const LobbyRow& r : l.rows())
         if (!r.local) return true;
@@ -656,6 +659,7 @@ void lobby_view(MpLobbyView* out) {
     } else {
         add(txt_state(st));
     }
+    if (const std::string chat = chat_lobby_text(); !chat.empty()) help = chat;  // (19 December 2026: the chat in the lobby)
     put(out->help, sizeof out->help, help);
 }
 bool lobby_press(int32_t row) {
@@ -947,6 +951,22 @@ std::string chat_ascii(const std::string& text) {
             default:
                 if (c >= ' ' && c < 0x7f) out += c;
         }
+    return out;
+}
+// the Lobby page's help line while the chat shows (a line came, the hint, or the field is open): the last two lines, then the
+// field; at most 150 bytes, the end of it when longer
+std::string chat_lobby_text() {
+    ChatView v;
+    {
+        std::lock_guard<std::mutex> lock(g_over_mutex);
+        v = g_chat_view;
+    }
+    if (v.visible <= 0.0f || (v.lines.empty() && !v.typing)) return {};
+    std::string out;
+    const size_t first = v.lines.size() > 2 ? v.lines.size() - 2 : 0;
+    for (size_t i = first; i < v.lines.size(); ++i) out += (out.empty() ? "" : "  ") + v.lines[i].name + v.lines[i].text;
+    if (v.typing) out += (out.empty() ? "> " : "  > ") + v.typed + "_";
+    if (out.size() > 150) out.erase(0, out.size() - 150);
     return out;
 }
 constexpr uint32_t kOverChosen = 0x8020ffffu, kOverPlain = 0x80f0f0f0u, kOverDim = 0x80606060u;
@@ -1322,6 +1342,10 @@ bool g_chat_was_on = false;
 std::string g_chat_hint;    // (the key, said when this machine plays with the others)
 bool g_chat_hint_armed = false;  // (the hint waits for the play: a Co-op machine is held by the state transfer for seconds after the session starts)
 size_t g_chat_peers = 0;         // (the other machines in the lobby, when the hint was last armed)
+bool g_chat_in_play = false;     // (the play has started: its "on" line is said)
+bool g_chat_lobby_hinted = false;  // (the lobby's hint is shown once a session)
+// the Lobby page is on the screen (lobby_view asks each frame it is shown)
+bool lobby_page_shown() { return g_lobby_seen != 0 && g_page_frame <= g_lobby_seen + 3; }
 uint64_t steady_us() { return now_us(); }
 void chat_send() {
     const std::string text = g_chat_box.take();
@@ -1376,9 +1400,20 @@ void chat_step(unsigned long long game_frame) {
         g_chat_hint.clear();
         g_chat_hint_armed = false;
         g_chat_peers = 0;
+        g_chat_in_play = false;
+        g_chat_lobby_hinted = false;
     } else {
         const NetPlayStatus ps = net_play_status();
-        if (!g_chat_was_on) {  // (the chat exists from the session's start: T opens it at once; its hint waits for the play)
+        // (the chat exists from the lobby's session, hosting or joined: T opens it on the Lobby page; the play adopts it. Its
+        // play hint waits for the play)
+        if (!g_chat_was_on && !ps.active) {
+            std::printf("[mp] chat: on (lobby, %s)\n", lobby().lobby->is_host() ? "host" : "guest");
+            std::fflush(stdout);
+            g_chat_peers = peers;
+        }
+        const bool play_start = ps.active && !g_chat_in_play;
+        g_chat_in_play = ps.active;
+        if (play_start) {
             std::printf("[mp] chat: on (%s, %s)\n", ps.free_mode ? (ps.independent ? "separate" : "shared") : ps.driver == NetDriver::kHeroes ? "co-op" : "pad",
                         lobby().lobby->is_host() ? "host" : "guest");
             std::fflush(stdout);
@@ -1390,19 +1425,27 @@ void chat_step(unsigned long long game_frame) {
         } else {
             g_chat_peers = peers;
         }
+        const auto hint = [&](const char* where) {
+            const host_input::Bindings& b = host_input::player_bindings(1);
+            if (host_input::device_inputs(b, host_input::PadControl::kChat, host_input::Device::kKeyboardMouse).empty()) return;
+            char t[96];
+            std::snprintf(t, sizeof t, txt(Txt::kChatHint),
+                          host_input::row_label(b, host_input::kChatRow, host_input::Device::kKeyboardMouse, host_input::PadStyle::kGeneric).c_str());
+            g_chat_hint = t;
+            g_chat_box.shown(steady_us());
+            std::printf("[mp] chat: hint shown (%s, %s)\n", g_chat_hint.c_str(), where);
+            std::fflush(stdout);
+        };
         if (g_chat_hint_armed && chat_visible_play(ps)) {
             g_chat_hint_armed = false;
-            const host_input::Bindings& b = host_input::player_bindings(1);
-            if (!host_input::device_inputs(b, host_input::PadControl::kChat, host_input::Device::kKeyboardMouse).empty()) {
-                char t[96];
-                std::snprintf(t, sizeof t, txt(Txt::kChatHint),
-                              host_input::row_label(b, host_input::kChatRow, host_input::Device::kKeyboardMouse, host_input::PadStyle::kGeneric).c_str());
-                g_chat_hint = t;
-                g_chat_box.shown(steady_us());
-                std::printf("[mp] chat: hint shown (%s, phase '%s')\n", g_chat_hint.c_str(), ps.phase.c_str());
-                std::fflush(stdout);
-            }
+            hint(("phase '" + ps.phase + "'").c_str());
         }
+        // (the lobby: when its page is shown with another machine in it, once a session)
+        if (!ps.active && !g_chat_lobby_hinted && peers > 0 && lobby_page_shown()) {
+            g_chat_lobby_hinted = true;
+            hint("lobby");
+        }
+        if (!ps.active && !lobby_page_shown()) g_chat_box.close();  // (a field left open on another page of the title)
     }
     g_chat_was_on = on;
     if (on) chat_script(game_frame);
@@ -1448,7 +1491,9 @@ void chat_step(unsigned long long game_frame) {
 }  // namespace
 void chat_keys(host_input::HostState& devices, bool may_open) {
     const bool held = host_input::control_held(host_input::player_bindings(1), host_input::PadControl::kChat, devices);
-    const bool can = may_open && g_chat_was_on && !page_typing() && !g_open;
+    // (in the play, or on the title's Lobby page: not on another page, nor while the Multiplayer pages' field is typed)
+    const bool where = g_chat_in_play || lobby_page_shown();
+    const bool can = may_open && g_chat_was_on && where && !page_typing() && !g_open;
     static bool was_held = false;
     const bool was_typing = g_chat_box.typing();
     g_chat_box.keys(devices.keys.data(), devices.keys.size(), held, can);
@@ -1456,7 +1501,7 @@ void chat_keys(host_input::HostState& devices, bool may_open) {
         std::printf("[mp] chat: box opened by its key\n");
         std::fflush(stdout);
     } else if (held && !was_held && !was_typing && !can) {  // (the key came and was refused: the reason)
-        std::printf("[mp] chat: key refused (%s)\n", !g_chat_was_on ? "no session" : g_open ? "the Multiplayer page is open" : page_typing() ? "a text field of the page is open" : "keys remapped or the cursor free");
+        std::printf("[mp] chat: key refused (%s)\n", !g_chat_was_on ? "no session" : !where ? "not in the play or on the Lobby page" : g_open ? "the Multiplayer page is open" : page_typing() ? "a text field of the page is open" : "keys remapped or the cursor free");
         std::fflush(stdout);
     }
     was_held = held;

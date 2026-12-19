@@ -245,7 +245,10 @@ struct Play {
     Session* session = nullptr;
     std::unique_ptr<Lockstep> lockstep;
     std::unique_ptr<Progress> progress;  // free (NetDriver::kFree): the campaign's progress, no lockstep
-    std::unique_ptr<Chat> chat;          // the players' messages, as long as the session
+    std::unique_ptr<Chat> chat;          // the players' messages, as long as the session (the lobby's: it outlives the play)
+    Session* chat_session = nullptr;     // the session the chat was made for
+    const void* chat_owner = nullptr;    // the lobby's model when the chat is the lobby's (net_play_chat_session); null: the play's own
+    Session* (*chat_probe)() = nullptr;  // the lobby's session as it is now (a lobby's chat is checked against it before it is used)
     std::unique_ptr<Presence> presence;  // free: where everyone is (multiplayer-modes.md 12.5)
     // free mode's rooms (docs/multiplayer-modes.md 14, F4b): two or more machines on one planet play it together as the
     // heroes do (driver kHeroes while in the room), with a Lockstep over the room's members. 0: alone
@@ -386,7 +389,7 @@ void reset_locked() {
     g.lockstep.reset();
     g.progress.reset();
     g.presence.reset();
-    g.chat.reset();
+    if (g.chat_owner == nullptr) g.chat.reset(), g.chat_session = nullptr;  // (the lobby's chat stays: its session does, net_play_chat_session)
     g.presence_logged = 0;
     g.free_mode = false;
     g.independent = false;
@@ -1796,7 +1799,14 @@ void net_play_start(Session& session, NetDriver driver, bool drop_in, bool indep
     reset_locked();
     g_guest_over = false;  // (joined again: not over)
     g.session = &session;
-    g.chat = std::make_unique<Chat>(session);
+    if (g.chat != nullptr && g.chat_session == &session) {  // (the lobby's, made when its session was: its lines come with it)
+        std::printf("[mp] chat: the lobby's goes on in the play (%zu lines)\n", g.chat->lines().size());
+        std::fflush(stdout);
+    } else {
+        g.chat = std::make_unique<Chat>(session);
+        g.chat_session = &session;
+        g.chat_owner = nullptr;
+    }
     g.driver = driver;
     // (a guest: the host's Advanced settings are the session's, its "every enhancement off" too: lobby setting byte 2;
     // the bytes come with the state transfer. A free game keeps its own: its world is its own, docs/multiplayer-modes.md 13)
@@ -2748,29 +2758,94 @@ bool net_play_room_action(uint16_t kind, uint32_t id, uint64_t value) {
     return g.session->send(lead_member(), Channel::kReliable, kMsgAction, b, sizeof b);
 }
 
+namespace {
+// (under the lock) the chat, when there is one and its session is the one it was made for. A lobby's chat is checked against the
+// lobby's session as it is now before the session is touched: a menu may have reset the lobby since its last frame
+bool chat_valid_locked() {
+    if (g.chat == nullptr || g.chat_session == nullptr) return false;
+    if (g.chat_owner != nullptr && g.chat_probe != nullptr && g.chat_probe() != g.chat_session) {
+        g.chat.reset();
+        g.chat_session = nullptr;
+        g.chat_owner = nullptr;
+        return false;
+    }
+    return true;
+}
+// a command typed where no play runs (the lobby): the words are the play's, the world is none, so the lockstep ones say so
+class NoWorldChatGame final : public ChatGame {
+public:
+    std::string say(Say id, const std::string& arg) override { return g_chat_game.say(id, arg); }
+    void reply(const std::string& line) override { g_chat_game.reply(line); }
+    bool carry(uint8_t) override { return false; }
+    Say respawn_check() override { return Say::kNoGame; }
+    void respawn(const Origin&) override {}
+    Say reload_check() override { return Say::kNoGame; }
+    void reload(const Origin&) override {}
+};
+}  // namespace
+
 bool net_play_chat_on() {
     std::lock_guard<std::mutex> lock(g.mutex);
-    return g.chat != nullptr && g.session != nullptr && !g.session->ended();
+    return chat_valid_locked() && !g.chat_session->ended();
 }
 bool net_play_chat_say(const std::string& text) {
     std::lock_guard<std::mutex> lock(g.mutex);
-    return g.chat != nullptr && g.session != nullptr && g.chat->say(text);
+    return chat_valid_locked() && g.chat->say(text);
 }
 bool net_play_chat_command(const std::string& text) {
     if (text.empty() || text[0] != '/') return false;
     Origin me;
+    bool world = false;
     {
         std::lock_guard<std::mutex> lock(g.mutex);
         const bool together = g.session != nullptr && g.phase == Phase::kPlaying && g.lockstep != nullptr && g.driver == NetDriver::kHeroes;
         me.hero = together ? my_player() : 1;
         me.name = g.session != nullptr ? command_name(me.hero, !together) : std::string();
+        world = g.phase != Phase::kOff;  // (no play yet: the lobby's chat)
+    }
+    if (!world) {
+        NoWorldChatGame none;
+        return chat_command_typed(none, text, me);
     }
     return chat_command_typed(g_chat_game, text, me);
 }
 std::vector<ChatLine> net_play_chat() {
     std::lock_guard<std::mutex> lock(g.mutex);
-    if (g.chat == nullptr) return {};
+    if (!chat_valid_locked()) return {};
     return {g.chat->lines().begin(), g.chat->lines().end()};
+}
+
+bool net_play_chat_session(Session* session, const void* owner, Session* (*probe)()) {
+    std::lock_guard<std::mutex> lock(g.mutex);
+    if (g.chat != nullptr && g.chat_owner != nullptr && (session == nullptr || g.chat_session != session || g.chat_owner != owner)) {
+        std::printf("[mp] chat: off (%s), %zu lines gone\n", session == nullptr ? "the lobby's session ended" : "the lobby's session was replaced",
+                    g.chat->lines().size());
+        std::fflush(stdout);
+        g.chat.reset();
+        g.chat_session = nullptr;
+        g.chat_owner = nullptr;
+    }
+    if (session == nullptr) return false;
+    if (g.chat == nullptr) {
+        g.chat = std::make_unique<Chat>(*session);
+        g.chat_session = session;
+        g.chat_owner = owner;
+        g.chat_probe = probe;
+    } else if (g.chat_session == session && g.chat_owner == nullptr) {  // (made by net_play_start for this session: the lobby's from now on)
+        g.chat_owner = owner;
+        g.chat_probe = probe;
+    } else if (g.chat_session != session) {
+        return false;  // (a play's own, of another session)
+    }
+    return g.phase == Phase::kOff;  // (a play polls the session's events itself: pump_locked)
+}
+bool net_play_chat_event(const SessionEvent& e) {
+    std::lock_guard<std::mutex> lock(g.mutex);
+    return g.phase == Phase::kOff && chat_valid_locked() && g.chat->on_event(e);
+}
+void net_play_chat_update(uint64_t now) {
+    std::lock_guard<std::mutex> lock(g.mutex);
+    if (g.phase == Phase::kOff && chat_valid_locked()) g.chat->update(now);
 }
 
 std::string net_play_hero_name(int hero) {

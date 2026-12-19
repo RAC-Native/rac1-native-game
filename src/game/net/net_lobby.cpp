@@ -120,9 +120,50 @@ Lobby& lobby() {
 
 bool g_lobby_pumped = false;  // (lobby_frame ran since the last game frame: page_pad's check, mp_page.cpp)
 
+// ---- the chat before the play (19 December 2026) ----
+// The chat lives as long as the lobby's session (net_play_chat_session). Until the play starts nobody else reads the session's
+// events but LobbyModel::update, which keeps the ones it does not consume in a list that GameLobby::frame drains and drops, so
+// a line said in the lobby was lost and a guest's request for the earlier lines never went out. Here, before frame(), the lobby's
+// own update runs and its events are taken: the chat's go to it, the others are handled as frame() would have (last_event). Once
+// the play runs (or the lobby says running, the play about to start) the play's pump polls the session: never both.
+namespace {
+Session* chat_probe() {
+    LobbyModel* m = lobby().lobby.get();
+    return m != nullptr ? m->session() : nullptr;
+}
+// the lobby's session when it is alive: hosting, in the lobby, connecting or running
+Session* chat_session_of(LobbyModel* m) {
+    if (m == nullptr) return nullptr;
+    const LobbyState st = m->state();
+    if (st == LobbyState::kIdle || st == LobbyState::kEnded || st == LobbyState::kFinding) return nullptr;
+    Session* s = m->session();
+    return s != nullptr && !s->ended() ? s : nullptr;
+}
+void lobby_chat_frame(Lobby& l, bool poll) {
+    LobbyModel* m = l.lobby.get();
+    const bool feed = net_play_chat_session(chat_session_of(m), m, chat_probe);
+    if (!poll || !feed || m->state() == LobbyState::kRunning) return;
+    m->update(now_us());
+    SessionEvent e;
+    while (m->poll(e)) {
+        if (net_play_chat_event(e)) continue;
+        switch (e.kind) {  // (what GameLobby::frame does with the others)
+            case SessionEvent::Kind::kMemberLeft: l.last_event = "member " + std::to_string(e.member) + " left"; break;
+            case SessionEvent::Kind::kStarted: l.last_event = "started, seed " + std::to_string(e.seed); break;
+            default: break;
+        }
+    }
+    // (the update may have ended the session: the chat is dropped by the sync below, its update only while it lives)
+    if (chat_session_of(m) != nullptr) net_play_chat_update(now_us());
+}
+}  // namespace
+
 void lobby_frame() {
     g_lobby_pumped = true;
-    lobby().frame();
+    Lobby& l = lobby();
+    lobby_chat_frame(l, true);
+    l.frame();
+    lobby_chat_frame(l, false);  // (the session may be another now: a join again, a stopped play)
 }
 
 }  // namespace rac1::mp
