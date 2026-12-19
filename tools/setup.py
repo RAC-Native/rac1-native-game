@@ -1989,6 +1989,11 @@ def engine_check():
         return False, "engine/ has merge conflicts"
     if dirty.strip():
         return False, f"engine/ at {commit[:12]} has local changes (engine work belongs in rac-engine: -DRAC_ENGINE_DIR)"
+    # (docs/branches.md: the pin is a release of rac-engine; a warning only, a player cannot change it)
+    pin = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "check_engine_pin.py")], cwd=ROOT,
+                         capture_output=True, text=True)
+    if pin.returncode == 1:
+        return True, f"engine/ at {commit[:12]}, unmodified; WARNING: {pin.stderr.strip()}"
     return True, f"engine/ at {commit[:12]}, the commit this checkout pins, unmodified"
 
 
