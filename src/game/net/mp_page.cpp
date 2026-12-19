@@ -1339,8 +1339,9 @@ void chat_send() {
 // from the start; a guest on its way to the host's level, or waiting for a quiet frame, is not there yet)
 bool chat_visible_play(const NetPlayStatus& ps) {
     if (!ps.active || boot_active()) return false;
-    if (ps.word == NetWord::kGoingToHost || ps.word == NetWord::kGoThereFirst || ps.word == NetWord::kWaitingQuiet) return false;
-    return ps.free_mode || (ps.playing && ps.phase == "playing");
+    if (ps.playing && ps.phase == "playing") return true;  // (the lockstep runs: the word may still be a wait's, it is not cleared on the host)
+    if (ps.word == NetWord::kGoingToHost || ps.word == NetWord::kGoThereFirst) return false;
+    return ps.free_mode;
 }
 // testing: RAC1_SIM_CHAT (mp_page.h)
 void chat_script(unsigned long long frame) {

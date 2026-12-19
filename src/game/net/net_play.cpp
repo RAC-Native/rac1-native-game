@@ -2743,7 +2743,9 @@ bool net_play_room_action(uint16_t kind, uint32_t id, uint64_t value) {
     std::memcpy(b, &kind, 2);
     std::memcpy(b + 2, &id, 4);
     std::memcpy(b + 6, &value, 8);
-    return g.session->send(g.room_host, Channel::kReliable, kMsgAction, b, sizeof b);
+    // (to the lead: a room's host, or the session's host in Co-op over the network, where g.room_host is nobody's: a guest's
+    // action went nowhere, its /respawn and what its own pause menu changed never reached the others, run T4a of 19/12)
+    return g.session->send(lead_member(), Channel::kReliable, kMsgAction, b, sizeof b);
 }
 
 bool net_play_chat_on() {
