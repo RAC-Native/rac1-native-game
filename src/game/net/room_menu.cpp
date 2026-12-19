@@ -67,12 +67,14 @@ struct Menu {
 // Not the rest the save keeps (the progress, the inventory), nor the language and the volumes, which stay each machine's
 std::vector<Run> runs_make() {
     std::vector<Run> r = {{kRequests, 16, true, {}}, {0x00141ea0u, 0x20, true, {}}};
-    for (const uint32_t a : {0x0015ede8u})  // (mono / stereo)
+    // (mono / stereo; and Options > Camera's vertical, 0x15eddc, below the save's options words the loop takes: a menu that
+    // set it Reversed had it put back when it closed, the menu running on memory aside: Daino, 19/12)
+    for (const uint32_t a : {0x0015ede8u, 0x0015eddcu})
         r.push_back({a, 4, false, {}});
     for (const save_items::Item& it : save_items::items(save_items::List::Game)) {
         // (the options' words of the save: 0x15ede0 .. 0x15ee20; 0x15ed88 the language, 0x15ee24 the time played)
         if (it.addr < 0x0015ede0u || it.addr + it.size > 0x0015ee20u || (it.addr & 3) != 0 || (it.size & 3) != 0) continue;
-        if (it.addr == kVolFx || it.addr == kVolMusic || it.addr == 0x0015ede8u) continue;
+        if (it.addr == kVolFx || it.addr == kVolMusic || it.addr == 0x0015ede8u || it.addr == 0x0015eddcu) continue;
         r.push_back({it.addr, it.size, false, {}});
     }
     r.push_back({0x000f0000u, 0x200, false, {}});  // (the enhancements' settings: the session's, the same for every hero)
