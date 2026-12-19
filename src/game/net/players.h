@@ -63,6 +63,10 @@ void players_synced_rules(bool on, const char* why);
 // free mode's rooms (docs/multiplayer-modes.md 7, F7): a scene is its starter's, the other players' heroes and cameras go
 // on in it (not Veldin's start nor the finale). Every machine of a room alike; off by default
 void players_scene_play(bool on);
+// F7, fifth part (docs/multiplayer-modes.md 15.17): false while a movie (game mode 1) in a room belongs to another player than
+// this machine's: the host then does not show the movie's picture (the last world picture stays) nor mix its sound in. True
+// otherwise (alone, a movie nobody's or this machine's player's). Readable from any thread
+bool players_movie_mine();
 // a player down in the countdown: the game frames until it is back (0: at the next check), -1 not down or no countdown
 int players_down_left(int player);
 // player `player`'s packet (2..) for the next gameplay frame (the 6 bytes of g_host_pad_packet's form)

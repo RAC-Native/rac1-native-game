@@ -92,6 +92,11 @@ extern HeroLostHook g_hero_lost_hook;
 extern bool g_draw_as_play;
 using SceneHeroesHook = void (*)();
 extern SceneHeroesHook g_scene_heroes_hook;
+// orig: (host) a movie's frame (game mode 1, overlay_movie_pass, before the movie player's frame): free mode's movies in the
+// world (docs/multiplayer-modes.md 15.17, F7 part 5): the movie is its player's, the other players' heroes and cameras go on;
+// null unless the players' code sets it. Defined in overlay_entry.cpp
+using MovieHeroesHook = void (*)();
+extern MovieHeroesHook g_movie_heroes_hook;
 // orig: (host) asked at a scene's frame where its Start would be taken (cutscene_update): true ends it, as that Start does
 // (docs/multiplayer-menus.md 12: who joins a game sees no scene of his own on the way); null unless the network's play sets it
 using SceneSkipHook = bool (*)();

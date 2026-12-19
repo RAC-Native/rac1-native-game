@@ -1075,6 +1075,76 @@ select, the gadgets), without pausing anyone. F5a's page (15.2) had none of that
 - **Left out**: the card's screens (Save, Load), the movies, the credits. Quit Game leaves the room (a guest, then its Save?
   page) or closes it and goes to the main menu (the host). A scene or another menu of the world, or the room's end, drops the menu and what it had changed.
 
+### 15.17 Built: F7, fifth part: a movie is its player's (rac1, 19 December 2026; not run yet)
+
+Off by default (`RAC1_FREE_MOVIES=1` on every machine of the room turns it on, for tests): until the other players' machines draw their
+own view during the movie they would play blind on a held picture, so a movie stays everybody's for now.
+
+The report (Novalis, the president): player 2's scene started for player 2 alone, as it should, and then the movie that
+follows it (game mode 1, `movie_play` from the talk's next record, `talk_step`: a record flagged 4 plays the next one's movie)
+held everybody: player 1's screen turned into the movie, its sound too, its pad was the movie's skip. The log
+(online1-nuovo.log): scene end at game frame 69712, `[movie] sector 88105` at 69714. Game mode 1 runs only
+`movie_mode_update` (overlay_entry.cpp `overlay_movie_pass`): no hero, camera, moby or draw stage, and the host shows
+`fd.movie_pic` whole.
+
+What is built (only in a room with F7 on: `g.scene_play`, not Veldin's start (level 0) nor the finale (18); single player,
+local split screen and Co-op are untouched):
+- **Whose it is**, decided at the movie's first game frame (`movie_step` / `movie_decide`, players.cpp; from the game mode,
+  the contexts and the frame loop only, so the same on every machine). In this order: (1) the player whose context the game
+  stood in when the movie began (`vendor_player`: a scene that ends straight into the movie, or a pause menu's movie); (2) the
+  player whose scene ended up to 300 game frames before (`scene_last`, kept by `movie_step` from the scene's own frames: the
+  log shows the context was already back at 69712, two frames before the movie); (3) the context in place where the movie
+  was asked for (`movie_origin_note`: the moby update that ran last in the moby pass, a player's own hero frame, player 1's
+  hero frame); (4) nobody: it stays everybody's, as before (a movie nothing says whose, or its owner not placed). 1 to 3 say
+  "the trigger's player" where it can be told; 4 is the user's "no scene precedes" default.
+- **The owner's context** is put in place as for a scene it started (vendor_begin's state: `upd_switch`, `vendor_player`,
+  `menu_player`), so pad 1 is its packet (players_pad's existing hand-over) and the movie's skip test, which reads pad 1 only
+  (`movie_skip_test`: `pad_update`, Start / the four shoulders), reads only the owner's. Put back at the movie's end by
+  `vendor_end_check`, as a scene's.
+- **The others play on** (`g_movie_heroes_hook`, frame_stages.h, called by `overlay_movie_pass` before the movie player's
+  frame; `movie_heroes`): as `cutscene_update` does after a scene's hero: the draw lists emptied, every other player's hero
+  and camera in its own context with its own packet (as `scene_heroes`), `particles_update`, `frame_counters_advance`. The
+  world's mobys hold, as the game's mode 1 holds them. The movie itself is untouched: decoded and timed inside the lockstep.
+- **The others' machines do not show it nor hear it**: `players_movie_mine()` is false there. orig_main.cpp: `fd.movie_hold`,
+  the frame stays a movie's frame in every way (no chain is drawn, as for the owner) but the picture drawn is the last world
+  picture held (`last_shown`, as a fade's held frame), not the movie; `vsync_passed` takes the movie's samples as before (the
+  player's clock) and mixes them with gain 0. Back at the movie's end, or the room's (`players_go_alone`, `players_scene_play(false)`).
+- **Logs** (stderr): `a movie in the room is player P's (why); pad 1 is its packet, only its Start skips it` (+ `this machine
+  neither shows it nor hears it`), `a movie in the room (player P's): the other players play on`, `player P's movie ended
+  after F frames: K other hero frames run`; `shared, everybody's (as before)` / `no player's` / `not placed` for the rest.
+- **Joining mid-movie**: the owner, the last scene's player and its age travel in the moment word of the players' net state (bits
+  2..35; an older host sends 0).
+- **Testing switch**: `RAC1_MULTIHERO_MOVIE_AT=<movie>@<n>[:2]` (every machine): `movie_play(<movie>)` at player 2's n-th
+  frame, in player 1's context, or `:2` in player 2's own frame (the movie's owner then player 2). The table of
+  `movie_play`: Novalis' president is the movie the talk script of the scene names; `movie_play(3)` is Novalis' (novalis_infobot).
+
+What is not built, in order of weight:
+1. **The others' picture is the last world picture, held, not their live view.** Game mode 1 builds no world chain and a world
+   drawing made there is not safe: `movie_mode_end` stores the GS's local memory (13 images 128 x 128 PSMCT24 and 17 of 64 x 64 at
+   `*(0x15ee88)` / `*(0x15ee78)`) into the game's memory (`*(0x161058)`), which the desync hash reads; a world drawing on some
+   machines only writes that memory (texture uploads, frames). The way to do it is the room menu's (15.16): the world drawn on
+   an aside copy of the memory (`ee_ram_aside_take` / `_swap`), the GS's memory kept and put back, from the movie's hook on the
+   non-owner machines only; not done, it needs a run to try.
+2. The others' sounds: nothing of the world's sound runs in mode 1 (`sound_frame` is not called by the hook): their steps and
+   shots make no sound during the movie, their sound slots are not freed meanwhile. `movie_mode_begin` stops every machine's
+   sounds and music (the game's own), so the others' music is off until the movie ends.
+3. Their HUD's update, the world's mobys and the frame counter 0x15f3f8 hold in mode 1 (the game's own rule).
+4. Story movies of the level exit (`movie_start(k)` in level_exit.cpp, in the loops, not game mode 1) are not touched.
+5. The silence is the host's mix gain (`movie_gl` / `movie_gr`), not `snd989_own_volume(5, ...)`: that scales the mirror's
+   group master volume (command 0x09), and the movie's samples do not pass through it (they are added by `movie_hw_audio_add`
+   with the IRX's gains), so it would not silence them.
+
+Runs to make (headless pair, Shared mode, Novalis, level 1; `room_run` of tests/lib.sh):
+- (f7m) `RAC1_MULTIHERO_MOVIE_AT=3@600:2` on both machines: the owner line `player 2's`, `the other players play on`, the
+  end line with K near the movie's frames, 0 desyncs; player 1's hero moved during the movie (its position before and after).
+- (f7n) the same without `:2` (player 1's): owner 1, player 2 plays on, pad 1 untouched.
+- (f7o) the natural one: Novalis' president scene with player 2 (`RAC1_MULTIHERO_SCENE_AT=<scene>@<n>:2` then the talk's
+  movie): owner by rule 1 or 2, as in the log of 19 December.
+- (f7p) Start of the other player during the movie: the movie goes on; the owner's Start: it ends (`[movie] end ... (skipped)`).
+- (f7q) skip on the owner's machine while the other plays: no desync; (f7r) `RAC1_FREE_SCENES=0`: the movie everybody's as
+  before; (f7s) single player's hash and a Co-op pair as before.
+- (f7t) Daino, windowed: player 2 sees its movie and hears it; player 1 sees the last picture held and hears nothing of the movie.
+
 ## 16. A later mode: independent (Daino, 2026-12-11)
 
 Each player plays their own game: their own progress, weapons, bolts, everything. Nothing is shared. Players only see

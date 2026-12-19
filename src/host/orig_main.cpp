@@ -398,6 +398,9 @@ void vsync_passed() {
     snd989_iop_render(pcm, 800, mp, multi_ch, fp, fmp);
     float movie_gl = 1.0f, movie_gr = 1.0f;
     snd989_movie_gain(movie_gl, movie_gr);  // (the IRX's volumes of the movie's voices, not unity)
+#ifdef RAC1_DEVTOOLS
+    if (!rac1::mp::players_movie_mine()) movie_gl = movie_gr = 0.0f;  // (free mode, F7 part 5: another player's movie is not heard here; its samples are still taken, the player's clock goes on)
+#endif
     int16_t movie[800 * 2];
     const int movie_frames = movie_hw_audio_take(movie, 800);
     if (mp != nullptr) snd989_movie_add_multi(mp, multi_ch, movie, movie_frames, movie_gl, movie_gr);
@@ -4030,6 +4033,7 @@ int main(int argc, char** argv) {
             bool scene = false, vendor_pic = false;
             bool prev_chain = false;  // the chain walked is the frame before's (a frame that built none of its own)
             const std::vector<uint8_t>* movie_pic = nullptr;
+            bool movie_hold = false;  // (free mode, F7 part 5: a movie that is another player's: this frame is a movie's in every way but the picture, the last world one kept)
             int mw = 0, mh = 0;
             uint64_t frame = 0;
             int32_t level = 0;
@@ -4424,6 +4428,13 @@ int main(int argc, char** argv) {
             fd.menu_mode = fd.menu_mode || rac1::mp::room_menu_in();  // (its closing frame too: its memory has no world's chain)
 #endif
             fd.movie_pic = movie_hw_shown(fd.mw, fd.mh);
+            // (free mode, F7 part 5, docs/multiplayer-modes.md 15.17: a movie that belongs to another player of the room is not shown
+            // here. The frame stays a movie's for everything else (no world chain is walked: the game in game mode 1 builds none, and
+            // drawing one would write the GS's local memory the movie's end stores back into the game's memory), only its picture is
+            // the last one of the world, held)
+#ifdef RAC1_DEVTOOLS
+            fd.movie_hold = fd.movie_pic != nullptr && !rac1::mp::players_movie_mine();
+#endif
             // the boot (its own image): the host's level data is not loaded (the title's scene draws
             // its mobys through the original pass; its ties, shrubs and sky: see title_scene_draw)
             fd.title = boot_active();
@@ -4991,7 +5002,10 @@ int main(int argc, char** argv) {
             mrp_world_finish_frame();  // (the scene: waited for, its triangles and draw lists)
             mrp_lighting_frame_begin();  // (the modern lighting: off until this frame's shadow pass)
             bool world_3d = false;       // (the MRP drew the level's world this frame: the ambient particles over it)
-            if (movie_pic != nullptr) {  // a movie plays: its picture is the whole frame
+            if (movie_pic != nullptr && fd.movie_hold) {  // another player's movie (free mode): the last world picture stays
+                const FrozenFrame& disp = displayed_is_last_shown ? last_shown : displayed;
+                if (disp.valid() && disp.w == w && disp.h == h) disp.blit_to_screen();
+            } else if (movie_pic != nullptr) {  // a movie plays: its picture is the whole frame
                 movie_picture.draw(*movie_pic, mw, mh, vx, vy, vw, vh);
             } else if (fd.fade) {  // a frame of the screen fade (ADR 0012): the display buffer, the picture shown, its packets drawn over it
                 const FrozenFrame& disp = displayed_is_last_shown ? last_shown : displayed;

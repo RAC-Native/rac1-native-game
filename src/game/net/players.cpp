@@ -71,6 +71,7 @@
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/ovl/vendor_tr.h>
+#include <game/ovl/veldin_mobys.h>  // (movie_play: the testing switch RAC1_MULTIHERO_MOVIE_AT)
 #include <host/dualsense.h>
 #include <host/host_input.h>
 #include <host/quick_rings.h>
@@ -282,6 +283,17 @@ struct State {
     uint8_t p1_packet[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};  // player 1's own packet this frame (pad 1 may be another's)
     unsigned long long scene_frames = 0;  // F7: the hero frames run in scenes (all players), for the scene's end line
     unsigned long long scene_from = 0;    // F7: the game frame the scene in play began (0 none)
+    // F7 part 5 (docs/multiplayer-modes.md 15.17): a movie (game mode 1) in a room is its player's. All of these but the
+    // counters are the simulation's (from the game mode, the contexts and the frame loop only: the same on every machine) and
+    // travel in the players' net state (players_net_state, bits of the moment word)
+    int movie_owner = 0;       // the player the movie in play belongs to (0: nobody's: everybody's, as before)
+    bool movie_seen = false;   // game mode 1 seen since the movie began: its owner decided (0 or not)
+    bool movie_ctx = false;    // (label only) the owner's context was put in place for the movie (vendor_end_check puts it back)
+    int movie_origin = 0;      // the context in place when game mode 1 began (noted by the moby pass and the hero frames), 0 none
+    int scene_now = 0;         // the player of the scene in play in the world (game mode 2, scene_live), 0 none
+    int scene_last = 0;        // the player of the last scene in the world that ended
+    uint32_t scene_age = 0xffff;  // game frames since it ended (saturating)
+    unsigned long long movie_from = 0, movie_frames = 0, movie_hero_frames = 0;  // (log only: this machine's counts)
     int vendor_player = 0;         // the extra player whose context is in place for the Vendor or scene it started (0: none; 12.22, 12.24)
     bool moment_scene = false;     // that moment a scene (game mode 2 or 6), not the Vendor (5)
     bool moment_live = false;      // (F7: that scene played in the world, scene_live: nobody put beside its hero at its end)
@@ -349,6 +361,9 @@ struct State {
     unsigned long long goto_at = 0;
     int32_t scene_at_id = -1;             // testing: RAC1_MULTIHERO_SCENE_AT=<scene>@<n>, cutscene_start at player 2's n-th frame
     unsigned long long scene_at = 0;
+    int movie_at_n = -1;                  // testing: RAC1_MULTIHERO_MOVIE_AT=<movie>@<n>[:2], movie_play(<movie>) at player 2's n-th frame (:2 in its own frame)
+    unsigned long long movie_at = 0;
+    bool movie_at_p2 = false;
     bool scene_at_p2 = false;             // (`...@<n>:2`: started in player 2's own frame, its context in place: 12.24)
     unsigned long long parts_from = 0, parts_to = 0;  // RAC1_MULTIHERO_PARTS=<from>-<to>: the parts line every game frame of the range
     int kill_player = 0;              // testing: RAC1_MULTIHERO_KILL=<player>:<n>, that player lost at player 2's n-th frame
@@ -1710,6 +1725,7 @@ void scripted_put_back() {
     g.uid5_kept.clear();
 }
 bool scene_live();  // (below)
+void movie_origin_note(int who);  // (F7 part 5, below)
 void vendor_begin(int number) {
     const int32_t mode = lw(OV(0x0015f5c4));
     g.vendor_player = number;
@@ -1786,11 +1802,12 @@ void vendor_end_check() {
         }
     }
     std::fprintf(stderr, "[multihero] game frame %llu: player %d's %s ended: player 1's context back%s\n", g.game_frame,
-                 g.vendor_player, g.moment_scene ? "scene" : "menu or Vendor",
+                 g.vendor_player, g.moment_scene ? "scene" : g.movie_ctx ? "movie" : "menu or Vendor",
                  moved ? " (player 1 put beside it)" : g.moment_live ? " (in the world: player 1 stays where it is)" : "");
     g.vendor_player = 0;
     g.moment_scene = false;
     g.moment_live = false;
+    g.movie_ctx = false;
     scripted_put_back();
     upd_switch(1);
 }
@@ -1856,6 +1873,7 @@ void board_note() {
 
 void moby_update_hook(uint32_t m) {
     query_charge(m);
+    movie_origin_note(g.upd_player);  // (F7 part 5: a movie asked for by the update that ran last: its context is the movie's)
     drop_old_level();
     if (g.on == 1) board_note();
     hold_note();  // (before vendor_end_check and any switch: the previous moby's context is still in place)
@@ -2163,11 +2181,178 @@ void scene_heroes() {
     g_inside = false;
 }
 
+void movie_room_off();  // (below)
 void scene_play_set(bool on) {
     if (g.scene_play != on)
         std::fprintf(stderr, "[multihero] game frame %llu: scenes %s\n", g.game_frame,
                      on ? "in the world: the other players play on (F7)" : "hold every player again");
     g.scene_play = on;
+    if (!on) movie_room_off();
+}
+
+// F7, fifth part (docs/multiplayer-modes.md 15.17): a movie (game mode 1) in free mode's room is its player's. The movie goes on
+// in the simulation as before (decoded and timed inside the lockstep, on every machine); what changes is who it holds. The
+// player it belongs to: the one in whose context the game stood when it began (a scene's end or a menu: vendor_player), else
+// the one whose scene ended a few frames before (a talk's next record plays the movie after the scene: Novalis' president),
+// else the context of the moby update or hero frame that started it, else nobody's (everybody's, as before). Decided at the
+// movie's first game frame (players_pad) from the game mode and the contexts only: the same on every machine. The owner's
+// context is put in place as a scene it started (vendor_begin's state), so pad 1 is its packet (the movie's skip test reads
+// pad 1: only the owner's Start skips) and the others' heroes go on in their records (movie_heroes, the hook of the movie's
+// frame); the others' machines neither show its picture nor hear it (players_movie_mine, read by the host)
+std::atomic<bool> g_movie_other{false};  // this machine's player is not the movie's (read by the host's audio mix and picture)
+constexpr uint32_t kMovieAfterScene = 300;  // a movie within this many game frames of a scene's end is that scene's player's
+void movie_audio_set() {
+    g_movie_other.store(g.movie_owner != 0 && g.net_me != 0 && g.net_me != g.movie_owner, std::memory_order_relaxed);
+}
+void movie_room_off() {  // (the room ended, or this machine plays alone: the movie is everybody's again, picture and sound as before)
+    if (g.movie_owner != 0 || g.movie_seen)
+        std::fprintf(stderr, "[multihero] game frame %llu: the room ended with a movie in play: its picture and sound as before\n", g.game_frame);
+    g.movie_owner = 0;
+    g.movie_seen = false;
+    g.movie_origin = 0;
+    g.scene_now = g.scene_last = 0;
+    g.scene_age = 0xffff;
+    movie_audio_set();
+}
+void movie_decide() {
+    g.movie_seen = true;
+    g.movie_owner = 0;
+    const int origin = g.movie_origin;
+    g.movie_origin = 0;
+    g.movie_frames = g.movie_hero_frames = 0;
+    movie_audio_set();
+    if (!g.scene_play || g.on != 1) return;  // (not a room with F7 on: nothing told, as before)
+    // (off unless asked, RAC1_FREE_MOVIES=1 on EVERY machine of the room: it is the simulation's. Until the other players' machines
+    // can draw their own view while the movie plays (15.17, not done: they would hold the last picture and play blind), a movie
+    // stays everybody's, as before)
+    static const bool movies_own = [] {
+        const char* v = std::getenv("RAC1_FREE_MOVIES");
+        return v != nullptr && std::atoi(v) != 0;
+    }();
+    if (!movies_own) return;
+    const int32_t level = lw(0x0015ed84);
+    if (level == 0 || level == 0x12) {  // (Veldin's start and the finale: everyone's, as their scenes are)
+        std::fprintf(stderr, "[multihero] game frame %llu: a movie in the room on level %d: shared, everybody's (as before)\n", g.game_frame, level);
+        return;
+    }
+    int owner = 0;
+    const char* how = "";
+    if (g.vendor_player != 0) {
+        owner = g.vendor_player;
+        how = "the game stood in its context (the end of its scene, or its menu)";
+    } else if (g.scene_last != 0 && g.scene_age <= kMovieAfterScene) {
+        owner = g.scene_last;
+        how = "its scene ended a few frames before";
+    } else if (origin != 0) {
+        owner = origin;
+        how = "its context was in place where the movie began";
+    }
+    if (owner == 0) {
+        std::fprintf(stderr, "[multihero] game frame %llu: a movie in the room: no player's (nothing says whose), everybody's (as before)\n", g.game_frame);
+        return;
+    }
+    if (owner >= 2) {
+        const Player* p = player(owner);
+        if (p == nullptr || p->gone || p->moby == 0 || p->ctx[1].size() != kHeroSize) {
+            std::fprintf(stderr, "[multihero] game frame %llu: a movie in the room: player %d's, who is not placed: everybody's (as before)\n", g.game_frame, owner);
+            return;
+        }
+        if (g.vendor_player == 0) {  // (its context in place for the movie, as for a scene it started: vendor_begin's state)
+            if (g.upd_player != 1 || g_inside) {
+                std::fprintf(stderr, "[multihero] game frame %llu: a movie in the room: player %d's but player %d's context is in place: everybody's (as before)\n",
+                             g.game_frame, owner, g.upd_player);
+                return;
+            }
+            scripted_keep();
+            upd_switch(owner);
+            g.vendor_player = owner;
+            g.menu_player = owner;  // (pad 1 its packet until play again, players_pad)
+            g.menu_open = true;
+            g.menu_wait = 0;
+            g.moment_scene = false;
+            g.moment_live = false;
+            g.movie_ctx = true;
+        }
+    }
+    g.movie_owner = owner;
+    movie_audio_set();
+    std::fprintf(stderr, "[multihero] game frame %llu: a movie in the room is player %d's (%s); pad 1 is its packet, only its Start skips it%s\n",
+                 g.game_frame, owner, how, g_movie_other.load() ? "; this machine neither shows it nor hears it" : "");
+}
+void movie_end() {
+    std::fprintf(stderr, "[multihero] game frame %llu: %s ended after %llu frames: %llu other hero frames run (game mode %d)\n", g.game_frame,
+                 g.movie_owner != 0 ? ("player " + std::to_string(g.movie_owner) + "'s movie").c_str() : "the movie in the room (everybody's)",
+                 g.movie_frames, g.movie_hero_frames, static_cast<int>(lw(OV(0x0015f5c4))));
+    g.movie_seen = false;
+    g.movie_owner = 0;
+    g.movie_origin = 0;
+    g.movie_frames = g.movie_hero_frames = 0;
+    movie_audio_set();
+}
+// each game frame's start (players_pad, the mode known): the last scene's player kept for the movie that may follow it, the
+// movie's owner decided at its first frame, its end told
+void movie_step(int32_t mode) {
+    if (g.scene_age < 0xffff) ++g.scene_age;
+    if (mode == 2 && scene_live()) {
+        g.scene_now = g.vendor_player != 0 ? g.vendor_player : 1;
+    } else if (g.scene_now != 0) {
+        g.scene_last = g.scene_now;
+        g.scene_age = 0;
+        g.scene_now = 0;
+    }
+    if (mode == 1) {
+        if (!g.movie_seen) movie_decide();
+    } else if (g.movie_seen) {
+        movie_end();
+    } else if (mode == 0) {
+        g.movie_origin = 0;  // (a context noted for a movie that never reached its first frame)
+    }
+}
+// the context in place when game mode 1 begins: the moby update or the hero's frame that asked for the movie (noted until
+// players_pad decides)
+void movie_origin_note(int who) {
+    if (g.movie_seen || g.movie_origin != 0 || lw(OV(0x0015f5c4)) != 1) return;
+    g.movie_origin = who;
+}
+// The movie's frame (g_movie_heroes_hook, overlay_movie_pass before the movie player's frame): as cutscene_update's after the
+// scene's hero: the draw lists emptied, every other player's hero and camera in its own context with its own packet, the
+// particles, the frame counters. The world's mobys hold, as the game's mode holds them. From the records only: the same on
+// every machine of the room
+void movie_heroes() {
+    if (g.on != 1 || g_inside || lw(OV(0x0015f5c4)) != 1) return;
+    if (!g.movie_seen) movie_decide();  // (a movie that began in this very frame, before players_pad saw it)
+    if (g.movie_owner == 0 || !g.scene_play) return;
+    if (g.movie_frames++ == 0) {
+        g.movie_from = g.game_frame;
+        std::fprintf(stderr, "[multihero] game frame %llu: a movie in the room (player %d's): the other players play on; %s\n", g.game_frame,
+                     g.movie_owner, players_at().c_str());
+    }
+    const CostScope cost(g_cost.p2);
+    draw_lists_reset();
+    g_inside = true;
+    for (Player& p : g.ex) {
+        if (p.moby == 0 || p.gone || p.ctx[1].size() != kHeroSize) continue;
+        uint8_t packet[6];
+        if (p.number == g.vendor_player) {  // (player 1's hero is in this record: its own packet)
+            std::memcpy(packet, g.p1_packet, 6);
+        } else {
+            read_packet(p);
+            std::memcpy(packet, p.packet, 6);
+        }
+        const int32_t queued[2] = {lw(OV(0x0015f424u)), lw(OV(0x0015f428u))};
+        swap_player(p);
+        g_frame_player = p.number == g.vendor_player ? 1 : p.number;
+        pad_read_packet(kPad, packet, 6);
+        advanced_other_hero_frame();
+        render_view_setup();
+        g_frame_player = 0;
+        swap_player(p);
+        queue_own(p, queued);
+        ++g.movie_hero_frames;
+    }
+    g_inside = false;
+    particles_update();
+    frame_counters_advance();
 }
 
 // the HUD button (L3, pad bit 0x200): the bolts' and the health's elements asked for 0xb4 frames, as gameplay_frame does
@@ -2265,6 +2450,7 @@ void extra_heroes() {
     items_shared_check();
     anim_trace();
     vendor_end_check();
+    movie_origin_note(g.upd_player);  // (F7 part 5: a movie asked for by player 1's hero frame or a trigger: that context's)
     if (g.scene_from != 0 && lw(OV(0x0015f5c4)) != 2) {  // (F7: the scene in play ended)
         std::fprintf(stderr, "[multihero] game frame %llu: the scene in the room ended after %llu frames: %llu other hero frames run; %s\n",
                      g.game_frame, g.game_frame - g.scene_from, g.scene_frames, players_at().c_str());
@@ -2322,6 +2508,14 @@ void extra_heroes() {
         cutscene_start(scene);
         if (lw(OV(0x0015f5c4)) != 0) return;  // (the scene runs: the extra players wait for play)
     }
+    if (g.movie_at_n >= 0 && !g.movie_at_p2 && first.moby != 0 && first.since_place == g.movie_at) {  // (testing: a movie asked for in player 1's context, 15.17)
+        std::fprintf(stderr, "[multihero] game frame %llu: movie %d started (RAC1_MULTIHERO_MOVIE_AT)\n", g.game_frame, g.movie_at_n);
+        const int32_t n = g.movie_at_n;
+        g.movie_at_n = -1;  // (once)
+        movie_play(n);
+        movie_origin_note(g.upd_player);
+        if (lw(OV(0x0015f5c4)) != 0) return;  // (the movie runs: the extra players' frames are the movie's hook's)
+    }
     g_inside = true;
     for (Player& p : g.ex) {
         if (p.moby == 0) continue;
@@ -2360,6 +2554,14 @@ void extra_heroes() {
             g.scene_at_id = -1;  // (once)
             cutscene_start(scene);
         }
+        if (g.movie_at_p2 && g.movie_at_n >= 0 && p.number == 2 && p.since_place == g.movie_at) {  // (testing, 15.17)
+            std::fprintf(stderr, "[multihero] game frame %llu: movie %d started in player 2's frame (RAC1_MULTIHERO_MOVIE_AT)\n", g.game_frame,
+                         g.movie_at_n);
+            const int32_t n = g.movie_at_n;
+            g.movie_at_n = -1;  // (once)
+            movie_play(n);
+        }
+        movie_origin_note(p.number);  // (F7 part 5: a movie asked for in its own frame)
         if (moment_mode(lw(OV(0x0015f5c4)))) {  // (its frame opened the Vendor or started a scene: its context stays, 12.22, 12.24)
             vendor_begin(p.number);
             g_inside = false;
@@ -3902,6 +4104,7 @@ void turn_on(const char* how) {
     g.on = 1;
     g_extra_heroes_hook = extra_heroes;
     g_scene_heroes_hook = scene_heroes;
+    g_movie_heroes_hook = movie_heroes;
     g_hud_draw_hook = hud_draw_hook;
     g_jet_spawn_hook = jet_spawn_hook;
     g_draw_callback_hook = draw_callback_hook;
@@ -3975,6 +4178,11 @@ void players_frame(unsigned long long game_frame) {
         if (const char* v = std::getenv("RAC1_MULTIHERO_VENDOR_AT")) {  // (testing: player 2 opens its PDA's Vendor, 12.22)
             g.vendor_at = std::strtoull(v, nullptr, 10);
             g.vendor_at_on = true;
+        }
+        if (const char* v = std::getenv("RAC1_MULTIHERO_MOVIE_AT"); v != nullptr && std::strchr(v, '@') != nullptr) {  // (testing, 15.17)
+            g.movie_at_n = std::atoi(v);
+            g.movie_at = std::strtoull(std::strchr(v, '@') + 1, nullptr, 10);
+            if (const char* c = std::strchr(v, ':')) g.movie_at_p2 = std::atoi(c + 1) == 2;
         }
         if (const char* v = std::getenv("RAC1_MULTIHERO_SCENE_AT"); v != nullptr && std::strchr(v, '@') != nullptr) {
             g.scene_at_id = std::atoi(v);
@@ -4300,7 +4508,8 @@ void players_local(int players, int layout) {
                  kLayouts[rac1::g_split_layout]);
 }
 
-void players_scene_play(bool on) { scene_play_set(on); }  // (F7: the definition in the unnamed namespace)
+void players_scene_play(bool on) { scene_play_set(on); }
+bool players_movie_mine() { return !g_movie_other.load(std::memory_order_relaxed); }  // (F7 part 5, 15.17)  // (F7: the definition in the unnamed namespace)
 
 void players_synced_rules(bool on, const char* why) {
     // (the variables, when set, win: a run's own choice; S3, docs/multiplayer-modes.md 11. Off: the variables' again, so
@@ -5005,6 +5214,7 @@ void players_pad(uint8_t packet[6]) {
     devices_step();  // (G3b: a device chosen for a local player, before its packet is read)
     menus_step(packet);  // (a local split screen's pause menus)
     const int32_t mode = lw(OV(0x0015f5c4));
+    movie_step(mode);  // (F7 part 5, 15.17: the last scene's player kept, the movie's owner decided: pad 1 its packet below)
     for (Player& p : g.ex)
         if (p.moby != 0) ++p.pad_frames;
     if (g.menu_player == 0 && mode == 0) {
@@ -5123,6 +5333,8 @@ void players_go_alone(int keep) {
     g.apart = false;
     g_extra_heroes_hook = nullptr;
     g_scene_heroes_hook = nullptr;
+    g_movie_heroes_hook = nullptr;
+    movie_room_off();
     g_hud_draw_hook = nullptr;
     g_menu_leave_hook = nullptr;
     g_menu_guest_hook = nullptr;
@@ -5330,7 +5542,9 @@ std::vector<uint8_t> players_net_state() {
     const uint64_t loads = lvd::registry_loads();
     put_u64(b, kNetStateVersion);
     for (int64_t v : {int64_t(g.menu_player), int64_t(g.menu_wait), int64_t(g.menu_open), int64_t(g.vendor_player),
-                      int64_t(g.moment_scene) | (g.moment_live ? 2 : 0), int64_t(g.upd_player), int64_t(g_extra_view_centres)})
+                      int64_t(g.moment_scene) | (g.moment_live ? 2 : 0) | (g.movie_seen ? 4 : 0) | (int64_t(g.movie_owner) << 4) |
+                          (int64_t(g.scene_last) << 8) | (int64_t(g.scene_now) << 12) | (int64_t(g.scene_age) << 16) |
+                          (int64_t(g.movie_origin) << 32), int64_t(g.upd_player), int64_t(g_extra_view_centres)})
         put_u64(b, static_cast<uint64_t>(v));
     std::vector<uint8_t> centres(sizeof g_extra_view_centre);
     std::memcpy(centres.data(), g_extra_view_centre, centres.size());
@@ -5393,6 +5607,14 @@ bool players_set_net_state(const std::vector<uint8_t>& b) {
     g.vendor_player = static_cast<int>(v[3]);
     g.moment_scene = (v[4] & 1) != 0;
     g.moment_live = (v[4] & 2) != 0;  // (F7, 15.14: bit 1, older hosts send 0)
+    // (F7 part 5, 15.17: the movie's owner and the last scene's player in the same word; an older host sends 0: no movie's owner)
+    g.movie_seen = (v[4] & 4) != 0;
+    g.movie_owner = static_cast<int>((v[4] >> 4) & 15);
+    g.scene_last = static_cast<int>((v[4] >> 8) & 15);
+    g.scene_now = static_cast<int>((v[4] >> 12) & 15);
+    g.scene_age = static_cast<uint32_t>((v[4] >> 16) & 0xffff);
+    g.movie_origin = static_cast<int>((v[4] >> 32) & 15);
+    movie_audio_set();
     g.upd_player = static_cast<int>(v[5]);
     g_extra_view_centres = static_cast<int>(v[6]);
     std::memcpy(g_extra_view_centre, centres.data(), centres.size());

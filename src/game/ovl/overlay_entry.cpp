@@ -58,6 +58,7 @@
 namespace rac1 {
 
 uint8_t g_host_pad_packet[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
+MovieHeroesHook g_movie_heroes_hook = nullptr;  // (frame_stages.h: free mode's movie, the other players play on; null alone)
 
 // The EE timer T1 the loop reads (BUSCLK / 256 since the frame's start: 0x2580 an NTSC frame): the host's
 // model of an ideal PS2 whose EE takes no time (runtime/ee/ee_timer.h): it moves 0x2580 at each
@@ -758,6 +759,7 @@ bool movie_update_over() { return lw(OV(0x0015f5d8)) != 0; }
 // (overlay_frame_end) and `done` set. False when the game quits (0x15f570).
 // orig: (host) a part of 0x00245c28's pass in game mode 1 (0x245fc0 .. its end)
 bool overlay_movie_pass(bool& done) {
+    if (g_movie_heroes_hook != nullptr) g_movie_heroes_hook();  // (free mode: a movie is its player's, the others play on, F7 part 5; null alone)
     movie_mode_update();
     done = movie_update_over();
     g_movie_pass = !done;
