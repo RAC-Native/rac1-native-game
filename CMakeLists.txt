@@ -108,7 +108,7 @@ set(RAC_GAME_MODULES pad platform io audio vk_safety profiler jobs vk verify ps2
 # (the multiplayer, on the main menu and in the pause menu: src/game/net/ over the engine's net module. OFF leaves it out)
 option(RAC1_NET_LOBBY "the multiplayer: online and split screen (the engine's net module)" ON)
 if(RAC1_NET_LOBBY)
-    list(APPEND RAC_GAME_MODULES net)
+    list(APPEND RAC_GAME_MODULES net world)  # (world: the levels' flags as facts, shared between planets: progress_map.cpp)
 endif()
 # (the profiler's stages, workers, parts and options: R&C1's file, also on the game's include path as <rac_game/...>)
 set(RAC_GAME_PROFILER_ZONES ${CMAKE_CURRENT_SOURCE_DIR}/src/rac_game/profiler_zones.def)

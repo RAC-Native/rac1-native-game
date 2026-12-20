@@ -31,7 +31,10 @@ void progress_map_set_replace(bool replace);
 // before a game frame, in play (not on the title, not while a level loads): the events polled applied, then each byte
 // that grew since the last look recorded, then the testing poke (RAC1_PROGRESS_POKE=frame:kind:id:value: the byte set as
 // the game would set it, so that the next look records it)
-void progress_map_frame(rac::net::Progress& progress, unsigned long long game_frame, bool apply = true, int room_lead = -1);
+// `me`: this machine's member (in a room, the room's host records the room's facts)
+void progress_map_frame(rac::net::Progress& progress, unsigned long long game_frame, bool apply = true, int room_lead = -1, int me = -1);
+// a state taken from another machine (a join, a room, a resync): the levels' rows as they now are are no one's new facts here
+void progress_map_state_taken();
 // Shared mode (20 December 2026, Daino): the weapons, the gold weapons, the ammo and the bolts are everyone's too, on any planet.
 // The weapons as the other kinds (OR); the bolts and each item's ammo as every member's counts of what came in and went out
 // (kinds 8 and 9, the max), each machine applying the others' growth as a difference. On at a Shared start, `me` this machine's

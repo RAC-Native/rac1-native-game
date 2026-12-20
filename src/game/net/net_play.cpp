@@ -1322,6 +1322,7 @@ void enter_playing() {
         }
         g.controls_state.clear();
     }
+    progress_map_state_taken();  // (the levels' rows came with the state: no one's new facts here, docs/world.md)
     // (drop-in, a host that started alone: the console clock fixed from now too, for a machine joining later)
     if (g.drop_in && lead() && g.clock_base == 0)
         g.clock_base = static_cast<uint64_t>(g_host_clock_fixed != 0 ? g_host_clock_fixed : std::time(nullptr));
@@ -2591,7 +2592,8 @@ bool net_game_frame(unsigned long long game_frame) {
                 std::fflush(stdout);
             }
         }
-        if (g.progress && !g.progress_hold) progress_map_frame(*g.progress, game_frame, g.room == 0, g.room != 0 ? int(g.room_host) : -1);
+        if (g.progress && !g.progress_hold) progress_map_frame(*g.progress, game_frame, g.room == 0, g.room != 0 ? int(g.room_host) : -1,
+                                                                 int(g.session->member()));
         room_give_events();  // (F4d: the room's host numbers the events from elsewhere)
         presence_frame(game_frame);
     } else if (coop_events()) {

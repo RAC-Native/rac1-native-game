@@ -1268,3 +1268,36 @@ during the flight would replace a load still in progress, so the transfer stays 
   356 pages in 574 KB, where 465 pages took 1861 KB raw.
 - Not changed: the room's host still spends about 50 to 170 ms of one frame serving the state. That time goes to the
   pages' hashes and the packing.
+
+### 15.23 Built: the levels' rows as the world's facts (rac1, 20 December 2026)
+
+Phase 2 of the shared world (the engine's docs/world.md; phase 0's scan in rac1-scratch/flag-readers). Rows 3004, 3005 and 3006
+of every level are no longer kind 10's bytes. They are `rac::world::Facts` rows, one Progress kind each:
+
+| Kind | Row | Rule | What |
+| --- | --- | --- | --- |
+| 11 | 3004 at 0x14c050, 16 B a level | kGrow | a level's doors, items, checkpoints (0xff: done) |
+| 12 | 3005 at 0x14c190, 256 B a level | kBits | a bit a placement uid: gone for good. 655, 1038 and Quartu's 233 / 491 clear bits again |
+| 13 | 3006 at 0x14d590, 256 B a level | kGrow | a level's group counts |
+
+Kind 10 keeps the game's rows 20, 1004, 1005 and the levels' 3001, 4001 and 4002 (OR, held for the level played here).
+
+- **No working copy in the store.** The game writes all three rows in their save place at once. 0x15fc88 is 3004's slice as
+  it was when the level loaded: level_setup_body copies it, and class 830, the doors and the infobot compare it with the
+  row to tell "done during this visit". 0x1ba4d0 holds the 3005 bits set during this visit: the level's setup clears it, and
+  moby_drop_bolts, the checkpoints and the floor switches set it with the row. So a fact from elsewhere is written in the
+  row alone. On the loaded level, the readers that compare take it as done during this visit, and a 3005 bit goes to
+  0x1ba4d0 as well (`world_live`).
+- **When.** Alone, a fact is applied when it is polled. In a room, it is applied at the room's tick (F4d), and only the
+  room's host records the room's own facts. A state taken from another machine (a join, a room, a resync) rebases the store
+  (`progress_map_state_taken`), so the rows that came with it are no one's new facts.
+- **The session's start.** The host gives every word it has. A joining guest takes the session's words (F3e), its own that
+  the session lacks cleared.
+- **Leaving a level.** `Leave::kKeep`: the store's words stay in the row.
+- **Classes that read their row only when they spawn** (phase 0's 12). Now, on the loaded level, the Veldin finale's
+  breakable 885 and Umbris's lava platform 1069 are retired when their byte becomes 0xff elsewhere. The others show it at
+  the next visit: the Blarg bridge 1028, the cut ships, the Batalia shuttle, Rilgar 855, Clank's pad, switch 1038, pickup 437,
+  the sandmouse, mover 631 and walker 857. Their spawn code builds children or picks a route, so doing it again live needs
+  each class's own reaction.
+- **Testing:** `RAC1_WORLD_POKE=<frame>:<row>:<level>:<n>:<value>` writes a row as the game would. tests/worldfacts.sh: three
+  players on Novalis, Kerwan and Aridia.
