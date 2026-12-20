@@ -2,6 +2,7 @@
 // pages. Keep the table in disc order so its parallel help and picture arrays
 // stay valid, and translate only the visual index.
 #include <game/enhance/options_ui.hpp>
+#include <game/enhance/ee_text.h>  // (the menus' strings as the PS2's bytes)
 #include <host/menu_pointer.h>
 #include <game/enhance/advanced.h>
 #include <game/enhance/controls.h>
@@ -437,16 +438,17 @@ void icon(int id, int x, int y, bool focus, int scale = 1) {
 void text(int x, int y, int width, const std::string& str, bool focus = false, bool big = false) {
     if (str.empty()) return;
     uint32_t addr = ee_stack_alloc(0x200);
-    auto s = static_cast<char*>(ee_ram_ptr(addr));
-    std::strncpy(s, str.c_str(), 511);
-    s[511] = 0;
-    int n = static_cast<int>(std::strlen(s));
+    std::string s = str.substr(0, 511);
+    ee_put_text(addr, s, 0x200);
+    int n = static_cast<int>(std::strlen(s.c_str()));
     if (big && text_width_big(addr, -1) > width) big = false;
     if (text_width_small(addr, -1) > width) {
         // Device names are supplied by the OS and can be arbitrarily long.
         while (n > 3 && text_width_small(addr, -1) > width) {
             --n;
-            std::memcpy(s + n - 3, "...", 4);
+            s.resize(static_cast<size_t>(n - 3));
+            s += "...";
+            ee_put_text(addr, s, 0x200);
         }
     }
     if (n > 0) {
@@ -462,7 +464,7 @@ void caption_text(int cx, int cy, int width, const std::string& label, bool focu
     auto split = label.find(' ');
     if (split != std::string::npos && label.size() < 512) {
         uint32_t addr = ee_stack_alloc(0x200);
-        std::memcpy(ee_ram_ptr(addr), label.c_str(), label.size() + 1);
+        ee_put_text(addr, label, 0x200);
         int advance = text_width_small(addr, -1);
         ee_stack_free(0x200);
         if (advance > width) {
@@ -475,7 +477,7 @@ void caption_text(int cx, int cy, int width, const std::string& label, bool focu
 }
 std::string game_text(int id) {
     uint32_t s = sub_00203ad8(id);
-    return s ? static_cast<const char*>(ee_ram_ptr(s)) : "";
+    return s ? ee_get_text(s) : "";
 }
 void heading(const std::string& name, bool choose) {
     panel(title_box);
@@ -622,13 +624,11 @@ void help(const std::string& message, int width) {
     std::string lines[3];
     int row = 0;
     uint32_t addr = ee_stack_alloc(0x200);
-    auto s = static_cast<char*>(ee_ram_ptr(addr));
     for (size_t start = 0; start < message.size();) {
         auto end = message.find(' ', start);
         auto word = message.substr(start, end - start);
         auto line = lines[row].empty() ? word : lines[row] + " " + word;
-        std::strncpy(s, line.c_str(), 511);
-        s[511] = 0;
+        ee_put_text(addr, line, 0x200);
         if (text_width_small(addr, -1) > width && row < 2)
             lines[++row] = word;
         else
