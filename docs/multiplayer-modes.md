@@ -1145,6 +1145,40 @@ Runs to make (headless pair, Shared mode, Novalis, level 1; `room_run` of tests/
   before; (f7s) single player's hash and a Co-op pair as before.
 - (f7t) Daino, windowed: player 2 sees its movie and hears it; player 1 sees the last picture held and hears nothing of the movie.
 
+### 15.19 Built: a room's movie shown, the game goes on (rac1, 20 December 2026; a prototype)
+
+Daino's ask (20.12): an Infobot's movie in a room should not stop everybody; the other players see it on the Infobot. Done for
+`movie_play`'s movies asked for by an object (the Infobots' after their scene, the ship's) in free mode's rooms with F7 on;
+`RAC1_ROOM_MOVIES=0` on every machine turns it off. Single player, local split screen and Co-op are untouched (`spsame` alike).
+
+- **No game mode 1.** `g_movie_play_hook` (frame_stages.h, from `movie_play` before `movie_start`) takes the movie: no sound or
+  music stopped, no fade, no GS memory stored, the game goes on in mode 0 for every player.
+- **Whose it is**: as 15.17: the player in whose context the game stood, else the player whose scene ended up to 300 frames
+  before (the Infobot's scene), else the one whose context asked for it (the moby pass's nearest player).
+- **What waits**: the object that asked for it (`g_moby_held`: the visible pass leaves it out, as mode 1 holds it), so its next
+  step (the Infobot's second scene) comes at the movie's end; the owner's hero: its packets idle (`room_movie_input`). The owner's
+  Start pressed again skips it, for everybody, at the next frame.
+- **Its length**: the last GOP time code of the PSS (`movie_hw_last_time_code`) plus half a second, at 60 game frames a second:
+  the same on every machine. The decoder's own end is not used (a machine's decoding never decides anything).
+- **The host's part**: every machine opens the movie (`movie_player_open`) and decodes the pictures due. The owner's machine
+  shows them whole (`movie_hw_show`: its frame is a movie's) and lowers the world's sound under it (x 0.3). The others' draw
+  the picture over the world, facing the view, 2 x 1.5 units round the object (1.2 above it; the testing switch's: 2.5 above the
+  owner's hero), not past 60 units (`players_room_screen`, orig_main), with its sound by the distance (whole within 6, nothing
+  past 40).
+- **Joining mid-movie**: the movie (owner, object, disc place, length, frames gone, Start state) is in the players' net state
+  (version 6). Who joins holds the same, decodes up to now and lets the sound before now go.
+
+Logs: `movie N is player P's (why), shown in the room: F frames, the game goes on`, `player P's Start skips its movie`,
+`player P's movie N (shown in the room) ended after E of F frames: why`, `joined mid-movie: ...`.
+
+Test: rac1-scratch/mp-audit/tests/roommovie.sh (`RAC1_MULTIHERO_MOVIE_AT=3@300[:2]`; `BJOIN=` a third machine joins during it).
+Runs of 20.12: player 1's and player 2's movie, 2895 frames on both, same end, the other player walking and jumping through it,
+0 desyncs; a third machine joined 39 frames in and ended it with the others.
+
+Not done: the picture is drawn over everything (no depth test: seen through walls within 60 units) and is a flat rectangle facing
+the view, not the Infobot's own hologram; a talk's movie (Novalis' president, `talk_step` at its end) and the level exit's story
+movies go on as before; the owner's hero can still be hit while it waits.
+
 ## 16. A later mode: independent (Daino, 2026-12-11)
 
 Each player plays their own game: their own progress, weapons, bolts, everything. Nothing is shared. Players only see

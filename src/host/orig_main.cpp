@@ -156,6 +156,7 @@
 #include <game/render/render_toggles.h>
 #include <game/render/gl_draws.h>
 #include <game/render/render_view.h>
+#include <glm/gtc/type_ptr.hpp>
 #include <game/render/frame_extrap.inc>
 #include <game/render/shader_manager.h>
 #include <game/render/sky_render.h>
@@ -400,6 +401,19 @@ void vsync_passed() {
     snd989_movie_gain(movie_gl, movie_gr);  // (the IRX's volumes of the movie's voices, not unity)
 #ifdef RAC1_DEVTOOLS
     if (!rac1::mp::players_movie_mine()) movie_gl = movie_gr = 0.0f;  // (free mode, F7 part 5: another player's movie is not heard here; its samples are still taken, the player's clock goes on)
+    {  // (free mode's room: a movie shown, 15.19: another player's heard by the distance; one's own over the world's sound, lowered)
+        float rg = 1.0f;
+        bool mine = false;
+        if (rac1::mp::players_room_movie(rg, mine)) {
+            movie_gl *= rg;
+            movie_gr *= rg;
+            if (mine) {
+                for (int k = 0; k < 800 * 2; ++k) pcm[k] = static_cast<int16_t>(pcm[k] * 0.3f);
+                if (fp != nullptr)
+                    for (int k = 0; k < 800 * 2; ++k) fp[k] *= 0.3f;
+            }
+        }
+    }
 #endif
     int16_t movie[800 * 2];
     const int movie_frames = movie_hw_audio_take(movie, 800);
@@ -1646,6 +1660,41 @@ struct MoviePicture {
     void vk_reset() {
         if (vk_tex.image != VK_NULL_HANDLE) rac1::vk::destroy_image_now(vk_tex);
         if (rac1::vk::is_active()) w = h = 0;
+    }
+    // the picture over the rectangle x0..x1, y0 (its bottom)..y1 (its top) of the frame (the viewport's coordinates)
+    void draw_rect(const std::vector<uint8_t>& rgba, int pw, int ph, int x0, int y0, int x1, int y1) {
+        if (rac1::vk::is_active()) {
+            if (vk_tex.image == VK_NULL_HANDLE || pw != w || ph != h) {
+                if (vk_tex.image != VK_NULL_HANDLE) rac1::vk::destroy_image_now(vk_tex);
+                w = pw;
+                h = ph;
+                rac1::vk::create_image(static_cast<uint32_t>(w), static_cast<uint32_t>(h), VK_FORMAT_R8G8B8A8_UNORM,
+                                       VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                                       VK_IMAGE_ASPECT_COLOR_BIT, vk_tex);
+            }
+            rac1::vk::upload_image_2d(vk_tex, rgba.data(), rgba.size());
+            rac1::vk::blit_image(vk_tex, 0, 0, w, h, rac1::vk::main_color_image(), x0, y1, x1, y0, VK_FILTER_LINEAR, VK_IMAGE_ASPECT_COLOR_BIT,
+                                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            return;
+        }
+        if (fbo == 0) {
+            glGenFramebuffers(1, &fbo);
+            glGenTextures(1, &tex);
+            rac1::prof::gl_track_n(rac1::prof::kGlTexture, 1, &tex, "Room movie picture");
+        }
+        glBindTexture(GL_TEXTURE_2D, tex);
+        if (pw != w || ph != h) {
+            w = pw;
+            h = ph;
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+        }
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+        glBlitFramebuffer(0, 0, w, h, x0, y1, x1, y0, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
     }
     void draw(const std::vector<uint8_t>& rgba, int pw, int ph, int vx, int vy, int vw, int vh) {
         const int cw = static_cast<int>(static_cast<float>(vw) / g_view_widen);  // (4:3 in widescreen)
@@ -3770,6 +3819,11 @@ int main(int argc, char** argv) {
     FrozenFrame last_shown;  // the last frame of the game drawn (not a menu's, a fade's, a movie's): the frame buffer a store reads
     bool displayed_is_last_shown = false;
     MoviePicture movie_picture;
+#ifdef RAC1_DEVTOOLS
+    MoviePicture room_picture;  // (free mode's room: another player's movie shown on its object, docs/multiplayer-modes.md 15.19)
+    std::vector<uint8_t> room_rgba;
+    uint64_t room_serial = 0;
+#endif
     auto last = std::chrono::steady_clock::now();
     auto next = last;
     double game_time = 0.0;  // game frames owed (60 a second at speed 1)
@@ -5238,6 +5292,41 @@ int main(int argc, char** argv) {
                                 hm ? lbu(hm + 0x23) : 0, hm ? lwu(hm + 0x3c) : 0, hm ? lh(hm + 0x32) : 0, in_scene, sm ? sm->tint[3] : 0, sm ? sm->far_lod : 0, sm ? sm->deferred : 0);
                 }
                 fprof.mark(5);
+#ifdef RAC1_DEVTOOLS
+                // (free mode's room: another player's movie on the object that shows it, 15.19: a picture facing the view, 2 x 1.5
+                // units round its point, drawn over the world; not past 60 units, nor behind the view)
+                if (movie_pic == nullptr && !fd.fade_held && !menu_mode && !title && !fd.exiting) {
+                    int rw = 0, rh = 0;
+                    float at[3];
+                    if (rac1::mp::players_room_screen(room_rgba, rw, rh, at, room_serial) && rw > 0 && rh > 0 &&
+                        room_rgba.size() >= static_cast<size_t>(rw) * static_cast<size_t>(rh) * 4) {
+                        float vp[16];
+                        mrp_world_view_proj(vp);
+                        const glm::mat4 VP = glm::make_mat4(vp), V = render_view_matrix();
+                        const glm::vec3 c(at[0], at[1], at[2]);
+                        const glm::vec3 right(V[0][0], V[1][0], V[2][0]), up(V[0][1], V[1][1], V[2][1]);
+                        const glm::vec4 cc = VP * glm::vec4(c, 1.0f);
+                        if (cc.w > 0.5f && cc.w < 60.0f) {
+                            auto px = [&](const glm::vec3& p, float& x, float& y) {
+                                const glm::vec4 q = VP * glm::vec4(p, 1.0f);
+                                x = static_cast<float>(vx) + (q.x / q.w * 0.5f + 0.5f) * static_cast<float>(vw);
+                                y = static_cast<float>(vy) + (q.y / q.w * 0.5f + 0.5f) * static_cast<float>(vh);
+                            };
+                            float lx, ly, rx, ry, bx, by, tx, ty;
+                            px(c - right, lx, ly);
+                            px(c + right, rx, ry);
+                            px(c - up * 0.75f, bx, by);
+                            px(c + up * 0.75f, tx, ty);
+                            const int x0 = static_cast<int>(std::min(lx, rx)), x1 = static_cast<int>(std::max(lx, rx));
+                            const int y0 = static_cast<int>(std::min(by, ty)), y1 = static_cast<int>(std::max(by, ty));
+                            if (x1 - x0 >= 4 && y1 - y0 >= 3 && x1 > vx && x0 < vx + vw && y1 > vy && y0 < vy + vh)
+                                room_picture.draw_rect(room_rgba, rw, rh, x0, y0, x1, y1);
+                            if (rac1::vk::is_active()) rac1::vk::set_viewport(vx, vy, vw, vh);
+                            else glViewport(vx, vy, vw, vh);
+                        }
+                    }
+                }
+#endif
                 // (the MRP's 3D effects in the primitives' order, the GS replica's runs between them; those before the moby pass drawn above)
                 if (fx_external && movie_pic == nullptr && !fd.fade_held) {
                     RAC1_PROF_ZONE(kEffects);

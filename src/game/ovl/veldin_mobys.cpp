@@ -3,6 +3,7 @@
 // Header veldin_mobys.h.
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
+#include <game/ovl/frame_stages.h>
 #include <game/ovl/veldin_mobys.h>
 
 #include <game/ovl/ovl_reloc.h>
@@ -276,6 +277,7 @@ void movie_play(int32_t n) {
         return;
     }
     if (hero_view().respawn != 0) return;
+    if (g_movie_play_hook != nullptr && g_movie_play_hook(sector, size, lwu(0x0015ed88), n)) return;  // (host: a room's movie, frame_stages.h)
     movie_start(sector, size, lwu(0x0015ed88));
 }
 

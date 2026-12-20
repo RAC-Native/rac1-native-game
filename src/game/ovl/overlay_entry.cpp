@@ -59,6 +59,8 @@ namespace rac1 {
 
 uint8_t g_host_pad_packet[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
 MovieHeroesHook g_movie_heroes_hook = nullptr;  // (frame_stages.h: free mode's movie, the other players play on; null alone)
+MoviePlayHook g_movie_play_hook = nullptr;  // (frame_stages.h: a room's movie shown, the game goes on; null alone)
+uint32_t g_moby_held = 0;                  // (frame_stages.h: the object waiting for a room's movie)
 
 // The EE timer T1 the loop reads (BUSCLK / 256 since the frame's start: 0x2580 an NTSC frame): the host's
 // model of an ideal PS2 whose EE takes no time (runtime/ee/ee_timer.h): it moves 0x2580 at each

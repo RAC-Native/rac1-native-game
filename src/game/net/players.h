@@ -67,6 +67,12 @@ void players_scene_play(bool on);
 // this machine's: the host then does not show the movie's picture (the last world picture stays) nor mix its sound in. True
 // otherwise (alone, a movie nobody's or this machine's player's). Readable from any thread
 bool players_movie_mine();
+// a room's movie shown (docs/multiplayer-modes.md 15.19): another player's movie shown on its object here: its latest picture
+// (rgba, w x h; copied only when `serial` differs, which it then takes) and the point it is shown at (the world's). False: none
+bool players_room_screen(std::vector<uint8_t>& rgba, int& w, int& h, float at[3], uint64_t& serial);
+// a room's movie playing: its sound's gain here (1 this machine's player's own, else by the distance) and whether it is this
+// machine's player's (shown whole). False: none. Readable from any thread
+bool players_room_movie(float& gain, bool& mine);
 // a player down in the countdown: the game frames until it is back (0: at the next check), -1 not down or no countdown
 int players_down_left(int player);
 // player `player`'s packet (2..) for the next gameplay frame (the 6 bytes of g_host_pad_packet's form)
