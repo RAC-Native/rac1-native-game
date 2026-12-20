@@ -40,6 +40,7 @@ std::atomic<bool> g_alone_ok{true};
 std::atomic<uint64_t> g_alone_total{0};
 std::atomic<double> g_step_t0_ms{0.0};  // (the game step the game's thread is in: its start, 0 between steps)
 uint64_t g_alone_runs = 0;
+uint64_t g_dropped = 0;               // the game's vsyncs run and not played (a backlog past the queue's bound)
 
 double now_ms() { return static_cast<double>(OSTicksToMicroseconds(OSGetSystemTime())) / 1000.0; }
 
@@ -101,10 +102,44 @@ int iop_main(int, const char**) {
             continue;
         }
         bool did = false;
+        // a backlog of the game's vsyncs (built up once, after a stall the game's thread caught up: it then stays, the game and
+        // the voices both at 60 vsyncs a second) is sound played late, ~16 ms each (Veldin: 15 queued, ~250 ms behind the
+        // picture on top of the lead). The fewest queued over half a second: past queue_max for all of it (not a catch-up's
+        // burst, which drains by itself), the oldest beyond it are run (the IOP's state goes on) and not played - a skip
+        // forward once, as a resync's, instead of the delay kept. RAC1_WIIU_AUDIO_QUEUE_MAX=<n> (0: off, the backlog played)
+        static const int queue_max = std::getenv("RAC1_WIIU_AUDIO_QUEUE_MAX") != nullptr ? std::atoi(std::getenv("RAC1_WIIU_AUDIO_QUEUE_MAX")) : 3;
+        static int window = 0, fewest = 1 << 30;
+        if (queue_max > 0) {
+            const int q = rac1::snd989_mirror_queued();
+            if (q < fewest) fewest = q;
+            if (++window >= 30) {
+                for (int extra = fewest - queue_max; extra > 0 && rac1::snd989_mirror_next(buf, nullptr, 2); --extra) ++g_dropped;
+                window = 0;
+                fewest = 1 << 30;
+            }
+        }
         if (rac1::snd989_mirror_next(buf, nullptr, 2)) {
             write_frame(buf, kFrame);
             last = now_ms();
             did = true;
+            // (testing, RAC1_WIIU_AUDIO_STATS=1: every 60 frames written, the writer's lead and the vsyncs still queued - the
+            // sound's delay behind the game is about lead + queued game frames)
+            static const bool stats = std::getenv("RAC1_WIIU_AUDIO_STATS") != nullptr;
+            static int written = 0;
+            static uint32_t lead_max = 0;
+            static int queued_max = 0;
+            if (stats) {
+                const uint32_t l = lead();
+                const int q = rac1::snd989_mirror_queued();
+                if (l > lead_max) lead_max = l;
+                if (q > queued_max) queued_max = q;
+                if (++written % 60 == 0) {
+                    std::printf("[audio] lead %.1f ms (max %.1f), queued %d (max %d), resyncs %llu, dropped %llu\n", l / 48.0, lead_max / 48.0, q,
+                                queued_max, static_cast<unsigned long long>(g_resyncs), static_cast<unsigned long long>(g_dropped));
+                    lead_max = 0;
+                    queued_max = 0;
+                }
+            }
         }
         if (did) {
             if (run != 0) {
