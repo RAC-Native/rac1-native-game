@@ -5216,6 +5216,12 @@ void players_pad(uint8_t packet[6]) {
     if (g.on == 1 && lw(OV(0x0015f5c4)) == 0)
         for (Player& p : g.ex)
             if (std::vector<uint8_t>& c = p.ctx[range_of(kCamEffects)]; c.size() == kCamEffectsSize) std::memset(c.data() + 0xc0, 0, 4);
+    // (player 1's too, in place, with one drawing a machine (the network): cameras_keep puts every camera range back after the
+    // drawing, so the drawing's emptying never stayed. The list filled up (3) with the frames' first effects and stayed so: the
+    // modern aim's reticle left on the view after the aim, seen by the other machine when it drew player 1's view, and the
+    // other effects (the lock-ons' rings) refused, playtest of 19.12. In every game mode, as the keeping is)
+    if (g.on == 1 && g.one_drawing)
+        if (const uint32_t at = g.at[range_of(kCamEffects)]; at != 0) sw(at + 0xc0, 0);
     if (g.on != 1) return;
     std::memcpy(g.p1_packet, packet, 6);  // (F7: player 1's own, for its hero when another player's scene holds pad 1)
     vendor_end_check();

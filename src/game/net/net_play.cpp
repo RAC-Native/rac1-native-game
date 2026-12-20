@@ -1351,9 +1351,16 @@ Served serve_member(uint8_t member, const std::vector<uint8_t>& req, const Servi
     const StateSource src = state_source(false);  // (the engine's page state, 9.23)
     const std::vector<uint32_t> differ = state_pages_differing(src, req.data() + 8, s.n);
     bool ok = true;
+    // (packed, about 2.3 times smaller, only for a member that agreed engine.state_pack: an older one misreads a packed
+    // block. A guest serving a room's state to another guest sends it through the host: raw, as that guest's agreement is
+    // with the host, not with this machine)
+    const bool packed = (g.session->is_host() || member == kHostMember) && g.session->state_pack_with(member);
+    size_t bytes = 0;
     for (size_t at = 0; at < differ.size() && ok; at += kPagesPerBlock) {
-        const std::vector<uint8_t> body = state_pages_block(src, differ, at, kPagesPerBlock);
+        const std::vector<uint8_t> body = packed ? state_pages_block_packed(src, differ, at, kPagesPerBlock)
+                                                 : state_pages_block(src, differ, at, kPagesPerBlock);
         ok = g.session->send_block(member, kMsgPages, body.data(), body.size());
+        bytes += body.size();
     }
     if (!ok || !g.session->send_block(member, kMsgCard, s.card.data(), s.card.size()) ||
         (g.driver == NetDriver::kHeroes && !g.session->send_block(member, kMsgParts, s.parts.data(), s.parts.size())) ||
@@ -1371,6 +1378,7 @@ Served serve_member(uint8_t member, const std::vector<uint8_t>& req, const Servi
     done.insert(done.end(), s.sound.begin(), s.sound.end());
     g.session->send(member, Channel::kReliable, kMsgDone, done.data(), done.size());
     g.pages_moved += sent;
+    std::printf("[net] member %u: %u pages in %zu KB (%s)\n", static_cast<unsigned>(member), sent, bytes / 1024, packed ? "packed" : "raw");
     return Served::kServed;
 }
 
@@ -1433,10 +1441,12 @@ bool joins_at(uint32_t tick) {
                 }
                 s.heroes = players_net_state();
             }
+            const uint64_t t0 = now_us();
             const Served r = serve_member(j.member, req->second, s, false);
             g.requests.erase(req);
-            std::printf("[net] tick %u: member %u %s (%llu pages)\n", tick, static_cast<unsigned>(j.member),
-                        r == Served::kServed ? "served its state" : "refused", static_cast<unsigned long long>(g.pages_moved));
+            std::printf("[net] tick %u: member %u %s (%llu pages, %llu ms; the stream goes on while it travels)\n", tick, static_cast<unsigned>(j.member),
+                        r == Served::kServed ? "served its state" : "refused", static_cast<unsigned long long>(g.pages_moved),
+                        static_cast<unsigned long long>((now_us() - t0) / 1000));
             std::fflush(stdout);
             // (the other guests: the same tick's work, before the tick is complete)
             std::vector<uint8_t> body(12);
@@ -1609,9 +1619,14 @@ const char* phase_name(Phase p);
 Phase g_logged = Phase::kOff;
 void log_phase(unsigned long long game_frame) {
     if (g.phase == g_logged) return;
+    // (the time the phase before lasted: a join's hashes, transfer and apply in a player's log, 20.12, the lag of a join)
+    static uint64_t s_since = 0;
+    const uint64_t t = now_us();
+    const unsigned long long took = s_since != 0 && g_logged != Phase::kOff ? (t - s_since) / 1000 : 0;
+    s_since = t;
     g_logged = g.phase;
-    std::printf("[net] game frame %llu: %s%s%s (pages moved %llu)\n", game_frame, phase_name(g.phase), g.message.empty() ? "" : ": ",
-                g.message.c_str(), static_cast<unsigned long long>(g.pages_moved));
+    std::printf("[net] game frame %llu: %s%s%s (pages moved %llu; %llu ms in the phase before)\n", game_frame, phase_name(g.phase),
+                g.message.empty() ? "" : ": ", g.message.c_str(), static_cast<unsigned long long>(g.pages_moved), took);
     std::fflush(stdout);
 }
 

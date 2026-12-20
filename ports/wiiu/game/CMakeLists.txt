@@ -116,7 +116,7 @@ target_include_directories(imgui INTERFACE ${DEPS}/imgui-src ${DEPS}/imgui-src/b
 target_compile_definitions(imgui INTERFACE IMGUI_IMPL_OPENGL_LOADER_GLAD=1 IMGUI_IMPL_VULKAN_USE_VOLK=1)
 set(RAC_GAME_ID 1)
 set(RAC_GAME_NAME rac1)
-set(RAC_GAME_ENGINE_VERSION 0.1.2)  # (the engine release engine/ is pinned to: the same as the project's CMakeLists.txt)
+set(RAC_GAME_ENGINE_VERSION 0.1.4)  # (the engine release engine/ is pinned to: the same as the project's CMakeLists.txt)
 set(RAC_GAME_APP_NAME rac1-native)
 set(RAC_GAME_ENV_PREFIX RAC1_)
 set(RAC_GAME_NAMESPACE rac1)
