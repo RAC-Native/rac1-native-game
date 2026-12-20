@@ -158,6 +158,20 @@ else()
 endif()
 
 target_link_libraries(opengoal_989snd PRIVATE rac::platform)  # (rac/platform/per_thread.h, header only)
+# The online list's HTTPS (rac/net/https.cpp, RAC_NET_WIIU_CURL): devkitPro's wiiu-curl over wiiu-mbedtls, linked in when they are
+# installed (dkp-pacman -S wiiu-curl wiiu-mbedtls); without them the online list says it cannot be used and LAN / direct
+# addresses still work. The certificates: cacert.pem next to the game on the SD (RAC_NET_CA_FILE)
+find_package(PkgConfig QUIET)
+if(PkgConfig_FOUND)
+    pkg_check_modules(RAC1_WIIU_CURL QUIET IMPORTED_TARGET libcurl)
+endif()
+if(RAC1_WIIU_CURL_FOUND)
+    target_compile_definitions(rac_net PRIVATE RAC_NET_WIIU_CURL=1)
+    target_link_libraries(rac_net PUBLIC PkgConfig::RAC1_WIIU_CURL)
+    message(STATUS "rac1 Wii U: the online list over libcurl ${RAC1_WIIU_CURL_VERSION}")
+else()
+    message(STATUS "rac1 Wii U: no libcurl (wiiu-curl): the online list off")
+endif()
 # The multiplayer and the debug tools, as the PC's default build has them (RAC1_NET_LOBBY ON, RAC1_DEVTOOLS ON): src/game/net's
 # and src/_devtools' sources, with the host's sources the two definitions the PC's rac1-native target gives them; the rest of
 # the game is compiled without them, as on the PC
