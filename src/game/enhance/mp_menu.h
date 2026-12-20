@@ -34,7 +34,15 @@ struct MpKeysView {
     char help[160] = {};
 };
 
+enum class MpSurface { None, Main, Online, Host, Browser, Room, Pause, Game, Local, Split, Settings, Players, Controllers };
+bool mp_menu_surface(uint32_t ms);
+void mp_menu_pointer(uint32_t action);
+
 struct MpMenuHooks {
+    void (*surface)(MpSurface screen, int row, uint32_t owner) = nullptr;
+    void (*pointer)(uint32_t action) = nullptr;
+    int (*host_mode)(int original) = nullptr;
+
     MpMenuState (*state)() = nullptr;  // (game thread)
     // the choice made in the page: 0 off (close to friends), 1 open together, 2 open free, 3 leave (a guest); applied by
     // the multiplayer code at its next game frame

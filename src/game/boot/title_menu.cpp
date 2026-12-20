@@ -1,4 +1,5 @@
 // See title_menu.h. The addresses below are the boot module's.
+#include <game/enhance/mp_menu.h>
 #include <host/menu_pointer.h>  // (enhancement: the mouse in the menus)
 #include <game/boot/title_menu.h>
 
@@ -378,10 +379,12 @@ void title_menu_draw() {
     moby_draw_list(lwu(FR(0x0015ff18)), 4);  // (the boot module's 0x20d330: the overlays' 0x24ff08)
     menu_camera_set();
     render_view_setup();
-    if (options_ui::active(MS)) {
+    // Keep the animated set and camera. The host composites the MP panel after the 2D pass.
+    const bool multiplayer = mp_menu_surface(MS);
+    if (multiplayer || options_ui::active(MS)) {
         spr_moby_load();
         moby_pass_end();
-        options_ui::draw(MS);
+        if (!multiplayer) options_ui::draw(MS);
         return;
     }
     options_ui::begin_projection(MS);
