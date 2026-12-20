@@ -6,6 +6,7 @@
 // EE RAM block MOD (0xf7400..0xf8000): past the Controls page's texts (controls.cpp: up to 0xf7400), in the PS2 kernel's
 // first megabyte: nothing of the game or the runtime lives there.
 #include <game/enhance/mods_menu.h>
+#include <game/enhance/ee_text.h>  // (the menus' strings as the PS2's bytes)
 
 #include <game/enhance/advanced.h>
 #include <game/ovl/ovl.h>
@@ -247,9 +248,7 @@ uint32_t mods_text(int32_t id) {
     uint32_t at = STRINGS;
     for (int k = 0; k < kind; ++k) at += STRING_SIZE[k] * (k >= 2 && k <= 3 ? VISIBLE : 1);
     at += STRING_SIZE[kind] * static_cast<uint32_t>(slot);
-    char* p = static_cast<char*>(ee_ram_ptr(at));
-    std::strncpy(p, s.c_str(), STRING_SIZE[kind] - 1);
-    p[STRING_SIZE[kind] - 1] = 0;
+    ee_put_text(at, s.c_str(), STRING_SIZE[kind] - 1 + 1);
     return at;
 }
 
@@ -288,9 +287,7 @@ bool mods_settings_dpad(uint32_t w, uint32_t e, uint32_t pressed) {
 void mods_notice_draw() {
     if (!mods_on()) return;  // (a vanilla run: never)
     const std::string s = std::string(texts()[T_NOTICE]) + ": " + std::to_string(mods_active().size());
-    char* p = static_cast<char*>(ee_ram_ptr(NOTICE));
-    std::strncpy(p, s.c_str(), 0x3f);
-    p[0x3f] = 0;
+    ee_put_text(NOTICE, s.c_str(), 0x3f + 1);
     // the small font (effect texture 1, its table 0x1c3150), as the menus' buttons draw it (the GS's alpha blend and test), its
     // shadow first; at the frame's bottom left (0x13e504: the frame's height)
     sub_002a0ba8(0x42, 0x44);

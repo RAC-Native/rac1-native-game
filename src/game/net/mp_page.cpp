@@ -1,5 +1,6 @@
 // src/game/net/mp_page.cpp - see mp_page.h.
 #include "mp_page.h"
+#include <game/enhance/ee_text.h>  // (the menus' strings as the PS2's bytes)
 #include "net_lobby.h"
 #include "net_play.h"
 #include "mp_texts.h"
@@ -1317,7 +1318,7 @@ void chat_draw(uint32_t at, uint32_t font) {
         if (v.lines.empty() && !v.typing) return;
     }
     if (alpha == 0) return;
-    const auto put = [&](const std::string& s) { std::snprintf(static_cast<char*>(ee_ram_ptr(at)), 0x80, "%s", s.c_str()); };
+    const auto put = [&](const std::string& s) { ee_put_text(at, s, 0x80); };
     const auto width = [&](const std::string& s) { return put(s), static_cast<int32_t>(static_cast<float>(text_width(at, -1, font)) * kChatScale + 0.5f); };
     if (static bool told = std::getenv("RAC1_SIM_CHAT") == nullptr; !told) {  // (testing: the characters the font lacks)
         told = true;
@@ -1380,8 +1381,7 @@ void page_overlay_draw() {
     for (const OverBox& b : o.boxes) hud_box(b.x, b.y, b.w, b.h, 0x60);
     for (const OverText& t : o.texts) {
         if (t.text.empty() || (t.view != 0 && t.view != view)) continue;
-        char* p = static_cast<char*>(ee_ram_ptr(at));
-        std::snprintf(p, 0x80, "%s", t.text.c_str());
+        ee_put_text(at, t.text, 0x80);
         const uint32_t font = t.big ? static_cast<uint32_t>(OV(0x001c3890u)) : static_cast<uint32_t>(OV(0x001c3150u));
         const int32_t w = text_width(at, -1, font);
         const int32_t x = t.align < 0 ? t.x : t.align > 0 ? t.x - w : t.x - (w >> 1);

@@ -16,6 +16,7 @@
 // EE RAM block CTL (0xf6000..0xf8000): the end of the Graphics page's block (graphics.cpp: up to
 // 0xf6000 used), in the PS2 kernel's first megabyte: nothing of the game or the runtime lives there.
 #include <game/enhance/options_ui.hpp>
+#include <game/enhance/ee_text.h>  // (the menus' strings as the PS2's bytes)
 #include <game/enhance/controls.h>
 
 #include <game/enhance/advanced.h>
@@ -508,9 +509,7 @@ uint32_t controls_text(int32_t id) {
     uint32_t at = STRINGS;
     for (int i = 0; i < kind; ++i) at += STRING_SIZE[i] * (i >= 2 && i <= 3 ? VISIBLE : 1);
     at += STRING_SIZE[kind] * static_cast<uint32_t>(slot);
-    char* p = static_cast<char*>(ee_ram_ptr(at));
-    std::strncpy(p, s.c_str(), STRING_SIZE[kind] - 1);
-    p[STRING_SIZE[kind] - 1] = 0;
+    ee_put_text(at, s.c_str(), STRING_SIZE[kind] - 1 + 1);
     return at;
 }
 

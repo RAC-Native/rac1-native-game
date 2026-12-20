@@ -11,6 +11,7 @@
 // kernel is the host's, so nothing of the game or the runtime lives there. Its second half (0xf1000..) is the Bug Fixes
 // page's (bug_fixes.cpp).
 #include <any>
+#include <game/enhance/ee_text.h>  // (the menus' strings as the PS2's bytes)
 #include <array>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
@@ -611,9 +612,7 @@ void advanced_menu_install() {
     // the texts (all languages: the lookup picks)
     for (uint32_t lang = 0; lang < 6; ++lang)
         for (uint32_t t = 0; t < T_COUNT; ++t) {
-            char* s = static_cast<char*>(ee_ram_ptr(STRINGS + (lang * T_COUNT + t) * STRING_SIZE));
-            std::strncpy(s, TEXTS[lang][t], STRING_SIZE - 1);
-            s[STRING_SIZE - 1] = 0;
+            ee_put_text(STRINGS + (lang * T_COUNT + t) * STRING_SIZE, TEXTS[lang][t], STRING_SIZE);
         }
 
     // the page: Camera's with our title and rows, its parent the Options page. The main menu's (the boot module) holds the

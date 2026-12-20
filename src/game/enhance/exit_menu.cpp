@@ -18,6 +18,7 @@
 // EE RAM block XM (0xfa800..0xfb000): past the Language page's (language.cpp, up to 0xfa800), before the Advanced
 // block's texts (0xfb000), in the PS2 kernel's first megabyte: nothing of the game or the runtime lives there.
 #include <game/enhance/advanced.h>
+#include <game/enhance/ee_text.h>  // (the menus' strings as the PS2's bytes)
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
@@ -175,9 +176,7 @@ uint32_t exit_menu_text(int32_t id) {
         default: break;
     }
     const uint32_t k = static_cast<uint32_t>(id - TEXT_FIRST);
-    char* p = static_cast<char*>(ee_ram_ptr(STRINGS + k * STRING_SIZE));
-    std::strncpy(p, t[k], STRING_SIZE - 1);
-    p[STRING_SIZE - 1] = 0;
+    ee_put_text(STRINGS + k * STRING_SIZE, t[k], STRING_SIZE - 1 + 1);
     return STRINGS + k * STRING_SIZE;
 }
 

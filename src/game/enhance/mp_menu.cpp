@@ -20,6 +20,7 @@
 // EE RAM block MPM (0xda000..0xdf000; 0xdb000.. until the Online page's Independent entry needed two more texts): below the level mods' block (0xdf000, leveldata.cpp), in the PS2 kernel's first
 // megabyte, where nothing of the game or the runtime lives (docs/multiplayer-menus.md 6).
 #include <game/enhance/mp_menu.h>
+#include <game/enhance/ee_text.h>  // (the menus' strings as the PS2's bytes)
 
 #include <game/enhance/advanced.h>
 #include <game/ovl/ovl.h>
@@ -1013,8 +1014,9 @@ uint32_t mp_menu_text(int32_t id) {
         default: break;
     }
     const uint32_t k = static_cast<uint32_t>(id - TEXT_FIRST);
-    char* p = static_cast<char*>(ee_ram_ptr(TEXT_PLACES.at[k]));
     const size_t size = TEXT_PLACES.at[k + 1] - TEXT_PLACES.at[k];
+    EeTextRoom room(TEXT_PLACES.at[k], size);  // (written back on the way out)
+    char* p = room.data();
     if (static_cast<int32_t>(k) >= I_DYN && static_cast<int32_t>(k) < I_DYN + 2 * SHARED_ROWS && g_shown < 0x100 && shared_pause() &&
         static_cast<int32_t>(lhu(entries_of(P_PAUSE))) == TEXT_FIRST + I_DYN) {
         shared_texts(g_hooks.state());  // (the rows came with the host's state: this machine's words for them)
