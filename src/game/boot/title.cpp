@@ -216,7 +216,6 @@ void title_update() {
         title_menu_update();
         sound_frame();
     } else if (mode == 4) {
-        menu_pointer::screen_frame();  // enhancement: the mouse
         screen_update();
         sound_frame();
     }

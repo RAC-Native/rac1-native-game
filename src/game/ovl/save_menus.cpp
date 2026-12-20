@@ -7,6 +7,7 @@
 // Game page (0x281200: a new game, or the challenge mode's new game keeping the items, saved
 // into the slot, then Veldin). The drawing: the slot list (0x281628) and the focused slot's
 // planet (0x2809e0).
+#include <game/enhance/options_ui.hpp>
 #include <host/menu_pointer.h>  // (enhancement: the mouse in the menus)
 #include <game/hero/inventory.h>
 #include <game/ovl/save_menus.h>
@@ -419,7 +420,7 @@ int32_t question_update(uint32_t w) {
         sw(MS + 8, lwu(lwu(MS + 4) + 0x38));
         return 0;
     }
-    const uint32_t pressed = lwu(PAD + 0x1a4);
+    const uint32_t pressed = options_ui::answer(MS, lwu(PAD + 0x1a4));
     if ((pressed & 0x20) != 0) {
         sw(MS + 0xd4, 0);
         const uint32_t page = lwu(MS + 4);

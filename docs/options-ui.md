@@ -84,3 +84,7 @@ Record frames 430 and 431 with `RAC1_SKIP_DBG=1 RAC1_CHAIN_LOG=1`. The middle of
 pixels. Before the fix a moby upload range survived a frame with no moby pass.
 Reusing one of the two DMA buffers then dropped two glyphs on alternate frames.
 Replaying an actual previous chain still uses the saved ranges after checking its hash.
+
+### Binary questions
+
+HD Menus starts quit and overwrite questions on No. Use a direction to change the selection, Enter or Cross to accept, and Escape, Triangle or right click to go back. Both choices are mouse targets. Card and HelpDesk screens with two answers keep their original message and timing. The game checks the card and performs the selected action. Classic Menus keeps the original prompts.
