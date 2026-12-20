@@ -1004,6 +1004,25 @@ Looked at and left, or tried and taken out again:
   all the accessors' calls over the 19 levels (Kerwan 8.7 %: 34,000 of 390,000 a frame). And a call to an accessor,
   well predicted, costs next to nothing on this processor: Kerwan's 34,000 a frame are worth some microseconds at most.
   A target with a weaker core may differ.
+- **Kerwan's traffic and troopers** (classes 75 and 574, Kerwan's two costliest moby updates, about 7.5 % and 5 % of the
+  game's step there; found with a sampling profiler, December 2026, for the Wii U's step). No switch: exact forms of the same
+  operations. (1) The collision's VU0 lane ops (`collide_common.h`: `qadd` ... `qmsub`, the `L3` and clamped `c*` forms, the
+  cell walk's helpers) forced inline (`RAC1_COLL_OP`), with their own copy of the clamp (`cvuc`, `vuc`'s body): GCC kept them
+  out of line, a call per lane op in `segment_collide_v`'s triangle and cell loops, where the troopers' `floor_probe_v` spends
+  two thirds of their update. Forcing the ops alone made it slower: GCC then stopped inlining `vuc` in them, a call per
+  operand. (2) `vec_clear`, `vec3_add`, `vec3_add_inplace`, `vec3_sub`, `vec3_scale` and the clamps they use defined in
+  `vecmath.h`, forced inline (`RAC1_VEC_INLINE`): the traffic's hermite and spline tangent called them in their inner steps.
+  (3) `traffic_attitude_l3`, `jet_banking`, `path_spline_tangent_l1` and `hermite_l1` keep their scratch vectors in host
+  locals, zero as the allocated stack is, not in an EE stack frame (an allocation, a `memset` at its free, every element
+  through the accessors); the original clears those bytes at its free, so EE memory ends the same. The tangent reads each of
+  its three path rows once (it took six lookups).
+  Proved: `RAC1_RAMHASH` identical to the build before on the 19 levels (an explore pattern of 2,400 frames from frame 600)
+  and on the three reference runs of Kerwan, Veldin and Novalis (2,280 to 3,060 frames).
+  Measured (Kerwan's explore, game frames 780 to 2280, a 10 kHz sampler on the game thread, on the fast cores, the runs
+  taken in turn): class 574 0.068 to 0.053 ms a game frame, `segment_collide_v` 26 % fewer samples; class 75 0.093 to
+  0.087 ms. The game's profiler, three unsampled runs of each (the step: the game code less the host side of its frames):
+  median 0.857 to 0.848 ms a game frame, each window at its least disturbed run 0.848 to 0.824 (-2.8 %), `Game: moby
+  updates` 0.314 to 0.303. Small on this PC; on a weaker core (the Wii U's) calls and the EE stack's clearing cost more.
 - **The frame loop's `getenv` calls** (about forty testing variables read every frame in `orig_main.cpp`,
   `mrp_lighting.cpp` and `mrp_world_renderer.cpp`): microseconds on Linux, nothing a run here can show; a change of some
   hundred call sites. Not done.
