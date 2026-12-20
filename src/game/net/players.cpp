@@ -2181,7 +2181,13 @@ void scene_heroes() {
         swap_player(p);
         g_frame_player = p.number == g.vendor_player ? 1 : p.number;
         pad_read_packet(kPad, packet, 6);
+        // (in game mode 0 for its frame: the hero's code reads the scene's mode 2 as "hold": no jump nor any move but the walk
+        // (its transitions), its items (Clank, the weapon) left where the scene began, so a player in another's scene walked
+        // "bare" in place and could do nothing else: Daino, 20/12. The mode put back after it, before the scene's next step)
+        const uint32_t mode = lwu(OV(0x0015f5c4u));
+        sw(OV(0x0015f5c4u), 0);
         advanced_other_hero_frame();
+        if (lw(OV(0x0015f5c4u)) == 0) sw(OV(0x0015f5c4u), mode);  // (unless its frame changed it: a menu, a scene of its own)
         render_view_setup();  // (its view block, as its drawing leaves player 1's: the next frame's weapons read it)
         g_frame_player = 0;
         swap_player(p);
