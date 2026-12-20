@@ -23,6 +23,7 @@
 #include <vector>
 
 #include <game/enhance/advanced.h>
+#include <host/quick_rings.h>
 #include <game/ovl/ovl.h>  // (g_host_pad_packet)
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/frame_stages.h>
@@ -123,6 +124,9 @@ enum : uint32_t {
                                          // host, the host's (the first it hears) to every guest
     kMsgResyncOff,                       // host -> its guests, at a resync's tick (docs/multi-hero-n.md 25): u32 the tick: not
                                          // now (a scene began meanwhile), everyone plays on as they are
+    kMsgControls,                        // host -> a guest (a block), the first start, heroes only, before kMsgDone: the controls'
+                                         // state outside EE memory (advanced.cpp's and quick_rings.cpp's: u32 n + n bytes each),
+                                         // what a newcomer has in kMsgHeroes (docs/multi-hero-n.md 13.3)
 };
 constexpr uint16_t kEndingAction = 0x101;  // (a room's action, F8: the credits started at the tick; id the member who finished)
 static_assert(kMenuAction != 0x101 && kMenuAction != 0x102 && kMenuAction != kVendorAction);
@@ -346,6 +350,7 @@ struct Play {
     std::deque<Join> joins;
     std::map<std::pair<uint32_t, uint32_t>, std::vector<uint8_t>> join_bodies;  // a guest: the host's kMsgJoin, by (tick, member)
     std::vector<uint8_t> heroes_state;                       // a newcomer: kMsgHeroes, taken at enter_playing
+    std::vector<uint8_t> controls_state;                     // the first start: kMsgControls, taken at enter_playing
     std::map<uint32_t, uint64_t> reported;                   // the hashes reported, by tick (the last 64)
     struct Kept {
         uint32_t first = 0;
@@ -467,6 +472,7 @@ void reset_locked() {
     g.joins.clear();
     g.join_bodies.clear();
     g.heroes_state.clear();
+    g.controls_state.clear();
     g.reported.clear();
     g.kept.clear();
 }
@@ -726,6 +732,8 @@ void on_event(const SessionEvent& e) {
                 take_parts_body(e.data);  // (the guests' parts: each extra player starts from the same bytes on every machine)
             } else if (e.type == kMsgHeroes && !lead() && from_lead(e)) {
                 g.heroes_state = e.data;
+            } else if (e.type == kMsgControls && !lead() && from_lead(e)) {
+                g.controls_state = e.data;
             } else if (e.type == kMsgJoin && !lead() && from_lead(e) && e.data.size() >= 12) {
                 uint32_t tick = 0, member = 0;
                 get_le_into(tick, e.data.data());
@@ -1090,6 +1098,37 @@ void guest_send_hashes() {
     }
 }
 
+// testing: RAC1_NET_IOP_DESCRIBE=<from>-<to>[/<every>] or <tick>[,<tick>...]: the game IOP's description (the sim hash's
+// "iop" part, snd989_iop_describe: its tick, handlers, voices and streams) after each of those ticks, on stdout as
+// "[net] iop after tick N: ...": the same moment on every machine, to compare two machines' logs line by line
+void iop_describe_at(uint32_t tick) {
+    static bool read = false;
+    static std::vector<uint32_t> ticks;
+    static uint32_t from = 1, to = 0, every = 1;
+    if (!read) {
+        read = true;
+        if (const char* e = std::getenv("RAC1_NET_IOP_DESCRIBE"); e != nullptr && *e != 0) {
+            const std::string v = e;
+            if (const size_t dash = v.find('-'); dash != std::string::npos) {
+                from = static_cast<uint32_t>(std::strtoul(v.c_str(), nullptr, 10));
+                to = static_cast<uint32_t>(std::strtoul(v.c_str() + dash + 1, nullptr, 10));
+                if (const size_t sl = v.find('/'); sl != std::string::npos) every = std::max(1ul, std::strtoul(v.c_str() + sl + 1, nullptr, 10));
+            } else {
+                for (size_t at = 0; at < v.size();) {
+                    ticks.push_back(static_cast<uint32_t>(std::strtoul(v.c_str() + at, nullptr, 10)));
+                    const size_t comma = v.find(',', at);
+                    if (comma == std::string::npos) break;
+                    at = comma + 1;
+                }
+            }
+        }
+    }
+    const bool in_range = from <= to && tick >= from && tick <= to && (tick - from) % every == 0;
+    if (!in_range && std::find(ticks.begin(), ticks.end(), tick) == ticks.end()) return;
+    std::printf("[net] iop after tick %u: %s\n", tick, snd989_iop_describe().c_str());
+    std::fflush(stdout);
+}
+
 // a frame the state may go over at (the sound driver's reset then stops nothing the game waits for): in play (game mode
 // 0), the dialog stream idle (gemlik_qwark.cpp's test: 0x151720 0, 0x1516ec -1; its state 0x15172a not playing)
 // testing: RAC1_NET_DUMP_TICKS=<tick>[,<tick>...]:<prefix> writes EE RAM and the scratchpad as they are after each of
@@ -1240,6 +1279,8 @@ std::vector<uint8_t> game_settings_of(const rac::net::Roster& r) {
     return std::vector<uint8_t>(s.begin() + 2, s.end());
 }
 
+bool controls_state_set(const std::vector<uint8_t>& b);  // (below)
+
 void enter_playing() {
     g.phase = Phase::kPlaying;
     say(NetWord::kNone);  // (the waits are over)
@@ -1265,7 +1306,10 @@ void enter_playing() {
         if (!g.heroes_state.empty()) {
             if (!players_set_net_state(g.heroes_state)) return fail("the host's players' state is not understood");
             g.heroes_state.clear();
+        } else if (!g.controls_state.empty()) {  // (the first start: the host's controls state, as a newcomer's comes in kMsgHeroes)
+            if (!controls_state_set(g.controls_state)) return fail("the host's controls state is not understood");
         }
+        g.controls_state.clear();
     }
     // (drop-in, a host that started alone: the console clock fixed from now too, for a machine joining later)
     if (g.drop_in && lead() && g.clock_base == 0)
@@ -1273,11 +1317,33 @@ void enter_playing() {
 }
 
 // what the host sends a guest at a frame boundary (the start's transfer, or a newcomer's at its join's tick)
+// the controls' state outside EE memory (advanced.cpp's, quick_rings.cpp's), as kMsgControls carries it
+std::vector<uint8_t> controls_state_now() {
+    std::vector<uint8_t> out, a, q;
+    advanced_heroes_state(a);
+    quick_rings_heroes_state(q);
+    auto word = [&out](uint32_t v) { for (int k = 0; k < 4; ++k) out.push_back(static_cast<uint8_t>(v >> (8 * k))); };
+    word(static_cast<uint32_t>(a.size()));
+    out.insert(out.end(), a.begin(), a.end());
+    word(static_cast<uint32_t>(q.size()));
+    out.insert(out.end(), q.begin(), q.end());
+    return out;
+}
+bool controls_state_set(const std::vector<uint8_t>& b) {
+    auto word = [&b](size_t at) { return uint32_t(b[at]) | uint32_t(b[at + 1]) << 8 | uint32_t(b[at + 2]) << 16 | uint32_t(b[at + 3]) << 24; };
+    if (b.size() < 4) return false;
+    const uint32_t na = word(0);
+    if (b.size() < 8ull + na) return false;
+    const uint32_t nq = word(4 + na);
+    if (b.size() != 8ull + na + nq) return false;
+    return advanced_heroes_set_state(b.data() + 4, na) && quick_rings_heroes_set_state(b.data() + 8 + na, nq);
+}
+
 struct Serving {
     uint32_t level = 0;
     uint32_t n = 0;          // pages: RAM, then the scratchpad
     uint64_t hash = 0;       // the state's, after the modules' flush
-    std::vector<uint8_t> sound, card, parts, heroes;
+    std::vector<uint8_t> sound, card, parts, heroes, controls;
 };
 Serving serving_now() {
     projection_home();
@@ -1365,7 +1431,8 @@ Served serve_member(uint8_t member, const std::vector<uint8_t>& req, const Servi
     }
     if (!ok || !g.session->send_block(member, kMsgCard, s.card.data(), s.card.size()) ||
         (g.driver == NetDriver::kHeroes && !g.session->send_block(member, kMsgParts, s.parts.data(), s.parts.size())) ||
-        (!s.heroes.empty() && !g.session->send_block(member, kMsgHeroes, s.heroes.data(), s.heroes.size())))
+        (!s.heroes.empty() && !g.session->send_block(member, kMsgHeroes, s.heroes.data(), s.heroes.size())) ||
+        (!s.controls.empty() && !g.session->send_block(member, kMsgControls, s.controls.data(), s.controls.size())))
         return refuse();
     {
         uint8_t clock[8];
@@ -1390,8 +1457,10 @@ void host_serve() {
     g.clock_base = static_cast<uint64_t>(g_host_clock_fixed != 0 ? g_host_clock_fixed : std::time(nullptr));
     // (heroes: each guest's player part, from its request's tail, given to its player here and sent to every guest, so that
     // every machine starts each extra player from the same bytes: docs/multi-hero-n.md 10)
-    if (g.driver == NetDriver::kHeroes)
+    if (g.driver == NetDriver::kHeroes) {
         for (const auto& [member, req] : g.requests) take_part(req, s.n, member_player(member), s.parts);
+        s.controls = controls_state_now();  // (the first start: the controls' globals as the host has them, 13.3)
+    }
     std::vector<uint32_t> retry;  // (the guests asked to ask again: their requests dropped, the host waits for them)
     for (const auto& [member, req] : g.requests) {
         const Served r = serve_member(static_cast<uint8_t>(member), req, s, true);
@@ -2082,6 +2151,7 @@ void room_end_now(unsigned long long game_frame) {
     g.join_bodies.clear();
     g.requests.clear();
     g.heroes_state.clear();
+    g.controls_state.clear();
     g.blocks.clear();
     g.last_tick = -1;
     g.hashed_tick = -1;
@@ -2613,6 +2683,7 @@ bool net_game_frame(unsigned long long game_frame) {
     if (g.last_tick >= 0 && g.hashed_tick != g.last_tick) {
         g.hashed_tick = g.last_tick;
         dump_at_tick(static_cast<uint32_t>(g.last_tick));  // (testing: RAC1_NET_DUMP_TICKS)
+        iop_describe_at(static_cast<uint32_t>(g.last_tick));  // (testing: RAC1_NET_IOP_DESCRIBE)
         watch_at_tick(static_cast<uint32_t>(g.last_tick));  // (testing: RAC1_NET_WATCH)
         ring_at_tick(static_cast<uint32_t>(g.last_tick));   // (testing: RAC1_NET_RING)
         // testing: RAC1_NET_LEAVE_AT=<tick> has a guest leave the session after that tick and end its run (the others

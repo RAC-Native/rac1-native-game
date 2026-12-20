@@ -18,6 +18,11 @@ inline constexpr bool kWireSwapWords = true;
 inline constexpr bool kWireSwapWords = false;
 #endif
 
+// the EE address of the byte at host offset `a` of EE memory's image (a big-endian host keeps the EE's 32-bit words as its
+// own words, each word's bytes reversed): for a byte copied raw from that image and written back with sb, or read with lbu
+// into such a copy
+inline constexpr uint32_t ee_host_byte(uint32_t a) { return kWireSwapWords ? a ^ 3u : a; }
+
 // `v` as sizeof(T) little-endian bytes at q (a little-endian host: the plain copy it always was)
 template <typename T>
 inline void put_le(void* q, T v) {

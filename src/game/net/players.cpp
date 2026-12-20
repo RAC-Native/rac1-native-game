@@ -450,8 +450,8 @@ void exchange(uint32_t a, std::vector<uint8_t>& buf) {
         auto* p = static_cast<uint8_t*>(ee_ram_ptr_write(at, static_cast<uint32_t>(n)));
         if (p == nullptr) {  // (not plain RAM: the accessors byte by byte)
             for (size_t k = 0; k < n; ++k) {
-                const uint8_t v = lbu(at + static_cast<uint32_t>(k));
-                sb(at + static_cast<uint32_t>(k), buf[i + k]);
+                const uint8_t v = lbu(ee_host_byte(at + static_cast<uint32_t>(k)));  // (the buffer as the RAM's image: memcpy's layout)
+                sb(ee_host_byte(at + static_cast<uint32_t>(k)), buf[i + k]);
                 buf[i + k] = v;
             }
         } else {
@@ -469,7 +469,7 @@ void copy_in(uint32_t a, std::vector<uint8_t>& buf, uint32_t n) {
         const size_t k = std::min<size_t>(n - i, 0x1000u - (at & 0xfffu));
         const auto* p = static_cast<const uint8_t*>(ee_ram_ptr_read(at));
         if (p == nullptr) {
-            for (size_t j = 0; j < k; ++j) buf[i + j] = lbu(at + static_cast<uint32_t>(j));
+            for (size_t j = 0; j < k; ++j) buf[i + j] = lbu(ee_host_byte(at + static_cast<uint32_t>(j)));  // (memcpy's layout)
         } else {
             std::memcpy(buf.data() + i, p, k);
         }
@@ -483,7 +483,7 @@ void copy_out(uint32_t a, const std::vector<uint8_t>& buf) {
         const size_t n = std::min<size_t>(buf.size() - i, 0x1000u - (at & 0xfffu));
         auto* p = static_cast<uint8_t*>(ee_ram_ptr_write(at, static_cast<uint32_t>(n)));
         if (p == nullptr) {
-            for (size_t k = 0; k < n; ++k) sb(at + static_cast<uint32_t>(k), buf[i + k]);
+            for (size_t k = 0; k < n; ++k) sb(ee_host_byte(at + static_cast<uint32_t>(k)), buf[i + k]);  // (memcpy's layout)
         } else {
             std::memcpy(p, buf.data() + i, n);
         }
@@ -605,6 +605,10 @@ std::vector<uint8_t> part_of(const Player& p) {
 }
 void part_into_ctx(Player& p, const std::vector<uint8_t>& part) {
     part_read(part, [&p](size_t i, const uint8_t* b) {
+        if (g.at[i] == 0 && !shared_part(kList[i].part)) {  // (a range this machine leaves out stays empty, whatever the sender had; S1's kept)
+            p.ctx[i].clear();
+            return;
+        }
         p.ctx[i].assign(b, b + kList[i].size);
         ee_words_from_wire(p.ctx[i].data(), p.ctx[i].size());
     });
@@ -2758,7 +2762,7 @@ void isolate_restore() {
         const uint8_t* now = ram() + (at & 0x01ffffffu);
         for (size_t i = 0; i < was.size(); ++i) {
             if (now[i] == was[i]) continue;
-            sb(at + static_cast<uint32_t>(i), was[i]);
+            sb(ee_host_byte(at + static_cast<uint32_t>(i)), was[i]);  // (`was` and `now`: the RAM's image, raw)
             ++by_off[i % stride];
         }
     };
@@ -2771,7 +2775,7 @@ void isolate_restore() {
         const uint8_t* now = ram() + (at & 0x01ffffffu);
         for (size_t i = 0; i < was.size(); ++i) {
             if (now[i] == was[i]) continue;
-            sb(at + static_cast<uint32_t>(i), was[i]);
+            sb(ee_host_byte(at + static_cast<uint32_t>(i)), was[i]);  // (`was` and `now`: the RAM's image, raw)
             ++g.put_back_coll[k];
         }
     }
@@ -2782,7 +2786,7 @@ void isolate_restore() {
         const uint8_t* now = ram() + (at & 0x01ffffffu);
         for (size_t i = 0; i < was.size(); ++i) {
             if (now[i] == was[i]) continue;
-            sb(at + static_cast<uint32_t>(i), was[i]);
+            sb(ee_host_byte(at + static_cast<uint32_t>(i)), was[i]);  // (`was` and `now`: the RAM's image, raw)
             ++g.put_back_cuts[k];
         }
     }
@@ -3177,7 +3181,7 @@ void hud_draw_hook(bool begin) {
                 continue;
             }
             for (uint32_t b = 0; b < kList[i].size; ++b)
-                if (lbu(g.at[i] + b) != g_hud_kept[i][b]) sb(g.at[i] + b, g_hud_kept[i][b]);
+                if (lbu(ee_host_byte(g.at[i] + b)) != g_hud_kept[i][b]) sb(ee_host_byte(g.at[i] + b), g_hud_kept[i][b]);  // (the raw image's layout)
         }
         if (!begin) g_hud_p1_kept = false;
         return;
@@ -4643,10 +4647,21 @@ Parts sim_parts(uint32_t moby_groups) {
         p.hash.push_back(0xcbf29ce484222325ull);
         p.logged_only.push_back(logged_only);
     };
+    // (testing: RAC1_MULTIHERO_PARTS_RANGES=1, each part's EE ranges once on stderr, for a dump's differences)
+    static bool ranges_said = false;
+    const bool say_ranges = !ranges_said && moby_groups == 0 && std::getenv("RAC1_MULTIHERO_PARTS_RANGES") != nullptr && lw(OV(0x0015f5c4)) == 0 &&
+                            lwu(OV(0x0015ffd8)) != 0;
     auto feed = [&](const uint8_t* b, size_t n) {
+        if (say_ranges && b >= ram() && b < ram() + 0x02000000u)
+            std::fprintf(stderr, "[multihero] part range %s %06x %zx\n", p.names.back().c_str(), static_cast<unsigned>(b - ram()), n);
         uint64_t& h = p.hash.back();
         // (EE memory's words as the PS2 has them: the same hash on a machine that keeps them in its own order)
         for (size_t i = 0; i < n; ++i) h = (h ^ b[kWireSwapWords ? (i ^ 3) : i]) * 1099511628211ull;
+    };
+    // (bytes already in one order on every machine, not EE words: the IOP's description, the controls' little-endian blob)
+    auto feed_bytes = [&](const uint8_t* b, size_t n) {
+        uint64_t& h = p.hash.back();
+        for (size_t i = 0; i < n; ++i) h = (h ^ b[i]) * 1099511628211ull;
     };
     auto rd = [](uint32_t a) {
         uint32_t v;
@@ -4709,7 +4724,7 @@ Parts sim_parts(uint32_t moby_groups) {
     add("iop");  // (its clock, handlers with their sound ids, voices: 14.20)
     {
         const std::string d = snd989_iop_describe();
-        feed(reinterpret_cast<const uint8_t*>(d.data()), d.size());
+        feed_bytes(reinterpret_cast<const uint8_t*>(d.data()), d.size());
     }
     // the controls state the simulation reads and EE memory does not hold (advanced.cpp's heroes' aim, release, shoulder, mouse pitch,
     // lock frame, kept run frames, weapon keys' edge; quick_rings.cpp's per-player buttons and rings): the canonical bytes of what a
@@ -4721,8 +4736,9 @@ Parts sim_parts(uint32_t moby_groups) {
         std::vector<uint8_t> c;
         advanced_heroes_state(c);
         quick_rings_heroes_state(c);
-        feed(c.data(), c.size());
+        feed_bytes(c.data(), c.size());
     }
+    if (say_ranges) ranges_said = true;
     return p;
 }
 }  // namespace
@@ -5667,6 +5683,7 @@ bool players_set_net_state(const std::vector<uint8_t>& b) {
         if (pk.size() == 6) std::memcpy(p->packet, pk.data(), 6);
         for (size_t i = 0; i < kCount; ++i) {
             p->ctx[i] = t.bytes();
+            if (g.at[i] == 0 && !shared_part(kList[i].part)) p->ctx[i].clear();  // (left out on this level here: empty, as part_into_ctx keeps it)
             ee_words_from_wire(p->ctx[i].data(), p->ctx[i].size());
         }
         p->part_in = t.bytes();
