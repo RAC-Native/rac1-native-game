@@ -1023,6 +1023,21 @@ Looked at and left, or tried and taken out again:
   0.087 ms. The game's profiler, three unsampled runs of each (the step: the game code less the host side of its frames):
   median 0.857 to 0.848 ms a game frame, each window at its least disturbed run 0.848 to 0.824 (-2.8 %), `Game: moby
   updates` 0.314 to 0.303. Small on this PC; on a weaker core (the Wii U's) calls and the EE stack's clearing cost more.
+- **The Euler rows without the identity clamps** (`RAC1_EULER_FAST`, on by default; `vecmath.cpp` `vu_sin_kernel`, `rot_row`;
+  from the Wii U port, 2026-11-04, now on every platform): `euler_to_mat3_vu` (VU0 micro 0x1a3) was about 5.6 % of Kerwan's
+  game step, its sine 4 % and `rot_row` 2 %, every product and sum through `vuclamp`. `vuclamp` only changes a denormal, an
+  infinity or a NaN. The sine for 2^-11 <= |x| <= 4 after its fold (x^9 * c9 >= 2^-118; a partial sum near a zero crossing
+  has operands of order 1), and `rot_row` when every operand is 0 or within 2^-40..2^40 (a product >= 2^-80, so a multiple
+  of 2^-103, as every sum of them), can make none: there the clamps are left out, the same operations on the same numbers.
+  Proved: `rac1-scratch/wiiu-60fps/euler/exact_test.cpp` on this PC, rounding toward zero and to nearest, FTZ / DAZ on and
+  off: the sine on all 2^32 inputs, `rot_row` on 200 million cases (75 million on its fast form), 0 differing;
+  `RAC1_RAMHASH` identical to the build before on the 19 levels and on the three reference runs. The Euler cache
+  (`RAC1_PERF_EULER_CACHE`) stays off here: its rows are keyed on the angles alone, and a `NearestScope` changes the
+  rounding mode inside a thread.
+  Measured (Kerwan's explore, against the build with the entry above; fast cores, runs in turn): the sampler, the sine 0.049
+  to 0.025 ms a game frame, `euler_to_mat3_vu` 5.6 % to 4.3 % of the step; the profiler, three runs of each, the step's
+  median 0.846 to 0.817 ms (-3.4 %), each window at its least disturbed run 0.827 to 0.795, `Game: moby updates` 0.311 to
+  0.288.
 - **The frame loop's `getenv` calls** (about forty testing variables read every frame in `orig_main.cpp`,
   `mrp_lighting.cpp` and `mrp_world_renderer.cpp`): microseconds on Linux, nothing a run here can show; a change of some
   hundred call sites. Not done.
@@ -1056,6 +1071,7 @@ These are testing variables: they are honoured in a headless run, or in a window
 | `RAC1_PERF_POSE_MEMO=0` | the second moby pass poses every moby (`=2`: the memo's hits checked against the pose) |
 | `RAC1_PERF_SCENE_READS=0` | the MRP moby scene's observers read a word at a time (`=2`: both ways, compared) |
 | `RAC1_PERF_LOD_PATCH=0` | the second moby pass's distances written through the journal, every moby (`=2`: the scale-1 identity checked) |
+| `RAC1_EULER_FAST=0` | the Euler rows' sine and rot_row with every VU clamp (the same values, slower) |
 | `RAC1_PERF_EULER_CACHE=1` | the Euler conversion's rows kept per angles (off by default) |
 | `RAC1_PERF_VU0_NF=0` | the generated code's VU0 ops with their flags |
 | `RAC1_WORLD_CULL_FAST=0` | the world passes' three culls as transliterated (`=2`: both, compared at every call) |
