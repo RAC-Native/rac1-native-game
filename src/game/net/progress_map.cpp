@@ -1,9 +1,11 @@
 // src/game/net/progress_map.cpp - free mode's progress on rac1: progress_map.h, docs/multiplayer-modes.md 12.
 #include <game/net/progress_map.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <string>
 
 #include <game/boot/front_end.h>  // (boot_active)
@@ -21,7 +23,18 @@ using rac::net::Merge;
 using rac::net::Progress;
 using rac::net::ProgressEvent;
 
-enum Kind : uint16_t { kGoldBolts = 0, kVisited = 1, kItems = 2, kGoodies = 3, kSkill = 4, kCheats = 5, kKinds = 6 };
+enum Kind : uint16_t {
+    kGoldBolts = 0, kVisited = 1, kItems = 2, kGoodies = 3, kSkill = 4, kCheats = 5,
+    // (Shared mode, 20 December 2026, Daino: weapons, ammo and bolts are everyone's too, also between planets)
+    kWeapons = 6,  // the inventory's owned[item] of the weapons (the ids not in kItemIds), OR
+    kGold = 7,     // the gold weapons 0x13e520[item], OR
+    kGain = 8,     // a member's counter of what came in: id = member << 6 | slot (0 the bolts, 1.. ammo[slot]), the max
+    kSpend = 9,    //   and of what went out
+    kKinds = 10
+};
+constexpr uint32_t kBoltsAt = 0x0015ed98;
+constexpr uint32_t kSlots = 0x25;         // the bolts and ammo[1 .. 0x24]
+constexpr uint32_t kCountedMembers = 16;
 
 constexpr uint32_t kGoldBoltsAt = 0x0014bec0;  // [20 levels][4]
 constexpr uint32_t kVisitedAt = 0x0013dd40;    // [0x14]
@@ -48,6 +61,12 @@ const std::vector<Watched>& watched() {
         for (uint8_t i : kGoodieIds) v.push_back({kGoodies, i});
         for (uint32_t i = 0; i < 30; ++i) v.push_back({kSkill, i});
         for (uint32_t i = 0; i < 12; ++i) v.push_back({kCheats, i});
+        for (uint32_t i = 1; i < 0x25; ++i) {
+            bool item = false;
+            for (uint8_t x : kItemIds) item = item || x == i;
+            if (!item) v.push_back({kWeapons, i});
+            v.push_back({kGold, i});
+        }
         return v;
     }();
     return w;
@@ -61,6 +80,8 @@ uint8_t read_byte(uint16_t kind, uint32_t id) {
         case kGoodies: return static_cast<uint8_t>(lbu(kGoodiesAt + id));
         case kSkill: return static_cast<uint8_t>(lbu(kSkillAt + id));
         case kCheats: return static_cast<uint8_t>(lbu(kCheatsAt + id));
+        case kWeapons: return static_cast<uint8_t>(inventory_view().owned[static_cast<int>(id)]);
+        case kGold: return static_cast<uint8_t>(inventory_view().gold[static_cast<int>(id)]);
         default: return 0;
     }
 }
@@ -129,6 +150,11 @@ void set_byte(uint16_t kind, uint32_t id, uint8_t value, bool live = true) {
         case kGoodies: sb(kGoodiesAt + id, want); break;
         case kSkill: sb(kSkillAt + id, want); break;
         case kCheats: sb(kCheatsAt + id, want); break;
+        case kWeapons:  // (owned and given, not item_give: its ammo comes by the counters, not twice)
+            inventory_view().owned[static_cast<int>(id)] = want;
+            inventory_view().given[static_cast<int>(id)] = 1;
+            break;
+        case kGold: inventory_view().gold[static_cast<int>(id)] = want; break;
         default: break;
     }
 }
@@ -142,6 +168,8 @@ void put_byte(uint16_t kind, uint32_t id, uint8_t value) {
         case kGoodies: sb(kGoodiesAt + id, value); break;
         case kSkill: sb(kSkillAt + id, value); break;
         case kCheats: sb(kCheatsAt + id, value); break;
+        case kWeapons: inventory_view().owned[static_cast<int>(id)] = value; break;
+        case kGold: inventory_view().gold[static_cast<int>(id)] = value; break;
         default: break;
     }
 }
@@ -156,13 +184,52 @@ struct State {
     uint16_t poke_kind = 0;
     uint32_t poke_id = 0;
     uint8_t poke_value = 0;
+    // the counters (kGain, kSpend): on in Shared mode; this machine's member; its own counts; what this machine has applied
+    // of every member's (the same on every machine of a room: it travels with a room's state); the slots as last seen
+    bool counting = false;
+    uint8_t me = 0;
+    uint64_t own[2][kSlots] = {};
+    std::map<uint32_t, uint64_t> table[2];
+    int64_t expected[kSlots] = {};
+    bool expected_ok = false, counters_begun = false;
 } g;
+
+int64_t slot_read(uint32_t slot) { return slot == 0 ? lw(kBoltsAt) : static_cast<int32_t>(inventory_view().ammo[static_cast<int>(slot)]); }
+void slot_write(uint32_t slot, int64_t v) {
+    v = std::max<int64_t>(0, std::min<int64_t>(v, 0x7fffffff));
+    if (slot == 0) sw(kBoltsAt, static_cast<uint32_t>(v));
+    else inventory_view().ammo[static_cast<int>(slot)] = static_cast<int32_t>(v);
+}
+void expected_take() {
+    for (uint32_t s = 0; s < kSlots; ++s) g.expected[s] = slot_read(s);
+    g.expected_ok = true;
+}
+bool counter_kind(uint16_t kind) { return kind == kGain || kind == kSpend; }
+// another member's count grown: the difference applied to the slot (also below zero none: the game's own floor)
+bool counter_apply(uint16_t kind, uint32_t id, uint64_t value) {
+    if (!g.counting || !counter_kind(kind) || (id & 63) >= kSlots) return false;
+    uint64_t& seen = g.table[kind - kGain][id];
+    if (value <= seen) return false;
+    const int64_t d = static_cast<int64_t>(value - seen);
+    seen = value;
+    const uint32_t slot = id & 63;
+    slot_write(slot, slot_read(slot) + (kind == kGain ? d : -d));
+    if (g.expected_ok) g.expected[slot] = slot_read(slot);
+    return true;
+}
 
 bool in_play() { return !boot_active() && ee_read<int32_t>(ovl_xlate_data(0x0015f570u)) == 0; }
 
 }  // namespace
 
 void progress_map_apply(uint16_t kind, uint32_t id, uint64_t value, unsigned long long game_frame, const char* why) {
+    if (counter_kind(kind)) {
+        if (counter_apply(kind, id, value))
+            std::fprintf(stderr, "[free] game frame %llu: member %u's %s %u now %llu: slot %u is %lld (%s)\n", game_frame, id >> 6,
+                         kind == kGain ? "gain" : "spend", id & 63, static_cast<unsigned long long>(value), id & 63,
+                         static_cast<long long>(slot_read(id & 63)), why);
+        return;
+    }
     if (!known(kind, id)) return;
     if (g.shadow.size() != watched().size()) progress_map_reset();
     set_byte(kind, id, static_cast<uint8_t>(value), false);
@@ -177,7 +244,65 @@ void progress_map_apply(uint16_t kind, uint32_t id, uint64_t value, unsigned lon
         if (w[i].kind == kind && w[i].id == id) g.shadow[i] = read_byte(kind, id);
 }
 
-std::vector<Merge> progress_kinds() { return std::vector<Merge>(kKinds, Merge::kOr); }
+std::vector<Merge> progress_kinds() {
+    std::vector<Merge> k(kKinds, Merge::kOr);
+    k[kGain] = k[kSpend] = Merge::kMax;
+    return k;
+}
+
+void progress_map_counting(bool on, uint8_t me) {
+    g.counting = on;
+    g.me = me;
+    std::memset(g.own, 0, sizeof g.own);
+    g.table[0].clear(), g.table[1].clear();
+    g.expected_ok = g.counters_begun = false;
+}
+
+std::vector<uint8_t> progress_map_state() {
+    std::vector<uint8_t> b;
+    auto put = [&b](uint64_t v) {
+        for (int i = 0; i < 8; ++i) b.push_back(static_cast<uint8_t>(v >> (8 * i)));
+    };
+    put(g.counting ? 1 : 0);
+    put(g.expected_ok ? 1 : 0);
+    for (int64_t e : g.expected) put(static_cast<uint64_t>(e));
+    for (const auto& t : g.table) {
+        put(t.size());
+        for (const auto& [id, v] : t) put(id), put(v);
+    }
+    return b;
+}
+bool progress_map_set_state(const std::vector<uint8_t>& b) {
+    size_t at = 0;
+    bool ok = true;
+    auto get = [&]() -> uint64_t {
+        if (at + 8 > b.size()) return ok = false, 0;
+        uint64_t v = 0;
+        for (int i = 0; i < 8; ++i) v |= static_cast<uint64_t>(b[at + i]) << (8 * i);
+        at += 8;
+        return v;
+    };
+    if (b.empty()) return true;  // (nothing counted where it came from)
+    const bool counting = get() != 0;
+    const bool expected_ok = get() != 0;
+    int64_t expected[kSlots];
+    for (int64_t& e : expected) e = static_cast<int64_t>(get());
+    std::map<uint32_t, uint64_t> table[2];
+    for (auto& t : table) {
+        const uint64_t n = get();
+        for (uint64_t i = 0; i < n && ok; ++i) {
+            const auto id = static_cast<uint32_t>(get());
+            t[id] = get();
+        }
+    }
+    if (!ok) return false;
+    if (!counting || !g.counting) return true;
+    g.expected_ok = expected_ok;
+    std::memcpy(g.expected, expected, sizeof expected);
+    g.table[0] = std::move(table[0]), g.table[1] = std::move(table[1]);
+    g.counters_begun = true;
+    return true;
+}
 
 void progress_map_reset() {
     g.shadow.assign(watched().size(), 0);
@@ -193,7 +318,72 @@ void progress_map_set_replace(bool replace) {
 
 ProgressMapStats progress_map_stats() { return g.stats; }
 
-void progress_map_frame(Progress& progress, unsigned long long game_frame, bool apply) {
+namespace {
+// the counters each frame (Shared mode): begun once (the session's, or this machine's own as the first), then each slot's
+// change since the last look counted: in a room only the room's host records it (every member sees the same change and
+// keeps the same table), alone this machine itself
+void counters_frame(Progress& progress, unsigned long long game_frame, bool alone, int room_lead) {
+    if (!g.counting) return;
+    if (!g.counters_begun) {
+        if (g.replace) {  // (a guest: the session's bolts and ammo, as its campaign)
+            if (!g.replaced) return;
+            for (uint32_t m = 0; m < kCountedMembers; ++m)
+                for (uint32_t s = 0; s < kSlots; ++s)
+                    for (int k = 0; k < 2; ++k)
+                        if (const uint64_t v = progress.value(static_cast<uint16_t>(kGain + k), m << 6 | s); v != 0) g.table[k][m << 6 | s] = v;
+            for (uint32_t s = 0; s < kSlots; ++s) {
+                for (int k = 0; k < 2; ++k) g.own[k][s] = progress.value(static_cast<uint16_t>(kGain + k), uint32_t(g.me) << 6 | s);
+                int64_t sum = 0;
+                for (uint32_t m = 0; m < kCountedMembers; ++m) {
+                    auto gi = g.table[0].find(m << 6 | s), sp = g.table[1].find(m << 6 | s);
+                    sum += static_cast<int64_t>(gi == g.table[0].end() ? 0 : gi->second) - static_cast<int64_t>(sp == g.table[1].end() ? 0 : sp->second);
+                }
+                slot_write(s, sum);
+            }
+            std::fprintf(stderr, "[free] game frame %llu: the session's bolts (%d) and ammo taken\n", game_frame, lw(kBoltsAt));
+        } else {  // (the session's first: what it has is the session's)
+            for (uint32_t s = 0; s < kSlots; ++s) {
+                const int64_t v = slot_read(s);
+                if (v <= 0) continue;
+                const uint32_t id = uint32_t(g.me) << 6 | s;
+                g.own[0][s] = static_cast<uint64_t>(v);
+                g.table[0][id] = g.own[0][s];
+                progress.record(kGain, id, g.own[0][s]);
+            }
+            std::fprintf(stderr, "[free] game frame %llu: this machine's bolts (%d) and ammo are the session's\n", game_frame, lw(kBoltsAt));
+        }
+        g.counters_begun = true;
+        expected_take();
+        return;
+    }
+    if (!g.expected_ok) {
+        expected_take();
+        return;
+    }
+    if (game_frame % 300 == 0)
+        std::fprintf(stderr, "[free] game frame %llu: shared bolts %d, ammo of item 9 %d\n", game_frame, lw(kBoltsAt),
+                     static_cast<int32_t>(inventory_view().ammo[9]));
+    const bool mine = alone || room_lead == g.me;
+    const uint32_t whose = alone ? g.me : static_cast<uint32_t>(std::max(0, room_lead));
+    for (uint32_t s = 0; s < kSlots; ++s) {
+        const int64_t now = slot_read(s), d = now - g.expected[s];
+        g.expected[s] = now;
+        if (d == 0) continue;
+        const int k = d > 0 ? 0 : 1;
+        const auto n = static_cast<uint64_t>(d > 0 ? d : -d);
+        const uint32_t id = whose << 6 | s;
+        g.table[k][id] += n;
+        if (!mine) continue;
+        g.own[k][s] += n;
+        progress.record(static_cast<uint16_t>(kGain + k), id, g.own[k][s]);
+        if (s == 0)
+            std::fprintf(stderr, "[free] game frame %llu: bolts %+lld here (now %lld), counted as member %u's\n", game_frame,
+                         static_cast<long long>(d), static_cast<long long>(now), whose);
+    }
+}
+}  // namespace
+
+void progress_map_frame(Progress& progress, unsigned long long game_frame, bool apply, int room_lead) {
     if (!g.poke_read) {
         g.poke_read = true;
         // RAC1_PROGRESS_POKE=<frame>:<kind>:<id>:<value> (testing: a gold bolt without a hand: 1200:0:4:1)
@@ -239,6 +429,12 @@ void progress_map_frame(Progress& progress, unsigned long long game_frame, bool 
     // Progress until this machine is alone again, or until F4d carries them at a tick)
     ProgressEvent ev;
     while (apply && progress.poll(ev)) {
+        if (counter_kind(ev.kind)) {
+            if (counter_apply(ev.kind, ev.id, ev.value) && (ev.id & 63) == 0)
+                std::fprintf(stderr, "[free] game frame %llu: member %u's bolts %s now %llu: bolts here %d (from another machine)\n", game_frame,
+                             ev.id >> 6, ev.kind == kGain ? "in" : "out", static_cast<unsigned long long>(ev.value), lw(kBoltsAt));
+            continue;
+        }
         if (!known(ev.kind, ev.id)) continue;
         set_byte(ev.kind, ev.id, static_cast<uint8_t>(ev.value));
         ++g.stats.applied;
@@ -247,6 +443,20 @@ void progress_map_frame(Progress& progress, unsigned long long game_frame, bool 
         for (size_t i = 0; i < w.size(); ++i)
             if (w[i].kind == ev.kind && w[i].id == ev.id) g.shadow[i] = read_byte(ev.kind, ev.id);
     }
+    {  // (testing: RAC1_BOLTS_POKE=<frame>:<delta>,...: the bolts changed here as a pickup or a purchase would)
+        static const char* pokes = std::getenv("RAC1_BOLTS_POKE");
+        for (const char* p = pokes; p != nullptr && *p != 0;) {
+            unsigned long long f = 0;
+            long long d = 0;
+            if (std::sscanf(p, "%llu:%lld", &f, &d) == 2 && f == game_frame) {
+                sw(kBoltsAt, static_cast<uint32_t>(std::max<long long>(0, lw(kBoltsAt) + d)));
+                std::fprintf(stderr, "[free] game frame %llu: bolts poke %+lld (RAC1_BOLTS_POKE)\n", game_frame, d);
+            }
+            p = std::strchr(p, ',');
+            if (p != nullptr) ++p;
+        }
+    }
+    counters_frame(progress, game_frame, apply, room_lead);
     // this machine's growth since the last look
     for (size_t i = 0; i < w.size(); ++i) {
         uint8_t now = read_byte(w[i].kind, w[i].id);

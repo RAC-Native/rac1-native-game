@@ -1188,6 +1188,26 @@ held everyone. Now Select and R3 open this player's own map as the room's pause 
 game's map in the player's context, the world goes on), and Start, Select and R3 never reach the room's world. Alone (no room),
 the map is the original's, as before. Test: rac1-scratch/mp-audit/tests/roommap.sh (RAC1_MP_PAGE_SCRIPT action `room-map`).
 
+
+### 15.21 Built: Shared mode's one inventory, on any planet (rac1, 20 December 2026)
+
+Daino, after the game with Ania (her Suck Cannon got on Eudora never reached him on Aridia): in Shared mode weapons (bought
+ones too), ammo, bolts, gadgets and items are everyone's, and kept equal at once on any planet, not only in one room.
+Section 5's "what the player keeps" no longer holds in Shared (Independent, 16, is the mode where each keeps their own).
+
+- Weapons and gold weapons are two more progress kinds (6: owned[item] of the ids not in the Items pages, 7: 0x13e520), OR as
+  the others; applied by setting owned and given (not item_give: its ammo would be counted twice).
+- Bolts (0x15ed98) and each item's ammo are counters: kinds 8 and 9 (Merge kMax), id `member << 6 | slot` (0 bolts, n ammo[n]),
+  each member's total of what came in and went out. Each frame the slots' change since the last look is counted: alone by
+  this machine under its own member; in a room by every member alike under the room host's member, which alone records it.
+  Another member's count grown is applied as the difference (never below 0). The session's first (the host) records what it
+  has as its own; a guest takes the session's (sum of all) with its campaign (F3e).
+- In a room, the inventory and bolts are the game's one copy (`players_items_shared`, synced mode's S1); what each machine has
+  applied of every member's count travels with the room's state (players net state 7, `progress_map_state`).
+- `RAC1_SHARED_OWN_ITEMS=1`: the old way. Testing: `RAC1_BOLTS_POKE=<frame>:<delta>,...`; rac1-scratch/mp-audit/tests/sharedinv.sh
+  (apart: two planets; room: a room of two and a third machine on Aridia). Both: equal bolts everywhere, the weapon on all, 0 desyncs.
+- Not yet: the story and level flags (12.1's kind 6 rows, a door opened, a mission done) still wait for their probe.
+
 ## 16. A later mode: independent (Daino, 2026-12-11)
 
 Each player plays their own game: their own progress, weapons, bolts, everything. Nothing is shared. Players only see

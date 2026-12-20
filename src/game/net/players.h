@@ -59,6 +59,8 @@ void players_net(int local_player, int players = 2, bool own = false);
 // synced mode's rules (docs/multiplayer-modes.md 11, S3): one inventory and bolts (S1) and the death countdown (S2, 600
 // frames), unless RAC1_MULTIHERO_SHARED / RAC1_MULTIHERO_COUNTDOWN say otherwise. Every machine of a session alike:
 // from the session's setting byte 4 (net_play_start), and the main menu's Local. Before the players are placed
+// Shared mode (20 December 2026): one inventory and bolts for every player of a room, the countdown not
+void players_items_shared(bool on, const char* why);
 void players_synced_rules(bool on, const char* why);
 // free mode's rooms (docs/multiplayer-modes.md 7, F7): a scene is its starter's, the other players' heroes and cameras go
 // on in it (not Veldin's start nor the finale). Every machine of a room alike; off by default

@@ -1,6 +1,7 @@
 // src/game/net/players.cpp - see players.h. Host code, no game function.
 #include "players.h"
 #include "net_play.h"  // (net_play_active: menu_leave_hook)
+#include "progress_map.h"  // (Shared mode's counters in the net state)
 #include "wire_le.h"  // (the network's and the part's bytes in one order on every machine)
 
 #if defined(__linux__) || defined(__APPLE__)
@@ -4770,6 +4771,11 @@ bool players_room_movie(float& gain, bool& mine) {  // (15.19)
     return true;
 }
 
+void players_items_shared(bool on, const char* why) {  // (Shared mode: one inventory and bolts in a room, as Co-op's)
+    if (std::getenv("RAC1_MULTIHERO_SHARED") != nullptr) return;
+    g_items_shared = on ? 1 : 0;
+    std::fprintf(stderr, "[multihero] one inventory and bolts %s (%s)\n", on ? "on" : "off", why);
+}
 void players_synced_rules(bool on, const char* why) {
     // (the variables, when set, win: a run's own choice; S3, docs/multiplayer-modes.md 11. Off: the variables' again, so
     // a session after a Co-op one does not keep its rules)
@@ -5809,7 +5815,7 @@ struct Take {
         return v;
     }
 };
-constexpr uint64_t kNetStateVersion = 6;  // (6: a room's movie shown, 15.19. 5: the controls state of the heroes and of the quick rings, the host statics the simulation reads, 13.3. 4: the holds (a moby that put a hero in state 0x72, whose it is) and the scripted camera's kept pvars, 27. 3: who is down and since when, player 1 as it lay: a resync comes at any time, 25. 2: the cameras' records, work blocks and look counters, the worn items and the HUD in the contexts)
+constexpr uint64_t kNetStateVersion = 7;  // (7: Shared mode's counters of bolts and ammo, progress_map_state. 6: a room's movie shown, 15.19. 5: the controls state of the heroes and of the quick rings, the host statics the simulation reads, 13.3. 4: the holds (a moby that put a hero in state 0x72, whose it is) and the scripted camera's kept pvars, 27. 3: who is down and since when, player 1 as it lay: a resync comes at any time, 25. 2: the cameras' records, work blocks and look counters, the worn items and the HUD in the contexts)
 }  // namespace
 
 std::vector<uint8_t> players_net_state() {
@@ -5870,6 +5876,7 @@ std::vector<uint8_t> players_net_state() {
     for (uint64_t v : {uint64_t(r.on), uint64_t(r.owner), uint64_t(r.moby), uint64_t(r.sector), uint64_t(r.size), uint64_t(r.track),
                        uint64_t(int64_t(r.n)), uint64_t(r.frames), uint64_t(r.elapsed), uint64_t(r.start_was), uint64_t(r.skip)})
         put_u64(b, v);
+    put_bytes(b, progress_map_state());  // (7: Shared mode's counters, alike on every machine of a room)
     return b;
 }
 
@@ -5970,7 +5977,8 @@ bool players_set_net_state(const std::vector<uint8_t>& b) {
     const std::vector<uint8_t> adv = t.bytes(), rings = t.bytes();
     uint64_t rv[11];
     for (uint64_t& x : rv) x = t.u64();
-    if (!t.ok) return false;
+    const std::vector<uint8_t> counters = t.bytes();
+    if (!t.ok || !progress_map_set_state(counters)) return false;
     room_movie_end("the host's state taken");
     if (rv[0] != 0) {  // (a room's movie in play at the host: held here as there, its picture and sound from where it is, 15.19)
         State::RoomMovie& r = g.rm;

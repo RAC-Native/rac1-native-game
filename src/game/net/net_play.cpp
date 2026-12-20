@@ -401,6 +401,10 @@ void reset_locked() {
     g.presence.reset();
     if (g.chat_owner == nullptr) g.chat.reset(), g.chat_session = nullptr;  // (the lobby's chat stays: its session does, net_play_chat_session)
     g.presence_logged = 0;
+    if (g.free_mode && !g.independent) {
+        progress_map_counting(false, 0);
+        players_items_shared(false, "the Shared game ended");
+    }
     g.free_mode = false;
     g.independent = false;
     g.ending_seen = g.ending_pending = false;
@@ -1853,6 +1857,11 @@ void net_play_start(Session& session, NetDriver driver, bool drop_in, bool indep
         if (!independent) {
             progress_map_reset();
             progress_map_set_replace(!session.is_host());  // (F3e: the host's campaign replaces a joining guest's, Daino 12-11)
+            // (Daino, 20/12: in Shared the weapons, ammo and bolts are everyone's too, on any planet, at once)
+            const char* own = std::getenv("RAC1_SHARED_OWN_ITEMS");  // (=1: the old way, each player's own)
+            const bool shared = !(own != nullptr && std::atoi(own) != 0);
+            progress_map_counting(shared, session.member());
+            players_items_shared(shared, "Shared mode");
         }
         std::printf("[free] %s mode: %s\n", independent ? "independent" : "free",
                     independent ? "each machine its own campaign, nothing shared, no rooms" : "progress shared, rooms on one planet");
@@ -2494,7 +2503,7 @@ bool net_game_frame(unsigned long long game_frame) {
                 std::fflush(stdout);
             }
         }
-        if (g.progress && !g.progress_hold) progress_map_frame(*g.progress, game_frame, g.room == 0);
+        if (g.progress && !g.progress_hold) progress_map_frame(*g.progress, game_frame, g.room == 0, g.room != 0 ? int(g.room_host) : -1);
         room_give_events();  // (F4d: the room's host numbers the events from elsewhere)
         presence_frame(game_frame);
     } else if (coop_events()) {
