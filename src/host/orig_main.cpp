@@ -4468,8 +4468,9 @@ int main(int argc, char** argv) {
                 // ((2026-11-04, testing / an option) RAC1_MAX_STEPS=<n>: at most n game frames a host frame, the time owed beyond them
                 // dropped - a scene too heavy for the host then runs slower, as the PS2 did, instead of catching up: the catch-up
                 // makes the next host frame longer still (Kerwan's busy streets on the Wii U: 4 game frames a host frame, ~15 fps).
-                // Unset: 8, the time kept, as before)
-                static const int max_steps = std::getenv("RAC1_MAX_STEPS") != nullptr ? std::max(1, std::atoi(std::getenv("RAC1_MAX_STEPS"))) : 0;
+                // Unset: 2 (2026-12-20: Kerwan's busy street 100 ms windows -> 50, the average 40.5 -> 37.8 ms); 0: 8, the time kept,
+                // as before)
+                static const int max_steps = std::getenv("RAC1_MAX_STEPS") != nullptr ? std::max(0, std::atoi(std::getenv("RAC1_MAX_STEPS"))) : 2;
                 if (max_steps > 0 && steps >= max_steps) {
                     steps = max_steps;
                     game_time = std::min(game_time, 0.0);
