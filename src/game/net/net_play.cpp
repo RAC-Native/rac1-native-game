@@ -56,6 +56,7 @@
 #include <runtime/kernel/ee_memory.h>
 #include <runtime/ee/ee_thread.h>
 #include <runtime/ee/ee_timer.h>
+#include "wire_le.h"  // (the messages' numbers little-endian on every machine)
 
 
 namespace rac1 {
@@ -504,7 +505,7 @@ void take_parts_body(const std::vector<uint8_t>& d) {
     for (uint8_t k = 0; k < d[0] && at + 5 <= d.size(); ++k) {
         const int player = d[at];
         uint32_t size = 0;
-        std::memcpy(&size, d.data() + at + 1, 4);
+        get_le_into(size, d.data() + at + 1);
         at += 5;
         if (at + size > d.size()) break;
         players_set_part(player, std::vector<uint8_t>(d.begin() + static_cast<std::ptrdiff_t>(at),
@@ -692,8 +693,8 @@ void on_event(const SessionEvent& e) {
             } else if (e.type == kMsgPages && !lead() && from_lead(e)) {
                 g.blocks.push_back(e.data);
             } else if (e.type == kMsgDone && !lead() && from_lead(e) && e.data.size() >= 12) {
-                std::memcpy(&g.expect_pages, e.data.data(), 4);
-                std::memcpy(&g.expect_hash, e.data.data() + 4, 8);
+                get_le_into(g.expect_pages, e.data.data());
+                get_le_into(g.expect_hash, e.data.data() + 4);
                 g.sound_table.assign(e.data.begin() + 12, e.data.end());
                 g.phase = Phase::kGuestApply;
             } else if (e.type == kMsgEnding && g.free_mode && !e.data.empty()) {
@@ -727,22 +728,22 @@ void on_event(const SessionEvent& e) {
                 g.heroes_state = e.data;
             } else if (e.type == kMsgJoin && !lead() && from_lead(e) && e.data.size() >= 12) {
                 uint32_t tick = 0, member = 0;
-                std::memcpy(&tick, e.data.data(), 4);
-                std::memcpy(&member, e.data.data() + 4, 4);
+                get_le_into(tick, e.data.data());
+                get_le_into(member, e.data.data() + 4);
                 g.join_bodies[{tick, member}] = e.data;
             } else if (e.type == kMsgApply && events_on() && !lead() && from_lead(e) && e.data.size() >= 15) {
                 ProgressEvent ev;
                 const uint8_t seq = e.data[0];
-                std::memcpy(&ev.kind, e.data.data() + 1, 2);
-                std::memcpy(&ev.id, e.data.data() + 3, 4);
-                std::memcpy(&ev.value, e.data.data() + 7, 8);
+                get_le_into(ev.kind, e.data.data() + 1);
+                get_le_into(ev.id, e.data.data() + 3);
+                get_le_into(ev.value, e.data.data() + 7);
                 if (seq >= 1 && seq <= 31) g.room_events[seq] = ev;
             } else if (e.type == kMsgAction && events_on() && lead() && e.data.size() >= 14 &&
                        (g.room == 0 || std::find(g.room_members.begin(), g.room_members.end(), e.member) != g.room_members.end())) {
                 ProgressEvent ev;
-                std::memcpy(&ev.kind, e.data.data(), 2);
-                std::memcpy(&ev.id, e.data.data() + 2, 4);
-                std::memcpy(&ev.value, e.data.data() + 6, 8);
+                get_le_into(ev.kind, e.data.data());
+                get_le_into(ev.id, e.data.data() + 2);
+                get_le_into(ev.value, e.data.data() + 6);
                 const int own = member_player(e.member);
                 const int of = static_cast<int>(ev.kind == kMenuAction ? ev.value >> 32 : ev.id >> 16);
                 if (ev.kind >= 0x100 && (of == own || (ev.kind == kMenuAction && of == 0))) g.actions.push_back(ev);  // (its own player's only)
@@ -750,10 +751,10 @@ void on_event(const SessionEvent& e) {
                 if (g.phase == Phase::kGuestWait && g.last_tick >= 0) g.phase = Phase::kPlaying;
                 g.resync_tick = -1;
             } else if (e.type == kMsgClock && !lead() && from_lead(e) && e.data.size() >= 8) {
-                std::memcpy(&g.clock_base, e.data.data(), 8);
+                get_le_into(g.clock_base, e.data.data());
             } else if (e.type == kMsgRetry && !lead() && from_lead(e) && e.data.size() >= 4) {
                 uint32_t level = 0;
-                std::memcpy(&level, e.data.data(), 4);
+                get_le_into(level, e.data.data());
                 if (g.room != 0) {  // (a room's host on another planet now: this machine stays alone, F4b)
                     room_end("the room's host is on another level");
                     break;
@@ -766,7 +767,7 @@ void on_event(const SessionEvent& e) {
                 g.send_after = g.game_frame + 30;  // (half a second of play alone before the next ask)
             } else if (e.type == kMsgRefuse && !lead() && from_lead(e) && e.data.size() >= 4) {
                 uint32_t level = 0;
-                std::memcpy(&level, e.data.data(), 4);
+                get_le_into(level, e.data.data());
                 if (g.room != 0) {
                     room_end("refused by the room's host");
                     break;
@@ -1072,7 +1073,7 @@ void guest_send_hashes() {
     projection_home();
     std::vector<uint8_t> body(4);
     const uint32_t level = boot_active() ? kTitleLevel : ee_read<uint32_t>(kLevelWord);  // (the title: in no game, U2)
-    std::memcpy(body.data(), &level, 4);
+    put_le(body.data(), level);
     state_page_hashes(state_source(false), body);  // (flushed; u32 n, the pages' hashes: the engine's, 9.23)
     if (g.driver == NetDriver::kHeroes) {
         // (M3: the guest brings its own player part, its game's weapons, ammo, bolts and health, after the hashes; the
@@ -1307,7 +1308,7 @@ void take_part(const std::vector<uint8_t>& req, uint32_t n, int player, std::vec
     players_set_part(player, part);
     const uint32_t size = static_cast<uint32_t>(part.size());
     parts.push_back(static_cast<uint8_t>(player));
-    parts.insert(parts.end(), reinterpret_cast<const uint8_t*>(&size), reinterpret_cast<const uint8_t*>(&size) + 4);
+    append_le(parts, size);
     parts.insert(parts.end(), part.begin(), part.end());
     ++parts[0];
 }
@@ -1317,8 +1318,8 @@ enum class Served { kServed, kRetry, kRefused };
 Served serve_member(uint8_t member, const std::vector<uint8_t>& req, const Serving& s, bool retry) {
     uint32_t their_level = 0, their_n = 0;
     if (req.size() >= 8) {
-        std::memcpy(&their_level, req.data(), 4);
-        std::memcpy(&their_n, req.data() + 4, 4);
+        get_le_into(their_level, req.data());
+        get_le_into(their_n, req.data() + 4);
     }
     // (not the same level, or the transfer could not be sent: that guest is removed, and told why when it can be: the
     // kick closes the connection at once, so the refusal may not arrive; its tab then says it was removed)
@@ -1327,7 +1328,7 @@ Served serve_member(uint8_t member, const std::vector<uint8_t>& req, const Servi
     const bool level_only = their_level != s.level && their_n == s.n && !retry;
     auto refuse = [&] {
         uint8_t body[4];
-        std::memcpy(body, &s.level, 4);
+        put_le(body, s.level);
         g.session->send(member, Channel::kReliable, kMsgRefuse, body, sizeof body);
         if (level_only) g.refused_at[member] = now_us();
         else g.session->kick(member);
@@ -1343,7 +1344,7 @@ Served serve_member(uint8_t member, const std::vector<uint8_t>& req, const Servi
         // alone, up to kMaxRetries times (about a minute) before it is refused)
         ++g.retries[member];
         uint8_t body[4];
-        std::memcpy(body, &s.level, 4);
+        put_le(body, s.level);
         g.session->send(member, Channel::kReliable, kMsgRetry, body, sizeof body);
         return Served::kRetry;
     }
@@ -1368,13 +1369,13 @@ Served serve_member(uint8_t member, const std::vector<uint8_t>& req, const Servi
         return refuse();
     {
         uint8_t clock[8];
-        std::memcpy(clock, &g.clock_base, 8);
+        put_le(clock, g.clock_base);
         g.session->send(member, Channel::kReliable, kMsgClock, clock, sizeof clock);
     }
     std::vector<uint8_t> done(12);
     const uint32_t sent = static_cast<uint32_t>(differ.size());
-    std::memcpy(done.data(), &sent, 4);
-    std::memcpy(done.data() + 4, &s.hash, 8);
+    put_le(done.data(), sent);
+    put_le(done.data() + 4, s.hash);
     done.insert(done.end(), s.sound.begin(), s.sound.end());
     g.session->send(member, Channel::kReliable, kMsgDone, done.data(), done.size());
     g.pages_moved += sent;
@@ -1451,9 +1452,9 @@ bool joins_at(uint32_t tick) {
             // (the other guests: the same tick's work, before the tick is complete)
             std::vector<uint8_t> body(12);
             const uint32_t member = j.member, size = static_cast<uint32_t>(s.sound.size());
-            std::memcpy(body.data(), &tick, 4);
-            std::memcpy(body.data() + 4, &member, 4);
-            std::memcpy(body.data() + 8, &size, 4);
+            put_le(body.data(), tick);
+            put_le(body.data() + 4, member);
+            put_le(body.data() + 8, size);
             body.insert(body.end(), s.sound.begin(), s.sound.end());
             body.insert(body.end(), s.parts.begin(), s.parts.end());
             if (g.room != 0) {  // (a room: its members only, F4b)
@@ -1482,7 +1483,7 @@ bool joins_at(uint32_t tick) {
         }
         const std::vector<uint8_t>& d = b->second;
         uint32_t size = 0;
-        std::memcpy(&size, d.data() + 8, 4);
+        get_le_into(size, d.data() + 8);
         if (12 + static_cast<size_t>(size) > d.size()) {
             fail("the host's join message is short");
             return false;
@@ -2279,9 +2280,9 @@ uint8_t seq_next(uint8_t s) { return static_cast<uint8_t>(s % 31 + 1); }
 void room_send_event(uint8_t member, uint8_t seq, const ProgressEvent& ev) {
     uint8_t b[15];
     b[0] = seq;
-    std::memcpy(b + 1, &ev.kind, 2);
-    std::memcpy(b + 3, &ev.id, 4);
-    std::memcpy(b + 7, &ev.value, 8);
+    put_le(b + 1, ev.kind);
+    put_le(b + 3, ev.id);
+    put_le(b + 7, ev.value);
     g.session->send(member, Channel::kReliable, kMsgApply, b, sizeof b);
 }
 
@@ -2780,9 +2781,9 @@ bool room_action_locked(uint16_t kind, uint32_t id, uint64_t value) {
         return true;
     }
     uint8_t b[14];
-    std::memcpy(b, &kind, 2);
-    std::memcpy(b + 2, &id, 4);
-    std::memcpy(b + 6, &value, 8);
+    put_le(b, kind);
+    put_le(b + 2, id);
+    put_le(b + 6, value);
     // (to the lead: a room's host, or the session's host in Co-op over the network, where g.room_host is nobody's: a guest's
     // action went nowhere, its /respawn and what its own pause menu changed never reached the others, run T4a of 19/12)
     return g.session->send(lead_member(), Channel::kReliable, kMsgAction, b, sizeof b);
