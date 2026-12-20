@@ -249,7 +249,7 @@ uint32_t bug_fixes_text(int32_t id) {
     const int32_t i = id - TEXT_FIRST;
     if (i < 0 || i >= T_COUNT || g_advanced_disabled) return 0;
     const uint32_t at = STRINGS + static_cast<uint32_t>(i) * STRING_SIZE;
-    ee_put_text(at, texts()[i], STRING_SIZE - 1 + 1);
+    ee_put_text(at, texts()[i], STRING_SIZE);
     return at;
 }
 

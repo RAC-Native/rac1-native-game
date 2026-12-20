@@ -119,7 +119,7 @@ const char* value_text(uint32_t row) {
 // orig: (none) — enhancement: the string of text `i` (I_...) written and its address returned
 uint32_t string_put(int32_t i, const char* s) {
     const uint32_t at = STRINGS + static_cast<uint32_t>(i) * STRING_SIZE;
-    ee_put_text(at, s, STRING_SIZE - 1 + 1);
+    ee_put_text(at, s, STRING_SIZE);
     return at;
 }
 

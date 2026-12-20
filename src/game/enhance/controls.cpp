@@ -509,7 +509,7 @@ uint32_t controls_text(int32_t id) {
     uint32_t at = STRINGS;
     for (int i = 0; i < kind; ++i) at += STRING_SIZE[i] * (i >= 2 && i <= 3 ? VISIBLE : 1);
     at += STRING_SIZE[kind] * static_cast<uint32_t>(slot);
-    ee_put_text(at, s.c_str(), STRING_SIZE[kind] - 1 + 1);
+    ee_put_text(at, s.c_str(), STRING_SIZE[kind]);
     return at;
 }
 
