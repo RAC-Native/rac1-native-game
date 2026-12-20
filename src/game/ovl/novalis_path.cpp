@@ -119,11 +119,13 @@ int32_t path_index_advance_l1(uint32_t f) {
 // (Shared: the same code on Kerwan, Eudora and Oltanis.)
 // orig: L1:0x0028b8c8 L3:0x00264778 L4:0x00268e38 L14:0x0027e298
 void path_spline_tangent_l1(uint32_t out, uint32_t f, int32_t idx, float a, float b) {
-    const uint32_t buf = ee_stack_alloc(0x40);
-    libc_memset(buf, 0, 0xc);
-    sw(buf, path_point_l1(f, lw(f) + idx - 1));
-    sw(buf + 4, path_point_l1(f, lw(f) + idx));
-    sw(buf + 8, path_point_l1(f, lw(f) + idx + 1));
+    // (host: the original's stack buffer 0x40 - the three point addresses, then s1 / s0 / s2 - held in locals: the stack bytes
+    // it wrote are cleared again when it frees them (ee_stack_free), so EE memory ends the same; each point read once, the path
+    // unchanged in between: the same values)
+    const uint32_t q0 = path_point_l1(f, lw(f) + idx - 1);
+    const uint32_t q1 = path_point_l1(f, lw(f) + idx);
+    const uint32_t q2 = path_point_l1(f, lw(f) + idx + 1);
+    const Vec4 r0 = lvd::path_row(q0), r1 = lvd::path_row(q1), r2 = lvd::path_row(q2);
     const float one = u2f(0x3f800000u), half = u2f(0x3f000000u);
     float f1 = one - b;
     float fa = one - a;
@@ -132,20 +134,19 @@ void path_spline_tangent_l1(uint32_t out, uint32_t f, int32_t idx, float a, floa
     fa = fa * fb;
     const float f23 = f1 * half;
     const float f22 = fa * half;
-    const float d1 = vec3_distance(lvd::path_row(lwu(buf)), lvd::path_row(lwu(buf + 4)));
-    const float d2 = vec3_distance(lvd::path_row(lwu(buf + 4)), lvd::path_row(lwu(buf + 8)));
+    const float d1 = vec3_distance(r0, r1);
+    const float d2 = vec3_distance(r1, r2);
     float f21 = d1 < d2 ? d1 : d2;
-    const uint32_t s1 = buf + 0x10, s0 = buf + 0x20, s2 = buf + 0x30;
-    vec3_sub(V(s1), lvd::path_row(lwu(buf + 4)), lvd::path_row(lwu(buf)));
-    vec3_scale(V(s1), V(s1), f22);
-    vec3_sub(V(s0), lvd::path_row(lwu(buf + 8)), lvd::path_row(lwu(buf + 4)));
-    vec3_scale(V(s0), V(s0), f23);
-    vec3_add(V(s2), V(s1), V(s0));
+    Vec4 s1{}, s0{}, s2{};  // (buf + 0x10 / + 0x20 / + 0x30, zero as the freshly allocated stack is)
+    vec3_sub(s1, r1, r0);
+    vec3_scale(s1, s1, f22);
+    vec3_sub(s0, r2, r1);
+    vec3_scale(s0, s0, f23);
+    vec3_add(s2, s1, s0);
     f21 = f21 * u2f(0x3f8ccccdu);
-    const float len = vec3_length(V(s2));
-    if (f21 < len) vec3_set_length(V(out), V(s2), f21);
-    else lq_sq(out, s2);
-    ee_stack_free(0x40);
+    const float len = vec3_length(s2);
+    if (f21 < len) vec3_set_length(V(out), s2, f21);
+    else V(out & ~15u) = s2;  // (lq / sq)
 }
 
 // The cubic Hermite curve at t between p0 and p1 with tangents m0 / m1: out = p0 (2t^3 - 3t^2 + 1) + m0 (t^3 - 2t^2 + t)
@@ -153,7 +154,9 @@ void path_spline_tangent_l1(uint32_t out, uint32_t f, int32_t idx, float a, floa
 // (Shared: the same code on Kerwan, Eudora and Oltanis.)
 // orig: L1:0x0028ba80 L3:0x00264930 L4:0x00268ff0 L14:0x0027e450
 void hermite_l1(uint32_t out, uint32_t p0, uint32_t p1, uint32_t m0, uint32_t m1, float t) {
-    const uint32_t buf = ee_stack_alloc(0x10);
+    // (host: the original's 16-byte stack buffer in a local, zero as the allocated stack is; its bytes are cleared again at the
+    // original's free, so EE memory ends the same)
+    Vec4 buf{};
     const float f0 = u2f(0x3f800000u);
     const float f23 = fpu_mul(t, t);
     const float f21 = fpu_mul(f23, t);
@@ -162,13 +165,12 @@ void hermite_l1(uint32_t out, uint32_t p0, uint32_t p1, uint32_t m0, uint32_t m1
     float f20 = fpu_add(f23, f23);
     vec3_scale(V(out), V(p0), fpu_add(fpu_sub(f25, f24), f0));
     f20 = fpu_sub(f21, f20);
-    vec3_scale(V(buf), V(m0), fpu_add(f20, t));
-    vec3_add(V(out), V(out), V(buf));
-    vec3_scale(V(buf), V(m1), fpu_sub(f21, f23));
-    vec3_add(V(out), V(out), V(buf));
-    vec3_scale(V(buf), V(p1), fpu_sub(f24, f25));
-    vec3_add(V(out), V(out), V(buf));
-    ee_stack_free(0x10);
+    vec3_scale(buf, V(m0), fpu_add(f20, t));
+    vec3_add(V(out), V(out), buf);
+    vec3_scale(buf, V(m1), fpu_sub(f21, f23));
+    vec3_add(V(out), V(out), buf);
+    vec3_scale(buf, V(p1), fpu_sub(f24, f25));
+    vec3_add(V(out), V(out), buf);
 }
 
 // A debug particle (kind 0x29, alloc_particle) at the point `pos`: its +4 = `a3`, its colour byte +9 / +3 from t0 / t2
