@@ -632,6 +632,10 @@ std::vector<uint8_t> part_of(const Player& p) {
 }
 void part_into_ctx(Player& p, const std::vector<uint8_t>& part) {
     part_read(part, [&p](size_t i, const uint8_t* b) {
+        if (g.at[i] == 0 && !shared_part(kList[i].part)) {  // (a range this machine leaves out stays empty, whatever the sender had; S1's kept)
+            p.ctx[i].clear();
+            return;
+        }
         p.ctx[i].assign(b, b + kList[i].size);
         ee_words_from_wire(p.ctx[i].data(), p.ctx[i].size());
     });
@@ -5926,6 +5930,7 @@ bool players_set_net_state(const std::vector<uint8_t>& b) {
         if (pk.size() == 6) std::memcpy(p->packet, pk.data(), 6);
         for (size_t i = 0; i < kCount; ++i) {
             p->ctx[i] = t.bytes();
+            if (g.at[i] == 0 && !shared_part(kList[i].part)) p->ctx[i].clear();  // (left out on this level here: empty, as part_into_ctx keeps it)
             ee_words_from_wire(p->ctx[i].data(), p->ctx[i].size());
         }
         p->part_in = t.bytes();
