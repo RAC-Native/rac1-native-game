@@ -61,6 +61,7 @@ bool g_room_pause = false;
 bool g_start_was = false;
 bool g_circle_was = false;
 bool g_triangle_was = false;  // (Triangle at a Vendor in a room: this player's Vendor)
+bool g_map_was = false;  // (Select or R3 in a room: this player's own map)
 // F5b (15.4): the room's Vendor page: opened by Start at a Vendor; its list made at each game frame boundary (the game's
 // thread) and drawn by the host's (a copy under the lock); a purchase asked by the page goes out at the next boundary
 bool g_vendor_open = false;
@@ -300,6 +301,7 @@ void script_step(unsigned long long frames) {
         else if (pr.action == "close") g_open = false;
         else if (pr.action == "room-pause") room_pause_set(true, "script");
         else if (pr.action == "room-menu") room_menu_open(net_play_status().my_player);
+        else if (pr.action == "room-map") room_menu_open(net_play_status().my_player, 0xa);
         else if (pr.action == "room-resume") room_pause_set(false, "script");
         else if (pr.action == "vendor-open") vendor_set(true, "script");
         else if (pr.action == "vendor-close") vendor_set(false, "script");
@@ -1756,7 +1758,15 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
             }
             if (triangle && (g_vendor_open || players_hero_at_vendor(ps.my_player))) packet[1] |= 0x10;  // (never the world's Vendor)
             g_triangle_was = triangle;
-            packet[0] |= 0x09;
+            // (Select or R3, the game's map: this player's own, as its pause menu, while the world goes on. Daino, 20/12: R3
+            // reached the room's world, whose map stopped everyone; and Select's map is the player's too, not only nothing)
+            const bool map = (packet[0] & 0x05) != 0x05;
+            if (map && !g_map_was && !g_vendor_open && !g_room_pause && ps.my_player != 0) {
+                g_room_held = ~0u;
+                room_menu_open(ps.my_player, 0xa);
+            }
+            g_map_was = map;
+            packet[0] |= 0x0d;  // (Start, Select and R3 never reach the room's world)
         } else if (!in_room) {
             room_pause_set(false, "not in a room");
             vendor_set(false, "not in a room");

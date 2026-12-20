@@ -1179,6 +1179,15 @@ Not done: the picture is drawn over everything (no depth test: seen through wall
 the view, not the Infobot's own hologram; a talk's movie (Novalis' president, `talk_step` at its end) and the level exit's story
 movies go on as before; the owner's hero can still be hit while it waits.
 
+
+### 15.20 Fixed: the map in a room (rac1, 20 December 2026)
+
+Daino: in a Shared game, R3 and Select opened the map and paused the game. The game opens its map (screen 0xa) on Select or R3
+(pressed 0x500, game_frame.cpp); in a room only Start and Select were taken off the record, so R3 reached the world and its map
+held everyone. Now Select and R3 open this player's own map as the room's pause menu does (room_menu_open(player, 0xa): the
+game's map in the player's context, the world goes on), and Start, Select and R3 never reach the room's world. Alone (no room),
+the map is the original's, as before. Test: rac1-scratch/mp-audit/tests/roommap.sh (RAC1_MP_PAGE_SCRIPT action `room-map`).
+
 ## 16. A later mode: independent (Daino, 2026-12-11)
 
 Each player plays their own game: their own progress, weapons, bolts, everything. Nothing is shared. Players only see
