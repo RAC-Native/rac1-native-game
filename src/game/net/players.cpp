@@ -477,8 +477,8 @@ void exchange(uint32_t a, std::vector<uint8_t>& buf) {
         auto* p = static_cast<uint8_t*>(ee_ram_ptr_write(at, static_cast<uint32_t>(n)));
         if (p == nullptr) {  // (not plain RAM: the accessors byte by byte)
             for (size_t k = 0; k < n; ++k) {
-                const uint8_t v = lbu(at + static_cast<uint32_t>(k));
-                sb(at + static_cast<uint32_t>(k), buf[i + k]);
+                const uint8_t v = lbu(ee_host_byte(at + static_cast<uint32_t>(k)));  // (the buffer as the RAM's image: memcpy's layout)
+                sb(ee_host_byte(at + static_cast<uint32_t>(k)), buf[i + k]);
                 buf[i + k] = v;
             }
         } else {
@@ -496,7 +496,7 @@ void copy_in(uint32_t a, std::vector<uint8_t>& buf, uint32_t n) {
         const size_t k = std::min<size_t>(n - i, 0x1000u - (at & 0xfffu));
         const auto* p = static_cast<const uint8_t*>(ee_ram_ptr_read(at));
         if (p == nullptr) {
-            for (size_t j = 0; j < k; ++j) buf[i + j] = lbu(at + static_cast<uint32_t>(j));
+            for (size_t j = 0; j < k; ++j) buf[i + j] = lbu(ee_host_byte(at + static_cast<uint32_t>(j)));  // (memcpy's layout)
         } else {
             std::memcpy(buf.data() + i, p, k);
         }
@@ -510,7 +510,7 @@ void copy_out(uint32_t a, const std::vector<uint8_t>& buf) {
         const size_t n = std::min<size_t>(buf.size() - i, 0x1000u - (at & 0xfffu));
         auto* p = static_cast<uint8_t*>(ee_ram_ptr_write(at, static_cast<uint32_t>(n)));
         if (p == nullptr) {
-            for (size_t k = 0; k < n; ++k) sb(at + static_cast<uint32_t>(k), buf[i + k]);
+            for (size_t k = 0; k < n; ++k) sb(ee_host_byte(at + static_cast<uint32_t>(k)), buf[i + k]);  // (memcpy's layout)
         } else {
             std::memcpy(p, buf.data() + i, n);
         }
@@ -2976,7 +2976,7 @@ void isolate_restore() {
         const uint8_t* now = ram() + (at & 0x01ffffffu);
         for (size_t i = 0; i < was.size(); ++i) {
             if (now[i] == was[i]) continue;
-            sb(at + static_cast<uint32_t>(i), was[i]);
+            sb(ee_host_byte(at + static_cast<uint32_t>(i)), was[i]);  // (`was` and `now`: the RAM's image, raw)
             ++by_off[i % stride];
         }
     };
@@ -2989,7 +2989,7 @@ void isolate_restore() {
         const uint8_t* now = ram() + (at & 0x01ffffffu);
         for (size_t i = 0; i < was.size(); ++i) {
             if (now[i] == was[i]) continue;
-            sb(at + static_cast<uint32_t>(i), was[i]);
+            sb(ee_host_byte(at + static_cast<uint32_t>(i)), was[i]);  // (`was` and `now`: the RAM's image, raw)
             ++g.put_back_coll[k];
         }
     }
@@ -3000,7 +3000,7 @@ void isolate_restore() {
         const uint8_t* now = ram() + (at & 0x01ffffffu);
         for (size_t i = 0; i < was.size(); ++i) {
             if (now[i] == was[i]) continue;
-            sb(at + static_cast<uint32_t>(i), was[i]);
+            sb(ee_host_byte(at + static_cast<uint32_t>(i)), was[i]);  // (`was` and `now`: the RAM's image, raw)
             ++g.put_back_cuts[k];
         }
     }
@@ -3395,7 +3395,7 @@ void hud_draw_hook(bool begin) {
                 continue;
             }
             for (uint32_t b = 0; b < kList[i].size; ++b)
-                if (lbu(g.at[i] + b) != g_hud_kept[i][b]) sb(g.at[i] + b, g_hud_kept[i][b]);
+                if (lbu(ee_host_byte(g.at[i] + b)) != g_hud_kept[i][b]) sb(ee_host_byte(g.at[i] + b), g_hud_kept[i][b]);  // (the raw image's layout)
         }
         if (!begin) g_hud_p1_kept = false;
         return;
