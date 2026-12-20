@@ -1253,3 +1253,18 @@ absent), the host's log has no event for the poke; (i2) the same with `RAC1_NET_
 (the poke reaches the host); (i3) single player's hash as before; (i4) windowed: Multiplayer > Online >
 Independent, New Game, a guest joins from the Join page.
 
+
+### 15.22 Built: entering a room at the flight's end (rac1, 20 December 2026)
+
+Daino asked for the room's state to come over while the ship flies, not after arrival. The level is built only after the
+flight: the loading screen reads the files and the sound bank, then the overlay's start makes the level. A state taken
+during the flight would replace a load still in progress, so the transfer stays at the first frames in play. What changed:
+
+- A machine arriving on a level where a room already plays enters it after 2 frames in play (`RAC1_ROOM_JOIN_AFTER`,
+  testing). Before, it waited a second and played on alone, then jumped into the room's world. Forming a new room still
+  waits a second.
+- A room's state sent from one guest to another is packed too (`RAC1_PACK_GUESTS=0` turns that off). Every member runs
+  the same build (the sim capability), so a guest that packs for the host also reads packed blocks. tests/guestroom.sh:
+  356 pages in 574 KB, where 465 pages took 1861 KB raw.
+- Not changed: the room's host still spends about 50 to 170 ms of one frame serving the state. That time goes to the
+  pages' hashes and the packing.

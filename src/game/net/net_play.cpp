@@ -1326,6 +1326,11 @@ void take_part(const std::vector<uint8_t>& req, uint32_t n, int player, std::vec
 enum class Served { kServed, kRetry, kRefused };
 // one guest's request answered: the pages it lacks, the card, the parts (heroes), the clock, kMsgDone. `retry`: another
 // level may be asked again later (the start); a newcomer is refused at once (the game is held for it meanwhile)
+// (testing: RAC1_PACK_GUESTS=0, a room's state between guests raw as before)
+bool pack_guests_off() {
+    static const bool off = std::getenv("RAC1_PACK_GUESTS") != nullptr && std::strcmp(std::getenv("RAC1_PACK_GUESTS"), "0") == 0;
+    return off;
+}
 Served serve_member(uint8_t member, const std::vector<uint8_t>& req, const Serving& s, bool retry) {
     uint32_t their_level = 0, their_n = 0;
     if (req.size() >= 8) {
@@ -1366,7 +1371,10 @@ Served serve_member(uint8_t member, const std::vector<uint8_t>& req, const Servi
     // (packed, about 2.3 times smaller, only for a member that agreed engine.state_pack: an older one misreads a packed
     // block. A guest serving a room's state to another guest sends it through the host: raw, as that guest's agreement is
     // with the host, not with this machine)
-    const bool packed = (g.session->is_host() || member == kHostMember) && g.session->state_pack_with(member);
+    // (between guests too since 20/12: every member runs the same build (the sim capability), so a guest that packs for the
+    // host reads packed blocks itself; the relayed block is passed on as it is)
+    const bool packed = g.session->is_host() || member == kHostMember ? g.session->state_pack_with(member)
+                                                                      : g.session->state_pack_with(kHostMember) && !pack_guests_off();
     size_t bytes = 0;
     for (size_t at = 0; at < differ.size() && ok; at += kPagesPerBlock) {
         const std::vector<uint8_t> body = packed ? state_pages_block_packed(src, differ, at, kPagesPerBlock)
@@ -2396,6 +2404,11 @@ void arrival_why(unsigned long long game_frame, const std::string& why) {
     std::printf("[free] game frame %llu: arrival: %s\n", game_frame, why.c_str());
     std::fflush(stdout);
 }
+// the frames in play before entering a room already on the level (RAC1_ROOM_JOIN_AFTER: testing, 60 the old wait)
+uint64_t room_join_after() {
+    static const uint64_t n = std::getenv("RAC1_ROOM_JOIN_AFTER") ? std::strtoull(std::getenv("RAC1_ROOM_JOIN_AFTER"), nullptr, 10) : 2;
+    return n;
+}
 void room_step(unsigned long long game_frame) {
     if (!g.presence || g.room != 0 || g.lockstep || g.independent) return;  // (independent: no rooms, 16)
     if (std::getenv("RAC1_FREE_ROOMS") != nullptr && std::strcmp(std::getenv("RAC1_FREE_ROOMS"), "0") == 0) return;
@@ -2408,8 +2421,13 @@ void room_step(unsigned long long game_frame) {
         if (!in_play) arrival_why(game_frame, "not in play (0x15f570 " + std::to_string(busy) + ", mode " + std::to_string(mode) + ")");
         return;
     }
-    if (game_frame < g.room_level_since + 60) return;
+    // (a room already on this level: entered at the flight's end, kRoomJoinAfter frames in play, so this machine does not
+    // play on alone and then jump into the room's world; forming a new room waits a second, as before)
     const uint8_t me = g.session->member();
+    bool room_here = false;
+    for (const PresenceEntry& x : g.presence->table())
+        room_here = room_here || (x.member != me && x.level == level && x.room != 0 && !x.info.empty() && x.info[0] == 1);
+    if (game_frame < g.room_level_since + (room_here ? room_join_after() : 60)) return;
     const PresenceEntry* mine = g.presence->find(me);
     if (mine == nullptr || mine->level != level) {  // (the directory has not seen this machine here yet)
         arrival_why(game_frame, "the directory has this machine " + std::string(mine == nullptr ? "nowhere" : "on level " + std::to_string(mine->level)) +
