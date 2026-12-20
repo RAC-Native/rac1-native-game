@@ -279,31 +279,14 @@ int32_t float_to_int(float v) { return cvt_w(v); }
 
 // --- vectors ------------------------------------------------------------------
 
-void vec_clear(Vec4& d) { d = Vec4{0.0f, 0.0f, 0.0f, 0.0f}; }
+// (vec_clear, vec3_add, vec3_add_inplace, vec3_sub and vec3_scale: inline in vecmath.h)
 void vec_set_unit_z(Vec4& d) { d = Vec4{0.0f, 0.0f, 1.0f, 0.0f}; }  // vmr32 vf0
 
 namespace {
-// orig: (helper) a VU0 result: denormals become signed zero, Inf / NaN +-max
-inline float vu_result(float f) {
-    uint32_t u = std::bit_cast<uint32_t>(f);
-    const uint32_t e = u & 0x7f800000u;
-    if (e == 0) u &= 0x80000000u;
-    else if (e == 0x7f800000u) u = (u & 0x80000000u) | 0x7f7fffffu;
-    return std::bit_cast<float>(u);
-}
-// orig: (helper) a VU0 operand: Inf / NaN is read as +-max, a denormal as a signed zero (so -denormal + 0 is +0, not -0; the Devastator's rocket)
-inline float vu_in(float f) {
-    uint32_t u = std::bit_cast<uint32_t>(f);
-    if ((u & 0x7f800000u) == 0) u &= 0x80000000u;
-    else if ((u & 0x7f800000u) == 0x7f800000u) u = (u & 0x80000000u) | 0x7f7fffffu;  // (exponent 255: read as +-max, as the VU0 / PCSX2's vuDouble do)
-    return std::bit_cast<float>(u);
-}
+using vecmath_detail::vu_in;  // (vecmath.h: inline there, for the vector forms defined in the header)
+using vecmath_detail::vu_result;
 }  // namespace
 
-void vec3_add(Vec4& d, const Vec4& a, const Vec4& b) { d = Vec4{vu_result(vu_in(a.x) + vu_in(b.x)), vu_result(vu_in(a.y) + vu_in(b.y)), vu_result(vu_in(a.z) + vu_in(b.z)), a.w}; }
-void vec3_add_inplace(Vec4& a, const Vec4& b) { a = Vec4{vu_result(vu_in(a.x) + vu_in(b.x)), vu_result(vu_in(a.y) + vu_in(b.y)), vu_result(vu_in(a.z) + vu_in(b.z)), a.w}; }
-void vec3_sub(Vec4& d, const Vec4& a, const Vec4& b) { d = Vec4{vu_result(vu_in(a.x) - vu_in(b.x)), vu_result(vu_in(a.y) - vu_in(b.y)), vu_result(vu_in(a.z) - vu_in(b.z)), a.w}; }
-void vec3_scale(Vec4& d, const Vec4& a, float s) { d = Vec4{vu_result(vu_in(a.x) * vu_in(s)), vu_result(vu_in(a.y) * vu_in(s)), vu_result(vu_in(a.z) * vu_in(s)), a.w}; }
 
 // The mirror image of v off the plane with normal n (normalised here): v - 2 (v.n) n, written
 // as -v + 2 (n (-v.n) + v); v itself when -v.n < 0 (v leaves the plane). w: v's.
