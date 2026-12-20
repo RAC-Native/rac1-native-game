@@ -17,13 +17,7 @@ Cross opens links, changes values, detects a controller or assigns a binding. Th
 - Style displays Modern, Third Person and Lock-Strafe, the mode of R&C 3 and Deadlocked ([Advanced](advanced.md)). The tabs are stored aiming values 1 or 2, 0 and 3: Modern's View row, Over the shoulder or Centred, is 1 or 2, its Aim distance goes from 2.5 to 6.0 by halves (Centred: from -0.5 to +3.0 off the follow camera's), its Side offset, over the shoulder alone, from 0.00 to 1.20, and its Aim height from -0.5 to +1.5 by tenths. Lock-Strafe has Buttons, Rotation speed (by fours, 0 to 64), Up/Down, Left/Right, Aim assist and Movement. Up/Down, Left/Right and their values are the disc's own words. Tab names follow the official short forms of R&C 3's Camera Mode (Italian "3a persona"). Left/right on the tabs or L1/R1 changes style immediately. Down enters Movement. Original movement disables modern aiming in the base branch, so Modern and Lock-Strafe cycle between Strafing and RAC 3. Third Person allows all three.
 
 - Display and Graphics use the same metal frame, a scrolling list, a position counter, help and the current actions. A short scale marks continuous values. With Original graphics, only the mode switch is available, so it gets a single centred tile. The native widget handles selection. Under HD Menus Off the original widgets draw their own rows and explanations.
-- Weapons, Gadgets, Items, the Quick Select editor and the in-game ring use newly drawn icons. The focused silhouette lights up yellow. The editor keeps the destination cursor on the ring while the selected source is lit in the grid. A gold rim identifies an upgraded weapon and a green check identifies an equipped item when the game requests that variant.
-
-## Equipment art
-
-The original vector drawings and their exporter live in [tools/equipment_icons.html](../tools/equipment_icons.html). Open it locally in Chromium to preview the silhouettes and save `src/game/render/equipment_masks.inc` after edits. Each mask is 128 × 128. Each 16-bit word stores a run length in the high byte and coverage in the low byte. The compiler checks the length of every mask. Item IDs map directly to cells. Goodies start at 40. Unsupported and special frames keep the disc texture. No external icon pack is required.
-
-When an icon is emitted, the game thread records the sprite's DMA tag with its visual state. The original packets stay intact. The notes move with the current chain to the MRP worker, which tints each variant on first use. Both the pause menu and gameplay begin a new list of notes. The GS reference path, chain comparison mode and classic menus use the original textures.
+- Weapons, Gadgets, Items, the Quick Select editor and the in-game ring use the original disc icons in both menu layouts. The game controls the cursor, tint, gold variants and animation.
 
 ## Geometry and animation
 

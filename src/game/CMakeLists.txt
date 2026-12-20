@@ -790,7 +790,6 @@ add_library(rac1_game STATIC
     render/texture_mods.cpp
     render/skins.cpp
     render/mrp_chain.cpp
-    render/equipment_icons.cpp
     render/mrp_fx.cpp
     render/mrp_shadows.cpp
     render/mrp_lighting.cpp

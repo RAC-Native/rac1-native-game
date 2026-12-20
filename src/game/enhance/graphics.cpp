@@ -487,12 +487,12 @@ constexpr const char* DETAIL_TEXTS[][2] = {
 // reads it at each overlay load, so the pages change from the next level or restart)
 // Label shared with RAC2 and RAC3, encoded in RAC1's font. Keep the existing preference on disk.
 constexpr const char* GRID_TEXTS[][2] = {
-    {"HD Menus", "HD menus and equipment icons. Off restores the originals. Restart to apply."},
-    {"HD Menus", "HD menus and equipment icons. Off restores the originals. Restart to apply."},
-    {"Menus HD", "Menus et ic\x9enes HD. Choisis Non pour les originaux. Red\x8c" "marre le jeu pour appliquer."},
-    {"HD-Men\xa7s", "HD-Men\xa7s und Symbole. Aus zeigt die Originale. Gilt nach dem Neustart."},
-    {"Men\xa4s HD", "Men\xa4s e iconos HD. Elige No para usar los originales. Se aplica al reiniciar."},
-    {"Menu HD", "Menu e icone HD. Scegli No per tornare agli originali. Riavvia il gioco per applicare."},
+    {"HD Menus", "HD menus. Off restores the originals. Restart to apply."},
+    {"HD Menus", "HD menus. Off restores the originals. Restart to apply."},
+    {"Menus HD", "Menus HD. Choisis Non pour les originaux. Red\x8c" "marre le jeu pour appliquer."},
+    {"HD-Men\xa7s", "HD-Men\xa7s. Aus zeigt die Originale. Gilt nach dem Neustart."},
+    {"Men\xa4s HD", "Men\xa4s HD. Elige No para usar los originales. Se aplica al reiniciar."},
+    {"Menu HD", "Menu HD. Scegli No per tornare agli originali. Riavvia il gioco per applicare."},
 };
 static_assert([] {
     for (auto& t : GRID_TEXTS)

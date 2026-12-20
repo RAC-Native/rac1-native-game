@@ -16,7 +16,6 @@
 #ifndef RAC1_GAME_RENDER_MRP_CHAIN_H
 #define RAC1_GAME_RENDER_MRP_CHAIN_H
 
-#include <game/render/equipment_icons.h>
 #include <runtime/gs/gs_types.h>
 
 #include <array>
@@ -78,7 +77,6 @@ struct MrpChainInput {
         uint8_t side = 0;
         uint8_t sub = 0;  // 0 the real chain's, k substitute k - 1's (a space fight's HUD drawn in the effects' shadow)
     };
-    std::vector<equipment_icons::Note> equipment;  // this chain only, sorted by tag address
     std::vector<Hud> hud;  // a HUD wider than 4:3: its side elements (gs::Primitive::hud), sorted by (sub, first)
     // a widened view's space fight HUD (render_view_proj_note: gs::Primitive::proj): its 2D drawn past the frame's sides, from the
     // substitute when one stands in for the real range (the real range's then not drawn). Sorted by (sub, first)
