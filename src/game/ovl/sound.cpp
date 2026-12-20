@@ -139,12 +139,24 @@ void own_next(const SoundSlotView& e, uint32_t todo, int ear, int own, const Sou
     const float d = vec3_distance(e.pos.ref(), ears[own].pos);
     const int32_t fo = sub_0028c8b0(def, d, lwc1(def + 0), lwc1(def + 4));
     int32_t v;
-    if (other_hero || f <= 0) {
+    // (a sound the game plays at no distance (flags 0x10: a hero's own, a bolt's jingle, an item's) on a moby nearer another
+    // player: that player's, heard here only near it: whole within 10 units, nothing past 50. The game's own range of such a
+    // sound is wide or none: every player's bolts were heard everywhere, playtest of 19.12)
+    if ((e.flags & 0x10) != 0 && m != 0 && (other_hero || ear != own)) {
+        const float k = d <= 10.0f ? 1.0f : d >= 50.0f ? 0.0f : 1.0f - (d - 10.0f) / 40.0f;
+        const int32_t x = (fo * vol < 0 ? fo * vol + 0x3ff : fo * vol) >> 10;  // (the game's range too, where it has one)
+        v = static_cast<int32_t>(static_cast<float>(x) * k);
+    } else if (other_hero || f <= 0) {
         const int32_t x = fo * vol;
         v = (x < 0 ? x + 0x3ff : x) >> 10;
     } else {
         v = static_cast<int32_t>(static_cast<int64_t>(vol) * fo / f);
     }
+    // (a moby's sound past its range from here, heard nearer another player: the game keeps its range's least volume at any
+    // distance (a bolt's jingle: 716 of 921), where only its camera could be; from here it fades out by half its range
+    // more. Every player's bolts were heard everywhere, playtest of 19.12. The ambience beds (no moby) keep the game's)
+    if (const float hi = lwc1(def + 4); m != 0 && (e.flags & 0x10) == 0 && ear != own && hi > 0.0f && d > hi)
+        v = d >= hi * 1.5f ? 0 : static_cast<int32_t>(static_cast<float>(v) * (1.0f - (d - hi) / (hi * 0.5f)));
     int32_t pan = 0;
     if ((todo & 2) != 0 || other_hero) pan = sound_pan_from(e.ee_addr() + offsetof(SoundSlot, pos), own_view, ears[own].pos);
     snd_own_next(std::clamp(v, 0, 0x400), pan);
