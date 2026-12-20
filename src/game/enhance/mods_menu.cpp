@@ -248,7 +248,7 @@ uint32_t mods_text(int32_t id) {
     uint32_t at = STRINGS;
     for (int k = 0; k < kind; ++k) at += STRING_SIZE[k] * (k >= 2 && k <= 3 ? VISIBLE : 1);
     at += STRING_SIZE[kind] * static_cast<uint32_t>(slot);
-    ee_put_text(at, s.c_str(), STRING_SIZE[kind] - 1 + 1);
+    ee_put_text(at, s.c_str(), STRING_SIZE[kind]);
     return at;
 }
 

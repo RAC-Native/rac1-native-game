@@ -176,7 +176,7 @@ uint32_t exit_menu_text(int32_t id) {
         default: break;
     }
     const uint32_t k = static_cast<uint32_t>(id - TEXT_FIRST);
-    ee_put_text(STRINGS + k * STRING_SIZE, t[k], STRING_SIZE - 1 + 1);
+    ee_put_text(STRINGS + k * STRING_SIZE, t[k], STRING_SIZE);
     return STRINGS + k * STRING_SIZE;
 }
 

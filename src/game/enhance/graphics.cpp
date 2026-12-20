@@ -1487,7 +1487,7 @@ uint32_t graphics_text(int32_t id) {
         slot = string_slot(k);
     }
     const uint32_t at = STRINGS + static_cast<uint32_t>(slot) * STRING_SIZE;
-    ee_put_text(at, s.c_str(), STRING_SIZE - 1 + 1);
+    ee_put_text(at, s.c_str(), STRING_SIZE);
     return at;
 }
 
