@@ -237,16 +237,31 @@ struct Overlay {
     }
     // orig: (none) — enhancement: a 16 x 16 glyph sprite (glyph_sprite 0x1fa290) from texels (u, v), modulated by the
     // grey `grey` (0x80 = 1, the colour 0x80b0b0b0's), point sampled
-    void glyph(int x, int y, int u, int v, int grey) {
+    void glyph(int x, int y, int u, int v, int grey) { glyph_c(static_cast<float>(x), static_cast<float>(y), u, v, 0x80000000u | static_cast<uint32_t>(grey) * 0x010101u, 1.0f); }
+    // (host: the chat's) the glyph at `scale` (point sampled), modulated by `colour` (0xAABBGGRR, 0x80 = 1)
+    void glyph_c(float x, float y, int u, int v, uint32_t colour, float scale) {
         const Font& f = g_font;
-        for (int j = 0; j < 16; ++j) {
-            for (int i = 0; i < 16; ++i) {
-                const int tu = u + i, tv = v + j;
-                if (tu >= f.tw || tv >= f.th) continue;
-                const uint32_t t = f.rgba[static_cast<size_t>(tv) * f.tw + tu];
-                const float a = std::min(static_cast<float>(t >> 24), 128.0f) / 128.0f;
-                auto ch = [grey](uint32_t c) { return std::min(static_cast<float>(c * static_cast<uint32_t>(grey) >> 7), 255.0f); };
-                blend(x + i, y + j, ch(t & 0xff), ch((t >> 8) & 0xff), ch((t >> 16) & 0xff), a);
+        const int n = static_cast<int>(16.0f * scale + 0.5f), x0 = static_cast<int>(x + 0.5f), y0 = static_cast<int>(y + 0.5f);
+        const float ca = static_cast<float>(std::min(colour >> 24, 0x80u)) / 128.0f;
+        // (each pixel the mean of 3 x 3 samples of its footprint on the glyph: a smaller glyph keeps its thin strokes)
+        for (int j = 0; j < n; ++j) {
+            for (int i = 0; i < n; ++i) {
+                float r = 0, g = 0, b = 0, a = 0;
+                for (int sj = 0; sj < 3; ++sj)
+                    for (int si = 0; si < 3; ++si) {
+                        const int tu = u + std::min(static_cast<int>((static_cast<float>(i) + (static_cast<float>(si) + 0.5f) / 3.0f) / scale), 15);
+                        const int tv = v + std::min(static_cast<int>((static_cast<float>(j) + (static_cast<float>(sj) + 0.5f) / 3.0f) / scale), 15);
+                        if (tu >= f.tw || tv >= f.th) continue;
+                        const uint32_t t = f.rgba[static_cast<size_t>(tv) * f.tw + tu];
+                        const float ta = std::min(static_cast<float>(t >> 24), 128.0f) / 128.0f;
+                        r += static_cast<float>(t & 0xff) * ta;
+                        g += static_cast<float>((t >> 8) & 0xff) * ta;
+                        b += static_cast<float>((t >> 16) & 0xff) * ta;
+                        a += ta;
+                    }
+                if (a <= 0.0f) continue;
+                const auto ch = [a](float c, uint32_t m) { return std::min(c / a * static_cast<float>(m) / 128.0f, 255.0f); };
+                blend(x0 + i, y0 + j, ch(r, colour & 0xff), ch(g, (colour >> 8) & 0xff), ch(b, (colour >> 16) & 0xff), a / 9.0f * ca);
             }
         }
     }
@@ -264,8 +279,28 @@ struct Overlay {
             x += advance(c);
         }
     }
+    // (host: the chat's) a line at `scale`, in `colour`
+    void text_c(float x, float y, const std::string& s, uint32_t colour, float scale) {
+        for (const char ch : s) {
+            const uint8_t c = static_cast<uint8_t>(ch);
+            if (c < 0x10 || advance(c) == 0) continue;
+            if (static_cast<uint8_t>(c + 0x80) < 0x28) {
+                const uint8_t* g = g_font.glyph[static_cast<uint8_t>(c + 0x40)];
+                glyph_c(x + static_cast<int8_t>(g[3]) * scale, y + static_cast<int8_t>(g[2]) * scale, g[0], g[1], colour, scale);
+            }
+            const uint8_t* g = g_font.glyph[c];
+            if (c > 0x20) glyph_c(x, y + static_cast<int8_t>(g[2]) * scale, g[0], g[1], colour, scale);
+            x += static_cast<float>(advance(c)) * scale;
+        }
+    }
 };
 Overlay g_overlay;
+// (host) the movie's text hook's width of a line in the small font, at scale 1
+int text_width_1(const std::string& s) {
+    int w = 0;
+    for (const char c : s) w += std::max(advance(static_cast<uint8_t>(c)), 0);
+    return w;
+}
 
 // orig: (none) — enhancement: the cue's text drawn as cutscene_subtitle_draw (0x1f9a20) draws a scene's: the box
 // (left 0x28, right 0x1d8, x 0x100, line 0x12, centred both ways) at y = height - 0x3c, moved up when its lower half would
@@ -459,10 +494,16 @@ bool movie_subtitles_on() {
     return !g_advanced_disabled && g_choice;
 }
 
+bool (*g_movie_text_hook)(MovieText& out, int (*width)(const std::string& text)) = nullptr;
+
 // orig: (none) — enhancement (movie_subtitles.h)
 void movie_subtitles_open(uint32_t lsn) {
     g_cues.clear();
     g_last_cue = -2;
+    if (g_movie_text_hook != nullptr) {  // (host: the chat over the movie, subtitles on or not)
+        Font f;
+        if (font_read(f)) g_font = std::move(f);
+    }
     if (!movie_subtitles_on()) return;
     Font f;
     if (font_read(f)) g_font = std::move(f);
@@ -516,20 +557,27 @@ void movie_subtitles_close() {
 
 // orig: (none) — enhancement (movie_subtitles.h)
 const std::vector<uint8_t>& movie_subtitles_picture(const std::vector<uint8_t>& rgba, int w, int h, double seconds) {
-    if (g_cues.empty() || !g_font.ok || w <= 0 || h <= 0 || rgba.size() < static_cast<size_t>(w) * h * 4) return rgba;
+    if (!g_font.ok || w <= 0 || h <= 0 || rgba.size() < static_cast<size_t>(w) * h * 4) return rgba;
+    MovieText more;
+    const bool extra = g_movie_text_hook != nullptr && g_movie_text_hook(more, text_width_1);
+    if (g_cues.empty() && !extra) return rgba;
     int cue = -1;
     for (size_t i = 0; i < g_cues.size(); ++i)
         if (seconds >= g_cues[i].start && seconds < g_cues[i].end) cue = static_cast<int>(i);  // (overlapping: the later one)
-    if (cue != g_last_cue) {
+    static bool had_extra = false;  // (the overlay drawn again for the hook's text, and once more after it)
+    if (cue != g_last_cue || extra || had_extra) {
         g_last_cue = cue;
-        if (cue >= 0) {
-            int sh = lw(SCREEN_H);
-            if (sh < 256 || sh > 1024) sh = 448;
-            g_overlay.reset(512, sh);
-            cue_draw(g_cues[static_cast<size_t>(cue)].text, sh);
+        int sh = lw(SCREEN_H);
+        if (sh < 256 || sh > 1024) sh = 448;
+        g_overlay.reset(512, sh);
+        if (cue >= 0) cue_draw(g_cues[static_cast<size_t>(cue)].text, sh);
+        if (extra) {
+            if (more.box_w > 0) g_overlay.quad(more.box_y, more.box_y + more.box_h, more.box_x, more.box_x + more.box_w, 4.0f, 4.0f, 4.0f, static_cast<float>(more.box_alpha) / 128.0f);
+            for (const MovieText::Line& l : more.lines) g_overlay.text_c(l.x, l.y, l.text, l.colour, more.scale);
         }
     }
-    if (cue < 0) return rgba;
+    had_extra = extra;
+    if (cue < 0 && !extra) return rgba;
     // the overlay (the game's 512 x height screen) scaled onto the picture, bilinear, as the frame is scaled onto the window
     g_picture = rgba;
     const Overlay& o = g_overlay;
@@ -538,7 +586,7 @@ const std::vector<uint8_t>& movie_subtitles_picture(const std::vector<uint8_t>& 
         const float gy = (static_cast<float>(y) + 0.5f) * sy - 0.5f;
         const int y0 = std::clamp(static_cast<int>(gy < 0 ? -1 : gy), 0, o.h - 1), y1 = std::min(y0 + 1, o.h - 1);
         const float fy = std::clamp(gy - static_cast<float>(y0), 0.0f, 1.0f);
-        if (y0 < 0x60 && y1 < 0x60) continue;  // (nothing above the subtitle box's area)
+        if (y0 < 0x60 && y1 < 0x60 && !extra) continue;  // (nothing above the subtitle box's area)
         for (int x = 0; x < w; ++x) {
             const float gx = (static_cast<float>(x) + 0.5f) * sx - 0.5f;
             const int x0 = std::clamp(static_cast<int>(gx < 0 ? -1 : gx), 0, o.w - 1), x1 = std::min(x0 + 1, o.w - 1);
