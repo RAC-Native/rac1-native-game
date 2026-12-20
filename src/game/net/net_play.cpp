@@ -1433,10 +1433,12 @@ bool joins_at(uint32_t tick) {
                 }
                 s.heroes = players_net_state();
             }
+            const uint64_t t0 = now_us();
             const Served r = serve_member(j.member, req->second, s, false);
             g.requests.erase(req);
-            std::printf("[net] tick %u: member %u %s (%llu pages)\n", tick, static_cast<unsigned>(j.member),
-                        r == Served::kServed ? "served its state" : "refused", static_cast<unsigned long long>(g.pages_moved));
+            std::printf("[net] tick %u: member %u %s (%llu pages, %llu ms; the stream goes on while it travels)\n", tick, static_cast<unsigned>(j.member),
+                        r == Served::kServed ? "served its state" : "refused", static_cast<unsigned long long>(g.pages_moved),
+                        static_cast<unsigned long long>((now_us() - t0) / 1000));
             std::fflush(stdout);
             // (the other guests: the same tick's work, before the tick is complete)
             std::vector<uint8_t> body(12);
@@ -1609,9 +1611,14 @@ const char* phase_name(Phase p);
 Phase g_logged = Phase::kOff;
 void log_phase(unsigned long long game_frame) {
     if (g.phase == g_logged) return;
+    // (the time the phase before lasted: a join's hashes, transfer and apply in a player's log, 20.12, the lag of a join)
+    static uint64_t s_since = 0;
+    const uint64_t t = now_us();
+    const unsigned long long took = s_since != 0 && g_logged != Phase::kOff ? (t - s_since) / 1000 : 0;
+    s_since = t;
     g_logged = g.phase;
-    std::printf("[net] game frame %llu: %s%s%s (pages moved %llu)\n", game_frame, phase_name(g.phase), g.message.empty() ? "" : ": ",
-                g.message.c_str(), static_cast<unsigned long long>(g.pages_moved));
+    std::printf("[net] game frame %llu: %s%s%s (pages moved %llu; %llu ms in the phase before)\n", game_frame, phase_name(g.phase),
+                g.message.empty() ? "" : ": ", g.message.c_str(), static_cast<unsigned long long>(g.pages_moved), took);
     std::fflush(stdout);
 }
 
