@@ -46,6 +46,16 @@ int main() {
     static_assert(spread(640, 480) == 0 && spread(1920, 1080) == 8);
     static_assert(spread(2560, 1080) == 14 && spread(3840, 1080) == 14);
     static_assert(spread(0, 0) == 0 && spread(480, 640) == 0);
+    for (int extra = 0; extra <= 14; ++extra) {
+        const auto list = value_list(extra), help = value_help(extra);
+        if (list.x < 10 || 2 * list.x + list.w != 512 || list.y <= 64 || overlap(list, help) ||
+            help.x != list.x || help.w != list.w || help.y + help.h >= 352) return 1;
+        for (int i = 0; i < 10; ++i) {
+            const auto row = value_row(list, i);
+            if (row.x <= list.x || row.x + row.w >= list.x + list.w || row.y <= list.y ||
+                row.y + row.h >= list.y + list.h || (i && overlap(row, value_row(list, i - 1)))) return 1;
+        }
+    }
     for (int n = 1; n <= max_entries; ++n)
         for (int extra = 0; extra <= 14; ++extra) {
             if (!check(n, extra)) {

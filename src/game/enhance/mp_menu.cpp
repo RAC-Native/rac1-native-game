@@ -795,6 +795,7 @@ void mp_menu_list_frame(uint32_t w) {
             moby_sound_start(2, 0x11, lwu(w + 0x14));
         }
         if ((lwu(0x0013c940u + 0x1c4) & 0x80) != 0 && lwu(OV(0x001b9cf0u) + 4) == page_at(P_LOBBY)) g_hooks.lobby_press(-2);  // (square)
+        if ((lwu(0x0013c940u + 0x1c4) & 0x08) != 0 && lwu(OV(0x001b9cf0u) + 4) == page_at(P_LOBBY)) g_hooks.lobby_press(-4);  // (R1: the chat on the server)
     }
     if (k == P_SETTINGS) settings_words();
     if (k == P_CONTROLLERS) controllers_entries(false);

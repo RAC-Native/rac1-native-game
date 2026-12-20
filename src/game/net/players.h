@@ -59,6 +59,8 @@ void players_net(int local_player, int players = 2, bool own = false);
 // synced mode's rules (docs/multiplayer-modes.md 11, S3): one inventory and bolts (S1) and the death countdown (S2, 600
 // frames), unless RAC1_MULTIHERO_SHARED / RAC1_MULTIHERO_COUNTDOWN say otherwise. Every machine of a session alike:
 // from the session's setting byte 4 (net_play_start), and the main menu's Local. Before the players are placed
+// Shared mode (20 December 2026): one inventory and bolts for every player of a room, the countdown not
+void players_items_shared(bool on, const char* why);
 void players_synced_rules(bool on, const char* why);
 // free mode's rooms (docs/multiplayer-modes.md 7, F7): a scene is its starter's, the other players' heroes and cameras go
 // on in it (not Veldin's start nor the finale). Every machine of a room alike; off by default
@@ -67,6 +69,12 @@ void players_scene_play(bool on);
 // this machine's: the host then does not show the movie's picture (the last world picture stays) nor mix its sound in. True
 // otherwise (alone, a movie nobody's or this machine's player's). Readable from any thread
 bool players_movie_mine();
+// a room's movie shown (docs/multiplayer-modes.md 15.19): another player's movie shown on its object here: its latest picture
+// (rgba, w x h; copied only when `serial` differs, which it then takes) and the point it is shown at (the world's). False: none
+bool players_room_screen(std::vector<uint8_t>& rgba, int& w, int& h, float at[3], uint64_t& serial);
+// a room's movie playing: its sound's gain here (1 this machine's player's own, else by the distance) and whether it is this
+// machine's player's (shown whole). False: none. Readable from any thread
+bool players_room_movie(float& gain, bool& mine);
 // a player down in the countdown: the game frames until it is back (0: at the next check), -1 not down or no countdown
 int players_down_left(int player);
 // player `player`'s packet (2..) for the next gameplay frame (the 6 bytes of g_host_pad_packet's form)

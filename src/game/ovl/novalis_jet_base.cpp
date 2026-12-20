@@ -46,28 +46,26 @@ uint32_t jet_update_base_addr() {
 // Kerwan's class 75 has a second build of the function with its pair at +0x140 / +0x144.
 // orig: L3:0x0029c8a8 (`sway` 0x140; the copies of jet_banking_l1 below: 0x130)
 void jet_banking(uint32_t m, uint32_t out, uint32_t sway) {
-    const uint32_t buf = ee_stack_alloc(0x100);
+    // (host: the original's 0x100-byte stack buffer in locals, each zero as the allocated stack is - buf (1, 0, 0, 0), s2 +0x10,
+    // s1 +0x20, s3 +0x30, t +0x40, the matrix s0 +0x50; its bytes are cleared again at the original's free, so EE memory ends
+    // the same)
     const uint32_t pv = lwu(m + 0x78);
     const float f20 = u2f(0x3f800000u);
-    sd(buf, 0);
-    sd(buf + 8, 0);
-    swc1(buf, f20);
-    if (lwc1(pv + sway) == 0.0f && lwc1(pv + sway + 4u) == 0.0f) {
-        ee_stack_free(0x100);
-        return;
-    }
-    const uint32_t s0 = buf + 0x50, s2 = buf + 0x10, s1 = buf + 0x20, s3 = buf + 0x30;
-    euler_to_mat4_vu(M(s0), V(m + 0x40));
-    mat4_transform(V(s2), V(buf), M(s0));
-    lq_sq(buf + 0x40, buf + 0x10);
-    swc1(buf + 0x48, lwc1(buf + 0x48) - f20);
-    vec3_cross_ba(V(s1), V(s2), V(buf + 0x40));
-    vec3_cross_ba(V(s3), V(s2), V(s1));
-    vec3_scale(V(s1), V(s1), lwc1(pv + sway));
-    vec3_scale(V(s3), V(s3), lwc1(pv + sway + 4u));
-    vec3_add(V(out), V(out), V(s1));
-    vec3_add(V(out), V(out), V(s3));
-    ee_stack_free(0x100);
+    Vec4 buf{};
+    buf.x = f20;
+    if (lwc1(pv + sway) == 0.0f && lwc1(pv + sway + 4u) == 0.0f) return;
+    Vec4 s2{}, s1{}, s3{}, t{};
+    Mat4 s0{};
+    euler_to_mat4_vu(s0, V(m + 0x40));
+    mat4_transform(s2, buf, s0);
+    t = s2;
+    t.z = t.z - f20;
+    vec3_cross_ba(s1, s2, t);
+    vec3_cross_ba(s3, s2, s1);
+    vec3_scale(s1, s1, lwc1(pv + sway));
+    vec3_scale(s3, s3, lwc1(pv + sway + 4u));
+    vec3_add(V(out), V(out), s1);
+    vec3_add(V(out), V(out), s3);
 }
 
 // The aircraft's bank (its pair +0x130 / +0x134).

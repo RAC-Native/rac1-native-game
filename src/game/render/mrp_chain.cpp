@@ -397,6 +397,7 @@ private:
     uint8_t fx_now_ = 0;
     uint32_t fx_id_ = 0;
     bool layer_now_ = false;
+    const equipment_icons::Note* equipment_ = nullptr;
     uint8_t hud_now_ = 0;
     bool proj_now_ = false;
     bool vu7_now_ = false;
@@ -492,6 +493,12 @@ private:
                 vu7_now_ = it->sub == sb && addr >= it->first && addr <= it->last;
                 vu7_tag_ = it->tag;
             }
+        }
+        equipment_ = nullptr;
+        if (!sb && !in.equipment.empty() && addr >= in.equipment.front().address && addr <= in.equipment.back().address) {
+            const auto it = std::lower_bound(in.equipment.begin(), in.equipment.end(), addr,
+                                             [](const equipment_icons::Note& n, uint32_t a) { return n.address < a; });
+            if (it != in.equipment.end() && it->address == addr) equipment_ = &*it;
         }
         hud_now_ = 0;
         if (!in.hud.empty()) {
@@ -854,6 +861,7 @@ void Reader::vertex_kick(const Vertex& vin, bool draw) {
         p.fx_id = fx_id_;
         p.layer = layer_now_;
         p.hud = hud_now_;
+        if (equipment_ && p.type == 6 && p.tex) equipment_icons::apply(*equipment_, p);
         p.proj = proj_now_;
 #if defined(__WIIU__)
 #else

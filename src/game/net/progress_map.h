@@ -31,7 +31,15 @@ void progress_map_set_replace(bool replace);
 // before a game frame, in play (not on the title, not while a level loads): the events polled applied, then each byte
 // that grew since the last look recorded, then the testing poke (RAC1_PROGRESS_POKE=frame:kind:id:value: the byte set as
 // the game would set it, so that the next look records it)
-void progress_map_frame(rac::net::Progress& progress, unsigned long long game_frame, bool apply = true);
+void progress_map_frame(rac::net::Progress& progress, unsigned long long game_frame, bool apply = true, int room_lead = -1);
+// Shared mode (20 December 2026, Daino): the weapons, the gold weapons, the ammo and the bolts are everyone's too, on any planet.
+// The weapons as the other kinds (OR); the bolts and each item's ammo as every member's counts of what came in and went out
+// (kinds 8 and 9, the max), each machine applying the others' growth as a difference. On at a Shared start, `me` this machine's
+// member; off at the end. `room_lead` (progress_map_frame): in a room its host's member, the only one that records the room's changes
+void progress_map_counting(bool on, uint8_t me);
+// the counters' state that a room's members keep alike (what each has applied, the slots as last seen): with a room's state
+std::vector<uint8_t> progress_map_state();
+bool progress_map_set_state(const std::vector<uint8_t>& state);
 // an event applied now, as the game's own code would set the byte (and the byte's last look taken after it, so it is not
 // recorded back): F4d, a room's event at its tick on every machine of the room. `why` names it in the log
 void progress_map_apply(uint16_t kind, uint32_t id, uint64_t value, unsigned long long game_frame, const char* why);

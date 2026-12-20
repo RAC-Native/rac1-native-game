@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<meta charset="UTF-8">
+<title>HD Menus · Equipment masks</title>
+<style>body{background:#121521;color:#dde2ff;font:16px system-ui}canvas{display:block;max-width:100%}a{color:#fff633}</style>
+<h1>HD Menus · Equipment masks</h1>
+<p>Original vector paths in item order. Edit this page, reload in Chromium, then save the generated file in <code>src/game/render/</code>.</p>
+<a id="save" download="equipment_masks.inc">Save equipment_masks.inc</a>
+<canvas width="1024" height="768"></canvas>
+<script>
+const shapes={
+ bomb:'M-5 -10H3V-7C16 -3 11 12 0 12C-12 12 -15 -3 -5 -7ZM-2 -10Q-3 -17 -10 -12M-11 -9L-13 -6M-12 -12L-16 -13M-10 -14L-9 -17M3 -4A2.5 2.5 0 1 1 2.9 -4M6 1Q7 6 3 8Q5 5 4 2Z',
+ fire:'M-2 -15C9 -4 -6 -3 -5 7C-14 1 -2 -5 -2 -15ZM6 -6C14 7 0 9 0 15C-10 4 5 3 6 -6Z',
+ aim:'M0 -14V-7M0 7V14M-14 0H-7M7 0H14M10 0A10 10 0 1 1 -10 0A10 10 0 1 1 10 0M3 0A3 3 0 1 1 -3 0A3 3 0 1 1 3 0',
+ suck:'M-13 -9L-5 -6V7L-13 10ZM-3 -2H6V-7L14 0L6 7V2H-3Z',
+ mine:'M10 0A10 10 0 1 0 -10 0A10 10 0 1 0 10 0M4 0A4 4 0 1 1 -4 0A4 4 0 1 1 4 0M-13 -13H-6L-13 -6ZM13 -13V-6L6 -13ZM-13 13V6L-6 13ZM13 13H6L13 6Z',
+ sound:'M-13 -5H-8L-2 -11V11L-8 5H-13ZM3 -4Q8 0 3 4M7 -8Q16 0 7 8',
+ glove:'M-11 -4V-9Q-9 -12 -7 -10L-6 -4V-12H-2L-1 -5V-12H3L4 -4V-10H9L10 2L5 12H-6L-13 2L-13 -3Z',
+ rocket:'M-5 5V-4Q-4 -10 0 -14Q4 -10 5 -4V5ZM-6 0L-11 5V11L-6 8ZM6 0L11 5V11L6 8ZM-3 8H3L0 15ZM-2 -5H2V-2H-2Z',
+ drone:'M0 -13L11 -9V0Q10 8 0 14Q-10 8 -11 0V-9ZM0 -8L-6 -6V-1Q-5 5 0 9Z',
+ visor:'M-13 -9H-6L-2 -6H4Q10 -5 14 0Q10 6 4 6H-2L-6 9H-13L-10 0ZM6 0A4 4 0 1 0 -2 0A4 4 0 1 0 6 0',
+ sheep:'M-9 5Q-16 1 -10 -5Q-9 -11 -3 -9Q0 -13 4 -8L8 -10L13 -6L10 1H5L3 5ZM-7 6V12M2 6V12',
+ bot:'M-11 -8H11V6L6 10H-6L-11 6ZM-8 -3L-2 -1V3H-8ZM8 -3L2 -1V3H8ZM0 -8V-13M-4 -14H4M-14 -3V4M14 -3V4',
+ flash:'M0 -14H10L3 -4H10L-6 15L-3 3H-11Z',
+ target:'M-3 -13H3V-6H-3ZM-3 -3H3L8 10H-8ZM-11 -3H-6L-10 5H-14ZM11 -3H6L10 5H14ZM-14 14H14',
+ huge:'M-14 -10H8L14 -6V4H3L-1 6H-4L-6 12H-12L-10 3H-14ZM-10 -6H-6V-1H-10ZM-3 -6H1V-1H-3ZM4 -6H8V-1H4Z',
+ hook:'M-11 3C-14 -9 -1 -16 6 -8Q12 -3 7 4L13 10L10 13L3 6C-4 9 -9 3 -5 -1Q-3 4 1 2Q7 -4 0 -7Q-5 -8 -11 3Z',
+ water:'M0 -14C-2 -7 -10 -2 -10 4A10 10 0 0 0 10 4C10 -2 2 -7 0 -14ZM-6 3Q-6 10 2 9Q-3 8 -3 2Z',
+ key:'M-3 -5H12V0H8V5H4V0H-3A7 7 0 1 1 -3 -5ZM-5 -2A2 2 0 1 1 -9 -2A2 2 0 1 1 -5 -2',
+ mask:'M-13 -9L0 -5L13 -9L10 5L4 7L0 4L-4 7L-10 5ZM-8 -3L-3 -1V2H-8ZM8 -3L3 -1V2H8Z',
+ scan:'M-3 1L7 -12L10 -10L1 3M5 6A9 4 0 1 1 -13 6A9 4 0 1 1 5 6M6 -11L11 -7',
+ pda:'M-9 -11H9V12H-9ZM-5 -7H5V2H-5ZM-5 5H5V8H-5ZM5 -11V-15',
+ heli:'M4 0A4 4 0 1 0 -4 0A4 4 0 1 0 4 0M-4 -1Q-17 -2 -13 -9Q-10 -14 -2 -4ZM4 -1Q17 -2 13 -9Q10 -14 2 -4ZM-1 4Q-8 15 0 15Q8 15 1 4Z',
+ thruster:'M-11 -8L-5 -12L-2 -8V4H-11ZM2 -8L5 -12L11 -8V4H2ZM-10 7H-3L-6 14ZM3 7H10L6 14Z',
+ hydro:'M-13 -7Q-6 -3 0 -7T13 -7M-13 0Q-6 4 0 0T13 0M-13 7Q-6 11 0 7T13 7',
+ helmet:'M-12 7V-2A12 12 0 1 1 12 -2V9H7V0H-7V9ZM-6 -6H6V-3H-6Z',
+ boot:'M-10 -12H-1V-2L4 2H11L13 8H-11ZM-13 12H13',
+ magnet:'M-12 -10H-5V3Q0 10 5 3V-10H12V3Q0 22 -12 3ZM-11 -6H-6V-4H-11ZM6 -6H11V-4H6Z',
+ board:'M-14 8L6 -12L14 -12L13 -4L-6 13H-14ZM-9 0L-4 -5M1 11L10 3',
+ map:'M-13 -8L-4 -12L4 -8L13 -12V8L4 12L-4 8L-13 12ZM-5 -9H-3V5H-5ZM3 -5H5V9H3Z',
+ shard:'M-12 -3L-5 -12H6L13 -3L0 13ZM-9 -2L-2 6L-5 -2ZM6 -2L2 6L10 -2ZM-5 -5L0 -10L5 -5Z',
+ bolt:'M-11 -10L-6 -14H6L11 -10V-3H-11ZM-5 -1H5V10L0 14L-5 10ZM-8 4L8 1M-8 9L8 6',
+ coin:'M12 0A12 12 0 1 0 -12 0A12 12 0 1 0 12 0M-1 -10H2V-7H6V-4H-3V-2H6V6H2V9H-1V6H-6V3H3V1H-6V-7H-1Z',
+ zoom:'M-13 -10H-6L3 0L-6 10H-13L-4 0ZM-1 -10H6L15 0L6 10H-1L8 0Z'
+}
+
+Object.assign(shapes,{
+ sonic:'M-10 4V-2A10 10 0 0 1 10 -2V4L5 9H-5ZM-6 -1H-3V3H-6ZM6 -1H3V3H6ZM-15 -6V4M15 -6V4M0 -12V-15',
+ oxygen:'M-13 0A13 12 0 0 1 13 0L7 9H3V5H-3V9H-7ZM-9 -1Q-9 -9 0 -9Q9 -9 9 -1L4 2L0 -1L-4 2ZM-3 7H3V13H-3Z',
+ life:'M0 -14L13 -7V7L0 14L-13 7V-7ZM-2 -8H2V-2H8V2H2V8H-2V2H-8V-2H-2Z',
+ ultra:'M0 -15L14 -7V7L0 15L-14 7V-7ZM0 -12L-11 -5V5L0 12L11 5V-5ZM-2 -8H2V-2H8V2H2V8H-2V2H-8V-2H-2Z',
+ codebot:'M-11 -9H11V7H5L2 12H-2L-5 7H-11ZM-7 -5H-3V-1H-7ZM3 -5H7V-1H3ZM-5 2H5V4H-5ZM0 -10V-15M-14 -5V2M14 -5V2'
+})
+const ids=[null,null,'heli','thruster','hydro','sonic','oxygen','helmet',null,'suck','bomb','rocket','hook','visor','sound','aim','fire','mine','glove','flash','bot','sheep','water','huge','drone','target','key','scan','magnet','boot','board','mask','pda','map','bolt','coin',null,null,null,null,'zoom','shard','codebot',null,'life','ultra']
+
+function symbol(id,x,y,sz,col){
+ let path=shapes[id],stroke=['aim','heli','hydro','scan'].includes(id)
+ c.save();c.translate(x,y);c.scale(sz/32,sz/32);c.lineJoin='round';c.lineCap='round'
+ for(let t of path.split(/(?=M)/)){
+ if(!t)continue
+ if((t.match(/L|A|H|V/g)||[]).length===1&&!t.includes('Z')&&!t.includes('Q')){c.lineWidth=2.4;c.strokeStyle=col;c.stroke(new Path2D(t))}
+ }
+ c.strokeStyle=col;c.fillStyle=col;c.lineWidth=stroke?3:1
+ let p=new Path2D(path)
+ if(stroke)c.stroke(p);else{c.fill(p,'evenodd');c.stroke(p)}
+ c.restore()
+}
+
+const c = document.querySelector("canvas").getContext("2d")
+c.scale(4,4)
+ids.forEach((s,i)=>{if(s)symbol(s,(i%8)*32+16,(i>>3)*32+16,32*.76,'#ffffff')})
+
+// Each word gives a run length in the high byte and coverage in the low byte.
+function generate() {
+    const lines = ["// Original equipment paths from tools/equipment_icons.html. Each word is 0xLLAA (length, coverage)."]
+    for (let i=0; i<ids.length; ++i) {
+        const name = ids[i]
+        if (!name) continue
+        const data = c.getImageData(i%8*128, (i>>3)*128, 128, 128).data
+        const runs = []
+        for (let pixel=3; pixel<data.length;) {
+            const start=pixel, alpha=data[pixel]
+            do {pixel+=4} while (pixel<data.length && data[pixel]===alpha && pixel-start<255*4)
+            runs.push("0x"+(((pixel-start)/4 << 8) | alpha).toString(16).padStart(4,"0"))
+        }
+        lines.push("    // "+i+"  "+name)
+        for(let j=0; j<runs.length; j+=14)
+            lines.push("    "+runs.slice(j,j+14).join(", ")+",")
+    }
+    return lines.join("\n")+"\n"
+}
+document.querySelector("#save").href=URL.createObjectURL(new Blob([generate()],{type:"text/plain"}))
+</script>
+</html>

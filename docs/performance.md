@@ -1004,6 +1004,40 @@ Looked at and left, or tried and taken out again:
   all the accessors' calls over the 19 levels (Kerwan 8.7 %: 34,000 of 390,000 a frame). And a call to an accessor,
   well predicted, costs next to nothing on this processor: Kerwan's 34,000 a frame are worth some microseconds at most.
   A target with a weaker core may differ.
+- **Kerwan's traffic and troopers** (classes 75 and 574, Kerwan's two costliest moby updates, about 7.5 % and 5 % of the
+  game's step there; found with a sampling profiler, December 2026, for the Wii U's step). No switch: exact forms of the same
+  operations. (1) The collision's VU0 lane ops (`collide_common.h`: `qadd` ... `qmsub`, the `L3` and clamped `c*` forms, the
+  cell walk's helpers) forced inline (`RAC1_COLL_OP`), with their own copy of the clamp (`cvuc`, `vuc`'s body): GCC kept them
+  out of line, a call per lane op in `segment_collide_v`'s triangle and cell loops, where the troopers' `floor_probe_v` spends
+  two thirds of their update. Forcing the ops alone made it slower: GCC then stopped inlining `vuc` in them, a call per
+  operand. (2) `vec_clear`, `vec3_add`, `vec3_add_inplace`, `vec3_sub`, `vec3_scale` and the clamps they use defined in
+  `vecmath.h`, forced inline (`RAC1_VEC_INLINE`): the traffic's hermite and spline tangent called them in their inner steps.
+  (3) `traffic_attitude_l3`, `jet_banking`, `path_spline_tangent_l1` and `hermite_l1` keep their scratch vectors in host
+  locals, zero as the allocated stack is, not in an EE stack frame (an allocation, a `memset` at its free, every element
+  through the accessors); the original clears those bytes at its free, so EE memory ends the same. The tangent reads each of
+  its three path rows once (it took six lookups).
+  Proved: `RAC1_RAMHASH` identical to the build before on the 19 levels (an explore pattern of 2,400 frames from frame 600)
+  and on the three reference runs of Kerwan, Veldin and Novalis (2,280 to 3,060 frames).
+  Measured (Kerwan's explore, game frames 780 to 2280, a 10 kHz sampler on the game thread, on the fast cores, the runs
+  taken in turn): class 574 0.068 to 0.053 ms a game frame, `segment_collide_v` 26 % fewer samples; class 75 0.093 to
+  0.087 ms. The game's profiler, three unsampled runs of each (the step: the game code less the host side of its frames):
+  median 0.857 to 0.848 ms a game frame, each window at its least disturbed run 0.848 to 0.824 (-2.8 %), `Game: moby
+  updates` 0.314 to 0.303. Small on this PC; on a weaker core (the Wii U's) calls and the EE stack's clearing cost more.
+- **The Euler rows without the identity clamps** (`RAC1_EULER_FAST`, on by default; `vecmath.cpp` `vu_sin_kernel`, `rot_row`;
+  from the Wii U port, 2026-11-04, now on every platform): `euler_to_mat3_vu` (VU0 micro 0x1a3) was about 5.6 % of Kerwan's
+  game step, its sine 4 % and `rot_row` 2 %, every product and sum through `vuclamp`. `vuclamp` only changes a denormal, an
+  infinity or a NaN. The sine for 2^-11 <= |x| <= 4 after its fold (x^9 * c9 >= 2^-118; a partial sum near a zero crossing
+  has operands of order 1), and `rot_row` when every operand is 0 or within 2^-40..2^40 (a product >= 2^-80, so a multiple
+  of 2^-103, as every sum of them), can make none: there the clamps are left out, the same operations on the same numbers.
+  Proved: `rac1-scratch/wiiu-60fps/euler/exact_test.cpp` on this PC, rounding toward zero and to nearest, FTZ / DAZ on and
+  off: the sine on all 2^32 inputs, `rot_row` on 200 million cases (75 million on its fast form), 0 differing;
+  `RAC1_RAMHASH` identical to the build before on the 19 levels and on the three reference runs. The Euler cache
+  (`RAC1_PERF_EULER_CACHE`) stays off here: its rows are keyed on the angles alone, and a `NearestScope` changes the
+  rounding mode inside a thread.
+  Measured (Kerwan's explore, against the build with the entry above; fast cores, runs in turn): the sampler, the sine 0.049
+  to 0.025 ms a game frame, `euler_to_mat3_vu` 5.6 % to 4.3 % of the step; the profiler, three runs of each, the step's
+  median 0.846 to 0.817 ms (-3.4 %), each window at its least disturbed run 0.827 to 0.795, `Game: moby updates` 0.311 to
+  0.288.
 - **The frame loop's `getenv` calls** (about forty testing variables read every frame in `orig_main.cpp`,
   `mrp_lighting.cpp` and `mrp_world_renderer.cpp`): microseconds on Linux, nothing a run here can show; a change of some
   hundred call sites. Not done.
@@ -1037,6 +1071,7 @@ These are testing variables: they are honoured in a headless run, or in a window
 | `RAC1_PERF_POSE_MEMO=0` | the second moby pass poses every moby (`=2`: the memo's hits checked against the pose) |
 | `RAC1_PERF_SCENE_READS=0` | the MRP moby scene's observers read a word at a time (`=2`: both ways, compared) |
 | `RAC1_PERF_LOD_PATCH=0` | the second moby pass's distances written through the journal, every moby (`=2`: the scale-1 identity checked) |
+| `RAC1_EULER_FAST=0` | the Euler rows' sine and rot_row with every VU clamp (the same values, slower) |
 | `RAC1_PERF_EULER_CACHE=1` | the Euler conversion's rows kept per angles (off by default) |
 | `RAC1_PERF_VU0_NF=0` | the generated code's VU0 ops with their flags |
 | `RAC1_WORLD_CULL_FAST=0` | the world passes' three culls as transliterated (`=2`: both, compared at every call) |

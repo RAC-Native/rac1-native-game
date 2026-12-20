@@ -101,6 +101,13 @@ extern SceneHeroesHook g_scene_heroes_hook;
 // null unless the players' code sets it. Defined in overlay_entry.cpp
 using MovieHeroesHook = void (*)();
 extern MovieHeroesHook g_movie_heroes_hook;
+// orig: (host) movie_play's movie about to start game mode 1 (movie_start): true takes it instead (free mode's rooms: the movie
+// is shown, the game goes on, docs/multiplayer-modes.md 15.19); `n` the level's movie. Null unless the players' code sets it
+using MoviePlayHook = bool (*)(uint32_t sector, uint32_t size, uint32_t track, int32_t n);
+extern MoviePlayHook g_movie_play_hook;
+// orig: (host) a moby the visible pass leaves out (no animation step, no update, no transform) while it is set: the object
+// whose movie is shown in a room waits for the movie's end, as game mode 1 holds it (15.19). 0 alone
+extern uint32_t g_moby_held;
 // orig: (host) asked at a scene's frame where its Start would be taken (cutscene_update): true ends it, as that Start does
 // (docs/multiplayer-menus.md 12: who joins a game sees no scene of his own on the way); null unless the network's play sets it
 using SceneSkipHook = bool (*)();

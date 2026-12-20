@@ -3,6 +3,7 @@
 #include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/render/render_view.h>
+#include <game/render/equipment_icons.h>
 #include <game/render/frame_extrap.inc>
 #include <game/ovl/ovl_reloc.h>
 #include <game/debug_hooks.h>
@@ -352,6 +353,7 @@ void render_view_keep_note(uint32_t first, uint32_t end) {
 std::vector<KeepNote> render_view_keep_notes() { return g_keep_notes; }
 
 void render_view_layers_begin() {
+    equipment_icons::begin();
     g_layers.clear();
     g_hud_notes.clear();
     g_proj_notes.clear();

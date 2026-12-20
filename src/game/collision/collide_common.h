@@ -18,39 +18,38 @@
 namespace rac1 {
 namespace collide_detail {
 
-// VU0 macro-mode lane arithmetic as the interpreter models it (operands and results clamped)
-#if defined(__WIIU__)
-// (the Wii U: the five forced inline - its game step, port/wiiu 2026-11; elsewhere as before)
-#if defined(__WIIU__)
-#define RAC1_COLL_QOP RAC1_HOT_INLINE
-#else
-#define RAC1_COLL_QOP [[maybe_unused]] static
-#endif
-RAC1_COLL_QOP float qadd(float a, float b) { return vuc(vuc(a) + vuc(b)); }
-RAC1_COLL_QOP float qsub(float a, float b) { return vuc(vuc(a) - vuc(b)); }
-RAC1_COLL_QOP float qmul(float a, float b) { return vuc(vuc(a) * vuc(b)); }
-RAC1_COLL_QOP float qmadd(float acc, float a, float b) { return vuc(vuc(acc) + vuc(a) * vuc(b)); }
-RAC1_COLL_QOP float qmsub(float acc, float a, float b) { return vuc(vuc(acc) - vuc(a) * vuc(b)); }
-#else
-[[maybe_unused]] static float qadd(float a, float b) { return vuc(vuc(a) + vuc(b)); }
-[[maybe_unused]] static float qsub(float a, float b) { return vuc(vuc(a) - vuc(b)); }
-[[maybe_unused]] static float qmul(float a, float b) { return vuc(vuc(a) * vuc(b)); }
-[[maybe_unused]] static float qmadd(float acc, float a, float b) { return vuc(vuc(acc) + vuc(a) * vuc(b)); }
-[[maybe_unused]] static float qmsub(float acc, float a, float b) { return vuc(vuc(acc) - vuc(a) * vuc(b)); }
-#endif
-[[maybe_unused]] static uint32_t fbits(float f) { uint32_t u; std::memcpy(&u, &f, 4); return u; }
-[[maybe_unused]] static float qdiv(float s, float t) {
-    const float a = vuc(s), b = vuc(t);
-    if (b == 0.0f) return u2f(((fbits(s) ^ fbits(t)) & 0x80000000u) != 0 ? 0xff7fffffu : 0x7f7fffffu);
-    return vuc(a / b);
+// RAC1_COLL_OP: the lane arithmetic below forced inline (exact: the same C++ operations, and the build's -ffp-contract=off
+// -frounding-math keep each one rounded on its own). GCC kept qadd / qmul / qmadd and the L3 forms out of line in each routine's
+// file, a call per lane op in the triangle and cell loops (Kerwan's troopers' floor probes, segment_collide_v: about a sixth of its
+// time; docs/performance.md). Still `static`: each routine's file has its own copy.
+#define RAC1_COLL_OP [[maybe_unused, gnu::always_inline]] static inline
+// cvuc: ovl_common.h's vuc (the VU0 operand / result clamp), the same body, forced inline with the ops that use it: with the
+// ops inlined into the loops GCC no longer inlined vuc itself (a call per operand, slower than before).
+RAC1_COLL_OP float cvuc(float f) {
+    const uint32_t u = std::bit_cast<uint32_t>(f);
+    const uint32_t m = u & 0x7fffffffu;
+    if (__builtin_expect(m >= 0x7f800000u || (m - 1u < 0x007fffffu), 0)) return std::bit_cast<float>((u & 0x80000000u) | (m >= 0x7f800000u ? 0x7f7fffffu : 0u));
+    return f;
 }
-[[maybe_unused]] static float qrsqrt(float s, float t) {
-    const float a = vuc(s), b = vuc(t);
+// VU0 macro-mode lane arithmetic as the interpreter models it (operands and results clamped)
+RAC1_COLL_OP float qadd(float a, float b) { return cvuc(cvuc(a) + cvuc(b)); }
+RAC1_COLL_OP float qsub(float a, float b) { return cvuc(cvuc(a) - cvuc(b)); }
+RAC1_COLL_OP float qmul(float a, float b) { return cvuc(cvuc(a) * cvuc(b)); }
+RAC1_COLL_OP float qmadd(float acc, float a, float b) { return cvuc(cvuc(acc) + cvuc(a) * cvuc(b)); }
+RAC1_COLL_OP float qmsub(float acc, float a, float b) { return cvuc(cvuc(acc) - cvuc(a) * cvuc(b)); }
+RAC1_COLL_OP uint32_t fbits(float f) { uint32_t u; std::memcpy(&u, &f, 4); return u; }
+RAC1_COLL_OP float qdiv(float s, float t) {
+    const float a = cvuc(s), b = cvuc(t);
+    if (b == 0.0f) return u2f(((fbits(s) ^ fbits(t)) & 0x80000000u) != 0 ? 0xff7fffffu : 0x7f7fffffu);
+    return cvuc(a / b);
+}
+RAC1_COLL_OP float qrsqrt(float s, float t) {
+    const float a = cvuc(s), b = cvuc(t);
     const uint32_t neg = (fbits(s) ^ fbits(t)) & 0x80000000u;
     if (b == 0.0f) return a != 0.0f ? u2f(neg != 0 ? 0xff7fffffu : 0x7f7fffffu) : u2f(neg);
-    return vuc(a / std::sqrt(std::fabs(b)));
+    return cvuc(a / std::sqrt(std::fabs(b)));
 }
-[[maybe_unused]] static int32_t qftoi0(float f) {
+RAC1_COLL_OP int32_t qftoi0(float f) {
     const uint32_t u = fbits(f);
     if ((u & 0x7f800000u) >= 0x4f000000u) return (u & 0x80000000u) != 0 ? INT32_MIN : INT32_MAX;
     return static_cast<int32_t>(f);
@@ -58,40 +57,40 @@ RAC1_COLL_QOP float qmsub(float acc, float a, float b) { return vuc(vuc(acc) - v
 struct L3 {
     float x, y, z;
 };
-[[maybe_unused]] static L3 u16x3(uint32_t a) { return L3{static_cast<float>(lhu(a)), static_cast<float>(lhu(a + 2)), static_cast<float>(lhu(a + 4))}; }
-[[maybe_unused]] static L3 l3(uint32_t a) { return L3{lwc1(a), lwc1(a + 4), lwc1(a + 8)}; }
-[[maybe_unused]] static L3 add3(const L3& a, const L3& b) { return L3{qadd(a.x, b.x), qadd(a.y, b.y), qadd(a.z, b.z)}; }
-[[maybe_unused]] static L3 sub3(const L3& a, const L3& b) { return L3{qsub(a.x, b.x), qsub(a.y, b.y), qsub(a.z, b.z)}; }
-[[maybe_unused]] static L3 mul3(const L3& a, const L3& b) { return L3{qmul(a.x, b.x), qmul(a.y, b.y), qmul(a.z, b.z)}; }
-[[maybe_unused]] static L3 muls(const L3& a, float s) { return L3{qmul(a.x, s), qmul(a.y, s), qmul(a.z, s)}; }
-[[maybe_unused]] static L3 madds(const L3& acc, const L3& a, float s) { return L3{qmadd(acc.x, a.x, s), qmadd(acc.y, a.y, s), qmadd(acc.z, a.z, s)}; }
+RAC1_COLL_OP L3 u16x3(uint32_t a) { return L3{static_cast<float>(lhu(a)), static_cast<float>(lhu(a + 2)), static_cast<float>(lhu(a + 4))}; }
+RAC1_COLL_OP L3 l3(uint32_t a) { return L3{lwc1(a), lwc1(a + 4), lwc1(a + 8)}; }
+RAC1_COLL_OP L3 add3(const L3& a, const L3& b) { return L3{qadd(a.x, b.x), qadd(a.y, b.y), qadd(a.z, b.z)}; }
+RAC1_COLL_OP L3 sub3(const L3& a, const L3& b) { return L3{qsub(a.x, b.x), qsub(a.y, b.y), qsub(a.z, b.z)}; }
+RAC1_COLL_OP L3 mul3(const L3& a, const L3& b) { return L3{qmul(a.x, b.x), qmul(a.y, b.y), qmul(a.z, b.z)}; }
+RAC1_COLL_OP L3 muls(const L3& a, float s) { return L3{qmul(a.x, s), qmul(a.y, s), qmul(a.z, s)}; }
+RAC1_COLL_OP L3 madds(const L3& acc, const L3& a, float s) { return L3{qmadd(acc.x, a.x, s), qmadd(acc.y, a.y, s), qmadd(acc.z, a.z, s)}; }
 // vopmula ACC, a, b ; vopmsub d, b, a
-[[maybe_unused]] static L3 opm(const L3& a, const L3& b) {
+RAC1_COLL_OP L3 opm(const L3& a, const L3& b) {
     return L3{qmsub(qmul(a.y, b.z), b.y, a.z), qmsub(qmul(a.z, b.x), b.z, a.x), qmsub(qmul(a.x, b.y), b.x, a.y)};
 }
-[[maybe_unused]] static float hsum(const L3& v) { return qmadd(qadd(v.x, v.y), 1.0f, v.z); }      // vadday.x + vmaddz.x
-[[maybe_unused]] static float hsum_y(const L3& v) { return qmadd(qadd(v.y, v.x), 1.0f, v.z); }    // vaddax.y + vmaddz.y
-[[maybe_unused]] static bool neg(float f) { return (fbits(f) & 0x80000000u) != 0; }
-[[maybe_unused]] static void sq3(uint32_t a, const L3& v, uint32_t w) { swc1(a, v.x); swc1(a + 4, v.y); swc1(a + 8, v.z); sw(a + 0xc, w); }
+RAC1_COLL_OP float hsum(const L3& v) { return qmadd(qadd(v.x, v.y), 1.0f, v.z); }      // vadday.x + vmaddz.x
+RAC1_COLL_OP float hsum_y(const L3& v) { return qmadd(qadd(v.y, v.x), 1.0f, v.z); }    // vaddax.y + vmaddz.y
+RAC1_COLL_OP bool neg(float f) { return (fbits(f) & 0x80000000u) != 0; }
+RAC1_COLL_OP void sq3(uint32_t a, const L3& v, uint32_t w) { swc1(a, v.x); swc1(a + 4, v.y); swc1(a + 8, v.z); sw(a + 0xc, w); }
 // (host) RAC1_PERF_VU_CLAMP (default on): the lane arithmetic below for operands known to be clamped already (a VU result, a small
 // integer's float, a value clamped as it is read): vuc(x) is x for those, so only the result is clamped - the same values as the q*
 // forms above, which clamp every operand again (RAC1_PERF_VU_CLAMP=0: those, to compare).
 static const bool g_clamp_once = std::getenv("RAC1_PERF_VU_CLAMP") == nullptr || std::atoi(std::getenv("RAC1_PERF_VU_CLAMP")) != 0;
-[[maybe_unused]] static float cadd(float a, float b) { return g_clamp_once ? vuc(a + b) : qadd(a, b); }
-[[maybe_unused]] static float csub(float a, float b) { return g_clamp_once ? vuc(a - b) : qsub(a, b); }
-[[maybe_unused]] static float cmul(float a, float b) { return g_clamp_once ? vuc(a * b) : qmul(a, b); }
-[[maybe_unused]] static float cmadd(float acc, float a, float b) { return g_clamp_once ? vuc(acc + a * b) : qmadd(acc, a, b); }
-[[maybe_unused]] static float cmsub(float acc, float a, float b) { return g_clamp_once ? vuc(acc - a * b) : qmsub(acc, a, b); }
-[[maybe_unused]] static L3 cl3(uint32_t a) { return g_clamp_once ? L3{vuc(lwc1(a)), vuc(lwc1(a + 4)), vuc(lwc1(a + 8))} : l3(a); }
-[[maybe_unused]] static L3 cadd3(const L3& a, const L3& b) { return L3{cadd(a.x, b.x), cadd(a.y, b.y), cadd(a.z, b.z)}; }
-[[maybe_unused]] static L3 csub3(const L3& a, const L3& b) { return L3{csub(a.x, b.x), csub(a.y, b.y), csub(a.z, b.z)}; }
-[[maybe_unused]] static L3 cmul3(const L3& a, const L3& b) { return L3{cmul(a.x, b.x), cmul(a.y, b.y), cmul(a.z, b.z)}; }
-[[maybe_unused]] static L3 cmuls(const L3& a, float s) { return L3{cmul(a.x, s), cmul(a.y, s), cmul(a.z, s)}; }
-[[maybe_unused]] static L3 cmadds(const L3& acc, const L3& a, float s) { return L3{cmadd(acc.x, a.x, s), cmadd(acc.y, a.y, s), cmadd(acc.z, a.z, s)}; }
-[[maybe_unused]] static L3 copm(const L3& a, const L3& b) {
+RAC1_COLL_OP float cadd(float a, float b) { return g_clamp_once ? cvuc(a + b) : qadd(a, b); }
+RAC1_COLL_OP float csub(float a, float b) { return g_clamp_once ? cvuc(a - b) : qsub(a, b); }
+RAC1_COLL_OP float cmul(float a, float b) { return g_clamp_once ? cvuc(a * b) : qmul(a, b); }
+RAC1_COLL_OP float cmadd(float acc, float a, float b) { return g_clamp_once ? cvuc(acc + a * b) : qmadd(acc, a, b); }
+RAC1_COLL_OP float cmsub(float acc, float a, float b) { return g_clamp_once ? cvuc(acc - a * b) : qmsub(acc, a, b); }
+RAC1_COLL_OP L3 cl3(uint32_t a) { return g_clamp_once ? L3{cvuc(lwc1(a)), cvuc(lwc1(a + 4)), cvuc(lwc1(a + 8))} : l3(a); }
+RAC1_COLL_OP L3 cadd3(const L3& a, const L3& b) { return L3{cadd(a.x, b.x), cadd(a.y, b.y), cadd(a.z, b.z)}; }
+RAC1_COLL_OP L3 csub3(const L3& a, const L3& b) { return L3{csub(a.x, b.x), csub(a.y, b.y), csub(a.z, b.z)}; }
+RAC1_COLL_OP L3 cmul3(const L3& a, const L3& b) { return L3{cmul(a.x, b.x), cmul(a.y, b.y), cmul(a.z, b.z)}; }
+RAC1_COLL_OP L3 cmuls(const L3& a, float s) { return L3{cmul(a.x, s), cmul(a.y, s), cmul(a.z, s)}; }
+RAC1_COLL_OP L3 cmadds(const L3& acc, const L3& a, float s) { return L3{cmadd(acc.x, a.x, s), cmadd(acc.y, a.y, s), cmadd(acc.z, a.z, s)}; }
+RAC1_COLL_OP L3 copm(const L3& a, const L3& b) {
     return L3{cmsub(cmul(a.y, b.z), b.y, a.z), cmsub(cmul(a.z, b.x), b.z, a.x), cmsub(cmul(a.x, b.y), b.x, a.y)};
 }
-[[maybe_unused]] static float chsum(const L3& v) { return cmadd(cadd(v.x, v.y), 1.0f, v.z); }
+RAC1_COLL_OP float chsum(const L3& v) { return cmadd(cadd(v.x, v.y), 1.0f, v.z); }
 // vf25..vf29 of VU0: the collision routines keep their nearest contact there and store it from
 // there, so a contact that sets only some of them (a primitive in sphere_collide) stores the
 // others as the previous contact left them. Kept here across calls, as the registers are.
@@ -100,23 +99,23 @@ struct VuContact {
 };
 extern VuContact g_vu;  // (collide_mesh.cpp)
 
-[[maybe_unused]] static uint32_t fp_maxb(uint32_t a, uint32_t b) {  // VMAX on raw lanes
+RAC1_COLL_OP uint32_t fp_maxb(uint32_t a, uint32_t b) {  // VMAX on raw lanes
     return (static_cast<int32_t>(a) < 0 && static_cast<int32_t>(b) < 0) ? static_cast<uint32_t>(std::min(static_cast<int32_t>(a), static_cast<int32_t>(b)))
                                                                           : static_cast<uint32_t>(std::max(static_cast<int32_t>(a), static_cast<int32_t>(b)));
 }
-[[maybe_unused]] static uint32_t fp_minb(uint32_t a, uint32_t b) {  // VMINI on raw lanes
+RAC1_COLL_OP uint32_t fp_minb(uint32_t a, uint32_t b) {  // VMINI on raw lanes
     return (static_cast<int32_t>(a) < 0 && static_cast<int32_t>(b) < 0) ? static_cast<uint32_t>(std::max(static_cast<int32_t>(a), static_cast<int32_t>(b)))
                                                                           : static_cast<uint32_t>(std::min(static_cast<int32_t>(a), static_cast<int32_t>(b)));
 }
-[[maybe_unused]] static float fmaxv(float a, float b) { return u2f(fp_maxb(fbits(a), fbits(b))); }
-[[maybe_unused]] static float fminv(float a, float b) { return u2f(fp_minb(fbits(a), fbits(b))); }
-[[maybe_unused]] static float clamp01(float t) { return fminv(fmaxv(t, 0.0f), 1.0f); }
-[[maybe_unused]] static float qsqrt(float x) { return vuc(std::sqrt(std::fabs(vuc(x)))); }
-[[maybe_unused]] static void sq4f(uint32_t a, float x, float y, float z, float w) { swc1(a, x); swc1(a + 4, y); swc1(a + 8, z); swc1(a + 0xc, w); }
+RAC1_COLL_OP float fmaxv(float a, float b) { return u2f(fp_maxb(fbits(a), fbits(b))); }
+RAC1_COLL_OP float fminv(float a, float b) { return u2f(fp_minb(fbits(a), fbits(b))); }
+RAC1_COLL_OP float clamp01(float t) { return fminv(fmaxv(t, 0.0f), 1.0f); }
+RAC1_COLL_OP float qsqrt(float x) { return cvuc(std::sqrt(std::fabs(cvuc(x)))); }
+RAC1_COLL_OP void sq4f(uint32_t a, float x, float y, float z, float w) { swc1(a, x); swc1(a + 4, y); swc1(a + 8, z); swc1(a + 0xc, w); }
 
 // 0x1efbd0 (custom register ABI: tree t8, z v1, y v0, x at -> at): the level collision tree, three
 // levels of (u16 first, u16 count, entries); 0 outside or for an empty cell.
-[[maybe_unused]] static uint32_t coll_tree_cell(uint32_t tree, int32_t x, int32_t y, int32_t z) {
+RAC1_COLL_OP uint32_t coll_tree_cell(uint32_t tree, int32_t x, int32_t y, int32_t z) {
     int32_t i = z - static_cast<int32_t>(lhu(tree));
     if (i < 0 || static_cast<int32_t>(lhu(tree + 2)) - i <= 0) return 0;
     const uint32_t zl = static_cast<uint32_t>(lhu(tree + 4 + static_cast<uint32_t>(i) * 2)) << 2;

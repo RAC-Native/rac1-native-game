@@ -119,9 +119,9 @@ const char* section(int i) {
         case 2:
             return tr("Buttons", "Touches", "Tasten", "Botones", "Tasti");
         case 3:
-            return tr("Mouse", "Souris", "Maus", "Raton", "Mouse");
+            return tr("Mouse", "Souris", "Maus", "Rat\x9cn", "Mouse");
         default:
-            return tr("Feedback", "Retour haptique", "Rueckmeldung", "Respuesta", "Feedback");
+            return tr("Feedback", "Vibrations", "Vibration", "Vibraci\x9cn", "Vibrazione");
     }
 }
 const char* tab(int i) {
@@ -278,7 +278,7 @@ void resize(int w, int h) {
 // approach to a grid, fan the last projected boxes out to the new locations.
 // The reverse transition converges before handing back to the original path.
 static bool custom(uint32_t page) {
-    return page && (page == options() || page == controls_page());
+    return page && (page == options() || page == controls_page() || graphics_values_page(page));
 }
 static int transition(uint32_t ms) {
     if (lw(ms) != 1 || lwu(ms + 4)) return 0;
@@ -298,6 +298,10 @@ bool update(uint32_t ms) {
     if (!active(ms) || !lwu(ms + 4)) return false;
     uint32_t p = lwu(ms + 4), w = lwu(p + 0x40), pad = lwu(0x13c940 + 0x1c4);
     if (ui.fade < 60) ++ui.fade;
+    if (graphics_values_page(p)) {
+        if (pad & (up | down | left | right | cross)) ui.fade = 0;
+        return false;  // the existing settings widget handles every action
+    }
     if (p == controls_page()) {
         controls(ms, w, pad);
         return true;
@@ -325,7 +329,7 @@ bool update(uint32_t ms) {
 // The mouse's side (src/game/enhance/menu_pointer.cpp): the row chosen on our pages (false: not ours), one chosen, a style.
 bool pointer_chosen(uint32_t ms, uint32_t& owner, int32_t& index) {
     const uint32_t p = lwu(ms + 4);
-    if (!enabled() || !custom(p)) return false;
+    if (!enabled() || !custom(p) || graphics_values_page(p)) return false;
     owner = p;
     index = p == options() ? lw(lwu(p + 0x40) + 0x40) : ui.row;
     return true;
@@ -360,9 +364,12 @@ struct Surface {
 constexpr int max_panels = max_entries + 2;
 Surface panels[max_panels];
 int panel_count;
-constexpr Box title_box{146, 16, 220, 48}, hint_box{112, 352, 288, 46};
+constexpr Box title_box{146, 16, 220, 48};
+Box hint_box() {
+    return ovl_reloc_level() == OVL_FRONT ? Box{112, 352, 288, 46} : Box{24, 352, 464, 46};
+}
 struct Layout {
-    Box boxes[max_panels]{title_box, hint_box};
+    Box boxes[max_panels]{title_box, hint_box()};
     int count = 2;
     void add(Box b) {
         if (count < max_panels) boxes[count++] = b;
@@ -378,6 +385,10 @@ Layout layout(uint32_t page, int section) {
         // Front end builds its list at focus-in, after the flight.
         if (n < 5) n = 9 + (mods_page() != 0);
         for (int i = 0; i < n; ++i) out.add(tile(i, n, extra));
+    } else if (graphics_values_page(page)) {
+        out.add(value_list(extra));
+        out.add(value_help(extra));
+        out.add({373, 16, 104, 48});
     } else if (section == hub) {
         out.add({52 - extra, 96, 241 + extra, 224});
         out.add({305, 121, 155 + extra, 121});
@@ -435,7 +446,7 @@ void icon(int id, int x, int y, bool focus, int scale = 1) {
         }
     }
 }
-void text(int x, int y, int width, const std::string& str, bool focus = false, bool big = false) {
+void text(int x, int y, int width, const std::string& str, bool focus = false, bool big = false, bool dim = false, bool align_left = false) {
     if (str.empty()) return;
     uint32_t addr = ee_stack_alloc(0x200);
     std::string s = str.substr(0, 511);
@@ -452,10 +463,11 @@ void text(int x, int y, int width, const std::string& str, bool focus = false, b
         }
     }
     if (n > 0) {
+        if (align_left) x += text_width_small(addr, -1) / 2;
         auto print = big ? text_centered : text_centered_small;
         int top = y + yoffset - (big ? 9 : 7);
         print(x + 1, top + 1, 0x80000000, addr, -1);
-        print(x, top, ink(focus), addr, -1);
+        print(x, top, dim ? (focus ? 0x80509696u : 0x80797979u) : ink(focus), addr, -1);
     }
     ee_stack_free(0x200);
 }
@@ -479,15 +491,111 @@ std::string game_text(int id) {
     uint32_t s = sub_00203ad8(id);
     return s ? ee_get_text(s) : "";
 }
-void heading(const std::string& name, bool choose) {
+const char* controls_label() {
+    return tr("Controls", "Commandes", "Steuerung", "Controles", "Controlli");
+}
+
+const char* cross_action(bool link) {
+    if (link) return tr("Open", "Ouvrir", "\x9b" "ffnen", "Abrir", "Apri");
+    if (ui.section == 0) return tr("Detect", "D\x8ctecter", "Erkennen", "Detectar", "Rileva");
+    if (ui.section == buttons && ui.row > 0) {
+        if (ui.row == rows(buttons) - 1)
+            return tr("Reset", "R\x8cinitialiser", "Zur\xa7" "cksetzen", "Restablecer", "Ripristina");
+        return tr("Assign", "Attribuer", "Belegen", "Asignar", "Assegna");
+    }
+    return tr("Change", "Modifier", "\x83ndern", "Cambiar", "Cambia");
+}
+
+void heading(const std::string& name, bool link, bool values = false) {
     panel(title_box);
     text(256, 40, 204, name, false, true);
-    panel(hint_box);
-    text(187, 375, 138,
-         std::string("\x10 ") + (choose ? tr("Select", "Choisir", "Waehlen", "Elegir", "Scegli")
-                                        : tr("Change", "Changer", "Aendern", "Cambiar", "Cambia")));
-    menu_pointer::button_at(controls_page(), 262.0f, float(356 + yoffset), 134.0f, 38.0f, back);
-    text(327, 375, 123, std::string("\x12 ") + tr("Back", "Retour", "Zurueck", "Volver", "Indietro"));
+    const auto b = hint_box();
+    panel(b);
+    const bool pause = ovl_reloc_level() != OVL_FRONT;
+    const int step = pause ? 138 : b.w / 2;
+    auto hint = [&](int slot, uint32_t action, const std::string& caption) {
+        const int x = b.x + slot * step;
+        const int width = slot == 2 ? b.w - 2 * step : step;
+        menu_pointer::button_at(controls_page(), float(x + 4), float(b.y + 4 + yoffset), float(width - 8), float(b.h - 8), action);
+        caption_text(x + width / 2, b.y + b.h / 2, width - 10, caption, false);
+    };
+    const char* action = values ? tr("Change", "Modifier", "\x83ndern", "Cambiar", "Cambia") : cross_action(link);
+    hint(0, cross, prompt(0, "\x10") + " " + action);
+    hint(1, back, prompt(3, "\x12") + " " + tr("Back", "Retour", "Zur\xa7" "ck", "Volver", "Indietro"));
+    if (pause) hint(2, 0x800, prompt(10, "Start") + " " + tr("Resume", "Reprendre", "Weiter", "Reanudar", "Riprendi"));
+}
+void help(const std::string& message, int width) {
+    std::string lines[3];
+    int row = 0;
+    uint32_t addr = ee_stack_alloc(0x200);
+    for (size_t start = 0; start < message.size();) {
+        auto end = message.find(' ', start);
+        auto word = message.substr(start, end - start);
+        auto line = lines[row].empty() ? word : lines[row] + " " + word;
+        ee_put_text(addr, line, 0x200);
+        if (text_width_small(addr, -1) > width && row < 2)
+            lines[++row] = word;
+        else
+            lines[row] = line;
+        if (end == std::string::npos) break;
+        start = end + 1;
+    }
+    ee_stack_free(0x200);
+    for (int i = 0; i <= row; ++i) text(256, 319 - row * 7 + i * 14, width, lines[i]);
+}
+void values(uint32_t page) {
+    const auto view = graphics_rows(page);
+    const Layout boxes = layout(page, hub);
+    const Box list = boxes.boxes[2];
+    heading(view.title, false, true);
+    const int n = static_cast<int>(view.lines.size());
+    panel(boxes.boxes[3]);
+    help(view.help, boxes.boxes[3].w - 24);
+    if (view.total == 1 && n == 1) {
+        // Original graphics hides the individual effects. Keep the one remaining
+        // switch centred, with the same icon as its Options tile.
+        const Box card{118 - extra, 104, 276 + 2 * extra, 142};
+        panel(card, true);
+        icon(3, 256, 150, false, 4);
+        text(256, 208, card.w - 60, view.lines.front().value, true, true);
+        text(card.x + 20, 208, 18, "<", true);
+        text(card.x + card.w - 20, 208, 18, ">", true);
+        pointer_item(view.widget, 0, card);
+        pointer_item(view.widget, 0, {card.x, card.y, card.w / 2, card.h}, left);
+        return;
+    }
+    panel(list);
+    const int right_edge = list.x + list.w - 16;
+    const int value_x = (256 + right_edge) / 2;
+    if (view.total > n && n > 0) {
+        const int h = list.h - 24;
+        rect(right_edge + 5, list.y + 12, 2, h, 0x80504438);
+        rect(right_edge + 5, list.y + 12 + view.first * h / view.total, 2, n * h / view.total, blue);
+    }
+    for (int i = 0; i < n; ++i) {
+        const auto& line = view.lines[i];
+        const auto row = value_row(list, i);
+        const int y = row.y + row.h / 2;
+        const bool selected = i == view.selected;
+        const int name_width = 256 - list.x - 20;
+        pointer_item(view.widget, i, row);
+        text(list.x + 15, y, name_width, line.label, selected, false, line.dimmed, true);
+        text(value_x, y, right_edge - 256 - 34, line.value, selected, false, line.dimmed);
+        if (line.dimmed) continue;
+        pointer_item(view.widget, i, {256, row.y, value_x - 256, row.h}, left);
+        if (selected) {
+            text(264, y, 16, "<", true);
+            text(right_edge - 8, y, 16, ">", true);
+        }
+        if (line.progress >= 0) {
+            rect(value_x - 46, y + 7, 92, 1, 0x80504438);
+            rect(value_x - 46 + line.progress * 88 / 100, y + 6, 4, 3, ink(selected));
+        }
+    }
+    if (view.total > n) {
+        panel(boxes.boxes[4]);
+        text(425, 40, 88, std::to_string(view.first + view.selected + 1) + " / " + std::to_string(view.total));
+    }
 }
 void grid(const Grid& g) {
     heading(tr("Options", "Options", "Optionen", "Opciones", "Opzioni"), true);
@@ -502,11 +610,10 @@ void grid(const Grid& g) {
         icon(e.icon, x, b.y + b.h / 2 - (b.h > 60 ? 10 : 9), f, b.h > 60 ? 2 : 1);
         std::string label = game_text(lh(g.list + e.index * 12));
         if (lwu(0x15ed88) == 3 && e.icon == 14) label = "Korrekturen";
+        if (e.icon == 0) label = controls_label();
         if (lwu(0x15ed88) == 2) {
-            if (e.icon == 2) label = "Affichage";
-            if (e.icon == 3) label = "Graphismes";
             if (e.icon == 5) label = "Langue";
-            if (e.icon == 8) label = "Mises a jour";
+            if (e.icon == 8) label = "Mises \x85 jour";
             if (e.icon == 14) label = "Correctifs";
         }
         text(x, b.y + b.h / 2 + (b.h > 60 ? 16 : b.h < 60 ? 6 : 9), b.w - 11, label, f);
@@ -617,27 +724,12 @@ void styles() {
          : aiming != 3 ? tr("L2 to aim, R2 to fire", "L2 pour viser, R2 pour tirer", "L2 zielt, R2 feuert", "L2 apunta, R2 dispara", "L2 per mirare, R2 per sparare")
          : setting(20) ? tr("R1 fires, L1 jumps, R2 selects", "R1 tire, L1 saute, R2 choisit", "R1 feuert, L1 springt, R2 waehlt", "R1 dispara, L1 salta, R2 elige", "R1 spara, L1 salta, R2 scelta rapida")
                        : tr("R1 fires, L1 jumps, R2 crouches", "R1 tire, L1 saute, R2 accroupit", "R1 feuert, L1 springt, R2 duckt", "R1 dispara, L1 salta, R2 agacha", "R1 spara, L1 salta, R2 accovaccia"));
-    panel(page.boxes[6]);
-    text(256, page.boxes[6].y + 21, 210, std::string("\x14  ") + section(1) + "  \x15");
-}
-void help(const std::string& message, int width) {
-    std::string lines[3];
-    int row = 0;
-    uint32_t addr = ee_stack_alloc(0x200);
-    for (size_t start = 0; start < message.size();) {
-        auto end = message.find(' ', start);
-        auto word = message.substr(start, end - start);
-        auto line = lines[row].empty() ? word : lines[row] + " " + word;
-        ee_put_text(addr, line, 0x200);
-        if (text_width_small(addr, -1) > width && row < 2)
-            lines[++row] = word;
-        else
-            lines[row] = line;
-        if (end == std::string::npos) break;
-        start = end + 1;
-    }
-    ee_stack_free(0x200);
-    for (int i = 0; i <= row; ++i) text(256, 319 - row * 7 + i * 14, width, lines[i]);
+    const Box tabs = page.boxes[6];
+    panel(tabs);
+    for (int i = 0; i < 2; ++i)
+        menu_pointer::button_at(controls_page(), float(tabs.x + i * tabs.w / 2), float(tabs.y + yoffset),
+                                float(tabs.w / 2), float(tabs.h), i ? 8 : 4);
+    text(256, tabs.y + 21, 210, prompt(4, "\x14") + "  " + section(1) + "  " + prompt(5, "\x15"));
 }
 void settings() {
     int n = rows(ui.section), visible = std::min(10, n), pitch = n > 5 ? 19 : 34;
@@ -723,8 +815,10 @@ bool draw(uint32_t ms) {
         fly(layout(p, ui.previous), layout(p, ui.section), 12 - ui.flight, 12);
     } else if (p == options())
         grid(Grid(lwu(p + 0x40)));
+    else if (graphics_values_page(p))
+        values(p);
     else {
-        heading(ui.section == hub ? game_text(controls_title_text()) : section(ui.section), ui.section == hub);
+        heading(ui.section == hub ? controls_label() : section(ui.section), ui.section == hub);
         if (ui.section == hub)
             links();
         else if (ui.section == style)

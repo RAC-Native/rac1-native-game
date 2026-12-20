@@ -43,6 +43,11 @@ constexpr int spread(int w, int h) {
     int extra = (w * 3 - h * 4) * 6 / h;
     return extra > 14 ? 14 : extra;
 }
+// Display and Graphics share the ten native widget slots. Keep their hit areas
+// inside the list while the side margins expand on a wide viewport.
+constexpr Box value_list(int extra) { return {30 - extra, 72, 452 + 2 * extra, 213}; }
+constexpr Box value_help(int extra) { return {30 - extra, 291, 452 + 2 * extra, 55}; }
+constexpr Box value_row(Box list, int i) { return {list.x + 8, list.y + 12 + i * 19, list.w - 16, 19}; }
 constexpr Box tile(int i, int n, int extra) {
     int cols = n < 3 ? n : 3;
     int rows = (n + 2) / 3, pitch = rows > 4 ? 56 : rows > 3 ? 66 : 86;
@@ -64,6 +69,7 @@ bool active(uint32_t ms);
 bool draw(uint32_t ms);
 int setting(int id, int delta = 0);
 std::string value(int id);
+std::string prompt(int row, const char* pad);
 std::string binding(int section, int row, int field);
 void step(int section, int row, int dir, bool confirm);
 bool poll();

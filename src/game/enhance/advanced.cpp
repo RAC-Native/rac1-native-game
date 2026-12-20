@@ -187,7 +187,7 @@ struct Row {
     uint8_t count = 0;  // its number of values when they have no texts (a number); 0: the texts'
     bool style = false;  // shown on Controls > Style alone (options_ui.cpp), never on the game's own pages
 };
-// The grids on or off (options_ui.cpp): Options > Display > Grid menus (graphics_grid_menus) copied here at each overlay install. In
+// The grids on or off (options_ui.cpp): Options > Display > HD Menus (graphics_grid_menus) copied here at each overlay install. In
 // the EE's memory so that with more players it is the same on every machine: a guest has the host's (the state transfer) and the
 // shared menus run alike. (It was the Grid menus row's own byte until the row moved to Options > Display, 2026-12-20)
 constexpr uint32_t GRID = SETTINGS + 15;

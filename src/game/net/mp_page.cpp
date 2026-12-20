@@ -36,6 +36,8 @@
 #include <mutex>
 #include <cstdlib>
 #include <cstring>
+#include <host/update_check.h>
+#include <rac/net/session.h>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -60,6 +62,7 @@ bool g_room_pause = false;
 bool g_start_was = false;
 bool g_circle_was = false;
 bool g_triangle_was = false;  // (Triangle at a Vendor in a room: this player's Vendor)
+bool g_map_was = false;  // (Select or R3 in a room: this player's own map)
 // F5b (15.4): the room's Vendor page: opened by Start at a Vendor; its list made at each game frame boundary (the game's
 // thread) and drawn by the host's (a copy under the lock); a purchase asked by the page goes out at the next boundary
 bool g_vendor_open = false;
@@ -299,6 +302,7 @@ void script_step(unsigned long long frames) {
         else if (pr.action == "close") g_open = false;
         else if (pr.action == "room-pause") room_pause_set(true, "script");
         else if (pr.action == "room-menu") room_menu_open(net_play_status().my_player);
+        else if (pr.action == "room-map") room_menu_open(net_play_status().my_player, 0xa);
         else if (pr.action == "room-resume") room_pause_set(false, "script");
         else if (pr.action == "vendor-open") vendor_set(true, "script");
         else if (pr.action == "vendor-close") vendor_set(false, "script");
@@ -603,6 +607,14 @@ bool lobby_others(const LobbyModel& l) {
         if (!r.local) return true;
     return false;
 }
+// the chat's copy on the server (the host's choice, off by default): turned on or off with the server of this machine's settings
+void chat_archive_set(bool on) {
+    const Lobby& p = lobby();
+    const NetPlayStatus ps = net_play_status();
+    const char* mode = ps.active ? (ps.free_mode ? (ps.independent ? "independent" : "shared") : "coop") : "lobby";
+    net_play_chat_archive_want(on, p.server[0] != 0 ? std::string(p.server) : std::string(kDefaultDirectory), std::string("RAC1: ") + p.name,
+                               update_check::version_text(), mode);
+}
 void lobby_view(MpLobbyView* out) {
     g_lobby_seen = g_page_frame;
     Lobby& p = lobby();
@@ -638,6 +650,9 @@ void lobby_view(MpLobbyView* out) {
         if (closing) add(txt(Txt::kLobbyClosing));
         else if (!l.code().empty()) std::snprintf(line, sizeof line, txt(Txt::kCode), l.code().c_str()), add(std::string(line) + ". " + txt(Txt::kCodeSquare));
         if (p.listed && !closing) add(std::string(txt(Txt::kPublic)) + ".");
+        if (net_play_chat_archive_offered() && !closing) {
+            add(txt(net_play_chat_archive_wanted() ? Txt::kChatArchiveOn : Txt::kChatArchiveOffer));
+        }
         if (!l.relay_problem().empty()) std::snprintf(line, sizeof line, txt(Txt::kRelayProblem), l.relay_problem().c_str()), add(line);
         if (closing) {  // (only the question)
         } else if (!out->go && !l.not_ready().empty()) {
@@ -669,6 +684,10 @@ bool lobby_press(int32_t row) {
     LobbyModel& l = *p.lobby;
     if (row == -2) {
         g_copy_code = l.is_host() && !l.code().empty();
+        return false;
+    }
+    if (row == -4) {  // (R1: the chat's copy on the server, the host's)
+        if (l.is_host() && net_play_chat_archive_offered()) chat_archive_set(!net_play_chat_archive_wanted());
         return false;
     }
     if (row == -3) {
@@ -1532,6 +1551,23 @@ void chat_step(unsigned long long game_frame) {
         };
         replies_until(0);
         for (const ChatLine& l : lines) {
+            // (the host's notice of the chat's copy on the server: the game's own line, in this player's language)
+            const size_t mark = std::strlen(kChatArchiveMark);
+            if (l.member == rac::net::kHostMember && l.text.compare(0, mark, kChatArchiveMark) == 0) {
+                char notice[256];
+                std::string server = l.text.substr(mark);
+                server = server.substr(0, server.find('#'));  // (a self-signed server's key is not for the eye)
+                if (server.rfind("https://", 0) == 0) server.erase(0, 8);
+                std::snprintf(notice, sizeof notice, txt(Txt::kChatArchiveNotice), server.c_str());
+                v.lines.push_back({"", chat_ascii(std::string("* ") + notice), kOverPlain, l.number});
+                replies_until(l.number);
+                continue;
+            }
+            if (l.member == rac::net::kHostMember && l.text == kChatArchiveEndMark) {
+                v.lines.push_back({"", chat_ascii(std::string("* ") + txt(Txt::kChatArchiveEnded)), kOverPlain, l.number});
+                replies_until(l.number);
+                continue;
+            }
             v.lines.push_back({chat_ascii(l.name) + ": ", chat_ascii(l.text), kNames[l.member % 4u], l.number});
             replies_until(l.number);
         }
@@ -1722,7 +1758,15 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
             }
             if (triangle && (g_vendor_open || players_hero_at_vendor(ps.my_player))) packet[1] |= 0x10;  // (never the world's Vendor)
             g_triangle_was = triangle;
-            packet[0] |= 0x09;
+            // (Select or R3, the game's map: this player's own, as its pause menu, while the world goes on. Daino, 20/12: R3
+            // reached the room's world, whose map stopped everyone; and Select's map is the player's too, not only nothing)
+            const bool map = (packet[0] & 0x05) != 0x05;
+            if (map && !g_map_was && !g_vendor_open && !g_room_pause && ps.my_player != 0) {
+                g_room_held = ~0u;
+                room_menu_open(ps.my_player, 0xa);
+            }
+            g_map_was = map;
+            packet[0] |= 0x0d;  // (Start, Select and R3 never reach the room's world)
         } else if (!in_room) {
             room_pause_set(false, "not in a room");
             vendor_set(false, "not in a room");
@@ -2094,6 +2138,16 @@ void page_draw(bool tests) {
                 if (ImGui::SmallButton((std::string(txt(Txt::kRemove)) + "##remove").c_str())) do_kick(r.member);
             }
             ImGui::PopID();
+        }
+        if (l.is_host() && net_play_chat_archive_offered()) {  // (the chat's copy on the server, off by default)
+            ImGui::Spacing();
+            bool on = net_play_chat_archive_wanted();
+            if (ImGui::Checkbox("##chatarchive", &on)) chat_archive_set(on);
+            ImGui::SameLine();
+            const char* label = txt(Txt::kChatArchiveOffer);  // (its words without "R1: ")
+            if (const char* colon = std::strchr(label, ':'); colon != nullptr) label = colon + (colon[1] == ' ' ? 2 : 1);
+            ImGui::TextUnformatted(label);
+            if (const std::string st = net_play_chat_archive_state(); !st.empty()) ImGui::TextDisabled("%s", st.c_str());
         }
         ImGui::Spacing();
         if (ImGui::Button((std::string(txt(l.is_host() ? Txt::kClose : Txt::kLeave)) + "##leave").c_str(), ImVec2(w, 0))) do_close_or_leave();

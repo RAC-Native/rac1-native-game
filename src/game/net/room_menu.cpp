@@ -54,6 +54,7 @@ struct Run {
 };
 struct Menu {
     int player = 0;          // asked for or open, 0 not
+    int32_t screen = 0;      // (menu_open's: 0 the pause menu, 0xa the map)
     bool open = false, in = false, quit = false, starting = false;
     std::deque<std::vector<uint8_t>> pads;
     std::vector<uint8_t> vram;
@@ -155,11 +156,11 @@ bool start() {
         g.vol_fx = lwu(kVolFx);
         g.vol_music = lwu(kVolMusic);
     }
-    menu_open(0);
+    menu_open(g.screen);
     g.runs = runs_make();
     for (Run& r : g.runs) words_read(r.at, r.size, r.before);
     g.open = true;
-    std::printf("[menu] player %d's own pause menu opened: the world goes on\n", g.player);
+    std::printf("[menu] player %d's own %s opened: the world goes on\n", g.player, g.screen == 0xa ? "map" : "pause menu");
     std::fflush(stdout);
     return true;
 }
@@ -178,9 +179,10 @@ void pass(const std::vector<uint8_t>& pad) {
 }
 }  // namespace
 
-bool room_menu_open(int player) {
+bool room_menu_open(int player, int32_t screen) {
     if (player <= 0 || g.player != 0) return g.player != 0;
     g.player = player;
+    g.screen = screen;
     g.pads.clear();
     return true;
 }

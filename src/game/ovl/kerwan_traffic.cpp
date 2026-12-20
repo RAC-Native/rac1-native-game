@@ -204,7 +204,9 @@ void traffic_exhaust_l3(uint32_t m, uint32_t move_in, uint32_t off_screen) {
 // share (+0x124, less the roll times +0x128), both through angle_seek_rate with the rates +0x118 / +0x110.
 // orig: L3:0x0029cff0
 void traffic_attitude_l3(uint32_t m) {
-    const uint32_t sp = ee_stack_alloc(0x60);
+    // (host: the original's stack vector at sp in a local, zero as the allocated stack is; the original clears its bytes again
+    // at its free, so EE memory ends the same)
+    Vec4 sp{};
     const uint32_t pv = lwu(m + 0x78);
     const float offset = fpu_mul(static_cast<float>(static_cast<int32_t>(lh(pv + 0x132))), kDegree);
     // (the original first computes the yaw less the offset and throws it away: angle_sub is pure)
@@ -212,8 +214,8 @@ void traffic_attitude_l3(uint32_t m) {
     const float diff = angle_sub(heading, lwc1(m + 0x48));
     const float turn = fpu_mul(diff, fpu_mul(fpu_div(1.0f, lwc1(pv + 0x120)), rate()));
     swc1(m + 0x48, angle_add(turn, lwc1(m + 0x48)));
-    vec3_sub(V(sp), V(pv + 0xd0), V(pv + 0xe0));
-    const float slope = -atan2_f(vec2_length(V(sp)), lwc1(sp + 8));
+    vec3_sub(sp, V(pv + 0xd0), V(pv + 0xe0));
+    const float slope = -atan2_f(vec2_length(sp), sp.z);
     {
         const float r = lwc1(pv + 0x118);
         const float k = fpu_mul(fpu_mul(fpu_mul(r, 10.0f), kDegree), dt_sq());
@@ -228,7 +230,6 @@ void traffic_attitude_l3(uint32_t m) {
         const float damp = fpu_mul(fpu_mul(fpu_mul(r, 5.0f), kDegree), dt_sq());
         swc1(m + 0x40, angle_seek_rate(pv + 0x114, lwc1(m + 0x40), roll_to, k, damp, fpu_mul(fpu_mul(r, kDegree), dt())));
     }
-    ee_stack_free(0x60);
 }
 
 // The horn (classes 51, 64, 75, 115, 116, 118 and 119): the first wait +0x14c + up to +0x14e frames; after each, sound 0 when

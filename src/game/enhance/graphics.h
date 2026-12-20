@@ -46,7 +46,7 @@ void graphics_set_renderer_chosen_hook(void (*fn)());
 // field of view, level of detail), once; nothing read while every enhancement is off (headless
 // runs, the oracle): the defaults
 void graphics_load();
-// Options > Display > Grid menus: the Options and Controls grids (options_ui.cpp) on this machine, on unless turned off
+// Options > Display > HD Menus: the Options and Controls grids (options_ui.cpp) on this machine, on unless turned off
 bool graphics_grid_menus();
 // orig: (none) — enhancement: the window settings now, and a counter bumped each time the page
 // changes one of them (the host applies them when it changes)
@@ -80,6 +80,21 @@ void graphics_set_live_preset(int preset);
 // (the pause menu's or the main menu's); returns the Graphics page's address (graphics_display_page: the Display page's)
 uint32_t graphics_page_install(uint32_t parent);
 uint32_t graphics_display_page();
+
+// The HD view of the existing widgets. Navigation and persistence remain in graphics_settings_dpad.
+bool graphics_values_page(uint32_t page);
+struct GraphicsRows {
+    struct Line {
+        std::string label, value;
+        bool dimmed;
+        int progress;  // 0..100 for scales, -1 for discrete choices
+    };
+    std::vector<Line> lines;
+    std::string title, help;
+    uint32_t widget = 0;
+    int first = 0, selected = 0, total = 0;
+};
+GraphicsRows graphics_rows(uint32_t page);
 // orig: (none) — enhancement: the menu leaves page `cur` for its parent `to` (back): when `cur` is one of
 // our pages (Graphics, Advanced, the New Game popup), the 14 menu mobys `mobys` (their addresses) put on
 // `to`'s boxes at once. Our pages borrow their boxes' animations from other pages (Camera, Options...),

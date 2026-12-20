@@ -138,6 +138,18 @@ If a router blocks the direct path, playing still works through the relay, with 
 - **Player names** come from your system's user name (or the computer's name). The `RAC1_NET_NAME` environment
   variable sets another.
 
+## The chat on the server (20 December 2026)
+
+For testers: the host may keep a copy of the game's chat on the network server (engine `rac/net/chat_archive.h`, the server's
+"Chat logs"). Off by default; the host turns it on or off with R1 on the Lobby page (or the box in the Multiplayer window). The
+server is the one of the host's settings. Turned on, the host first says the notice (`[chat saved on server] <server>`), which every
+machine shows as the game's own line in its language ("This game's chat is saved on the server X."), and the lines from it on go to
+the server; earlier lines do not. Turned off, the line `[chat no longer saved on server]` ends it. The chat itself is unchanged.
+
+Offered only with an engine that has `chat_archive.h` (`__has_include`): with engine v0.1.4 the option is not shown and nothing
+changes. Testing: `RAC1_CHAT_ARCHIVE=1` (and `RAC1_CHAT_ARCHIVE_SERVER`, `RAC1_CHAT_ARCHIVE_KEY`) at the host;
+rac1-scratch/mp-audit/tests/chatarchive.sh against a local rac-native-network run with `-chat-dir`.
+
 ## Chat commands (18 December 2026)
 
 A chat line that starts with `/` is a command: it is not sent to the others, and its answer (a line starting with `*`) shows in your

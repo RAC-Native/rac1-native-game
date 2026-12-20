@@ -1145,6 +1145,74 @@ Runs to make (headless pair, Shared mode, Novalis, level 1; `room_run` of tests/
   before; (f7s) single player's hash and a Co-op pair as before.
 - (f7t) Daino, windowed: player 2 sees its movie and hears it; player 1 sees the last picture held and hears nothing of the movie.
 
+### 15.19 Built: a room's movie shown, the game goes on (rac1, 20 December 2026; a prototype)
+
+Daino's ask (20.12): an Infobot's movie in a room should not stop everybody; the other players see it on the Infobot. Done for
+`movie_play`'s movies asked for by an object (the Infobots' after their scene, the ship's) in free mode's rooms with F7 on;
+`RAC1_ROOM_MOVIES=0` on every machine turns it off. Single player, local split screen and Co-op are untouched (`spsame` alike).
+
+- **No game mode 1.** `g_movie_play_hook` (frame_stages.h, from `movie_play` before `movie_start`) takes the movie: no sound or
+  music stopped, no fade, no GS memory stored, the game goes on in mode 0 for every player.
+- **Whose it is**: as 15.17: the player in whose context the game stood, else the player whose scene ended up to 300 frames
+  before (the Infobot's scene), else the one whose context asked for it (the moby pass's nearest player).
+- **What waits**: the object that asked for it (`g_moby_held`: the visible pass leaves it out, as mode 1 holds it), so its next
+  step (the Infobot's second scene) comes at the movie's end; the owner's hero: its packets idle (`room_movie_input`). The owner's
+  Start pressed again skips it, for everybody, at the next frame.
+- **Its length**: the last GOP time code of the PSS (`movie_hw_last_time_code`) plus half a second, at 60 game frames a second:
+  the same on every machine. The decoder's own end is not used (a machine's decoding never decides anything).
+- **The host's part**: every machine opens the movie (`movie_player_open`) and decodes the pictures due. The owner's machine
+  shows them whole (`movie_hw_show`: its frame is a movie's) and lowers the world's sound under it (x 0.3). The others' draw
+  the picture over the world, facing the view, 2 x 1.5 units round the object (1.2 above it; the testing switch's: 2.5 above the
+  owner's hero), not past 60 units (`players_room_screen`, orig_main), with its sound by the distance (whole within 6, nothing
+  past 40).
+- **Joining mid-movie**: the movie (owner, object, disc place, length, frames gone, Start state) is in the players' net state
+  (version 6). Who joins holds the same, decodes up to now and lets the sound before now go.
+
+Logs: `movie N is player P's (why), shown in the room: F frames, the game goes on`, `player P's Start skips its movie`,
+`player P's movie N (shown in the room) ended after E of F frames: why`, `joined mid-movie: ...`.
+
+Test: rac1-scratch/mp-audit/tests/roommovie.sh (`RAC1_MULTIHERO_MOVIE_AT=3@300[:2]`; `BJOIN=` a third machine joins during it).
+Runs of 20.12: player 1's and player 2's movie, 2895 frames on both, same end, the other player walking and jumping through it,
+0 desyncs; a third machine joined 39 frames in and ended it with the others.
+
+Not done: the picture is drawn over everything (no depth test: seen through walls within 60 units) and is a flat rectangle facing
+the view, not the Infobot's own hologram; a talk's movie (Novalis' president, `talk_step` at its end) and the level exit's story
+movies go on as before; the owner's hero can still be hit while it waits.
+
+
+### 15.20 Fixed: the map in a room (rac1, 20 December 2026)
+
+Daino: in a Shared game, R3 and Select opened the map and paused the game. The game opens its map (screen 0xa) on Select or R3
+(pressed 0x500, game_frame.cpp); in a room only Start and Select were taken off the record, so R3 reached the world and its map
+held everyone. Now Select and R3 open this player's own map as the room's pause menu does (room_menu_open(player, 0xa): the
+game's map in the player's context, the world goes on), and Start, Select and R3 never reach the room's world. Alone (no room),
+the map is the original's, as before. Test: rac1-scratch/mp-audit/tests/roommap.sh (RAC1_MP_PAGE_SCRIPT action `room-map`).
+
+
+### 15.21 Built: Shared mode's one inventory, on any planet (rac1, 20 December 2026)
+
+Daino, after the game with Ania (her Suck Cannon got on Eudora never reached him on Aridia): in Shared mode weapons (bought
+ones too), ammo, bolts, gadgets and items are everyone's, and kept equal at once on any planet, not only in one room.
+Section 5's "what the player keeps" no longer holds in Shared (Independent, 16, is the mode where each keeps their own).
+
+- Weapons and gold weapons are two more progress kinds (6: owned[item] of the ids not in the Items pages, 7: 0x13e520), OR as
+  the others; applied by setting owned and given (not item_give: its ammo would be counted twice).
+- Bolts (0x15ed98) and each item's ammo are counters: kinds 8 and 9 (Merge kMax), id `member << 6 | slot` (0 bolts, n ammo[n]),
+  each member's total of what came in and went out. Each frame the slots' change since the last look is counted: alone by
+  this machine under its own member; in a room by every member alike under the room host's member, which alone records it.
+  Another member's count grown is applied as the difference (never below 0). The session's first (the host) records what it
+  has as its own; a guest takes the session's (sum of all) with its campaign (F3e).
+- In a room, the inventory and bolts are the game's one copy (`players_items_shared`, synced mode's S1); what each machine has
+  applied of every member's count travels with the room's state (players net state 7, `progress_map_state`).
+- `RAC1_SHARED_OWN_ITEMS=1`: the old way. Testing: `RAC1_BOLTS_POKE=<frame>:<delta>,...`; rac1-scratch/mp-audit/tests/sharedinv.sh
+  (apart: two planets; room: a room of two and a third machine on Aridia). Both: equal bolts everywhere, the weapon on all, 0 desyncs.
+- The story and level flags (same day): kind 10, a byte each of the save's rows F0 saw only set (12.1's kind 6 rows: the game's
+  20, 1004, 1005; each level's 3001, 3004, 3005, 3006, 4001, 4002; 3002 and the statistics left out), found in the save's lists
+  once a level is in play (10828 bytes on the NTSC disc), OR. A flag of the level played here waits until this machine leaves
+  it (the level's live state is written over its row then), then goes on the row. Test: tests/sharedflags.sh (game, another
+  level, the host's own level held then applied, a room's tick). Live effects on the level played (a door opening while there)
+  are not made: the level shows them at its next load.
+
 ## 16. A later mode: independent (Daino, 2026-12-11)
 
 Each player plays their own game: their own progress, weapons, bolts, everything. Nothing is shared. Players only see
@@ -1185,3 +1253,18 @@ absent), the host's log has no event for the poke; (i2) the same with `RAC1_NET_
 (the poke reaches the host); (i3) single player's hash as before; (i4) windowed: Multiplayer > Online >
 Independent, New Game, a guest joins from the Join page.
 
+
+### 15.22 Built: entering a room at the flight's end (rac1, 20 December 2026)
+
+Daino asked for the room's state to come over while the ship flies, not after arrival. The level is built only after the
+flight: the loading screen reads the files and the sound bank, then the overlay's start makes the level. A state taken
+during the flight would replace a load still in progress, so the transfer stays at the first frames in play. What changed:
+
+- A machine arriving on a level where a room already plays enters it after 2 frames in play (`RAC1_ROOM_JOIN_AFTER`,
+  testing). Before, it waited a second and played on alone, then jumped into the room's world. Forming a new room still
+  waits a second.
+- A room's state sent from one guest to another is packed too (`RAC1_PACK_GUESTS=0` turns that off). Every member runs
+  the same build (the sim capability), so a guest that packs for the host also reads packed blocks. tests/guestroom.sh:
+  356 pages in 574 KB, where 465 pages took 1861 KB raw.
+- Not changed: the room's host still spends about 50 to 170 ms of one frame serving the state. That time goes to the
+  pages' hashes and the packing.

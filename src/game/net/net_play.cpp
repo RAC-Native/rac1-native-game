@@ -37,6 +37,10 @@
 #include <host/sim_state.h>
 #include <game/sound/sound_state.h>
 #include <rac/net/chat.h>
+#if __has_include(<rac/net/chat_archive.h>)
+#include <rac/net/chat_archive.h>  // (the chat's copy on the server: engine 0.1.6 on; before it the option is not offered)
+#define RAC1_CHAT_ARCHIVE 1
+#endif
 #include <rac/net/coop.h>
 #include <rac/net/lockstep.h>
 #include <rac/net/pad_record.h>
@@ -72,6 +76,7 @@ void room_send_pending(uint8_t member);  // (F4d, below)
 AutoFrameHook g_auto_frame = nullptr;
 
 namespace {
+void chat_archive_update_locked(uint64_t now);  // (the chat's copy on the server, below)
 
 using namespace rac::net;
 
@@ -401,6 +406,10 @@ void reset_locked() {
     g.presence.reset();
     if (g.chat_owner == nullptr) g.chat.reset(), g.chat_session = nullptr;  // (the lobby's chat stays: its session does, net_play_chat_session)
     g.presence_logged = 0;
+    if (g.free_mode && !g.independent) {
+        progress_map_counting(false, 0);
+        players_items_shared(false, "the Shared game ended");
+    }
     g.free_mode = false;
     g.independent = false;
     g.ending_seen = g.ending_pending = false;
@@ -974,10 +983,12 @@ void pump_locked() {
         if (g.progress) g.progress->update(now_us());
         if (g.presence) g.presence->update(now_us());
         if (g.chat) g.chat->update(now_us());
+        chat_archive_update_locked(now_us());
         return;
     }
     if (!g.lockstep || g.phase == Phase::kOff || g.phase == Phase::kEnded) return;
     if (g.chat) g.chat->update(now_us());
+    chat_archive_update_locked(now_us());
     // (diagnostics for the windowed join that timed out, docs/multi-hero.md 24: a machine that does not pump the network
     // for 5 s is dropped by its peers; a gap over 1 s is logged with the phase it fell in)
     const uint64_t t = now_us();
@@ -1381,6 +1392,11 @@ void take_part(const std::vector<uint8_t>& req, uint32_t n, int player, std::vec
 enum class Served { kServed, kRetry, kRefused };
 // one guest's request answered: the pages it lacks, the card, the parts (heroes), the clock, kMsgDone. `retry`: another
 // level may be asked again later (the start); a newcomer is refused at once (the game is held for it meanwhile)
+// (testing: RAC1_PACK_GUESTS=0, a room's state between guests raw as before)
+bool pack_guests_off() {
+    static const bool off = std::getenv("RAC1_PACK_GUESTS") != nullptr && std::strcmp(std::getenv("RAC1_PACK_GUESTS"), "0") == 0;
+    return off;
+}
 Served serve_member(uint8_t member, const std::vector<uint8_t>& req, const Serving& s, bool retry) {
     uint32_t their_level = 0, their_n = 0;
     if (req.size() >= 8) {
@@ -1421,7 +1437,10 @@ Served serve_member(uint8_t member, const std::vector<uint8_t>& req, const Servi
     // (packed, about 2.3 times smaller, only for a member that agreed engine.state_pack: an older one misreads a packed
     // block. A guest serving a room's state to another guest sends it through the host: raw, as that guest's agreement is
     // with the host, not with this machine)
-    const bool packed = (g.session->is_host() || member == kHostMember) && g.session->state_pack_with(member);
+    // (between guests too since 20/12: every member runs the same build (the sim capability), so a guest that packs for the
+    // host reads packed blocks itself; the relayed block is passed on as it is)
+    const bool packed = g.session->is_host() || member == kHostMember ? g.session->state_pack_with(member)
+                                                                      : g.session->state_pack_with(kHostMember) && !pack_guests_off();
     size_t bytes = 0;
     for (size_t at = 0; at < differ.size() && ok; at += kPagesPerBlock) {
         const std::vector<uint8_t> body = packed ? state_pages_block_packed(src, differ, at, kPagesPerBlock)
@@ -1915,6 +1934,11 @@ void net_play_start(Session& session, NetDriver driver, bool drop_in, bool indep
         if (!independent) {
             progress_map_reset();
             progress_map_set_replace(!session.is_host());  // (F3e: the host's campaign replaces a joining guest's, Daino 12-11)
+            // (Daino, 20/12: in Shared the weapons, ammo and bolts are everyone's too, on any planet, at once)
+            const char* own = std::getenv("RAC1_SHARED_OWN_ITEMS");  // (=1: the old way, each player's own)
+            const bool shared = !(own != nullptr && std::atoi(own) != 0);
+            progress_map_counting(shared, session.member());
+            players_items_shared(shared, "Shared mode");
         }
         std::printf("[free] %s mode: %s\n", independent ? "independent" : "free",
                     independent ? "each machine its own campaign, nothing shared, no rooms" : "progress shared, rooms on one planet");
@@ -2450,6 +2474,11 @@ void arrival_why(unsigned long long game_frame, const std::string& why) {
     std::printf("[free] game frame %llu: arrival: %s\n", game_frame, why.c_str());
     std::fflush(stdout);
 }
+// the frames in play before entering a room already on the level (RAC1_ROOM_JOIN_AFTER: testing, 60 the old wait)
+uint64_t room_join_after() {
+    static const uint64_t n = std::getenv("RAC1_ROOM_JOIN_AFTER") ? std::strtoull(std::getenv("RAC1_ROOM_JOIN_AFTER"), nullptr, 10) : 2;
+    return n;
+}
 void room_step(unsigned long long game_frame) {
     if (!g.presence || g.room != 0 || g.lockstep || g.independent) return;  // (independent: no rooms, 16)
     if (std::getenv("RAC1_FREE_ROOMS") != nullptr && std::strcmp(std::getenv("RAC1_FREE_ROOMS"), "0") == 0) return;
@@ -2462,8 +2491,13 @@ void room_step(unsigned long long game_frame) {
         if (!in_play) arrival_why(game_frame, "not in play (0x15f570 " + std::to_string(busy) + ", mode " + std::to_string(mode) + ")");
         return;
     }
-    if (game_frame < g.room_level_since + 60) return;
+    // (a room already on this level: entered at the flight's end, kRoomJoinAfter frames in play, so this machine does not
+    // play on alone and then jump into the room's world; forming a new room waits a second, as before)
     const uint8_t me = g.session->member();
+    bool room_here = false;
+    for (const PresenceEntry& x : g.presence->table())
+        room_here = room_here || (x.member != me && x.level == level && x.room != 0 && !x.info.empty() && x.info[0] == 1);
+    if (game_frame < g.room_level_since + (room_here ? room_join_after() : 60)) return;
     const PresenceEntry* mine = g.presence->find(me);
     if (mine == nullptr || mine->level != level) {  // (the directory has not seen this machine here yet)
         arrival_why(game_frame, "the directory has this machine " + std::string(mine == nullptr ? "nowhere" : "on level " + std::to_string(mine->level)) +
@@ -2557,7 +2591,7 @@ bool net_game_frame(unsigned long long game_frame) {
                 std::fflush(stdout);
             }
         }
-        if (g.progress && !g.progress_hold) progress_map_frame(*g.progress, game_frame, g.room == 0);
+        if (g.progress && !g.progress_hold) progress_map_frame(*g.progress, game_frame, g.room == 0, g.room != 0 ? int(g.room_host) : -1);
         room_give_events();  // (F4d: the room's host numbers the events from elsewhere)
         presence_frame(game_frame);
     } else if (coop_events()) {
@@ -3001,6 +3035,109 @@ bool net_play_chat_on() {
     std::lock_guard<std::mutex> lock(g.mutex);
     return chat_valid_locked() && !g.chat_session->ended();
 }
+// The chat's copy on the network server (docs/multiplayer.md, "The chat on the server"; engine rac/net/chat_archive.h): the host's
+// choice, off by default. Turned on, the host first says the notice line (kChatArchiveMark + the server: every machine shows it
+// as the game's own line, in its language), then the lines after it go to the server; turned off, the copy ends with a line.
+namespace {
+struct ChatArchiveWant {
+    bool on = false;
+    std::string server, title, build, mode;
+} g_archive_want;
+#ifdef RAC1_CHAT_ARCHIVE
+std::unique_ptr<rac::net::ChatArchive> g_archive;
+uint32_t g_archive_from = 0;  // (the lines after this number are the copy's: the notice and what follows)
+const void* g_archive_chat = nullptr;  // (the chat it copies: a new session's chat numbers again)
+#endif
+}  // namespace
+bool net_play_chat_archive_offered() {
+#ifdef RAC1_CHAT_ARCHIVE
+    return true;
+#else
+    return false;
+#endif
+}
+void net_play_chat_archive_want(bool on, const std::string& server, const std::string& title, const std::string& build, const std::string& mode) {
+    std::lock_guard<std::mutex> lock(g.mutex);
+    if (on != g_archive_want.on) std::printf("[mp] chat on the server: %s by the host (%s)\n", on ? "on" : "off", server.c_str()), std::fflush(stdout);
+    g_archive_want = {on, server, title, build, mode};
+}
+bool net_play_chat_archive_wanted() {
+    std::lock_guard<std::mutex> lock(g.mutex);
+    return g_archive_want.on;
+}
+std::string net_play_chat_archive_state() {
+    std::lock_guard<std::mutex> lock(g.mutex);
+#ifdef RAC1_CHAT_ARCHIVE
+    if (g_archive == nullptr) return {};
+    using S = rac::net::ChatArchive::State;
+    if (g_archive->state() == S::kOff) return "off: " + g_archive->problem();
+    return (g_archive->state() == S::kOn ? "on" : "opening") + (g_archive->problem().empty() ? std::string() : ": " + g_archive->problem());
+#else
+    return {};
+#endif
+}
+namespace {
+// each frame, after the chat's update: the host's copy begun, fed or ended as the host wants it
+void chat_archive_update_locked(uint64_t now) {
+#ifdef RAC1_CHAT_ARCHIVE
+    const bool host = chat_valid_locked() && g.chat_session->is_host();
+    if (g_archive != nullptr && (!host || g_archive_chat != g.chat.get())) {
+        std::printf("[mp] chat on the server: ended (%s), %llu lines kept\n", host ? "a new chat" : "not the host's chat any more",
+                    static_cast<unsigned long long>(g_archive->stats().sent));
+        g_archive.reset();
+    }
+    if (!host) return;
+    static bool env_done = false;  // (testing: RAC1_CHAT_ARCHIVE=1 at the host, its server RAC1_CHAT_ARCHIVE_SERVER: on from the start)
+    if (!env_done) {
+        env_done = true;
+        if (const char* e = std::getenv("RAC1_CHAT_ARCHIVE"); e != nullptr && std::atoi(e) != 0) {
+            const char* srv = std::getenv("RAC1_CHAT_ARCHIVE_SERVER");
+            g_archive_want = {true, srv != nullptr ? srv : rac::net::kDefaultDirectory, "RAC1 test", "test", "test"};
+            std::printf("[mp] chat on the server: on by RAC1_CHAT_ARCHIVE\n");
+        }
+    }
+    const std::deque<ChatLine>& lines = g.chat->lines();
+    if (g_archive_want.on && g_archive == nullptr) {
+        g_archive_from = lines.empty() ? 0 : lines.back().number;
+        g.chat->say(std::string(kChatArchiveMark) + g_archive_want.server);  // (the notice: before any line of the copy)
+        rac::net::ChatArchiveConfig c;
+        c.game_id = 1;  // (RAC_GAME_ID)
+        c.server = g_archive_want.server.empty() ? std::string(rac::net::kDefaultDirectory) : g_archive_want.server;
+        if (const char* k = std::getenv("RAC1_CHAT_ARCHIVE_KEY")) c.key = k;
+        c.title = g_archive_want.title;
+        c.build = g_archive_want.build;
+        c.mode = g_archive_want.mode;
+        g_archive = std::make_unique<rac::net::ChatArchive>(std::move(c));
+        g_archive_chat = g.chat.get();
+        std::printf("[mp] chat on the server: begun on %s, from line %u\n", g_archive_want.server.c_str(), g_archive_from + 1);
+        std::fflush(stdout);
+    } else if (!g_archive_want.on && g_archive != nullptr) {
+        g.chat->say(kChatArchiveEndMark);
+        std::deque<ChatLine> copy;
+        for (const ChatLine& l : g.chat->lines())
+            if (l.number > g_archive_from) copy.push_back(l);
+        g_archive->update(copy, now);  // (the end line too, if the chat has it numbered already)
+        std::printf("[mp] chat on the server: ended by the host, %llu lines kept\n", static_cast<unsigned long long>(g_archive->stats().sent));
+        std::fflush(stdout);
+        g_archive.reset();
+        return;
+    }
+    if (g_archive == nullptr) return;
+    std::deque<ChatLine> copy;
+    for (const ChatLine& l : lines)
+        if (l.number > g_archive_from) copy.push_back(l);
+    const auto before = g_archive->state();
+    g_archive->update(copy, now);
+    if (g_archive->state() != before) {
+        std::printf("[mp] chat on the server: %s%s%s\n", g_archive->state() == rac::net::ChatArchive::State::kOn ? "on" : "off",
+                    g_archive->problem().empty() ? "" : ": ", g_archive->problem().c_str());
+        std::fflush(stdout);
+    }
+#else
+    (void)now;
+#endif
+}
+}  // namespace
 bool net_play_chat_say(const std::string& text) {
     std::lock_guard<std::mutex> lock(g.mutex);
     return chat_valid_locked() && g.chat->say(text);
@@ -3059,7 +3196,10 @@ bool net_play_chat_event(const SessionEvent& e) {
 }
 void net_play_chat_update(uint64_t now) {
     std::lock_guard<std::mutex> lock(g.mutex);
-    if (g.phase == Phase::kOff && chat_valid_locked()) g.chat->update(now);
+    if (g.phase == Phase::kOff && chat_valid_locked()) {
+        g.chat->update(now);
+        chat_archive_update_locked(now);
+    }
 }
 
 std::string net_play_hero_name(int hero) {

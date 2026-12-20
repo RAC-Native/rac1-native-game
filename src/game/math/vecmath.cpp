@@ -282,31 +282,14 @@ int32_t float_to_int(float v) { return cvt_w(v); }
 
 // --- vectors ------------------------------------------------------------------
 
-void vec_clear(Vec4& d) { d = Vec4{0.0f, 0.0f, 0.0f, 0.0f}; }
+// (vec_clear, vec3_add, vec3_add_inplace, vec3_sub and vec3_scale: inline in vecmath.h)
 void vec_set_unit_z(Vec4& d) { d = Vec4{0.0f, 0.0f, 1.0f, 0.0f}; }  // vmr32 vf0
 
 namespace {
-// orig: (helper) a VU0 result: denormals become signed zero, Inf / NaN +-max
-inline float vu_result(float f) {
-    uint32_t u = std::bit_cast<uint32_t>(f);
-    const uint32_t e = u & 0x7f800000u;
-    if (e == 0) u &= 0x80000000u;
-    else if (e == 0x7f800000u) u = (u & 0x80000000u) | 0x7f7fffffu;
-    return std::bit_cast<float>(u);
-}
-// orig: (helper) a VU0 operand: Inf / NaN is read as +-max, a denormal as a signed zero (so -denormal + 0 is +0, not -0; the Devastator's rocket)
-inline float vu_in(float f) {
-    uint32_t u = std::bit_cast<uint32_t>(f);
-    if ((u & 0x7f800000u) == 0) u &= 0x80000000u;
-    else if ((u & 0x7f800000u) == 0x7f800000u) u = (u & 0x80000000u) | 0x7f7fffffu;  // (exponent 255: read as +-max, as the VU0 / PCSX2's vuDouble do)
-    return std::bit_cast<float>(u);
-}
+using vecmath_detail::vu_in;  // (vecmath.h: inline there, for the vector forms defined in the header)
+using vecmath_detail::vu_result;
 }  // namespace
 
-void vec3_add(Vec4& d, const Vec4& a, const Vec4& b) { d = Vec4{vu_result(vu_in(a.x) + vu_in(b.x)), vu_result(vu_in(a.y) + vu_in(b.y)), vu_result(vu_in(a.z) + vu_in(b.z)), a.w}; }
-void vec3_add_inplace(Vec4& a, const Vec4& b) { a = Vec4{vu_result(vu_in(a.x) + vu_in(b.x)), vu_result(vu_in(a.y) + vu_in(b.y)), vu_result(vu_in(a.z) + vu_in(b.z)), a.w}; }
-void vec3_sub(Vec4& d, const Vec4& a, const Vec4& b) { d = Vec4{vu_result(vu_in(a.x) - vu_in(b.x)), vu_result(vu_in(a.y) - vu_in(b.y)), vu_result(vu_in(a.z) - vu_in(b.z)), a.w}; }
-void vec3_scale(Vec4& d, const Vec4& a, float s) { d = Vec4{vu_result(vu_in(a.x) * vu_in(s)), vu_result(vu_in(a.y) * vu_in(s)), vu_result(vu_in(a.z) * vu_in(s)), a.w}; }
 
 // The mirror image of v off the plane with normal n (normalised here): v - 2 (v.n) n, written
 // as -v + 2 (n (-v.n) + v); v itself when -v.n < 0 (v leaves the plane). w: v's.
@@ -584,22 +567,28 @@ inline float vu_min(float a, float b) {
     return std::bit_cast<float>((x < 0 && y < 0) ? std::max(x, y) : std::min(x, y));
 }
 
+// (host) RAC1_EULER_FAST (default on; 0 = off, for comparing): the sine's and rot_row's forms without the VU clamp where it is the
+// identity - the same values. vuclamp only changes a denormal, an infinity or a NaN; the forms below run only where none can
+// arise, so they are the same operations on the same numbers in any rounding mode and with FTZ / DAZ on or off. Proved on this
+// PC (rac1-scratch/wiiu-60fps/euler/exact_test.cpp, rounding toward zero and to nearest, FTZ / DAZ on and off): the sine on all
+// 2^32 inputs, rot_row on 200 million cases (75 million on its fast form), 0 differing. From the Wii U port (2026-11-04).
+inline bool euler_fast_on() {
+    static const bool on = [] {
+        const char* e = std::getenv("RAC1_EULER_FAST");
+        return e == nullptr || std::atoi(e) != 0;
+    }();
+    return on;
+}
 // VU0 micro program body shared by 0x190/0x192 and the Euler program's
 // subroutine at 0x1c4: fold x into [-pi/2, pi/2] with MINI/MAX against
 // (pi - x) and (-pi - x), then the degree-9 odd polynomial.
 // orig: 0x001ff800 (VU0 micro 0x192 / subroutine 0x1c4)
-#if defined(__WIIU__)
-bool euler_fast_on();
-#endif
 float vu_sin_kernel(float x) {
     constexpr float VPI = f32(0x40490fda), VNPI = f32(0xc0490fda);
     const float pi = 0.0f + VPI, npi = 0.0f + VNPI;
     x = vu_max(vu_min(x, vuclamp(pi - x)), vuclamp(npi - x));
-#if defined(__WIIU__)
-    // ((2026-11-04) RAC1_EULER_FAST, the Wii U's default 1, the PC's 0) for 2^-11 <= |x| <= 4 every power, term and partial sum below
-    // is a normal number or an exact zero (x^9 * c9 >= 2^-118; a partial sum near a zero crossing has operands of order 1), for which
-    // vuclamp is the identity: the same operations without it - the same value (checked against the form below for every float input,
-    // rac1-scratch/wiiu/lv/sin_exhaustive.cpp)
+    // (RAC1_EULER_FAST) for 2^-11 <= |x| <= 4 after the fold every power, term and partial sum below is a normal number or an exact
+    // zero (x^9 * c9 >= 2^-118; a partial sum near a zero crossing has operands of order 1), for which vuclamp is the identity
     if (euler_fast_on()) {
         const float a = __builtin_fabsf(x);
         if (a >= 0x1p-11f && a <= 4.0f) {
@@ -611,7 +600,6 @@ float vu_sin_kernel(float x) {
             return acc + x9 * f32(0x362e9c14);
         }
     }
-#endif
     // (each VU result clamps to +-max: a huge unfolded angle gives +-max, never inf or NaN)
     const float x2 = vuclamp(x * x), x3 = vuclamp(x * x2), x5 = vuclamp(x3 * x2), x7 = vuclamp(x5 * x2), x9 = vuclamp(x7 * x2);
     float acc = vuclamp(x * 1.0f);
@@ -632,26 +620,23 @@ void vu_sincos(float x, float& s, float& c) {
 
 // Subroutine 0x1e5: rows r = R0 * r.x + R1 * r.y + R2 * r.z (all four lanes).
 // orig: 0x001ffa50 (VU0 micro subroutine 0x1e5)
-#if defined(__WIIU__)
-// ((2026-11-04) RAC1_EULER_FAST) an operand whose products and sums with others of its kind stay normal or exact zeros: 0, or 2^-40 <=
-// |v| <= 2^40 (a product then >= 2^-80, a multiple of 2^-103, and so every sum of them: never a denormal, never an overflow)
+// (RAC1_EULER_FAST) an operand whose products and sums with others of its kind stay normal or exact zeros: 0, or 2^-40 <= |v| <=
+// 2^40 (a product then >= 2^-80 and so a multiple of 2^-103, as is every sum of them: never a denormal, never an overflow)
 inline bool rot_safe(float v) {
     const float a = __builtin_fabsf(v);
     return a == 0.0f || (a >= 0x1p-40f && a <= 0x1p40f);
 }
-#endif
 inline Vec4 rot_row(const Vec4& r, const Vec4& a, const Vec4& b, const Vec4& c) {
     auto lane = [](float ar, float br, float cr, float x, float y, float z) {
         return vuclamp(vuclamp(vuclamp(ar * x) + vuclamp(br * y)) + vuclamp(cr * z));
     };
-#if defined(__WIIU__)
-    if (euler_fast_on() && rot_safe(r.x) && rot_safe(r.y) && rot_safe(r.z) && rot_safe(a.x) && rot_safe(a.y) && rot_safe(a.z) && rot_safe(a.w) &&
-        rot_safe(b.x) && rot_safe(b.y) && rot_safe(b.z) && rot_safe(b.w) && rot_safe(c.x) && rot_safe(c.y) && rot_safe(c.z) && rot_safe(c.w)) {
+    if (euler_fast_on() && rot_safe(r.x) && rot_safe(r.y) && rot_safe(r.z) && rot_safe(a.x) && rot_safe(a.y) && rot_safe(a.z) &&
+        rot_safe(a.w) && rot_safe(b.x) && rot_safe(b.y) && rot_safe(b.z) && rot_safe(b.w) && rot_safe(c.x) && rot_safe(c.y) &&
+        rot_safe(c.z) && rot_safe(c.w)) {
         auto fast = [](float ar, float br, float cr, float x, float y, float z) { return ((ar * x) + (br * y)) + (cr * z); };  // (vuclamp the identity)
         return Vec4{fast(a.x, b.x, c.x, r.x, r.y, r.z), fast(a.y, b.y, c.y, r.x, r.y, r.z), fast(a.z, b.z, c.z, r.x, r.y, r.z),
                     fast(a.w, b.w, c.w, r.x, r.y, r.z)};
     }
-#endif
     return Vec4{lane(a.x, b.x, c.x, r.x, r.y, r.z), lane(a.y, b.y, c.y, r.x, r.y, r.z),
                 lane(a.z, b.z, c.z, r.x, r.y, r.z), lane(a.w, b.w, c.w, r.x, r.y, r.z)};
 }
@@ -717,7 +702,7 @@ struct EulerCache {
     bool used[kN];
 };
 bool euler_cache_on() {
-#if defined(__WIIU__)
+    // (RAC1_PERF_EULER_CACHE: the Wii U's default on - its game step, port/wiiu -, the PC's off)
     static const bool on = [] {
         const char* e = std::getenv("RAC1_PERF_EULER_CACHE");
 #if defined(__WIIU__) && !defined(RAC1_VU0_EXACT)
@@ -728,30 +713,11 @@ bool euler_cache_on() {
     }();
     return on;
 }
-bool euler_fast_on() {
-    static const bool on = [] {
-        const char* e = std::getenv("RAC1_EULER_FAST");
-#if defined(__WIIU__) && !defined(RAC1_VU0_EXACT)
-        return e == nullptr || std::atoi(e) != 0;
-#else
-        return e != nullptr && std::atoi(e) != 0;
-#endif
-    }();
-    return on;
-}
 EulerCache& euler_cache() {
 #if defined(__WIIU__)
-    static platform::PerThread<EulerCache, 4> c;
+    static platform::PerThread<EulerCache, 4> c;  // (the Wii U's toolchain: no thread_local on its threads)
     return c.get();
 #else
-    static thread_local EulerCache c{};
-    return c;
-#endif
-#else
-    static const bool on = std::getenv("RAC1_PERF_EULER_CACHE") != nullptr && std::atoi(std::getenv("RAC1_PERF_EULER_CACHE")) != 0;
-    return on;
-}
-EulerCache& euler_cache() {
     static thread_local EulerCache c{};
     return c;
 #endif

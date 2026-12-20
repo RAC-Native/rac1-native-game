@@ -194,7 +194,7 @@ constexpr int PRESETS[PRESET_COUNT][sizeof(PRESET_ROWS) / sizeof(Setting)] = {
 constexpr int PRESET_DEFAULT = 2;  // (the rows' values before any choice: High, what Graphics: Enhanced first shows)
 
 // The texts. Ids from TEXT_FIRST (after the Advanced page's 0x7f00..); per language (0x15ed88: 0
-// English, 2 French (in English for now), 3 German, 4 Spanish, 5 Italian)
+// English, 2 French, 3 German, 4 Spanish, 5 Italian)
 constexpr int32_t TEXT_FIRST = 0x7f40;
 enum : int32_t {
     T_GRAPHICS, T_OPTIONS_HELP, T_DISPLAY_PAGE, H_DISPLAY_PAGE,
@@ -210,7 +210,7 @@ enum : int32_t {
 // The rows' value texts (made from the values at each lookup): VALUE_FIRST + page * VISIBLE + slot (0x7e80..: free ids between
 // the Updates page's 0x7e10.. and the Advanced page's 0x7f00..)
 constexpr int32_t VALUE_FIRST = 0x7e80;
-constexpr const char* TEXTS[4][T_COUNT] = {
+constexpr const char* TEXTS[5][T_COUNT] = {
     {"Graphics", "The original picture, or our lighting, water and effects", "Display", "Window, picture shape, detail and view of the PC version",
      "Display Mode", "Monitor", "Window Size", "Render Resolution", "Aspect Ratio", "Fit to Screen", "Level of Detail", "Field of View", "V-Sync", "Frame Rate Cap", "Lighting", "Dynamic Shadows", "Secondary Lights", "Shadow Distance", "Ambient Occlusion", "Texture Detail", "Shadow Strength", "Sun Rays", "AO Intensity", "HUD", "Renderer", "Surface Detail", "Ambient Particles", "Grass", "Water Reflections", "Preset",
      "In a window or on the whole screen.", "Which screen the window is put on.", "The window's size (in window mode).", "The 3D's resolution, times the screen's. The HUD stays sharp.",
@@ -247,7 +247,7 @@ constexpr const char* TEXTS[4][T_COUNT] = {
      "Our lighting and effects at the preset High: the heaviest.",
      "GPU", "From the next start. Automatic: the best card."},
     {"Grafik", "Das Originalbild oder unsere Beleuchtung, Wasser und Effekte", "Anzeige", "Fenster, Bildformat, Details und Sicht der PC-Version",
-     "Anzeigemodus", "Bildschirm", "Fenstergrosse", "Renderauflosung", "Seitenverhaltnis", "Bildanpassung", "Detailstufe", "Sichtfeld", "V-Sync", "Bildratenlimit", "Beleuchtung", "Dynamische Schatten", "Zusatzlichter", "Schattendistanz", "Umgebungsverdeckung", "Texturdetail", "Schattenstarke", "Sonnenstrahlen", "Verdeckungsstarke", "HUD", "Renderer", "Oberflachendetail", "Umgebungspartikel", "Gras", "Wasserspiegelung", "Voreinstellung",
+     "Anzeigemodus", "Bildschirm", "Fenstergr\x9fsse", "Renderaufl\x9fsung", "Seitenverh\x87ltnis", "Bildanpassung", "Detailstufe", "Sichtfeld", "V-Sync", "Bildratenlimit", "Beleuchtung", "Dynamische Schatten", "Zusatzlichter", "Schattendistanz", "Umgebungsverdeckung", "Texturdetail", "Schattenst\x87rke", "Sonnenstrahlen", "Verdeckungsst\x87rke", "HUD", "Renderer", "Oberfl\x87" "chendetail", "Umgebungspartikel", "Gras", "Wasserspiegelung", "Voreinstellung",
      "Im Fenster oder im Vollbild.", "Auf welchem Bildschirm das Fenster liegt.", "Die Grosse des Fensters (im Fenstermodus).", "Die Auflosung der 3D-Grafik, mal die des Bildschirms. Das HUD bleibt scharf.",
      "4:3 wie im Original, 16:9 oder auf den Bildschirm erweitert.", "Wenn das Bildformat nicht passt: schwarze Balken oder gestreckt.",
      "Wie weit Objekte ihre Details behalten und gezeichnet werden.", "x1.00 ist die Sicht des Originals.", "Wartet auf den Bildaufbau: kein Tearing.",
@@ -281,8 +281,8 @@ constexpr const char* TEXTS[4][T_COUNT] = {
      "Unsere Beleuchtung und Effekte, Voreinstellung Mittel.",
      "Unsere Beleuchtung und Effekte, Voreinstellung Hoch: die aufwendigste.",
      "GPU", "Ab dem nachsten Start. Automatisch: die beste Karte."},
-    {"Graficos", "La imagen original, o nuestra iluminacion, agua y efectos", "Pantalla", "Ventana, formato, detalle y vista de la version PC",
-     "Modo de pantalla", "Monitor", "Tamano de ventana", "Resolucion 3D", "Relacion de aspecto", "Ajuste", "Nivel de detalle", "Campo de vision", "V-Sync", "Limite de FPS", "Iluminacion", "Sombras dinamicas", "Luces secundarias", "Distancia de sombras", "Oclusion ambiental", "Detalle de texturas", "Intensidad de sombras", "Rayos de sol", "Intensidad de oclusion", "HUD", "Renderizador", "Detalle de superficies", "Particulas ambientales", "Hierba", "Reflejos del agua", "Preajuste",
+    {"Gr\x84" "ficos", "La imagen original, o nuestra iluminacion, agua y efectos", "Pantalla", "Ventana, formato, detalle y vista de la version PC",
+     "Modo de pantalla", "Monitor", "Tamano de ventana", "Resoluci\x9cn 3D", "Relaci\x9cn de aspecto", "Ajuste", "Nivel de detalle", "Campo de visi\x9cn", "V-Sync", "L\x94mite de FPS", "Iluminaci\x9cn", "Sombras din\x84micas", "Luces secundarias", "Distancia de sombras", "Oclusi\x9cn ambiental", "Detalle de texturas", "Intensidad de sombras", "Rayos de sol", "Intensidad de oclusi\x9cn", "HUD", "Renderizador", "Detalle de superficies", "Part\x94" "culas ambientales", "Hierba", "Reflejos del agua", "Preajuste",
      "En una ventana o a pantalla completa.", "En que pantalla se abre la ventana.", "El tamano de la ventana (en modo ventana).", "La resolucion del 3D, por la de la pantalla. El HUD sigue nitido.",
      "4:3 como el original, 16:9 o la vista ampliada a la pantalla.", "Si el formato no es el de la pantalla: bandas negras o estirado.",
      "Hasta donde los objetos conservan su detalle y se dibujan.", "x1.00 es la vista del original.", "Espera al refresco de la pantalla: sin cortes.",
@@ -305,7 +305,7 @@ constexpr const char* TEXTS[4][T_COUNT] = {
      "Original: la imagen de PS2. Mejorado: nuestra iluminacion, agua y efectos.",
      "Ajusta todas las filas de abajo a la vez. Cambiar una muestra Personal.",
      "Ventana", "Completa", "4:3 Original", "16:9", "Llenar", "Bandas", "Estirar", "21:9", "32:9", "Todo el ancho",
-     "Original", "Bajo", "Medio", "Alto", "Maximo", "No", "Si", "Sin limite", "Del juego", "Todas", "Completo", "Mejorado", "Personal",
+     "Original", "Bajo", "Medio", "Alto", "Maximo", "No", "S\x94", "Sin limite", "Del juego", "Todas", "Completo", "Mejorado", "Personal",
      "Original", "Moderno",
      "Como en PS2: controles, escenas y Vendedor originales. Cambia en el menu de pausa.",
      "Pausa en seleccion, apuntado moderno, movimiento RAC 3, toda la municion, saltar escenas.",
@@ -317,7 +317,7 @@ constexpr const char* TEXTS[4][T_COUNT] = {
      "Nuestra iluminacion y efectos, preajuste Alto: el mas pesado.",
      "GPU", "Desde el siguiente inicio. Automatico: la mejor tarjeta."},
     {"Grafica", "L'immagine originale, o la nostra illuminazione, acqua ed effetti", "Schermo", "Finestra, formato, dettaglio e visuale della versione PC",
-     "Modalita schermo", "Monitor", "Finestra", "Risoluzione 3D", "Formato", "Adattamento", "Livello di dettaglio", "Campo visivo", "V-Sync", "Limite FPS", "Illuminazione", "Ombre dinamiche", "Luci secondarie", "Distanza ombre", "Occlusione ambientale", "Dettaglio texture", "Intensita ombre", "Raggi di sole", "Intensita occlusione", "HUD", "Renderer", "Dettaglio superfici", "Particelle ambientali", "Erba", "Riflessi dell'acqua", "Preset",
+     "Modalit\x85 schermo", "Monitor", "Finestra", "Risoluzione 3D", "Formato", "Adattamento", "Livello di dettaglio", "Campo visivo", "V-Sync", "Limite FPS", "Illuminazione", "Ombre dinamiche", "Luci secondarie", "Distanza ombre", "Occlusione ambientale", "Dettaglio texture", "Intensit\x85 ombre", "Raggi di sole", "Intensit\x85 occlusione", "HUD", "Renderer", "Dettaglio superfici", "Particelle ambientali", "Erba", "Riflessi dell'acqua", "Preset",
      "In una finestra o a schermo intero.", "Su quale schermo va la finestra.", "La dimensione della finestra (in modalita finestra).", "La risoluzione del 3D, per quella dello schermo. L'HUD resta nitido.",
      "4:3 come l'originale, 16:9 o la visuale allargata allo schermo.", "Se il formato non e quello dello schermo: bande nere o stirato.",
      "Fin dove gli oggetti tengono il dettaglio e restano disegnati.", "x1.00 e la visuale dell'originale.", "Attende il refresh dello schermo: niente tearing.",
@@ -340,7 +340,7 @@ constexpr const char* TEXTS[4][T_COUNT] = {
      "Originale: l'immagine della PS2. Migliorata: la nostra illuminazione, acqua, effetti.",
      "Imposta tutte le righe sotto in una volta. Cambiarne una mostra Personale.",
      "Finestra", "Intero", "4:3 Originale", "16:9", "Riempi", "Bande nere", "Stira", "21:9", "32:9", "Tutta la larghezza",
-     "Originale", "Basso", "Medio", "Alto", "Massimo", "No", "Si", "Illimitato", "Del gioco", "Tutte", "Pieno", "Migliorata", "Personale",
+     "Originale", "Basso", "Medio", "Alto", "Massimo", "No", "S\x95", "Illimitato", "Del gioco", "Tutte", "Pieno", "Migliorata", "Personale",
      "Originale", "Moderno",
      "Come su PS2: controlli, filmati e Venditore originali. Si cambia nel menu di pausa.",
      "Pausa nella scelta rapida, mira moderna, movimento RAC 3, tutte le munizioni, salta filmati.",
@@ -351,6 +351,41 @@ constexpr const char* TEXTS[4][T_COUNT] = {
      "La nostra illuminazione ed effetti, preset Medio.",
      "La nostra illuminazione ed effetti, preset Alto: il piu pesante.",
      "GPU", "Dal prossimo avvio. Automatica: la scheda migliore."},
+    {"Graphismes", "Image originale ou effets de la version PC.", "Affichage", "Fen\x8etre, r\x8csolution et champ de vision.",
+     "Mode d'affichage", "Moniteur", "Taille de fen\x8etre", "R\x8csolution 3D", "Format d'image", "Ajustement", "Niveau de d\x8ctail", "Champ de vision", "V-Sync", "Limite FPS", "\x88" "clairage", "Ombres dynamiques", "Lumi\x8dres secondaires", "Distance des ombres", "Occlusion ambiante", "D\x8ctail des textures", "Intensit\x8c des ombres", "Rayons du soleil", "Intensit\x8c occlusion", "HUD", "Moteur de rendu", "D\x8ctail des surfaces", "Particules ambiantes", "Herbe", "Reflets sur l'eau", "Pr\x8cr\x8cglage",
+     "Joue dans une fen\x8etre ou en plein \x8c" "cran.",
+     "Choisis le moniteur du jeu.",
+     "Ajuste les dimensions de la fen\x8etre.",
+     "R\x8csolution du monde en 3D. Le HUD reste net.",
+     "Format original, \x8c" "cran large ou toute la largeur de ton \x8c" "cran.",
+     "Ajoute des bandes noires ou \x8ctire l'image pour remplir l'\x8c" "cran.",
+     "D\x8ctermine \x85 quelle distance les objets restent d\x8ctaill\x8cs et visibles.",
+     "La valeur x1.00 correspond au jeu original.",
+     "Synchronise l'affichage avec le moniteur pour \x8cviter les d\x8c" "chirures.",
+     "Limite le nombre d'images affich\x8c" "es par seconde. Le jeu tourne \x85 60 images par seconde.",
+     "Choisis la qualit\x8c des ombres du soleil ou l'\x8c" "clairage original.",
+     "Ajoute les ombres des armes, des explosions et des lampes.",
+     "Les armes et les explosions \x8c" "clairent le d\x8c" "cor. Toutes ajoute les lampes.",
+     "Distance \x85 laquelle les personnages et les objets projettent une ombre.",
+     "Assombrit les surfaces proches de facon progressive.",
+     "Complet utilise tous les niveaux de d\x8ctail. Original reprend le choix de la PS2.",
+     "R\x8dgle l'intensit\x8c des ombres du soleil.",
+     "R\x8dgle la qualit\x8c des rayons de soleil.",
+     "R\x8dgle l'intensit\x8c de l'occlusion ambiante.",
+     "D\x8ctermine la largeur du HUD sur \x8c" "cran large.",
+     "Choisis le moteur de rendu au prochain d\x8cmarrage.",
+     "Ajoute les reflets des surfaces m\x8ctalliques, de l'eau et du sol mouill\x8c.",
+     "Ajoute de la poussi\x8dre et des particules dans l'air.",
+     "Affiche des brins d'herbe \x85 proximit\x8c.",
+     "Choisis les \x8cl\x8cments visibles dans les reflets de l'eau.",
+     "Affiche l'image originale ou active les effets de la version PC.",
+     "Applique un ensemble de r\x8cglages. Une modification active le profil personnalis\x8c.",
+     "Fen\x8etre", "Plein \x8c" "cran", "4:3 Original", "16:9", "Remplir", "Bandes noires", "\x88tirer", "21:9", "32:9", "Tout l'\x8c" "cran",
+     "Original", "Faible", "Moyen", "\x88lev\x8c", "Maximum", "Non", "Oui", "Illimit\x8c", "Jeu", "Toutes", "Complet", "Am\x8clior\x8c", "Personnel",
+     "Original", "Moderne", "Commandes et sc\x8dnes originales de la PS2.", "Vis\x8c" "e moderne et pause pendant la s\x8clection rapide.",
+     "Actuel", "Original", "Faible", "Moyen", "\x88lev\x8c",
+     "Conserve les r\x8cglages actuels.", "Image originale de la PS2.", "Effets de qualit\x8c faible.", "Effets de qualit\x8c moyenne.", "Effets de qualit\x8c \x8clev\x8c" "e.",
+     "GPU", "Choisis la carte graphique au prochain d\x8cmarrage."},
 };
 
 // Water Reflections' ray-traced values (value_text's words, not texts asked for by id - no id moved): Medium (RT), High (RT), per language
@@ -435,8 +470,8 @@ enum : int { P_DISPLAY, P_GRAPHICS, PAGE_COUNT };
 // Two ids after the visible value strings. All 96 Graphics text ids are taken.
 constexpr int32_t DETAIL_FIRST = VALUE_FIRST + PAGE_COUNT * VISIBLE;
 constexpr int32_t T_DETAIL = DETAIL_FIRST - TEXT_FIRST, H_DETAIL = T_DETAIL + 1, T_GRID_MENUS = T_DETAIL + 2, H_GRID_MENUS = T_DETAIL + 3;
-constexpr int32_t EXTRA_TEXTS = 3;  // (Detail layers' two and Grid menus' help in the page's strings; its name: GRID_NAME)
-// (the Grid menus row's name: the restart popup's block's spare end, the page's strings being full)
+constexpr int32_t EXTRA_TEXTS = 3;  // (Detail layers' two and HD Menus' help in the page's strings; its name: GRID_NAME)
+// (the HD Menus row's name: the restart popup's block's spare end, the page's strings being full)
 constexpr uint32_t GRID_NAME = R_STRINGS + R_OFFSETS[RT_COUNT];
 static_assert(R_OFFSETS[RT_COUNT] + 0x40 <= 0x300);
 static_assert(DETAIL_FIRST + 4 <= RT_FIRST);
@@ -448,21 +483,22 @@ constexpr const char* DETAIL_TEXTS[][2] = {
     {"Detalles extra", "Ver detalles locales al reiniciar."},
     {"Dettagli extra", "Mostra i dettagli delle texture generati in locale al prossimo avvio."},
 };
-// The Grid menus row (the Options and Controls grids, options_ui.cpp: this machine's choice, on unless turned off; advanced.cpp
+// The HD Menus row (the Options and Controls grids, options_ui.cpp: this machine's choice, on unless turned off; advanced.cpp
 // reads it at each overlay load, so the pages change from the next level or restart)
+// Label shared with RAC2 and RAC3, encoded in RAC1's font. Keep the existing preference on disk.
 constexpr const char* GRID_TEXTS[][2] = {
-    {"Grid menus", "The new Options and Controls menus. Off: the original lists. Applies after a restart."},
-    {"Grid menus", "The new Options and Controls menus. Off: the original lists. Applies after a restart."},
-    {"Menus en grille", "Nouveaux menus Options et Commandes. Non: les listes d'origine. Au prochain demarrage."},
-    {"Rastermenus", "Neue Menus fur Optionen und Steuerung. Aus: die originalen Listen. Nach dem Neustart."},
-    {"Menus en cuadricula", "Nuevos menus de Opciones y Controles. No: las listas originales. Al reiniciar."},
-    {"Menu a griglia", "I nuovi menu Opzioni e Controlli. No: le liste originali. Vale dal prossimo avvio."},
+    {"HD Menus", "HD menus and equipment icons. Off restores the originals. Restart to apply."},
+    {"HD Menus", "HD menus and equipment icons. Off restores the originals. Restart to apply."},
+    {"Menus HD", "Menus et ic\x9enes HD. Choisis Non pour les originaux. Red\x8c" "marre le jeu pour appliquer."},
+    {"HD-Men\xa7s", "HD-Men\xa7s und Symbole. Aus zeigt die Originale. Gilt nach dem Neustart."},
+    {"Men\xa4s HD", "Men\xa4s e iconos HD. Elige No para usar los originales. Se aplica al reiniciar."},
+    {"Menu HD", "Menu e icone HD. Scegli No per tornare agli originali. Riavvia il gioco per applicare."},
 };
 static_assert([] {
     for (auto& t : GRID_TEXTS)
         if (std::char_traits<char>::length(t[0]) >= 0x40 || std::char_traits<char>::length(t[1]) >= STRING_SIZE) return false;
     return true;
-}(), "a Grid menus text is longer than its string");
+}(), "an HD Menus text is longer than its string");
 // The Display page (0): the renderer, the window, the picture, the view, the detail
 #if defined(__WIIU__)
 constexpr Row DISPLAY_ROWS[] = {
@@ -1015,10 +1051,10 @@ void changed() {
     if (gs_.installed && (gs_.value[S_GFX] != 0) != (gs_.shown_count[P_GRAPHICS] > 1)) rows_write(P_GRAPHICS);
 }
 
-// orig: (none) — enhancement: the language's texts (French in English for now: the font's accented
-// letters not looked at yet)
+// The small font's accent codes follow the disc's order (movie_subtitles.cpp).
 const char* const* texts() {
     switch (lwu(0x0015ed88)) {
+        case 2: return TEXTS[4];
         case 3: return TEXTS[1];
         case 4: return TEXTS[2];
         case 5: return TEXTS[3];
@@ -1482,6 +1518,52 @@ uint32_t graphics_page_install(uint32_t parent) {
 // orig: (none) — enhancement (graphics.h)
 uint32_t graphics_display_page() { return DPAGE; }
 
+// Use the same help for the original widgets and the HD presentation, including
+// the explanation for a choice that is currently unavailable.
+static std::string graphics_label(int32_t key) {
+    const auto lang = std::min(lwu(0x0015ed88), 5u);
+    if (key == T_GRID_MENUS || key == H_GRID_MENUS) return GRID_TEXTS[lang][key == H_GRID_MENUS];
+    if (key == T_DETAIL || key == H_DETAIL) return DETAIL_TEXTS[lang][key == H_DETAIL];
+    if (key == H_RENDERER) return renderer_help();
+    if (key == H_GPU) return gpu_help();
+    const auto light = LIGHT_ORIGINAL_TEXTS[lang < 3 ? 0 : lang - 2];
+    if (key == H_LIGHTING && gs_.value[S_LIGHTING] == LIGHTING_ORIGINAL) return light[0];
+    if ((key == H_SHADOW_STR && row_dimmed(S_SHADOW_STR)) || (key == H_SHADOW_DIST && row_dimmed(S_SHADOW_DIST)) ||
+        (key == H_DYN_SHADOWS && row_dimmed(S_DYN_SHADOWS)) || (key == H_SUN_RAYS && row_dimmed(S_SUN_RAYS))) return light[1];
+    return texts()[key];
+}
+
+bool graphics_values_page(uint32_t page) { return page == DPAGE || page == PAGE; }
+
+GraphicsRows graphics_rows(uint32_t page) {
+    GraphicsRows out;
+    if (!graphics_values_page(page)) return out;
+    const int p = page == DPAGE ? P_DISPLAY : P_GRAPHICS;
+    const auto& def = PAGES[p];
+    out.widget = def.rows_widget;
+    out.selected = lw(out.widget + 0x38);
+    out.first = gs_.top[p];
+    out.total = gs_.shown_count[p];
+    out.title = texts()[def.title_text];
+    for (int i = 0; i < VISIBLE && out.first + i < out.total; ++i) {
+        const auto& r = def.def[gs_.shown[p][out.first + i]];
+        GraphicsRows::Line line;
+        line.label = graphics_label(r.name);
+        line.value = value_text(r.s);
+        line.dimmed = row_dimmed(r.s);
+        line.progress = -1;
+        switch (r.s) {
+            case S_SCALE: case S_FOV: case S_LOD: case S_SHADOW_STR: case S_AO_STR:
+                line.progress = 100 * gs_.value[r.s] / static_cast<int>(value_count(r.s) - 1);
+                break;
+            default: break;
+        }
+        if (i == out.selected) out.help = graphics_label(r.help);
+        out.lines.push_back(std::move(line));
+    }
+    return out;
+}
+
 // orig: (none) — enhancement (graphics.h)
 uint32_t graphics_text(int32_t id) {
     std::string s;
@@ -1500,12 +1582,11 @@ uint32_t graphics_text(int32_t id) {
         return at;
     }
     if (id == TEXT_FIRST + T_GRID_MENUS) {  // (its own place, GRID_NAME)
-        ee_put_text(GRID_NAME, GRID_TEXTS[std::min(lwu(0x0015ed88), 5u)][0], 0x40);
+        ee_put_text(GRID_NAME, graphics_label(T_GRID_MENUS), 0x40);
         return GRID_NAME;
     }
     if (id >= DETAIL_FIRST && id < DETAIL_FIRST + 4) {
-        const uint32_t lang = std::min(lwu(0x0015ed88), 5u);
-        s = id < DETAIL_FIRST + 2 ? DETAIL_TEXTS[lang][id - DETAIL_FIRST] : GRID_TEXTS[lang][1];
+        s = graphics_label(id - TEXT_FIRST);
         slot = VALUE_SLOT + PAGE_COUNT * VISIBLE + (id < DETAIL_FIRST + 2 ? id - DETAIL_FIRST : 2);
     } else if (id >= VALUE_FIRST && id < VALUE_FIRST + PAGE_COUNT * VISIBLE) {  // a shown row's value
         const int p = (id - VALUE_FIRST) / VISIBLE, i = (id - VALUE_FIRST) % VISIBLE;
@@ -1516,15 +1597,7 @@ uint32_t graphics_text(int32_t id) {
         if (id < TEXT_FIRST || id >= TEXT_FIRST + T_COUNT) return 0;
         const int32_t k = id - TEXT_FIRST;
         if (k >= T_WINDOW && k <= T_CUSTOM) return 0;  // (a value word: never asked for, see string_slot)
-        s = k == H_RENDERER ? renderer_help() : k == H_GPU ? gpu_help() : texts()[k];
-        {  // (Lighting: Original: its own help, and why the rows it greys do nothing)
-            const char* const* t = texts();
-            const int lang = t == TEXTS[1] ? 1 : t == TEXTS[2] ? 2 : t == TEXTS[3] ? 3 : 0;
-            if (k == H_LIGHTING && gs_.value[S_LIGHTING] == LIGHTING_ORIGINAL) s = LIGHT_ORIGINAL_TEXTS[lang][0];
-            else if ((k == H_SHADOW_STR && row_dimmed(S_SHADOW_STR)) || (k == H_SHADOW_DIST && row_dimmed(S_SHADOW_DIST)) ||
-                     (k == H_DYN_SHADOWS && row_dimmed(S_DYN_SHADOWS)) || (k == H_SUN_RAYS && row_dimmed(S_SUN_RAYS)))
-                s = LIGHT_ORIGINAL_TEXTS[lang][1];
-        }
+        s = graphics_label(k);
         slot = string_slot(k);
     }
     const uint32_t at = STRINGS + static_cast<uint32_t>(slot) * STRING_SIZE;
