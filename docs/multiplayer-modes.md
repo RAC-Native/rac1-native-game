@@ -1206,7 +1206,12 @@ Section 5's "what the player keeps" no longer holds in Shared (Independent, 16, 
   applied of every member's count travels with the room's state (players net state 7, `progress_map_state`).
 - `RAC1_SHARED_OWN_ITEMS=1`: the old way. Testing: `RAC1_BOLTS_POKE=<frame>:<delta>,...`; rac1-scratch/mp-audit/tests/sharedinv.sh
   (apart: two planets; room: a room of two and a third machine on Aridia). Both: equal bolts everywhere, the weapon on all, 0 desyncs.
-- Not yet: the story and level flags (12.1's kind 6 rows, a door opened, a mission done) still wait for their probe.
+- The story and level flags (same day): kind 10, a byte each of the save's rows F0 saw only set (12.1's kind 6 rows: the game's
+  20, 1004, 1005; each level's 3001, 3004, 3005, 3006, 4001, 4002; 3002 and the statistics left out), found in the save's lists
+  once a level is in play (10828 bytes on the NTSC disc), OR. A flag of the level played here waits until this machine leaves
+  it (the level's live state is written over its row then), then goes on the row. Test: tests/sharedflags.sh (game, another
+  level, the host's own level held then applied, a room's tick). Live effects on the level played (a door opening while there)
+  are not made: the level shows them at its next load.
 
 ## 16. A later mode: independent (Daino, 2026-12-11)
 

@@ -10,6 +10,7 @@
 
 #include <game/boot/front_end.h>  // (boot_active)
 #include <game/hero/inventory.h>
+#include <game/save/save_items.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
@@ -30,7 +31,8 @@ enum Kind : uint16_t {
     kGold = 7,     // the gold weapons 0x13e520[item], OR
     kGain = 8,     // a member's counter of what came in: id = member << 6 | slot (0 the bolts, 1.. ammo[slot]), the max
     kSpend = 9,    //   and of what went out
-    kKinds = 10
+    kFlags = 10,   // the story's and the levels' flags: the save's rows below, a byte each: id = level << 20 | row << 12 | offset, OR
+    kKinds = 11
 };
 constexpr uint32_t kBoltsAt = 0x0015ed98;
 constexpr uint32_t kSlots = 0x25;         // the bolts and ammo[1 .. 0x24]
@@ -51,9 +53,25 @@ struct Watched {
     uint16_t kind;
     uint32_t id;
 };
-// every byte watched, in a fixed order
-const std::vector<Watched>& watched() {
-    static const std::vector<Watched> w = [] {
+// kFlags' rows (F0's, 12.1: those seen only set, never cleared): the game's 20, 1004, 1005 and each level's 3001, 3004,
+// 3005, 3006, 4001, 4002. Their places come from the save's lists once a level is in play (flags_find)
+struct FlagRow {
+    bool level;
+    uint32_t item;
+    uint32_t addr = 0, size = 0;  // (0: not in this disc's lists)
+};
+FlagRow g_flag_rows[] = {{false, 20}, {false, 1004}, {false, 1005}, {true, 3001}, {true, 3004},
+                         {true, 3005}, {true, 3006}, {true, 4001}, {true, 4002}};
+constexpr uint32_t kFlagRowMax = 0x200;  // (a row larger is not a set of flags)
+uint32_t flag_addr(uint32_t id) {
+    const uint32_t level = id >> 20, row = (id >> 12) & 0xff, off = id & 0xfff;
+    if (row >= std::size(g_flag_rows)) return 0;
+    const FlagRow& r = g_flag_rows[row];
+    if (r.addr == 0 || off >= r.size) return 0;
+    return r.addr + (r.level ? level * r.size : 0) + off;
+}
+std::vector<Watched>& watched_list() {
+    static std::vector<Watched> w = [] {
         std::vector<Watched> v;
         for (uint32_t i = 0; i < 80; ++i) v.push_back({kGoldBolts, i});
         for (uint32_t i = 0; i < 0x14; ++i) v.push_back({kVisited, i});
@@ -71,6 +89,35 @@ const std::vector<Watched>& watched() {
     }();
     return w;
 }
+const std::vector<Watched>& watched() { return watched_list(); }
+// the flags' rows found and added to the watched bytes, once (true: added now)
+bool flags_find() {
+    static bool done = false;
+    if (done) return false;
+    save_items::Item it;
+    if (!save_items::find(save_items::List::Game, 20, it)) return false;  // (no lists yet)
+    done = true;
+    uint32_t added = 0;
+    for (uint32_t row = 0; row < std::size(g_flag_rows); ++row) {
+        FlagRow& r = g_flag_rows[row];
+        if (!save_items::find(r.level ? save_items::List::Level : save_items::List::Game, r.item, it) || it.size == 0 ||
+            it.size > kFlagRowMax) {
+            std::fprintf(stderr, "[free] flags: row %u not kept (size %u)\n", r.item, it.size);
+            continue;
+        }
+        r.addr = it.addr, r.size = it.size;
+        for (uint32_t level = 0; level < (r.level ? uint32_t(save_items::kLevels) : 1u); ++level)
+            for (uint32_t off = 0; off < r.size; ++off) watched_list().push_back({kFlags, level << 20 | row << 12 | off}), ++added;
+    }
+    std::fprintf(stderr, "[free] flags: %u bytes of the story's and the levels' flags watched\n", added);
+    return added != 0;
+}
+// a level's flag of the level played here waits until this machine leaves it (its live state is written over the row then)
+std::map<uint32_t, uint8_t> g_flags_held;
+bool flag_here(uint32_t id) {
+    const uint32_t row = (id >> 12) & 0xff;
+    return row < std::size(g_flag_rows) && g_flag_rows[row].level && (id >> 20) == static_cast<uint32_t>(lw(0x0015ed84));
+}
 
 uint8_t read_byte(uint16_t kind, uint32_t id) {
     switch (kind) {
@@ -82,11 +129,16 @@ uint8_t read_byte(uint16_t kind, uint32_t id) {
         case kCheats: return static_cast<uint8_t>(lbu(kCheatsAt + id));
         case kWeapons: return static_cast<uint8_t>(inventory_view().owned[static_cast<int>(id)]);
         case kGold: return static_cast<uint8_t>(inventory_view().gold[static_cast<int>(id)]);
+        case kFlags: {
+            const uint32_t a = flag_addr(id);
+            return a != 0 ? static_cast<uint8_t>(lbu(a)) : 0;
+        }
         default: return 0;
     }
 }
 
 bool known(uint16_t kind, uint32_t id) {
+    if (kind == kFlags) return flag_addr(id) != 0;
     for (const Watched& w : watched())
         if (w.kind == kind && w.id == id) return true;
     return false;
@@ -155,6 +207,13 @@ void set_byte(uint16_t kind, uint32_t id, uint8_t value, bool live = true) {
             inventory_view().given[static_cast<int>(id)] = 1;
             break;
         case kGold: inventory_view().gold[static_cast<int>(id)] = want; break;
+        case kFlags:
+            if (flag_here(id)) {  // (the level played here: when it is left)
+                g_flags_held[id] |= value;
+            } else if (const uint32_t a = flag_addr(id); a != 0) {
+                sb(a, want);
+            }
+            break;
         default: break;
     }
 }
@@ -170,6 +229,9 @@ void put_byte(uint16_t kind, uint32_t id, uint8_t value) {
         case kCheats: sb(kCheatsAt + id, value); break;
         case kWeapons: inventory_view().owned[static_cast<int>(id)] = value; break;
         case kGold: inventory_view().gold[static_cast<int>(id)] = value; break;
+        case kFlags:
+            if (const uint32_t a = flag_addr(id); a != 0 && !flag_here(id)) sb(a, value);
+            break;
         default: break;
     }
 }
@@ -390,7 +452,7 @@ void progress_map_frame(Progress& progress, unsigned long long game_frame, bool 
         if (const char* v = std::getenv("RAC1_PROGRESS_POKE")) {
             unsigned long long f = 0;
             unsigned k = 0, id = 0, val = 0;
-            if (std::sscanf(v, "%llu:%u:%u:%u", &f, &k, &id, &val) == 4 && known(static_cast<uint16_t>(k), id) && val != 0) {
+            if (std::sscanf(v, "%llu:%u:%u:%u", &f, &k, &id, &val) == 4 && (k == kFlags || known(static_cast<uint16_t>(k), id)) && val != 0) {
                 g.poke_at = f;
                 g.poke_kind = static_cast<uint16_t>(k);
                 g.poke_id = id;
@@ -402,6 +464,18 @@ void progress_map_frame(Progress& progress, unsigned long long game_frame, bool 
     }
     if (g.shadow.size() != watched().size()) progress_map_reset();
     if (!in_play()) return;
+    if (flags_find()) g.shadow.resize(watched().size(), 0);  // (the flags' bytes from now: what is set here is recorded as new)
+    if (!g_flags_held.empty()) {  // (the flags of a level left since: on its row now)
+        for (auto it = g_flags_held.begin(); it != g_flags_held.end();) {
+            if (flag_here(it->first)) {
+                ++it;
+                continue;
+            }
+            set_byte(kFlags, it->first, it->second);
+            std::fprintf(stderr, "[free] game frame %llu: flag %08x of a level left applied now\n", game_frame, it->first);
+            it = g_flags_held.erase(it);
+        }
+    }
     const auto& w = watched();
     if (g.replace && !g.replaced) {  // (F3e: a guest takes the session's campaign once Progress has it; nothing recorded first)
         if (!progress.synced()) return;
