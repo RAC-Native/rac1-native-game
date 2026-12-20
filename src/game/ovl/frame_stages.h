@@ -90,6 +90,10 @@ extern HeroLostHook g_hero_lost_hook;
 // 15.10): render_frame draws the HUD as in play, and no scene bars nor subtitles (the bars' counter still kept as the
 // original's, the simulation's). False unless the players' code sets it around a drawing
 extern bool g_draw_as_play;
+// orig: (host) this frame's drawing shows a player whose own hero is not in the sequence that put the bars up (a gold bolt's,
+// a lift's: a moby of the world held another player's hero, in play): no bars drawn, the counter kept. False unless the
+// players' code sets it around a drawing
+extern bool g_bars_not_mine;
 using SceneHeroesHook = void (*)();
 extern SceneHeroesHook g_scene_heroes_hook;
 // orig: (host) a movie's frame (game mode 1, overlay_movie_pass, before the movie player's frame): free mode's movies in the

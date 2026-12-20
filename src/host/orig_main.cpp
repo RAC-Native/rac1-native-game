@@ -3074,13 +3074,17 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
             // (game mode 2 before frame 1000); "shipskip": Start also skips every later cutscene, the movies and the level exit's story
             // (every game mode but 0 and 3)
             const int32_t md = lw(OV(0x0015f5c4));
-            const bool all = std::strcmp(sim, "shipskip") == 0 || std::strcmp(sim, "shipwalk") == 0 || std::strcmp(sim, "shipturn") == 0;
+            // "shipwalkall": shipwalk, also in another player's scene (game mode 2 on this machine), and from 2340 no more Start
+            // (testing: a Shared room's scene, the others walking and jumping through it)
+            const bool walk_all = std::strcmp(sim, "shipwalkall") == 0;
+            const bool all = std::strcmp(sim, "shipskip") == 0 || std::strcmp(sim, "shipwalk") == 0 || std::strcmp(sim, "shipturn") == 0 ||
+                             (walk_all && frame < 2340);
             // "shipturn": shipskip, then from game frame 2340 the camera turns (the right stick at half) while Ratchet stands (testing: the
             // water's reflections with the view turning)
             if (std::strcmp(sim, "shipturn") == 0 && frame >= 2340 && md == 0) rx = 0.5f;
             // "shipwalk": shipskip, then from game frame 2340 Ratchet walks forward, turning a little, and jumps every 60 frames
             // (testing: the water's reflections with Ratchet moving past it)
-            if (std::strcmp(sim, "shipwalk") == 0 && frame >= 2340 && md == 0) {
+            if ((std::strcmp(sim, "shipwalk") == 0 || walk_all) && frame >= 2340 && (md == 0 || (walk_all && md == 2))) {
                 ly = -1.0f;
                 lx = 0.25f;
                 if ((frame - 2340) % 60 < 5) held |= 0x0040;
@@ -3090,7 +3094,7 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
             static const uint64_t skip_until = std::getenv("RAC1_SIM_SKIP_UNTIL") != nullptr ? std::strtoull(std::getenv("RAC1_SIM_SKIP_UNTIL"), nullptr, 10) : 0;
             if (all && (skip_until == 0 || frame < skip_until)) {
                 if (md != 0 && md != 3 && frame % 20 == 0) held |= 0x0800;  // one frame a press, never in gameplay (the pause menu)
-            } else if (md == 2 && frame < 1000 && frame % 20 < 4) {
+            } else if (md == 2 && frame < 1000 && frame % 20 < 4 && !walk_all) {
                 held |= 0x0800;
 #if defined(__WIIU__)
             }

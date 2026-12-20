@@ -23,6 +23,7 @@
 #include <runtime/gs/gs_memory.h>
 #include <runtime/iop/snd989_iop.h>
 #include <runtime/kernel/ee_memory.h>
+#include "wire_le.h"
 
 namespace rac1 {
 extern bool g_menu_room;  // pause_menu.cpp: the menu under way is a room's player's own
@@ -67,14 +68,18 @@ struct Menu {
 // Not the rest the save keeps (the progress, the inventory), nor the language and the volumes, which stay each machine's
 std::vector<Run> runs_make() {
     std::vector<Run> r = {{kRequests, 16, true, {}}, {0x00141ea0u, 0x20, true, {}}};
-    // (mono / stereo; and Options > Camera's vertical, 0x15eddc, below the save's options words the loop takes: a menu that
-    // set it Reversed had it put back when it closed, the menu running on memory aside: Daino, 19/12)
-    for (const uint32_t a : {0x0015ede8u, 0x0015eddcu})
-        r.push_back({a, 4, false, {}});
+    // (mono / stereo, the session's; and Options > Camera's vertical and horizontal, 0x15eddc / 0x15ede0, its player's own
+    // (players.cpp's swap list): a menu that set them Reversed had them put back when it closed, the menu running on memory
+    // aside, and then they were everyone's: Daino, 19/12)
+    r.push_back({0x0015ede8u, 4, false, {}});
+    for (const uint32_t a : {0x0015eddcu, 0x0015ede0u})
+        r.push_back({a, 4, true, {}});
     for (const save_items::Item& it : save_items::items(save_items::List::Game)) {
         // (the options' words of the save: 0x15ede0 .. 0x15ee20; 0x15ed88 the language, 0x15ee24 the time played)
         if (it.addr < 0x0015ede0u || it.addr + it.size > 0x0015ee20u || (it.addr & 3) != 0 || (it.size & 3) != 0) continue;
-        if (it.addr == kVolFx || it.addr == kVolMusic || it.addr == 0x0015ede8u || it.addr == 0x0015eddcu) continue;
+        if (it.addr == kVolFx || it.addr == kVolMusic || it.addr == 0x0015ede8u ||
+            (it.addr < 0x0015ede4u && it.addr + it.size > 0x0015eddcu))  // (the camera's two: the player's, above)
+            continue;
         r.push_back({it.addr, it.size, false, {}});
     }
     r.push_back({0x000f0000u, 0x200, false, {}});  // (the enhancements' settings: the session's, the same for every hero)
@@ -93,8 +98,7 @@ void changes_send() {
         words_read(r.at, r.size, now);
         for (uint32_t o = 0; o < r.size; o += 4) {
             if (std::memcmp(&now[o], &r.before[o], 4) == 0) continue;
-            uint32_t v;
-            std::memcpy(&v, &now[o], 4);
+            const auto v = get_le<uint32_t>(&now[o]);  // (the PS2's bytes, lbu's)
             std::printf("[menu] player %d's menu: %07x = %08x\n", g.player, r.at + o, v);
             const uint64_t value = static_cast<uint64_t>(v) | static_cast<uint64_t>(r.player ? g.player : 0) << 32;
             if (net_play_room_action(kMenuAction, r.at + o, value)) ++n;

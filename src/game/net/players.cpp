@@ -1,6 +1,7 @@
 // src/game/net/players.cpp - see players.h. Host code, no game function.
 #include "players.h"
 #include "net_play.h"  // (net_play_active: menu_leave_hook)
+#include "wire_le.h"  // (the network's and the part's bytes in one order on every machine)
 
 #if defined(__linux__) || defined(__APPLE__)
 #include <dlfcn.h>
@@ -190,6 +191,10 @@ const Range kList[] = {
     // player took up became the other's too, with the wrong moby and animation layer for it)
     {0x00141660u, 0x10, false, "the worn items", 0, false},
     {0x0015ed8cu, 0xc, false, "the last item, the wrench and the pack", 0, false},
+    // (Options > Camera, vertical 0x15eddc and horizontal 0x15ede0: each player's own. Shared, every player turned the camera
+    // as the host had set it: Daino plays Reversed, Ania Normal, 19/12. A machine's own values come in by its menu's action
+    // at the play's start, net_play.cpp own_options_frame)
+    {0x0015eddcu, 8, false, "options: the camera's vertical and horizontal", 0, false},
     // (the class of the item in hand: the game keeps one at a time, loaded in turn in two buffers at *0x173e10
     // (item_class_load). Shared, a player's new item was loaded over the one in the other's hand, and its moby drawn with
     // another class's data: Daino's crash of 12/12 from the pause menu. Each player its own pair and its own two words)
@@ -552,15 +557,15 @@ std::vector<uint8_t> part_make(Get get) {
     auto put = [&](const void* p, size_t n) { out.insert(out.end(), static_cast<const uint8_t*>(p), static_cast<const uint8_t*>(p) + n); };
     uint16_t count = 0;
     for (size_t i = 0; i < kCount; ++i) count += kList[i].part != 0 ? 1 : 0;
-    put(&kPartVersion, 2);
-    put(&count, 2);
+    append_le(out, kPartVersion);
+    append_le(out, count);
     for (size_t i = 0; i < kCount; ++i) {
         if (kList[i].part == 0) continue;
         const uint16_t id = kList[i].part;
         const uint32_t n = kList[i].size;
-        put(&id, 2);
-        put(&n, 4);
-        const std::vector<uint8_t> b = get(i);
+        append_le(out, id);
+        append_le(out, n);
+        const std::vector<uint8_t> b = get(i);  // (the PS2's bytes: a part is a file too, the same on every machine)
         put(b.data(), n);
     }
     return out;
@@ -569,14 +574,11 @@ std::vector<uint8_t> part_make(Get get) {
 template <typename Set>
 bool part_read(const std::vector<uint8_t>& part, Set set) {
     if (part.size() < 8 || std::memcmp(part.data(), kPartMagic, 4) != 0) return false;
-    uint16_t count;
-    std::memcpy(&count, part.data() + 6, 2);
+    const auto count = get_le<uint16_t>(part.data() + 6);
     size_t at = 8;
     for (uint16_t s = 0; s < count && at + 6 <= part.size(); ++s) {
-        uint16_t id;
-        uint32_t n;
-        std::memcpy(&id, part.data() + at, 2);
-        std::memcpy(&n, part.data() + at + 2, 4);
+        const auto id = get_le<uint16_t>(part.data() + at);
+        const auto n = get_le<uint32_t>(part.data() + at + 2);
         at += 6;
         if (at + n > part.size()) return false;
         for (size_t i = 0; i < kCount; ++i)
@@ -596,13 +598,16 @@ std::vector<uint8_t> part_of_own() {
 // an extra player's part (its context)
 std::vector<uint8_t> part_of(const Player& p) {
     return part_make([&p](size_t i) {
-        std::vector<uint8_t> b = p.ctx[i];
+        std::vector<uint8_t> b = ee_words_wire_copy(p.ctx[i]);  // (the context: EE memory's words as this machine lays them)
         b.resize(kList[i].size);
         return b;
     });
 }
 void part_into_ctx(Player& p, const std::vector<uint8_t>& part) {
-    part_read(part, [&p](size_t i, const uint8_t* b) { p.ctx[i].assign(b, b + kList[i].size); });
+    part_read(part, [&p](size_t i, const uint8_t* b) {
+        p.ctx[i].assign(b, b + kList[i].size);
+        ee_words_from_wire(p.ctx[i].data(), p.ctx[i].size());
+    });
 }
 bool file_read(const std::string& path, std::vector<uint8_t>& out) {
     FILE* f = std::fopen(path.c_str(), "rb");
@@ -2177,7 +2182,13 @@ void scene_heroes() {
         swap_player(p);
         g_frame_player = p.number == g.vendor_player ? 1 : p.number;
         pad_read_packet(kPad, packet, 6);
+        // (in game mode 0 for its frame: the hero's code reads the scene's mode 2 as "hold": no jump nor any move but the walk
+        // (its transitions), its items (Clank, the weapon) left where the scene began, so a player in another's scene walked
+        // "bare" in place and could do nothing else: Daino, 20/12. The mode put back after it, before the scene's next step)
+        const uint32_t mode = lwu(OV(0x0015f5c4u));
+        sw(OV(0x0015f5c4u), 0);
         advanced_other_hero_frame();
+        if (lw(OV(0x0015f5c4u)) == 0) sw(OV(0x0015f5c4u), mode);  // (unless its frame changed it: a menu, a scene of its own)
         render_view_setup();  // (its view block, as its drawing leaves player 1's: the next frame's weapons read it)
         g_frame_player = 0;
         swap_player(p);
@@ -4049,6 +4060,10 @@ void stage_hook_body(FrameStage stage, bool after) {
         // behind the menu: player 2's cameras hold no scene, docs/multi-hero.md 42 and 46)
         if (lw(OV(0x0015f5c4)) == 0 || scene_live()) one_view(true);  // (F7: own view in another's scene; shown() picks the record)
         g_draw_as_play = one_view_in && scene_live();  // (F7 part 2: its HUD as in play, no bars nor subtitles, 15.10)
+        if (lw(OV(0x0015f5c4)) == 0) {  // (in play: the bars a world's sequence put up are its held player's only)
+            const int32_t s = hero_state_of(g.view);
+            g_bars_not_mine = s != kHeroHeld && s != 0x64;
+        }
         scene_dialog_gain();  // (F7 part 3: the scene's voices from where this machine's player stands, 15.12)
         cameras_keep(false);
         if (one_view_in) fog_of_view(false);
@@ -4056,6 +4071,7 @@ void stage_hook_body(FrameStage stage, bool after) {
     if (g.next_hook != nullptr) g.next_hook(stage, after);
     if (one && after) {
         g_draw_as_play = false;
+        g_bars_not_mine = false;
         cameras_keep(true);
         const bool was_in = one_view_in;
         if (was_in) ++g.views;  // (the shown extra player's view drawn: one drawing)
@@ -4629,7 +4645,8 @@ Parts sim_parts(uint32_t moby_groups) {
     };
     auto feed = [&](const uint8_t* b, size_t n) {
         uint64_t& h = p.hash.back();
-        for (size_t i = 0; i < n; ++i) h = (h ^ b[i]) * 1099511628211ull;
+        // (EE memory's words as the PS2 has them: the same hash on a machine that keeps them in its own order)
+        for (size_t i = 0; i < n; ++i) h = (h ^ b[kWireSwapWords ? (i ^ 3) : i]) * 1099511628211ull;
     };
     auto rd = [](uint32_t a) {
         uint32_t v;
@@ -5409,6 +5426,12 @@ void players_run_as(int number, const std::function<void()>& f) {
     swap_player(*p);
 }
 
+bool players_placed(int number) {
+    if (number == 1) return true;
+    const Player* p = player(number);
+    return p != nullptr && p->moby != 0 && !p->gone && p->ctx[1].size() == kHeroSize;
+}
+
 void players_context_copy(int number) {
     const Player* p = number == 1 || number == g.upd_player ? nullptr : player(number);
     if (p == nullptr || p->moby == 0) return;
@@ -5492,8 +5515,7 @@ bool players_part_of_slot(int slot, std::vector<uint8_t>& out, std::string& why)
                    (lacks.empty() ? std::string(" (the rest in no item of the game's save list)") : ";" + lacks);
         if (!miss.empty()) skipped += std::string("; ") + kList[i].what + ": " + miss + " (the bytes in place kept for the rest)";
         if (kList[i].part == 5 || kList[i].part == 6) {  // (the bolts and the health's most, as the part carries them)
-            int32_t v = 0;
-            std::memcpy(&v, b.data(), 4);
+            const auto v = get_le<int32_t>(b.data());
             values += std::string(kList[i].part == 5 ? " bolts " : " health most ") + std::to_string(v);
         }
         return b;
@@ -5513,8 +5535,8 @@ void players_set_part(int player, const std::vector<uint8_t>& part) {
     player_of(player)->part_in = part;
     int32_t bolts = -1, most = -1;  // (what it carries: u5d's check that a save's part is the one given)
     part_read(part, [&](size_t i, const uint8_t* b) {
-        if (kList[i].part == 5) std::memcpy(&bolts, b, 4);
-        if (kList[i].part == 6) std::memcpy(&most, b, 4);
+        if (kList[i].part == 5) bolts = get_le<int32_t>(b);
+        if (kList[i].part == 6) most = get_le<int32_t>(b);
     });
     std::fprintf(stderr, "[multihero] player %d will start from its machine's own part (%zu bytes; bolts %d, health most %d)\n", player,
                  part.size(), bolts, most);
@@ -5524,7 +5546,7 @@ void players_set_part(int player, const std::vector<uint8_t>& part) {
 // between two game frames, for a machine joining at that frame. The level loads a player was placed at are this
 // machine's count: sent as "placed on the current level or not"
 namespace {
-void put_u64(std::vector<uint8_t>& b, uint64_t v) { b.insert(b.end(), reinterpret_cast<uint8_t*>(&v), reinterpret_cast<uint8_t*>(&v) + 8); }
+void put_u64(std::vector<uint8_t>& b, uint64_t v) { append_le(b, v); }
 void put_bytes(std::vector<uint8_t>& b, const std::vector<uint8_t>& v) {
     put_u64(b, v.size());
     b.insert(b.end(), v.begin(), v.end());
@@ -5534,9 +5556,8 @@ struct Take {
     size_t at = 0;
     bool ok = true;
     uint64_t u64() {
-        uint64_t v = 0;
         if (at + 8 > b.size()) return ok = false, 0;
-        std::memcpy(&v, b.data() + at, 8);
+        const auto v = get_le<uint64_t>(b.data() + at);
         at += 8;
         return v;
     }
@@ -5562,17 +5583,17 @@ std::vector<uint8_t> players_net_state() {
         put_u64(b, static_cast<uint64_t>(v));
     std::vector<uint8_t> centres(sizeof g_extra_view_centre);
     std::memcpy(centres.data(), g_extra_view_centre, centres.size());
-    put_bytes(b, centres);
+    put_bytes(b, ee_words_wire_copy(centres));  // (floats: as EE words)
     put_u64(b, g.ex.size());
     for (const Player& p : g.ex) {
         put_u64(b, static_cast<uint64_t>(p.number));
         put_bytes(b, std::vector<uint8_t>(p.packet, p.packet + 6));
-        for (size_t i = 0; i < kCount; ++i) put_bytes(b, p.ctx[i]);
+        for (size_t i = 0; i < kCount; ++i) put_bytes(b, ee_words_wire_copy(p.ctx[i]));
         put_bytes(b, p.part_in);
         std::vector<uint8_t> copies;
         for (const auto& c : p.copies) {
-            copies.insert(copies.end(), reinterpret_cast<const uint8_t*>(&c.first), reinterpret_cast<const uint8_t*>(&c.first) + 4);
-            copies.insert(copies.end(), reinterpret_cast<const uint8_t*>(&c.second), reinterpret_cast<const uint8_t*>(&c.second) + 4);
+            append_le(copies, c.first);
+            append_le(copies, c.second);
         }
         put_bytes(b, copies);
         for (uint64_t v : {uint64_t(p.inventory_kept), uint64_t(p.loads == loads), uint64_t(p.moby), uint64_t(p.scene_seen),
@@ -5585,9 +5606,9 @@ std::vector<uint8_t> players_net_state() {
     for (int64_t v : {int64_t(g.p1_flag), int64_t(g.all_down_told), int64_t(g.restart_pending), int64_t(g.p1_hold.on), int64_t(g.p1_hold.m0),
                       int64_t(g.boarder), int64_t(g.board_was), int64_t(g.p1_start_was), int64_t(g.menu_frames), int64_t(g.told_lost)})
         put_u64(b, static_cast<uint64_t>(v));
-    put_bytes(b, g.p1_hold.hero);
-    put_bytes(b, g.p1_hold.anim);
-    put_bytes(b, g.p1_hold.moby);
+    put_bytes(b, ee_words_wire_copy(g.p1_hold.hero));
+    put_bytes(b, ee_words_wire_copy(g.p1_hold.anim));
+    put_bytes(b, ee_words_wire_copy(g.p1_hold.moby));
     // (4: the holds: a machine that joins or is resynced mid-hold makes the same choice for the holding moby)
     put_u64(b, g.holds.size());
     for (const State::Hold& h : g.holds) {
@@ -5595,7 +5616,7 @@ std::vector<uint8_t> players_net_state() {
         put_u64(b, static_cast<uint64_t>(h.player));
         put_u64(b, h.since == 0 ? 0 : g.game_frame - h.since + 1);  // (the frames since, as the machines count their game frames apart)
     }
-    put_bytes(b, g.uid5_kept);
+    put_bytes(b, ee_words_wire_copy(g.uid5_kept));
     // (5: the controls state, as it lies: the hero in place's statics are in the globals, every slot's in its slot, with another
     // player in place (g.upd_player above) player 1's in his slot; the receiver sets the same arrangement. Docs 13.3)
     std::vector<uint8_t> controls;
@@ -5612,7 +5633,8 @@ bool players_set_net_state(const std::vector<uint8_t>& b) {
     if (t.u64() != kNetStateVersion) return false;
     int64_t v[7];
     for (int64_t& x : v) x = static_cast<int64_t>(t.u64());
-    const std::vector<uint8_t> centres = t.bytes();
+    std::vector<uint8_t> centres = t.bytes();
+    ee_words_from_wire(centres.data(), centres.size());
     const uint64_t n = t.u64();
     if (!t.ok || centres.size() != sizeof g_extra_view_centre || n > kMaxPlayers) return false;
     g.menu_player = static_cast<int>(v[0]);
@@ -5643,15 +5665,15 @@ bool players_set_net_state(const std::vector<uint8_t>& b) {
         if (p == nullptr) return false;
         const std::vector<uint8_t> pk = t.bytes();
         if (pk.size() == 6) std::memcpy(p->packet, pk.data(), 6);
-        for (size_t i = 0; i < kCount; ++i) p->ctx[i] = t.bytes();
+        for (size_t i = 0; i < kCount; ++i) {
+            p->ctx[i] = t.bytes();
+            ee_words_from_wire(p->ctx[i].data(), p->ctx[i].size());
+        }
         p->part_in = t.bytes();
         const std::vector<uint8_t> copies = t.bytes();
         p->copies.clear();
         for (size_t at = 0; at + 8 <= copies.size(); at += 8) {
-            uint32_t a, c;
-            std::memcpy(&a, copies.data() + at, 4);
-            std::memcpy(&c, copies.data() + at + 4, 4);
-            p->copies.emplace_back(a, c);
+            p->copies.emplace_back(get_le<uint32_t>(copies.data() + at), get_le<uint32_t>(copies.data() + at + 4));
         }
         uint64_t f[10];
         for (uint64_t& x : f) x = t.u64();
@@ -5685,6 +5707,7 @@ bool players_set_net_state(const std::vector<uint8_t>& b) {
     g.p1_hold.hero = t.bytes();
     g.p1_hold.anim = t.bytes();
     g.p1_hold.moby = t.bytes();
+    for (std::vector<uint8_t>* v : {&g.p1_hold.hero, &g.p1_hold.anim, &g.p1_hold.moby}) ee_words_from_wire(v->data(), v->size());
     const uint64_t nh = t.u64();
     if (!t.ok || nh > 64) return false;
     g.holds.clear();
@@ -5698,6 +5721,7 @@ bool players_set_net_state(const std::vector<uint8_t>& b) {
     }
     g.holds_loads = loads;
     g.uid5_kept = t.bytes();
+    ee_words_from_wire(g.uid5_kept.data(), g.uid5_kept.size());
     const std::vector<uint8_t> adv = t.bytes(), rings = t.bytes();
     if (!t.ok) return false;
     if (!advanced_heroes_set_state(adv.data(), adv.size()) || !quick_rings_heroes_set_state(rings.data(), rings.size())) {
