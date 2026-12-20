@@ -2446,6 +2446,9 @@ void skins_frame() {
 }
 }  // namespace
 
+namespace {
+void own_options_frame(unsigned long long game_frame);  // (below)
+}
 bool net_game_frame(unsigned long long game_frame) {
     players_frame_begin();  // (testing: RAC1_MULTIHERO_DRAW_APART=check, docs/multi-hero.md 25)
     travel_step(game_frame);       // (U2: toward the host's level, the game playing alone meanwhile)
@@ -2453,6 +2456,7 @@ bool net_game_frame(unsigned long long game_frame) {
     if (g_auto_frame != nullptr && !g_auto_frame(game_frame)) return false;  // (testing: RAC1_NET_AUTO's lobby, not started yet)
     std::lock_guard<std::mutex> lock(g.mutex);
     skins_frame();
+    own_options_frame(game_frame);
     if (g.phase == Phase::kOff || g.phase == Phase::kEnded || g.phase == Phase::kFailed) {
         log_phase(game_frame);
         if (g.advanced_taken) {  // (the session over, its host gone or this machine left: its own Advanced settings again, here
@@ -2757,8 +2761,15 @@ bool net_play_mode_notice(bool free_mode) {
     return g.session->send(kAllMembers, Channel::kReliable, kMsgMode, &b, 1);
 }
 
+namespace {
+bool room_action_locked(uint16_t kind, uint32_t id, uint64_t value);
+}
 bool net_play_room_action(uint16_t kind, uint32_t id, uint64_t value) {
     std::lock_guard<std::mutex> lock(g.mutex);
+    return room_action_locked(kind, id, value);
+}
+namespace {
+bool room_action_locked(uint16_t kind, uint32_t id, uint64_t value) {
     if (!events_on() || !g.session || g.phase != Phase::kPlaying) return false;
     ProgressEvent ev;
     ev.kind = kind;
@@ -2776,6 +2787,57 @@ bool net_play_room_action(uint16_t kind, uint32_t id, uint64_t value) {
     // action went nowhere, its /respawn and what its own pause menu changed never reached the others, run T4a of 19/12)
     return g.session->send(lead_member(), Channel::kReliable, kMsgAction, b, sizeof b);
 }
+
+// Options > Camera's vertical and horizontal (0x15eddc / 0x15ede0) are each player's own (players.cpp's swap list: Daino
+// plays Reversed, Ania Normal, 19/12). Alone, this machine's game holds its own; they are taken here every frame. In a
+// play with others (a room, Co-op over the network) the state that came from the room's host holds the host's, and this
+// machine's player got a copy of them: once that player is placed, its own go to the others as its menu's change (the
+// room's action, applied at a tick on every machine), so every machine turns each player's camera as that player set it.
+// Back alone, its context (with them) is put in place by players_go_alone
+constexpr uint32_t kOwnOptions[2] = {0x0015eddcu, 0x0015ede0u};
+struct OwnOptions {
+    uint32_t words[2] = {};
+    bool known = false;
+    bool sent = false;
+} g_own_options;
+void own_options_frame(unsigned long long game_frame) {
+    const bool together = g.phase == Phase::kPlaying && g.session != nullptr && events_on();
+    if (!together) {
+        g_own_options.sent = false;
+        if (g.phase == Phase::kOff || g.phase == Phase::kEnded || g.phase == Phase::kFailed || (g.free_mode && g.room == 0)) {
+            if (boot_active()) return;
+            {  // (testing: RAC1_OWN_CAMERA=<vertical>,<horizontal>: this machine's own set once, alone, in play)
+                static const char* const test = std::getenv("RAC1_OWN_CAMERA");
+                static bool done = false;
+                unsigned v = 0, h = 0;
+                if (test != nullptr && !done && ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u)) == 0 && std::sscanf(test, "%u,%u", &v, &h) == 2) {
+                    done = true;
+                    sw(kOwnOptions[0], v);
+                    sw(kOwnOptions[1], h);
+                    std::printf("[net] game frame %llu: RAC1_OWN_CAMERA: this machine's camera options set to %u, %u\n", game_frame, v, h);
+                }
+            }
+            for (int i = 0; i < 2; ++i) g_own_options.words[i] = lwu(kOwnOptions[i]);
+            g_own_options.known = true;
+        }
+        return;
+    }
+    if (g_own_options.sent || !g_own_options.known) return;
+    const int own = member_player(g.session->member());
+    if (own < 2) {  // (the lead's player 1: its own are in place)
+        g_own_options.sent = true;
+        return;
+    }
+    if (!players_placed(own)) return;
+    bool ok = true;
+    for (int i = 0; i < 2; ++i)
+        ok = room_action_locked(kMenuAction, kOwnOptions[i], static_cast<uint64_t>(g_own_options.words[i]) | static_cast<uint64_t>(own) << 32) && ok;
+    g_own_options.sent = ok;
+    std::printf("[net] game frame %llu: player %d's own camera options (vertical %u, horizontal %u) %s\n", game_frame, own,
+                g_own_options.words[0], g_own_options.words[1], ok ? "sent" : "not sent yet");
+    std::fflush(stdout);
+}
+}  // namespace
 
 namespace {
 // The chat as the player saw it, kept across sessions (Daino, 19/12: the chat must not go with a session that ends between

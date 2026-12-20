@@ -190,6 +190,10 @@ const Range kList[] = {
     // player took up became the other's too, with the wrong moby and animation layer for it)
     {0x00141660u, 0x10, false, "the worn items", 0, false},
     {0x0015ed8cu, 0xc, false, "the last item, the wrench and the pack", 0, false},
+    // (Options > Camera, vertical 0x15eddc and horizontal 0x15ede0: each player's own. Shared, every player turned the camera
+    // as the host had set it: Daino plays Reversed, Ania Normal, 19/12. A machine's own values come in by its menu's action
+    // at the play's start, net_play.cpp own_options_frame)
+    {0x0015eddcu, 8, false, "options: the camera's vertical and horizontal", 0, false},
     // (the class of the item in hand: the game keeps one at a time, loaded in turn in two buffers at *0x173e10
     // (item_class_load). Shared, a player's new item was loaded over the one in the other's hand, and its moby drawn with
     // another class's data: Daino's crash of 12/12 from the pause menu. Each player its own pair and its own two words)
@@ -5407,6 +5411,12 @@ void players_run_as(int number, const std::function<void()>& f) {
     swap_player(*p);
     f();
     swap_player(*p);
+}
+
+bool players_placed(int number) {
+    if (number == 1) return true;
+    const Player* p = player(number);
+    return p != nullptr && p->moby != 0 && !p->gone && p->ctx[1].size() == kHeroSize;
 }
 
 void players_context_copy(int number) {
