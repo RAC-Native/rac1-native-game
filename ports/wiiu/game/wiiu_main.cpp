@@ -30,6 +30,7 @@
 #include <typeinfo>
 
 int rac1_orig_main(int argc, char** argv);
+void wiiu_net_probe();  // wiiu_net_probe.cpp (RAC1_WIIU_UDP_PROBE)
 void wiiu_usb_setup();  // (wiiu_usb.cpp)
 void wiiu_sampler_start();  // wiiu_sampler.cpp
 void wiiu_sampler_stop();
@@ -416,6 +417,7 @@ int main(int argc, char** argv_in) {
     if (const char* c = std::getenv("RAC1_WIIU_ISO_CHECK"); c != nullptr && c[0] == '1') iso_check();
     if (const char* w = std::getenv("RAC1_WIIU_WATCHDOG"); w != nullptr && std::atoi(w) > 0) watchdog_start(std::atoi(w));
     rac1_wiiu_debug_tools_gate(1, argv);
+    wiiu_net_probe();
     say("the game's main");
     const OSTime t0 = OSGetTime();
     int rc = -1;

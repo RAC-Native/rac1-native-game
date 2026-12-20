@@ -78,6 +78,8 @@ set(HOST_SRC
     ${DEPS}/imgui-src/misc/cpp/imgui_stdlib.cpp
     ${RAC1_PC_BUILD}/generated_vk/vk_shaders.cpp
     wiiu_stubs.cpp
+    wiiu_desktop_stubs.cpp
+    wiiu_net_probe.cpp
     wiiu_main.cpp
     wiiu_sampler.cpp
     wiiu_input.cpp
@@ -121,7 +123,7 @@ set(RAC_GAME_NAMESPACE rac1)
 set(RAC_GAME_ENGINE_API 0)
 set(RAC_GAME_TRACE_ID 0)
 set(RAC_GAME_REQUIRED_OPTIONS -frounding-math -ffp-contract=off -fno-strict-aliasing)
-set(RAC_GAME_MODULES pad platform io audio vk_safety profiler jobs vk verify ps2 content edit skin control input ui)  # (the PC's, without net: the multiplayer comes later)
+set(RAC_GAME_MODULES pad platform io audio vk_safety profiler jobs vk verify ps2 content edit skin control input ui net)  # (the PC's, with the multiplayer)
 set(RAC_GAME_PROFILER_ZONES ${ROOT}/src/rac_game/profiler_zones.def)
 set(RAC_KNOB_COROUTINE 1)
 set(RAC_KNOB_WIN32_THREAD_LIST 1)
@@ -156,7 +158,30 @@ else()
 endif()
 
 target_link_libraries(opengoal_989snd PRIVATE rac::platform)  # (rac/platform/per_thread.h, header only)
-add_executable(rac1_wiiu ${HOST_SRC} ${RUNTIME_SRC} ${FORMATS_SRC} ${SETUP_SRC} ${GAME_SRC} ${GEN_SRC})
+# The multiplayer and the debug tools, as the PC's default build has them (RAC1_NET_LOBBY ON, RAC1_DEVTOOLS ON): src/game/net's
+# and src/_devtools' sources, with the host's sources the two definitions the PC's rac1-native target gives them; the rest of
+# the game is compiled without them, as on the PC
+rac1_sources_of(${ROOT}/src/_devtools/CMakeLists.txt rac1_devtools DEVTOOLS_SRC)
+list(APPEND DEVTOOLS_SRC ${ROOT}/src/_devtools/dev_net_lobby.cpp)
+set(NET_SRC "")
+foreach(f net_play net_lobby mp_page mp_texts progress_map free_vendor room_menu chat_commands)
+    list(APPEND NET_SRC ${ROOT}/src/game/net/${f}.cpp)
+endforeach()
+set(_rac1_host_files "")
+foreach(f IN LISTS HOST_SRC)
+    if(f MATCHES "^${ROOT}/src/host/")
+        list(APPEND _rac1_host_files ${f})
+    endif()
+endforeach()
+set_property(SOURCE ${_rac1_host_files} ${DEVTOOLS_SRC} APPEND PROPERTY COMPILE_DEFINITIONS RAC1_DEVTOOLS=1 RAC1_NET_LOBBY=1)
+set_property(SOURCE ${NET_SRC} ${ROOT}/src/game/net/players.cpp APPEND PROPERTY COMPILE_DEFINITIONS RAC1_NET_LOBBY=1)
+# (which simulation this build runs, src/game/net/CMakeLists.txt's rac1_sim_id: net_lobby.cpp's handshake and the online list)
+add_custom_target(rac1_sim_id
+    COMMAND ${CMAKE_COMMAND} "-DDIRS=${ROOT}/src$<SEMICOLON>${rac-engine_SOURCE_DIR}/src"
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/generated/rac1_sim_id.h -P ${ROOT}/cmake/sim_id.cmake
+    BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/generated/rac1_sim_id.h VERBATIM)
+add_executable(rac1_wiiu ${HOST_SRC} ${RUNTIME_SRC} ${FORMATS_SRC} ${SETUP_SRC} ${GAME_SRC} ${GEN_SRC} ${DEVTOOLS_SRC} ${NET_SRC})
+add_dependencies(rac1_wiiu rac1_sim_id)
 list(FILTER RUNTIME_SRC EXCLUDE REGEX "^$")
 target_include_directories(rac1_wiiu PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/compat
@@ -176,12 +201,12 @@ target_compile_features(rac1_wiiu PRIVATE cxx_std_20)
 # `static thread_local` (the same in C++): a bare one would become a local of each call (989snd's Rand once did).
 # (thread_local=: the directory's definition above)
 target_compile_definitions(rac1_wiiu PRIVATE STB_VORBIS_NO_PUSHDATA_API STB_VORBIS_NO_STDIO)  # (as third_party/stb_vorbis/CMakeLists.txt's)
-set_source_files_properties(${ROOT}/src/host/orig_main.cpp PROPERTIES COMPILE_DEFINITIONS "main=rac1_orig_main")
+set_property(SOURCE ${ROOT}/src/host/orig_main.cpp APPEND PROPERTY COMPILE_DEFINITIONS main=rac1_orig_main)
 set_source_files_properties(${GEN_SRC} PROPERTIES COMPILE_OPTIONS "-g0")
 # (wiiu_usb.cpp: the USB storage through Aroma's Mocha)
 target_include_directories(rac1_wiiu PRIVATE /opt/devkitpro/wums/include)
 target_link_directories(rac1_wiiu PRIVATE /opt/devkitpro/wums/lib)
-target_link_libraries(rac1_wiiu PRIVATE stdc++fs mocha opengoal_989snd rac::pad rac::platform rac::io rac::audio rac::vk_safety rac::profiler rac::jobs rac::vk rac::verify rac::ps2 rac::content rac::edit rac::skin rac::control rac::input rac::ui)
+target_link_libraries(rac1_wiiu PRIVATE stdc++fs mocha opengoal_989snd rac::pad rac::platform rac::io rac::audio rac::vk_safety rac::profiler rac::jobs rac::vk rac::verify rac::ps2 rac::content rac::edit rac::skin rac::control rac::input rac::ui rac::net)
 target_link_options(rac1_wiiu PRIVATE -Wl,--wrap=abort -Wl,--wrap=__cxa_throw)  # (wiiu_main.cpp: the stack on the log first)
 # The code must stay under 32 MB: a PowerPC bl reaches +-32 MB, and past it the linker puts a branch island right
 # after the call in the .init section, which __do_global_ctors_aux then returns into and runs again (the static
