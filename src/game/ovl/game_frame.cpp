@@ -49,6 +49,7 @@ FinaleCreditsHook g_finale_credits_hook = nullptr;
 SceneHeroesHook g_scene_heroes_hook = nullptr;
 SceneSkipHook g_scene_skip_hook = nullptr;
 bool g_draw_as_play = false;
+bool g_bars_not_mine = false;
 EndChoiceHook g_end_choice_hook = nullptr;
 EndChosenHook g_end_chosen_hook = nullptr;
 // (host) the level load's clearing of the spawned pvars (frame_stages.h); false unless the network's play sets it

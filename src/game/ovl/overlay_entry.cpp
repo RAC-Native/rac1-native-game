@@ -471,7 +471,10 @@ static void render_frame_overlay() {
             hud_draw();
         }
         help_draw();
-        screen_bars(!g_draw_as_play);
+        // (host: the bars kept from the drawing when the frame is wider than 4:3, where the picture has no edge to cut; and
+        // over the network or in split screen when the view's player is not the one the sequence holds: Daino, 20/12. The
+        // counter moves as the original's either way: the simulation's)
+        screen_bars(!g_draw_as_play && !g_bars_not_mine && !(g_view_widen > 1.01f));
     }
     if (lw(OV(0x0015f5c4)) == 2 && lbu(0x0015ee40) != 0 && !g_draw_as_play) cutscene_subtitle_draw();
     if (g_frame_overlay_hook != nullptr && lw(OV(0x0015f5c4)) != 3) g_frame_overlay_hook();  // (host: the multiplayer code's messages)
