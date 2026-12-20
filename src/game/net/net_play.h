@@ -149,6 +149,15 @@ std::string net_play_hero_name(int hero);
 bool net_play_chat_say(const std::string& text);
 std::vector<rac::net::ChatLine> net_play_chat();
 bool net_play_chat_on();  // (true from the moment the lobby's session exists, not only in the play: 19 December 2026)
+// the chat's copy on the network server (engine rac/net/chat_archive.h), the host's choice, off by default: offered only with an
+// engine that has it. Turned on, the host says the notice line (kChatArchiveMark + the server) and the lines after it are copied
+// to `server` (empty: the default); off, it says kChatArchiveEndMark and the copy ends. state: "" none, "opening", "on", "off: why"
+inline constexpr const char* kChatArchiveMark = "[chat saved on server] ";
+inline constexpr const char* kChatArchiveEndMark = "[chat no longer saved on server]";
+bool net_play_chat_archive_offered();
+void net_play_chat_archive_want(bool on, const std::string& server, const std::string& title, const std::string& build, const std::string& mode);
+bool net_play_chat_archive_wanted();
+std::string net_play_chat_archive_state();
 // the chat before the play, the lobby's (net_lobby.cpp, once per host frame, main thread): the Chat lives as long as the lobby's
 // session. `session`: that session while it is alive (null: none, or ended: the chat is dropped); `owner`: the lobby's model (a
 // session replaced at the same address is still told); `probe`: the lobby's session as it is now (the chat's calls check it

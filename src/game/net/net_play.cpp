@@ -36,6 +36,10 @@
 #include <host/sim_state.h>
 #include <game/sound/sound_state.h>
 #include <rac/net/chat.h>
+#if __has_include(<rac/net/chat_archive.h>)
+#include <rac/net/chat_archive.h>  // (the chat's copy on the server: engine 0.1.6 on; before it the option is not offered)
+#define RAC1_CHAT_ARCHIVE 1
+#endif
 #include <rac/net/coop.h>
 #include <rac/net/lockstep.h>
 #include <rac/net/pad_record.h>
@@ -70,6 +74,7 @@ void room_send_pending(uint8_t member);  // (F4d, below)
 AutoFrameHook g_auto_frame = nullptr;
 
 namespace {
+void chat_archive_update_locked(uint64_t now);  // (the chat's copy on the server, below)
 
 using namespace rac::net;
 
@@ -965,10 +970,12 @@ void pump_locked() {
         if (g.progress) g.progress->update(now_us());
         if (g.presence) g.presence->update(now_us());
         if (g.chat) g.chat->update(now_us());
+        chat_archive_update_locked(now_us());
         return;
     }
     if (!g.lockstep || g.phase == Phase::kOff || g.phase == Phase::kEnded) return;
     if (g.chat) g.chat->update(now_us());
+    chat_archive_update_locked(now_us());
     // (diagnostics for the windowed join that timed out, docs/multi-hero.md 24: a machine that does not pump the network
     // for 5 s is dropped by its peers; a gap over 1 s is logged with the phase it fell in)
     const uint64_t t = now_us();
@@ -2929,6 +2936,109 @@ bool net_play_chat_on() {
     std::lock_guard<std::mutex> lock(g.mutex);
     return chat_valid_locked() && !g.chat_session->ended();
 }
+// The chat's copy on the network server (docs/multiplayer.md, "The chat on the server"; engine rac/net/chat_archive.h): the host's
+// choice, off by default. Turned on, the host first says the notice line (kChatArchiveMark + the server: every machine shows it
+// as the game's own line, in its language), then the lines after it go to the server; turned off, the copy ends with a line.
+namespace {
+struct ChatArchiveWant {
+    bool on = false;
+    std::string server, title, build, mode;
+} g_archive_want;
+#ifdef RAC1_CHAT_ARCHIVE
+std::unique_ptr<rac::net::ChatArchive> g_archive;
+uint32_t g_archive_from = 0;  // (the lines after this number are the copy's: the notice and what follows)
+const void* g_archive_chat = nullptr;  // (the chat it copies: a new session's chat numbers again)
+#endif
+}  // namespace
+bool net_play_chat_archive_offered() {
+#ifdef RAC1_CHAT_ARCHIVE
+    return true;
+#else
+    return false;
+#endif
+}
+void net_play_chat_archive_want(bool on, const std::string& server, const std::string& title, const std::string& build, const std::string& mode) {
+    std::lock_guard<std::mutex> lock(g.mutex);
+    if (on != g_archive_want.on) std::printf("[mp] chat on the server: %s by the host (%s)\n", on ? "on" : "off", server.c_str()), std::fflush(stdout);
+    g_archive_want = {on, server, title, build, mode};
+}
+bool net_play_chat_archive_wanted() {
+    std::lock_guard<std::mutex> lock(g.mutex);
+    return g_archive_want.on;
+}
+std::string net_play_chat_archive_state() {
+    std::lock_guard<std::mutex> lock(g.mutex);
+#ifdef RAC1_CHAT_ARCHIVE
+    if (g_archive == nullptr) return {};
+    using S = rac::net::ChatArchive::State;
+    if (g_archive->state() == S::kOff) return "off: " + g_archive->problem();
+    return (g_archive->state() == S::kOn ? "on" : "opening") + (g_archive->problem().empty() ? std::string() : ": " + g_archive->problem());
+#else
+    return {};
+#endif
+}
+namespace {
+// each frame, after the chat's update: the host's copy begun, fed or ended as the host wants it
+void chat_archive_update_locked(uint64_t now) {
+#ifdef RAC1_CHAT_ARCHIVE
+    const bool host = chat_valid_locked() && g.chat_session->is_host();
+    if (g_archive != nullptr && (!host || g_archive_chat != g.chat.get())) {
+        std::printf("[mp] chat on the server: ended (%s), %llu lines kept\n", host ? "a new chat" : "not the host's chat any more",
+                    static_cast<unsigned long long>(g_archive->stats().sent));
+        g_archive.reset();
+    }
+    if (!host) return;
+    static bool env_done = false;  // (testing: RAC1_CHAT_ARCHIVE=1 at the host, its server RAC1_CHAT_ARCHIVE_SERVER: on from the start)
+    if (!env_done) {
+        env_done = true;
+        if (const char* e = std::getenv("RAC1_CHAT_ARCHIVE"); e != nullptr && std::atoi(e) != 0) {
+            const char* srv = std::getenv("RAC1_CHAT_ARCHIVE_SERVER");
+            g_archive_want = {true, srv != nullptr ? srv : rac::net::kDefaultDirectory, "RAC1 test", "test", "test"};
+            std::printf("[mp] chat on the server: on by RAC1_CHAT_ARCHIVE\n");
+        }
+    }
+    const std::deque<ChatLine>& lines = g.chat->lines();
+    if (g_archive_want.on && g_archive == nullptr) {
+        g_archive_from = lines.empty() ? 0 : lines.back().number;
+        g.chat->say(std::string(kChatArchiveMark) + g_archive_want.server);  // (the notice: before any line of the copy)
+        rac::net::ChatArchiveConfig c;
+        c.game_id = 1;  // (RAC_GAME_ID)
+        c.server = g_archive_want.server.empty() ? std::string(rac::net::kDefaultDirectory) : g_archive_want.server;
+        if (const char* k = std::getenv("RAC1_CHAT_ARCHIVE_KEY")) c.key = k;
+        c.title = g_archive_want.title;
+        c.build = g_archive_want.build;
+        c.mode = g_archive_want.mode;
+        g_archive = std::make_unique<rac::net::ChatArchive>(std::move(c));
+        g_archive_chat = g.chat.get();
+        std::printf("[mp] chat on the server: begun on %s, from line %u\n", g_archive_want.server.c_str(), g_archive_from + 1);
+        std::fflush(stdout);
+    } else if (!g_archive_want.on && g_archive != nullptr) {
+        g.chat->say(kChatArchiveEndMark);
+        std::deque<ChatLine> copy;
+        for (const ChatLine& l : g.chat->lines())
+            if (l.number > g_archive_from) copy.push_back(l);
+        g_archive->update(copy, now);  // (the end line too, if the chat has it numbered already)
+        std::printf("[mp] chat on the server: ended by the host, %llu lines kept\n", static_cast<unsigned long long>(g_archive->stats().sent));
+        std::fflush(stdout);
+        g_archive.reset();
+        return;
+    }
+    if (g_archive == nullptr) return;
+    std::deque<ChatLine> copy;
+    for (const ChatLine& l : lines)
+        if (l.number > g_archive_from) copy.push_back(l);
+    const auto before = g_archive->state();
+    g_archive->update(copy, now);
+    if (g_archive->state() != before) {
+        std::printf("[mp] chat on the server: %s%s%s\n", g_archive->state() == rac::net::ChatArchive::State::kOn ? "on" : "off",
+                    g_archive->problem().empty() ? "" : ": ", g_archive->problem().c_str());
+        std::fflush(stdout);
+    }
+#else
+    (void)now;
+#endif
+}
+}  // namespace
 bool net_play_chat_say(const std::string& text) {
     std::lock_guard<std::mutex> lock(g.mutex);
     return chat_valid_locked() && g.chat->say(text);
@@ -2987,7 +3097,10 @@ bool net_play_chat_event(const SessionEvent& e) {
 }
 void net_play_chat_update(uint64_t now) {
     std::lock_guard<std::mutex> lock(g.mutex);
-    if (g.phase == Phase::kOff && chat_valid_locked()) g.chat->update(now);
+    if (g.phase == Phase::kOff && chat_valid_locked()) {
+        g.chat->update(now);
+        chat_archive_update_locked(now);
+    }
 }
 
 std::string net_play_hero_name(int hero) {
