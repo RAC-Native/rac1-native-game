@@ -554,6 +554,15 @@ bool controls_settings_dpad(uint32_t w, uint32_t e, uint32_t pressed) {
 // The section view uses the same host, rebinding lifecycle and row numbers
 // as the original scrolling widget. Never step a binding on a direction.
 namespace options_ui {
+// Show the first actual keyboard binding. The PS2 glyphs remain the default on a pad.
+std::string prompt(int row, const char* pad) {
+    if (!cs_.host || !cs_.host->keyboard_active()) return pad;
+    const auto keys = cs_.host->row_value(row, 1);
+    auto first = keys.substr(0, keys.find(", "));
+    if (first == "Escape") return "Esc";
+    if (first == "Left Shift") return "Shift";
+    return first;
+}
 static int control_row(int section, int i) {
     if (section == 0) return R_CONTROLLER;
     if (section == 3) return R_INVERT + i;

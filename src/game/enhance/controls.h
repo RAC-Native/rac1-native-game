@@ -26,6 +26,7 @@ namespace rac1 {
 class ControlsHost {
 public:
     virtual ~ControlsHost() = default;
+    virtual bool keyboard_active() const { return false; }
     // a row's inputs on a device as shown (the game font's button glyphs for a PlayStation pad)
     virtual std::string row_value(int row, int device) = 0;
     // the gamepad's name ("" when none is connected)

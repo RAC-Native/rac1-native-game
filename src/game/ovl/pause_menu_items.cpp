@@ -4,6 +4,7 @@
 #include <host/menu_pointer.h>  // (enhancement: the mouse in the menus)
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
+#include <game/render/equipment_icons.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/pause_menu.h>
@@ -209,7 +210,8 @@ int32_t menu_grid_draw(uint32_t w) {
                 const int32_t sx1 = sx + sw_;
                 menu_pointer::item(w, r * lw(w + 0x44) + c, static_cast<float>(sx) / 16.0f - 3.0f, static_cast<float>(sy) / 16.0f - 3.0f,
                                    static_cast<float>(sw_) / 16.0f + 6.0f, static_cast<float>(sh_) / 16.0f + 6.0f);  // enhancement: the mouse's
-                if (focused && lw(w + 0x3c) == static_cast<int32_t>((cell - lwu(w + 0x48)) / 10)) {
+                const bool selected = focused && lw(w + 0x3c) == static_cast<int32_t>((cell - lwu(w + 0x48)) / 10);
+                if (selected) {
                     const int32_t a = abs_i(static_cast<int32_t>(lwu(OV(0x0015f3f8)) & 0x3f) - 0x20);
                     const uint32_t col = (static_cast<uint32_t>(a + 0x40) * 0x10202u) | 0x80000000u;
                     gs_flat_rect(sx - 0x30, sy - 0x30, sx1 + 0x30, sy1 + 0x30, col, 1);
@@ -228,6 +230,11 @@ int32_t menu_grid_draw(uint32_t w) {
                     if (lw(MS + 0x138) != 0 && (lwu(w + 0x30) & 4) != 0) add = 2;
                 }
                 const int32_t f = hud_frame(lhu(cell), lh(cell + 2) + add);
+                if (add != 2) {  // keep special overlays
+                    const uint32_t tag = lwu(OV(0x001611c0));
+                    if (kind == 0) equipment_icons::item(tag, it, selected, add == 1, inventory_view().gold[it] != 0);
+                    else equipment_icons::goodie(tag, it, selected);
+                }
                 hud_sprite_xyz(f, sx, sy, sw_, sh_, 0x80);
             }
         }

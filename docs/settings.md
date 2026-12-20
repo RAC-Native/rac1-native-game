@@ -73,7 +73,7 @@ row changes only what the host draws, never the game's state.
 | Level of Detail | Original, Low, Medium, High, Maximum | Original |
 | Texture Detail | Full, Original (PS2) | Full |
 | Detail layers | Off, On after restart with a [local pack](mods.md#optional-local-detail-layers) | Off |
-| Grid menus | On, Off: the [new Options and Controls menus](options-ui.md), or the original lists; after a restart. This machine's choice, `grid_menus` in graphics_options.txt | On |
+| HD Menus | On, Off: the [new menus and equipment icons](options-ui.md), or the original lists and icons after a restart. This machine's choice, `grid_menus` in graphics_options.txt | On |
 
 - **The frame-rate cap** only paces the picture. The game itself always runs at 60 frames a second,
   and the port draws one picture per game frame (there is no interpolation between them): a host
@@ -260,8 +260,8 @@ the machine's, kept in `controls.txt`, not with the saves, and no New Game mode 
 
 ### Advanced
 
-With the original lists (Options > Display > Grid menus: Off), **Advanced** in pause holds the gameplay rows. With
-[Grid menus](options-ui.md) on (the default), **Gameplay** appears in pause and on the title screen.
+With the original lists (Options > Display > HD Menus: Off), **Advanced** in pause holds the gameplay rows. With
+[HD Menus](options-ui.md) on (the default), **Gameplay** appears in pause and on the title screen.
 Aiming and Movement move to Controls → Style. Vibration and Adaptive Triggers move to
 Controls → Feedback. Global preferences are under Game Version.
 

@@ -155,6 +155,7 @@
 #include <setup/setup_manager.h>
 #include <game/render/render_toggles.h>
 #include <game/render/gl_draws.h>
+#include <game/render/equipment_icons.h>
 #include <game/render/render_view.h>
 #include <glm/gtc/type_ptr.hpp>
 #include <game/render/frame_extrap.inc>
@@ -2481,6 +2482,7 @@ void controls_save(int player) {
 
 class HostControls final : public rac1::ControlsHost {
 public:
+    bool keyboard_active() const override { return hi::g_last_device == 2; }
     std::string row_value(int row, int device) override { return hi::row_label(controls_shown(), row, dev(device), style()); }
     std::string pad_name() override { return pad_now(); }
     // the Controller row (rac-engine docs/pad-choose.md): the page's player's own (controls_player: in the local split
@@ -4552,6 +4554,8 @@ int main(int argc, char** argv) {
                 const bool use_reader = mrp_chain_wanted();
                 const bool use_replica = !use_reader || s_chain_check;
                 MrpChainInput ci;
+                auto equipment = equipment_icons::take();
+                if (chain_runs && !prev_chain && !use_replica) ci.equipment = std::move(equipment);
                 ci.start = start;
                 ci.end = end;
                 std::vector<rac1::gs::Gs::SkipRange> skips;
