@@ -42,7 +42,7 @@ void probe(uint16_t port) {
     const OSTime end = OSGetTime() + OSSecondsToTicks(40);
     int got = 0, fails = 0;
     while (OSGetTime() < end) {
-        uint8_t buf[512];
+        uint8_t buf[512 + 8];
         rac::net::Address from;
         const int n = t->receive(from, buf, sizeof buf - 8);
         if (n < 0) {
@@ -56,6 +56,20 @@ void probe(uint16_t port) {
         }
         ++got;
         std::printf("[probe] %d bytes from %s\n", n, from.to_string().c_str());
+        if (n > 6 && std::memcmp(buf, "burst:", 6) == 0) {  // ("burst:<count>": that many 1200-byte datagrams back at once, as a state transfer sends)
+            buf[n] = 0;
+            const int count = std::atoi(reinterpret_cast<const char*>(buf) + 6);
+            static uint8_t big[1200];
+            int ok = 0;
+            const OSTime t0 = OSGetTime();
+            for (int i = 0; i < count; ++i) {
+                std::memcpy(big, &i, 4);
+                if (t->send(from, big, sizeof big)) ++ok;
+            }
+            std::printf("[probe] burst: %d of %d sent in %lld us\n", ok, count, static_cast<long long>(OSTicksToMicroseconds(OSGetTime() - t0)));
+            std::fflush(stdout);
+            continue;
+        }
         uint8_t out[520];
         std::memcpy(out, "echo:", 5);
         std::memcpy(out + 5, buf, static_cast<size_t>(n));
