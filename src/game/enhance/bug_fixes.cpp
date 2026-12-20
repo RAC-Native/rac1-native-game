@@ -6,6 +6,7 @@
 // To add a fix: a number in bug_fixes.h, a row in FIXES (its preferences key, its name and help texts), its test
 // bug_fix_on(n) where the game should change, and its section in docs/advanced.md "Bug Fixes".
 #include <game/hero/hero.h>
+#include <game/enhance/ee_text.h>  // (the menus' strings as the PS2's bytes)
 #include <game/hero/hero_state.h>
 #include <game/enhance/bug_fixes.h>
 
@@ -248,14 +249,7 @@ uint32_t bug_fixes_text(int32_t id) {
     const int32_t i = id - TEXT_FIRST;
     if (i < 0 || i >= T_COUNT || g_advanced_disabled) return 0;
     const uint32_t at = STRINGS + static_cast<uint32_t>(i) * STRING_SIZE;
-#if defined(__WIIU__)
-    ee_zero(at, STRING_SIZE);  // (the PS2's bytes: a big-endian host's words hold them swizzled, ee_memory.h)
-    ee_copy_in(at, texts()[i], std::min<size_t>(std::strlen(texts()[i]), STRING_SIZE - 1));
-#else
-    char* p = static_cast<char*>(ee_ram_ptr(at));
-    std::strncpy(p, texts()[i], STRING_SIZE - 1);
-    p[STRING_SIZE - 1] = 0;
-#endif
+    ee_put_text(at, texts()[i], STRING_SIZE);
     return at;
 }
 

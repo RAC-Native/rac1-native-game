@@ -1,4 +1,5 @@
 #include <game/enhance/options_ui.hpp>
+#include <game/enhance/ee_text.h>  // (the menus' strings as the PS2's bytes)
 // The Display and Graphics pages and the new game's mode popup (see graphics.h). Not a port: everything here is
 // new, written on top of the original's menu data
 // so that the pages look and behave like the game's own.
@@ -1495,31 +1496,11 @@ uint32_t graphics_text(int32_t id) {
         else if (k == RT_HELP_NOW) s = what + " " + rt[gs_.rp_pause ? 5 : 6];
         else s = what + " " + rt[gs_.rp_pause ? 5 : 7];  // (Later's help, the one shown first: the pause menu's warning too)
         const uint32_t at = R_STRINGS + R_OFFSETS[k];
-#if defined(__WIIU__)
-#if defined(RAC1_EE_WORDS_BE)
-        // (a big-endian host keeps native words: the text's bytes put at their places, as strncpy pads them with zeros)
-        const uint32_t size = R_OFFSETS[k + 1] - R_OFFSETS[k];
-        std::string text(size, '\0');
-        std::strncpy(text.data(), s.c_str(), size - 1);
-        ee_copy_in(at, text.data(), size);
-#else
-        char* p = static_cast<char*>(ee_ram_ptr(at));
-        const uint32_t size = R_OFFSETS[k + 1] - R_OFFSETS[k];
-        std::strncpy(p, s.c_str(), size - 1);
-        p[size - 1] = 0;
-#endif
-#else
-        char* p = static_cast<char*>(ee_ram_ptr(at));
-        const uint32_t size = R_OFFSETS[k + 1] - R_OFFSETS[k];
-        std::strncpy(p, s.c_str(), size - 1);
-        p[size - 1] = 0;
-#endif
+        ee_put_text(at, s, R_OFFSETS[k + 1] - R_OFFSETS[k]);
         return at;
     }
     if (id == TEXT_FIRST + T_GRID_MENUS) {  // (its own place, GRID_NAME)
-        char* p = static_cast<char*>(ee_ram_ptr(GRID_NAME));
-        std::strncpy(p, GRID_TEXTS[std::min(lwu(0x0015ed88), 5u)][0], 0x3f);
-        p[0x3f] = 0;
+        ee_put_text(GRID_NAME, GRID_TEXTS[std::min(lwu(0x0015ed88), 5u)][0], 0x40);
         return GRID_NAME;
     }
     if (id >= DETAIL_FIRST && id < DETAIL_FIRST + 4) {
@@ -1547,14 +1528,7 @@ uint32_t graphics_text(int32_t id) {
         slot = string_slot(k);
     }
     const uint32_t at = STRINGS + static_cast<uint32_t>(slot) * STRING_SIZE;
-#if defined(__WIIU__)
-    ee_zero(at, STRING_SIZE);  // (the PS2's bytes: a big-endian host's words hold them swizzled)
-    ee_copy_in(at, s.c_str(), std::min<size_t>(s.size(), STRING_SIZE - 1));
-#else
-    char* p = static_cast<char*>(ee_ram_ptr(at));
-    std::strncpy(p, s.c_str(), STRING_SIZE - 1);
-    p[STRING_SIZE - 1] = 0;
-#endif
+    ee_put_text(at, s.c_str(), STRING_SIZE);
     return at;
 }
 

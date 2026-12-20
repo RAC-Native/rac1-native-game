@@ -1,4 +1,5 @@
 #include <game/enhance/options_ui.hpp>
+#include <game/enhance/ee_text.h>  // (the menus' strings as the PS2's bytes)
 // The update notice and the main menu's "Updates" ("Aggiornamenti") page (see update_notice.h).
 // Not a port: everything here is new, written on top of the original's menu data so that the panels look
 // and behave like the game's own pages.
@@ -462,17 +463,8 @@ uint32_t update_notice_text(int32_t id) {
                 break;
             default: break;
         }
-#if defined(__WIIU__)
-        const uint32_t at = U_STRINGS + static_cast<uint32_t>(k) * U_STRING_SIZE;
-        ee_zero(at, U_STRING_SIZE);
-        ee_copy_in(at, s.c_str(), std::min<size_t>(s.size(), U_STRING_SIZE - 1));
-        return at;
-#else
-        char* p = static_cast<char*>(ee_ram_ptr(U_STRINGS + static_cast<uint32_t>(k) * U_STRING_SIZE));
-        std::strncpy(p, s.c_str(), U_STRING_SIZE - 1);
-        p[U_STRING_SIZE - 1] = 0;
+        ee_put_text(U_STRINGS + static_cast<uint32_t>(k) * U_STRING_SIZE, s, U_STRING_SIZE);
         return U_STRINGS + static_cast<uint32_t>(k) * U_STRING_SIZE;
-#endif
     }
     if (id < TEXT_FIRST || id >= TEXT_FIRST + I_COUNT || !st_.offered) return 0;
     const int32_t k = id - TEXT_FIRST;
@@ -497,17 +489,8 @@ uint32_t update_notice_text(int32_t id) {
         case I_HELP_SKIP: s = fill(t[o.development ? T_SKIP_COMMITS : T_SKIP_RELEASE]) + " " + how + "."; break;
         default: break;
     }
-#if defined(__WIIU__)
-    const uint32_t at = STRINGS + static_cast<uint32_t>(k) * STRING_SIZE;
-    ee_zero(at, STRING_SIZE);
-    ee_copy_in(at, s.c_str(), std::min<size_t>(s.size(), STRING_SIZE - 1));
-    return at;
-#else
-    char* p = static_cast<char*>(ee_ram_ptr(STRINGS + static_cast<uint32_t>(k) * STRING_SIZE));
-    std::strncpy(p, s.c_str(), STRING_SIZE - 1);
-    p[STRING_SIZE - 1] = 0;
+    ee_put_text(STRINGS + static_cast<uint32_t>(k) * STRING_SIZE, s, STRING_SIZE);
     return STRINGS + static_cast<uint32_t>(k) * STRING_SIZE;
-#endif
 }
 
 }  // namespace rac1
