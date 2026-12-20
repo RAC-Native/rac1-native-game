@@ -8,8 +8,8 @@
 #include <runtime/gs/gs_memory.h>
 #include <runtime/kernel/ee_memory.h>
 #include <runtime/vu/vu1.h>
-#if defined(__WIIU__)
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
+#if RAC1_WIIU_VIEW
 #include <game/ovl/shadows_vu1.h>
 #endif
 #include <platform/core_timeline.h>
@@ -46,7 +46,7 @@ using gs::Vertex;
 using gs::Vu7Batch;
 using gs::Vu7Vertex;
 
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
 // orig: (host) a doubleword of EE / VU memory: host-native 32-bit words, the low one first (ee_memory.h; the same on a
 // little-endian host)
 uint64_t r64(const uint8_t* p) {
@@ -196,7 +196,7 @@ public:
     void read(const Capture& c) {
         const MrpChainInput& in = c.in;
         in_ = &in;
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
         ctl::chain_begin();  // ((2026-10-30) the cores' timeline, the Wii U's timing: the reading's start and its time by kind)
         t_read0_ = std::chrono::steady_clock::now();
         np_ = 0;  // (the primitives of the reading before kept to be made again: their vertices' memory - new_prim)
@@ -212,7 +212,7 @@ public:
         frame.fx_mark = frame.moby_mark = SIZE_MAX;
         frame.fx_external = !in.fx.empty() || (!in.vu7.empty() && in.vu7_kind != 0);
         frame.tags = frame.skipped_tags = frame.program_runs = frame.flips = frame.dropped_3d = 0;
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
         frame.regs_at_ok = false;
 #endif
         tag_left_ = 0;
@@ -275,7 +275,7 @@ public:
                     tag_regs_ = saved->tag_regs;
                     saved.reset();
                 }
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
                 if (in.regs_tag != 0 && !in_sub && !drop && !frame.regs_at_ok && addr == (in.regs_tag & 0x01fffff0u)) {  // (the registers before this tag)
                     std::memcpy(frame.regs_at, regs, sizeof regs);
                     frame.regs_at_ok = true;
@@ -299,7 +299,7 @@ public:
                     if (!skip_started_[k]) {  // the range's VU1 program starts, once: the double buffer flipped
                         skip_started_[k] = true;
                         const MrpChainInput::Skip& r = in.skips[k];
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
                         if (r.moby && frame.moby_mark == SIZE_MAX) frame.moby_mark = np_;
                         if (r.host_3d != 0) {  // the host's 3D in the primitives' order, with context 1's state now
                             if (scr_prim_ >= 0) screen_picture();
@@ -321,7 +321,7 @@ public:
                             s.zbuf = regs[0x4e];
                             s.xyoffset = regs[0x18];
                             p.fx_id = r.host_3d;
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
 #else
                             frame.prims.push_back(std::move(p));
 #endif
@@ -345,7 +345,7 @@ public:
                     buf_.assign(16, 0);
                     std::memcpy(buf_.data() + 8, t + 8, 8);
                     if (d != nullptr) buf_.insert(buf_.end(), d, d + static_cast<size_t>(qwc) * 16);
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
                     vif_stream(buf_.data(), static_cast<uint32_t>(buf_.size()), 8u);
 #else
                     vif_stream(buf_.data(), static_cast<uint32_t>(buf_.size()));
@@ -355,7 +355,7 @@ public:
             });
         if (scr_prim_ >= 0) screen_picture();
         if (saved != nullptr) mem.undo_end();  // (a chain that ended inside a substitute)
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
         prims_end();
         frame_hash();
         in_ = nullptr;
@@ -368,7 +368,7 @@ public:
     // vu1::StartObserver (this thread's program starts): program 7's batch in a vu7 range kept as the program finds it
     void before(vu1::Vu1& vu, uint32_t start, uint64_t hash) override;
     void after(vu1::Vu1&, uint32_t, uint64_t) override {
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
         if (vu7_req_set_) vu7_host_after();
 #endif
         vu7_drop_ = false;
@@ -377,7 +377,7 @@ public:
     }
 
 private:
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
     // (RAC1_WIIU_VU7_HOST, shadows_vu1.h) the kept batch's request to program 7's port, taken back after its start
     Vu7HostRequest vu7_req_;
     bool vu7_req_set_ = false;
@@ -404,7 +404,7 @@ private:
     bool vu7_drop_ = false;
     bool kicks_dropped_ = false;  // a program outside the ranges runs: its kicks read for the GS registers only
     long scr_prim_ = -1;
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
     // ((2026-10-31) the primitives without an allocation each: frame.prims' elements made again from one reading to the next (their
     // vertices' vectors keep their memory), those past the reading's count kept aside, not freed)
     size_t np_ = 0;
@@ -472,7 +472,7 @@ private:
                 }
             }
         }
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
         if (fx_now_ != 0 && frame.fx_mark == SIZE_MAX) frame.fx_mark = np_;
 #else
         if (fx_now_ != 0 && frame.fx_mark == SIZE_MAX) frame.fx_mark = frame.prims.size();
@@ -555,7 +555,7 @@ void Reader::mscal(uint32_t code) {
     const bool range = (fx_now_ != 0 || vu7_now_) && !sub_drop_ && !sub_skip_;
     kicks_dropped_ = !range;
     ++frame.program_runs;
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
     const uint64_t t0 = ctl::now();  // ((2026-10-30) the Wii U's timing: the run's time by program, its kicks apart)
     {
         const ctl::CatScope cs(range ? ctl::kCatVuRange : ctl::kCatVuOther);
@@ -649,7 +649,7 @@ void Reader::gif(const uint8_t* p, uint32_t qwc) {
             }
         } else {
             const uint32_t take = std::min(tag_left_, qwc - i);
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
             const ctl::CatScope cs(ctl::kCatXfer);
 #endif
             const rac1::prof::PartTimer part(rac1::prof::kPartChainUploads);
@@ -684,7 +684,7 @@ void Reader::packed(const uint8_t* q, uint32_t d) {
         break;
     }
     case 0xa: cur_.fog = (w3 >> 4) & 0xff; break;
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
     case 0xe: write_reg(byte_at(q, 8), r64(q)); break;
 #else
     case 0xe: write_reg(q[8], r64(q)); break;
@@ -721,7 +721,7 @@ void Reader::write_reg(uint32_t reg, uint64_t v) {
     }
     case 0x53:  // TRXDIR: host -> local
         if (field(v, 0, 2) == 0) {
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
             const ctl::CatScope cs(ctl::kCatXfer);
             gs::local_memory().transfer_start();
             if (in_->scr_bw != 0) screen_transfer(field(regs[0x50], 32, 14));
@@ -741,7 +741,7 @@ void Reader::write_reg(uint32_t reg, uint64_t v) {
 
 // orig: (host)
 void Reader::vertex_kick(const Vertex& vin, bool draw) {
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
     if (vu7_drop_ && vu_kick_ && !kicked_done_ && !frame.vu7_batches.empty()) {  // (a kept batch's strip as the program kicked it: its ADC flags)
 #else
     if (vu7_drop_ && vu_kick_ && !frame.vu7_batches.empty()) {  // (a kept batch's strip as the program kicked it: its ADC flags)
@@ -772,7 +772,7 @@ void Reader::vertex_kick(const Vertex& vin, bool draw) {
     if (draw && type != 0 && vu_kick_ && kicks_dropped_) ++frame.dropped_3d;
     if (keep) {
         if (scr_prim_ >= 0) screen_picture();  // (the frame's picture put back before this primitive)
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
         Primitive& p = new_prim();
 #else
         Primitive p;
@@ -831,7 +831,7 @@ void Reader::vertex_kick(const Vertex& vin, bool draw) {
                     const int idx = l - lo - 1;
                     if (idx >= 0 && idx < 3) {
                         p.mip_tex0[idx] = level_tex0(l);
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
                         const ctl::CatScope cs(ctl::kCatTex);
 #endif
                         p.mip_tex[idx] = mem.texture_at_kick(p.mip_tex0[idx], s.texa);
@@ -839,7 +839,7 @@ void Reader::vertex_kick(const Vertex& vin, bool draw) {
                 }
                 s.tex0 = level_tex0(lo);
             }
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
             const ctl::CatScope cs(ctl::kCatTex);
 #endif
             p.tex = mem.texture_at_kick(s.tex0, s.texa);
@@ -855,7 +855,7 @@ void Reader::vertex_kick(const Vertex& vin, bool draw) {
         p.layer = layer_now_;
         p.hud = hud_now_;
         p.proj = proj_now_;
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
 #else
         frame.prims.push_back(std::move(p));
 #endif
@@ -874,7 +874,7 @@ void Reader::screen_transfer(uint32_t dbp) {
     const MrpChainInput& in = *in_;
     const uint32_t blocks = in.scr_bw * 64 * in.scr_h * 4 / 256;
     if (dbp < in.scr_bp || dbp >= in.scr_bp + blocks || scr_prim_ >= 0) return;
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
     scr_prim_ = static_cast<long>(np_);
     Primitive& p = new_prim();
 #else
@@ -885,7 +885,7 @@ void Reader::screen_transfer(uint32_t dbp) {
     p.v[1].x = static_cast<float>(in.scr_bw * 64);
     p.v[1].y = static_cast<float>(in.scr_h);
     p.st.frame = (in.scr_bp / 32) | (static_cast<uint64_t>(in.scr_bw) << 16);
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
 #else
     scr_prim_ = static_cast<long>(frame.prims.size());
     frame.prims.push_back(std::move(p));
@@ -895,7 +895,7 @@ void Reader::screen_transfer(uint32_t dbp) {
 // orig: (host)
 void Reader::screen_picture() {
     const MrpChainInput& in = *in_;
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
     const ctl::CatScope cs(ctl::kCatTex);
 #endif
     frame.prims[static_cast<size_t>(scr_prim_)].tex = gs::local_memory().picture_ct32(in.scr_bp, in.scr_bw, in.scr_bw * 64, in.scr_h);
@@ -913,7 +913,7 @@ void Reader::before(vu1::Vu1& vu, uint32_t start, uint64_t hash) {
     const VUState& st = vu.st;
     auto q = [&st](uint32_t a) { return &st.mem[(a & 0x3ffu) << 4]; };
     const uint32_t x = st.xtop;
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
     const uint64_t tag = r64(q(x));
 #else
     uint64_t tag;
@@ -945,7 +945,7 @@ void Reader::before(vu1::Vu1& vu, uint32_t start, uint64_t hash) {
         s.dthe = regs[0x45];
         s.xyoffset = regs[0x18 + ctx];
         if (field(prim, 4, 1) != 0) {
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
             const ctl::CatScope cs(ctl::kCatTex);
 #endif
             tex = gs::local_memory().texture_at_kick(s.tex0, s.texa);
@@ -954,7 +954,7 @@ void Reader::before(vu1::Vu1& vu, uint32_t start, uint64_t hash) {
     };
     state_of(tag, b.st, b.tex, &b.mip);
     if (start == 0xe) {
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
         const uint64_t ft = r64(reinterpret_cast<const uint8_t*>(&st.vf[31].u[0]));
 #else
         uint64_t ft;
@@ -993,7 +993,7 @@ void Reader::before(vu1::Vu1& vu, uint32_t start, uint64_t hash) {
         frame.vu7_verts.push_back(v);
     }
     if (scr_prim_ >= 0) screen_picture();
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
     Primitive& p = new_prim();  // (its place in the primitives' order)
 #else
     Primitive p;  // (its place in the primitives' order)
@@ -1006,10 +1006,10 @@ void Reader::before(vu1::Vu1& vu, uint32_t start, uint64_t hash) {
     p.wide = sub_wide_;
     p.vu = true;
     p.vu_start = start;
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
     frame.vu7_batches.push_back(std::move(b));
     vu7_drop_ = true;
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
     // (RAC1_WIIU_VU7_HOST: 0 off - the default until checked on the console -, 1 the flags on the host and the program on the last
     // three vertices, 2 both and compared: shadows_vu1.h)
     static const int host_mode = [] {
@@ -1026,9 +1026,9 @@ void Reader::before(vu1::Vu1& vu, uint32_t start, uint64_t hash) {
 #endif
 }
 
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
 // orig: (host) the request's outcome: mode 1, the host's flags become the batch's (the program ran on its last three vertices, whose
-// own flags are compared with the host's last two); mode 2, the host's against the whole program's. A line every 2,000 batches.
+// own flags are compared with the host's last two); mode 2, the host's against the whole program's. A line every 2,000 batches (100 on the PC).
 void Reader::vu7_host_after() {
     vu7_req_set_ = false;
     shadows_vu1_host_request(nullptr);
@@ -1052,7 +1052,12 @@ void Reader::vu7_host_after() {
             if (d != 0) ++diff, diff_flags += d;
         }
     }
+    // (a line every 2,000 batches; the PC's view, RAC1_WIIU_VIEW_PC: every 100, so that a level with few batches still says its totals)
+#if defined(__WIIU__)
     if (batches % 2000 == 0)
+#else
+    if (batches % 100 == 0)
+#endif
         std::printf("[vu7-host] mode %d: %llu batches, %llu taken, %llu replaced; %llu of another size, %llu with kicked[1] apart, %llu differing "
                     "(%llu flags)\n", vu7_req_.mode, static_cast<unsigned long long>(batches), static_cast<unsigned long long>(taken),
                     static_cast<unsigned long long>(replaced), static_cast<unsigned long long>(sized), static_cast<unsigned long long>(first_diff),
@@ -1124,7 +1129,11 @@ void Reader::frame_hash() {
     mixv(frame.regs_at_ok);
     if (frame.regs_at_ok) mix(frame.regs_at, sizeof frame.regs_at);
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_read0_).count();
+#if defined(__WIIU__)
     const vu1::LookupStats ls = vu1::lookup_stats();
+#else
+    const struct { uint32_t misses = 0; uint64_t hashed_bytes = 0; } ls;  // (the PC's view: the engine counts the lookups on the Wii U only)
+#endif
     std::fprintf(out, "%llu %zu %zu %016llx (kicks read without their vertices so far: %llu; ports' lookups so far %u, %llu KB hashed; the reading %.3f ms)\n",
                  static_cast<unsigned long long>(readings_), frame.prims.size(), frame.vu7_batches.size(), static_cast<unsigned long long>(h),
                  static_cast<unsigned long long>(vu7_kicks_), ls.misses, static_cast<unsigned long long>(ls.hashed_bytes / 1024), ms);
@@ -1362,7 +1371,7 @@ void mrp_chain_clear() {
     g_reader.frame.vu7_verts.clear();
     g_reader.frame.fx_mark = g_reader.frame.moby_mark = SIZE_MAX;
     g_reader.frame.fx_external = false;
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
     g_reader.frame.regs_at_ok = false;
 #endif
 }

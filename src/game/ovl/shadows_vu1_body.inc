@@ -208,7 +208,7 @@ void clip_plane(VUState& s, int c, bool neg, int16_t ret, uint32_t both, uint32_
 
 
 // orig: 0x0010e818 (the program; shadows_vu1 runs it with the exact or the fast lane rules)
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
 // (host, the Wii U: shadows_vu1_host_request) the ADC flags 0xe leaves in a batch of n vertices at XTOP x: vertex k > 0 disabled when
 // FCAND 0x02fbef finds a side's bit in the CLIP of k, k - 1 or k - 2, each CLIP of the vertex's clip-space position made as the
 // program makes it (xform with vf22..vf25, the same lane rules); vertex 0 never. The CLIPs run as the program's (k = 1 reads the flags

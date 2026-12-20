@@ -6,12 +6,13 @@
 // instead as a fan clipped in clip space.
 #ifndef RAC1_GAME_OVL_SHADOWS_VU1_H
 #define RAC1_GAME_OVL_SHADOWS_VU1_H
+#include <game/render/wiiu_view.h>
 
 #include <runtime/vu/vu_interpreter.h>
 
 #include <cstdint>
 #include <functional>
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
 #include <vector>
 #endif
 
@@ -22,7 +23,7 @@ void shadows_vu1(VUState& vu, uint32_t start, const std::function<void(uint32_t)
 // Registers it with the VU1 backend (by the hash of its code: runtime/vu/vu1.h).
 void shadows_vu1_register();
 
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
 // (host, the Wii U's chain reader; RAC1_WIIU_VU7_HOST) A batch the reader keeps (the MRP draws it from its input) needs from the
 // program only its strip's ADC flags and the GS state its kicks leave. With a request set on the calling thread, the thread's
 // next start at 0xc / 0xe (the fast rules on):

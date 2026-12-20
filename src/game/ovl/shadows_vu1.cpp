@@ -13,7 +13,8 @@
 // clipped fans' GIF tag, w the screen scale k, 0x3ad / 0x3ae vf29 / vf30 the screen scale /
 // offset, 0x3af vf7 (fog min, max)); 0x3b3 the clipper's saved vi6 / vi7 / vi15 / Q, 0x3b4 /
 // 0x3cd its two polygon buffers, 0x3e6 its GIF packet (the fan's tag, then its vertices).
-#if defined(__WIIU__)
+#include <game/render/wiiu_view.h>
+#if RAC1_WIIU_VIEW
 //
 // (host, 2026-10-31) The program's instructions are in shadows_vu1_body.inc, compiled twice: with the exact lane rules (`exact`, the
 // port as it always ran) and with the same rules decided on the FPU (`fast`, vu1_fast.inc: the Wii U's default, RAC1_VU1_FAST); both
@@ -23,8 +24,8 @@
 
 #include <game/ovl/ovl_common.h>
 #include <runtime/vu/vu1.h>
-#if defined(__WIIU__)
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
+#if RAC1_WIIU_VIEW
 #include <platform/per_thread.h>
 #endif
 
@@ -41,7 +42,7 @@ namespace {
 
 constexpr int X = 1, Y = 2, Z = 4, W = 8, XY = X | Y, XYZ = X | Y | Z, ZW = Z | W, XW = X | W, YW = Y | W, YZW = Y | Z | W, XYZW = 15;
 
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
 #include <game/ovl/vu1_fast.inc>
 
 namespace exact {
@@ -51,7 +52,7 @@ namespace exact {
 float op(const VUVector& v, int l) { return vuc(u2f(v.u[l])); }
 float opf(float f) { return vuc(f); }
 void put(VUVector& d, int l, float r) { d.u[l] = f2u(vuc(r)); }
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
 #else
 // orig: (helper) ADD / SUB (vectors), ADDbc / SUBbc / MULbc (a broadcast operand)
 void add(VUVector& d, const VUVector& a, const VUVector& b, int m) {
@@ -106,7 +107,7 @@ uint32_t fmin(uint32_t a, uint32_t b) {
     const int32_t x = static_cast<int32_t>(a), y = static_cast<int32_t>(b);
     return static_cast<uint32_t>((x < 0 && y < 0) ? std::max(x, y) : std::min(x, y));
 }
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
 // orig: (helper) a w lane's max / min with a broadcast lane (b's lane l)
 void maxw(VUVector& d, const VUVector& b, int l) { d.u[3] = fmax(d.u[3], b.u[l]); }
 void miniw(VUVector& d, const VUVector& b, int l) { d.u[3] = fmin(d.u[3], b.u[l]); }
@@ -120,7 +121,7 @@ void ftoi(VUVector& d, float scale) {
         const uint32_t u = f2u(f);
         d.u[l] = (u & 0x7f800000u) >= 0x4f000000u ? ((u & 0x80000000u) != 0 ? 0x80000000u : 0x7fffffffu) : static_cast<uint32_t>(static_cast<int32_t>(f));
     }
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
 #else
 }
 // orig: (helper)
@@ -139,7 +140,7 @@ void clipw(VUState& s, const VUVector& v) {
     }
     s.clipflag = c & 0xffffff;
 }
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
 // orig: (helper) DIV Q, a.la / b.lb (by zero: the signed largest float)
 void divq(VUState& s, const VUVector& av, int la, const VUVector& bv, int lb) {
     const uint32_t a = av.u[la], b = bv.u[lb];
@@ -154,7 +155,7 @@ void divq(VUState& s, uint32_t a, uint32_t b) {
     if (y == 0.0f) s.q = u2f(((a ^ b) & 0x80000000u) != 0 ? 0xff7fffffu : 0x7f7fffffu);
     else s.q = vuc(x / y);
 }
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
 // orig: (helper) the w lane copied (a result of the ops: a zero or a normal number)
 void cpw(VUVector& d, const VUVector& s) { d.u[3] = s.u[3]; }
 
@@ -230,12 +231,19 @@ void cpw(VUVector& d, const VUVector& s) { d.f[3] = s.f[3]; }
 
 }  // namespace
 
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
 namespace {
+#if defined(__WIIU__)
 platform::PerThread<Vu7HostRequest*> g_vu7_req;
+Vu7HostRequest*& vu7_slot() { return g_vu7_req.get(); }
+#else
+// (the PC's view, RAC1_WIIU_VIEW_PC: thread_local as the PC has it)
+thread_local Vu7HostRequest* g_vu7_req = nullptr;
+Vu7HostRequest*& vu7_slot() { return g_vu7_req; }
+#endif
 // (host) the request's start, 0xc / 0xe with the fast rules (shadows_vu1.h); true: the program ran on the last three vertices
 bool host_start(VUState& s, uint32_t start, const std::function<void(uint32_t)>& kick) {
-    Vu7HostRequest*& slot = g_vu7_req.get();
+    Vu7HostRequest*& slot = vu7_slot();
     Vu7HostRequest* r = slot;
     slot = nullptr;
     if (r == nullptr || r->mode == 0) return false;
@@ -278,12 +286,12 @@ bool host_start(VUState& s, uint32_t start, const std::function<void(uint32_t)>&
 }  // namespace
 
 // orig: (host) see shadows_vu1.h
-void shadows_vu1_host_request(Vu7HostRequest* r) { g_vu7_req.get() = r; }
+void shadows_vu1_host_request(Vu7HostRequest* r) { vu7_slot() = r; }
 #endif
 
 // orig: 0x0010e818 (exact or fast: RAC1_VU1_FAST, vu1_fast.inc)
 void shadows_vu1(VUState& s, uint32_t start, const std::function<void(uint32_t)>& kick) {
-#if defined(__WIIU__)
+#if RAC1_WIIU_VIEW
     if ((start == 0xc || start == 0xe) && vu1_fast_mode() == 1 && host_start(s, start, kick)) return;
 #endif
     switch (vu1_fast_mode()) {

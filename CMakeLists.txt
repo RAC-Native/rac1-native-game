@@ -82,6 +82,12 @@ find_package(OpenGL REQUIRED)
 # ---- third-party libraries (THIRD_PARTY_NOTICES.md) ----
 # kept in third_party/: glad (a generated loader), 989snd (OpenGOAL's, adapted), gamecontrollerdb (data), stb_vorbis
 # (the level composer's Ogg Vorbis decoder)
+# (testing, 2026-12-20) the Wii U port's view of the chain reader and of program 7's port compiled on the PC (src/game/render/wiiu_view.h):
+# RAC1_WIIU_VU7_HOST, RAC1_MRP_CHAIN_HASH and RAC1_VU1_FAST checked headless. OFF (the default) leaves the PC's objects as dev's.
+option(RAC1_WIIU_VIEW_PC "compile the Wii U view of the chain reader and program 7's port on the PC (testing)" OFF)
+if(RAC1_WIIU_VIEW_PC)
+    add_compile_definitions(RAC1_WIIU_VIEW_PC=1)
+endif()
 add_subdirectory(third_party/glad EXCLUDE_FROM_ALL)
 add_subdirectory(third_party/stb_vorbis EXCLUDE_FROM_ALL)
 add_subdirectory(third_party/989snd)
