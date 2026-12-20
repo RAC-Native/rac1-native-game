@@ -4900,6 +4900,11 @@ Parts sim_parts(uint32_t moby_groups) {
         // (EE memory's words as the PS2 has them: the same hash on a machine that keeps them in its own order)
         for (size_t i = 0; i < n; ++i) h = (h ^ b[kWireSwapWords ? (i ^ 3) : i]) * 1099511628211ull;
     };
+    // (bytes already in one order on every machine, not EE words: the IOP's description, the controls' little-endian blob)
+    auto feed_bytes = [&](const uint8_t* b, size_t n) {
+        uint64_t& h = p.hash.back();
+        for (size_t i = 0; i < n; ++i) h = (h ^ b[i]) * 1099511628211ull;
+    };
     auto rd = [](uint32_t a) {
         uint32_t v;
         std::memcpy(&v, ram() + (a & 0x01ffffffu), 4);
@@ -4961,7 +4966,7 @@ Parts sim_parts(uint32_t moby_groups) {
     add("iop");  // (its clock, handlers with their sound ids, voices: 14.20)
     {
         const std::string d = snd989_iop_describe();
-        feed(reinterpret_cast<const uint8_t*>(d.data()), d.size());
+        feed_bytes(reinterpret_cast<const uint8_t*>(d.data()), d.size());
     }
     // the controls state the simulation reads and EE memory does not hold (advanced.cpp's heroes' aim, release, shoulder, mouse pitch,
     // lock frame, kept run frames, weapon keys' edge; quick_rings.cpp's per-player buttons and rings): the canonical bytes of what a
@@ -4973,7 +4978,7 @@ Parts sim_parts(uint32_t moby_groups) {
         std::vector<uint8_t> c;
         advanced_heroes_state(c);
         quick_rings_heroes_state(c);
-        feed(c.data(), c.size());
+        feed_bytes(c.data(), c.size());
     }
     if (say_ranges) ranges_said = true;
     return p;
