@@ -1351,9 +1351,16 @@ Served serve_member(uint8_t member, const std::vector<uint8_t>& req, const Servi
     const StateSource src = state_source(false);  // (the engine's page state, 9.23)
     const std::vector<uint32_t> differ = state_pages_differing(src, req.data() + 8, s.n);
     bool ok = true;
+    // (packed, about 2.3 times smaller, only for a member that agreed engine.state_pack: an older one misreads a packed
+    // block. A guest serving a room's state to another guest sends it through the host: raw, as that guest's agreement is
+    // with the host, not with this machine)
+    const bool packed = (g.session->is_host() || member == kHostMember) && g.session->state_pack_with(member);
+    size_t bytes = 0;
     for (size_t at = 0; at < differ.size() && ok; at += kPagesPerBlock) {
-        const std::vector<uint8_t> body = state_pages_block(src, differ, at, kPagesPerBlock);
+        const std::vector<uint8_t> body = packed ? state_pages_block_packed(src, differ, at, kPagesPerBlock)
+                                                 : state_pages_block(src, differ, at, kPagesPerBlock);
         ok = g.session->send_block(member, kMsgPages, body.data(), body.size());
+        bytes += body.size();
     }
     if (!ok || !g.session->send_block(member, kMsgCard, s.card.data(), s.card.size()) ||
         (g.driver == NetDriver::kHeroes && !g.session->send_block(member, kMsgParts, s.parts.data(), s.parts.size())) ||
@@ -1371,6 +1378,7 @@ Served serve_member(uint8_t member, const std::vector<uint8_t>& req, const Servi
     done.insert(done.end(), s.sound.begin(), s.sound.end());
     g.session->send(member, Channel::kReliable, kMsgDone, done.data(), done.size());
     g.pages_moved += sent;
+    std::printf("[net] member %u: %u pages in %zu KB (%s)\n", static_cast<unsigned>(member), sent, bytes / 1024, packed ? "packed" : "raw");
     return Served::kServed;
 }
 
