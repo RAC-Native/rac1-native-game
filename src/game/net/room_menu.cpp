@@ -23,6 +23,7 @@
 #include <runtime/gs/gs_memory.h>
 #include <runtime/iop/snd989_iop.h>
 #include <runtime/kernel/ee_memory.h>
+#include "wire_le.h"
 
 namespace rac1 {
 extern bool g_menu_room;  // pause_menu.cpp: the menu under way is a room's player's own
@@ -98,8 +99,7 @@ void changes_send() {
         words_read(r.at, r.size, now);
         for (uint32_t o = 0; o < r.size; o += 4) {
             if (std::memcmp(&now[o], &r.before[o], 4) == 0) continue;
-            uint32_t v;
-            std::memcpy(&v, &now[o], 4);
+            const auto v = get_le<uint32_t>(&now[o]);  // (the PS2's bytes, lbu's)
             std::printf("[menu] player %d's menu: %07x = %08x\n", g.player, r.at + o, v);
             const uint64_t value = static_cast<uint64_t>(v) | static_cast<uint64_t>(r.player ? g.player : 0) << 32;
             if (net_play_room_action(kMenuAction, r.at + o, value)) ++n;
