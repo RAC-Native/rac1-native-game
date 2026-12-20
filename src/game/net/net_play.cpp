@@ -1101,6 +1101,37 @@ void guest_send_hashes() {
     }
 }
 
+// testing: RAC1_NET_IOP_DESCRIBE=<from>-<to>[/<every>] or <tick>[,<tick>...]: the game IOP's description (the sim hash's
+// "iop" part, snd989_iop_describe: its tick, handlers, voices and streams) after each of those ticks, on stdout as
+// "[net] iop after tick N: ...": the same moment on every machine, to compare two machines' logs line by line
+void iop_describe_at(uint32_t tick) {
+    static bool read = false;
+    static std::vector<uint32_t> ticks;
+    static uint32_t from = 1, to = 0, every = 1;
+    if (!read) {
+        read = true;
+        if (const char* e = std::getenv("RAC1_NET_IOP_DESCRIBE"); e != nullptr && *e != 0) {
+            const std::string v = e;
+            if (const size_t dash = v.find('-'); dash != std::string::npos) {
+                from = static_cast<uint32_t>(std::strtoul(v.c_str(), nullptr, 10));
+                to = static_cast<uint32_t>(std::strtoul(v.c_str() + dash + 1, nullptr, 10));
+                if (const size_t sl = v.find('/'); sl != std::string::npos) every = std::max(1ul, std::strtoul(v.c_str() + sl + 1, nullptr, 10));
+            } else {
+                for (size_t at = 0; at < v.size();) {
+                    ticks.push_back(static_cast<uint32_t>(std::strtoul(v.c_str() + at, nullptr, 10)));
+                    const size_t comma = v.find(',', at);
+                    if (comma == std::string::npos) break;
+                    at = comma + 1;
+                }
+            }
+        }
+    }
+    const bool in_range = from <= to && tick >= from && tick <= to && (tick - from) % every == 0;
+    if (!in_range && std::find(ticks.begin(), ticks.end(), tick) == ticks.end()) return;
+    std::printf("[net] iop after tick %u: %s\n", tick, snd989_iop_describe().c_str());
+    std::fflush(stdout);
+}
+
 // a frame the state may go over at (the sound driver's reset then stops nothing the game waits for): in play (game mode
 // 0), the dialog stream idle (gemlik_qwark.cpp's test: 0x151720 0, 0x1516ec -1; its state 0x15172a not playing)
 // testing: RAC1_NET_DUMP_TICKS=<tick>[,<tick>...]:<prefix> writes EE RAM and the scratchpad as they are after each of
@@ -2647,6 +2678,7 @@ bool net_game_frame(unsigned long long game_frame) {
     if (g.last_tick >= 0 && g.hashed_tick != g.last_tick) {
         g.hashed_tick = g.last_tick;
         dump_at_tick(static_cast<uint32_t>(g.last_tick));  // (testing: RAC1_NET_DUMP_TICKS)
+        iop_describe_at(static_cast<uint32_t>(g.last_tick));  // (testing: RAC1_NET_IOP_DESCRIBE)
         watch_at_tick(static_cast<uint32_t>(g.last_tick));  // (testing: RAC1_NET_WATCH)
         ring_at_tick(static_cast<uint32_t>(g.last_tick));   // (testing: RAC1_NET_RING)
         // testing: RAC1_NET_LEAVE_AT=<tick> has a guest leave the session after that tick and end its run (the others

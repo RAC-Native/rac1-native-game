@@ -4885,7 +4885,13 @@ Parts sim_parts(uint32_t moby_groups) {
         p.hash.push_back(0xcbf29ce484222325ull);
         p.logged_only.push_back(logged_only);
     };
+    // (testing: RAC1_MULTIHERO_PARTS_RANGES=1, each part's EE ranges once on stderr, for a dump's differences)
+    static bool ranges_said = false;
+    const bool say_ranges = !ranges_said && moby_groups == 0 && std::getenv("RAC1_MULTIHERO_PARTS_RANGES") != nullptr && lw(OV(0x0015f5c4)) == 0 &&
+                            lwu(OV(0x0015ffd8)) != 0;
     auto feed = [&](const uint8_t* b, size_t n) {
+        if (say_ranges && b >= ram() && b < ram() + 0x02000000u)
+            std::fprintf(stderr, "[multihero] part range %s %06x %zx\n", p.names.back().c_str(), static_cast<unsigned>(b - ram()), n);
         uint64_t& h = p.hash.back();
         // (EE memory's words as the PS2 has them: the same hash on a machine that keeps them in its own order)
         for (size_t i = 0; i < n; ++i) h = (h ^ b[kWireSwapWords ? (i ^ 3) : i]) * 1099511628211ull;
@@ -4965,6 +4971,7 @@ Parts sim_parts(uint32_t moby_groups) {
         quick_rings_heroes_state(c);
         feed(c.data(), c.size());
     }
+    if (say_ranges) ranges_said = true;
     return p;
 }
 }  // namespace
