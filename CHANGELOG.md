@@ -6,7 +6,8 @@ What changed in each release. Releases are source only: you build the game with 
 ## Unreleased
 
 ### Menus
-- **The new grid menus are on by default**, and their switch is easy to find: Options > Display > Grid menus (On, Off for
+- **HD Menus** matches the name in RAC2 and RAC3. The same switch covers Display, Graphics, equipment icons and Quick Select. The original lists and artwork remain available with the switch off. Existing `grid_menus` preferences are preserved.
+- **The new grid menus are on by default** in Options > Display > HD Menus (On, Off for
   the original lists; after a restart). It was a row of Advanced on the title screen, off by default: that old setting is
   ignored, so everyone starts on the grids ([details](docs/options-ui.md)).
 - **The grid menus in multiplayer too**: the pause menu of a split screen's players, of Shared rooms and of Co-op online now has

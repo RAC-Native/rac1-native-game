@@ -1,14 +1,29 @@
-# Options and Controls on native/1.0
+# HD Menus
 
-The title and pause menus share the Options grid and the five Controls links. The current disc's list still owns every action. A visual index maps to its original 12-byte entry, keeping the help, picture and action indices in sync. The grids are on by default; Options > Display > Grid menus turns them off (the original lists) after a restart. The setting is this machine's (`grid_menus` in graphics_options.txt), outside the save. Until 2026-12-20 it was Advanced's row 17, off by default: that file's `grid_menus` line is ignored now, so everyone starts on the grids.
+The title and pause menus share the Options grid and the five Controls links. The current disc's list still owns every action. A visual index maps to its original 12-byte entry, keeping the help, picture and action indices in sync. The grids are on by default; Options > Display > **HD Menus** switches between the HD presentation and the original lists after a restart. The setting is this machine's (`grid_menus` in graphics_options.txt), outside the save. Until 2026-12-20 it was Advanced's row 17, off by default: that file's `grid_menus` line is ignored now, so everyone starts on the grids.
+
+## Shared actions and terminology
+
+The same switch is called HD Menus, Menus HD, HD-Menüs, Menús HD and Menu HD in RAC1, RAC2 and RAC3. The setting is independent of the window size and render scale. The key on disk remains `grid_menus`. A missing value enables HD. Existing choices of 0 and 1 still work. In a shared session the same rule as the Options grid applies (see below).
+
+Cross opens links, changes values, detects a controller or assigns a binding. The prompt follows the selected control. Keyboard prompts use the player's first current binding for each action. Triangle goes back one level. In pause, Start resumes play. On Style, L1 and R1 change tabs. The mouse can click the legend and the value arrows. The game's own list handlers still apply settings, scroll the window and request a restart when necessary.
 
 ## Pages
 
 - Title uses nine entries by default. Camera stays in pause, where its game widget exists. Bug Fixes stays directly accessible. Mods adds a fourth row when installed. Updates also remains reachable from the root and goes back to the page that opened it.
-- Pause preserves the original extra actions, including Save, Load and Quit. Its twelve entries plus title and button legend use all fourteen slots.
+- Pause preserves the original extra actions, including Save, Load and Quit. Its thirteen entries, including Multiplayer, use fifteen slots with title and legend.
 - Gameplay uses the existing per-game setting bytes. On title it has its own widget and list in the spare part of ADV at 0xf0800 through 0xf0a0f. Game Version holds the global rows. No save format, engine pin or input mapping has changed.
-- Controls shows Controller, Style, Buttons, Mouse and Feedback. The current host supplies the chosen controller, device, bindings, rebinding status and mouse settings. Buttons scrolls ten rows at a time, keeping the device selector and reset in the same list. Adaptive triggers appear only when the existing host detects support.
+- Controls shows Controller, Style, Buttons, Mouse and Feedback (Vibrazione in Italian, as in RAC2 and RAC3). The current host supplies the chosen controller, device, bindings, rebinding status and mouse settings. Buttons scrolls ten rows at a time, keeping the device selector and reset in the same list. Adaptive triggers appear only when the existing host detects support.
 - Style displays Modern, Third Person and Lock-Strafe, the mode of R&C 3 and Deadlocked ([Advanced](advanced.md)). The tabs are stored aiming values 1 or 2, 0 and 3: Modern's View row, Over the shoulder or Centred, is 1 or 2, its Aim distance goes from 2.5 to 6.0 by halves (Centred: from -0.5 to +3.0 off the follow camera's), its Side offset, over the shoulder alone, from 0.00 to 1.20, and its Aim height from -0.5 to +1.5 by tenths. Lock-Strafe has Buttons, Rotation speed (by fours, 0 to 64), Up/Down, Left/Right, Aim assist and Movement. Up/Down, Left/Right and their values are the disc's own words. Tab names follow the official short forms of R&C 3's Camera Mode (Italian "3a persona"). Left/right on the tabs or L1/R1 changes style immediately. Down enters Movement. Original movement disables modern aiming in the base branch, so Modern and Lock-Strafe cycle between Strafing and RAC 3. Third Person allows all three.
+
+- Display and Graphics use the same metal frame, a scrolling list, a position counter, help and the current actions. A short scale marks continuous values. With Original graphics, only the mode switch is available, so it gets a single centred tile. The native widget handles selection. Under HD Menus Off the original widgets draw their own rows and explanations.
+- Weapons, Gadgets, Items, the Quick Select editor and the in-game ring use newly drawn icons. The focused silhouette lights up yellow. The editor keeps the destination cursor on the ring while the selected source is lit in the grid. A gold rim identifies an upgraded weapon and a green check identifies an equipped item when the game requests that variant.
+
+## Equipment art
+
+The original vector drawings and their exporter live in [tools/equipment_icons.html](../tools/equipment_icons.html). Open it locally in Chromium to preview the silhouettes and save `src/game/render/equipment_masks.inc` after edits. Each mask is 128 × 128. Each 16-bit word stores a run length in the high byte and coverage in the low byte. The compiler checks the length of every mask. Item IDs map directly to cells. Goodies start at 40. Unsupported and special frames keep the disc texture. No external icon pack is required.
+
+When an icon is emitted, the game thread records the sprite's DMA tag with its visual state. The original packets stay intact. The notes move with the current chain to the MRP worker, which tints each variant on first use. Both the pause menu and gameplay begin a new list of notes. The GS reference path, chain comparison mode and classic menus use the original textures.
 
 ## Geometry and animation
 
@@ -31,6 +46,13 @@ For visual checks use private config and card directories. Headless checks requi
 | Return | `RAC1_BOOT=1 RAC1_TITLE_WAIT=5 RAC1_SIM_INPUT=title:dddxddrxt RAC1_FRAMES=520` | Updates returns to its grid tile |
 
 A real pad is needed to validate controller discovery, rumble and adaptive trigger feedback. The keyboard and mouse bindings still use the host's pad abstraction. The mouse works in the grids as in every menu: [The mouse in the menus](menu-mouse.md).
+
+### Equipment and Display
+
+Use identical private settings with `grid_menus 1` and `grid_menus 0` for the two presentations. On Veldin, set `RAC1_LEVEL=0 RAC1_GIVE_FRAME=60 RAC1_GIVE_ITEMS=0xa,0xc,0xf,0xb,0xd,0x10,0x13,0x11`.
+
+- With `RAC1_SIM_INPUT="seq:90+4:st;130-235:t;150-190:ly=-1;194-235:lx=1;255+4:st;365+4:x;480+4:r"`, inspect frames 180, 218, 435 and 510. Compare the RAM hashes with a reference build at the same setting and the classic captures pixel for pixel.
+- With `RAC1_MENU_AT=255 RAC1_SIM_INPUT=menu:ux..rrx..ddddddddddddddd`, check Options, Display and the last row in all five languages. Move either way on the value, restart, and check both the menu and the in-game wheel.
 
 ## Short Triangle press
 
@@ -61,7 +83,7 @@ players, as before (menu_pointer.cpp).
 
 ## Pause rendering regression check
 
-In an isolated English profile with grid menus on, use the OpenGL renderer at 640x480,
+In an isolated English profile with HD Menus on, use the OpenGL renderer at 640x480,
 boot 0, the modern view, `RAC1_MENU_AT=255` and `RAC1_SIM_INPUT=menu:uxxd`.
 Record frames 430 and 431 with `RAC1_SKIP_DBG=1 RAC1_CHAIN_LOG=1`. The middle of
 “Style” should remain visible on both frames. Check the crop at (190,178), 90 by 26
