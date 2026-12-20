@@ -287,7 +287,7 @@ bool mods_settings_dpad(uint32_t w, uint32_t e, uint32_t pressed) {
 void mods_notice_draw() {
     if (!mods_on()) return;  // (a vanilla run: never)
     const std::string s = std::string(texts()[T_NOTICE]) + ": " + std::to_string(mods_active().size());
-    ee_put_text(NOTICE, s.c_str(), 0x3f + 1);
+    ee_put_text(NOTICE, s, 0x40);
     // the small font (effect texture 1, its table 0x1c3150), as the menus' buttons draw it (the GS's alpha blend and test), its
     // shadow first; at the frame's bottom left (0x13e504: the frame's height)
     sub_002a0ba8(0x42, 0x44);
