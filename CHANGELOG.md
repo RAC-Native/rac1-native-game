@@ -13,6 +13,8 @@ What changed in each release. Releases are source only: you build the game with 
 - **The grid menus in multiplayer too**: the pause menu of a split screen's players, of Shared rooms and of Co-op online now has
   the grids instead of the original lists. Online every machine follows the host's choice, taken when the session starts.
 
+- **One chat everywhere online**: the HD box at the window's resolution in the play, the loads, the lobby and the movies, whatever
+  menus you or the host use. The older chat in the HUD and the low resolution one in the movies are gone.
 - **The chat in the play**: a tap on T writes under the small box at the bottom left; T (or Select) held opens the large window, now
   without the darker area behind it. "+ Chat" shows only with the small box. Esc or Enter in the chat no longer opens the pause menu.
 

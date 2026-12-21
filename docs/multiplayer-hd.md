@@ -27,6 +27,7 @@ keyboard and overlay keep their usual controls. The developer build needs
   capture and before screenshots. The published sprite list is guarded by
   the display lock. The 4:3 canvas is centred in a wide viewport and the HUD
   chat follows the HUD's width. The menu models allocate no EE pages.
+* The chat runs with the original menus too: `hd_frame` then keeps the pages and the toasts off.
 
 ## Controls
 
