@@ -1,4 +1,5 @@
 // The mouse in the game's own menus: see src/host/menu_pointer.h and docs/menu-mouse.md. Not a port.
+#include <game/enhance/mp_menu.h>
 #include <host/menu_pointer.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
@@ -305,6 +306,8 @@ void frame(uint32_t ms) {
         } else if ((a & 0xffff0000u) == kRing) {
             sw(s.item.owner + 0x50, a & 7u);
             moby_sound_start(1, 0x11, lwu(s.item.owner + 0x14));
+        } else if ((a & 0xffff0000u) == kMultiplayer) {
+            mp_menu_pointer(a & 0xffffu);
         } else if ((a & 0xffff0000u) == kStyle) {
             options_ui::pointer_style(ms, static_cast<int>(a & 3u));
         }

@@ -31,12 +31,7 @@ int g_env = -1;             // RAC1_MOVIE_SUBTITLES: -1 unset, 0 off, 1 on
 bool g_env_read = false;
 
 // The font, as read at a movie's open (kept for a movie whose open finds none: the last good one)
-struct Font {
-    bool ok = false;
-    uint8_t glyph[256][4] = {};   // u, v, y offset (s8), advance (s8)
-    int tw = 0, th = 0;
-    std::vector<uint32_t> rgba;   // the texture, CT32 (alpha 0..0x80)
-};
+using Font = HostFont;
 Font g_font;
 
 // The open movie's cues (the text already in the game's characters)
@@ -606,4 +601,5 @@ const std::vector<uint8_t>& movie_subtitles_picture(const std::vector<uint8_t>& 
     return g_picture;
 }
 
+bool read_host_font(HostFont& font) { return font_read(font); }
 }  // namespace rac1

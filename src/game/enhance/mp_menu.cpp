@@ -20,6 +20,7 @@
 // EE RAM block MPM (0xda000..0xdf000; 0xdb000.. until the Online page's Independent entry needed two more texts): below the level mods' block (0xdf000, leveldata.cpp), in the PS2 kernel's first
 // megabyte, where nothing of the game or the runtime lives (docs/multiplayer-menus.md 6).
 #include <game/enhance/mp_menu.h>
+#include <game/enhance/options_ui.hpp>
 #include <game/enhance/ee_text.h>  // (the menus' strings as the PS2's bytes)
 
 #include <game/enhance/advanced.h>
@@ -631,6 +632,27 @@ void mp_menu_saved() {
 // host's game (the Save? page follows), the others playing on
 bool mp_menu_quit() { return mp_menu_available() && g_hooks.quit != nullptr && g_hooks.quit(); }
 
+// Observe the existing widget without creating an EE page or changing its selection.
+bool mp_menu_surface(uint32_t ms) {
+    if (!g_hooks.surface || !options_ui::enabled()) return false;
+    const auto p = lwu(ms + 4);
+    MpSurface screen = MpSurface::None;
+    if (p) {
+        for (auto [k, id] : {std::pair{P_MAIN, MpSurface::Main}, {P_ONLINE, MpSurface::Online},
+                             {P_HOST, MpSurface::Host}, {P_JOIN, MpSurface::Browser}, {P_LOBBY, MpSurface::Room},
+                             {P_PAUSE, MpSurface::Pause}, {P_GAME, MpSurface::Game}, {P_PLAYERS, MpSurface::Local},
+                             {P_SPLIT, MpSurface::Split}, {P_SETTINGS, MpSurface::Settings},
+                             {P_CONTROLLERS, MpSurface::Controllers}, {P_NETPLAYERS, MpSurface::Players}})
+            if (p == page_at(k) && page_in_ee(k)) screen = id;
+    }
+    const auto widget = screen == MpSurface::None ? 0u : lwu(p + 0x40);
+    g_hooks.surface(screen, widget ? lw(widget + 0x40) : 0, widget);
+    return screen != MpSurface::None;
+}
+void mp_menu_pointer(uint32_t action) {
+    if (g_hooks.pointer) g_hooks.pointer(action);
+}
+
 void mp_menu_set_hooks(const MpMenuHooks& h) { g_hooks = h; }
 bool mp_menu_available() { return g_hooks.state != nullptr && g_hooks.choose != nullptr; }
 uint32_t mp_menu_overlay_text() { return TEXT_PLACES.at[I_OVER]; }
@@ -924,7 +946,7 @@ bool mp_menu_choice(uint32_t w) {
                 break;
             }
             g_for = 2;
-            g_host_mode = sel;  // (0 co-op, 1 free, 2 independent: title_host)
+            g_host_mode = g_hooks.host_mode ? g_hooks.host_mode(sel) : sel;  // (0 co-op, 1 free, 2 independent: title_host)
             game_entries(page_at(P_HOST));
             std::printf("[mp] main menu: Host %s chosen\n", g_host_mode == 0 ? "together" : g_host_mode == 1 ? "free" : "independent");
             break;

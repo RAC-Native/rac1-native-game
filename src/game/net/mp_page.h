@@ -46,6 +46,9 @@ void chat_keys(host_input::HostState& devices, bool may_open);
 // what is said over the game (who joined, who paused, free mode's pause and Vendor), in the HUD's boxes and letters: called in
 // the frame's 2D pass through g_frame_overlay_hook (frame_stages.h)
 void page_overlay_draw();
+// Composite the immutable host panel after the game picture, before screenshots.
+void page_present(int w, int h, int x, int y, int vw, int vh);
+void mix_menu_audio(int16_t* out, float* hp, int channels, int frames);
 // inside the host's ImGui frame: the page, when open
 void page_draw(bool tests);  // (tests: the debug tools are on, F4 opens it)
 
