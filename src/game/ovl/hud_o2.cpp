@@ -5,6 +5,7 @@
 // 0x17e660: x, y, and a velocity x, y. The globals 0x15f750.. are the HUD data's layout numbers
 // (three bubble tiers, a count, the frame's size and two ratios) read from the level's data.
 #include <game/math/vecmath.h>
+#include <game/ovl/frame_stages.h>
 #include <game/ovl/hud_o2.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
@@ -35,6 +36,17 @@ int32_t rem_s(int32_t a, int32_t b) { return b != 0 ? a % b : 0; }
 // the tier bound of bubble `i` (start: 10 / 20; the draw and the update: 10 / 30)
 // orig: (helper) repeated in 0x00236268 / 0x00236458
 float tier_start(int32_t i) { return i < 10 ? lwc1(TIER_A) : (i < 20 ? lwc1(TIER_B) : lwc1(TIER_C)); }
+
+// the blink at frame `frame`: in the last third of the air a square wave of the frame counter
+// orig: (helper) repeated in 0x002365a8
+int32_t low_air_blink(uint32_t e, int32_t frame) {
+    if (!(lw(e + 0x74) * 3 < 0x2711)) return 0;
+    const int32_t sec = frame_scale_i(1);
+    const float t = frame_scale_f(u2f(0x3f400000u));
+    const int32_t thr = float_to_int(t * u2f(0x42700000u));
+    const int32_t per = float_to_int(int_to_float(sec) * u2f(0x42700000u));
+    return rem_s(frame, per) < thr ? 1 : 0;
+}
 }  // namespace
 
 // The 100 bubbles' table: each one's x at random inside its tier's width, y inside a slice of the
@@ -79,6 +91,9 @@ void hud_o2_start(uint32_t e) {
 // orig: 0x00236458
 void hud_o2_update(uint32_t e) {
     hud_plain_update(e);
+    // (host, several heroes: the low air's sound from here, each player's own in its turn. The draw is each machine's for the
+    // hero it shows, and the sound started there was in that machine's game alone: the sounds' slots parted over the network)
+    if (g_hud_draw_hook != nullptr && low_air_blink(e, lw(FRAME) - 1) == 0 && low_air_blink(e, lw(FRAME)) == 1) hero_sound_start(0xb, 0);
     int32_t a1 = lw(FRAME) % 2;
     uint32_t rec = BUBBLES + (static_cast<uint32_t>(a1) << 4);
     if (!(a1 < 100)) return;
@@ -143,23 +158,9 @@ int32_t hud_o2_draw(uint32_t e) {
     const int32_t x1 = x0 + ((-1 < wb ? wb : wb + 0x3f) >> 6);
     const int32_t y1 = y0 + ((-1 < hb ? hb : hb + 0xff) >> 8);
     gs_flat_rect(x0, y0, x1, y1, 0x80684c2fu, 1);
-    // the blink: in the last third of the air two square waves of the frame counter
-    int32_t s1 = 0, s0 = 0;
-    if (lw(e + 0x74) * 3 < 0x2711) {
-        const int32_t sec = frame_scale_i(1);
-        const float t = frame_scale_f(u2f(0x3f400000u));
-        const int32_t thr = float_to_int(t * u2f(0x42700000u));
-        const int32_t per = float_to_int(int_to_float(sec) * u2f(0x42700000u));
-        s1 = rem_s(lw(FRAME) - 1, per) < thr ? 1 : 0;
-    }
-    if (lw(e + 0x74) * 3 < 0x2711) {
-        const int32_t sec = frame_scale_i(1);
-        const float t = frame_scale_f(u2f(0x3f400000u));
-        const int32_t thr = float_to_int(t * u2f(0x42700000u));
-        const int32_t per = float_to_int(int_to_float(sec) * u2f(0x42700000u));
-        s0 = rem_s(lw(FRAME), per) < thr ? 1 : 0;
-    }
-    if (s1 == 0 && s0 == 1) hero_sound_start(0xb, 0);
+    // the blink, and its sound as it lights (host: with several heroes the update starts it)
+    const int32_t s1 = low_air_blink(e, lw(FRAME) - 1), s0 = low_air_blink(e, lw(FRAME));
+    if (s1 == 0 && s0 == 1 && g_hud_draw_hook == nullptr) hero_sound_start(0xb, 0);
     const float k16 = u2f(0x41800000u), k32 = u2f(0x42000000u);
     int32_t frame = hud_frame(lw(e), s0);
     suck_camera_23bac0(static_cast<uint32_t>(frame), static_cast<uint32_t>(lw(xy) + lh(e + 0x48)),
