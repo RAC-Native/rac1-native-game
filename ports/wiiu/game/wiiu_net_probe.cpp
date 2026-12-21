@@ -1,6 +1,10 @@
 // RAC1_WIIU_UDP_PROBE=<port>: testing the console's sockets before the game, through the engine's UdpTransport (rac/net):
 // it opens <port> (IPv6 first, as the lobby does, then IPv4), answers every datagram with "echo:" + it for 20 s, and logs
 // each step. A PC sends with: python3 -c "import socket;s=socket.socket(2,2);s.settimeout(2);s.sendto(b'hi',('<ip>',<port>));print(s.recvfrom(99))"
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -38,6 +42,19 @@ void probe(uint16_t port) {
         std::printf("[probe] IPv4 open: %s (%s)\n", t ? "ok" : "refused", err.c_str());
     }
     if (!t) return;
+    // the sizes a UDP socket's buffers take (one past the console's limit is refused, not capped)
+    if (const int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP); s >= 0) {
+        for (const int which : {SO_RCVBUF, SO_SNDBUF}) {
+            int was = 0;
+            socklen_t len = sizeof was;
+            getsockopt(s, SOL_SOCKET, which, &was, &len);
+            std::printf("[probe] %s: %d by default;", which == SO_RCVBUF ? "SO_RCVBUF" : "SO_SNDBUF", was);
+            for (int size = 4 << 20; size >= 16 << 10; size /= 2)
+                std::printf(" %dK %s", size >> 10, setsockopt(s, SOL_SOCKET, which, &size, sizeof size) == 0 ? "ok" : "no");
+            std::printf("\n");
+        }
+        close(s);
+    }
     std::printf("[probe] listening on port %u\n", static_cast<unsigned>(t->local_address().port));
     const OSTime end = OSGetTime() + OSSecondsToTicks(40);
     int got = 0, fails = 0;
