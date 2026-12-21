@@ -1626,7 +1626,7 @@ void chat_keys(host_input::HostState& devices, bool may_open) {
 
 bool page_typing() { return hd.keys.has_value() || steady_ms() < g_typing_until; }
 void page_char(uint32_t c, bool repeat) {
-    if (hd.keys) return hd_char(c);
+    if (hd.keys) return hd_char(c, repeat);
     if (g_chat_box.typing()) return g_chat_box.type(c, repeat);
     if (!page_typing() || c < ' ' || c >= 0x7f) return;
     std::lock_guard<std::mutex> lock(g_typed_mutex);
