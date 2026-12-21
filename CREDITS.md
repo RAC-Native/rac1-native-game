@@ -14,8 +14,8 @@ repositories. The copyright lines already published stay in each LICENSE, as the
 
 ## Contributors
 
-Thanks to everyone who sent fixes, opened issues and tested builds, among them CDCast, Igynx and MJorink (fixes in
-rac1-native-game). The full list is in each repository's git history and on its GitHub contributors page.
+Thanks to everyone who reported issues, sent fixes and tested builds: they are listed on each repository's
+GitHub contributors page and in its git history.
 
 Third-party code and its licences are listed in each repository's THIRD_PARTY_NOTICES.md (or README, where there is
 none). Ratchet & Clank and its games belong to their owners; these repositories contain none of the games' assets or
