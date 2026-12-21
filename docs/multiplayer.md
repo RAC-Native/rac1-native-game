@@ -27,6 +27,23 @@ the player you bring (your weapons, bolts, health); New Game brings a new player
 Joining a **Free** game: the host's campaign (its unlocks and progress) replaces yours for that game. Each player
 keeps their own health.
 
+## Online settings and recovery
+
+Your aim, movement, lock-on, camera and quick-select choices follow your hero. You can change them
+in your own pause menu while playing Co-op or sharing a planet. HD Menus, device bindings, vibration,
+adaptive triggers and the volume mix stay on your machine. Use matching game builds on both PCs.
+
+If the game is waiting for another player, press **Ctrl+Shift+F12** or **Start+Select+L1+R1** together
+to leave. This also closes a game you host. The shortcut works while the game can still sample input,
+including a held network tick.
+
+Co-op and Shared run on a temporary card. A completed multiplayer save creates a recovery file in
+`<saves directory>/multiplayer-recovery/saveN.r1s` on the machine that saved. Both hosts and guests
+can use the keep-progress prompt after disconnecting. For recovery after a crash, start the game with
+`RAC1_SAVE_FORMAT=r1s` and `RAC1_SAVES_DIR` pointing to the **multiplayer-recovery** directory.
+Use **Load Game** to select the slot. Remove both overrides before returning to your normal saves.
+This recovers completed saves only. Leaving, joining or repairing a desync does not create a checkpoint.
+
 ## Getting a build with multiplayer
 
 Multiplayer is built only from a development branch of this repository, with the CMake option `-DRAC1_NET_LOBBY=ON`

@@ -123,6 +123,8 @@ void style_pop() {
 
 void recent_add(bool code, const std::string& what);  // (U5, below)
 
+std::atomic<bool> emergency_leave{false};
+
 void do_open() {
     Lobby& p = lobby();
     p.open_this_game();
@@ -308,6 +310,16 @@ void script_step(unsigned long long frames) {
         if (pr.action == "open") g_open = true;
         else if (pr.action == "close") g_open = false;
         else if (pr.action == "room-pause") room_pause_set(true, "script");
+        else if (pr.action == "pilot-helmet") {
+            // Gaspar incident replay. Use the same slot request and numbered
+            // action as a private menu, never inject on the other machine.
+            const auto ps = net_play_status();
+            if (ps.my_player > 0 && lw(0x15ed84) == 9) {
+                const uint64_t value = (uint64_t(ps.my_player) << 32) | 7;
+                if (net_play_room_action(kMenuAction, 0x13f350 + 0x20b8 + 8, value))
+                    std::printf("[mp] Gaspar helmet requested by hero %d\n", ps.my_player);
+            }
+        }
         else if (pr.action == "room-menu") room_menu_open(net_play_status().my_player);
         else if (pr.action == "room-map") room_menu_open(net_play_status().my_player, 0xa);
         else if (pr.action == "room-resume") room_pause_set(false, "script");
@@ -342,6 +354,8 @@ void script_step(unsigned long long frames) {
         else if (pr.action == "private") lobby().listed = false;
         else if (pr.action == "lan-on") lobby().lobby->browse_lan(true);
         else if (pr.action.rfind("save:", 0) == 0) do_choose_save(std::atoi(pr.action.c_str() + 5));
+        else if (pr.action == "resume-solo") mp_menu_left(false);
+        else if (pr.action == "escape-net") emergency_leave = true;
         else if (pr.action == "leave") do_close_or_leave();
         else if (pr.action.rfind("local:", 0) == 0) {  // (G3: local:<players>[:<layout>], at once: a frame in play)
             const char* c = std::strchr(pr.action.c_str() + 6, ':');
@@ -1362,6 +1376,10 @@ void page_char(uint32_t c, bool repeat) {
     g_typed.emplace_back(1, static_cast<char>(c));
 }
 void page_key(int key, int mods, const char* (*clipboard)()) {
+    if (key == GLFW_KEY_F12 && (mods & GLFW_MOD_CONTROL) && (mods & GLFW_MOD_SHIFT)) {
+        emergency_leave = true;
+        return;
+    }
     if (hd.keys) return hd_key(key, mods, clipboard);
     if (!page_typing()) return;
     std::string t;
@@ -1378,6 +1396,22 @@ void page_key(int key, int mods, const char* (*clipboard)()) {
     std::lock_guard<std::mutex> lock(g_typed_mutex);
     g_typed.push_back(std::move(t));
 }
+// Read before menu ownership or lockstep. Held game frames still sample the pad.
+static bool escape_network(const uint8_t packet[6]) {
+    const bool chord = (packet[0] & 0x09) == 0 && (packet[1] & 0x0c) == 0;  // Start+Select+L1+R1
+    const bool timeout = net_play_abort_pending();
+    if (!emergency_leave.exchange(false) && !chord && !timeout) return false;
+    Lobby& p = lobby();
+    if (!timeout && !net_play_active() && !p.rejoin && p.wait == Lobby::Wait::kNo && !net_play_travelling() &&
+        p.lobby->state() == LobbyState::kIdle) return false;
+    g_rejoin_at = 0;
+    net_play_go_cancel();
+    net_play_hold(false);
+    do_close_or_leave();
+    std::printf("[mp] emergency disconnect\n");
+    return true;
+}
+
 void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mode) {
     // (the lobby pumped here when nothing else does: a headless run has no debug menu to call lobby_frame each host frame;
     // not with the scripted lobby, RAC1_NET_AUTO, which drives the same lobby its own way)
@@ -1386,6 +1420,7 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
     g_lobby_pumped = false;
     prefs_read();
     script_step(game_frame);
+    if (escape_network(packet)) return;
     hd_frame(game_frame, packet, game_mode);
     {  // (this machine's own pad's Cross, before the network's records: a shared pause menu's choice is this machine's then)
         g_page_frame = game_frame;
@@ -1578,6 +1613,7 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
 
 // The chat while the game runs a blocking loop (a level's load, a movie of the disc): page_pad is not called then
 void page_held(unsigned long long game_frame, uint8_t packet[6], bool boot) {
+    if (escape_network(packet)) return;
     hd_frame(game_frame, packet, boot ? -1 : 0);
     chat_step(game_frame);
 }

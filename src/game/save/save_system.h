@@ -39,6 +39,9 @@
 
 namespace rac1::save_system {
 
+void online_begin();
+void online_end();
+
 enum class Format : uint8_t {
     Card,  // save<N>.bin and save<N>.pc on the card folder
     R1s,   // <saves dir>/save<N>.r1s

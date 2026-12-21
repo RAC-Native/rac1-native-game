@@ -3,6 +3,7 @@
 #include <game/save/save_system.h>
 
 #include <game/enhance/advanced.h>
+#include <game/enhance/online_options.hpp>
 #include <game/lib/libmc.h>
 #include <game/ovl/memory_card.h>
 #include <game/ovl/memory_card_ops.h>
@@ -19,6 +20,7 @@
 #include <cstdio>
 #include <fstream>
 #include <iterator>
+#include <optional>
 
 namespace rac1::save_system {
 
@@ -67,6 +69,49 @@ struct Menus {
     SlotFiles before;       // the slot written's files before (put back when it cannot be stored)
 };
 Menus g_m;
+std::optional<Menus> offline;
+
+// Personalise the *copy*. Changing the card's live bytes would make the next
+// read produce different data on each peer. Resolve record ids through this
+// overlay's save list so PAL and NTSC use the same path.
+bool personalize(SlotFiles& f) {
+    save_r1s::Save save;
+    if (!save_r1s::decode_bin(f.bin_bytes, save, "recovery") ||
+        (f.pc && !save_r1s::decode_pc(f.pc_bytes, save, "recovery"))) return false;
+    if (!online::coupled) return true;
+    const auto& hero = online::owner;
+    for (auto& item : save.settings)
+        if (item.bytes.size() == 1) online::save_value(item.id, item.bytes[0]);
+    save.quick_rings.clear();
+    save_r1s::Item rings{save_r1s::kItemQuickRings, {1, 0}};
+    rings.bytes.insert(rings.bytes.end(), hero.rings.begin(), hero.rings.end());
+    save.quick_rings.push_back(std::move(rings));
+    for (uint32_t p = OV(0x001845c0); lw(p) != 0; p += 16) {
+        const uint32_t base = lwu(p);
+        for (auto& record : save.career) {
+            if (record.id != lwu(p + 8)) continue;
+            const auto replace = [&](uint32_t at, uint32_t value) {
+                if (at < base || at - base + 4 > record.bytes.size()) return;
+                for (uint32_t k = 0; k < 4; ++k) record.bytes[at - base + k] = static_cast<uint8_t>(value >> (k * 8));
+            };
+            for (int i = 0; i < 3; ++i) replace(0x15eddc + 4 * i, hero.style[11 + i]);
+            replace(0x15edec, online::device.music);
+            replace(0x15edf0, online::device.effects);
+        }
+    }
+    f.pc = true;
+    return save_r1s::encode_bin(save, f.bin_bytes) && save_r1s::encode_pc(save, f.pc_bytes);
+}
+
+void recover(int slot, SlotFiles f) {
+    if (!offline || !f.bin || slot < 0 || slot >= kSlots) return;
+    // Only completed saves reach here. slot_store validates the game records,
+    // stages a replacement and keeps a backup. Never mirror deletes or imports.
+    std::string dir = ee_text(DIR);
+    if (!dir.empty() && dir.front() == '/') dir.erase(0, 1);
+    if (dir.empty() || !personalize(f) || !slot_store(saves_dir() / "multiplayer-recovery", dir, slot, f))
+        std::fprintf(stderr, "[saves] cannot update multiplayer recovery slot %d\n", slot);
+}
 
 uint32_t rec(uint32_t field) { return S + static_cast<uint32_t>(lw(S + 0xc4) * 0xb8) + field; }  // orig: (host) the port's record
 int32_t slot_of() { return lw(rec(0x14)); }                                                       // orig: (host)
@@ -156,7 +201,9 @@ int32_t file_close() {
 // orig: (host) a slot's files stored into its .r1s; false (a line said) when they were not
 bool store_slot(int slot) {
     if (g_m.store == slot) g_m.store = -1;
-    g_m.stored = !g_m.game_dir.empty() && slot_store(saves_dir(), g_m.game_dir, slot, g_m.slots[static_cast<size_t>(slot)]);
+    const auto& files = g_m.slots[static_cast<size_t>(slot)];
+    if (offline) recover(slot, files);
+    g_m.stored = offline || (!g_m.game_dir.empty() && slot_store(saves_dir(), g_m.game_dir, slot, files));
     return g_m.stored;
 }
 
@@ -296,7 +343,7 @@ void step(uint32_t st, uint32_t sp) {
             sw(rec(0x14), static_cast<uint32_t>(-2));
             for (int n = 0; n < kSlots; ++n) {
                 g_m.slots[static_cast<size_t>(n)] = SlotFiles{};
-                if (!g_m.game_dir.empty()) slot_store(saves_dir(), g_m.game_dir, n, SlotFiles{});
+                if (!offline && !g_m.game_dir.empty()) slot_store(saves_dir(), g_m.game_dir, n, SlotFiles{});
             }
             stop();
             return;
@@ -593,8 +640,31 @@ void step(uint32_t st, uint32_t sp) {
 }  // namespace
 
 // orig: (host) see save_system.h
+void online_begin() {
+    if (offline) return;
+    offline = g_m;
+    mc_net_isolate();
+}
+
+void online_end() {
+    if (offline) g_m = std::move(*offline);
+    offline.reset();
+    mc_net_unmount();
+}
+
 bool items_write(int slot, const std::vector<uint8_t>& bytes) {
-    if (format() != Format::R1s) return mc_card_file_write(items_path(slot), bytes);
+    if (format() != Format::R1s) {
+        const auto path = items_path(slot);
+        if (!mc_card_file_write(path, bytes)) return false;
+        if (offline) {
+            SlotFiles f;
+            f.bin = mc_card_file_read(path.substr(0, path.size() - 3) + ".bin", f.bin_bytes);
+            f.pc = true;
+            f.pc_bytes = bytes;
+            recover(slot, f);
+        }
+        return true;
+    }
     if (slot < 0 || slot >= kSlots || !g_m.inserted) return false;
     SlotFiles& f = g_m.slots[static_cast<size_t>(slot)];
     if (!f.bin) return false;

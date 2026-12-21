@@ -62,6 +62,7 @@ Card g_card;
 Pending g_mc;
 // the network's card (mc_net_*): the card this machine had, put back at the session's end
 Card g_net_saved;
+Pending g_net_pending;
 bool g_net_mounted = false;
 
 // orig: (host) the time a file is stamped with: the console clock's (the network's, the same on every machine) when fixed
@@ -672,6 +673,14 @@ std::vector<uint8_t> mc_net_image() {
 }
 
 // orig: (host)
+void mc_net_isolate() {
+    if (g_net_mounted) return;
+    g_net_saved = g_card;
+    g_net_pending = g_mc;
+    g_card.host.clear();
+    g_net_mounted = true;
+}
+
 bool mc_net_mount(const std::vector<uint8_t>& image) {
     Reader r{image};
     if (r.u32() != kNetCardMagic) return false;
@@ -709,8 +718,7 @@ bool mc_net_mount(const std::vector<uint8_t>& image) {
     p.result = static_cast<int32_t>(r.u32());
     if (!r.ok) return false;
     c.host.clear();  // (in memory only: nothing written to this machine's card folder)
-    if (!g_net_mounted) g_net_saved = g_card;
-    g_net_mounted = true;
+    mc_net_isolate();
     g_card = std::move(c);
     g_mc = p;
     return true;
@@ -722,7 +730,7 @@ void mc_net_unmount() {
     g_card = std::move(g_net_saved);
     g_card.seen = false;  // (a card put in again: the game reads its slots, instead of the host's it knows)
     g_net_saved = Card{};
-    g_mc = Pending{};
+    g_mc = g_net_pending;
     g_net_mounted = false;
 }
 

@@ -1,5 +1,8 @@
 // src/game/net/players.cpp - see players.h. Host code, no game function.
 #include "players.h"
+#ifdef RAC1_NET_LOBBY
+#include "profile.h"
+#endif
 #include "net_play.h"  // (net_play_active: menu_leave_hook)
 #include "progress_map.h"  // (Shared mode's counters in the net state)
 #include "wire_le.h"  // (the network's and the part's bytes in one order on every machine)
@@ -195,9 +198,7 @@ const Range kList[] = {
     // player took up became the other's too, with the wrong moby and animation layer for it)
     {0x00141660u, 0x10, false, "the worn items", 0, false},
     {0x0015ed8cu, 0xc, false, "the last item, the wrench and the pack", 0, false},
-    // (Options > Camera, vertical 0x15eddc and horizontal 0x15ede0: each player's own. Shared, every player turned the camera
-    // as the host had set it: Daino plays Reversed, Ania Normal, 19/12. A machine's own values come in by its menu's action
-    // at the play's start, net_play.cpp own_options_frame)
+    // The local split layout. Online profile::swap installs all three camera values last.
     {0x0015eddcu, 8, false, "options: the camera's vertical and horizontal", 0, false},
     // (the class of the item in hand: the game keeps one at a time, loaded in turn in two buffers at *0x173e10
     // (item_class_load). Shared, a player's new item was loaded over the one in the other's hand, and its moby drawn with
@@ -1261,9 +1262,11 @@ void item_class_in_place() {
     sw(OV(0x00197300) + ci * 4, at);
     sw(OV(0x0019a280) + ci * 4, lwu(at + 0x2c));
 }
-// player p's own options (docs/multi-hero-n.md 20) in place or back out: a split screen's players on this machine alone, as
-// online the options are the session's, the same for every hero
+// Split screen swaps local preferences. Online uses only confirmed owner input.
 void options_swap(const Player& p) {
+#ifdef RAC1_NET_LOBBY
+    if (online::coupled) return profile::swap(p.number);
+#endif
     bool local = players_local_count() >= 2;
     for (const Player& q : g.ex) local = local && q.source != Source::kNet;
     if (local || advanced_options_in() == p.number) advanced_options_swap(p.number);
@@ -4811,7 +4814,10 @@ int players_device_listening() { return g_device_listen.load(); }
 int players_view_drawn() { return g.on == 1 && g.one_drawing ? g.view : 1; }
 void players_local_chosen() { g_lead_chosen = host_input::g_last_device; }
 // the player whose vibration the pad in use gets when the machine has one player: over the network its own
-int players_pad_player() { return g.on == 1 && players_local_count() < 2 && g.view >= 2 ? g.view : 1; }
+int players_pad_player() {
+    if (g.net_me != 0) return g.net_me;
+    return g.on == 1 && players_local_count() < 2 && g.view >= 2 ? g.view : 1;
+}
 int players_device(int player) { return player >= 1 && player <= kMaxPlayers ? g_device_shown[player].load() : 0; }
 
 void players_net_split(const std::vector<int>& players) {
@@ -4980,6 +4986,13 @@ Parts sim_parts(uint32_t moby_groups) {
         quick_rings_heroes_state(c);
         feed_bytes(c.data(), c.size());
     }
+#ifdef RAC1_NET_LOBBY
+    if (online::coupled) {
+        add("hero_profiles");
+        const auto profiles = profile::confirmed();
+        feed_bytes(profiles.data(), profiles.size());
+    }
+#endif
     if (say_ranges) ranges_said = true;
     return p;
 }
@@ -5834,7 +5847,7 @@ struct Take {
         return v;
     }
 };
-constexpr uint64_t kNetStateVersion = 7;  // (7: Shared mode's counters of bolts and ammo, progress_map_state. 6: a room's movie shown, 15.19. 5: the controls state of the heroes and of the quick rings, the host statics the simulation reads, 13.3. 4: the holds (a moby that put a hero in state 0x72, whose it is) and the scripted camera's kept pvars, 27. 3: who is down and since when, player 1 as it lay: a resync comes at any time, 25. 2: the cameras' records, work blocks and look counters, the worn items and the HUD in the contexts)
+constexpr uint64_t kNetStateVersion = 8;  // (8: confirmed hero profiles. 7: Shared mode's counters of bolts and ammo, progress_map_state. 6: a room's movie shown, 15.19. 5: the controls state of the heroes and of the quick rings, the host statics the simulation reads, 13.3. 4: the holds (a moby that put a hero in state 0x72, whose it is) and the scripted camera's kept pvars, 27. 3: who is down and since when, player 1 as it lay: a resync comes at any time, 25. 2: the cameras' records, work blocks and look counters, the worn items and the HUD in the contexts)
 }  // namespace
 
 std::vector<uint8_t> players_net_state() {
@@ -5890,6 +5903,9 @@ std::vector<uint8_t> players_net_state() {
     controls.clear();
     quick_rings_heroes_state(controls);
     put_bytes(b, controls);
+#ifdef RAC1_NET_LOBBY
+    put_bytes(b, profile::confirmed());
+#endif
     // (6: a room's movie shown, 15.19: who joins mid-movie holds its object and its owner as the others do, and sees it from there)
     const State::RoomMovie& r = g.rm;
     for (uint64_t v : {uint64_t(r.on), uint64_t(r.owner), uint64_t(r.moby), uint64_t(r.sector), uint64_t(r.size), uint64_t(r.track),
@@ -5995,6 +6011,9 @@ bool players_set_net_state(const std::vector<uint8_t>& b) {
     g.uid5_kept = t.bytes();
     ee_words_from_wire(g.uid5_kept.data(), g.uid5_kept.size());
     const std::vector<uint8_t> adv = t.bytes(), rings = t.bytes();
+#ifdef RAC1_NET_LOBBY
+    const auto profiles = t.bytes();
+#endif
     uint64_t rv[11];
     for (uint64_t& x : rv) x = t.u64();
     const std::vector<uint8_t> counters = t.bytes();
@@ -6026,6 +6045,9 @@ bool players_set_net_state(const std::vector<uint8_t>& b) {
         std::fprintf(stderr, "[multihero] the host's controls state is not one this build reads (%zu + %zu bytes): refused\n", adv.size(), rings.size());
         return false;
     }
+#ifdef RAC1_NET_LOBBY
+    if (!profile::restore(profiles)) return false;
+#endif
     std::fprintf(stderr, "[multihero] the extra players' state taken from the host (%zu bytes, %llu players)\n", b.size(),
                  static_cast<unsigned long long>(n));
     return true;

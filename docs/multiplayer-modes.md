@@ -471,18 +471,39 @@ preferences file not read); a windowed one reads `~/.config/rac1-native/advanced
 headless guest (or two players with different files) played two different games: the "P1 freeze" runs (w1 / w2) showed
 the difference between windowed and headless was the settings, not split screen.
 
-### 13.2 The rule: the host's settings are the session's
+### 13.2 Online ownership and diagnostics
 
-- The settings' bytes live in the game's memory (0xf0000.., the Bug Fixes' 0xf1000..), so the state transfer already
-  brings the host's to every guest; what was missing was the switch outside memory and the file.
-- The lobby's game settings get byte 2: the host's "every enhancement off" (`settings_of`, net_lobby.cpp). A host now
-  always sends three bytes (byte 1 drop-in 0 / 1); a guest of an older build reads bytes 0 and 1 as before.
-- A synced guest (every driver but Free) calls `advanced_net_begin(byte 2)` at `net_play_start`: it takes the host's
-  switch, does not read its own preferences over the transferred bytes, and does not write them to its file (a row
-  changed in its menu while online is the session's only). `advanced_net_end` at the session's end puts back its own
-  switch and reads its own file again.
-- Free mode keeps each machine's own settings: each plays its own world (section 12).
-- Single player and the host: unchanged.
+Co-op and Shared rooms use three distinct sources of settings.
+
+| Source | Contents | Lifetime |
+| --- | --- | --- |
+| Local device | HD Menus, physical bindings, vibration, adaptive triggers, music and effects | Stays on this machine. Only the resulting inputs cross the network. The audio mirror scales the reference mix. |
+| Hero | Aim style and offsets, movement, ring count, lock layout, speed, inversion and assist, both camera axes and camera speed, rings two and three | Each 15-byte pad record carries 14 choice bytes and 16 ring slots. The primary ring is part of the player's inventory. |
+| World | Game version rules, fixes, cutscene rules and world pause policy | The simulation uses the same rules on every peer. Independent games have separate worlds. |
+
+`src/game/net/profile.cpp` captures the owner before accepting pages. A private menu updates the
+owner each frame. `apply_records` maps each confirmed input slot to a hero using the current room
+leader. The confirmed profiles enter the simulation checksum and version 8 hero snapshots. Pending
+edits stay with their owner, even if a repair arrives before their input tick. The slot exchange also
+moves direct mouse input and weapon key edges. The lock camera's spring state travels with its hero.
+
+On a held tick the input loop remains live. The playing watchdog allows 15 seconds without tick progress,
+the transfer phases 60 seconds each, and travel or lobby holds 90 seconds. A room can leave earlier when
+its existing presence check detects a missing leader. These limits operate between frames. A blocked
+driver call or a process crash still requires relaunch. See [online recovery](multiplayer.md#online-settings-and-recovery).
+A completed local card operation is the durability boundary. A recovery copy has no distributed commit or
+automatic host election.
+
+The log records required capabilities, game version, commit, simulation ID, room leader, member, slot map
+and phase duration. Set `RAC1_NET_EXEC_TRACE=1` for executed ticks and `RAC1_NET_PROFILE_TRACE=1` for
+applied hero settings. On a mismatch each side sends the components for the reported tick as reliable
+blocks. The default comparison interval is 60 ticks.
+
+Run `python3 tests/net/online_profiles.py BUILD/rac1-native ASSETS --baseline DEV_BINARY` from the
+game checkout with local game data and debug tools. The paired cases start two processes on loopback,
+force a mismatch at tick 780, and swap hosting roles in a new session. The edit fixture exercises the
+private menu's state capture directly. The Gaspar case sends hero two's Pilot's Helmet request through
+the ordinary numbered action path. Use `--case` to run a single case.
 
 ### 13.3 Each hero's own controls state
 
