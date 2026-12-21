@@ -111,7 +111,9 @@ GameLobbyHooks hooks() {
     h.level_name = [](int32_t level) { return level >= 0 && level < 19 ? std::string(txt_level(level)) : std::string(); };
     h.server_override = []() -> std::optional<std::string> {
         if (const char* v = std::getenv("RAC1_NET_SERVER")) return v;
+#if !defined(__WIIU__)  // (the Wii U's game always runs headless, without the desktop's window: the player's server there too)
         if (std::getenv("RAC1_HEADLESS") != nullptr) return "";  // (a test run reaches no server unless told)
+#endif
         return std::nullopt;
     };
     h.log = [](const std::string& line) {
