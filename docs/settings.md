@@ -73,7 +73,7 @@ row changes only what the host draws, never the game's state.
 | Level of Detail | Original, Low, Medium, High, Maximum | Original |
 | Texture Detail | Full, Original (PS2) | Full |
 | Detail layers | Off, On after restart with a [local pack](mods.md#optional-local-detail-layers) | Off |
-| HD Menus | On, Off: the [new menus and equipment icons](options-ui.md), or the original lists and icons after a restart. This machine's choice, `grid_menus` in graphics_options.txt | On |
+| HD Menus | On, Off: the [new menus](options-ui.md), or the original lists after a restart. This machine's choice, `grid_menus` in graphics_options.txt | On |
 
 - **The frame-rate cap** only paces the picture. The game itself always runs at 60 frames a second,
   and the port draws one picture per game frame (there is no interpolation between them): a host

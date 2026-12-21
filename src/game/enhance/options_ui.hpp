@@ -4,6 +4,11 @@
 
 namespace rac1::options_ui {
 bool enabled();
+bool asking();
+uint32_t screen_answer(uint32_t key, uint32_t affirmative);
+void screen_choices(uint32_t key, int y);
+void end_answer();
+uint32_t answer(uint32_t ms, uint32_t buttons);
 struct Box {
     int x, y, w, h;
 };

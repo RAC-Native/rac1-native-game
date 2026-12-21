@@ -806,7 +806,7 @@ bool overlay_frame() {
             if (g_menu_updated_hook != nullptr) g_menu_updated_hook();  // (host: a split screen's menus)
             menu_draw_mode3();
             break;
-        case 4: pad_read_packet(0x0013c940, g_host_pad_packet, 6); menu_pointer::screen_frame(); screen_update(); screen_draw_mode4(); break;
+        case 4: pad_read_packet(0x0013c940, g_host_pad_packet, 6); screen_update(); screen_draw_mode4(); break;
         case 5:  // (the vendor screens; enhancement: the Vendor's "All Ammo" entry's input, vendor_buy_all.h)
             pad_read_packet(0x0013c940, g_host_pad_packet, 6);
             menu_pointer::vendor_frame();  // enhancement: the mouse (src/host/menu_pointer.h)

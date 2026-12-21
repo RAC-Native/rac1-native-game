@@ -2,7 +2,6 @@
 // pause_menu_pages.h).
 #include <host/menu_pointer.h>  // (enhancement: the mouse in the menus)
 #include <game/hero/inventory.h>
-#include <game/render/equipment_icons.h>
 #include <game/lib/libc.h>
 #include <game/ovl/ovl_reloc.h>
 #include <host/level_slots.h>
@@ -153,8 +152,6 @@ int32_t menu_quick_draw(uint32_t w) {
             continue;
         }
         const int32_t f = hud_frame(lhu(OV(0x00179ac0) + static_cast<uint32_t>(item * 0x4c) + 0x38), inventory_view().gold[static_cast<uint32_t>(item)] != 0 ? 4 : 0);
-        // Only the source grid lights up. The pulse above identifies the destination slot.
-        equipment_icons::item(lwu(OV(0x001611c0)), item, false, false, inventory_view().gold[static_cast<uint32_t>(item)] != 0);
         hud_sprite(f, cvt_w_s(x) - 0x11, cvt_w_s(y) - 0x11, 0x20, 0x20, 0x80);
     }
     hud_sprite(hud_frame(0xe99e, 0), 8, 0x27, 0x20, -0x20, 0x80);

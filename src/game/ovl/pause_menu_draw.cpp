@@ -16,7 +16,6 @@
 #include <game/ovl/moby_pass.h>
 #include <game/ovl/pause_menu.h>
 #include <game/port_stubs.h>
-#include <game/render/equipment_icons.h>
 
 namespace rac1 {
 // (pause_menu.cpp's, declared here: the headers of src/game are the generated code's fingerprint)
@@ -486,7 +485,6 @@ void options_ui::surface(int x, int y, int w, int h, uint32_t d, int pulse) {
 // textures and copied (flag 2 before the mobys' flush, the others after), the panels.
 // orig: 0x002772c0
 void menu_draw(int32_t skip) {
-    equipment_icons::begin();
     sub_00200fd8();
     gs_upload_rows(lwu(MS + 0x10), lw(0x0015ee84), lw(0x0013e504) << 11);
     if (skip != 0) return;

@@ -155,7 +155,6 @@
 #include <setup/setup_manager.h>
 #include <game/render/render_toggles.h>
 #include <game/render/gl_draws.h>
-#include <game/render/equipment_icons.h>
 #include <game/render/render_view.h>
 #include <glm/gtc/type_ptr.hpp>
 #include <game/render/frame_extrap.inc>
@@ -2716,6 +2715,18 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
         // (enhancement, #186: on the hoverboard a held side key steers as the stick pushed to that side)
         if (!rac1::g_advanced_disabled && rac1::hero_mode_now() == rac1::HERO_MODE_BOARD) hi::board_steer_keys(o);
         held = o.held;
+        // Enter and Escape normally share Start. A modal has distinct
+        // accept and cancel actions. Keep a held key out of the parent.
+        static uint16_t dialog_keys = 0;
+        const bool cancel = devices.keys[GLFW_KEY_ESCAPE];
+        const bool accept = devices.keys[GLFW_KEY_ENTER] || devices.keys[GLFW_KEY_KP_ENTER];
+        if (!cancel && !accept) dialog_keys = 0;
+        else if (rac1::options_ui::asking()) dialog_keys = cancel ? 0x10 : 0x40;
+        if (dialog_keys) held = (held & ~0x800u) | (rac1::options_ui::asking() ? dialog_keys : 0);
+        if (rac1::options_ui::asking()) {
+            if (devices.keys[GLFW_KEY_LEFT] || devices.keys[GLFW_KEY_UP]) held |= 0x8000;
+            if (devices.keys[GLFW_KEY_RIGHT] || devices.keys[GLFW_KEY_DOWN]) held |= 0x2000;
+        }
         lx = o.lx;
         ly = o.ly;
         rx = o.rx;
@@ -4554,8 +4565,6 @@ int main(int argc, char** argv) {
                 const bool use_reader = mrp_chain_wanted();
                 const bool use_replica = !use_reader || s_chain_check;
                 MrpChainInput ci;
-                auto equipment = equipment_icons::take();
-                if (chain_runs && !prev_chain && !use_replica) ci.equipment = std::move(equipment);
                 ci.start = start;
                 ci.end = end;
                 std::vector<rac1::gs::Gs::SkipRange> skips;
