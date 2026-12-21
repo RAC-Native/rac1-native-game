@@ -355,6 +355,17 @@ void vendor_frame() {
     press(bits);
 }
 
+void answer_frame(uint32_t owner, bool& yes) {
+    if (!menus_on()) return;
+    auto step = g_menu.step(take(), {owner, yes ? 0 : 1});
+    g_over.store(g_menu.over_item(), std::memory_order_relaxed);
+    if (step.back) press(TRIANGLE);
+    else if (step.item.owner == owner) {
+        if (step.choose || step.confirm) yes = step.item.index == 0;
+        if (step.confirm) press(CROSS);
+    }
+}
+
 void screen_frame(uint32_t accept) {
     if (!menus_on()) return;
     const rac::ui::PointerFrame p = take();

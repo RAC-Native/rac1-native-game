@@ -16,9 +16,11 @@
 #include <game/ovl/pause_menu.h>
 #include <algorithm>
 #include <any>
+#include <atomic>
 #include <cstring>
 
 namespace rac1 {
+uint32_t exit_menu_page();
 int32_t mp_menu_entry_text();  // (mp_menu.cpp)
 }
 
@@ -34,7 +36,18 @@ struct State {
     int section = hub, link = 0, row = 0, top = 0, fade = 0, flight = 0;
     bool first = true;
     int previous = hub;
+    uint32_t question = 0;
+    bool yes = false;
 } ui;
+// Only the existing quit and card widgets can own these two answers.
+// Other pages also use Circle, for example to start without a save.
+std::atomic<bool> keyboard_question{false};
+bool question(uint32_t p) {
+    if (!p) return false;
+    const auto w = lwu(p + 0x40);
+    const auto kind = w ? ovl_code_to_veldin(lwu(w)) : 0;
+    return kind == 0x27c410 || kind == 0x27f700;
+}
 int extra = 0;
 uint32_t options() {
     return ovl_reloc_level() == OVL_FRONT ? OV(0x001b8888) : OV(0x001b4950);
@@ -268,7 +281,49 @@ void controls(uint32_t ms, uint32_t w, uint32_t pad) {
     sound(w, 0);
 }
 }  // namespace
+bool asking() { return keyboard_question.load(std::memory_order_relaxed); }
+
+uint32_t answer(uint32_t ms, uint32_t keys) {
+    if (!ui.question || ui.question != lwu(ms + 4) || !enabled()) return keys;
+    // Keep the original result, card checks and page transitions. Only
+    // translate a fresh accept edge, never repeat a held accept.
+    const auto edge = lwu(0x13c940 + 0x1a4);
+    if (keys & (back | 0xd00)) {
+        ui.yes = false;
+        return keys & (back | 0xd00);
+    }
+    if (!(edge & cross)) return 0;
+    const bool yes = ui.yes;
+    ui.yes = false;
+    return yes ? 0x20 : back;
+}
+void end_answer() {
+    ui.question = 0;
+    ui.yes = false;
+    keyboard_question = false;
+}
+
+uint32_t screen_answer(uint32_t key, uint32_t affirmative) {
+    if (!key || !enabled()) {
+        end_answer();
+        menu_pointer::screen_frame();
+        return lwu(0x13c940 + 0x1a4);
+    }
+    if (ui.question != key) {
+        ui.question = key;
+        ui.yes = false;
+    }
+    keyboard_question = true;
+    menu_pointer::answer_frame(key, ui.yes);
+    const auto edge = lwu(0x13c940 + 0x1a4);
+    if (edge & back) return back;
+    if (edge & cross) return ui.yes ? affirmative : back;
+    if (edge & (up | down | left | right)) ui.yes = !ui.yes;
+    return 0;
+}
+
 void reset() {
+    keyboard_question = false;
     ui = {};
 }
 void resize(int w, int h) {
@@ -292,12 +347,26 @@ static int transition(uint32_t ms) {
 bool active(uint32_t ms) {
     if (!enabled()) return false;
     uint32_t p = lwu(ms + 4);
-    return custom(p) || transition(ms);
+    return custom(p) || question(p) || transition(ms);
 }
 bool update(uint32_t ms) {
-    if (!active(ms) || !lwu(ms + 4)) return false;
+    const uint32_t current = lwu(ms + 4);
+    const bool ask = enabled() && question(current);
+    keyboard_question.store(ask, std::memory_order_relaxed);
+    if (!ask || ui.question != current) ui.yes = false;
+    ui.question = ask ? current : 0;
+    if (!active(ms) || !current) return false;
     uint32_t p = lwu(ms + 4), w = lwu(p + 0x40), pad = lwu(0x13c940 + 0x1c4);
     if (ui.fade < 60) ++ui.fade;
+    if (ask) {
+        const auto edge = lwu(0x13c940 + 0x1a4);
+        if ((edge & (up | left | down | right)) && !(edge & (cross | back))) {
+            ui.yes = !ui.yes;
+            ui.fade = 0;
+            sound(w, 1);
+        }
+        return false;
+    }
     if (graphics_values_page(p)) {
         if (pad & (up | down | left | right | cross)) ui.fade = 0;
         return false;  // the existing settings widget handles every action
@@ -329,6 +398,11 @@ bool update(uint32_t ms) {
 // The mouse's side (src/game/enhance/menu_pointer.cpp): the row chosen on our pages (false: not ours), one chosen, a style.
 bool pointer_chosen(uint32_t ms, uint32_t& owner, int32_t& index) {
     const uint32_t p = lwu(ms + 4);
+    if (enabled() && question(p)) {
+        owner = p;
+        index = ui.yes ? 0 : 1;
+        return true;
+    }
     if (!enabled() || !custom(p) || graphics_values_page(p)) return false;
     owner = p;
     index = p == options() ? lw(lwu(p + 0x40) + 0x40) : ui.row;
@@ -337,6 +411,12 @@ bool pointer_chosen(uint32_t ms, uint32_t& owner, int32_t& index) {
 void pointer_choose(uint32_t ms, uint32_t owner, int32_t index) {
     const uint32_t p = lwu(ms + 4), w = lwu(p + 0x40);
     if (owner != p || (p == controls_page() && ui.flight)) return;
+    if (question(p)) {
+        ui.yes = index == 0;
+        ui.fade = 0;
+        sound(w, 1);
+        return;
+    }
     if (p == options())
         sw(w + 0x40, index);
     else
@@ -524,7 +604,7 @@ void heading(const std::string& name, bool link, bool values = false) {
     hint(1, back, prompt(3, "\x12") + " " + tr("Back", "Retour", "Zur\xa7" "ck", "Volver", "Indietro"));
     if (pause) hint(2, 0x800, prompt(10, "Start") + " " + tr("Resume", "Reprendre", "Weiter", "Reanudar", "Riprendi"));
 }
-void help(const std::string& message, int width) {
+void help(const std::string& message, int width, int cy = 319) {
     std::string lines[3];
     int row = 0;
     uint32_t addr = ee_stack_alloc(0x200);
@@ -541,7 +621,30 @@ void help(const std::string& message, int width) {
         start = end + 1;
     }
     ee_stack_free(0x200);
-    for (int i = 0; i <= row; ++i) text(256, 319 - row * 7 + i * 14, width, lines[i]);
+    for (int i = 0; i <= row; ++i) text(256, cy - row * 7 + i * 14, width, lines[i]);
+}
+const char* answer_text(int i) {
+    return i ? tr("No", "Non", "Nein", "No", "No") : tr("Yes", "Oui", "Ja", "S\x94", "S\x95");
+}
+void dialog(uint32_t page) {
+    const bool close = page == exit_menu_page(), quit = page == OV(0x001b5be0);
+    const char* title = close ? tr("Exit", "Quitter", "Beenden", "Salir", "Esci")
+        : quit ? tr("Quit game", "Quitter la partie", "Spiel beenden", "Abandonar", "Abbandona")
+        : tr("Overwrite save", "Ecraser la sauvegarde", "Spielstand ersetzen", "Sobrescribir", "Sovrascrivi");
+    const char* message = close ? tr("Close the game?", "Fermer le jeu ?", "Spiel schliessen?", "Cerrar el juego?", "Chiudere il gioco?")
+        : quit ? tr("Return to the main menu?", "Revenir au menu principal ?", "Zum Hauptmenue zurueckkehren?", "Volver al menu principal?", "Tornare al menu principale?")
+        : tr("Overwrite this saved game?", "Ecraser cette sauvegarde ?", "Diesen Spielstand ueberschreiben?", "Sobrescribir esta partida?", "Sovrascrivere questo salvataggio?");
+    panel({60, 109, 392, 48});
+    text(256, 133, 308, title, false, true);
+    panel({60, 160, 392, 78});
+    help(message, 355, 199);
+    for (int i = 0; i < 2; ++i) {
+        const Box box{60 + i * 198, 241, 194, 54};
+        const bool selected = ui.yes == (i == 0);
+        panel(box, selected);
+        pointer_item(page, i, box);
+        text(box.x + 97, 268, 165, answer_text(i), selected, true);
+    }
 }
 void values(uint32_t page) {
     const auto view = graphics_rows(page);
@@ -792,6 +895,23 @@ void remember(uint32_t ms, int x, int y, int w, int h) {
     if (w < 14 || h < 14 || x < 0 || x + w > 512 || y < 0 || y + h > lw(0x13e504)) return;
     projected.add({x, y - (lw(0x13e504) - 416) / 2, w, h});
 }
+// Full-screen card and HelpDesk questions have their own drawing pass.
+// Keep its original message and replace only the two button legends.
+void screen_choices(uint32_t key, int y) {
+    menu_pointer::begin();
+    const int saved = yoffset;
+    yoffset = 0;
+    for (int i = 0; i < 2; ++i) {
+        const int x = 132 + 126 * i;
+        const bool active = ui.question == key ? ui.yes == (i == 0) : i == 1;
+        rect(x, y - 11, 122, 23, active ? 0x8029dcff : 0x8082aaab);
+        rect(x + 2, y - 9, 118, 19, 0x801a1212);
+        text(x + 61, y, 108, answer_text(i), active);
+        pointer_item(key, i, {x, y - 11, 122, 23});
+    }
+    yoffset = saved;
+}
+
 bool draw(uint32_t ms) {
     if (!active(ms)) {
         begin_projection(ms);
@@ -811,7 +931,9 @@ bool draw(uint32_t ms) {
         if (phase == 1) fly(layout(source, hub), layout(target, hub), 12 - left, 12);
         if (phase == 2) fly(projected.count > 2 ? projected : bridge, layout(target, hub), 7 - left, 7);
         if (phase == 3) fly(layout(source, hub), bridge, 12 - left, 6);
-    } else if (ui.flight && p == controls_page()) {
+    } else if (question(p))
+        dialog(p);
+    else if (ui.flight && p == controls_page()) {
         fly(layout(p, ui.previous), layout(p, ui.section), 12 - ui.flight, 12);
     } else if (p == options())
         grid(Grid(lwu(p + 0x40)));

@@ -53,7 +53,6 @@ constexpr uint32_t HIDDEN = 7;   // the slot's animation on the main menu's page
 constexpr OvConst<0x001b5be0u> QUIT_PAGE{};
 constexpr OvConst<0x001b5c68u> QUIT_QUESTION{};
 constexpr OvConst<0x001b86c8u> ROOT_PAGE{};
-constexpr uint32_t PAD = 0x0013c940;  // pad 1
 
 // The texts: ids 0x7c00.. (below the Mods page's 0x7d00..)
 constexpr int32_t TEXT_FIRST = 0x7c00;
@@ -141,11 +140,9 @@ uint32_t exit_menu_slot() { return SLOT; }
 // orig: (none) — enhancement: the button's animation on the root page (graphics_menu_back)
 uint32_t exit_menu_set() { return SET; }
 
-// orig: (none) — enhancement: the question widget `w`'s update (menu_quit_update, before its circle): ours, circle
-// pressed: the game closed (the host's window closed at its next frame); true when it was ours and circle was pressed
+// orig: (none) The quit widget calls this only after a positive answer.
 bool exit_menu_confirm(uint32_t w) {
     if (!g_installed || w != QUESTION) return false;
-    if ((lwu(PAD + 0x1c4) & 0x20) == 0) return false;
     if (!g_requested) std::printf("[exit] Exit confirmed in the main menu: the game closes\n");
     g_requested = true;
     return true;

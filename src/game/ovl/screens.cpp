@@ -5,6 +5,7 @@
 // texts, +0x14 the mode to go back to, +0x18 the argument, +0x1c a step, +0x20 / +0x24 counters.
 
 #include <game/hero/hero.h>
+#include <game/enhance/options_ui.hpp>
 #include <game/lib/libc.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/lib/snd989.h>
@@ -107,10 +108,29 @@ namespace {
 // (0x40) / triangle (0x10) / circle (0x20) close the screen, set the card flags, start the new
 // game (0x24b628, then the level change to 0, 0x28eeb0, 0x13e05a 1) or go to a page (+0x18).
 // orig: (helper) the kind-3 arm of 0x00202aa0
-void card_screens() {
+// Some card states show the next question briefly before accepting
+// input. Only replace buttons in the states that actually read both.
+uint32_t question_key() {
+    if (!options_ui::enabled()) return 0;
+    if (lw(SB) == 6) {
+        const auto step = lwu(SB + 0x1c);
+        return step == 1 || step == 2 ? 0x60000 + step : 0;
+    }
+    if (lw(SB) != 3) return 0;
+    const auto state = lwu(CARD);
+    switch (state) {
+        case 4:
+        case 0x13:
+            if (!lw(FE) || !(lwu(FLAGS) & 2)) return 0;
+            break;
+        case 6: case 0xd: case 0x17: case 0x18: break;
+        default: return 0;
+    }
+    return 0x30000 + state;
+}
+void card_screens(uint32_t pressed) {
     sw(SB + 0x20, lwu(SB + 0x20) + 1);
     if (frame_scale_i(0x1e) < lw(SB + 0x20) && lw(SB + 0x24) != 0) sw(SB + 0x24, lwu(SB + 0x24) - 1);
-    const uint32_t pressed = lwu(PRESSED);
     auto new_game = [] {
         new_game_state();
         sw(FLAGS, (lwu(FLAGS) & ~2u & ~4u) | 0x20);
@@ -136,7 +156,7 @@ void card_screens() {
             const uint32_t f = lwu(FLAGS);
             if (lw(FE) != 0) {
                 if ((f & 2) != 0) {
-                    if ((lwu(0x0013c940 + 0x1a4) & 0x40) != 0) {
+                    if ((pressed & 0x40) != 0) {
                         new_game_state();
                         sw(FLAGS, lwu(FLAGS) & ~2u & ~4u);
                         level_exit_to(0);
@@ -152,7 +172,7 @@ void card_screens() {
                     return;
                 }
             }
-            if ((lwu(0x0013c940 + 0x1a4) & 0x10) == 0) return;
+            if ((pressed & 0x10) == 0) return;
             sw(MODE, lwu(SB + 0x14));
             sw(FLAGS, (lwu(FLAGS) | 0x20) & ~2u & ~4u);
             return;
@@ -234,7 +254,8 @@ void screen_update() {
     sound_frame();
     if (lw(SB + 4) != 0) sw(SB + 4, lwu(SB + 4) - 1);
     const uint32_t kind = lwu(SB);
-    const uint32_t pressed = lwu(PRESSED);
+    const auto key = question_key();
+    const uint32_t pressed = options_ui::screen_answer(key, key == 0x30006 || key == 0x3000d ? 0x20 : 0x40);
     if (kind < 7) {
         switch (kind) {
             case 5:
@@ -371,10 +392,11 @@ void screen_update() {
                 }
                 break;
             default:  // 3
-                card_screens();
+                card_screens(pressed);
                 break;
         }
     }
+    if (key && (lw(MODE) != 4 || question_key() != key)) options_ui::end_answer();
     const uint32_t m = static_cast<uint32_t>(lw(MODE) - 3);
     if (m < 2) return;
     snd_cmd_17(0x1d);
@@ -681,8 +703,10 @@ void screen_draw() {
         text_box_small(box, rgba_lerp(lwu(OV(0x0015f4b0)), lwu(OV(0x0015f4b4)), t), text, -1);
         const float t2 = fpu_sub(1.0f, fpu_div(int_to_float(lw(SB + 0x24)), int_to_float(frame_scale_i(0x1e))));
         const uint32_t colour = rgba_lerp(NOT_ADDR(0x0020ffff), 0x8020ffff, t2);
-        if (a1 != 0) text_centered_small(0xca, lh(box + 2) - 0x14, colour, static_cast<uint32_t>(sub_00203ad8(a1)), -1);
-        if (a2 != 0) text_centered_small(0x135, lh(box + 2) - 0x14, colour, static_cast<uint32_t>(sub_00203ad8(a2)), -1);
+        const auto key = question_key();
+        if (key) options_ui::screen_choices(key, lh(box + 2) - 16);
+        if (!key && a1 != 0) text_centered_small(0xca, lh(box + 2) - 0x14, colour, static_cast<uint32_t>(sub_00203ad8(a1)), -1);
+        if (!key && a2 != 0) text_centered_small(0x135, lh(box + 2) - 0x14, colour, static_cast<uint32_t>(sub_00203ad8(a2)), -1);
         if (a3 != 0) text_centered_small(0x100, lh(box + 2) - 0x14, colour, static_cast<uint32_t>(sub_00203ad8(a3)), -1);
         ee_stack_free(0x240);
     } else if (kind == 5) {
@@ -743,7 +767,10 @@ void screen_draw() {
 
         const int32_t step = lw(SB + 0x1c);
         int32_t msg_id = 0;
-        if (step == 2) {
+        if (auto key = question_key()) {
+            options_ui::screen_choices(key, 0x118);
+            msg_id = step == 2 ? TXT(0x522b) : TXT(0x522a);
+        } else if (step == 2) {
             text_centered_small(0xca, 0x118, btn_col, static_cast<uint32_t>(sub_00203ad8(TXT(0x524e))), -1);
             text_centered_small(0x135, 0x118, btn_col, static_cast<uint32_t>(sub_00203ad8(TXT(0x524b))), -1);
             msg_id = TXT(0x522b);

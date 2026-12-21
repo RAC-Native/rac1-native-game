@@ -2,6 +2,7 @@
 // stereo switch),
 // Camera (a list of settings, each a byte cycled through its texts), Subtitles and Help Desk
 // (on / off switches), Quit Game.
+#include <game/enhance/options_ui.hpp>
 #include <host/menu_pointer.h>  // (enhancement: the mouse in the menus)
 #include <game/ovl/frame_stages.h>
 #include <game/enhance/advanced.h>
@@ -427,7 +428,7 @@ int32_t menu_switches_draw(uint32_t w) {
 // level when leaving.
 // orig: 0x0027c410
 int32_t menu_quit_update(uint32_t w) {
-    const uint32_t k = lwu(PAD + 0x1c4);
+    const uint32_t k = options_ui::answer(MS, lwu(PAD + 0x1c4));
     if ((k & 0xd00) != 0) {
         if ((lwu(w + 0x30) & 0x20) != 0) sw(OV(0x00184414), lwu(0x0015ed84));
         return -1;
@@ -438,8 +439,8 @@ int32_t menu_quit_update(uint32_t w) {
         if (parent != 0) sw(MS + 8, parent);
         else if (lw(MS + 0x124) == 0) return -1;
     }
-    if (exit_menu_confirm(w)) return 0;  // enhancement: the main menu's Exit page (circle closes the game)
-    if ((lwu(PAD + 0x1c4) & 0x20) != 0) {
+    if ((k & 0x20) != 0) {
+        if (exit_menu_confirm(w)) return 0;
         if (mp_menu_quit()) return 0;  // enhancement: a guest leaves the host's game, the others play on (mp_menu.cpp)
         if (g_menu_leave_hook != nullptr && !g_menu_leave_hook()) {  // (host: player 1's only in split screen, frame_stages.h)
             moby_sound_start(2, 0x11, lwu(w + 0x14));

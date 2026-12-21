@@ -23,6 +23,7 @@ rac::ui::Mapping mapping(float window_w, float window_h);
 void begin();                // the menu's drawing starts: no items yet
 void frame(uint32_t ms);     // the menu's state (0x1b9cf0), before its page's update
 void vendor_frame();         // the Vendor's screens, before theirs
+void answer_frame(uint32_t owner, bool& yes);
 void screen_frame(uint32_t accept = 0x40);  // nothing to point at (a message, mode 4; "press start"): a click anywhere is `accept`
 // What a widget drew, in its own box's pixels (cut to the box). `action`: pad bits instead of cross, or a kOwn one
 void item(uint32_t w, int32_t index, float x, float y, float bw, float bh, uint32_t action = 0);
