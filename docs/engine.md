@@ -1,20 +1,21 @@
 # RAC1 on the shared engine (rac-engine)
 
-The branch `native/1.0` builds the game on **[rac-engine](https://github.com/RAC-Native/rac-engine)**, the engine that
+The branch `dev` builds the game on **[rac-engine](https://github.com/RAC-Native/rac-engine)**, the engine that
 the native ports share (rac1, rac2, rac3, later Deadlocked). This page says how the two fit together: what comes from
 the engine, what stays in this repository, how to get and update the engine, and how a change moves between them.
-`main` and the 0.8.x releases do **not** use the engine. Everything here is about `native/1.0` and the branches made
-from it.
+`main` and the 0.8.x releases do **not** use the engine. Everything here is about `dev` (`native/1.0`, the branch this
+work had until 2026-12-19, is merged into it) and the short-lived branches made from it.
 
-State of 2026-12-14: `native/1.0` b823054, `engine/` pinned at rac-engine `145cf04` (branch `integ/a5-edit-rac1-draw`,
-which is `engine-1.0` with the editor's link `rac::edit` from `design/modding`).
+State of 2026-12-21: `dev` 6f199f5, `engine/` pinned at rac-engine release **v0.1.9** (`RAC_GAME_ENGINE_VERSION 0.1.9`).
+The sections below "What comes from the engine" were written on 2026-12-14; the module list is today's.
 
 ## Getting it, updating it
 
-The engine is the git submodule `engine/`, pinned to one engine commit. A build always uses exactly that commit.
+The engine is the git submodule `engine/`, pinned to one engine release (a tag `vX.Y.Z` on rac-engine's `dev`, never a
+commit between two releases: [Branches](branches.md#the-engine-pin)). A build always uses exactly that commit.
 
 ```sh
-git clone -b native/1.0 --recurse-submodules https://github.com/RAC-Native/rac1-native-game.git
+git clone -b dev --recurse-submodules https://github.com/RAC-Native/rac1-native-game.git
 # after every git pull:
 git submodule update --init
 git submodule status     # no "+" or "-" before engine: engine/ is at the pinned commit
@@ -52,7 +53,11 @@ change: `runtime/kernel/ee_memory.h` now includes `engine/src/rac/ps2/ee_memory.
 
 ## What comes from the engine
 
-`RAC_GAME_MODULES pad platform io audio vk_safety profiler jobs vk verify ps2 content edit`
+`RAC_GAME_MODULES pad platform io audio vk_safety profiler jobs vk verify ps2 content edit skin control input ui`, and
+`net` with `RAC1_NET_LOBBY` (on by default): the multiplayer. The table below describes the modules of 12-14; `skin` (the
+heroes' skins), `control` (the movement and aiming styles), `input` (the input mapping), `ui` (the mouse in the menus) and
+`net` are described in the engine's own documents (`engine/docs/skins.md`, `control-styles.md`, `menu-pointer.md`,
+`online.md`).
 
 | Module | What it is | It replaced, in this repository | Forwarding headers |
 |---|---|---|---|
@@ -99,27 +104,26 @@ the same for every game; `=rac1` takes RAC1's own form of it, kept in the engine
   `runtime/ee/game_thread.cpp`.
 - **Saves, settings, the mod SDK** (`sdk/rac1_mod.h`, [The mod SDK](sdk.md)) and the enhancements.
 
-## Not on `native/1.0` yet
+## Not on `dev` yet
 
-These exist in rac-engine on other branches and come to `native/1.0` later, each with its own pin move:
+These come later, each with its own engine release:
 
-- **`net`, online and LAN play**: the multiplayer branches (`local/split-screen`, `claude/project-thread-hm1caj`) build
-  with an engine that has it. See [Multiplayer](https://github.com/RAC-Native/rac1-native-game/blob/local/split-screen/docs/multiplayer.md)
-  on those branches.
-- **The native world and character renderer** (branch `native/world-renderer`, engine `integ/rac1-scene`), off by default.
+- **The native world and character renderer** of 12-14 (it was on the branch `native/world-renderer`, with the engine's
+  `integ/rac1-scene`; both branches were retired on 2026-12-19), off by default.
 - **The shared camera** (engine `docs/camera.md`), the GPU device facade (`docs/gpu-device.md`), the look files
   (`rac::look`, the editor's "The look").
 - `gs`, `gs_gpu` (the GS replica drawn on the GPU) are rac2's and Deadlocked's, not RAC1's.
 
 ## How a change moves
 
-1. Engine code changes in rac-engine, on its own branch, with its tests (`ctest`).
-2. A commit here moves the pin (`Engine: pin to <branch> <commit> (...)`), with RAC1's side of the change if there is one.
-3. RAC1's checks run on that pin (targeted and smoke tests on work branches; the full gate nightly and before
-   `native/1.0`). The engine's `docs/compat.md` records, for each game, the engine commit its gate last passed on.
+1. Engine code changes in rac-engine, on its `dev` (through a short-lived branch), with its tests (`ctest`), and a release
+   `vX.Y.Z` is tagged for it.
+2. A commit here moves the pin to that release (`Engine vX.Y.Z: ...`), with `RAC_GAME_ENGINE_VERSION` and RAC1's side of
+   the change if there is one. `tools/check_engine_pin.py` (and the pre-push hook) refuse any other pin.
+3. RAC1's checks run on that pin (targeted and smoke tests on work branches; the full gate before a release).
 4. A build never mixes: one pin, one engine.
 
-The engine's own documentation: on rac-engine's `engine-1.0`, [`docs/README.md`](https://github.com/RAC-Native/rac-engine/blob/engine-1.0/docs/README.md)
-(every document and its branch); in `engine/` at the pin, `engine/docs/DESIGN.md`
+The engine's own documentation: [`docs/README.md`](https://github.com/RAC-Native/rac-engine/blob/dev/docs/README.md)
+on rac-engine's `dev` (every document); in `engine/` at the pin, `engine/docs/DESIGN.md`
 (the layout and the rules), `engine/docs/a5.md` (the PS2 runtime), `engine/docs/modding.md` and `editor.md` (mods,
 the editor), `engine/docs/online.md` (online play).
