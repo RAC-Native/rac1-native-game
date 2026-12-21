@@ -44,9 +44,9 @@ keyboard and overlay keep their usual controls. The developer build needs
 | Play | Tap or hold Select | Map on release, chat after 25 held frames |
 | Play | Tap T (the assigned chat key) | Write under the small pane, bottom left, with a physical keyboard |
 | Play | Hold T | The large chat window |
-| Chat | Enter, Esc | Send (nothing written: close), close; the key does not reach the game |
+| Chat | Enter, Esc / Triangle | Send (the small line then closes, the large window stays open), close; the key does not reach the game |
 | Chat editor | R3, Left / Right, Cross | Open quick phrases, select and send |
-| Chat editor | Select / Circle, Page Up / Page Down | Read older or newer messages |
+| Chat editor | Select / Circle, right stick, Page Up / Page Down, mouse wheel | Read older or newer messages |
 | Editor | L1 / R1, L2 / R2 | Key layers, caret |
 | Editor | Square, Triangle, Start | Delete, cancel, confirm |
 | Physical keyboard | Tab, arrows, Backspace, Esc, Enter | Code or address, caret, delete, cancel, confirm |

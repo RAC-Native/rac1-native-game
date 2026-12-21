@@ -101,8 +101,8 @@ void HdMenu::keyboard(Edit what) {
 void HdMenu::submit() {
     auto &p = lobby();
     std::string value = keys->text();
-    if (edit == Edit::Chat && physical && value.empty()) {
-        keys.reset();
+    if (edit == Edit::Chat && value.empty() && quick < 0) {  // nothing written: the small line closes, the large window stays
+        if (small()) keys.reset();
         return;
     }
     if (edit == Edit::Chat && quick >= 0)
@@ -137,6 +137,12 @@ void HdMenu::submit() {
             invalid = true;
             return;
         }
+        if (!small()) {  // the large window stays open for the next line: Esc or Triangle closes it
+            keys.emplace(Field::kChat, "", kMaxChatText);
+            quick = -1;
+            chat.scroll(-1 << 20);
+            return;
+        }
         break;
     }
     keys.reset();
@@ -160,6 +166,8 @@ void hd_keys(host_input::HostState &devices, bool held, bool may_open) {
     if (hd.keys) {
         hd.typing_was = true;
         devices.keys.fill(false);
+        if (hd.edit == Edit::Chat && (devices.wheel_up || devices.wheel_down)) hd.chat.scroll(devices.wheel_up ? 2 : -2);  // the wheel: older, newer
+        devices.wheel_up = devices.wheel_down = false;
         return;
     }
     // Escape or Enter closed the editor and is still down: it must not reach the game as Start. The devices may have been read
@@ -1040,6 +1048,12 @@ void hd_frame(unsigned long long frame, uint8_t *packet, int game_mode) {
         if (packet[5] > 192) raw |= Down;
         if (packet[4] < 64) raw |= Left;
         if (packet[4] > 192) raw |= Right;
+    }
+    if (hd.keys && hd.edit == Edit::Chat) {  // the right stick up and down: older and newer messages
+        static int stick = 0;
+        int dir = packet[3] < 64 ? 1 : packet[3] > 192 ? -1 : 0;
+        stick = dir ? stick + 1 : 0;
+        if (dir && (stick == 1 || (stick > 15 && stick % 4 == 0))) hd.chat.scroll(dir);
     }
     hd.released &= raw;
     raw &= ~hd.released;
