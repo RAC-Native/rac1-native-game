@@ -41,7 +41,9 @@ keyboard and overlay keep their usual controls. The developer build needs
 | Lobby | Up / Down, Cross | Select a player, ask to remove, confirm with Cross |
 | Lobby or pause Multiplayer | R3, L2 / R2 | Write, move through chat history |
 | Play | Tap or hold Select | Map on release, chat after 25 held frames |
-| Chat | T or the assigned chat key | Write with a physical keyboard |
+| Play | Tap T (the assigned chat key) | Write under the small pane, bottom left, with a physical keyboard |
+| Play | Hold T | The large chat window |
+| Chat | Enter, Esc | Send (nothing written: close), close; the key does not reach the game |
 | Chat editor | R3, Left / Right, Cross | Open quick phrases, select and send |
 | Chat editor | Select / Circle, Page Up / Page Down | Read older or newer messages |
 | Editor | L1 / R1, L2 / R2 | Key layers, caret |

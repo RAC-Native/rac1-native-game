@@ -33,6 +33,10 @@ struct HdMenu {
     int click = 0, kick = -1, released = 0;
     bool archive = false, prefs = false, accept = false, joining = false, physical = false, chat_key = false;
     bool invalid = false, was_session = false, pending = false;
+    // The chat's own key: a tap writes under the small pane, held it opens the large window. `opening` lasts until it is let go.
+    bool large = true, opening = false, typing_was = false;
+    uint64_t opened = 0, closed = 0;
+    std::vector<uint8_t> eaten;  // keys still down since the editor closed: they reach the game once let go
     std::string server;
     uint32_t last = 0, reply = 0;
     uint64_t banner = 0;
@@ -51,6 +55,7 @@ struct HdMenu {
     void browse();
     void pad(int &buttons, int press);
     void draw();
+    bool small() const { return keys && edit == Edit::Chat && physical && !large && screen == Screen::None; }
 };
 HdMenu hd;
 HdPainter paint;
@@ -78,6 +83,8 @@ void HdMenu::keyboard(Edit what) {
     auto &p = lobby();
     edit = what;
     invalid = false;
+    large = true;
+    opening = false;
     quick = -1;
     physical = host_input::g_last_device == 2;
     switch (what) {
@@ -94,6 +101,10 @@ void HdMenu::keyboard(Edit what) {
 void HdMenu::submit() {
     auto &p = lobby();
     std::string value = keys->text();
+    if (edit == Edit::Chat && physical && value.empty()) {
+        keys.reset();
+        return;
+    }
     if (edit == Edit::Chat && quick >= 0)
         value = phrase(quick);
     else if (!keys->complete() && !(value.empty() && (edit == Edit::Server || edit == Edit::Relay || edit == Edit::Room))) {
@@ -135,11 +146,42 @@ void hd_keys(host_input::HostState &devices, bool held, bool may_open) {
         !g_open) {
         hd.keyboard(Edit::Chat);
         hd.physical = true;
+        hd.large = !g_chat_in_play || hd.screen != Screen::None;
+        hd.opening = true;
+        hd.opened = now_us();
+        std::printf("[mp] HD chat: %s\n", hd.large ? "large" : "small");
+    }
+    if (!held) hd.opening = false;
+    if (hd.opening && hd.small() && now_us() - hd.opened > 400000) {
+        hd.large = true;
+        std::printf("[mp] HD chat: its key held, large\n");
     }
     hd.chat_key = held;
-    if (hd.keys) devices.keys.fill(false);
+    if (hd.keys) {
+        hd.typing_was = true;
+        devices.keys.fill(false);
+        return;
+    }
+    // Escape or Enter closed the editor and is still down: it must not reach the game as Start. The devices may have been read
+    // before the key's event, so those keys are kept back for a moment after the close too.
+    if (hd.typing_was) {
+        hd.typing_was = false;
+        hd.closed = now_us();
+        hd.eaten.assign(devices.keys.begin(), devices.keys.end());
+    }
+    if (hd.closed && now_us() - hd.closed < 200000) {
+        for (int key : {GLFW_KEY_ESCAPE, GLFW_KEY_ENTER, GLFW_KEY_KP_ENTER})
+            if (devices.keys[key]) hd.eaten[key] = 1;
+    } else
+        hd.closed = 0;
+    for (size_t i = 0; i < hd.eaten.size(); ++i) {
+        hd.eaten[i] = hd.eaten[i] && devices.keys[i];
+        if (hd.eaten[i]) devices.keys[i] = false;
+    }
 }
-void hd_char(uint32_t c) {
+void hd_char(uint32_t c, bool repeat) {
+    if (hd.opening && repeat) return;  // the chat's key held: not text
+    hd.opening = false;
     if (c < 32 || c > 0x10ffff || (c >= 0xd800 && c <= 0xdfff)) return;
     std::string s;
     if (c < 128)
@@ -244,6 +286,8 @@ void HdMenu::pad(int &buttons, int press) {
     }
     if (keys) {
         buttons = 0;
+        // A mouse button is not the pad: it neither types nor swaps the real keyboard for the one on screen.
+        if (physical && edit == Edit::Chat && host_input::g_last_device == 2) press = 0;
         if (press) physical = false, invalid = false;
         if (press & Back) {
             keys.reset();
@@ -800,12 +844,48 @@ void room_page(bool pause) {
         paint.legend({268, 224, 125, 31}, 18, txt(Txt::kBack));
     }
 }
+void typed_text(Box b) {
+    auto &k = *hd.keys;
+    auto prefix = k.text().substr(0, k.caret());
+    while (paint.measure(prefix) > b.w - 18) {
+        prefix.erase(0, 1);
+        while (!prefix.empty() && (prefix[0] & 192) == 128)
+            prefix.erase(0, 1);
+    }
+    auto shown = prefix + k.text().substr(k.caret());
+    while (paint.measure(shown) > b.w - 2) {
+        auto end = shown.size() - 1;
+        while (end && (shown[end] & 192) == 128)
+            --end;
+        shown.resize(end);
+    }
+    paint.text(b, shown);
+    paint.rect({b.x + paint.measure(prefix), b.y + b.h / 2 - 10, 2, 20}, 0x806affff);
+}
+void suggest(Box b) {
+    const auto &text = hd.keys->text();
+    if (text.rfind("/", 0) != 0) return;
+    std::string commands;
+    for (size_t i = 0; i < chat_command_count(); ++i) {
+        auto name = std::string("/") + chat_command_at(i)->name;
+        if (name.rfind(text, 0) == 0) commands += name + "    ";
+    }
+    if (commands.empty()) return;
+    paint.rect(b, 0x80291e13);
+    paint.text({b.x + 6, b.y, b.w - 16, b.h}, commands, Ink::kFocus);
+}
+// The line written under the small pane, in the play.
+void chat_line() {
+    chat_box({19, 265, 281, 117}, true);
+    paint.panel({19, 385, 281, 30});
+    typed_text({31, 387, 257, 26});
+    suggest({27, 357, 265, 21});
+}
 void keyboard_view() {
     auto &k = *hd.keys;
     bool chat = hd.edit == Edit::Chat;
     bool code = hd.edit == Edit::Code || hd.edit == Edit::Address;
     paint.targets.clear();
-    paint.rect({0, 0, 512, 448}, 0x480d0805);
     float y = hd.physical ? 320 : 115;
     if (chat) chat_box({34, 23, 444, y - 29}, true);
     paint.panel({34, y, 444, hd.physical ? 101.f : 307.f});
@@ -813,21 +893,7 @@ void keyboard_view() {
     paint.text({53, y + 8, 236, 23}, txt(hd.invalid ? Txt::kHdInvalid : fields[int(hd.edit)]), Ink::kSystem);
     if (code) paint.label({300, y + 8, 160, 23}, std::string(hd.physical ? "Tab  " : "Select  ") + txt(Txt::kHdSwitch), Ink::kFocus, .83f);
     paint.rect({49, y + 34, 414, 32}, 0x80070403);
-    auto prefix = k.text().substr(0, k.caret());
-    while (paint.measure(prefix) > 382) {
-        prefix.erase(0, 1);
-        while (!prefix.empty() && (prefix[0] & 192) == 128)
-            prefix.erase(0, 1);
-    }
-    auto shown = prefix + k.text().substr(k.caret());
-    while (paint.measure(shown) > 398) {
-        auto end = shown.size() - 1;
-        while (end && (shown[end] & 192) == 128)
-            --end;
-        shown.resize(end);
-    }
-    paint.text({56, y + 35, 400, 30}, shown);
-    paint.rect({56 + paint.measure(prefix), y + 40, 2, 20}, 0x806affff);
+    typed_text({56, y + 35, 400, 30});
     if (hd.physical) {
         paint.text({55, y + 68, 402, 26}, std::string("Enter  ") + txt(Txt::kHdOK) + "       Esc  " + txt(Txt::kBack));
     } else {
@@ -852,17 +918,7 @@ void keyboard_view() {
         hint(189, 128, 18, Back, Txt::kBack);
         hint(322, 140, Start, Start, Txt::kHdOK);
     }
-    if (chat && k.text().rfind("/", 0) == 0) {
-        std::string commands;
-        for (size_t i = 0; i < chat_command_count(); ++i) {
-            auto name = std::string("/") + chat_command_at(i)->name;
-            if (name.rfind(k.text(), 0) == 0) commands += name + "    ";
-        }
-        if (!commands.empty()) {
-            paint.rect({48, y - 37, 416, 24}, 0x80291e13);
-            paint.text({54, y - 37, 400, 24}, commands, Ink::kFocus);
-        }
-    }
+    if (chat) suggest({48, y - 37, 416, 24});
 }
 void HdMenu::draw() {
     switch (screen) {
@@ -906,13 +962,18 @@ void HdMenu::draw() {
     case Screen::None:
         if (was_session && g_chat_in_play && !keys) {
             paint.opacity = chat.opacity(now_us());
-            if (paint.opacity > 0) chat_box({19, 265, 281, 117}, true);
+            if (paint.opacity > 0) {
+                chat_box({19, 265, 281, 117}, true);
+                if (chat.unread()) paint.label({21, 383, 82, 17}, "+ " + std::string(txt(Txt::kHdChat)), Ink::kFocus, .78f);
+            }
             paint.opacity = 1;
-            if (chat.unread()) paint.label({21, 383, 82, 17}, "+ " + std::string(txt(Txt::kHdChat)), Ink::kFocus, .78f);
         }
         break;
     }
-    if (keys) keyboard_view();
+    if (small())
+        chat_line();
+    else if (keys)
+        keyboard_view();
     float y = screen == Screen::None ? 32 : 4;
     for (auto &toast : toasts.visible(now_us())) {
         float w = std::min(425.f, paint.measure(toast.text) + 34);
@@ -1023,7 +1084,7 @@ void hd_frame(unsigned long long frame, uint8_t *packet, int game_mode) {
         active = false;
         return;
     }
-    hud_shift = screen == Screen::None && !hd.keys && hd.toasts.visible(now_us()).empty() ? render_view_hud_shift(512) : 0;
+    hud_shift = screen == Screen::None && (!hd.keys || hd.small()) && hd.toasts.visible(now_us()).empty() ? render_view_hud_shift(512) : 0;
     if (paint.prepare())
         hd.draw();
     else {
