@@ -4,6 +4,7 @@
 // its memory, 0x2010b0) then copied to the screen as a sprite; the menu mobys' panels (2D) over
 // them. The menu mobys themselves are 3D (the VU moby draw 0x24ff08 / 0x24ff88: TODO_PORT,
 // the host draws mobys). See pause_menu.h
+#include <game/enhance/mp_menu.h>
 #include <host/menu_pointer.h>  // (enhancement: the mouse in the menus)
 #include <game/camera/cameras.h>
 #include <game/lib/libgraph.h>
@@ -494,7 +495,7 @@ void menu_draw(int32_t skip) {
     render_static_packets();
     sub_001fa050(0, 0, 0, 0x30);
     if (lw(MS) == 0x14) return;
-    if (options_ui::draw(MS)) {
+    if (mp_menu_surface(MS) || options_ui::draw(MS)) {
         texture_block_begin(0);
         mods_notice_draw();
         texture_block_end();

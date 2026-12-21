@@ -91,6 +91,7 @@ void chat_command_apply(ChatGame& game, uint8_t code, const Origin& who);
 // the registry (for tests and /help)
 const Command* chat_command_find(const std::string& name, uint8_t* code = nullptr);
 size_t chat_command_count();
+const Command* chat_command_at(size_t index);
 
 // ---- the local lines (a command's answers, in this machine's chat pane only; plain C++ too) ----
 struct LocalLine {

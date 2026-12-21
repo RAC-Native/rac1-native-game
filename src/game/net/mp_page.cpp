@@ -1,5 +1,8 @@
 // src/game/net/mp_page.cpp - see mp_page.h.
 #include "mp_page.h"
+#include "mp_painter.h"
+#include <game/enhance/options_ui.hpp>
+#include <host/menu_pointer.h>
 #include <game/enhance/ee_text.h>  // (the menus' strings as the PS2's bytes)
 #include "net_lobby.h"
 #include "net_play.h"
@@ -53,6 +56,10 @@ using namespace rac::net;
 
 namespace {
 
+void hd_surface(MpSurface, int, uint32_t);
+void hd_pointer(uint32_t);
+int hd_mode(int);
+bool hd_archive();
 bool g_open = false;
 bool g_select_was = false;  // (Select held at the last frame: an edge opens or closes)
 // F5a (docs/multiplayer-modes.md 15): free mode's pause page in a room: the world is everyone's, so Start opens this
@@ -392,6 +399,13 @@ std::string menu_ascii(const std::string& in) {
 }
 int32_t join_games(char (*names)[64], int32_t* kinds, int32_t max) {
     Lobby& p = lobby();
+    // The existing Join transition only needs one target. The host owns the
+    // browser's live rows and freezes the chosen destination on confirmation.
+    if (options_ui::enabled() && max > 0) {
+        ascii_copy(names[0], 64, menu_ascii(txt(Txt::kJoin)));
+        kinds[0] = 2;
+        return 1;
+    }
     static bool browsing = false;
     if (!browsing) {
         p.lobby->browse_lan(true);
@@ -612,7 +626,8 @@ void chat_archive_set(bool on) {
     const Lobby& p = lobby();
     const NetPlayStatus ps = net_play_status();
     const char* mode = ps.active ? (ps.free_mode ? (ps.independent ? "independent" : "shared") : "coop") : "lobby";
-    net_play_chat_archive_want(on, p.server[0] != 0 ? std::string(p.server) : std::string(kDefaultDirectory), std::string("RAC1: ") + p.name,
+    const std::string server = options_ui::enabled() ? p.server_address() : (p.server[0] ? p.server : kDefaultDirectory);
+    net_play_chat_archive_want(on, server, std::string("RAC1: ") + p.name,
                                update_check::version_text(), mode);
 }
 void lobby_view(MpLobbyView* out) {
@@ -762,6 +777,9 @@ void menu_choose(int32_t c) {
 }
 const bool g_menu_hooks_set = [] {
     MpMenuHooks h;
+    h.surface = hd_surface;
+    h.pointer = hd_pointer;
+    h.host_mode = hd_mode;
     h.state = menu_state;
     h.choose = menu_choose;
     h.title_host = [](int32_t mode) {  // (G2: Multiplayer > Online > Host: as the title page's Host; 0 co-op, 1 free, 2 independent)
@@ -770,7 +788,8 @@ const bool g_menu_hooks_set = [] {
         lobby().open_free = mode >= 1;
         lobby().open_independent = mode == 2;
         if (g_host_on_play) host_on_play(false);
-        lobby().open_room(game_start_level());  // (the Lobby page: the players come in, then Start)
+        lobby().open_room(game_start_level());
+        if (options_ui::enabled() && net_play_chat_archive_offered()) chat_archive_set(hd_archive());  // (the Lobby page: the players come in, then Start)
     };
     h.title_join = [] { g_open = true; };  // (G2: Join: this page, on the title)
     h.local_setup = [](int32_t players, int32_t layout) {  // (G3: Local, from the first frame in play)
@@ -1065,7 +1084,7 @@ void over_messages(Overlay& o, const NetPlayStatus& ps) {
         y += 0x22;
     }
     // another machine's player holds every machine in its pause menu or Vendor (two heroes, synced)
-    if (ps.paused_by != 0 && ps.paused_by != ps.my_player) {
+    if (!options_ui::enabled() && ps.paused_by != 0 && ps.paused_by != ps.my_player) {
         if (ps.paused_by == 1) std::snprintf(b, sizeof b, "%s", txt(Txt::kPausedByHost));
         else if (const std::string n = net_play_hero_name(ps.paused_by); !n.empty()) std::snprintf(b, sizeof b, txt(Txt::kPausedByName), n.c_str());
         else std::snprintf(b, sizeof b, txt(Txt::kPausedByPlayer), ps.paused_by);
@@ -1076,7 +1095,7 @@ void over_messages(Overlay& o, const NetPlayStatus& ps) {
     }
     const uint64_t now = steady_ms();
     g_banners.erase(std::remove_if(g_banners.begin(), g_banners.end(), [now](const Banner& n) { return n.until <= now; }), g_banners.end());
-    for (const Banner& n : g_banners) over_say(o, y, menu_ascii(n.text)), y += 0x22;
+    if (!options_ui::enabled()) for (const Banner& n : g_banners) over_say(o, y, menu_ascii(n.text)), y += 0x22;
     for (int p = 1; p <= 4; ++p) {  // S3: synced mode's countdown, a line per player down
         const int left = players_down_left(p);
         if (left < 0) continue;
@@ -1366,7 +1385,7 @@ const bool g_movie_chat_set = (g_movie_text_hook = movie_chat, true);
 // orig: (none) - enhancement: the overlay drawn, at the end of the frame's 2D pass (overlay_entry.cpp, inside its texture
 // block), or over the pause menu (pause_menu_draw.cpp)
 void page_overlay_draw() {
-    const bool chat = g_chat_any.load(std::memory_order_relaxed);
+    const bool chat = !options_ui::enabled() && g_chat_any.load(std::memory_order_relaxed);
     if (!chat && !g_over_any.load(std::memory_order_relaxed)) return;
     Overlay o;
     {
@@ -1581,9 +1600,15 @@ void chat_step(unsigned long long game_frame) {
     g_chat_view = std::move(v);
 }
 }  // namespace
+#include "mp_hd.inc"
+
 void chat_keys(host_input::HostState& devices, bool may_open) {
     const bool held = host_input::control_held(host_input::player_bindings(1), host_input::PadControl::kChat, devices);
     // (in the play, or on the title's Lobby page: not on another page, nor while the Multiplayer pages' field is typed)
+    if (options_ui::enabled()) {
+        hd_keys(devices, held, may_open);
+        return;
+    }
     const bool where = g_chat_in_play || lobby_page_shown();
     const bool can = may_open && g_chat_was_on && where && !page_typing() && !g_open;
     static bool was_held = false;
@@ -1599,14 +1624,16 @@ void chat_keys(host_input::HostState& devices, bool may_open) {
     was_held = held;
 }
 
-bool page_typing() { return steady_ms() < g_typing_until; }
+bool page_typing() { return hd.keys.has_value() || steady_ms() < g_typing_until; }
 void page_char(uint32_t c, bool repeat) {
+    if (hd.keys) return hd_char(c);
     if (g_chat_box.typing()) return g_chat_box.type(c, repeat);
     if (!page_typing() || c < ' ' || c >= 0x7f) return;
     std::lock_guard<std::mutex> lock(g_typed_mutex);
     g_typed.emplace_back(1, static_cast<char>(c));
 }
 void page_key(int key, int mods, const char* (*clipboard)()) {
+    if (hd.keys) return hd_key(key, mods, clipboard);
     if (g_chat_box.typing()) {
         if (key == GLFW_KEY_BACKSPACE) g_chat_box.erase();
         else if (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER) chat_send();
@@ -1642,6 +1669,7 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
     g_lobby_pumped = false;
     prefs_read();
     script_step(game_frame);
+    hd_frame(game_frame, packet, game_mode);
     {  // (this machine's own pad's Cross, before the network's records: a shared pause menu's choice is this machine's then)
         g_page_frame = game_frame;
         const bool cross = (packet[1] & 0x40) == 0;  // (active low)
@@ -1836,6 +1864,7 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
 // line being written, in the page's font at the window's scale, where the HUD has them (Daino, 19/12: the chat must work
 // always). ImGui's, so any renderer
 void held_chat_draw() {
+    if (options_ui::enabled()) return;
     if (!g_chat_any.load(std::memory_order_relaxed) || g_game_moved_ms.load(std::memory_order_relaxed) == 0) return;
     if (steady_ms() < g_game_moved_ms.load(std::memory_order_relaxed) + 400) return;
     ChatView v;

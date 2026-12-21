@@ -5380,6 +5380,9 @@ int main(int argc, char** argv) {
                 g_scene_pic.prefetch(g_scene_pic.pic, vx, vy, vw, vh);
             }
             rac1::prof::end(prof_capture);
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+            if (!g_split_overlay_off) rac1::mp::page_present(w, h, vx, vy, vw, vh);
+#endif
 #ifdef RAC1_DEVTOOLS
             if ((menu_imgui || menu_shot) && !g_split_overlay_off) {
                 RAC1_PROF_ZONE(kDebugMenu);
@@ -5712,6 +5715,10 @@ int main(int argc, char** argv) {
         };
         // (the composed picture's extras: the debug menu over it, the shots)
         auto split_over = [&](uint64_t shown) {
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+            // One shared menu above the composed views, before captures.
+            rac1::mp::page_present(w, h, 0, 0, w, h);
+#endif
 #ifdef RAC1_DEVTOOLS
             if (!headless || menu_shot) {
                 RAC1_PROF_ZONE(kDebugMenu);
