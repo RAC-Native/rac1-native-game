@@ -1301,3 +1301,22 @@ Kind 10 keeps the game's rows 20, 1004, 1005 and the levels' 3001, 4001 and 4002
   each class's own reaction.
 - **Testing:** `RAC1_WORLD_POKE=<frame>:<row>:<level>:<n>:<value>` writes a row as the game would. tests/worldfacts.sh: three
   players on Novalis, Kerwan and Aridia.
+
+### 15.24 Fixed: a guest left waiting when the room's host leaves (rac1, 21 December 2026)
+
+Daino and Anya, 21 December: the host boarded the ship on Rilgar, the guest left the room, joined the same room again 2 frames
+later and waited for its state for ever. The directory still showed the room: the host's own entry was one round trip away
+(about 67 ms, against 33 ms of `room_join_after`). An earlier boarding in the same game went well: a race.
+
+- `room_stale`: the entry of the room just left is not trusted until it changes, or for 10 s (`kRoomGoneUs`).
+- `room_wait_check`: a guest waiting for a room's state goes on alone when the directory says that the host is not in that room
+  any more, or when nothing came from it for 20 s (`kRoomAnswerUs`; the host lets it go at `kMsgRoomGone`).
+- A machine asked for a room it does not host, or on another planet, answers with `kMsgRetry` at once.
+- A guest that leaves the room while it waits in a resync keeps its own hero (`players_go_alone` by the ticks played).
+- An out of sync names its parts in both logs: each side sends its hashes by part at that tick (`kMsgParts2`), "the parts that
+  differ: ...". The lines before were taken when the report arrived, not at the tick, and could not be compared.
+- tests/hostleave.sh: the host boards over a network with 40 ms each way (udpdelay.py).
+- Each machine's own camera options (0x15eddc / 0x15ede0) back at the room's end (`own_options_restore`): the room's state held the
+  room host's, and alone they were taken from it as this machine's own (Daino's camera Normal again after each room, 21/12).
+- `fail` writes its reason in the log (`[net] ... failed: ...`): on Batalia (21/12) a resync's apply failed with no line, the guest
+  joined the room again and waited 148 s for a host whose game had stopped.

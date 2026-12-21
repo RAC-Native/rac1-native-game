@@ -5040,13 +5040,16 @@ std::vector<uint8_t> players_moby_bytes(uint32_t& first) {
     return std::vector<uint8_t>(b, b + (end - first));
 }
 
-uint64_t players_sim_hash() {
+uint64_t players_sim_hash(std::vector<uint64_t>* parts) {
     const Parts p = sim_parts(0);
+    if (parts != nullptr) *parts = p.hash;
     uint64_t h = 0xcbf29ce484222325ull;
     for (size_t i = 0; i < p.hash.size(); ++i)
         if (!p.logged_only[i]) h = (h ^ p.hash[i]) * 1099511628211ull;  // (the logged-only parts left out)
     return h;
 }
+
+std::vector<std::string> players_sim_part_names() { return sim_parts(0).names; }
 
 // RAC1_MULTIHERO_PARTS_GROUPS=<n>: the parts line's moby records in n groups (default 32; `each`: one part a moby, the
 // part's name its index + 1), multi-hero-n.md 14.9
