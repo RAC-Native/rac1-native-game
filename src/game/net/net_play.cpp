@@ -2,6 +2,7 @@
 #include <game/net/net_play.h>
 #include "players.h"
 
+#include <runtime/level/host_layout.h>
 #include <runtime/gs/gs_memory.h>
 #include <runtime/iop/snd989_iop.h>
 
@@ -84,6 +85,7 @@ int member_player(uint32_t member);  // (below)
 
 constexpr size_t kRecord = kPadRecordSize;  // online-n0.md: the 6-byte packet, a flags byte, four int16 (the engine's, 9.23)
 constexpr size_t kPage = kStatePage;
+constexpr uint32_t kTexHeapEnd = 0x03c00000;  // host_layout::TEX_HEAP's textures end here (the shadow run's room follows)
 constexpr uint32_t kGamePages = 8192;  // the game's 32 MB (what the desync hash covers, as RAC1_RAMHASH)
 constexpr uint32_t kSprPages = 4;
 constexpr uint32_t kPagesPerBlock = kStatePagesPerBlock;  // (16 MiB a block at most)
@@ -1432,7 +1434,11 @@ Served serve_member(uint8_t member, const std::vector<uint8_t>& req, const Servi
     }
     if (their_level != s.level || their_n != s.n || !tail_ok) return refuse();
     const StateSource src = state_source(false);  // (the engine's page state, 9.23)
-    const std::vector<uint32_t> differ = state_pages_differing(src, req.data() + 8, s.n);
+    std::vector<uint32_t> differ = state_pages_differing(src, req.data() + 8, s.n);
+    // (the host's own copy of the level's render assets, host_layout.h CORE to the textures' end: no part of the game's state,
+    // made by each machine from its disc when the level loads, and empty on the Wii U, which draws from other files. Sent, it
+    // was 17 of a joining console's 18 MB, and a console's zeros over a PC's copy)
+    std::erase_if(differ, [](uint32_t p) { return p >= host_layout::CORE / kPage && p < kTexHeapEnd / kPage; });
     bool ok = true;
     // (packed, about 2.3 times smaller, only for a member that agreed engine.state_pack: an older one misreads a packed
     // block. A guest serving a room's state to another guest sends it through the host: raw, as that guest's agreement is
@@ -1466,6 +1472,12 @@ Served serve_member(uint8_t member, const std::vector<uint8_t>& req, const Servi
     g.session->send(member, Channel::kReliable, kMsgDone, done.data(), done.size());
     g.pages_moved += sent;
     std::printf("[net] member %u: %u pages in %zu KB (%s)\n", static_cast<unsigned>(member), sent, bytes / 1024, packed ? "packed" : "raw");
+    // (where they are, per MB of the EE's memory: a state much larger than usual names the part that differs)
+    std::map<uint32_t, uint32_t> per_mb;
+    for (uint32_t p : differ) ++per_mb[p / ((1u << 20) / kPage)];
+    std::string where;
+    for (const auto& [mb, k] : per_mb) where += " " + std::to_string(mb) + ":" + std::to_string(k);
+    std::printf("[net] member %u: the pages per MB:%s\n", static_cast<unsigned>(member), where.c_str());
     return Served::kServed;
 }
 
