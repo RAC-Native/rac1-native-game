@@ -55,8 +55,8 @@ constexpr OvConst<0x001b5ba0u> CAMERA_SETTINGS{};
 constexpr OvConst<0x001b6678u> TALL_PAGE{};  // its slot 3 box: the Graphics page's settings box
 constexpr uint32_t PAD = 0x0013c940;          // g_pad_state (+0x1c4 the buttons pressed this frame)
 
-// The page's rows: the device, the host's 17 remap rows and the chat's key, then five settings
-enum : int { R_DEVICE = 0, R_CONTROLLER = 1, R_FIRST_CONTROL = 2, CONTROL_ROWS = 18, R_INVERT = R_FIRST_CONTROL + CONTROL_ROWS, R_MOUSE_MODE, R_SENS, R_AIM_SENS, R_RESET, ROW_COUNT };
+// The page's rows: the device, the host's 17 remap rows and the chat's key, then six settings
+enum : int { R_DEVICE = 0, R_CONTROLLER = 1, R_FIRST_CONTROL = 2, CONTROL_ROWS = 18, R_INVERT = R_FIRST_CONTROL + CONTROL_ROWS, R_MOUSE_MODE, R_SENS, R_AIM_SENS, R_MENU_MOUSE, R_RESET, ROW_COUNT };
 constexpr int C_FIRST_GROUP = 12, C_LAST_GROUP = 14;  // the remap rows of four (the D-pad, the sticks)
 constexpr int VISIBLE = 10;  // the rows the box shows at once (the widget spreads its rows over the box's height)
 constexpr int SENS[] = {25, 50, 75, 100, 125, 150, 200, 250, 300, 400};  // the mouse's sensitivity, percent
@@ -74,13 +74,14 @@ enum : int32_t {
     M_DONE, M_SWAPPED, M_CANCELLED, M_RESET,
     T_CONTROLLER, T_AUTO, T_PRESS, T_AWAY, H_CONTROLLER, H_LISTEN,  // (2026-12-15: the Controller row)
     T_CHAT, A_CHAT,  // (2026-12-17: the multiplayer chat's key)
+    T_MENU_MOUSE, H_MENU_MOUSE,  // (2026-12-21: Mouse in Menus)
     T_COUNT
 };
 // (the ids of the page's own strings: the title, the Options help, the shown rows' names and values, the help), from ID_FIRST:
 // 0x7fdf..0x7ff5 (TEXT_FIRST + the 63 texts the page had until the Controller row's six: the ids kept where they were, under
 // 0x8000 and after the Language page's 0x7fc0..)
 constexpr int32_t ID_FIRST = TEXT_FIRST + 63;
-static_assert(T_COUNT == 63 + 8, "the texts' table grew: ID_FIRST stays (the ids are not the texts' indexes)");
+static_assert(T_COUNT == 63 + 10, "the texts' table grew: ID_FIRST stays (the ids are not the texts' indexes)");
 enum : int32_t { I_TITLE = 0, I_OPTIONS_HELP = 1, I_NAME = 2, I_VALUE = I_NAME + VISIBLE, I_HELP = I_VALUE + VISIBLE, I_COUNT };
 constexpr uint32_t STRING_SIZE[] = {0x40, 0x80, 0x40, 0x80, 0x200};  // title, Options help, names, values, help
 
@@ -102,7 +103,8 @@ constexpr const char* TEXTS[5][T_COUNT] = {
      "%1: %2.", " Swapped with %1.", "Nothing pressed: unchanged.", "Default controls back for the %1.",
      "Controller", "Auto", "Press a button", "away",
      "The gamepad that plays. Left / right: Auto (every pad you play with) or one pad. %1: press a button on the pad you want.",
-     "Press a button on the gamepad that should play.", "Chat", "Multiplayer: write to the other players on the keyboard."},
+     "Press a button on the gamepad that should play.", "Chat", "Multiplayer: write to the other players on the keyboard.",
+     "Mouse in Menus", "The mouse's pointer in the menus. Off: the menus by gamepad and keyboard only."},
     {"Steuerung", "Tasten, Maus und Gamepad fur jede PS2-Taste andern",
      "Gerat", "Gamepad", "Tastatur / Maus", "Blick umkehren", "Mausempfindlichkeit", "Standard", "Aus", "An",
      "Kreuz", "Kreis", "Quadrat", "Dreieck", "Start", "Select", "Steuerkreuz", "Linker Stick", "Rechter Stick", "Nachste Waffe", "Vorherige Waffe",
@@ -119,7 +121,8 @@ constexpr const char* TEXTS[5][T_COUNT] = {
      "%1: %2.", " Getauscht mit %1.", "Nichts gedruckt: unverandert.", "Standardsteuerung fur %1 zuruck.",
      "Controller", "Auto", "Taste drucken", "weg",
      "Das Gamepad, das spielt. Links / rechts: Auto (jedes benutzte Gamepad) oder eines. %1: eine Taste auf dem gewunschten drucken.",
-     "Eine Taste auf dem Gamepad drucken, das spielen soll.", "Chat", "Mehrspieler: den anderen mit der Tastatur schreiben."},
+     "Eine Taste auf dem Gamepad drucken, das spielen soll.", "Chat", "Mehrspieler: den anderen mit der Tastatur schreiben.",
+     "Maus in Menus", "Der Mauszeiger in den Menus. Aus: nur Gamepad und Tastatur."},
     {"Controles", "Botones, teclas y raton para cada control de PS2",
      "Dispositivo", "Mando", "Teclado / Raton", "Invertir vista", "Sensibilidad del raton", "Restablecer", "No", "Si",
      "Equis", "Circulo", "Cuadrado", "Triangulo", "Start", "Select", "Cruceta", "Stick izquierdo", "Stick derecho", "Arma siguiente", "Arma anterior",
@@ -136,7 +139,8 @@ constexpr const char* TEXTS[5][T_COUNT] = {
      "%1: %2.", " Intercambiado con %1.", "Nada pulsado: sin cambios.", "Controles por defecto para %1.",
      "Mando", "Auto", "Pulsa un boton", "fuera",
      "El mando que juega. Izquierda / derecha: Auto (cada mando que usas) o uno. %1: pulsa un boton en el que quieras.",
-     "Pulsa un boton en el mando que debe jugar.", "Chat", "Multijugador: escribe a los demas con el teclado."},
+     "Pulsa un boton en el mando que debe jugar.", "Chat", "Multijugador: escribe a los demas con el teclado.",
+     "Raton en menus", "El puntero del raton en los menus. No: solo mando y teclado."},
     {"Controlli", "Tasti, mouse e gamepad per ogni comando della PS2",
      "Dispositivo", "Gamepad", "Tastiera / Mouse", "Inverti visuale", "Sensibilita mouse", "Ripristina", "No", "Si",
      "Croce", "Cerchio", "Quadrato", "Triangolo", "Start", "Select", "Croce direzionale", "Levetta sinistra", "Levetta destra", "Arma successiva", "Arma precedente",
@@ -153,7 +157,8 @@ constexpr const char* TEXTS[5][T_COUNT] = {
      "%1: %2.", " Scambiato con %1.", "Niente premuto: invariato.", "Controlli predefiniti per %1.",
      "Controller", "Auto", "Premi un tasto", "assente",
      "Usa sinistra e destra per scegliere il controller. Premi %1 per rilevarlo con un tasto.",
-     "Premi un tasto sul controller da usare.", "Chat", "Multigiocatore: scrivi agli altri con la tastiera."},
+     "Premi un tasto sul controller da usare.", "Chat", "Multigiocatore: scrivi agli altri con la tastiera.",
+     "Mouse nei menu", "Il puntatore del mouse nei menu. No: solo gamepad e tastiera."},
     {"Commandes", "Configurer les commandes de jeu.",
      "Appareil", "Manette", "Clavier / Souris", "Inverser la vue", "Sensibilite", "Retablir", "Non", "Oui",
      "Croix", "Rond", "Carre", "Triangle", "Start", "Select", "Croix directionnelle", "Stick gauche", "Stick droit", "Arme suivante", "Arme precedente",
@@ -170,7 +175,8 @@ constexpr const char* TEXTS[5][T_COUNT] = {
      "%1 - %2.", " Echange avec %1.", "Aucun changement.", "Commandes de %1 retablies.",
      "Manette", "Auto", "Appuie sur un bouton", "hors ligne",
      "Gauche ou droite pour choisir une manette. %1 pour la choisir en appuyant sur un bouton.",
-     "Appuie sur un bouton de la manette voulue.", "Chat", "Multijoueur. Ecris aux autres au clavier."},
+     "Appuie sur un bouton de la manette voulue.", "Chat", "Multijoueur. Ecris aux autres au clavier.",
+     "Souris dans les menus", "Le pointeur dans les menus. Non pour la manette et le clavier seuls."},
 };
 
 // The PS2 controls' names (the host's remap rows) and what the game does with them (-1: no one action), the game font's
@@ -267,6 +273,7 @@ std::string row_name(int row) {
     if (row == R_SENS) return t[T_SENS];
     if (row == R_MOUSE_MODE) return t[T_MOUSE_MODE];
     if (row == R_AIM_SENS) return t[T_AIM_SENS];
+    if (row == R_MENU_MOUSE) return t[T_MENU_MOUSE];
     if (row == R_RESET) return t[T_RESET];
     return control_name(row - R_FIRST_CONTROL, true);
 }
@@ -287,6 +294,7 @@ std::string row_value(int row) {
         return k == 1 ? label : label + " (" + t[T_AWAY] + ")";
     }
     if (row == R_INVERT) return t[cs_.host->invert_look() ? T_ON : T_OFF];
+    if (row == R_MENU_MOUSE) return t[cs_.host->menu_mouse() ? T_ON : T_OFF];
     if (row == R_MOUSE_MODE) return t[cs_.host->mouse_direct() ? T_DIRECT : T_STICK];
     if (row == R_SENS || row == R_AIM_SENS) {
         const int p = static_cast<int>((row == R_SENS ? cs_.host->mouse_sensitivity() : cs_.host->aim_sensitivity()) * 100.0f + 0.5f);
@@ -328,6 +336,7 @@ std::string help_text(int row) {
         case R_SENS: return t[H_SENS];
         case R_MOUSE_MODE: return t[H_MOUSE_MODE];
         case R_AIM_SENS: return t[H_AIM_SENS];
+        case R_MENU_MOUSE: return t[H_MENU_MOUSE];
         case R_RESET: return t[H_RESET];
         default: break;
     }
@@ -386,6 +395,10 @@ void row_step(int row, int d, bool cross = false) {
     }
     if (row == R_MOUSE_MODE) {
         h->set_mouse_direct(!h->mouse_direct());
+        return;
+    }
+    if (row == R_MENU_MOUSE) {
+        h->set_menu_mouse(!h->menu_mouse());
         return;
     }
     if (row == R_SENS || row == R_AIM_SENS) {

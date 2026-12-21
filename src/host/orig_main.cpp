@@ -2203,6 +2203,7 @@ void host_input_poll(GLFWwindow* win, bool cursor_free, bool rebinding) {
     for (const auto& v : g_bindings.map)
         for (const auto& in : v) mouse_bound |= in.kind == hi::InputKind::kMouseAxis;
     const bool focused = glfwGetWindowAttrib(win, GLFW_FOCUSED) != 0;
+    rac1::menu_pointer::pointer().set_enabled(g_bindings.menu_mouse);  // (the window's one mouse: player 1's option)
     const bool menu = rac1::menu_pointer::open() && !cursor_free;
     if (menu && !g_menu_was) g_menu_resume = g_cursor_captured;
     if (g_cursor_captured && (!focused || cursor_free || menu || !g_bindings.mouse_look)) cursor_capture(win, false);
@@ -2580,6 +2581,12 @@ public:
     void set_mouse_direct(bool on) override {
         controls_edited().mouse_mode = on ? hi::MouseMode::kDirect : hi::MouseMode::kStick;
         controls_save(controls_player());
+    }
+    bool menu_mouse() override { return g_bindings.menu_mouse; }  // (one mouse, whoever's page it is: player 1's file)
+    void set_menu_mouse(bool on) override {
+        g_bindings.menu_mouse = on;
+        rac1::menu_pointer::pointer().set_enabled(on);
+        controls_save(1);
     }
     float aim_sensitivity() override { return controls_shown().aim_sensitivity; }
     void set_aim_sensitivity(float s) override {
