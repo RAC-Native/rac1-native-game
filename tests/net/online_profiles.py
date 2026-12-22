@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import socket
+import struct
 import subprocess
 import tempfile
 import time
@@ -19,8 +20,9 @@ parser.add_argument("assets", type=Path)
 parser.add_argument("--baseline", type=Path)
 CONTACTS = ["g34-guest", "g34-host", "orxon-guest", "orxon-host"]
 ACTIVITIES = CONTACTS + ["shared-slot", "flight-guest", "flight-host", "ship-map", "scene", "kerwan", "movie"]
-CASES = ACTIVITIES + [
-    "consent", "coop", "shared", "saves", "kill", "stall", "gaspar", "planet", "three",
+TRAVEL = ["shared-flight-guest", "shared-flight-host", "shared-map-back", "guest-consent"]
+CASES = ACTIVITIES + TRAVEL + [
+    "planet-order", "consent", "coop", "shared", "saves", "kill", "stall", "gaspar", "planet", "three",
     "coop-save", "shared-save", "shared-r1s", "cancel", "write-failure", "resume",
 ]
 parser.add_argument("--case", choices=CASES + ["offline"])
@@ -539,6 +541,110 @@ def activity(root, case):
                 proc.wait()
 
 
+def planet_order(root):
+    """Join a different campaign away from the host, then trade unlocks."""
+    udp = port()
+    procs = []
+    try:
+        for i in range(2):
+            d = root / str(i)
+            script = "2550:host-free" if not i else f"2760:join:127.0.0.1:{udp}"
+            procs.append((launch(d, 4580, SESSION_MEM=1, NET_TEST_PORT=udp, NET_NAME=f"peer{i}",
+                                 UNLOCK_PLANETS="2,5,6" if i else "1,3", GOTO=f"{i+1}@100",
+                                 RAMHASH=os.devnull, RAMDUMP=f"3850,{d}/dump",
+                                 PROGRESS_POKE="3050:1:8:1" if i else "3100:1:7:1",
+                                 WORLD_POKE=f"3010:3004:{i+1}:12:255",
+                                 MP_PAGE_SCRIPT=f"{script},{4490-i*110}:leave"), d))
+            time.sleep(.65)
+        for i, (proc, d) in enumerate(procs):
+            log = finish(proc, d)
+            check("out of sync" not in log and "failed:" not in log and
+                  f"applied kind 1 id {8-i} value 1" in log, "unlock did not cross planets", log)
+            check(f"world fact row 3004 level {2-i} word 3 value 00000000000000ff applied" in log,
+                  "missing collection event from the other planet", log)
+            for key, value in re.findall(r"recorded kind 10 id (\d+) value (\d+)", log):
+                assert int(key) & 0xfffff == 0x3000 and int(value) in (1, 2), (key, value)
+            with (d / "dump").open("rb") as ram:
+                ram.seek(0x13d510)
+                order = struct.unpack("<20I", ram.read(80))
+                ram.seek(0x13dd40)
+                flags = {n for n, flag in enumerate(ram.read(20)) if flag}
+                ram.seek(0x15ed84)
+                assert struct.unpack("<I", ram.read(4))[0] == i + 1
+            expected = {1, 3, 7, 8} | ({2} if i else set())
+            assert flags == expected, (i, flags)
+            assert set(order[:len(flags)]) == flags and not any(order[len(flags):]), (i, flags, order)
+    finally:
+        for proc, _ in procs:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+
+
+def flight(root, case):
+    """Request boarding, then drive the stock map and vote with simulated pads."""
+    udp = port()
+    procs = []
+    shared = case != "guest-consent"
+    back = case == "shared-map-back"
+    traveller = 1 if case in ("shared-flight-host", "shared-map-back") else 2
+    end = 4900 if back else 6650
+    decisions = []
+    try:
+        for i in range(2):
+            d = root / str(i)
+            script = "2550:host-free" if shared else "2550:host"
+            if i:
+                script = f"2760:join:127.0.0.1:{udp}"
+            presses = ""
+            if traveller == i + 1:
+                if back:
+                    presses = "3900+3:d;3960+3:x;4050+3:st"
+                    script += ",4350:room-menu"
+                else:
+                    presses = "3900+3:d;3960+3:x;4050+3:x"
+            elif not shared:
+                presses = "4530+4:se+x"
+            procs.append((launch(d, end + 80, SESSION_MEM=1, NET_TEST_PORT=udp, NET_NAME=f"peer{i}",
+                                 NET_PROFILE_TRACE=1, NET_EXEC_TRACE=1, UNLOCK_PLANETS="1,2",
+                                 FREE_BOARD_AT=f"{traveller}@650", SIM_EXTRA=presses,
+                                 MP_PAGE_SCRIPT=f"{script},{end-i*110}:leave"), d))
+            time.sleep(.65)
+        for i, (proc, d) in enumerate(procs):
+            log = finish(proc, d)
+            mine = traveller == i + 1
+            check("out of sync" not in log and "failed:" not in log and "player 2 placed:" in log and
+                  ("own ship map opened" in log) == mine and "executed=1000 " in log,
+                  "ship selection disrupted the room", log)
+            events = re.findall(r"^\[trip\].*", log, re.M)
+            if back:
+                check(not events and "executed=1500 " in log and
+                      (not mine or "own pause menu opened" in log) and "world: level 2 entered" not in log,
+                      "closing the ship map caused a departure or left it open", log)
+            elif shared:
+                check(len(events) == int(mine) and (not mine or f"hero={traveller} from=1 to=2" in events[0]) and
+                      ("world: level 2 entered" in log) == mine,
+                      "wrong independent departure", log)
+                # Item 3001 of Novalis must advance from reached (1) to
+                # completed (2), even on a machine that already knows 1.
+                verb = "recorded" if mine else "applied"
+                check(f"{verb} kind 10 id 1060864 value 2" in log and "kind 10 id 1060864 value 3" not in log,
+                      "bad Novalis completion state", log)
+            else:
+                check(len(events) == 3 and "player=2 proposed=2 electorate=3" in events[0] and
+                      "player=1 vote=1" in events[1] and "unanimous" in events[2] and
+                      " level=2 rules=" in log and "player 2 placed:" in log.split(events[2], 1)[1],
+                      "guest proposal did not carry both players", log)
+                decisions.append(events)
+        if not shared:
+            assert decisions[0] == decisions[1]
+    finally:
+        for proc, _ in procs:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+
+
 def consent(root):
     udp = port()
     procs = []
@@ -590,6 +696,10 @@ with tempfile.TemporaryDirectory(prefix="rac1-profiles-") as tmp:
             pair(root, case == "shared")
         elif case in ACTIVITIES:
             activity(root, case)
+        elif case == "planet-order":
+            planet_order(root)
+        elif case in TRAVEL:
+            flight(root, case)
         elif case == "consent":
             consent(root)
         elif case in ("planet", "three"):

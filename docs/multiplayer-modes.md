@@ -321,8 +321,8 @@ The game list has 47 items, the level list 11 (each in 20 level copies). What ch
 | game 20, level[n] 3001, level[n] 3004 (00>ff) | set on arrival | visited / the planet's own flags: progress |
 | game 5 +f, game 12 +1 (ff>10) | on Novalis | to read |
 | level[0] 3002 (0x800 bytes) | filled 0xff at the start, ~77 bytes rewritten when Veldin is left | the level's map or a mask of what is done: world state saved per planet (progress) |
-| game 1004, level[0] 4001 | a Veldin event at frame 1224 | a story event: progress |
-| game 16 +1f 80>00, game 1005, level[2] 4002, level[2] 3005 | a scripted Aridia event (the same in both runs) | a story event: progress |
+| game 1004, level[0] 4001 | a Veldin event at frame 1224 | hit counts, confirmed in hero_input.cpp |
+| game 16 +1f 80>00, game 1005, level[2] 4002, level[2] 3005 | a scripted Aridia event (the same in both runs) | 1005 and 4002 count deaths, 3005 tracks objects |
 | level[2] 3006 +e4..+fc | set on arrival | the planet's state: progress |
 | game 4, game 15 | written once at the start | the new game's settings |
 
@@ -371,7 +371,7 @@ writes each). Every kind below only grows in the original, so its rule is OR (a 
 | 3 goodies | 0x13d388[i] (Zoomerator 0, Raritanium 1, CodeBot 2; the nanotech 4, 5 is the player's: its health maximum) | i | OR | shared |
 | 4 skill points | 0x13d408[0..29] | point | OR | shared |
 | 5 cheats unlocked | 0x15edc0[n] | n | OR | shared |
-| 6 story and level flags | the F0 rows that only grow: game 16, 20, 1004, 1005; level[n] 3001, 3004, 3005, 3006, 4001, 4002 | (item, level, byte) | OR | shared |
+| 6 story and level flags (initial proposal) | See section 15.23 for the current classification of items 3001, 3004, 3005 and 3006 | by row | by row | shared |
 | 7 gold weapons | 0x13e520[item] | item | OR | the player's (a weapon is the player's); listed to keep it out |
 
 Not progress: the bolts, the weapons and their ammo, the health maximum (the player's part, R1PP); the timers and
@@ -688,26 +688,28 @@ Run f4b (two headless machines, free mode): host `RAC1_NET_AUTO=host RAC1_NET_AU
 room 1` on the guest, the heroes' join, two heroes on both, 0 desync to the end. A second run with
 `RAC1_FREE_ROOMS=0`: both alone as in F3.
 
-### 14.5 Built: F4c, leaving on the ship (rac1)
+### 14.5 Boarding and travelling in a room
 
-- The trip starts at the ship's boarding: a moby update (the ship's) sets 0x15f630, and the next frame's start
-  (game_frame.cpp) runs `ship_takeoff_start`. With the heroes on, `players.cpp` notes whose context was in place when the
-  flag came (`board_note`: in the moby pass, in player 1's hero frame, or in an extra player's frame): `players_boarder()`.
-- In a room, at the frame boundary after that tick (after the tick's hash, so every machine hashes the same moment),
-  every machine clears the flag: the room's world never boards. Then (`room_board`):
-  - the boarder's own machine leaves the room (`room_end_now`: its hero becomes player 1, the others retired, its
-    Lockstep dropped) and sets the flag again: it boards alone at its next frame;
-  - the room's host boarding ends the room for everyone (each keeps its own hero, as F4b's end), and the ones left on
-    the planet form a new room by the arrival rule (60 quiet frames, the lowest member hosts);
-  - any other member's hero: the room host `dismiss`es its member (its records zeros from the tick it chooses, the
-    presence bit off: the hero leaves at the same tick everywhere, N4's leaving) and drops it from its member list, so it
-    can be admitted again when it comes back.
-- Not covered: other level changes inside a room (the story's own exits, the debug menu's GOTO) still move the whole
-  room, as before.
-- Testing: `RAC1_FREE_BOARD_AT=<hero>@<tick>` on every machine of the room: that hero boards at that tick, as if it had
-  asked at the ship.
-- Logs: `[free] game frame N: hero H boards the ship: this machine leaves room R for another planet`, `hero H (member M)
-  left room R on the ship[: dismissed]`, F4b's `room R left (the room's host left on the ship)`.
+The ship sets 0x15f630. `players_boarder()` identifies the hero whose
+context was active. After hashing that tick all peers clear the request.
+The traveller opens a private copy of the stock galactic map while the
+simulation continues. Returning to the current planet closes the map
+and keeps the room intact.
+
+* In Co-op, a different destination requires a unanimous vote. See
+  [player activities](net-player-activities.md).
+* In Shared, only the traveller queues a destination locally. At a frame
+  boundary after any transfer, check the current planet, play mode and
+  unlocks again in live RAM. Only then leave the room and load the planet.
+  The existing room teardown restores the departing player's hero and
+  notifies the other members. If the leader travels, the remaining
+  members continue on their planet and form a new room by the arrival rule.
+* Story exits and developer level changes follow their existing routes.
+  `RAC1_FREE_BOARD_AT=<hero>@<tick>` requests the private map. A flight
+  test also needs to select and confirm a destination. See
+  `tests/net/online_profiles.py` for the controller sequence.
+
+#### Earlier tests with immediate departure on boarding
 
 Runs: (f4c1) f4b's two machines plus `RAC1_FREE_BOARD_AT=2@1500` on both: the guest leaves and its ship takes off, the
 host plays on with one hero, 0 desync until the guest left; (f4c2) the same with `1@1500`: the host boards, the guest
@@ -1247,12 +1249,10 @@ Section 5's "what the player keeps" no longer holds in Shared (Independent, 16, 
   applied of every member's count travels with the room's state (players net state 7, `progress_map_state`).
 - `RAC1_SHARED_OWN_ITEMS=1`: the old way. Testing: `RAC1_BOLTS_POKE=<frame>:<delta>,...`; rac1-scratch/mp-audit/tests/sharedinv.sh
   (apart: two planets; room: a room of two and a third machine on Aridia). Both: equal bolts everywhere, the weapon on all, 0 desyncs.
-- The story and level flags (same day): kind 10, a byte each of the save's rows F0 saw only set (12.1's kind 6 rows: the game's
-  20, 1004, 1005; each level's 3001, 3004, 3005, 3006, 4001, 4002; 3002 and the statistics left out), found in the save's lists
-  once a level is in play (10828 bytes on the NTSC disc), OR. A flag of the level played here waits until this machine leaves
-  it (the level's live state is written over its row then), then goes on the row. Test: tests/sharedflags.sh (game, another
-  level, the host's own level held then applied, a room's tick). Live effects on the level played (a door opening while there)
-  are not made: the level shows them at its next load.
+- The initial kind 10 experiment used OR on bytes from several save rows.
+  The original external `sharedflags.sh` used hit counters as test data.
+  Section 15.23 describes the revised rules. Run `planet-order` and
+  `shared-flight-host` / `shared-flight-guest` for the current behaviour.
 
 ## 16. A later mode: independent (Daino, 2026-12-11)
 
@@ -1321,7 +1321,22 @@ of every level are no longer kind 10's bytes. They are `rac::world::Facts` rows,
 | 12 | 3005 at 0x14c190, 256 B a level | kBits | a bit a placement uid: gone for good. 655, 1038 and Quartu's 233 / 491 clear bits again |
 | 13 | 3006 at 0x14d590, 256 B a level | kGrow | a level's group counts |
 
-Kind 10 keeps the game's rows 20, 1004, 1005 and the levels' 3001, 4001 and 4002 (OR, held for the level played here).
+**Planet progress, 22 December.** Kind 1 carries unlocks (game item 14).
+Item 20 holds an ordered, zero-terminated list of planet IDs. A guest
+rebuilds the list when taking the session campaign, keeping the relative
+order of surviving destinations and the planet currently occupied.
+Subsequent unlocks use `level_mark_visited`. Combining list entries with
+bitwise OR could turn IDs 1 and 2 into an unrelated destination 3.
+
+Kind 10 retains the existing IDs of level item 3001 and uses maximum.
+A planet can be unseen (0), reached (1) or complete (2). The active
+planet receives remote completion at departure. In particular, reloading
+an older stage must never combine 1 and 2 into 3. Umbris tests for 2
+explicitly in `level_exit.cpp`.
+
+Game items 1004/1005 and level items 4001/4002 count hits and deaths.
+See `hero_input.cpp`. They stay out of interplanetary progress events.
+A room still shares its simulation snapshot. The save format is unchanged.
 
 - **No working copy in the store.** The game writes all three rows in their save place at once. 0x15fc88 is 3004's slice as
   it was when the level loaded: level_setup_body copies it, and class 830, the doors and the infobot compare it with the

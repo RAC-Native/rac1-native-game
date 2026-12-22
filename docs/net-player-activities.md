@@ -37,7 +37,9 @@ jumping cannot accidentally consent. The leader authenticates the sender,
 builds the electorate from admitted slots including local pads, and numbers
 the proposal. A refusal, 1,800 ticks without unanimity, changed membership
 or a committed transfer cancels the question. Recheck availability before
-the shared departure. Shared mode keeps independent travel.
+the shared departure. In a Shared room the same private map opens
+without a vote. Only a confirmed flight ends the traveller's participation
+in that room. See [boarding and travelling](multiplayer-modes.md#145-boarding-and-travelling-in-a-room).
 
 ## Script and object integration
 
@@ -135,11 +137,15 @@ platform ID on both processes. Check both players at the same tick.
   the destination and camera timer on Orxon. This controlled scene
   covers contact dispatch. Walking the full section while the other
   player enters a personal conversation remains a separate manual test.
-* **Progress.** Distinguish travel, a local checkpoint and a shared
-  objective in traces. Test a vote initiated by either role in Co-op.
-  Shared room discovery and catch-up on joining are separate from
-  voluntary travel. A successful vote does not establish that a specific
-  checkpoint or objective works in both directions.
+* **Progress.** Run `guest-consent` for a Co-op flight proposed from
+  the guest's galaxy map and approved by the host. `shared-map-back`
+  backs out and opens pause without leaving. `shared-flight-host` and
+  `shared-flight-guest` check independent departures and the Novalis
+  completion event on both machines. `planet-order` starts apart with
+  different unlocks, then injects new unlocks and row 3004 collection
+  events in both directions. Compare the ship list against the unlock
+  flags on both machines. These cases do not exercise manual traversal
+  of every objective or change the teammate revival rule.
 * **Rilgar.** A race has shared rivals and a single existing lap counter.
   A cockpit claim alone cannot represent multiple racers. Before enabling
   a group race, track checkpoints per entrant, filter contact with rivals
