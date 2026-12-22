@@ -38,8 +38,11 @@ player is on the host's level (multi-hero.md 2). It already has:
 - an extra player's pause menu and Vendor, full screen for them, the world held for everyone (S4);
 - scenes started in an extra player's context, the others hidden (M4, 12.24).
 
-This is close to **synced** already. It differs in one rule: today each player has their own weapons, ammo and bolts.
-Synced wants them shared.
+(This section is the state of 11 December 2026. Since then, 22 December 2026, ac7a7b5f: in **Co-op** (synced) weapons,
+ammo and bolts are one inventory, `items_shared`, section 8; in **Shared** (free) they are shared too, live and between
+planets, by progress events: weapons and gold weapons OR-ed, bolts and ammo kept by each member's gain and spend
+counters, `progress_map.cpp`, Daino, 20 December 2026. Only health, the hero and the quick-select ring stay each
+player's.)
 
 ## 3. The state, split in three
 
@@ -49,7 +52,7 @@ travels.
 | part | what it is in RAC1 | synced | free |
 |---|---|---|---|
 | **Progress** | the campaign: gold bolts, planets and their coordinates, gadgets and items got, infobots, story and level flags (what the level change writes into the save game, 0x24d430), skill points, unlocked options | one copy, in the world | one copy per machine, kept equal by merging events (section 5) |
-| **Player** | position and hero state; health; with free also weapons, ammo, bolts (the R1PP part) | the player's context; weapons, ammo and bolts shared (one inventory) | the player's own, in their own save |
+| **Player** | position and hero state; health; the quick-select ring | the player's context; weapons, ammo and bolts shared (one inventory) | the player's own, in their own save; weapons, ammo and bolts shared by progress events (section 5) |
 | **World** | the level being played: mobys, enemies, particles, the camera's scene, sound | one world, lockstep | one world per level that has players (a room, section 4) |
 
 The first probe (F0) writes this table down byte by byte: which EE ranges are progress. The save game's block
@@ -92,9 +95,11 @@ anyone waiting:
   record), so the room stays in sync.
 - A machine that joins the session gets the log (or its merged state) before its first frame, like the card today.
 
-**What the player keeps.** Weapons, ammo, bolts, health and the player's own options stay theirs (the R1PP part,
-written to their own save at the end). Gadgets (the Swingshot, the Hydrodisplacer...) are progress: once one player
-gets one, everyone has it (Daino, 2026-12-11). Weapons bought are the player's. F0 sorts each item.
+**What the player keeps.** Health and the player's own options stay theirs (the R1PP part, written to their own save
+at the end). Gadgets (the Swingshot, the Hydrodisplacer...) are progress: once one player gets one, everyone has it
+(Daino, 2026-12-11). Since 20 December 2026 (Daino) weapons, ammo and bolts are everyone's too, also between planets:
+`progress_map.cpp` kinds kWeapons and kGold (OR) and kGain/kSpend (each member's counters of bolts and ammo[slot] that
+came in and went out, applied by every machine). Two players may hold the same weapon; they draw on the one count.
 
 ## 6. Free mode: nothing pauses
 
