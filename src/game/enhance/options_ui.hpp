@@ -3,7 +3,8 @@
 #include <string>
 
 namespace rac1::options_ui {
-bool enabled();
+bool enabled();  // the new pages (Controls, Display, Graphics, Gameplay, the questions)
+bool grid();     // the Options page as a grid (the Grid Menu row), else the game's list
 bool asking();
 uint32_t screen_answer(uint32_t key, uint32_t affirmative);
 void screen_choices(uint32_t key, int y);

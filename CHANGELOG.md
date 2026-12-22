@@ -6,6 +6,8 @@ What changed in each release. Releases are source only: you build the game with 
 ## Unreleased
 
 ### Menus
+- **Grid Menu** (Options > Display) only chooses the Options page as a grid or as the original list. The new pages (Controls,
+  Display, Graphics, Gameplay) are always used, and the list reaches all of them.
 - **HD Menus** matches the name in RAC2 and RAC3. The switch covers Display and Graphics. Both layouts keep the original equipment icons. Existing `grid_menus` preferences are preserved.
 - **The new grid menus are on by default** in Options > Display > HD Menus (On, Off for
   the original lists; after a restart). It was a row of Advanced on the title screen, off by default: that old setting is
