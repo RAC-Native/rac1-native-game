@@ -31,6 +31,8 @@
   <path transform="translate(96 64)" d="M4 25V6h9l4 4h10v4M4 26h22l4-12H8Z"/>
   <path transform="translate(128 64)" d="M14 4H4v24h10m-2-12h17m-7-7 7 7-7 7"/>
   <use xlink:href="#players" x="160" y="64"/>
+  <!-- Skins (icon 22, in the last cells: the online pages' were here first) -->
+  <path transform="translate(192 96)" d="M11 4 3 9l3 7 4-2v14h12V14l4 2 3-7-8-5a5 5 0 0 1-10 0Z"/>
   <!-- Online pages, 100 through 107 -->
   <use xlink:href="#globe" x="192" y="64"/>
   <use xlink:href="#players" x="224" y="64"/>

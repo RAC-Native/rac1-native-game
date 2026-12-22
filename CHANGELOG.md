@@ -5,6 +5,13 @@ What changed in each release. Releases are source only: you build the game with 
 
 ## Unreleased
 
+### Skins
+- **Skins for Ratchet**: Pseudo-Rivet, Toasty and Faded, by Anya-Thoughtmane, in the new Options > Skins page (title and pause, HD Menus
+  and original lists). Ratchet stands beside the choice in the pause menu and wears it at once. Each local player has a choice of their
+  own; in split screen and online the players without one get different skins, and the others see yours. The original look stays the
+  default when playing alone. The skins are recipes over the textures of your own disc: no texture of the game is in the repository
+  ([details](docs/settings.md#skins)).
+
 ### Menus
 - **Grid Menu** (Options > Display) only chooses the Options page as a grid or as the original list. The new pages (Controls,
   Display, Graphics, Gameplay) are always used, and the list reaches all of them.

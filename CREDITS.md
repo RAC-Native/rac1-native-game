@@ -10,7 +10,7 @@ repositories. The copyright lines already published stay in each LICENSE, as the
 - **Matteo F.** ([@mat-f96](https://github.com/mat-f96)): original author of rac2-native-game and
   deadlocked-native-game.
 - **Anya-Thoughtmane** ([@Anya-Thoughtmane](https://github.com/Anya-Thoughtmane)): testing, feedback and design
-  direction (menus above all), code contributions, and the music "Awaiting Challenge" in Daino's Arena.
+  direction (menus above all), code contributions, the skins Pseudo-Rivet, Toasty and Faded, and the music "Awaiting Challenge" in Daino's Arena.
 
 ## Contributors
 

@@ -48,6 +48,9 @@ bool mp_menu_keys_update(uint32_t w);
 void mp_menu_save_choice(uint32_t w);
 // (advanced.cpp's) the Advanced page's address
 uint32_t advanced_page();
+// (skins_menu.cpp's) the Skins page, and its own widget's functions
+uint32_t skins_page();
+bool skins_widget_call(uint32_t fn, uint32_t w, int32_t& r);
 
 // (host: a split screen's pause menu, net/players.cpp) true while a player other than the first drives it; null: never
 bool (*g_menu_guest_hook)() = nullptr;
@@ -71,7 +74,7 @@ bool menu_entry_refused(uint32_t e) {
         OV(0x001b2db8u), OV(0x001b28e8u), OV(0x001b32b8u), OV(0x001b5cb8u),                   // Weapons, Gadgets, Quick Select, Items
         OV(0x001b3998u), OV(0x001b3c60u), OV(0x001b4500u), OV(0x001b4648u), OV(0x001b4d20u), OV(0x001b50a8u),  // Help and its pages
         OV(0x001b4950u), OV(0x001b5a60u),                                                        // Options, its Camera
-        controls_page(), advanced_page(),
+        controls_page(), advanced_page(), skins_page(),
     };
     for (const uint32_t p : pages)
         if (p != 0 && p == to) return false;
@@ -122,6 +125,7 @@ void moby_anim_last(uint32_t m, uint32_t set) {
 // orig: (helper) `jalr` to a widget function: a0 the widget, a1 (focus functions) 1 for a
 // change of focus; the ported ones, others reported once (0 returned)
 int32_t menu_widget_call(uint32_t fn, uint32_t w, int32_t a1) {
+    if (int32_t own = 0; skins_widget_call(fn, w, own)) return own;  // enhancement: the Skins page's Ratchet
     if (ovl_reloc_level() == OVL_FRONT) {  // (the boot module's own widget functions, its main menu's Options)
         switch (region_to_ntsc(OVL_FRONT, fn)) {  // (the NTSC-U boot module's addresses)
             case 0x0021a1b0: return title_options_list_focus_in(w);
