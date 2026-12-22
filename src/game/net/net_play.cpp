@@ -72,6 +72,7 @@ namespace rac1::mp {
 
 void room_end(const char* why);  // (F4b, below: outside the unnamed namespace)
 void room_send_pending(uint8_t member);  // (F4d, below)
+void room_end_now(unsigned long long game_frame);  // (F4b, below)
 
 AutoFrameHook g_auto_frame = nullptr;
 
@@ -409,6 +410,13 @@ bool travel_to(int32_t level);  // (below, with transfer_quiet)
 
 void chat_hist_take_locked();  // (the chat's history, below)
 void reset_locked() {
+    // (the session over while in a room of a free game: the room's end first, this machine's own hero as player 1 and the
+    // room's other heroes retired. Without it they stayed on: a second Clank placed at the next level's load, offline, and
+    // the camera on the player who no longer plays, Orxon 22/12)
+    if (g.free_mode && g.room != 0) {
+        if (g.room_end_why.empty()) g.room_end_why = "the session ended";
+        room_end_now(g.game_frame);
+    }
     if (g.chat_owner == nullptr) chat_hist_take_locked();
     g.phase = Phase::kOff;
     g.session = nullptr;
