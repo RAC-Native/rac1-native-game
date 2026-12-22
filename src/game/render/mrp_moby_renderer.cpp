@@ -22,6 +22,7 @@
 #include <game/render/frame_extrap.inc>
 #include <game/render/texture_mods.h>
 #include <game/render/skins.h>
+#include <game/render/fur.h>
 #include <runtime/level/host_layout.h>
 #include <runtime/gs/gs_draw.h>
 #include <runtime/gs/gs_emu.h>
@@ -166,6 +167,7 @@ struct PrimInfo {
 struct Run {
     uint32_t first_index = 0, count = 0;  // into the level's index buffer (absolute vertex indices)
     int prim = -1;                        // the packet's texture prim (-1: the one in force before the packet)
+    uint32_t fur_first = 0, fur_count = 0;  // its furred triangles again, for the shells (fur.h; 0: none)
 };
 
 struct PacketGpu {
@@ -229,6 +231,8 @@ struct Level {
     std::unordered_map<uint64_t, int> miss;  // (header, id) with no asset (counted once)
     std::vector<GpuVertex> verts;
     std::vector<uint32_t> indices;
+    std::vector<std::array<int8_t, 4>> fur;  // per vertex: its hair (rac::fur::pack), empty without a furred class
+    GLuint fur_vbo = 0;
     bool dirty = false;
     bool vk_dirty = false;
     uint64_t table_hash = 0;
@@ -457,6 +461,43 @@ PrimInfo prim_info(const mrp::TexturePrim& t, uint32_t mem_prim, bool& from_memo
     return pi;
 }
 
+// orig: (none) — enhancement: the class's hair (fur.h): each vertex's from the class's groom, and the triangles with some
+// listed again after the class's own, a run each. Nothing without a groom
+void build_fur(const mrp::MobyClass& c, ClassGpu& cg) {
+    const rac::fur::Groom* groom = vk::is_active() ? nullptr : fur::groom_of(c.o_class);
+    if (groom == nullptr) return;
+    Level& L = g_level;
+    L.fur.resize(L.verts.size());
+    size_t tris = 0;
+    int local = -1;  // (the texture in force, from packet to packet)
+    for (size_t pi = 0; pi < c.packets.size(); ++pi) {
+        if (c.packets[pi].lod != 0) continue;
+        PacketGpu& pg = cg.packets[pi];
+        for (Run& run : pg.runs) {
+            if (run.prim >= 0 && static_cast<size_t>(run.prim) < pg.prims.size()) local = pg.prims[static_cast<size_t>(run.prim)].local;
+            run.fur_first = static_cast<uint32_t>(L.indices.size());
+            for (uint32_t i = run.first_index; i + 2 < run.first_index + run.count; i += 3) {
+                const std::array<uint32_t, 3> t = {L.indices[i], L.indices[i + 1], L.indices[i + 2]};
+                bool any = false;
+                for (const uint32_t v : t) {
+                    const GpuVertex& g = L.verts[v];
+                    const uint32_t a = OV(0x00166080) + 8 * (g.normal & 0xffu), e = OV(0x00166080) + 8 * (g.normal >> 8);  // (the normal table)
+                    const rac::fur::Vec3 n = {lwc1(a) * lwc1(e), lwc1(a + 4) * lwc1(e), lwc1(e + 4)};
+                    const rac::fur::Hair h = groom->at({static_cast<float>(g.pos[0]), static_cast<float>(g.pos[1]), static_cast<float>(g.pos[2])}, n, local,
+                                                       static_cast<float>(g.uv[0]) / 4096.0f, static_cast<float>(g.uv[1]) / 4096.0f);
+                    L.fur[v] = rac::fur::pack(h, groom->max_length());
+                    any = any || L.fur[v][3] > 0;
+                }
+                if (any) L.indices.insert(L.indices.end(), t.begin(), t.end());
+            }
+            run.fur_count = static_cast<uint32_t>(L.indices.size()) - run.fur_first;
+            tris += run.fur_count / 3;
+        }
+        if (pg.last_prim >= 0 && static_cast<size_t>(pg.last_prim) < pg.prims.size()) local = pg.prims[static_cast<size_t>(pg.last_prim)].local;
+    }
+    std::printf("[fur] class %d: %zu furred triangles\n", c.o_class, tris);
+}
+
 // orig: (host) the class converted to GPU vertices / triangle runs (appended to the level's buffers)
 std::unique_ptr<ClassGpu> build_class(std::unique_ptr<mrp::MobyClass> asset, uint32_t class_ptr) {
     auto cg = std::make_unique<ClassGpu>();
@@ -595,6 +636,7 @@ std::unique_ptr<ClassGpu> build_class(std::unique_ptr<mrp::MobyClass> asset, uin
             if (!same) ++g_st.tri_check_bad;
         }
     }
+    build_fur(c, *cg);
     g_level.dirty = true;
     g_level.vk_dirty = true;
     ++g_st.classes;
@@ -922,6 +964,7 @@ void free_level(Level& L) {
         if (L.vao != 0) glDeleteVertexArrays(1, &L.vao);
         if (L.vbo != 0) glDeleteBuffers(1, &L.vbo);
         if (L.ibo != 0) glDeleteBuffers(1, &L.ibo);
+        if (L.fur_vbo != 0) glDeleteBuffers(1, &L.fur_vbo);
     } else {
         if (L.vk_vbo.buffer != VK_NULL_HANDLE) vk::destroy_buffer(L.vk_vbo);
         if (L.vk_ibo.buffer != VK_NULL_HANDLE) vk::destroy_buffer(L.vk_ibo);
@@ -1156,6 +1199,15 @@ flat out ivec4 tfXyz;
 #ifdef SH_SPLIT
 noperspective out vec4 vColorNoKey;
 #endif
+#ifdef SH_FUR  // (the fur's shells, fur.h)
+layout(location = 9) in vec4 aFur;  // the hair's direction, its length / the groom's longest
+uniform vec4 uFur;                  // the shell's height 0..1, the longest hair, the lean, the hairs' spacing
+smooth out vec3 vFurPos;
+smooth out vec3 vFurNorm;
+smooth out float vFurLen;
+smooth out vec3 vFurFlow;
+FUR_VERTEX
+#endif
 
 vec4 joint_row(uint j, int r, int first, int count) {
     return int(j) < count ? J[(first + int(j)) * 4 + r] : vec4(0.0);
@@ -1287,6 +1339,18 @@ void main() {
         float zc = (2.0 * (uXyOff.z + uXyOff.w * uOffset.z) - 1.0) * wq + 2.0 * uXyOff.w * p.z;  // (2 (a + b Z) - 1) w, Z = p.z Q + offset.z
         gl_Position = vec4((xy.x - c.x * wq) * sx, (uFrame.w != 0.0 ? 1.0 : -1.0) * (xy.y - c.y * wq) * sy, zc, wq);  // (uFrame.w: a render target's rows)
     }
+#ifdef SH_FUR
+    {
+        vec3 fd = m[0].xyz * aFur.x + m[1].xyz * aFur.y + m[2].xyz * aFur.z;
+        float fl = length(fd);
+        vec3 fo = fur_offset(n.xyz * qn, fl > 1e-6 ? fd / fl : vec3(0.0), max(aFur.w, 0.0) * uFur.y, uFur.x, uFur.z);
+        gl_Position = sh_clip(mat4(P.clip[0], P.clip[1], P.clip[2], P.clip[3]) * vec4(vec3(q) + fo, 1.0));
+        vFurPos = vec3(aPosN.xyz);
+        vFurNorm = vec3(nx, ny, nw);
+        vFurFlow = aFur.xyz;
+        vFurLen = max(aFur.w, 0.0) * uFur.y;
+    }
+#endif
     // the fog: the VU1 program's F = min(max(T.w + offset.w, floor), 255) (the moby's, micro 0x22d) or, in the clipping program (0x00a: info.w bit 0),
     // min(max(p.w + offset.w, floor), 255) per vertex; the XYZF2's F is the integer part
     vFog = floor(min(max(((P.info.w & 1) != 0 ? p.w : P.rows[3].w) + uOffset.w, uFogMin), 255.0));
@@ -1310,6 +1374,15 @@ flat in uvec4 vCmd;
 #ifdef SH_SPLIT
 noperspective in vec4 vColorNoKey;  // (last)
 #endif
+#ifdef SH_FUR
+smooth in vec3 vFurPos;
+smooth in vec3 vFurNorm;
+smooth in float vFurLen;
+smooth in vec3 vFurFlow;
+uniform vec4 uFur;
+uniform vec4 uFurLook;  // the colour at the root, at the tip, its variation; w how much of the fur is there (far away: less)
+FUR_FRAGMENT
+#endif
 uniform sampler2DArray uTex;
 uniform int uTme, uAte, uAtst, uAref, uAfail, uMipMode, uShade, uFge;
 // a batch with Z writes whose alpha test's fail mode writes one of colour / Z only (AFAIL FB_ONLY / RGB_ONLY / ZB_ONLY) is
@@ -1319,6 +1392,10 @@ uniform vec3 uFogCol;    // FOGCOL (the GS register), 0..1
 )" RAC1_SHADOW_FS R"(
 out vec4 FragColor;
 void main() {
+#ifdef SH_FUR
+    vec2 hair = fur_coverage(vFurPos, normalize(vFurNorm), vFurFlow, vFurLen, uFur.w, uFur.x);
+    if (hair.x < 0.04) discard;
+#endif
     sh_prepare();
     vec4 c = vColor;
 #ifdef SH_SPLIT
@@ -1371,6 +1448,9 @@ void main() {
     }
     if (uShade == 1) o.rgb = c.rgb;
     else if (uShade == 3) o.rgb = vec3(0.8);
+#ifdef SH_FUR
+    o.rgb = fur_tint(o.rgb, uFur.x, hair.y, uFurLook);
+#endif
     o = clamp(o, 0.0, 1.0);
     if (uFge != 0) {  // the GS's fogging (PRIM FGE) after the texture function: Cv F + FOGCOL (1 - F), F the byte / 255
         float f = vFog / 255.0;
@@ -1391,6 +1471,9 @@ void main() {
         if (!pass && uPass == 1 && uAfail != 2) discard;
     }
     FragColor = vec4(o.rgb, min(o.a * (255.0 / 128.0), 1.0));
+#ifdef SH_FUR
+    FragColor.a *= hair.x * uFurLook.w;
+#endif
 }
 )";
 
@@ -1404,6 +1487,14 @@ struct Loc {
     GLint mode, proj, offset, frame, xyoff, tex, tme, ate, atst, aref, afail, mip, shade, fogmin, fge, fogcol, pass;
     ShadowLocs sh;  // (the modern lighting, mrp_lighting.h)
 } g_loc{}, g_tf_loc{}, g_loc_split{};
+// orig: (none) — enhancement: the fur's shells' programs (fur.h; [1] with the modern lighting's variant), made at the first
+// furred draw; 0 when one did not build
+struct FurProg {
+    GLuint prog = 0;
+    bool tried = false;
+    Loc loc{};
+    GLint fur = -1, look = -1;
+} g_fur_prog[2];
 // orig: (host) the draw's program and locations swapped for the lighting's variant while it is on (restored at the scope's end)
 struct SplitScope {
     bool on = false;
@@ -1445,6 +1536,43 @@ Loc locs(GLuint p) {
     l.fogcol = glGetUniformLocation(p, "uFogCol");
     l.sh = mrp_lighting_locs(p);
     return l;
+}
+
+// orig: (none) — enhancement: see g_fur_prog
+FurProg& fur_prog(bool split) {
+    FurProg& p = g_fur_prog[split ? 1 : 0];
+    if (p.tried) return p;
+    p.tried = true;
+    auto make = [split](const char* src) {
+        std::string t = src;
+        const std::string v = "#version 460 core\n";
+        t.insert(v.size(), split ? "#define SH_SPLIT 1\n#define SH_MOBY 1\n#define SH_FUR 1\n" : "#define SH_FUR 1\n");
+        for (const auto& [name, code] : {std::pair<std::string, const char*>{"FUR_VERTEX\n", rac::fur::kVertexGlsl}, {"FUR_FRAGMENT\n", rac::fur::kFragmentGlsl}})
+            if (const size_t at = t.find(name); at != std::string::npos) t.replace(at, name.size(), code);
+        return t;
+    };
+    const std::string vs = make(kVs), fs = make(kFs);
+    const GLuint v = compile(GL_VERTEX_SHADER, vs.c_str()), f = compile(GL_FRAGMENT_SHADER, fs.c_str());
+    p.prog = glCreateProgram();
+    glAttachShader(p.prog, v);
+    glAttachShader(p.prog, f);
+    glLinkProgram(p.prog);
+    glDeleteShader(v);
+    glDeleteShader(f);
+    GLint ok = 0;
+    glGetProgramiv(p.prog, GL_LINK_STATUS, &ok);
+    if (!ok) {
+        char log[8192];
+        glGetProgramInfoLog(p.prog, sizeof log, nullptr, log);
+        std::fprintf(stderr, "[fur] the shells' program did not link, no fur: %s\n", log);
+        glDeleteProgram(p.prog);
+        p.prog = 0;
+        return p;
+    }
+    p.loc = locs(p.prog);
+    p.fur = glGetUniformLocation(p.prog, "uFur");
+    p.look = glGetUniformLocation(p.prog, "uFurLook");
+    return p;
 }
 
 bool init_gl() {
@@ -1812,6 +1940,8 @@ struct Key {
 struct Batch {
     Key key;
     uint32_t first = 0, count = 0;  // into the frame's draw commands
+    uint32_t fur_first = 0, fur_count = 0;  // its shells' draws (Frame::fur_draws)
+    float fur_px = 0.0f;                    // a model unit there, in half screen heights
 };
 
 struct Frame {
@@ -1820,6 +1950,8 @@ struct Frame {
     std::vector<PartGpu> parts;
     std::vector<uint32_t> cmds;  // 4 words each
     std::vector<DrawCmd> draws;
+    std::vector<DrawCmd> fur_draws;  // the furred triangles' (fur.h), put after `draws` at the upload
+    uint32_t fur_base = 0;           // (where)
     std::vector<Batch> batches;
     // per part: the moby, the class, the packet (the shader check)
     struct PartRef {
@@ -2034,6 +2166,7 @@ void mrp_moby_begin_frame(bool title, bool menu_mode, bool title_menu) {
         g_mcache.clear();  // (the casters kept out of the view: their parts and indices are of the classes dropped here)
         g_level.verts.clear();
         g_level.indices.clear();
+        g_level.fur.clear();
         g_level.dirty = true;
         g_level.vk_dirty = true;
     }
@@ -2216,6 +2349,8 @@ void build_frame() {
     F.part_moby.clear();
     F.cmds.clear();
     F.draws.clear();
+    F.fur_draws.clear();
+    F.fur_base = 0;
     F.batches.clear();
     F.refs.clear();
     F.xf.clear();
@@ -2503,6 +2638,17 @@ void build_frame() {
                 F.draws.push_back(DrawCmd{run.count, 1, run.first_index, 0, ci});
                 ++b->count;
                 ++g_st.draws;
+                if (run.fur_count != 0 && F.mode == 0 && !own_view && !m.rt) {
+                    if (b->fur_count == 0) b->fur_first = static_cast<uint32_t>(F.fur_draws.size());
+                    ++b->fur_count;
+                    F.fur_draws.push_back(DrawCmd{run.fur_count, 1, run.fur_first, 0, ci});
+                    // (a model unit's height on the screen where the furred part is, its first vertex)
+                    const GpuVertex& gv = g_level.verts[g_level.indices[run.fur_first]];
+                    const float* k = P.clip;
+                    const float cw = k[3] * static_cast<float>(gv.pos[0]) + k[7] * static_cast<float>(gv.pos[1]) + k[11] * static_cast<float>(gv.pos[2]) + k[15];
+                    const float up = std::sqrt(k[1] * k[1] + k[5] * k[5] + k[9] * k[9]);
+                    if (cw > 0.0f) b->fur_px = std::max(b->fur_px, up / cw);
+                }
                 if (cp != nullptr) cp->runs.push_back({run.count, run.first_index, word, pi.layer, key});
             }
             if (pg.last_prim >= 0 && static_cast<size_t>(pg.last_prim) < pg.prims.size()) cur_tex = pg.prims[static_cast<size_t>(pg.last_prim)];
@@ -2613,6 +2759,22 @@ void upload_frame() {
         return;
     }
 
+    if (Frame& F = g_frame; !F.fur_draws.empty() && F.fur_base == 0) {
+        F.fur_base = static_cast<uint32_t>(F.draws.size());
+        F.draws.insert(F.draws.end(), F.fur_draws.begin(), F.fur_draws.end());
+    }
+    if (L.dirty && !L.fur.empty()) {
+        L.fur.resize(L.verts.size());
+        if (L.fur_vbo == 0) {
+            glGenBuffers(1, &L.fur_vbo);
+            rac1::prof::gl_track_n(rac1::prof::kGlBuffer, 1, &L.fur_vbo, "MRP mobys: meshes");
+        }
+        glBindVertexArray(L.vao);
+        glBindBuffer(GL_ARRAY_BUFFER, L.fur_vbo);
+        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(L.fur.size() * 4), L.fur.data(), GL_STATIC_DRAW);
+        glVertexAttribPointer(9, 4, GL_BYTE, GL_TRUE, 4, nullptr);
+        glEnableVertexAttribArray(9);
+    }
     if (L.dirty) {
         glBindVertexArray(L.vao);
         glBindBuffer(GL_ARRAY_BUFFER, L.vbo);
@@ -2735,6 +2897,57 @@ SplitScope::~SplitScope() {
     if (on) {
         std::swap(g_prog, g_prog_split);
         std::swap(g_loc, g_loc_split);
+    }
+}
+
+// orig: (none) — enhancement: the fur (fur.h) of some batches over them, shell by shell from the skin out, each over the ones
+// below. After all of them: a part drawn after its neighbour's shells would be hidden at the seam behind their see-through
+// edges. The depth's test is these batches' own; the program, the texture and the state are left to set again
+void draw_fur(const std::vector<const Batch*>& batches, bool split, int win_w, int win_h, const gs::Viewport* vp) {
+    const fur::Settings& s = fur::settings();
+    const rac::fur::Groom* groom = fur::groom_of(0);
+    if (groom == nullptr) return;
+    float unit = 0.0f;
+    for (const Batch* b : batches) unit = std::max(unit, b->fur_px);
+    const float longest = groom->max_length() * s.length;
+    const float px = longest * unit * 0.5f * static_cast<float>(vp != nullptr ? vp->h : win_h);
+    const int n = rac::fur::shell_count(px, s.most);
+    if (n == 0) return;
+    const FurProg& p = fur_prog(split);
+    if (p.prog == 0) return;
+    const Frame& F = g_frame;
+    glUseProgram(p.prog);
+    set_common_uniforms(p.loc, win_w, win_h, vp);
+    glUniform1i(p.loc.tex, 0);
+    glUniform1i(p.loc.mip, g_mrp_moby_mip);
+    glUniform1i(p.loc.shade, g_render_shade);
+    glUniform1i(p.loc.pass, 0);
+    glUniform4f(p.look, s.look.root, s.look.tip, s.look.vary, std::clamp((px - 0.75f) / 0.75f, 0.0f, 1.0f));
+    glEnable(GL_BLEND);
+    glBlendEquation(GL_FUNC_ADD);
+    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glDepthMask(GL_TRUE);
+    const Batch* last = nullptr;
+    for (int i = 1; i <= n; ++i) {
+        glUniform4f(p.fur, static_cast<float>(i) / static_cast<float>(n), longest, s.look.lean, s.look.cell);
+        for (const Batch* b : batches) {
+            if (b != last) {
+                const Key& k = b->key;
+                glBindTexture(GL_TEXTURE_2D_ARRAY, k.bucket >= 0 ? g_level.buckets[static_cast<size_t>(k.bucket)].tex : 0);
+                glBindSampler(0, g_samplers[g_mrp_moby_mip != 0 ? 1 : 0][k.sampler & 15]);
+                glUniform1i(p.loc.tme, gs::field(k.prim, 4, 1) != 0 ? 1 : 0);
+                glUniform1i(p.loc.fge, g_mrp_moby_fog != 0 && gs::field(k.prim, 5, 1) != 0 ? 1 : 0);
+                glUniform1i(p.loc.ate, static_cast<GLint>(gs::field(k.test, 0, 1)));
+                glUniform1i(p.loc.atst, static_cast<GLint>(gs::field(k.test, 1, 3)));
+                glUniform1i(p.loc.aref, static_cast<GLint>(gs::field(k.test, 4, 8)));
+                glUniform1i(p.loc.afail, static_cast<GLint>(gs::field(k.test, 12, 2)));
+                last = b;
+            }
+            gl_multi_draw_elements(F.draws.data(), F.fur_base + b->fur_first, b->fur_count);
+            ++g_st.gl_calls;
+        }
     }
 }
 
@@ -2966,10 +3179,22 @@ void draw_batches(int win_w, int win_h, const gs::Viewport* vp, bool shadows = f
             glDisable(GL_SCISSOR_TEST);
         }
     };
+    // the fur (fur.h) of the batches since the last call: before one that is blended or writes no depth, and at the end
+    static std::vector<const Batch*> furred;
+    furred.clear();
+    auto draw_furred = [&] {
+        if (furred.empty()) return;
+        draw_fur(furred, split_scope.on, win_w, win_h, vp);
+        furred.clear();
+        glUseProgram(g_prog);
+        have = false;  // (the state of the batches is set again)
+    };
     for (const Batch& b : F.batches) {
         const Key& k = b.key;
         if (k.caster_only) continue;  // (the cached mobys outside the view: the shadow maps' only)
         if (k.rt != rt) continue;     // (a render target's mobys, drawn there)
+        if (!furred.empty() && (gs::field(k.zbuf, 32, 1) != 0 || k.own_view || (!shadows_done && k.deferred) || !(k.prim == furred[0]->key.prim && k.alpha == furred[0]->key.alpha)))
+            draw_furred();
         if (rt == 0) own_view(k.own_view);
         if (!shadows_done && k.deferred) draw_shadows();
         {  // the batch's draw commands checked against the buffers they read: one outside them is refused (logged)
@@ -3035,7 +3260,9 @@ void draw_batches(int win_w, int win_h, const gs::Viewport* vp, bool shadows = f
             glDepthMask(GL_TRUE);
             glDepthFunc(kztst == 0 ? GL_NEVER : kztst == 2 ? GL_LEQUAL : GL_LESS);
         }
+        if (b.fur_count != 0 && rt == 0 && zwrite && F.fur_base != 0) furred.push_back(&b);
     }
+    draw_furred();
     if (!shadows_done) draw_shadows();
     own_view(false);
     glBindSampler(0, 0);
