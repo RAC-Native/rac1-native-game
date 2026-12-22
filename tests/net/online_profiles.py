@@ -19,9 +19,10 @@ parser.add_argument("game", type=Path)
 parser.add_argument("assets", type=Path)
 parser.add_argument("--baseline", type=Path)
 CONTACTS = ["g34-guest", "g34-host", "orxon-guest", "orxon-host"]
+GIANT = ["giant-guest", "giant-host"]
 RESPAWNS = ["respawn-host", "respawn-guest"]
 RACES = ["rilgar-pair", "rilgar-solo", "kalebo-pair", "kalebo-solo"]
-ACTIVITIES = RACES + RESPAWNS + CONTACTS + ["rilgar-late", "shared-slot", "flight-guest", "flight-host", "ship-map", "scene", "kerwan", "movie"]
+ACTIVITIES = RACES + RESPAWNS + CONTACTS + ["rilgar-late", "shared-slot", "flight-guest", "flight-host", "ship-map", "scene", "kerwan", "movie"] + GIANT
 TRAVEL = ["shared-flight-guest", "shared-flight-host", "shared-map-back", "guest-consent"]
 CASES = ACTIVITIES + TRAVEL + [
     "planet-order", "consent", "coop", "shared", "saves", "kill", "stall", "gaspar", "planet", "three",
@@ -490,7 +491,7 @@ def activity(root, case):
               "solo autosave destination 1" in log, "missing pre-room destination", log)
         return
     procs = []
-    end = {"scene": 6200, "kerwan": 6900, "movie": 7500}.get(case, 3970)
+    end = {"scene": 6200, "kerwan": 6900, "movie": 7500, "giant-guest": 5600, "giant-host": 5600}.get(case, 3970)
     pilot = 2 if case == "flight-guest" else 1
     visitor = 1 if case.endswith("-host") else 2
     if case in RESPAWNS:
@@ -519,6 +520,10 @@ def activity(root, case):
                     script = "2550:host-free"
                 options.update(GOTO="6@100" if case.startswith("g34-") else "10@100",
                                MULTIHERO_CONTACT=visitor, MULTIHERO_SCENE_AT="0@100:2" if visitor == 1 else "0@100")
+            elif case in GIANT:
+                if i == 0 and visitor == 2:
+                    script = "2550:host-free"
+                options.update(GOTO="15@100", MULTIHERO_CONTACT=visitor)
             elif case.startswith("flight-"):
                 options.update(GOTO="11@100", MULTIHERO_POKITARU=pilot, GIVE_FRAME=2190, GIVE_ITEMS="7")
             elif case == "movie":
@@ -580,6 +585,12 @@ def activity(root, case):
                           "[net] executed=" not in start[first[0].end():first[1].start()] and
                           re.findall(transfer.format(1), scene) == [(str(visitor), str(actor))],
                           "expected both at first, then just the hero outside the script", log)
+            elif case in GIANT:
+                forms = re.findall(r"\[giant\] since=(\d+) hero=(\d) form=(\d)", log)
+                check(re.search(r"\[boundary\] scene=0 level=15 pad=[1-9a-f]", log) and
+                      any(h == str(visitor) and f == "2" for _, h, f in forms) and
+                      not any(h == str(3 - visitor) and f == "2" for _, h, f in forms),
+                      "the visitor did not become Giant Clank alone", log)
             elif case.startswith("flight-"):
                 check(f"[actor] player={pilot} class=1242 started" in log and
                       f"[actor] ship view={i+1} pilot={pilot} hud={int(pilot == i+1)}" in log,

@@ -2289,6 +2289,23 @@ void contact_replay(bool scene) {
     if (!test || g.ex.empty() || !g.ex.front().placed_now()) return;
     if (scene ? g.scene_from != 0 : g.ex.front().since_place != 80) return;
     const int level = lw(0x15ed84);
+    if (level == 15 && !scene) {  // Quartu: the visitor next to Giant Clank's pad (class 1430), the other where it is
+        const int visitor = *test == '1' ? 1 : 2;
+        uint32_t pad = 0;
+        for (auto m = lwu(OV(0x15ffd8)); m < lwu(OV(0x15ffdc)) && !pad; m += kMobySize)
+            if (lh(m + 0xa6) == 1430 && lwu(m + 0x78) != 0 && lbu(m + 0x20) < 4) pad = m;
+        std::printf("[boundary] scene=0 level=15 pad=%x state=%d visitor=%d at=%.1f,%.1f,%.1f item=%d\n", pad, pad ? int(lbu(pad + 0x20)) : -1, visitor,
+                    pad ? lwc1(pad + 0x10) : 0.f, pad ? lwc1(pad + 0x14) : 0.f, pad ? lwc1(pad + 0x18) : 0.f, int(lbu(0x0013d38a)));
+        if (!pad) return;
+        if (lbu(0x0013d38a) == 0) sb(0x0013d38a, 1);  // (Clank's item: the pad wants it)
+        const int before = g.upd_player;
+        upd_switch(visitor);
+        hero_place(pad + 0x10, pad + 0x40, -1, 1);
+        hero_view().pos.x = hero_view().pos.x + 1.0f;
+        std::printf("[boundary] hero=%d form=%d moby=%x health=%d\n", visitor, int(hero_view().form), uint32_t(hero_view().moby), int(hero_view().health));
+        upd_switch(before);
+        return;
+    }
     if (level != 6 && level != 10) return;
     const int target = level == 6 ? 1035 : 1301;
     const int visitor = *test == '1' ? 1 : 2;
@@ -4877,6 +4894,19 @@ void stage_hook_body(FrameStage stage, bool after) {
         projection_of_player_1();
         pokitaru_replay();
         contact_replay(false);
+        if (contact_test() && lw(0x15ed84) == 15 && !g.ex.empty() && g.ex.front().placed_now() &&
+            g.ex.front().since_place % 120 == 0) {  // (the Quartu replay: each hero's form and place)
+            const int before = g.upd_player;
+            for (auto m = lwu(OV(0x15ffd8)); m < lwu(OV(0x15ffdc)); m += kMobySize)
+                if (lh(m + 0xa6) == 1430 && lwu(m + 0x78) != 0)
+                    std::printf("[giant] pad %x state=%d at=%.1f,%.1f,%.1f\n", m, int(lbu(m + 0x20)), lwc1(m + 0x10), lwc1(m + 0x14), lwc1(m + 0x18));
+            for (int n : {1, 2}) {
+                upd_switch(n);
+                std::printf("[giant] since=%d hero=%d form=%d at=%.1f,%.1f,%.1f health=%d\n", int(g.ex.front().since_place), n,
+                            int(hero_view().form), float(hero_view().pos.x), float(hero_view().pos.y), float(hero_view().pos.z), int(hero_view().health));
+            }
+            upd_switch(before);
+        }
         respawn_replay();
         race::attach(g.scene_play && (race::round.organiser || any_placed()));
         if (g.scene_play) {
