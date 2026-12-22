@@ -5069,13 +5069,13 @@ int main(int argc, char** argv) {
             if (rac1::vk::is_active()) {
                 RAC1_PROF_ZONE(kFrameBegin);
                 // (colour, depth and stencil cleared; a split screen's view: a frame of its own, not shown, SplitCompose)
-                if (g_split_overlay_off) rac1::vk::begin_view_frame(w, h, 0.02f, 0.02f, 0.04f, 1.0f);
-                else rac1::vk::begin_frame(w, h, 0.02f, 0.02f, 0.04f, 1.0f);
+                if (g_split_overlay_off) rac1::vk::begin_view_frame(w, h, 0.0f, 0.0f, 0.0f, 1.0f);
+                else rac1::vk::begin_frame(w, h, 0.0f, 0.0f, 0.0f, 1.0f);
                 mrp_rt_frame_begin();  // (a level's ray tracing structures changed here, nothing bound yet: mrp_rt.h)
                 rac1::vk::set_viewport(vx, vy, vw, vh);
             } else {
                 glViewport(0, 0, w, h);
-                glClearColor(0.02f, 0.02f, 0.04f, 1.0f);
+                glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
                 glClearStencil(0);
                 glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);  // (the stencil with the depth: free; the ambient occlusion's moby mark starts at 0)
                 glViewport(vx, vy, vw, vh);

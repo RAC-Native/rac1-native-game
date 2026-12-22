@@ -102,7 +102,7 @@ bool sky_scene_load(std::uint32_t sky_addr) {
 
 void sky_draw() {
     if (!g_sky_initialized) {
-        glClearColor(0.02f, 0.02f, 0.04f, 1.0f);
+        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);  // (no sky yet: true black)
         glClear(GL_COLOR_BUFFER_BIT);
         return;
     }
