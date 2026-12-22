@@ -883,10 +883,18 @@ layout(std430, binding = 7) readonly buffer Runs { uvec4 runs[]; };
 struct V { float wp0, wp1, wp2, wp3, vu0, vu1, vu2, vu3, s, t, q, lodq; uint rgba; float fog; uint word, layer, st0, st1; };
 layout(std430, binding = 8) writeonly buffer OutV { V outv[]; };
 layout(std430, binding = 9) writeonly buffer OutI { uint outi[]; };
+#ifdef TF_NORMALS
+layout(std430, binding = 10) readonly buffer Norms { uint norms[]; };  // the vertices' normals, a word where Cols has their colour (Per-Pixel Lighting)
+#endif
 
 shared uvec4 vu[0x148];
 shared uvec4 kc[14];
 shared uint fl[2048];  // the guard band's flags, a byte per sent vertex (8192 at most)
+#ifdef TF_NORMALS
+shared vec3 nv[0xa4];  // the records' normals: a record's colour lies at col_addr + 2 k, k its normal's index here
+uint nv_at(uint rec) { return min((rec + 1u - draws[gl_WorkGroupID.x].col_addr) >> 1, 0xa4u); }
+vec3 nv_get(uint rec) { uint k = nv_at(rec); return k < 0xa4u ? nv[k] : vec3(0.0); }
+#endif
 
 // ---- the EE / VU float rules (ADR 0011): every add / sub / mul rounded toward zero, denormals flushed (operands and results). The GPU
 // rounds to nearest: a sum's exact error is found by an error-free transform (two-sum; for the doubles' product Dekker's, its factors
@@ -1056,6 +1064,10 @@ void step_iter(uint kind, uint band, uint a, uint b, uint k) {
         }
         st(rec, po);
         st(rec + 1u, co);
+#ifdef TF_NORMALS  // (the normal goes toward the parents' as the colour does)
+        uint nk = nv_at(rec);
+        if (nk < 0xa4u) nv[nk] = (nv_get(r1) + nv_get(r2)) * fx + nv[nk] * fy;
+#endif
     } else {  // F (micro 0x278 / 0x27d): the list entry takes the second index's vertex info when both records are past the threshold
         float thr = kf(band, 3u);
         uint la = a + k;
@@ -1079,6 +1091,12 @@ void main() {
     for (uint k = tid; k < min(d.col_count, 0x148u); k += 64u) {
         uint w = d.colour != 0xffffffffu ? cols[d.colour + k] : 0u;
         if (d.col_addr + 2u * k < 0x148u) vu[d.col_addr + 2u * k] = uvec4(w & 0xffu, (w >> 8) & 0xffu, (w >> 16) & 0xffu, w >> 24);
+#ifdef TF_NORMALS
+        if (k < 0xa4u) {
+            int np = d.colour != 0xffffffffu && d.colour + k < uint(norms.length()) ? int(norms[d.colour + k]) : 0;
+            nv[k] = vec3((ivec3(np) << ivec3(22, 12, 2)) >> 22) * (1.0 / 511.0);
+        }
+#endif
     }
     barrier();
     uint P = d.plan;
@@ -1175,6 +1193,10 @@ void main() {
         V o;
         o.wp0 = d2fz(x0); o.wp1 = d2fz(x1); o.wp2 = d2fz(x2); o.wp3 = d2fz(x3);
         o.vu0 = 0.0; o.vu1 = 0.0; o.vu2 = 0.0; o.vu3 = 0.0;
+#ifdef TF_NORMALS  // (the GS's frame, which a compute vertex never has: its normal there, w 0)
+        vec3 nn = nv_get(rec);
+        o.vu0 = nn.x; o.vu1 = nn.y; o.vu2 = nn.z;
+#endif
         o.s = mulz(ss, ws); o.t = mulz(tt, ws); o.q = mulz(qq, ws);
         o.lodq = qq;
         o.rgba = (rgba.x & 0xffu) | (rgba.y & 0xffu) << 8 | (rgba.z & 0xffu) << 16 | (rgba.w & 0xffu) << 24;
@@ -1202,6 +1224,10 @@ constexpr GLbitfield kVertexAttribBarrier = 0x1, kElementBarrier = 0x2, kBufferU
 struct Gpu {
     bool tried = false, ok = false;
     GLuint prog = 0;
+    GLuint prog_n = 0;  // (with the normals, TF_NORMALS: made when first asked for)
+    bool tried_n = false;
+    GLuint norm_buf = 0;
+    uint64_t norm_gen = 0;
     GLuint buf[10] = {};  // draws, images, plans, colours, views, vu views, constants, runs, out vertices, out indices
     size_t cap[10] = {};
     uint64_t level_gen = 0;
@@ -1221,6 +1247,11 @@ struct VkGpu {
     VkPipelineLayout pipe_layout = VK_NULL_HANDLE;
     VkShaderModule cs_mod = VK_NULL_HANDLE;
     VkPipeline pipe = VK_NULL_HANDLE;
+    VkShaderModule cs_mod_n = VK_NULL_HANDLE;  // (with the normals, TF_NORMALS: made when first asked for)
+    VkPipeline pipe_n = VK_NULL_HANDLE;
+    bool tried_n = false;
+    vk::GpuBuffer norm_buf{};
+    uint64_t norm_gen = 0;
     vk::GpuBuffer img_buf{};
     vk::GpuBuffer plan_buf{};
     // the resident colours, one buffer per frame slot (the frame before's compute may still read its own while this one is written):
@@ -1269,11 +1300,14 @@ void vk_tfrag_shutdown() {
     if (dev != VK_NULL_HANDLE) {
         if (g_vk_gpu.pipe != VK_NULL_HANDLE) vkDestroyPipeline(dev, g_vk_gpu.pipe, nullptr);
         if (g_vk_gpu.cs_mod != VK_NULL_HANDLE) vkDestroyShaderModule(dev, g_vk_gpu.cs_mod, nullptr);
+        if (g_vk_gpu.pipe_n != VK_NULL_HANDLE) vkDestroyPipeline(dev, g_vk_gpu.pipe_n, nullptr);
+        if (g_vk_gpu.cs_mod_n != VK_NULL_HANDLE) vkDestroyShaderModule(dev, g_vk_gpu.cs_mod_n, nullptr);
         if (g_vk_gpu.pipe_layout != VK_NULL_HANDLE) vkDestroyPipelineLayout(dev, g_vk_gpu.pipe_layout, nullptr);
         if (g_vk_gpu.set_layout != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(dev, g_vk_gpu.set_layout, nullptr);
     }
     vk::destroy_buffer_now(g_vk_gpu.img_buf);
     vk::destroy_buffer_now(g_vk_gpu.plan_buf);
+    vk::destroy_buffer_now(g_vk_gpu.norm_buf);
     for (uint32_t i = 0; i < vk::kFramesInFlight; ++i) {
         vk::destroy_buffer_now(g_vk_gpu.col_buf[i]);
         vk::destroy_buffer_now(g_vk_gpu.out_v[i]);
@@ -1330,6 +1364,95 @@ void upload(int i, const void* data, size_t bytes, GLenum usage) {
     if (bytes > 0 && data != nullptr) glBufferSubData(kSsbo, 0, static_cast<GLsizeiptr>(bytes), data);
 }
 
+// the OpenGL program (`normals`: TF_NORMALS), 0 when the driver refuses it
+GLuint cs_program(bool normals) {
+    std::string src = kCs;
+    if (normals) src.insert(src.find('\n') + 1, "#define TF_NORMALS 1\n");
+    const char* text = src.c_str();
+    const GLuint sh = glCreateShader(kComputeShader);
+    glShaderSource(sh, 1, &text, nullptr);
+    glCompileShader(sh);
+    GLint ok = 0;
+    glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);
+    if (!ok) {
+        char log[4096];
+        glGetShaderInfoLog(sh, sizeof log, nullptr, log);
+        std::fprintf(stderr, "[mrpw tfrag] compute shader: %s\n", log);
+        glDeleteShader(sh);
+        return 0;
+    }
+    const GLuint prog = glCreateProgram();
+    glAttachShader(prog, sh);
+    glLinkProgram(prog);
+    glDeleteShader(sh);
+    glGetProgramiv(prog, GL_LINK_STATUS, &ok);
+    if (!ok) {
+        char log[4096];
+        glGetProgramInfoLog(prog, sizeof log, nullptr, log);
+        std::fprintf(stderr, "[mrpw tfrag] compute link: %s\n", log);
+        glDeleteProgram(prog);
+        return 0;
+    }
+    return prog;
+}
+
+// orig: (host) Per-Pixel Lighting: a word per resident tfrag colour (TfragEntryGpu::colour_slot), the normal the routine 0x295350 lights
+// that vertex with: two bytes at the vertex's +2, each a (cos, sin) pair of the table 0x166080
+std::vector<uint32_t> tfrag_normals(const TfragLevel& L) {
+    std::vector<uint32_t> out(L.colour_words, 0);
+    const uint32_t angles = OV(0x00166080u);
+    for (const TfragEntryGpu& e : L.entries) {
+        if (!e.ok) continue;
+        const uint32_t data = ru(e.ee + 0x10);
+        if (data == 0 || data >= ee_game_ram_end()) continue;
+        const uint32_t vtx = data + static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(rh(e.ee + 0x30)))) + 0x10;
+        const uint32_t n = std::min<uint32_t>(e.colour_n, rb(e.ee + 0x3c));
+        for (uint32_t k = 0; k < n && e.colour_slot + k < out.size(); ++k) {
+            const uint32_t a = angles + 8 * rb(vtx + 8 * k + 2), b = angles + 8 * rb(vtx + 8 * k + 3);
+            const float ca = u2f(ru(a)), sa = u2f(ru(a + 4)), cb = u2f(ru(b)), sb = u2f(ru(b + 4));
+            out[e.colour_slot + k] = pack_normal(ca * cb, sa * cb, sb);
+        }
+    }
+    return out;
+}
+
+// orig: (host) the program with the normals and the level's table, made when first asked for; false: not to be had (the triangles' own)
+bool normals_ready(const TfragLevel& L) {
+    if (vk::is_active()) {
+        VkGpu& g = g_vk_gpu;
+        if (!g.tried_n) {
+            g.tried_n = true;
+            g.cs_mod_n = vk::create_shader_module(vk::shaders::kMrpTfragNormalsCs, sizeof(vk::shaders::kMrpTfragNormalsCs));
+            if (g.cs_mod_n != VK_NULL_HANDLE) g.pipe_n = vk::create_compute_pipeline(g.pipe_layout, g.cs_mod_n);
+        }
+        if (g.pipe_n == VK_NULL_HANDLE) return false;
+        if (g.norm_gen != L.generation) {
+            const std::vector<uint32_t> n = tfrag_normals(L);
+            vk::upload_buffer(g.norm_buf, n.empty() ? nullptr : n.data(), std::max<size_t>(n.size() * 4, 16), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+            g.norm_gen = L.generation;
+        }
+        return g.norm_buf.buffer != VK_NULL_HANDLE;
+    }
+    if (!g_gpu.tried_n) {
+        g_gpu.tried_n = true;
+        g_gpu.prog_n = cs_program(true);
+    }
+    if (g_gpu.prog_n == 0) return false;
+    if (g_gpu.norm_gen != L.generation) {
+        const std::vector<uint32_t> n = tfrag_normals(L);
+        if (g_gpu.norm_buf == 0) {
+            glGenBuffers(1, &g_gpu.norm_buf);
+            rac1::prof::gl_track_n(rac1::prof::kGlBuffer, 1, &g_gpu.norm_buf, "MRP world: tfrag GPU buffers");
+        }
+        glBindBuffer(kSsbo, g_gpu.norm_buf);
+        glBufferData(kSsbo, static_cast<GLsizeiptr>(std::max<size_t>(n.size() * 4, 16)), nullptr, GL_STATIC_DRAW);
+        if (!n.empty()) glBufferSubData(kSsbo, 0, static_cast<GLsizeiptr>(n.size() * 4), n.data());
+        glBindBuffer(kSsbo, 0);
+        g_gpu.norm_gen = L.generation;
+    }
+    return true;
+}
+
 }  // namespace
 
 // orig: (host) see mrp_tfrag_gpu.h
@@ -1347,8 +1470,8 @@ bool tfrag_gpu_init() {
                          tfrag_cpu_env() == 1 ? "RAC1_TFRAG_CPU=1" : "an Intel GPU of generation 9 or older: slow doubles");
             return false;
         }
-        VkDescriptorSetLayoutBinding bindings[10]{};
-        for (uint32_t i = 0; i < 10; ++i) {
+        VkDescriptorSetLayoutBinding bindings[11]{};  // (10: the normals', written with something always)
+        for (uint32_t i = 0; i < 11; ++i) {
             bindings[i].binding = i;
             bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
             bindings[i].descriptorCount = 1;
@@ -1356,7 +1479,7 @@ bool tfrag_gpu_init() {
         }
         VkDescriptorSetLayoutCreateInfo dslci{};
         dslci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-        dslci.bindingCount = 10;
+        dslci.bindingCount = 11;
         dslci.pBindings = bindings;
         if (vkCreateDescriptorSetLayout(dev, &dslci, nullptr, &g_vk_gpu.set_layout) != VK_SUCCESS) return false;
 
@@ -1384,29 +1507,8 @@ bool tfrag_gpu_init() {
     p_dispatch = reinterpret_cast<PfnDispatchCompute>(glfwGetProcAddress("glDispatchCompute"));
     p_barrier = reinterpret_cast<PfnMemoryBarrier>(glfwGetProcAddress("glMemoryBarrier"));
     if (p_dispatch == nullptr || p_barrier == nullptr) return false;
-    const GLuint sh = glCreateShader(kComputeShader);
-    glShaderSource(sh, 1, &kCs, nullptr);
-    glCompileShader(sh);
-    GLint ok = 0;
-    glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);
-    if (!ok) {
-        char log[4096];
-        glGetShaderInfoLog(sh, sizeof log, nullptr, log);
-        std::fprintf(stderr, "[mrpw tfrag] compute shader: %s\n", log);
-        glDeleteShader(sh);
-        return false;
-    }
-    g_gpu.prog = glCreateProgram();
-    glAttachShader(g_gpu.prog, sh);
-    glLinkProgram(g_gpu.prog);
-    glDeleteShader(sh);
-    glGetProgramiv(g_gpu.prog, GL_LINK_STATUS, &ok);
-    if (!ok) {
-        char log[4096];
-        glGetProgramInfoLog(g_gpu.prog, sizeof log, nullptr, log);
-        std::fprintf(stderr, "[mrpw tfrag] compute link: %s\n", log);
-        return false;
-    }
+    g_gpu.prog = cs_program(false);
+    if (g_gpu.prog == 0) return false;
     glGenBuffers(10, g_gpu.buf);
     rac1::prof::gl_track_n(rac1::prof::kGlBuffer, 10, g_gpu.buf, "MRP world: tfrag GPU buffers");
     g_gpu.ok = true;
@@ -1533,9 +1635,10 @@ uint64_t tfrag_gpu_vk_ibo() {
 }
 
 // orig: (host) see mrp_tfrag_gpu.h
-void tfrag_gpu_dispatch(const TfragGpuFrame& f, uint32_t vertex_bytes) {
+void tfrag_gpu_dispatch(const TfragGpuFrame& f, uint32_t vertex_bytes, const TfragLevel* normals) {
     if (vk::is_active()) {
         if (!g_vk_gpu.ok || f.draws.empty()) return;
+        const bool with_n = normals != nullptr && normals_ready(*normals);
         auto pw = [](size_t i) { return i < g_vk_gpu.plan_words.size() ? g_vk_gpu.plan_words[i] : 0u; };
         static std::vector<TfragGpuDraw> kept;
         kept.clear();
@@ -1593,7 +1696,7 @@ void tfrag_gpu_dispatch(const TfragGpuFrame& f, uint32_t vertex_bytes) {
         }
 
         VkDescriptorSet ds = vk::alloc_descriptor_set(g_vk_gpu.set_layout);
-        VkDescriptorBufferInfo dbis[10]{};
+        VkDescriptorBufferInfo dbis[11]{};
         dbis[0] = {r_draws.buffer, r_draws.offset, std::max<VkDeviceSize>(kept.size() * sizeof(TfragGpuDraw), 16)};
         dbis[1] = {g_vk_gpu.img_buf.buffer, 0, VK_WHOLE_SIZE};
         dbis[2] = {g_vk_gpu.plan_buf.buffer, 0, VK_WHOLE_SIZE};
@@ -1604,9 +1707,11 @@ void tfrag_gpu_dispatch(const TfragGpuFrame& f, uint32_t vertex_bytes) {
         dbis[7] = {r_runs.buffer, r_runs.offset, std::max<VkDeviceSize>(f.runs.size() * 4, 16)};
         dbis[8] = {g_vk_gpu.out_v[fi].buffer, 0, VK_WHOLE_SIZE};
         dbis[9] = {g_vk_gpu.out_i[fi].buffer, 0, VK_WHOLE_SIZE};
+        dbis[10] = {with_n ? g_vk_gpu.norm_buf.buffer : col_buf.buffer, 0, VK_WHOLE_SIZE};
+        const VkPipeline pipe = with_n ? g_vk_gpu.pipe_n : g_vk_gpu.pipe;
 
-        VkWriteDescriptorSet writes[10]{};
-        for (uint32_t i = 0; i < 10; ++i) {
+        VkWriteDescriptorSet writes[11]{};
+        for (uint32_t i = 0; i < 11; ++i) {
             writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             writes[i].dstSet = ds;
             writes[i].dstBinding = i;
@@ -1614,7 +1719,7 @@ void tfrag_gpu_dispatch(const TfragGpuFrame& f, uint32_t vertex_bytes) {
             writes[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
             writes[i].pBufferInfo = &dbis[i];
         }
-        vkUpdateDescriptorSets(vk::device(), 10, writes, 0, nullptr);
+        vkUpdateDescriptorSets(vk::device(), 11, writes, 0, nullptr);
 
         vk::end_rendering();
         VkCommandBuffer cb = vk::cmd();
@@ -1651,8 +1756,8 @@ void tfrag_gpu_dispatch(const TfragGpuFrame& f, uint32_t vertex_bytes) {
             const uint32_t n = static_cast<uint32_t>(kept.size());
             for (uint32_t first = 0; first < n; first += kChunk) {
                 VkDescriptorSet cds = vk::alloc_descriptor_set(g_vk_gpu.set_layout);
-                VkDescriptorBufferInfo cdbis[10];
-                std::copy(dbis, dbis + 10, cdbis);
+                VkDescriptorBufferInfo cdbis[11];
+                std::copy(dbis, dbis + 11, cdbis);
                 constexpr VkDeviceSize kChunkBytes = static_cast<VkDeviceSize>(kChunk) * sizeof(TfragGpuDraw);
                 if (n - first >= kChunk) {
                     cdbis[0] = {r_draws.buffer, r_draws.offset + static_cast<VkDeviceSize>(first) * sizeof(TfragGpuDraw), kChunkBytes};
@@ -1662,13 +1767,13 @@ void tfrag_gpu_dispatch(const TfragGpuFrame& f, uint32_t vertex_bytes) {
                     const vk::RingAlloc r_full = alloc_copy(full, sizeof(full));
                     cdbis[0] = {r_full.buffer, r_full.offset, kChunkBytes};
                 }
-                for (uint32_t i = 0; i < 10; ++i) {
+                for (uint32_t i = 0; i < 11; ++i) {
                     writes[i].dstSet = cds;
                     writes[i].pBufferInfo = &cdbis[i];
                 }
-                vkUpdateDescriptorSets(vk::device(), 10, writes, 0, nullptr);
+                vkUpdateDescriptorSets(vk::device(), 11, writes, 0, nullptr);
                 const double c = vk::timed_submit([&](VkCommandBuffer tcb) {
-                    vkCmdBindPipeline(tcb, VK_PIPELINE_BIND_POINT_COMPUTE, g_vk_gpu.pipe);
+                    vkCmdBindPipeline(tcb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
                     vkCmdBindDescriptorSets(tcb, VK_PIPELINE_BIND_POINT_COMPUTE, g_vk_gpu.pipe_layout, 0, 1, &cds, 0, nullptr);
                     vkCmdDispatch(tcb, kChunk, 1, 1);
                 });
@@ -1693,7 +1798,7 @@ void tfrag_gpu_dispatch(const TfragGpuFrame& f, uint32_t vertex_bytes) {
             }
             cb = vk::cmd();
         } else {
-            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, g_vk_gpu.pipe);
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
             vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, g_vk_gpu.pipe_layout, 0, 1, &ds, 0, nullptr);
             vkCmdDispatch(cb, static_cast<uint32_t>(kept.size()), 1, 1);
         }
@@ -1737,12 +1842,15 @@ void tfrag_gpu_dispatch(const TfragGpuFrame& f, uint32_t vertex_bytes) {
         upload(9, zero.data(), zero.size() * 4, GL_STREAM_DRAW);
     }
     if (kept.empty()) return;
+    const bool with_n = normals != nullptr && normals_ready(*normals);
     for (GLuint i = 0; i < 10; ++i) glBindBufferBase(kSsbo, i, g_gpu.buf[i]);
-    glUseProgram(g_gpu.prog);
+    if (with_n) glBindBufferBase(kSsbo, 10, g_gpu.norm_buf);
+    glUseProgram(with_n ? g_gpu.prog_n : g_gpu.prog);
     p_dispatch(static_cast<GLuint>(kept.size()), 1, 1);
     p_barrier(kVertexAttribBarrier | kElementBarrier | kBufferUpdateBarrier);
     glUseProgram(0);
     for (GLuint i = 0; i < 10; ++i) glBindBufferBase(kSsbo, i, 0);
+    if (with_n) glBindBufferBase(kSsbo, 10, 0);
 }
 
 // orig: (host) see mrp_tfrag_gpu.h

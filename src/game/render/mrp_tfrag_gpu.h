@@ -212,7 +212,9 @@ uint32_t tfrag_gpu_vbo();
 uint32_t tfrag_gpu_ibo();
 uint64_t tfrag_gpu_vk_vbo();
 uint64_t tfrag_gpu_vk_ibo();
-void tfrag_gpu_dispatch(const TfragGpuFrame& f, uint32_t vertex_bytes);
+// (`normals`, Per-Pixel Lighting: the vertices' normals too, where a vertex has its place in the GS's frame - xyz, w 0 -: the level's
+// table made and uploaded the first time)
+void tfrag_gpu_dispatch(const TfragGpuFrame& f, uint32_t vertex_bytes, const TfragLevel* normals = nullptr);
 // orig: (host) testing: the vertices / indices the last dispatch wrote, read back
 void tfrag_gpu_readback(const TfragGpuFrame& f, uint32_t vertex_bytes, std::vector<uint8_t>& verts, std::vector<uint32_t>& idx);
 

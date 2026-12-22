@@ -88,6 +88,7 @@ See [Lighting](lighting.md). Off by default (Options > Graphics > Graphics: Orig
   lighting's brightness where the shadows would darken them.
 - Ambient occlusion, in four modes, each at full or half resolution (SSAO, SSAO+, HBAO, GTAO; "1/2"), with an AO
   Intensity setting.
+- Per-Pixel Lighting (Off by default): the lights evaluated on each pixel, smooth over the models' triangles.
 - Surface Detail (Off, Low, High): materials for the textures a level's file tags - shiny metal, wet
   ground with puddles and rain ripples, water, lava, mud - the PS2 textures kept, lit and animated;
   High adds reflections. See [Materials](materials.md).

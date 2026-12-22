@@ -34,6 +34,9 @@ What changed in each release. Releases are source only: you build the game with 
   (`pads.txt` beside controls.txt); a chosen pad that is unplugged shows "not connected" and the others play until it is back.
 
 ### Graphics
+- **Per-Pixel Lighting** (Options > Graphics, off by default; needs Graphics: Enhanced): the light turns smoothly over characters,
+  enemies, weapons, vehicles and the world instead of showing their triangles. The game's own lights and colours, worked out on
+  each pixel ([details](docs/lighting.md#per-pixel-lighting)).
 - **Ratchet's Fur** (Options > Graphics, with Graphics: Enhanced; off by default): short, fine fur on Ratchet's ears, head, body
   and tail, seen when the camera is close. His textures and his look stay the same
   ([details](docs/enhancements.md)).

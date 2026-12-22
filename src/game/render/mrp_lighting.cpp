@@ -71,6 +71,7 @@ int g_ao = env_int("RAC1_AO", 0);
 int g_sun_rays = env_int("RAC1_SUN_RAYS", 0);
 int g_emissive = env_int("RAC1_EMISSIVE", 1);
 int g_surface_detail = std::clamp(env_int("RAC1_SURFACE_DETAIL", 0), 0, 2);
+int g_pixel_light = std::clamp(env_int("RAC1_PIXEL_LIGHT", 0), 0, 1);
 int g_grass = std::clamp(env_int("RAC1_GRASS", 0), 0, 2);
 int g_grass_shells = std::clamp(env_int("RAC1_GRASS_SHELLS", 0), 0, 32);
 float g_grass_distance = [] {
