@@ -17,7 +17,12 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("game", type=Path)
 parser.add_argument("assets", type=Path)
 parser.add_argument("--baseline", type=Path)
-parser.add_argument("--case", choices=["consent", "coop", "shared", "saves", "offline", "gaspar", "stall", "kill", "planet", "three", "coop-save", "shared-save", "shared-r1s", "cancel", "write-failure", "resume"])
+ACTIVITIES = ["shared-slot", "flight-guest", "flight-host", "ship-map", "scene", "kerwan", "movie"]
+CASES = ACTIVITIES + [
+    "consent", "coop", "shared", "saves", "kill", "stall", "gaspar", "planet", "three",
+    "coop-save", "shared-save", "shared-r1s", "cancel", "write-failure", "resume",
+]
+parser.add_argument("--case", choices=CASES + ["offline"])
 args = parser.parse_args()
 game = args.game.resolve(strict=True)
 assets = args.assets.resolve(strict=True)
@@ -260,12 +265,13 @@ def saves(d, kill=False):
         skipped = finish(launch(d, 3370, SESSION_MEM=1, NET_TEST_PORT=port(), SESSION_SAVE_AT="2780:2",
                                 TEST_SESSION_SLOT="pad", SIM_EXTRA="2650+3:o", SAVE_FORMAT="card",
                                 MP_PAGE_SCRIPT="2550:host,3300:leave"), d)
-        check("local session destination -1" in skipped and "save done (error 0)" in skipped,
+        check("own slot choice opened" in skipped and "local session destination -1" in skipped and
+              "save done (error 0)" in skipped,
               "no-save selection failed", skipped)
         assert not recovery.exists()
         assert {p: p.read_bytes() for p in (d / "card").rglob("*") if p.is_file()} == before
     proc = launch(d, 3450, SESSION_MEM=1, NET_TEST_PORT=port(), SESSION_SAVE_AT="2780:2", TEST_SESSION_SLOT="pad",
-                  SIM_EXTRA="2630+3:d;2650+3:d;2670+3:x;2690+3:x",
+                  SIM_EXTRA="2630+3:d;2650+3:d;2670+3:x;2690+3:d;2710+3:x",
                   SAVE_FORMAT="r1s" if kill else "card", MP_PAGE_SCRIPT="2550:host,3300:leave")
     if kill:
         try:
@@ -445,6 +451,68 @@ def cancel(root):
                 proc.wait()
 
 
+def activity(root, case):
+    """Both peers run the same object scripts, with different local views."""
+    udp = port()
+    if case == "shared-slot":
+        # Shared starts before meeting anyone on this planet.
+        log = finish(launch(root, 3310, NET_TEST_PORT=udp, SESSION_MEM=1, TEST_SESSION_SLOT="pad",
+                            SIM_EXTRA="2660+3:d;2690+3:x", MP_PAGE_SCRIPT="2550:host-free,3180:leave"), root)
+        check("own slot choice opened" in log and "local session destination 1" in log and
+              "solo autosave destination 1" in log, "missing pre-room destination", log)
+        return
+    procs = []
+    end = {"scene": 6200, "kerwan": 6900, "movie": 7500}.get(case, 3970)
+    pilot = 2 if case == "flight-guest" else 1
+    try:
+        for i in range(2):
+            d = root / str(i)
+            script = "2550:host" if i == 0 else f"2760:join:127.0.0.1:{udp}"
+            options = {}
+            if case.startswith("flight-"):
+                options.update(GOTO="11@100", MULTIHERO_POKITARU=pilot, GIVE_FRAME=2190, GIVE_ITEMS="7")
+            elif case == "movie":
+                options.update(MULTIHERO_MOVIE_DECODE=1, MULTIHERO_MOVIE_AT="1@100:2")
+            elif case in ("scene", "kerwan"):
+                options.update(MULTIHERO_SCENE_AT="0@100:2", GOTO="3@100" if case == "kerwan" else "1@100")
+            else:
+                options.update(FREE_BOARD_AT="2@550", UNLOCK_PLANETS="1,2")
+            procs.append((launch(d, end + 80, SESSION_MEM=1, NET_TEST_PORT=udp, NET_NAME=f"peer{i}",
+                                 NET_EXEC_TRACE=1, MP_PAGE_SCRIPT=f"{script},{end-i*110}:leave", **options), d))
+            time.sleep(.65)
+        for i, (proc, d) in enumerate(procs):
+            log = finish(proc, d)
+            check("out of sync" not in log and "failed:" not in log and "player 2 placed:" in log,
+                  "activity diverged or player missing", log)
+            if case.startswith("flight-"):
+                check(f"[actor] player={pilot} class=1242 started" in log and
+                      f"[actor] ship view={i+1} pilot={pilot} hud={int(pilot == i+1)}" in log,
+                      "wrong cockpit owner", log)
+                visible = "0,1" if pilot == 2 else "1,0"
+                check(f"[actor] player={3-pilot} class=318 arrived" in log and
+                      f"[actor] player={3-pilot} class=318 released state=1" in log and
+                      re.search(rf"replay frame=600 .* hidden={visible}", log),
+                      "teleport did not restore the passenger's visibility", log)
+            elif case in ("scene", "kerwan"):
+                check("scene actor=2 audience=everyone" in log and "player 1 stays where it is" in log,
+                      "wrong audience or actor", log)
+                # Exactly one other hero and one world update on each of the scene's ticks.
+                check(re.search(r"ended after ([1-9]\d+) frames: \1 other hero frames run; \1 world ticks;", log),
+                      "the world or second hero stopped or ran twice during the scene", log)
+            elif case == "movie":
+                check("movie 1 is player 2's" in log and "shown whole here" in log and
+                      re.search(r"shown in the room\) ended after (\d+) of \1 frames: its length \([1-9]\d+ pictures", log),
+                      "movie did not decode to completion in the world", log)
+            else:
+                check(("own ship map opened" in log) == bool(i) and "executed=1000 " in log,
+                      "ship map escaped its owner's view or stalled the world", log)
+    finally:
+        for proc, _ in procs:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+
+
 def consent(root):
     udp = port()
     procs = []
@@ -485,12 +553,14 @@ def offline(d):
 
 
 with tempfile.TemporaryDirectory(prefix="rac1-profiles-") as tmp:
-    cases = ["consent", "coop", "shared", "saves", "kill", "stall", "gaspar", "planet", "three", "coop-save", "shared-save", "shared-r1s", "cancel"] + (["offline"] if args.baseline else [])
+    cases = CASES + (["offline"] if args.baseline else [])
     for case in [args.case] if args.case else cases:
         root = Path(tmp) / case
         root.mkdir()
         if case in ("coop", "shared"):
             pair(root, case == "shared")
+        elif case in ACTIVITIES:
+            activity(root, case)
         elif case == "consent":
             consent(root)
         elif case in ("planet", "three"):
