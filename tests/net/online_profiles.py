@@ -305,10 +305,10 @@ def paired_save(root, shared, r1s=False):
             host = "host-free" if shared else "host"
             # Real pad edges in the private menu. Up to Options, Cross,
             # Down to Save Game, Cross. No direct call to the exporter.
-            start = 3100 if i else 3250
-            script = f"2750:join:127.0.0.1:{udp},3100:room-menu,4100:leave" if i else f"2550:{host},3250:room-menu,4400:leave"
+            start = 3740 if i else 3900
+            script = f"2750:join:127.0.0.1:{udp},3740:room-menu,4390:leave" if i else f"2550:{host},3900:room-menu,4700:leave"
             keys = ";".join(f"{start+76+30*n}+3:{k}" for n, k in enumerate("ux..dx...s") if k != ".")
-            proc = launch(d, 4500 if not i else 4200, NET_TEST_PORT=udp, SIM_EXTRA=keys, SESSION_MEM=1, LANGUAGE=5*i, TEST_SESSION_SLOT=2+i, SESSION_SAVE_TICK="720:2",
+            proc = launch(d, 4810 if not i else 4500, NET_TEST_PORT=udp, SIM_EXTRA=keys, SESSION_MEM=1, LANGUAGE=5*i, TEST_SESSION_SLOT=2+i, SESSION_SAVE_TICK="720:2",
                           SAVE_FORMAT="r1s" if r1s else "card",
                           NET_PROFILE_TRACE=1, MP_PAGE_SCRIPT=script)
             procs.append((proc, d, before))
