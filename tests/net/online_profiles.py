@@ -286,9 +286,12 @@ def paired_save(root, shared, r1s=False):
                     (card / "save2.bin").write_bytes(b"guest original" if i else b"")
                     (card / "save2.pc").write_bytes(b"private")
             before = {p: p.read_bytes() for p in (d / "card").rglob("*") if p.is_file()}
+            cfg = d / "conf/rac1-native"
+            cfg.mkdir(parents=True, exist_ok=True)
+            (cfg / "console.txt").write_text(f"language {5*i}\n")
             host = "host-free" if shared else "host"
             script = f"2750:join:127.0.0.1:{udp},3900:leave" if i else f"2550:{host},4160:leave"
-            proc = launch(d, 4270, NET_TEST_PORT=udp, SESSION_MEM=1, SESSION_SAVE_TICK="720:2",
+            proc = launch(d, 4270, NET_TEST_PORT=udp, SESSION_MEM=1, LANGUAGE=5*i, SESSION_SAVE_TICK="720:2",
                           SAVE_FORMAT="r1s" if r1s else "card",
                           NET_PROFILE_TRACE=1, MP_PAGE_SCRIPT=script)
             procs.append((proc, d, before))
@@ -301,6 +304,12 @@ def paired_save(root, shared, r1s=False):
             after = {p: p.read_bytes() for p in (d / "card").rglob("*") if p.is_file()}
             normal = d / "saves/save2.r1s"
             if i:
+                check("this machine's own 5 again" in log, "guest language was not restored", log)
+                assert (d / "conf/rac1-native/console.txt").read_text() == "language 5\n"
+                r = d / "verify-language"
+                loaded = finish(launch(r, 3300, SESSION_MEM=1, LANGUAGE=5, SAVES_DIR=d / "saves",
+                                       SESSION_RECOVERY=1, SESSION_LOAD_AT="2610:2"), r)
+                check("level 1, language 5" in loaded, "recovery changed guest language", loaded)
                 check(before == after, "guest wrote to its card", log)
                 check(normal.read_bytes() == private if r1s else not normal.exists(), "guest wrote own slot", log)
                 check("keep its progress?" in log, "guest did not get a choice", log)

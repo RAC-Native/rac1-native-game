@@ -700,7 +700,7 @@ void session_rt_test_frame(uint64_t frame) {
         sound_view().group_volume[4] = static_cast<uint32_t>(fx7);
         level_exit_to(lw(LEVEL));
         sh(0x0013e05a, 0);
-        std::printf("[session] load test: loaded, the level left for level %d\n", lw(LEVEL));
+        std::printf("[session] load test: loaded, the level left for level %d, language %d\n", lw(LEVEL), lw(0x15ed88));
     }
 }
 

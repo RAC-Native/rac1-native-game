@@ -4,6 +4,7 @@
 
 #include <game/enhance/advanced.h>
 #include <game/enhance/online_options.hpp>
+#include <game/enhance/voice_language.h>
 #include <game/lib/libmc.h>
 #include <game/ovl/memory_card.h>
 #include <game/ovl/memory_card_ops.h>
@@ -84,14 +85,17 @@ bool personalize(SlotFiles& f) {
     save_r1s::Save save;
     if (!save_r1s::decode_bin(f.bin_bytes, save, "recovery") ||
         (f.pc && !save_r1s::decode_pc(f.pc_bytes, save, "recovery"))) return false;
-    if (!online::coupled) return true;
+    // Shared can save outside a room, with the session language still in EE.
+    const int32_t language = voice_session_own_language();
     const auto& hero = online::owner;
-    for (auto& item : save.settings)
-        if (item.bytes.size() == 1) online::save_value(item.id, item.bytes[0]);
-    save.quick_rings.clear();
-    save_r1s::Item rings{save_r1s::kItemQuickRings, {1, 0}};
-    rings.bytes.insert(rings.bytes.end(), hero.rings.begin(), hero.rings.end());
-    save.quick_rings.push_back(std::move(rings));
+    if (online::coupled) {
+        for (auto& item : save.settings)
+            if (item.bytes.size() == 1) online::save_value(item.id, item.bytes[0]);
+        save.quick_rings.clear();
+        save_r1s::Item rings{save_r1s::kItemQuickRings, {1, 0}};
+        rings.bytes.insert(rings.bytes.end(), hero.rings.begin(), hero.rings.end());
+        save.quick_rings.push_back(std::move(rings));
+    }
     for (uint32_t p = OV(0x001845c0); lw(p) != 0; p += 16) {
         const uint32_t base = lwu(p);
         for (auto& record : save.career) {
@@ -100,6 +104,8 @@ bool personalize(SlotFiles& f) {
                 if (at < base || at - base + 4 > record.bytes.size()) return;
                 for (uint32_t k = 0; k < 4; ++k) record.bytes[at - base + k] = static_cast<uint8_t>(value >> (k * 8));
             };
+            if (language >= 0) replace(0x15ed88, static_cast<uint32_t>(language));
+            if (!online::coupled) continue;
             for (int i = 0; i < 3; ++i) replace(0x15eddc + 4 * i, hero.style[11 + i]);
             replace(0x15edec, online::device.music);
             replace(0x15edf0, online::device.effects);
