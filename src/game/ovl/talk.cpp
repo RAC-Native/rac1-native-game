@@ -7,6 +7,7 @@
 // and per level index a state 0x13d5b0 + i * 0x10 (+0xc: talked to once). The Veldin ship moby
 // (class 834) opens the first visit with its script's scene 4.
 #include <game/hero/hero.h>
+#include <game/ovl/frame_stages.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/cached_tables.h>
 #include <game/ovl/cutscene.h>
@@ -82,6 +83,7 @@ int32_t talk_init(uint32_t m, uint32_t t) {
 // record ran.
 // orig: 0x00266448
 int32_t talk_update(uint32_t m, uint32_t t) {
+    if (g_scene_busy) return 0;
     if (hero_view().state == 0x1d) return 0;
     if (hero_view().health == 0) return 0;
     int32_t mode = lw(OV(0x0015f5c4));

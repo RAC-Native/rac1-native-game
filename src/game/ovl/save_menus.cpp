@@ -11,6 +11,9 @@
 #include <host/menu_pointer.h>  // (enhancement: the mouse in the menus)
 #include <game/hero/inventory.h>
 #include <game/ovl/save_menus.h>
+#include <game/save/save_system.h>
+#include <game/enhance/online_labels.h>
+#include <game/enhance/ee_text.h>
 
 #include <game/lib/libc.h>
 #include <game/lib/libcdvd.h>
@@ -35,6 +38,7 @@ namespace rac1 {
 
 // (enhancement, graphics.cpp: the main menu's pages between a slot chosen and its game: 0 a new game, 1 one without a save,
 // 2 a save loaded; without them, and in the pause menu, nothing)
+extern bool g_menu_room;
 bool game_start_ask(int32_t what);
 bool game_start_go(int32_t what);
 void game_start_cancel();
@@ -119,6 +123,28 @@ uint32_t slot_keys(uint32_t w, uint32_t pressed) {
 int32_t save_slots_update(uint32_t w) {
     if (lwu(lwu(MS + 4) + 0x40) != w) return 0;
     if (lw(w + 0x4c) == 0 && lwu(MS + 0xd0) == OV(0x001b6678) && lw(lwu(MS + 0xd0) + 0x84) != 0) sw(w + 0x4c, 1);
+    if (g_menu_room && save_system::choosing_slot()) {
+        // The normal list, focus, sounds and overwrite question. Answering
+        // selects a destination only. No command goes to the virtual card.
+        if (lw(w + 0x4c) == 1) {
+            save_system::choose_slot(lw(w + 0x40));
+            return 0;
+        }
+        const int before = lw(w + 0x40);
+        const auto keys = slot_keys(w, 0x1a4);
+        const auto slot = lw(w + 0x40);
+        if (before != slot) moby_sound_start(1, 0x11, lwu(w + 0x14));
+        if (keys & 0x20) save_system::choose_slot(-1);
+        else if (keys & 0x40) {
+            if (lw(summary(slot) + 0x20) == -1) save_system::choose_slot(slot);
+            else {
+                sw(MS + 0xd4, 0);
+                sw(MS + 8, OV(0x001b6678));
+                sw(OV(0x001b6740), slot);
+            }
+        }
+        return 0;
+    }
     if (lw(w + 0x4c) == 1) {
         save_game_image(lwu(w + 0x48), lw(w + 0x40));
         sw(MS + 0x12c, 0x4fb5);
@@ -161,6 +187,7 @@ int32_t load_slots_update(uint32_t w) {
     const int32_t before = lw(w + 0x40);
     if (lw(MS + 0x128) != 0) {
         if (!card_ready()) return 0;
+        const bool recovered = save_system::recovery_end();
         sw(MS + 0x128, 0);
         if (lw(S + 0xe4) != 0) {
             sw(FLAGS, lwu(FLAGS) | 0x100);
@@ -168,7 +195,7 @@ int32_t load_slots_update(uint32_t w) {
             return 0;
         }
         const int32_t fx = lw(0x0015edf0);
-        sw(S + 0xf4, 1);
+        sw(S + 0xf4, recovered ? 0 : 1);
         sound_view().group_volume[1] = lwu(0x0015edec);
         const int32_t fx8 = fx * 8 / 10;
         sound_view().group_volume[0] = static_cast<uint32_t>(fx8);
@@ -186,6 +213,11 @@ int32_t load_slots_update(uint32_t w) {
         return out;
     }
     const uint32_t keys = slot_keys(w, 0x1c4);
+    if ((keys & 0x80) && save_system::recovery_begin(lw(w + 0x40))) {
+        sw(MS + 0x128, 1);
+        sw(MS + 0x12c, 0x4fb6);
+        return 0;
+    }
     const bool go = game_start_go(2);
     if ((go || (keys & 0x40) != 0) && lw(S + 8) == 2 && lw(summary(lw(w + 0x40)) + 0x20) >= 0) {
         if (!go && game_start_ask(2)) {  // enhancement: Single player / Multiplayer first
@@ -274,6 +306,31 @@ int32_t new_game_slots_update(uint32_t w) {
 // The five slots drawn: each a frame (the focused one highlighted while the card is idle) with,
 // for a PS2 card, "Empty" or the time played (hours:minutes), the challenge mode, the bolts and
 // the date.
+namespace {
+void slot_hint(uint32_t buf, const char* message, int width, int y) {
+    ee_put_text(buf, message, 0x50);
+    const int size = text_width_small(buf, -1);
+    if (width <= 8 || size <= 0) return;
+    const float scale = size > width - 8 ? float(width - 8) / size : 1.f;
+    text_draw_f(0x8020ffffu, buf, -1, effect_tex0(1), OV(0x001c3150), (width - size * scale) * .5f, float(y), scale);
+}
+}  // namespace
+
+bool session_slot_legend(uint32_t w) {
+    if (!g_menu_room || !save_system::choosing_slot() || !(lwu(w + 0x30) & 2)) return false;
+    const auto list = lwu(lwu(MS + 4) + 0x40);
+    if (!list || ovl_code_to_veldin(lwu(list)) != 0x00280bd0) return false;
+    const auto buf = ee_stack_alloc(0x50);
+    const auto width = lw(w + 0x20), height = lw(w + 0x24);
+    for (int i = 0; i < 2; ++i) {
+        const auto y = i * height / 2;
+        slot_hint(buf, online::session_slot_text(i != 0), width, y + height / 4 - 6);
+        menu_pointer::legend(w, buf, 0.f, float(y), float(width), height * .5f);
+    }
+    ee_stack_free(0x50);
+    return true;
+}
+
 // orig: 0x00281628
 int32_t save_slots_draw(uint32_t w) {
     const uint32_t sp = ee_stack_alloc(0x50);
@@ -346,6 +403,9 @@ int32_t save_slots_draw(uint32_t w) {
             text_med(0x16, y, colour, sp, -1);
             y += 0x10;
         }
+        if (lw(w + 0x40) == i && ovl_code_to_veldin(lwu(w)) == 0x00280f20 && save_system::has_recovery(i)) {
+            slot_hint(sp, online::recovery_text(), width, y + 3);
+        }
         y += lw(0x0015ed80) == 0 ? 0x1b : 0x24;
     }
     texture_block_end();
@@ -361,7 +421,7 @@ int32_t save_slot_planet_draw(uint32_t w) {
     int32_t level = lw(summary(slot) + 0x20);
     texture_block_begin(0);
     if (card_ready() && lw(S + 8) == 2) {
-        if (level == -1) {
+        if (level < 0 || level >= 20) {
             const int32_t y = lw(w + 0x24) / 2 - 8;
             text_centered_small(lw(w + 0x20) / 2, y, 0x80ffa888u, sub_00203ad8(TXT(0x5217)), -1);
         } else {
@@ -478,12 +538,31 @@ int32_t question_draw(uint32_t w) {
 // The game saved into a buffer: the clock read, the level's talkers and map area kept, the save's
 // image built at `buf`, then the card asked to write it to slot `n` (operation 0x13).
 // orig: 0x00284808
-void save_game_image(uint32_t buf, int32_t n) {
+static void make_save_image(uint32_t buf) {
     cd_read_clock(0x0015ee98);
     clock_to_local(0x0015ee98);
     talkers_save();
     map_area_save(0x00141ec0 + (lwu(0x0015ed84) << 11));
     save_blocks_write(buf);
+}
+
+// In the private pause menu there is no card tick. Export the complete
+// local hero image directly, leaving the synchronized command queue alone.
+bool menu_session_save() {
+    const uint32_t buf = menu_buf_alloc(0);
+    if (!buf) return false;
+    const uint32_t size = 8 + save_list_size(OV(0x001845c0)) + 20 * save_list_size(OV(0x001848c0));
+    bool ok = false;
+    if (menu_buf_size(buf) >= static_cast<int32_t>(size)) {
+        make_save_image(buf);
+        ok = save_system::session_export(buf, size);
+    }
+    menu_buf_free(buf);
+    return ok;
+}
+
+void save_game_image(uint32_t buf, int32_t n) {
+    make_save_image(buf);
     sw(S + 0xf4, 1);
     sw(S + 0xec, buf);
     sw(S + 0x14, static_cast<uint32_t>(n));

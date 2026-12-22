@@ -1,5 +1,6 @@
 // The menu uses the same sprite renderer as the HUD. No GIF writes, game allocations or EE calls.
 #include "mp_painter.h"
+#include "profile.h"
 
 #include <algorithm>
 #include <cmath>
@@ -248,7 +249,7 @@ void HdPainter::sound(ui::Cue cue) {
     if (!snd989_mirror_enabled()) return;
     static const bool loaded = (prepare_cues(), true);
     (void)loaded;
-    request.store(std::clamp(lw(0x15edf0), 0, 1024) * 4 + int(cue));
+    request.store(std::clamp(online::coupled ? int(profile::effects()) : lw(0x15edf0), 0, 1024) * 4 + int(cue));
 }
 
 void mix_menu_audio(int16_t *out, float *hp, int channels, int frames) {

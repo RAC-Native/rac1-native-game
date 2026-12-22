@@ -1,13 +1,16 @@
 // src/game/net/mp_page.cpp - see mp_page.h.
 #include "mp_page.h"
+#include <game/save/save_system.h>
 #include "mp_painter.h"
 #include <game/enhance/options_ui.hpp>
+#include <game/enhance/online_labels.h>
 #include <host/menu_pointer.h>
 #include <game/enhance/ee_text.h>  // (the menus' strings as the PS2's bytes)
 #include "net_lobby.h"
 #include "net_play.h"
 #include "mp_texts.h"
 #include "players.h"
+#include "race.h"
 
 #include <GLFW/glfw3.h>
 #include "free_vendor.h"
@@ -122,6 +125,8 @@ void style_pop() {
 
 
 void recent_add(bool code, const std::string& what);  // (U5, below)
+
+std::atomic<bool> emergency_leave{false};
 
 void do_open() {
     Lobby& p = lobby();
@@ -308,7 +313,24 @@ void script_step(unsigned long long frames) {
         if (pr.action == "open") g_open = true;
         else if (pr.action == "close") g_open = false;
         else if (pr.action == "room-pause") room_pause_set(true, "script");
+        else if (pr.action == "pilot-helmet") {
+            // Gaspar incident replay. Use the same slot request and numbered
+            // action as a private menu, never inject on the other machine.
+            const auto ps = net_play_status();
+            if (ps.my_player > 0 && lw(0x15ed84) == 9) {
+                const uint64_t value = (uint64_t(ps.my_player) << 32) | 7;
+                if (net_play_room_action(kMenuAction, 0x13f350 + 0x20b8 + 8, value))
+                    std::printf("[mp] Gaspar helmet requested by hero %d\n", ps.my_player);
+            }
+        }
         else if (pr.action == "room-menu") room_menu_open(net_play_status().my_player);
+        else if (pr.action.rfind("trip:", 0) == 0) {
+            const auto ps = net_play_status();
+            const auto action = pr.action.substr(5);
+            const uint32_t id = uint32_t(ps.my_player) << 16;
+            if (action == "yes" || action == "no") net_play_room_action(kTripVote, id | (action == "yes"), ps.trip);
+            else net_play_room_action(kTripOffer, id | std::atoi(action.c_str()), lwu(0x15ed84));
+        }
         else if (pr.action == "room-map") room_menu_open(net_play_status().my_player, 0xa);
         else if (pr.action == "room-resume") room_pause_set(false, "script");
         else if (pr.action == "vendor-open") vendor_set(true, "script");
@@ -342,6 +364,8 @@ void script_step(unsigned long long frames) {
         else if (pr.action == "private") lobby().listed = false;
         else if (pr.action == "lan-on") lobby().lobby->browse_lan(true);
         else if (pr.action.rfind("save:", 0) == 0) do_choose_save(std::atoi(pr.action.c_str() + 5));
+        else if (pr.action == "resume-solo") mp_menu_left(false);
+        else if (pr.action == "escape-net") emergency_leave = true;
         else if (pr.action == "leave") do_close_or_leave();
         else if (pr.action.rfind("local:", 0) == 0) {  // (G3: local:<players>[:<layout>], at once: a frame in play)
             const char* c = std::strchr(pr.action.c_str() + 6, ':');
@@ -1102,6 +1126,7 @@ uint32_t room_keys(const uint8_t packet[6]) {
     if ((packet[0] & 0x10) == 0 || packet[5] < 0x40) held |= 1;
     if ((packet[0] & 0x40) == 0 || packet[5] > 0xc0) held |= 2;
     if ((packet[1] & 0x40) == 0) held |= 4;
+    if ((packet[1] & 0x20) == 0) held |= 8;
     uint32_t pressed = held & ~g_room_held;
     if ((held & 3) != 0 && (held & 3) == (g_room_held & 3)) {
         if (++g_room_repeat >= 24 && (g_room_repeat - 24) % 6 == 0) pressed |= held & 3;
@@ -1125,6 +1150,17 @@ void over_wrapped(Overlay& o, int32_t& y, const std::string& text, size_t width)
         while (at < text.size() && text[at] == ' ') ++at;
     }
 }
+// Host-side, before packet submission. Neither the cursor nor the chosen
+// slot travels with the simulation or a repair snapshot.
+void scripted_destination() {
+    if (!save_system::choosing_slot()) return;
+    if (std::getenv("RAC1_MP_PAGE_SCRIPT")) {
+        const char* slot = std::getenv("RAC1_TEST_SESSION_SLOT");
+        if (slot && !std::strcmp(slot, "-1") && save_system::choose_slot(-1)) return;
+        if (slot && slot[0] >= '0' && slot[0] <= '4' && !slot[1] && save_system::choose_slot(slot[0] - '0')) return;
+    }
+}
+
 void room_pause_page(Overlay& o, const NetPlayStatus& ps, uint32_t pressed) {
     if ((pressed & 3) != 0) g_room_sel ^= 1;
     const bool host = lobby().lobby->is_host();
@@ -1358,6 +1394,10 @@ void page_char(uint32_t c, bool repeat) {
     g_typed.emplace_back(1, static_cast<char>(c));
 }
 void page_key(int key, int mods, const char* (*clipboard)()) {
+    if (key == GLFW_KEY_F12 && (mods & GLFW_MOD_CONTROL) && (mods & GLFW_MOD_SHIFT)) {
+        emergency_leave = true;
+        return;
+    }
     if (hd.keys) return hd_key(key, mods, clipboard);
     if (!page_typing()) return;
     std::string t;
@@ -1374,6 +1414,22 @@ void page_key(int key, int mods, const char* (*clipboard)()) {
     std::lock_guard<std::mutex> lock(g_typed_mutex);
     g_typed.push_back(std::move(t));
 }
+// Read before menu ownership or lockstep. Held game frames still sample the pad.
+static bool escape_network(const uint8_t packet[6]) {
+    const bool chord = (packet[0] & 0x09) == 0 && (packet[1] & 0x0c) == 0;  // Start+Select+L1+R1
+    const bool timeout = net_play_abort_pending();
+    if (!emergency_leave.exchange(false) && !chord && !timeout) return false;
+    Lobby& p = lobby();
+    if (!timeout && !net_play_active() && !p.rejoin && p.wait == Lobby::Wait::kNo && !net_play_travelling() &&
+        p.lobby->state() == LobbyState::kIdle) return false;
+    g_rejoin_at = 0;
+    net_play_go_cancel();
+    net_play_hold(false);
+    do_close_or_leave();
+    std::printf("[mp] emergency disconnect\n");
+    return true;
+}
+
 void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mode) {
     // (the lobby pumped here when nothing else does: a headless run has no debug menu to call lobby_frame each host frame;
     // not with the scripted lobby, RAC1_NET_AUTO, which drives the same lobby its own way)
@@ -1382,6 +1438,9 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
     g_lobby_pumped = false;
     prefs_read();
     script_step(game_frame);
+    if (escape_network(packet)) return;
+    scripted_destination();
+    const bool choosing = save_system::choosing_slot();
     hd_frame(game_frame, packet, game_mode);
     {  // (this machine's own pad's Cross, before the network's records: a shared pause menu's choice is this machine's then)
         g_page_frame = game_frame;
@@ -1390,11 +1449,9 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
         g_local_cross_was = cross;
     }
     menu_choice_apply();
-    {  // a game joined is over (12): no autosave over this machine's own saves (the slot is the host's), and the pause menu opened
-       // on its question: keep the progress? Not when the host only changes the mode (joined again in a moment)
+    {  // The card owner has already restored this machine's destination.
         if (net_play_left()) {
-            sw(0x0013d384, 0);
-            if (g_rejoin_at == 0) mp_menu_left(true);
+            mp_menu_left(false);  // Destination already decided, including no saving.
             if (const int r = net_play_end_reason(); r >= 0 && g_rejoin_at == 0) {  // (not by this machine's Leave: why, and the lobby let go,
                 // whose ended session would be played again)
                 const Reason why = static_cast<Reason>(r);
@@ -1472,12 +1529,20 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
             do_close_or_leave();
             if (host) mp_menu_quit_game();
         }
-        if (room_menu_on() && (!in_room || game_mode != 0)) room_menu_drop(in_room ? "the world is in a scene or a menu" : "not in a room");
+        float movie_gain = 1.f;
+        bool watching = false;
+        const bool movie = in_room && players_room_movie(movie_gain, watching) && watching;
+        // Shared can start on separate planets, before either player has
+        // a room number. The local campaign is in the first hero slot then.
+        const bool own_card = choosing && ps.free_mode && !ps.room && !boot_active() && game_mode == 0;
+        const bool allow_menu = own_card || (in_room && !movie && players_private_menu_allowed(ps.my_player, game_mode));
+        if (choosing && allow_menu && !room_menu_on()) room_menu_open(own_card ? 1 : ps.my_player, kSessionSlots);
+        if (room_menu_on() && !allow_menu) room_menu_drop(in_room ? "the world is in a scene or a menu" : "not in a room");
         if (room_menu_on()) {  // (15.16: the game's own pause menu, this machine's; the world gets an idle pad)
             room_menu_pad(packet);
             packet[0] = packet[1] = 0xff;
             packet[2] = packet[3] = packet[4] = packet[5] = 0x7f;
-        } else if (in_room && game_mode == 0) {
+        } else if (allow_menu) {
             if (circle_pressed && (g_vendor_open || g_room_pause)) {
                 if (g_vendor_open) vendor_set(false, "Circle");
                 else room_pause_set(false, "Circle");
@@ -1501,13 +1566,24 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
             g_triangle_was = triangle;
             // (Select or R3, the game's map: this player's own, as its pause menu, while the world goes on. Daino, 20/12: R3
             // reached the room's world, whose map stopped everyone; and Select's map is the player's too, not only nothing)
-            const bool map = (packet[0] & 0x05) != 0x05;
+            // Keep Select in the submitted record for a race answer.
+            // Suppress a held chord until release after the answer, too.
+            const bool invitation = race::invited(ps.my_player);
+            if (invitation) race::replay_packet(packet);
+            static bool race_held = false;
+            if (packet[0] & 1) race_held = false;
+            else if (invitation) race_held = true;
+            if (!invitation && race_held) {
+                packet[0] |= 1;
+                packet[1] |= 0x60;
+            }
+            const bool map = !ps.trip && !invitation && (packet[0] & 0x05) != 0x05;
             if (map && !g_map_was && !g_vendor_open && !g_room_pause && ps.my_player != 0) {
                 g_room_held = ~0u;
                 room_menu_open(ps.my_player, 0xa);
             }
             g_map_was = map;
-            packet[0] |= 0x0d;  // (Start, Select and R3 never reach the room's world)
+            packet[0] |= (ps.trip || invitation) ? 0x0c : 0x0d;  // (Start, Select and R3 never reach the room's world)
         } else if (!in_room) {
             room_pause_set(false, "not in a room");
             vendor_set(false, "not in a room");
@@ -1558,7 +1634,25 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
         const uint32_t pressed = page ? room_keys(packet) : 0;
         if (page && g_vendor_open) room_vendor_page(o, pressed);
         else if (page) room_pause_page(o, ps, pressed);
-        else over_messages(o, ps), over_labels(o);
+        else if (!choosing) over_messages(o, ps), over_labels(o);
+        if (race::invited(ps.my_player) && !choosing && !page && !room_menu_on()) {
+            over_say(o, 56, online::local_text("Hoverboard race", "Course d'hoverboard", "Hoverboard-Rennen",
+                "Carrera de hoverboard", "Gara di hoverboard") + std::string("  ") +
+                std::to_string((race::round.invite.remaining + 59) / 60), kOverChosen);
+            over_say(o, 76, online::local_text("Select + X  Race   /   Select + O  Skip",
+                "Select + X  Courir   /   Select + O  Passer", "Select + X  Start   /   Select + O  Auslassen",
+                "Select + X  Competir   /   Select + O  Pasar", "Select + X  Partecipa   /   Select + O  Salta"));
+        } else if (race::waiting_at_finish(ps.my_player) && !choosing && !page && !room_menu_on()) {
+            over_say(o, 56, online::local_text("Waiting for the other racers", "En attente des autres pilotes",
+                "Warten auf die anderen Fahrer", "Esperando a los pilotos", "In attesa degli altri piloti") +
+                std::string("  ") + std::to_string((race::round.grace + 59) / 60), kOverChosen);
+        } else if (ps.trip && !choosing && !page && !room_menu_on()) {
+            const std::string destination = menu_ascii(txt_level(ps.destination));
+            over_say(o, 56, destination + "  " + std::to_string(ps.accepted) + "/" + std::to_string(ps.voters), kOverChosen);
+            over_say(o, 76, online::local_text("Select + X  Travel   /   Select + O  Stay",
+                "Select + X  Partir   /   Select + O  Rester", "Select + X  Reisen   /   Select + O  Bleiben",
+                "Select + X  Viajar   /   Select + O  Quedarse", "Select + X  Parti   /   Select + O  Resta"));
+        }
         if ((packet[1] & 0x40) != 0) g_room_eat = false;
         if (g_room_eat) packet[1] |= 0x40;
         if (idle && !g_room_pause && !g_vendor_open) packet[0] = packet[1] = 0xff;  // (closed by this frame's button)
@@ -1574,6 +1668,7 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
 
 // The chat while the game runs a blocking loop (a level's load, a movie of the disc): page_pad is not called then
 void page_held(unsigned long long game_frame, uint8_t packet[6], bool boot) {
+    if (escape_network(packet)) return;
     hd_frame(game_frame, packet, boot ? -1 : 0);
     chat_step(game_frame);
 }

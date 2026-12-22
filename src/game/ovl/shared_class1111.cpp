@@ -12,6 +12,7 @@
 //
 // The 1.02 build (the PAL disc 2.00) changed the update: see class1111_update. Its draw callback is the North American code
 // relocated on both PAL discs, and so is the update on the PAL disc 1.00.
+#include <game/ovl/race_hooks.h>
 #include <game/hero/hero.h>
 #include <game/ovl/shared_class1111.h>
 
@@ -78,6 +79,11 @@ void fraction(uint32_t a) {
 // the sea is not seen up close: the hero not in his state 0x1d and 0x16c780 clear
 bool open_view() { return hero_view().state != 0x1d && lw(OV(0x0016c780)) == 0; }
 
+float view_swell() {
+    const auto z = lwc1(sea() + 0x20);
+    return g_race_hooks ? g_race_hooks->sea(z, true) : z;
+}
+
 // One vertex of a row of tiles: at the camera's (x, y) + (`x`, `y`) + 1 at the swell's height, its texture coordinates
 // (`x`, `y`) / 2 tiles scaled by the layer's scale and moved by its offsets.
 void tile_point(uint32_t buf, int32_t k, uint32_t pv, uint32_t layer_scale, uint32_t layer_u, uint32_t layer_v, float x, float y,
@@ -92,7 +98,7 @@ void tile_point(uint32_t buf, int32_t k, uint32_t pv, uint32_t layer_scale, uint
     swc1(st + 4, fpu_add(fpu_mul(fpu_div(uy, fpu_add(size, size)), scale), lwc1(layer_v)));
     swc1(xyz, fpu_add(fpu_add(ux, lwc1(camera())), 1.0f));
     swc1(xyz + 4, fpu_add(fpu_add(uy, lwc1(camera() + 4)), 1.0f));
-    swc1(xyz + 8, lwc1(sea() + 0x20));
+    swc1(xyz + 8, view_swell());
 }
 }  // namespace
 
@@ -231,7 +237,7 @@ void class1111_draw(uint32_t m) {
     for (uint32_t k = 0; k < 4; ++k) {
         const uint32_t c = near_l + k * 0x10;
         vec3_add(V(c), V(c), V(camera()));
-        swc1(c + 8, lwc1(s + 0x20));
+        swc1(c + 8, view_swell());
     }
     vec3_sub(V(left), V(far_l), V(near_l));
     vec3_sub(V(right), V(far_r), V(near_r));
@@ -285,7 +291,7 @@ void class1111_draw(uint32_t m) {
     // the tiles: faded by the camera's height over the swell
     {
         sw(c_near, lwu(pv + 0xc));
-        float fade = fpu_sub(1.0f, fpu_div(fpu_sub(lwc1(camera() + 8), lwc1(s + 0x20)), lwc1(pv + 0x2c)));
+        float fade = fpu_sub(1.0f, fpu_div(fpu_sub(lwc1(camera() + 8), view_swell()), lwc1(pv + 0x2c)));
         if (1.0f < fade) fade = 1.0f;
         sw(c_far, lwu(pv + 0x10));
         if (!(0.0f <= fade)) {

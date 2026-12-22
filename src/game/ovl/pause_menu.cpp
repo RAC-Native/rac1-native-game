@@ -17,6 +17,10 @@
 #include <game/boot/title_menu.h>
 #include <game/ovl/credits_tr.h>
 #include <game/ovl/memory_card.h>
+#include <game/ovl/save_menus.h>
+#include <game/save/save_system.h>
+#include <game/enhance/online_options.hpp>
+#include <cstdio>
 #include <host/level_slots.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/lib/snd989.h>
@@ -56,6 +60,7 @@ bool g_menu_room = false;
 // are the controls and the enhancements that are not graphics, and what is their own hero's). What is let through is
 // listed, so a page added later is player 1's until it is put here
 bool menu_entry_refused(uint32_t e) {
+    if (online::session && lh(e + 2) == 4) return save_system::session_slot() < 0;
     if (g_menu_guest_hook == nullptr || !g_menu_guest_hook()) return false;
     const int32_t action = lh(e + 2);
     if (g_menu_room) return action > 3;  // (a room's: every page but the card's screens, the movies, the credits)
@@ -629,6 +634,12 @@ int32_t menu_button_update(uint32_t w) {
         int32_t action = lh(e + 2);
         // (host: a choice that leaves the game, refused to the other players of a split screen: the dark entry's sound)
         if (menu_entry_refused(e)) action = 2;
+        if (action == 4 && online::session) {
+            const bool ok = menu_session_save();
+            std::printf("[saves] pause Save Game slot %d %s\n", save_system::session_slot(), ok ? "saved" : "failed");
+            moby_sound_start(ok ? 0 : 2, 0x11, lwu(w + 0x14));
+            return 0;
+        }
         if (action >= 4 && action != 9 && g_menu_leave_hook != nullptr && !g_menu_leave_hook()) action = 2;
         auto page_go = [w] { sw(MS + 8, lwu(lwu(w + 0x34) + static_cast<uint32_t>(lw(w + 0x40) * 0xc) + 4)); };
         auto mode3 = [w](int32_t kind) {
@@ -768,7 +779,10 @@ void menu_update() {
         };
         if (kind == 2) {
             debug_printf_stub();
-            planet_travel(lw(OV(0x00184414)));
+            // The private ship page only returns a selection. The world
+            // changes level at a numbered tick after unanimous consent.
+            if (g_menu_room) sw(OV(0x0015f5c4), 0);
+            else planet_travel(lw(OV(0x00184414)));
         } else if (kind == 3) {
             to_screen(2);
             movie_play(lw(MS + 0xe4));
@@ -822,6 +836,9 @@ void menu_update() {
         if (cur == to && cur != OV(0x001b71f0) && cur != OV(0x001b7dd0) && cur != OV(0x001b80e0) && cur != OV(0x001b63f8) && cur != OV(0x001b78f0) && cur != OV(0x001b6820)) {
             if ((lw(MS) ^ 0x23) != 0) back = !back;
         }
+        // The Save page normally animates from Options. A direct opening
+        // has cur == to, but still needs the forward five-slot geometry.
+        if (cur == to && g_menu_room && save_system::choosing_slot()) back = false;
         for (uint32_t i = 0; i < 0xe; ++i) {
             const uint32_t w = widget_of(lwu(MS + 8), i);
             if (w != 0) sw(w + 0x14, lwu(MOBYS + i * 4));

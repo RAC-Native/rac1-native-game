@@ -84,14 +84,21 @@ static std::vector<Capability> join_check_capabilities() {
 
 LobbyConfig lobby_config(const char* relay, bool drop_in) {
     LobbyConfig c;
+    if (const char* value = std::getenv("RAC1_NET_TEST_PORT"); value && std::getenv("RAC1_HEADLESS")) {
+        const int port = std::atoi(value);
+        if (port > 0 && port <= 65535) c.host_port = static_cast<uint16_t>(port);
+    }
     c.hello.game_id = 1;
     c.hello.build = "rac1-devtools-lobby";
     // (only this page's peers join each other; the game's frames go through Lockstep: net_play.h; free mode's progress
     // through Progress and where everyone is through Presence, docs/multiplayer-modes.md 12)
-    c.hello.capabilities = {{"rac1.devplay", 1, true}, {kCapabilityLockstep, 1, true}, {kCapabilityProgress, 1, true},
+    c.hello.capabilities = {{"rac1.devplay", 3, true}, {"rac1.atomic2", 1, true}, {kCapabilityLockstep, 1, true}, {kCapabilityProgress, 1, true},
                             {"progress:rac1-1", 1, true}, {kCapabilityPresence, 1, true}, {kCapabilityChat, 1, false},
                             {"sim:" RAC1_SIM_ID, 1, true}};  // (the kinds of progress_map.h; a change of them: a new version)
     for (const Capability& x : join_check_capabilities()) c.hello.capabilities.push_back(x);
+    std::printf("[net] manifest port=%u punching=%d relay=%d", c.host_port, env_on("RAC1_NET_PUNCH", true), *relay != 0);
+    for (const auto& cap : c.hello.capabilities) if (cap.required) std::printf(" %s/%u", cap.id.c_str(), cap.version);
+    std::printf("\n");
     c.default_relay = relay;
     c.drop_in = drop_in;
     c.local_looks = {skins::own_look()};  // (this player's skin: skins.h)

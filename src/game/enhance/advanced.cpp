@@ -18,6 +18,8 @@
 #include <game/collision/collision.h>
 #include <game/enhance/options_ui.hpp>
 #include <game/enhance/advanced.h>
+#include "online_options.hpp"
+#include <game/lib/snd989.h>
 #include <game/net/players.h>
 #include <game/render/mrp_scene.h>
 #include <host/level_slots.h>
@@ -188,8 +190,7 @@ struct Row {
     bool style = false;  // shown on Controls > Style alone (options_ui.cpp), never on the game's own pages
 };
 // The grids on or off (options_ui.cpp): Options > Display > HD Menus (graphics_grid_menus) copied here at each overlay install. In
-// the EE's memory so that with more players it is the same on every machine: a guest has the host's (the state transfer) and the
-// shared menus run alike. (It was the Grid menus row's own byte until the row moved to Options > Display, 2026-12-20)
+// network play this byte is neutral in the world and populated in each private menu.
 constexpr uint32_t GRID = SETTINGS + 15;
 constexpr uint32_t TAP_MODE = SETTINGS + 16;
 QuickTap tap_state;
@@ -434,17 +435,28 @@ void settings_load() {
     settings_mark_saved();
 }
 
+constexpr uint32_t world_bytes[] = {SKIP_SCENES, VENDOR_ALL, FADES, QS_PAUSE};
+constexpr uint32_t stereo = 0x15ede8;
+int rule_bit(uint32_t byte) {
+    for (int i = 0; i < 4; ++i) if (world_bytes[i] == byte) return i;
+    return -1;
+}
+
 bool g_net = false;            // online as a guest: the host's settings, this machine's file left alone (advanced_net_begin)
 bool g_net_disabled_before = false;
+uint8_t g_net_rows[std::size(SETTINGS_ROWS)];
 
 // orig: (none) — enhancement: the settings to the preferences file
 void settings_save() {
-    if (g_net) return;  // (the host's settings while online: not this machine's preferences)
+    if (g_net || online::coupled) return;  // (the host's settings while online: not this machine's preferences)
     const std::filesystem::path path = prefs_path();
     std::error_code ec;
     if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path(), ec);
     std::string text;
-    for (const Row& r : SETTINGS_ROWS) text += std::string(r.key) + " " + std::to_string(row_value_p1(r)) + "\n";
+    for (const Row& r : SETTINGS_ROWS) {
+        const int value = online::locked(r.byte) ? (online::original >> rule_bit(r.byte)) & 1 : row_value_p1(r);
+        text += std::string(r.key) + " " + std::to_string(value) + "\n";
+    }
     text += language_prefs_text();  // (the Language page's)
     text += bug_fixes_prefs_text();  // (the Bug Fixes page's)
     text += "update_check_off " + std::to_string(lbu(UPDATE_OFF)) + "\n";
@@ -545,7 +557,7 @@ int options_ui::setting(int id, int delta) {
     for (const Row& row : SETTINGS_ROWS) {
         if (row.id != id || !row_shown(row)) continue;
         const int n = static_cast<int>(row_values(row));
-        if (delta && n) {
+        if (delta && n && !online::locked(row.byte)) {
             // (a number stops at its ends, the others go round; Modern's view too, as the engine's rows)
             const int v = lbu(row.byte) + delta;
             sb(row.byte, static_cast<uint32_t>(row.count > 4 && row.byte < AIM_HEIGHT ? std::clamp(v, 0, n - 1) : (v + n) % n));
@@ -572,6 +584,7 @@ void advanced_net_begin(bool disabled) {
     if (g_net) return;
     g_net = true;
     g_net_disabled_before = g_advanced_disabled;
+    for (size_t i = 0; i < std::size(SETTINGS_ROWS); ++i) g_net_rows[i] = row_value_p1(SETTINGS_ROWS[i]);
     g_advanced_disabled = disabled;
     g_loaded = true;  // (the bytes are the host's, from the state transfer: this machine's file not read over them)
     std::printf("[advanced] online as a guest: the host's settings (every enhancement %s; this machine's were %s), this machine's "
@@ -584,6 +597,7 @@ void advanced_net_end() {
     if (!g_net) return;
     g_net = false;
     g_advanced_disabled = g_net_disabled_before;
+    for (size_t i = 0; i < std::size(SETTINGS_ROWS); ++i) sb(SETTINGS_ROWS[i].byte, g_net_rows[i]);
     g_loaded = false;
     settings_load();  // (this machine's own preferences again)
     std::printf("[advanced] offline again: this machine's own settings (every enhancement %s)\n", g_advanced_disabled ? "off" : "on");
@@ -592,7 +606,9 @@ void advanced_net_end() {
 
 // orig: (none) — enhancement (advanced.h)
 void advanced_prefs_save() {
-    if (!g_advanced_disabled && g_loaded) settings_save();
+    if (g_advanced_disabled || !g_loaded) return;
+    if (online::coupled) online::save_preferences(online::read_style(), online::read_device(), true);
+    else settings_save();
 }
 
 // orig: (none) — enhancement (advanced.h)
@@ -600,7 +616,7 @@ void advanced_prefs_save() {
 static bool grid_on() { return !g_advanced_disabled && lbu(GRID) != 0; }
 // (the new pages: always, the original ones only with the enhancements off; the grid itself: the Grid Menu row, Daino 22/12)
 bool options_ui::enabled() { return !g_advanced_disabled; }
-bool options_ui::grid() { return grid_on(); }
+bool options_ui::grid() { return online::session ? graphics_grid_menus() : grid_on(); }
 
 void advanced_menu_install() {
     options_ui::reset();
@@ -608,9 +624,8 @@ void advanced_menu_install() {
     if (g_advanced_disabled) return;
     settings_load();
 
-    // (with more players the byte stays as the game had it when they joined, the host's online on every machine: a guest has it
-    // from the state transfer; a change on the Display page waits for the players' end, or the shared menus would part the worlds)
-    if (!g_net && !mp::players_on()) sb(GRID, graphics_grid_menus() ? 1 : 0);
+    // A private online menu gets its local value before menu_open.
+    if (!g_net && !mp::players_on() && !online::coupled) sb(GRID, graphics_grid_menus() ? 1 : 0);
     // the texts (all languages: the lookup picks)
     for (uint32_t lang = 0; lang < 6; ++lang)
         for (uint32_t t = 0; t < T_COUNT; ++t) {
@@ -942,7 +957,9 @@ void advanced_frame() {
     combo_table_sync();
     if (lw(OV(0x0015f5c4)) == 0) quick_rings_sanitize();  // (#178: a place holding an item that cannot be held emptied, in a level)
     items_frame();
-    vibration_frame(lbu(VIBRATION), lbu(TRIGGERS), modern_aim());
+    vibration_frame(online::coupled ? online::device.vibration : lbu(VIBRATION),
+                        online::coupled ? online::device.triggers : lbu(TRIGGERS), modern_aim());
+    if (online::coupled) return;
     for (uint32_t i = 0; i < ROW_COUNT; ++i)
         if (row_value_p1(SETTINGS_ROWS[i]) != g_saved[i]) {
             settings_save();
@@ -964,11 +981,9 @@ bool g_world_pause_off = false;  // (free mode, F5)
 void advanced_world_pause_off(bool off) { g_world_pause_off = off; }
 
 bool advanced_world_paused() {
-    if (g_world_pause_off) return false;
-    // (more than one hero: the pause reads pad 1 and holds player 1's frame alone, the other heroes would go on: it never
-    // pauses, as in free mode; players_on() is the simulation's state on every machine, docs/multiplayer-modes.md 6, 8)
-    if (mp::players_on()) return false;
+    if (g_world_pause_off || (!online::session && mp::players_on())) return false;
     if (lbu(QS_PAUSE) == 0) return false;
+    if (online::coupled && mp::players_quick_open()) return true;
     if ((lwu(0x0013c940 + 0x1c0) & 0x10) == 0) return false;  // triangle held
     // the quick select (slot 3 of the HUD's elements, its update +0x14: 0x237ba0, or 0x238b80
     // for the one the hero opens in his other mode)
@@ -1969,6 +1984,7 @@ AdvancedHostInput advanced_host_input_now() { return g_host_in; }
 // orig: (none) — enhancement (advanced.h)
 bool advanced_mouse_direct() {
     if (g_advanced_disabled) return false;
+    if (online::coupled) return online::follows(online::local_hero) && lw(OV(0x0015f5c4)) == 0;
     const bool ran = g_follow_ran;
     g_follow_ran = false;
     if (!ran) g_mouse_pitch_on = false;  // (another camera, a menu: the follow camera's own pitch when it is back)
@@ -2438,7 +2454,8 @@ bool advanced_sound_output_cycle(uint32_t mono_byte) {
     sw(mono_byte, next == 0 ? 0u : 1u);
     constexpr int kChannels[4] = {2, 2, 6, 8};
     g_audio_channels = kChannels[next];
-    if (g_loaded) settings_save();
+    if (online::coupled) online::save_preferences(online::read_style(), online::read_device());
+    else if (g_loaded) settings_save();
     if (g_advanced_audio_reopen != nullptr) g_advanced_audio_reopen(advanced_audio_channels());  // (RAC1_AUDIO_CHANNELS over the menu)
     return true;
 }
@@ -2469,7 +2486,8 @@ void advanced_sound_mix_cycle() {
     if (g_advanced_disabled) return;
     settings_load();
     g_audio_mix = audio_mix_pref() == 1 ? 0 : 1;
-    if (g_loaded) settings_save();
+    if (online::coupled) online::save_preferences(online::read_style(), online::read_device());
+    else if (g_loaded) settings_save();
     if (g_advanced_audio_mix != nullptr) g_advanced_audio_mix(advanced_audio_hp());  // (RAC1_AUDIO_MIX over the menu)
 }
 
@@ -2548,6 +2566,7 @@ struct HeroLocal {
     bool backpedal = false;
     ForwardFrame forward{};
     LockLocal lock;
+    bool item_was[2] = {};
 };
 constexpr int kHeroSlots = 8;
 HeroLocal g_hero_local[kHeroSlots];
@@ -2597,6 +2616,7 @@ void advanced_hero_swap(int slot) {
     swap(g_backpedal, s.backpedal);
     swap(g_forward, s.forward);
     swap(g_lock, s.lock);
+    if (online::coupled) swap(g_item_was, s.item_was);
 }
 
 // --- the controls state over the network (docs/multiplayer-modes.md 13.3, 18 December 2026) -------------------------
@@ -2611,10 +2631,9 @@ void advanced_hero_swap(int slot) {
 // - the globals no slot holds: the PC weapon keys' edge (g_item_was: set from player 1's record over the network), the combo
 //   table kept (g_combo_table / g_combo_orig: the patched table is in the memory, the values to put back are here) and the quick tap's list
 // Not in it: the legs' twist and backpedal (drawing only; a joiner's ease from 0), g_aim_turned (written, never read), g_host_in
-// (set from the record before every game frame), the pose memo; the lock-strafe's springs (rac::control::Lock's private words:
-// the engine's, to add with an accessor there: until then a joiner's lock-strafe eases from rest)
+// (set from the record before every game frame) and the pose memo. The lock springs travel with each hero.
 namespace {
-constexpr uint32_t kControlsVersion = 1;
+constexpr uint32_t kControlsVersion = 2;
 
 struct WordPut {
     std::vector<uint8_t>& out;
@@ -2695,6 +2714,9 @@ void hero_fields(V& v, HeroLocal& h) {
     v(h.forward.shown0);
     v(h.forward.shown1);
     v(h.forward.clip);
+    h.lock.lock.visit_state(v);
+    v(h.item_was[0]);
+    v(h.item_was[1]);
     rac::control::LockFrame& f = h.lock.frame;
     v(f.active);
     v(f.strafe);
@@ -2820,8 +2842,8 @@ bool advanced_heroes_set_state(const uint8_t* p, size_t n) {
 }
 
 // orig: (none) — enhancement: another player's hero frame and camera (players.cpp, his context in place) with the modern
-// controls' steps around them, as gameplay_frame runs them around player 1's. The mouse is this machine's player 1's: put
-// aside meanwhile. Declared there
+// controls' steps around them, as gameplay_frame runs them around player 1's.
+// A network hero has its own confirmed mouse input. Local split shares one mouse.
 void advanced_other_hero_frame() {
     if (g_advanced_disabled) {
         hero_frame_update();
@@ -2829,7 +2851,8 @@ void advanced_other_hero_frame() {
         return;
     }
     const AdvancedHostInput mouse = g_host_in;
-    g_host_in.look_x = g_host_in.look_y = g_host_in.aim_x = g_host_in.aim_y = 0.0f;
+    if (online::coupled) items_frame();
+    else g_host_in.look_x = g_host_in.look_y = g_host_in.aim_x = g_host_in.aim_y = 0.0f;
     advanced_aim_before_hero();
     hero_frame_update();
     advanced_aim_after_hero();
@@ -2842,7 +2865,8 @@ void advanced_other_hero_frame() {
 // orig: (none) — enhancement: the vibration of the player whose context is in place, after his frame (players.cpp).
 // Declared there
 void advanced_other_vibration() {
-    if (!g_advanced_disabled) vibration_frame(lbu(VIBRATION), lbu(TRIGGERS), modern_aim());
+    if (!g_advanced_disabled) vibration_frame(online::coupled ? online::device.vibration : lbu(VIBRATION),
+                        online::coupled ? online::device.triggers : lbu(TRIGGERS), modern_aim());
 }
 
 namespace {
@@ -2926,6 +2950,7 @@ extern bool (*g_menu_guest_hook)();  // pause_menu.cpp
 // orig: (none) — enhancement: a settings row (its byte) refused to a split screen's players other than the first: one of
 // the game's, not his own. The Camera's and the Controls page's rows are not among these bytes
 bool advanced_row_refused(uint32_t byte) {
+    if (online::locked(byte)) return true;
     if (g_menu_guest_hook == nullptr || !g_menu_guest_hook()) return false;
     for (const uint32_t b : OWN_BYTES)
         if (b == byte) return false;
@@ -2942,3 +2967,132 @@ void advanced_hero_reset(int slot) {
 }
 
 }  // namespace rac1
+
+namespace rac1::online {
+bool rules_locked() { return session && !host; }
+bool locked(uint32_t address) { return rules_locked() && rule_bit(address) >= 0; }
+
+uint8_t read_rules() {
+    uint8_t mask = 0;
+    for (int i = 0; i < 4; ++i) if (lbu(world_bytes[i])) mask |= 1u << i;
+    return mask;
+}
+
+void write_rules(uint8_t rules) {
+    for (int i = 0; i < 4; ++i) sb(world_bytes[i], (rules >> i) & 1);
+}
+
+Style read_style() {
+    Style s{};
+    static_assert(std::size(OWN_BYTES) + std::size(OWN_WORDS) == s.size());
+    size_t i = 0;
+    for (uint32_t a : OWN_BYTES) s[i++] = static_cast<uint8_t>(lbu(a));
+    for (uint32_t a : OWN_WORDS) s[i++] = static_cast<uint8_t>(lwu(a));
+    return s;
+}
+bool valid(const Style& s) {
+    for (size_t i = 0; i < std::size(OWN_BYTES); ++i)
+        if (s[i] >= row_values(*own_row(i))) return false;
+    for (size_t i = 0; i < std::size(OWN_WORDS); ++i)
+        if (s[i + std::size(OWN_BYTES)] >= OWN_WORD_VALUES[i]) return false;
+    return s[0] == 0 || s[1] != 0;
+}
+void write_style(const Style& s, bool gameplay) {
+    size_t i = 0;
+    const bool change = lbu(MOVEMENT) != s[1];
+    for (uint32_t a : OWN_BYTES) sb(a, s[i++]);
+    for (uint32_t a : OWN_WORDS) sw(a, s[i++]);
+    if (change && gameplay && !g_advanced_disabled) combo_table_sync();
+}
+Device read_device() {
+    return {static_cast<uint8_t>(lbu(VIBRATION)), static_cast<uint8_t>(lbu(TRIGGERS)), lwu(0x15edec), lwu(0x15edf0), lwu(stereo),
+            static_cast<uint8_t>(lbu(0x15ee40))};
+}
+void write_device(const Device& d) {
+    sb(VIBRATION, d.vibration);
+    sb(TRIGGERS, d.triggers);
+    sb(GRID, graphics_grid_menus() ? 1 : 0);
+    sw(stereo, d.stereo);
+    sb(0x15ee40, d.subtitles);
+    sw(0x15edec, d.music);
+    sw(0x15edf0, d.effects);
+}
+
+// Hardware sampling may run many times while the tick is held. Read the local
+// hero without consuming the follow flag. Advance all cameras at a tick only.
+bool follows(int hero) {
+    if (hero == in_place) return g_follow_ran;
+    return g_hero_local[hero == 1 ? in_place : hero].follow_ran;
+}
+void advance_camera_input() {
+    auto advance = [](bool& ran, bool& pitch) {
+        if (!ran) pitch = false;
+        ran = false;
+    };
+    advance(g_follow_ran, g_mouse_pitch_on);
+    for (auto& h : g_hero_local) advance(h.follow_ran, h.mouse_pitch_on);
+}
+
+Style local_style(int player) {
+    auto s = read_style();
+    OwnOptions o;
+    std::copy_n(s.begin(), std::size(OWN_BYTES), o.bytes);
+    std::copy_n(s.begin() + std::size(OWN_BYTES), std::size(OWN_WORDS), o.words);
+    own_options_from_save(player, o);
+    std::copy_n(o.bytes, std::size(OWN_BYTES), s.begin());
+    std::copy_n(o.words, std::size(OWN_WORDS), s.begin() + std::size(OWN_BYTES));
+    return s;
+}
+
+void neutral_device() {
+    sb(GRID, 0);
+    sb(VIBRATION, 0);
+    sb(TRIGGERS, 0);
+    sw(stereo, 1);
+    sb(0x15ee40, 0);
+    sw(0x15edec, 1024);
+    sw(0x15edf0, 1024);
+}
+
+bool save_value(uint16_t id, uint8_t& value) {
+    for (size_t i = 0; i < std::size(OWN_BYTES); ++i)
+        if (own_row(i)->id == id) {
+            value = owner.style[i];
+            return true;
+        }
+    return false;
+}
+
+// Only patch rows owned by this player. Keep unrelated preferences, including
+// language, unknown keys and world rules, out of the private menu's EE copy.
+void save_preferences(const Style& style, const Device& d, bool language_changed) {
+    const auto path = prefs_path();
+    std::string text;
+    prefs_lines(path, [&](const char* key, const char* value) {
+        if (g_audio_mix >= 0 && std::strcmp(key, "audio_mix") == 0) return;
+        if (language_changed && (!std::strcmp(key, "voice_language") || !std::strcmp(key, "subtitles") ||
+                                 !std::strcmp(key, "movie_subtitles"))) return;
+        if (g_audio_channels && std::strcmp(key, "audio_channels") == 0) return;
+        for (const Row& row : SETTINGS_ROWS) {
+            if (std::strcmp(key, row.key) != 0) continue;
+            if (row.byte == VIBRATION || row.byte == TRIGGERS || (host && rule_bit(row.byte) >= 0)) return;
+            for (auto byte : OWN_BYTES) if (row.byte == byte) return;
+        }
+        text += std::string(key) + " " + value + "\n";
+    });
+    for (size_t i = 0; i < std::size(OWN_BYTES); ++i)
+        text += std::string(own_row(i)->key) + " " + std::to_string(style[i]) + "\n";
+    if (host) {
+        for (const Row& row : SETTINGS_ROWS)
+            if (int bit = rule_bit(row.byte); bit >= 0)
+                text += std::string(row.key) + " " + std::to_string((desired >> bit) & 1) + "\n";
+    }
+    if (language_changed) text += language_prefs_text();
+    if (g_audio_mix == 1) text += "audio_mix 1\n";
+    if (g_audio_channels > 2) text += "audio_channels " + std::to_string(g_audio_channels) + "\n";
+    text += "vibration " + std::to_string(d.vibration) + "\nadaptive_triggers " + std::to_string(d.triggers) + "\n";
+    std::error_code ec;
+    if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path(), ec);
+    if (!platform::write_file_replace(path, text)) std::fprintf(stderr, "[advanced] cannot update %s\n", path.string().c_str());
+}
+}  // namespace rac1::online

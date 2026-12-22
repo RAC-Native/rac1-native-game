@@ -1,5 +1,6 @@
 // Hoverboard race controller (states 0x6b..0x6f, Zoomerator item 0x24, Rilgar L5 & Kalebo III L16)
 // and Kalebo III's slide/board state 0x3e.
+#include <game/ovl/race_hooks.h>
 #include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/hero/hero_state.h>
@@ -156,6 +157,7 @@ void board_race_hud_reset() {
 // Per-frame race progress: lap/waypoint tracking, wrong-way respawn, AI racer rankings, finish.
 // orig: L5:0x00254608 / L16:0x00225d70
 void board_race_progress() {
+    if (g_race_hooks && g_race_hooks->finished()) return;
     hero_view().race_frames = hero_view().race_frames + 1u;
     const uint32_t bm = hero_view().board_moby;
     if (bm == 0) return;
@@ -299,6 +301,7 @@ void board_race_progress() {
         }
     }
 
+    if (g_race_hooks) g_race_hooks->rank();
     if (hero_view().lap < 3) return;
     if (lbu(0x0013d388u) != 0) sw(HB_ADDR(0x0015f6a8u), 1);
 
@@ -319,11 +322,14 @@ void board_race_progress() {
         }
         const int32_t prize = lw(pv + 0x28);
         if (prize == -1) return;
-        if (lbu(0x0013d388u) == 0 && hero_view().race_place == 1) {
-            sb(lwu(HB_ADDR(0x0015ffd8u)) + (static_cast<uint32_t>(prize) << 8) + 0xbc, 1);
-        } else {
-            hero_view().word_890 = lwu(HB_ADDR(0x0015ffd8u)) + (lwu(pv + 0x28) << 8);
-            screen_open(0, 0);
+        const bool won = lbu(0x0013d388u) == 0 && hero_view().race_place == 1;
+        if (!g_race_hooks || !g_race_hooks->result(won)) {
+            if (won) {
+                sb(lwu(HB_ADDR(0x0015ffd8u)) + (static_cast<uint32_t>(prize) << 8) + 0xbc, 1);
+            } else {
+                hero_view().word_890 = lwu(HB_ADDR(0x0015ffd8u)) + (lwu(pv + 0x28) << 8);
+                screen_open(0, 0);
+            }
         }
         const int32_t best_t = lw(0x0015ee58u);
         if (best_t == 0) {
@@ -347,11 +353,14 @@ void board_race_progress() {
     } else if (planet2 == 0x10u) {
         const int32_t prize = lw(pv + 0x28);
         if (prize == -1) return;
-        if (inventory_view().owned[0x1f] == 0 && hero_view().race_place == 1) {
-            sb(lwu(HB_ADDR(0x0015ffd8u)) + (static_cast<uint32_t>(prize) << 8) + 0xbc, 1);
-        } else {
-            hero_view().word_890 = lwu(HB_ADDR(0x0015ffd8u)) + (lwu(pv + 0x28) << 8);
-            screen_open(0, 0);
+        const bool won = inventory_view().owned[0x1f] == 0 && hero_view().race_place == 1;
+        if (!g_race_hooks || !g_race_hooks->result(won)) {
+            if (won) {
+                sb(lwu(HB_ADDR(0x0015ffd8u)) + (static_cast<uint32_t>(prize) << 8) + 0xbc, 1);
+            } else {
+                hero_view().word_890 = lwu(HB_ADDR(0x0015ffd8u)) + (lwu(pv + 0x28) << 8);
+                screen_open(0, 0);
+            }
         }
         const int32_t best_t = lw(0x0015ee5cu);
         if (best_t == 0) {

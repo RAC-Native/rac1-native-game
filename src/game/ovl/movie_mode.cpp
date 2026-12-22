@@ -1,4 +1,5 @@
 // Game mode 1: a movie playing, see movie_mode.h.
+#include <game/ovl/frame_stages.h>
 #include <game/ovl/movie_mode.h>
 
 #include <game/lib/libcdvd.h>
@@ -131,6 +132,7 @@ void movie_story_play(int32_t n) {
         size = lwu(e + 0x193c);
         sector = lwu(e + 0x1938);
     }
+    if (g_movie_play_hook && g_movie_play_hook(sector, size, lwu(0x0015ed88), n)) return;
     movie_start(sector, size, lwu(0x0015ed88));
 }
 

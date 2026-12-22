@@ -96,6 +96,15 @@ extern bool g_draw_as_play;
 extern bool g_bars_not_mine;
 using SceneHeroesHook = void (*)();
 extern SceneHeroesHook g_scene_heroes_hook;
+// Called around the existing visible-object pass, never a second world pass.
+// A second conversation cannot overwrite the active script's continuation.
+inline bool (*g_scene_world_hook)(bool begin) = nullptr;
+inline bool g_scene_busy = false;
+// A shared object updates once. Run just its contact response in each
+// matching hero context. Return false to keep the single-player path.
+enum class PlayerContact { Wall, ClankPad };
+using ContactResponse = void (*)(uint32_t object, uint32_t scratch);
+inline bool (*g_player_contacts)(PlayerContact kind, uint32_t object, uint32_t scratch, ContactResponse respond) = nullptr;
 // orig: (host) a movie's frame (game mode 1, overlay_movie_pass, before the movie player's frame): free mode's movies in the
 // world (docs/multiplayer-modes.md 15.17, F7 part 5): the movie is its player's, the other players' heroes and cameras go on;
 // null unless the players' code sets it. Defined in overlay_entry.cpp
@@ -151,6 +160,13 @@ extern int g_split_layout;
 // orig: (host) called before the HUD's drawing and after it (hud_draw): the multiplayer code puts the shown player's HUD in
 // place for it. None otherwise
 extern void (*g_hud_draw_hook)(bool begin);
+// A fighter HUD also advances missile targeting. Run with the pilot on all
+// peers and retain the generated primitives only in that player's view.
+extern bool (*g_ship_draw_hook)(uint32_t ship, bool begin);
+extern float (*g_vehicle_fade_hook)();
+// A teleporter keeps the same actor until the destination finishes opening.
+// While installed, the actor update also owns the ring's visibility effect.
+inline bool (*g_transfer_actor)(uint32_t from, uint32_t to) = nullptr;
 // orig: (host) called at the end of the frame's 2D pass, inside its texture block (render_frame), and of the pause menu's: the
 // multiplayer code's messages over the game. None otherwise
 extern void (*g_frame_overlay_hook)();
