@@ -1,3 +1,62 @@
+# Player protection after the dev merges
+
+The RAC1 baseline is an archive of `a20e4de4` with its exact engine gitlink
+`3e4cfa9`. The candidate at `49bd1680` includes the dev merge and pins
+engine `14f02f5` (merged `f5ce95f`). Both Release builds used GCC, Ninja,
+the same generated sources and dependencies, dev tools and the lobby enabled.
+No game data or local profiles are committed.
+
+## Reproduction
+
+The commands below omit the machine's heavy-flock, systemd limits and private
+XDG directories. Each process case uses a separate temporary home per machine.
+Use the same generated tree and dependency paths for both builds.
+
+```bash
+mkdir -p "$T/base/engine"
+git archive a20e4de4 | tar x -C "$T/base"
+git -C engine archive 3e4cfa9 | tar x -C "$T/base/engine"
+for source in "$T/base" "$PWD"; do
+    build="$T/game"
+    if [ "$source" = "$T/base" ]; then build="$T/dev"; fi
+    cmake -G Ninja -S "$source" -B "$build" -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG" -DRAC1_GENERATED_SRC="$generated" \
+        -DRAC_ENGINE_DIR="$source/engine" -DRAC1_NET_LOBBY=ON -DRAC1_UNIT_TESTS=ON -DRAC1_DEVTOOLS=ON
+    ninja -C "$build" -j2 rac1-native save_r1s_test save_system_test
+    ctest --test-dir "$build" -R 'save_(system|r1s)_test' --output-on-failure
+done
+for suite in net control; do
+    cmake -G Ninja -S "../rac-engine/tests/$suite" -B "$T/$suite" -DCMAKE_BUILD_TYPE=Debug
+    ninja -C "$T/$suite" -j2
+done
+ctest --test-dir "$T/net" --output-on-failure
+"$T/control/control_test"
+for c in coop shared three planet coop-save shared-save shared-r1s saves kill stall gaspar offline; do
+    python3 tests/net/online_profiles.py "$T/game/rac1-native" assets --case "$c" --baseline "$T/dev/rac1-native"
+done
+```
+
+Both save suites passed 2/2. Network tests passed 31/31 in 48.01 s and
+the control test passed. The two offline runs matched on the entire
+2,830-frame hash trace and 33,570,816-byte dump at frame 2,780.
+
+The destination test presses Circle before a virtual save, verifies no normal
+or recovery write, then relaunches and uses Down twice and Cross twice.
+The paired tests use different local slots and English and Italian text.
+They issue the same virtual command at tick 720 and press Save Game in both
+private menus with simulated pad edges. The guest reloads recovery in a fresh
+process and also reloads the normal slot for R1S. The preference edit checks
+the local voice selection across a role swap. Headless runs disable automatic
+console preference writes, so the console file check alone is insufficient.
+
+Initial overlapping runs of coop-save and shared-save reported card error 22
+while the private menus were open. The independent pause exports succeeded.
+An isolated card write and the combined runs with the menu opened after
+the virtual command succeeded. Simultaneous operation on the card path remains
+unverified. Shared R1S passed in both orders.
+
+All twelve cases above passed in the final step A runs. The following notes describe the earlier build.
+
 # Player settings and save validation, 22 December 2026
 
 Both checkouts use `feat/net-player-protection`. The game pins engine `e23d0ee`.
