@@ -321,6 +321,7 @@ struct State {
     bool scene_gather = false;
     uint8_t p1_packet[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};  // player 1's own packet this frame (pad 1 may be another's)
     unsigned long long scene_frames = 0;  // F7: the hero frames run in scenes (all players), for the scene's end line
+    uint32_t scene_world_from = 0;
     unsigned long long scene_from = 0;    // F7: the game frame the scene in play began (0 none)
     // F7 part 5 (docs/multiplayer-modes.md 15.17): a movie (game mode 1) in a room is its player's. All of these but the
     // counters are the simulation's (from the game mode, the contexts and the frame loop only: the same on every machine) and
@@ -2400,6 +2401,7 @@ void scene_heroes() {
     if (g.scene_from == 0) {
         g.scene_from = g.game_frame;
         g.scene_frames = 0;
+        g.scene_world_from = lwu(OV(0x0015f5cc));
         std::fprintf(stderr, "[multihero] game frame %llu: scene actor=%d audience=%s; %s\n", g.game_frame,
                      g.vendor_player ? g.vendor_player : 1, interactive ? "owner" : "everyone", players_at().c_str());
     }
@@ -2919,8 +2921,9 @@ void extra_heroes() {
     vendor_end_check();
     movie_origin_note(g.upd_player);  // (F7 part 5: a movie asked for by player 1's hero frame or a trigger: that context's)
     if (g.scene_from != 0 && lw(OV(0x0015f5c4)) != 2) {  // (F7: the scene in play ended)
-        std::fprintf(stderr, "[multihero] game frame %llu: the scene in the room ended after %llu frames: %llu other hero frames run; %s\n",
-                     g.game_frame, g.game_frame - g.scene_from, g.scene_frames, players_at().c_str());
+        std::fprintf(stderr, "[multihero] game frame %llu: the scene in the room ended after %llu frames: %llu other hero frames run; %u world ticks; %s\n",
+                     g.game_frame, g.game_frame - g.scene_from, g.scene_frames,
+                     lwu(OV(0x0015f5cc)) - g.scene_world_from, players_at().c_str());
         g.scene_from = 0;
     }
     if (g_inside || lw(OV(0x0015f5c4)) != 0) return;  // (play only: game mode 0)

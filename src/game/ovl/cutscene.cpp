@@ -188,24 +188,23 @@ int32_t cutscene_camera() {
 // Clank's own updates), the sound, the lights, the shadows, the frame counters.
 // orig: 0x00298f90
 void cutscene_update() {
-    if (update_on(2, 0x200)) draw_lists_reset();
+    // A live room keeps one world pass even when the script holds its own actors.
+    const bool live = g_scene_world_hook && g_scene_world_hook(true);
+    if (live || update_on(2, 0x200)) draw_lists_reset();
     if ((lwu(C + 8) & 0x10) == 0 || (lwu(PAD + 0x1a4) & 0x220) != 0) cutscene_level_extras();
-    if (update_on(2, 0x200)) {
-        const bool live = g_scene_world_hook && g_scene_world_hook(true);
+    if (live || update_on(2, 0x200)) {
         if (live) moby_free_slots_count();
         moby_update_visible();
         if (live) g_scene_world_hook(false);
         sound_emitters_update();
-        if (live) {
-            wind_update();
-            spin_timers_update();
-        }
+        if (live) wind_update();
     }
     prof_mark(OV(0x00160ff8), 3);
     if (update_on(1, 0x200)) hero_frame_update();
     if (g_scene_heroes_hook != nullptr) g_scene_heroes_hook();  // (free mode: the other players play on, F7; null alone)
     prof_mark(OV(0x00161008), 7);
-    if (update_on(4, 0x200)) particles_update();
+    if (live || update_on(4, 0x200)) particles_update();
+    if (live) spin_timers_update();
     const float f20 = 0.0f;
     prof_mark(OV(0x00161018), 5);
     const float fade = lwc1(OV(0x0015f3fc)) - u2f(0x3eae147bu);
@@ -266,7 +265,7 @@ void cutscene_update() {
     prof_mark(OV(0x00161038), 6);
     level_lights_update();
     shadow_direction_update();
-    if (update_on(2, 0x200)) frame_counters_advance();
+    if (live || update_on(2, 0x200)) frame_counters_advance();
 }
 
 // The end of a cutscene: its sound stopped (unless it ends already), a fade of 12 frames, game
