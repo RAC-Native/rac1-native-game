@@ -38,12 +38,14 @@ to leave. This also closes a game you host. The shortcut works while the game ca
 including a held network tick.
 
 The session host sets Skip Cutscenes, Buy All, Fades, Quick Select pause and mono/stereo.
-Guests see these choices as locked. Quick Select pause holds everyone on the same planet
-while a wheel is open. Players elsewhere in Shared can keep playing.
+Guests see these choices as locked. In Co-op the host can pause the world whenever
+a player opens Quick Select. In Shared the world keeps running.
 
-In Co-op and Shared, completed saves update the host's normal slot and a recovery copy.
-Guests get a recovery copy on their machine. Their normal slots stay untouched until they
-choose to keep their progress and save it. Each recovery file lives under
+At the start of Co-op or Shared, pick your own destination with Up or Down and press
+**Cross** twice to allow overwriting it. **Circle** plays without writing any files.
+Each player chooses independently. **Options → Save Game** writes your local hero
+to this slot immediately. Completed automatic saves use the same destination.
+Every saved slot has a second copy under
 `<saves directory>/multiplayer-recovery/saveN.r1s`.
 
 To recover after a crash, open **Load Game**, highlight the corresponding slot and press

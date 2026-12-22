@@ -288,10 +288,15 @@ def paired_save(root, shared, r1s=False):
             before = {p: p.read_bytes() for p in (d / "card").rglob("*") if p.is_file()}
             cfg = d / "conf/rac1-native"
             cfg.mkdir(parents=True, exist_ok=True)
+            (cfg / "graphics_options.txt").write_text("grid_menus 0\n")
             (cfg / "console.txt").write_text(f"language {5*i}\n")
             host = "host-free" if shared else "host"
-            script = f"2750:join:127.0.0.1:{udp},3900:leave" if i else f"2550:{host},4160:leave"
-            proc = launch(d, 4270, NET_TEST_PORT=udp, SESSION_MEM=1, LANGUAGE=5*i, TEST_SESSION_SLOT=2+i, SESSION_SAVE_TICK="720:2",
+            # Real pad edges in the private menu. Up to Options, Cross,
+            # Down to Save Game, Cross. No direct call to the exporter.
+            start = 3100 if i else 3250
+            script = f"2750:join:127.0.0.1:{udp},3100:room-menu,4100:leave" if i else f"2550:{host},3250:room-menu,4400:leave"
+            keys = ";".join(f"{start+76+30*n}+3:{k}" for n, k in enumerate("ux..dx...s") if k != ".")
+            proc = launch(d, 4500 if not i else 4200, NET_TEST_PORT=udp, SIM_EXTRA=keys, SESSION_MEM=1, LANGUAGE=5*i, TEST_SESSION_SLOT=2+i, SESSION_SAVE_TICK="720:2",
                           SAVE_FORMAT="r1s" if r1s else "card",
                           NET_PROFILE_TRACE=1, MP_PAGE_SCRIPT=script)
             procs.append((proc, d, before))
@@ -300,6 +305,7 @@ def paired_save(root, shared, r1s=False):
         for i, (p, d, before) in enumerate(procs):
             log = finish(p, d)
             check("save done (error 0)" in log and "out of sync" not in log, "paired save failed", log)
+            check(f"pause Save Game slot {2+i} saved" in log, "online Save Game failed", log)
             check((d / f"saves/multiplayer-recovery/save{2+i}.r1s").is_file(), "missing recovery", log)
             after = {p: p.read_bytes() for p in (d / "card").rglob("*") if p.is_file()}
             normal = d / "saves/save2.r1s"
@@ -313,6 +319,10 @@ def paired_save(root, shared, r1s=False):
                 if r1s:
                     assert normal.read_bytes() == private
                     assert (d / "saves/save3.r1s").stat().st_size > 0
+                    r = d / "verify-normal"
+                    loaded = finish(launch(r, 3300, SESSION_MEM=1, LANGUAGE=5, SAVES_DIR=d / "saves",
+                                           SAVE_FORMAT="r1s", SESSION_LOAD_AT="2610:3"), r)
+                    check("level 1, language 5" in loaded, "normal save changed guest language", loaded)
                 else:
                     for path, data in before.items():
                         assert after[path] == data

@@ -12,7 +12,10 @@
 #include <game/lib/libc.h>
 #include <game/lib/snd989.h>
 #include <game/ovl/ovl_common.h>
+#include <game/ovl/ovl.h>
 #include <game/enhance/online_options.hpp>
+#include <game/enhance/online_labels.h>
+#include <game/enhance/ee_text.h>
 #include <game/ovl/pause_menu.h>
 #include <game/ovl/pause_menu_pages.h>
 #include <game/ovl/screen_fade.h>
@@ -200,11 +203,10 @@ int32_t menu_sound_leave(uint32_t) {
 // The sound page: the two volumes' names, their bars (a dark frame, the HUD frame 0xe99e's
 // texels as the level) and the stereo switch's state; the selected line highlighted.
 // orig: 0x0027aa48
-static void locked_label(int x, int y) {
-    constexpr char label[] = "Locked";
+static void locked_label(int right, int y) {
     const auto sp = ee_stack_alloc(16);
-    for (size_t i = 0; i < sizeof label; ++i) sb(sp + i, label[i]);
-    text_small(x, y, 0x80909090ull, sp, -1);
+    ee_put_text(sp, online::locked_text(), 16);
+    text_small(right - text_width_small(sp, -1), y, 0x80e0d090ull, sp, -1);
     ee_stack_free(16);
 }
 
@@ -250,7 +252,7 @@ int32_t menu_sound_draw(uint32_t w) {
     if (online::locked(MONO)) c3 = 0x80606060ull;
     text_right(xl, y2, c3, sub_00203ad8(TXT(0x5214)), -1);
     text_small(xt, y2, online::locked(MONO) ? 0x80606060ull : 0x80ffa888ull, sub_00203ad8(lw(MONO) == 0 ? TXT(0x5215) : advanced_sound_output_text(TXT(0x5216))), -1);  // (enhancement: 5.1 / 7.1)
-    if (online::locked(MONO)) locked_label(cx - 36, y2 + 15);
+    if (online::locked(MONO)) locked_label(lw(w + 0x20) - 8, y2);
     if (mix) {  // (enhancement: the Mix row, as the output row)
         const int32_t y3 = (q << 2) - 8;
         text_right(xl, y3, lw(w + 0x40) == 3 ? sel : 0x80ffa888ull, sub_00203ad8(advanced_sound_mix_text(0)), -1);
@@ -334,7 +336,7 @@ int32_t menu_settings_draw(uint32_t w) {
             const int32_t xr = lw(w + 0x20) - 0xc;
             const uint32_t t = e + static_cast<uint32_t>(lbu(lwu(e + 4))) * 4;
             text_right(xr, y, cv, sub_00203ad8(lw(t + 8)), -1);
-            if (online::locked(lwu(e + 4))) locked_label(xr / 2, y);
+            if (online::locked(lwu(e + 4))) locked_label(xr - text_width_small(sub_00203ad8(lw(t + 8)), -1) - 12, y);
             y += step;
         } while (lwu(lwu(w + 0x34) + off) != 0);
     }

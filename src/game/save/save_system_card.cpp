@@ -675,6 +675,17 @@ void online_begin(bool host) {
     mc_net_isolate();
 }
 
+bool session_export(uint32_t image, uint32_t size) {
+    if (session_slot() < 0) return false;
+    SlotFiles f;
+    f.bin = f.pc = true;
+    f.time = std::time(nullptr);
+    f.bin_bytes.resize(size);
+    ee_copy_out(f.bin_bytes.data(), image, size);
+    f.pc_bytes = items_make().pc_bytes();
+    return recover(own_slot, std::move(f));
+}
+
 bool choosing_slot() { return offline && own_slot == undecided; }
 int session_slot() { return offline && own_slot >= 0 ? own_slot : -1; }
 bool choose_slot(int slot) {

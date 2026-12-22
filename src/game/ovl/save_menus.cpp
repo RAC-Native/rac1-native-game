@@ -12,6 +12,8 @@
 #include <game/hero/inventory.h>
 #include <game/ovl/save_menus.h>
 #include <game/save/save_system.h>
+#include <game/enhance/online_labels.h>
+#include <game/enhance/ee_text.h>
 
 #include <game/lib/libc.h>
 #include <game/lib/libcdvd.h>
@@ -354,8 +356,7 @@ int32_t save_slots_draw(uint32_t w) {
             y += 0x10;
         }
         if (lw(w + 0x40) == i && ovl_code_to_veldin(lwu(w)) == 0x00280f20 && save_system::has_recovery(i)) {
-            constexpr char label[] = "Square - Load multiplayer recovery";
-            for (size_t j = 0; j < sizeof label; ++j) sb(sp + j, label[j]);
+            ee_put_text(sp, online::recovery_text(), 0x50);
             text_centered_small(width / 2, y + 3, 0x8020ffffu, sp, -1);
         }
         y += lw(0x0015ed80) == 0 ? 0x1b : 0x24;
@@ -490,12 +491,31 @@ int32_t question_draw(uint32_t w) {
 // The game saved into a buffer: the clock read, the level's talkers and map area kept, the save's
 // image built at `buf`, then the card asked to write it to slot `n` (operation 0x13).
 // orig: 0x00284808
-void save_game_image(uint32_t buf, int32_t n) {
+static void make_save_image(uint32_t buf) {
     cd_read_clock(0x0015ee98);
     clock_to_local(0x0015ee98);
     talkers_save();
     map_area_save(0x00141ec0 + (lwu(0x0015ed84) << 11));
     save_blocks_write(buf);
+}
+
+// In the private pause menu there is no card tick. Export the complete
+// local hero image directly, leaving the synchronized command queue alone.
+bool menu_session_save() {
+    const uint32_t buf = menu_buf_alloc(0);
+    if (!buf) return false;
+    const uint32_t size = 8 + save_list_size(OV(0x001845c0)) + 20 * save_list_size(OV(0x001848c0));
+    bool ok = false;
+    if (menu_buf_size(buf) >= static_cast<int32_t>(size)) {
+        make_save_image(buf);
+        ok = save_system::session_export(buf, size);
+    }
+    menu_buf_free(buf);
+    return ok;
+}
+
+void save_game_image(uint32_t buf, int32_t n) {
+    make_save_image(buf);
     sw(S + 0xf4, 1);
     sw(S + 0xec, buf);
     sw(S + 0x14, static_cast<uint32_t>(n));

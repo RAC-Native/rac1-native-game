@@ -160,8 +160,8 @@ beside them (today's revive). If every player is dead before it ends, the level 
 from the last checkpoint, as the original's death does with one hero. Free mode keeps today's rules (a dead player
 comes back beside another player in the room, or at the checkpoint when alone).
 
-Online, the session host controls Quick Select pause. A wheel held open by any hero can pause
-the room. Local split screen keeps its existing behavior.
+In Co-op the session host controls Quick Select pause. A wheel held open by any hero can pause
+the room. Shared and Independent always keep running. Local split screen keeps its existing behavior.
 
 ## 9. Milestones
 
@@ -499,10 +499,11 @@ In Shared the session host sends the rule mask to each member. Each room leader 
 that value on its own clock. A player outside a room takes it at a frame boundary. During
 Quick Select pause the HUD and pad handlers keep running for all heroes so any wheel can close.
 
-The temporary card answers simulation reads. A completed write also stores a personalized
-recovery copy. Only the session host writes through to a normal slot. While following a
-guest-led room the host keeps its previous destination, falling back to recovery alone if
-there was no active slot. On exit a guest has no active port for forced checkpoints.
+The temporary card answers simulation reads. Each machine pins its own local destination
+at session start. A completed write exports the local profile, including the console
+language, to this slot and its recovery copy. Circle opts out of both. The private
+pause menu serializes its local hero directly. A room leader change never changes
+the physical destination. On exit both machines disarm automatic saves.
 Loading recovery temporarily uses the existing R1S loader, including its backup handling,
 and leaves autosave disabled until the player chooses a slot.
 
@@ -763,7 +764,7 @@ hold it; alone the world is only that player's.
 - **In a room**: Start and Select never reach the world (each machine strips them from its own pad before its record
   is made, so the room's world never opens the pause menu or the map). Start opens this machine's own pause page (F5a);
   the Vendor gets a native page whose purchases reach every machine at one tick (F5b); saving in a room (F5c).
-- **Quick Select** follows the session host's rule in Shared, as described in section 13.2.
+- **Quick Select** never pauses Shared play.
 - Other menus the world can open by itself (the card's screen 0x15eeb4, the tutorial page menu(5), the level 15
   ship's menu(4)) still hold the room as in synced mode: rare, left for later.
 

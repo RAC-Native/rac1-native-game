@@ -17,6 +17,10 @@
 #include <game/boot/title_menu.h>
 #include <game/ovl/credits_tr.h>
 #include <game/ovl/memory_card.h>
+#include <game/ovl/save_menus.h>
+#include <game/save/save_system.h>
+#include <game/enhance/online_options.hpp>
+#include <cstdio>
 #include <host/level_slots.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/lib/snd989.h>
@@ -56,6 +60,7 @@ bool g_menu_room = false;
 // are the controls and the enhancements that are not graphics, and what is their own hero's). What is let through is
 // listed, so a page added later is player 1's until it is put here
 bool menu_entry_refused(uint32_t e) {
+    if (online::session && lh(e + 2) == 4) return save_system::session_slot() < 0;
     if (g_menu_guest_hook == nullptr || !g_menu_guest_hook()) return false;
     const int32_t action = lh(e + 2);
     if (g_menu_room) return action > 3;  // (a room's: every page but the card's screens, the movies, the credits)
@@ -629,6 +634,12 @@ int32_t menu_button_update(uint32_t w) {
         int32_t action = lh(e + 2);
         // (host: a choice that leaves the game, refused to the other players of a split screen: the dark entry's sound)
         if (menu_entry_refused(e)) action = 2;
+        if (action == 4 && online::session) {
+            const bool ok = menu_session_save();
+            std::printf("[saves] pause Save Game slot %d %s\n", save_system::session_slot(), ok ? "saved" : "failed");
+            moby_sound_start(ok ? 0 : 2, 0x11, lwu(w + 0x14));
+            return 0;
+        }
         if (action >= 4 && action != 9 && g_menu_leave_hook != nullptr && !g_menu_leave_hook()) action = 2;
         auto page_go = [w] { sw(MS + 8, lwu(lwu(w + 0x34) + static_cast<uint32_t>(lw(w + 0x40) * 0xc) + 4)); };
         auto mode3 = [w](int32_t kind) {

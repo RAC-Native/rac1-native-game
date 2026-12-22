@@ -44,6 +44,7 @@ void online_begin(bool host);
 bool choosing_slot();
 bool choose_slot(int slot);
 int session_slot();
+bool session_export(uint32_t image, uint32_t size);
 void online_follow(bool following);
 bool has_recovery(int slot);
 bool recovery_begin(int slot);
