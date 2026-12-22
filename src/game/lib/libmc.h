@@ -83,6 +83,7 @@ bool mc_card_file_read(const std::string& path, std::vector<uint8_t>& out);
 std::vector<uint8_t> mc_net_image();
 void mc_net_isolate();
 bool mc_net_store(const std::string& dir, int slot, const std::vector<uint8_t>& bin, const std::vector<uint8_t>& pc);
+bool mc_net_validate(const std::vector<uint8_t>& image);
 bool mc_net_mount(const std::vector<uint8_t>& image);
 void mc_net_unmount();
 

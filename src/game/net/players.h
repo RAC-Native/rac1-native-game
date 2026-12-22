@@ -112,6 +112,7 @@ int players_device(int player);
 // drop-in (docs/multi-hero-n.md 14): the extra players' state the simulation reads outside EE memory, between two game
 // frames (the host's, for a machine joining at that frame), and its taking on the newcomer (false: not understood)
 std::vector<uint8_t> players_net_state(bool include_profiles = true);
+bool players_validate_net_state(const std::vector<uint8_t>& state);
 bool players_set_net_state(const std::vector<uint8_t>& state);
 // every machine, at the join's tick: player `number` a newcomer's (a slot whose machine left starts over)
 void players_net_rejoin(int number);

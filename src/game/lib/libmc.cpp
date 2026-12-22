@@ -702,7 +702,7 @@ bool mc_net_store(const std::string& dir, int slot, const std::vector<uint8_t>& 
     return ok;
 }
 
-bool mc_net_mount(const std::vector<uint8_t>& image) {
+static bool read_net_card(const std::vector<uint8_t>& image, bool install) {
     Reader r{image};
     if (r.u32() != kNetCardMagic) return false;
     Card c;
@@ -722,7 +722,7 @@ bool mc_net_mount(const std::vector<uint8_t>& image) {
         if (!r.ok || r.at + size > image.size()) return false;
         e.data.assign(image.begin() + static_cast<long>(r.at), image.begin() + static_cast<long>(r.at + size));
         r.at += size;
-        c.entries[path] = std::move(e);
+        if (!c.entries.emplace(path, std::move(e)).second) return false;
     }
     for (OpenFile& f : c.fds) {
         f.used = r.u32() != 0;
@@ -737,13 +737,16 @@ bool mc_net_mount(const std::vector<uint8_t>& image) {
     p.on = r.u32() != 0;
     p.cmd = static_cast<int32_t>(r.u32());
     p.result = static_cast<int32_t>(r.u32());
-    if (!r.ok) return false;
+    if (!r.ok || r.at != image.size() || (flags & ~7u)) return false;
+    if (!install) return true;
     c.host.clear();  // (in memory only: nothing written to this machine's card folder)
     mc_net_isolate();
     g_card = std::move(c);
     g_mc = p;
     return true;
 }
+bool mc_net_validate(const std::vector<uint8_t>& image) { return read_net_card(image, false); }
+bool mc_net_mount(const std::vector<uint8_t>& image) { return read_net_card(image, true); }
 
 // orig: (host)
 void mc_net_unmount() {

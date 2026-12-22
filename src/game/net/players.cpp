@@ -5870,7 +5870,7 @@ struct Take {
     }
     std::vector<uint8_t> bytes() {
         const uint64_t n = u64();
-        if (!ok || at + n > b.size()) return ok = false, std::vector<uint8_t>{};
+        if (!ok || n > b.size() - at) return ok = false, std::vector<uint8_t>{};
         std::vector<uint8_t> v(b.begin() + static_cast<std::ptrdiff_t>(at), b.begin() + static_cast<std::ptrdiff_t>(at + n));
         at += n;
         return v;
@@ -5942,6 +5942,43 @@ std::vector<uint8_t> players_net_state([[maybe_unused]] bool include_profiles) {
         put_u64(b, v);
     put_bytes(b, progress_map_state());  // (7: Shared mode's counters, alike on every machine of a room)
     return b;
+}
+
+// Walk the complete native snapshot before changing the live player list.
+// In particular an invalid player index must never reach players_up_to.
+bool players_validate_net_state(const std::vector<uint8_t>& b) {
+    Take t{b};
+    auto words = [&](size_t n) { while (n--) t.u64(); };
+    if (t.u64() != kNetStateVersion) return false;
+    words(7);
+    if (t.bytes().size() != sizeof g_extra_view_centre) return false;
+    const auto count = t.u64();
+    if (count >= kMaxPlayers) return false;
+    for (size_t i = 0; i < count; ++i) {
+        if (t.u64() != i + 2 || t.bytes().size() != 6) return false;
+        for (size_t k = 0; k < kCount; ++k) t.bytes();
+        t.bytes();
+        if (t.bytes().size() % 8) return false;
+        words(10);
+    }
+    words(std::size(g.down_at) + 10);
+    for (int i = 0; i < 3; ++i) t.bytes();
+    const auto holds = t.u64();
+    if (holds > 64) return false;
+    words(3 * holds);
+    for (int i = 0; i < 3; ++i) t.bytes();
+#ifdef RAC1_NET_LOBBY
+    const auto profiles = t.bytes();
+    if (!profiles.empty()) {
+        if (profiles.size() != 4 * online::kBytes) return false;
+        online::Hero hero;
+        for (int i = 0; i < 4; ++i)
+            if (!profile::decode(profiles.data() + i * online::kBytes, hero)) return false;
+    }
+#endif
+    words(11);
+    t.bytes();
+    return t.ok && t.at == b.size();
 }
 
 bool players_set_net_state(const std::vector<uint8_t>& b) {
