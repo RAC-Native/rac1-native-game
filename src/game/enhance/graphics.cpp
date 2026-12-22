@@ -74,6 +74,9 @@ namespace rac1 {
 // (mrp_lighting.cpp's, declared here) Lighting: Original
 extern int g_lighting_original;
 extern int g_fur;  // (fur.h)
+namespace fur {
+bool available();  // (fur.h)
+}
 
 namespace {
 constexpr uint32_t GFX = 0x000f2000u;
@@ -186,13 +189,13 @@ constexpr uint32_t SIZE_COUNT = sizeof(SIZES) / sizeof(Size);
 // at 2048, all the lights, GTAO at half resolution, Low rays; High the maps at 4096, dynamic shadows, MXAO, Low rays (High's were
 // too strong: Daino, 2026-11-02 - stronger by hand), High materials, grass and particles. Water Reflections: Low the cube map, Medium
 // and High the planar view (its cost: docs/materials.md#water-reflections)
-constexpr Setting PRESET_ROWS[] = {S_LIGHTING, S_SHADOW_STR, S_SHADOW_DIST, S_DYN_SHADOWS, S_SEC_LIGHTS, S_AO, S_AO_STR, S_SUN_RAYS, S_SURFACE, S_GRASS, S_PARTICLES, S_WREFL};
+constexpr Setting PRESET_ROWS[] = {S_LIGHTING, S_SHADOW_STR, S_SHADOW_DIST, S_DYN_SHADOWS, S_SEC_LIGHTS, S_AO, S_AO_STR, S_SUN_RAYS, S_SURFACE, S_GRASS, S_PARTICLES, S_WREFL, S_FUR};
 constexpr int PRESET_COUNT = 3;  // (and Custom, 3: the rows match none)
 constexpr int PRESETS[PRESET_COUNT][sizeof(PRESET_ROWS) / sizeof(Setting)] = {
-    // light  strength  distance       dynamic  secondary   AO           AO int.  rays     surface  grass  particles  reflections
-    {0,       2,        1,  /* 80 */   0,       1,          0,           2,       0,       1,       0,     1,         0},  // Low
-    {1,       2,        2,  /* 140 */  0,       2,          5,  /* GTAO 1/2 */ 2, 1,     1,       1,     2,         1},  // Medium
-    {2,       2,        3,  /* max */  1,       2,          9,  /* MXAO */     2, 1,     2,       2,     2,         1},  // High
+    // light  strength  distance       dynamic  secondary   AO           AO int.  rays     surface  grass  particles  reflections  fur
+    {0,       2,        1,  /* 80 */   0,       1,          0,           2,       0,       1,       0,     1,         0,           0},  // Low
+    {1,       2,        2,  /* 140 */  0,       2,          5,  /* GTAO 1/2 */ 2, 1,     1,       1,     2,         1,           1},  // Medium
+    {2,       2,        3,  /* max */  1,       2,          9,  /* MXAO */     2, 1,     2,       2,     2,         1,           1},  // High
 };
 constexpr int PRESET_DEFAULT = 2;  // (the rows' values before any choice: High, what Graphics: Enhanced first shows)
 
@@ -517,6 +520,20 @@ static_assert([] {
         if (std::char_traits<char>::length(t[0]) >= 0x60 || std::char_traits<char>::length(t[1]) >= STRING_SIZE) return false;
     return true;
 }(), "a Ratchet's Fur text is longer than its string");
+// (its help where the renderer running does not draw it, fur::available)
+constexpr const char* FUR_NOT_HERE[] = {
+    "Not with this renderer yet: choose Vulkan or OpenGL in Display.",
+    "Not with this renderer yet: choose Vulkan or OpenGL in Display.",
+    "Pas encore avec ce moteur de rendu : choisis Vulkan ou OpenGL.",
+    "Noch nicht mit diesem Renderer: Vulkan oder OpenGL w\x87hlen.",
+    "A\xa4n no con este renderizador: elige Vulkan u OpenGL.",
+    "Non ancora con questo renderer: scegli Vulkan o OpenGL in Schermo.",
+};
+static_assert([] {
+    for (auto* t : FUR_NOT_HERE)
+        if (std::char_traits<char>::length(t) >= STRING_SIZE) return false;
+    return true;
+}(), "a Ratchet's Fur text is longer than its string");
 // The Display page (0): the renderer, the window, the picture, the view, the detail
 constexpr Row DISPLAY_ROWS[] = {
     {S_RENDERER, T_RENDERER, H_RENDERER},    {S_GPU, T_GPU, H_GPU},
@@ -535,7 +552,7 @@ constexpr Row GRAPHICS_ROWS[] = {
     {S_WREFL, T_WREFL, H_WREFL},
     {S_GRASS, T_GRASS, H_GRASS},
     {S_PARTICLES, T_PARTICLES, H_PARTICLES},
-    {S_FUR, T_FUR, H_FUR},  // (in no preset: the player's own choice)
+    {S_FUR, T_FUR, H_FUR},
 };
 
 // A page's EE blocks and rows
@@ -846,7 +863,7 @@ bool prefs_read(const std::filesystem::path& path) {
     if (f == nullptr) return false;
     char key[64];
     int old_lighting = -1;
-    bool seen_graphics = false, seen_quality = false;
+    bool seen_graphics = false, seen_quality = false, seen_fur = false;
     char renderer[32] = {};  // ("" when there is no `renderer` line: a file from before 0.5.0)
     while (std::fscanf(f, "%63s", key) == 1) {
         int a = 0, b = 0;
@@ -934,7 +951,7 @@ bool prefs_read(const std::filesystem::path& path) {
         else if (std::strcmp(key, "ambient_particles") == 0 && a >= 0 && a < 3) gs_.value[S_PARTICLES] = a;
         // ("foliage" and "water", the Foliage and Water rows' until they were removed: read like any other key and ignored)
         else if (std::strcmp(key, "grass") == 0 && a >= 0 && a < 3) gs_.value[S_GRASS] = a;
-        else if (std::strcmp(key, "ratchet_fur") == 0) gs_.value[S_FUR] = a == 1;
+        else if (std::strcmp(key, "ratchet_fur") == 0) gs_.value[S_FUR] = a == 1, seen_fur = true;
         else if (std::strcmp(key, "water_reflections") == 0 && a >= 0 && a < 4) gs_.value[S_WREFL] = a;  // (0 Low, 1 Medium, 2 Medium (RT), 3 High (RT))
         // ("overscan", the Overscan row's until 0.4: read like any other key and ignored, the full frame always shown)
         // ("mode", the New Game mode until it became a playthrough's, kept with the saves alone: read like any other key
@@ -957,6 +974,12 @@ bool prefs_read(const std::filesystem::path& path) {
             if (old_lighting != 0 && !seen_quality) gs_.value[S_LIGHTING] = old_lighting - 1;
         }
         gs_.dirty = true;  // (written again in the new form at the first frame)
+    }
+    // a file from before the fur: Graphics: Enhanced keeps the picture it had (off: a preset then shows Custom until it is chosen
+    // again); Original, which draws none, keeps the preset its rows are at
+    if (!seen_fur) {
+        gs_.value[S_FUR] = 1;
+        if (gs_.value[S_GFX] != 0 || preset_of(gs_.value) == PRESET_COUNT) gs_.value[S_FUR] = 0;
     }
     return true;
 }
@@ -1236,6 +1259,7 @@ bool row_dimmed(Setting s) {
 #if !defined(__APPLE__)
     if (s == S_GPU) return gs_.value[S_RENDERER] == 0;  // (the GPU row is Vulkan's: with the Renderer row on OpenGL it does nothing)
 #endif
+    if (s == S_FUR) return !fur::available();  // (not drawn by this renderer yet)
     if (gs_.value[S_GFX] == 0 || gs_.value[S_LIGHTING] != LIGHTING_ORIGINAL) return false;
     return s == S_SHADOW_STR || s == S_SHADOW_DIST || s == S_DYN_SHADOWS || s == S_SUN_RAYS;
 }
@@ -1505,6 +1529,7 @@ uint32_t graphics_display_page() { return DPAGE; }
 static std::string graphics_label(int32_t key) {
     const auto lang = std::min(lwu(0x0015ed88), 5u);
     if (key == T_GRID_MENUS || key == H_GRID_MENUS) return GRID_TEXTS[lang][key == H_GRID_MENUS];
+    if (key == H_FUR && !fur::available()) return FUR_NOT_HERE[lang];
     if (key == T_FUR || key == H_FUR) return FUR_TEXTS[lang][key == H_FUR];
     if (key == T_DETAIL || key == H_DETAIL) return DETAIL_TEXTS[lang][key == H_DETAIL];
     if (key == H_RENDERER) return renderer_help();
