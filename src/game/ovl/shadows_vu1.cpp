@@ -241,7 +241,7 @@ Vu7HostRequest*& vu7_slot() { return g_vu7_req.get(); }
 thread_local Vu7HostRequest* g_vu7_req = nullptr;
 Vu7HostRequest*& vu7_slot() { return g_vu7_req; }
 #endif
-// (host) the request's start, 0xc / 0xe with the fast rules (shadows_vu1.h); true: the program ran on the last three vertices
+// (host) the request's start, 0xc / 0xe with the fast rules (shadows_vu1.h); true: the program ran on the last vertices only
 bool host_start(VUState& s, uint32_t start, const std::function<void(uint32_t)>& kick) {
     Vu7HostRequest*& slot = vu7_slot();
     Vu7HostRequest* r = slot;
@@ -253,7 +253,11 @@ bool host_start(VUState& s, uint32_t start, const std::function<void(uint32_t)>&
     const uint32_t n = lo[0] & 0x7fffu;  // (the tag's NLOOP, its low word on either host: EE memory's words are native)
     // the fog's clamp [vf7.x, vf7.y] within [0, 2048): ADC is bit 15 of the vertex's w x 16, set by the 2048 0xe adds alone
     const float fmin = s.vf[7].f[0], fmax = s.vf[7].f[1];
-    if (n < 4 || n > 0x150 || !(fmin >= 0.0f && fmax >= 0.0f && fmin < 2048.0f && fmax < 2048.0f)) return false;
+    // the vertices the program still runs on: 0xe the last three; 0xc the last four or five, the parity of the whole batch's count (its
+    // loop counts n - 3 down to zero, two vertices a turn: at n = 3 it would run 65,536 turns over the whole data memory, and it ends on
+    // another path for an even n than for an odd one)
+    const uint32_t m = start == 0xe ? 3 : 4 + (n & 1);
+    if (n <= m || n > 0x150 || !(fmin >= 0.0f && fmax >= 0.0f && fmin < 2048.0f && fmax < 2048.0f)) return false;
     r->done = true;
     r->flags.assign(n, 1);
     uint8_t c[0x151];
@@ -263,15 +267,15 @@ bool host_start(VUState& s, uint32_t start, const std::function<void(uint32_t)>&
         s.clipflag = clip0;  // (check: the program runs from the state it would have had)
         return false;
     }
-    // the last three vertices as a batch of their own, its tag over vertex n - 4's XYZ (put back after): the same strip ends, its
+    // the last m vertices as a batch of their own, its tag over vertex n - m - 1's XYZ (put back after): the same strip ends, its
     // kicks the GS state of the whole batch's, the clip flags it reads the ones the whole run would have there
-    const uint32_t x2 = (x + 3 * (n - 3)) & 0x3ffu;
+    const uint32_t x2 = (x + 3 * (n - m)) & 0x3ffu;
     uint8_t saved[16];
     std::memcpy(saved, &s.mem[x2 << 4], 16);
     std::memcpy(&s.mem[x2 << 4], &s.mem[x << 4], 16);
     uint32_t t0;
     std::memcpy(&t0, &s.mem[x2 << 4], 4);
-    t0 = (t0 & ~0x7fffu) | 3u;
+    t0 = (t0 & ~0x7fffu) | m;
     std::memcpy(&s.mem[x2 << 4], &t0, 4);
     if (start == 0xe) s.clipflag = c[n - 4];
     else s.clipflag = clip0;
@@ -281,6 +285,7 @@ bool host_start(VUState& s, uint32_t start, const std::function<void(uint32_t)>&
     s.xtop = xtop0;
     std::memcpy(&s.mem[x2 << 4], saved, 16);
     r->replaced = true;
+    r->tail = m;
     return true;
 }
 }  // namespace

@@ -28,14 +28,15 @@ void shadows_vu1_register();
 // program only its strip's ADC flags and the GS state its kicks leave. With a request set on the calling thread, the thread's
 // next start at 0xc / 0xe (the fast rules on):
 // - mode 1: the flags made on the host (0xe: each vertex's clip-space position and CLIP, the FCAND of its triangle; 0xc: none
-//   disabled), and the program run on the batch's last three vertices alone, for the GS state and the registers it leaves;
+//   disabled), and the program run on the batch's last vertices alone (0xe three, 0xc four or five), for the GS state and the registers it leaves;
 // - mode 2 (check): the flags made on the host and the whole program run as before, the reader comparing the two.
-// `done` says the request was taken, `replaced` that the program ran on the last three vertices only (the reader then takes
-// `flags` as the batch's). Not taken (the fog's range past what the flags assume, fewer than four vertices): the program runs.
+// `done` says the request was taken, `replaced` that the program ran on the last `tail` vertices only (the reader then takes
+// `flags` as the batch's). Not taken (the fog's range past what the flags assume, too few vertices): the program runs.
 struct Vu7HostRequest {
     int mode = 0;
     std::vector<uint8_t> flags;
     bool done = false, replaced = false;
+    uint32_t tail = 0;  // (replaced: how many vertices the program ran on)
 };
 void shadows_vu1_host_request(Vu7HostRequest* r);
 #endif

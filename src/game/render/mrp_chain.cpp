@@ -1027,7 +1027,7 @@ void Reader::before(vu1::Vu1& vu, uint32_t start, uint64_t hash) {
 }
 
 #if RAC1_WIIU_VIEW
-// orig: (host) the request's outcome: mode 1, the host's flags become the batch's (the program ran on its last three vertices, whose
+// orig: (host) the request's outcome: mode 1, the host's flags become the batch's (the program ran on its last vertices, whose
 // own flags are compared with the host's last two); mode 2, the host's against the whole program's. A line every 2,000 batches (100 on the PC).
 void Reader::vu7_host_after() {
     vu7_req_set_ = false;
@@ -1040,8 +1040,13 @@ void Reader::vu7_host_after() {
         const std::vector<uint8_t>& h = vu7_req_.flags;
         if (vu7_req_.replaced) {
             ++replaced;
-            if (kicked.size() != 3 || h.size() < 3) ++sized;
-            else if (kicked[1] != h[h.size() - 2] || kicked[2] != h[h.size() - 1]) ++diff, diff_flags += (kicked[1] != h[h.size() - 2]) + (kicked[2] != h[h.size() - 1]);
+            const size_t t = vu7_req_.tail;
+            if (kicked.size() != t || h.size() < t) {
+                ++sized;
+            } else {
+                const uint64_t d = (kicked[t - 2] != h[h.size() - 2]) + (kicked[t - 1] != h[h.size() - 1]);
+                if (d != 0) ++diff, diff_flags += d;
+            }
             kicked.assign(h.begin(), h.end());
         } else if (kicked.size() != h.size()) {
             ++sized;

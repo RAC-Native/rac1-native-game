@@ -248,11 +248,15 @@ its input), the reader needs from program 7 only the strip's ADC flags and the G
 
 `RAC1_WIIU_VU7_HOST=1`:
 - the flags are made on the host, with 0xe's clip pass alone (no screen transform, no divisions, no clipper);
-- the program then runs on the batch's last three vertices alone. Their tag goes over vertex n - 4's XYZ, which is put back
-  afterwards, and the clip flags are set to what the whole run would have there. So the strip's last kick, the GS registers and the
+- the program then runs on the batch's last vertices alone: 0xe three, 0xc four or five, the parity of the whole batch's count
+  (0xc's loop counts n - 3 down to zero, two vertices a turn: on three it ran 65,536 turns over the whole data memory, found on the
+  PC on 2026-12-21, before any console run). Their tag goes over the XYZ of the vertex before them, which is put back afterwards, and the clip flags are set to what the whole run would have there. So the strip's last kick, the GS registers and the
   clip flags it leaves are the whole run's.
 - One difference remains: the data memory past the batch keeps the input there instead of the program's output. A later batch's
   CLIP of its one-past vertex reads it, which only changes that batch's kicked[1], a flag no drawing reads (2026-10-31).
+- The batch's first two flags are the host's, not the program's: they start the strip and close no triangle, and the effects read
+  only a triangle's third (mrp_fx.cpp, kicked[T[2]]). With RAC1_MRP_CHAIN_HASH the readings' hashes then differ from =0 by those
+  flags alone: Novalis, 700 frames, 435 of 695 readings, their primitives and GS state the same (2026-12-22).
 
 `=2` makes the flags on the host, runs the whole program as before, and compares the two. Every 2,000 batches it prints a
 `[vu7-host]` line: batches, taken, of another size, kicked[1] apart, differing at k >= 2. Under `__WIIU__` only: the PC objects of
