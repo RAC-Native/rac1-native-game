@@ -158,8 +158,13 @@ std::vector<int32_t> voice_choices() {
 }
 
 // orig: (none)
+int32_t g_session_own = -1;  // (voice_session_own)
+void voice_session_own(int32_t language) { g_session_own = language >= 0 && language < 6 ? language : -1; }
+int32_t voice_session_own_language() { return g_session_own; }
+
+// orig: (none)
 uint32_t voice_language() {
-    const uint32_t text = lwu(LANGUAGE);
+    const uint32_t text = g_session_own >= 0 ? static_cast<uint32_t>(g_session_own) : lwu(LANGUAGE);
     const int32_t c = voice_choice();
     if (c < 0 || c > 5) return text;
     if (c == 1 && !voice_japanese_available()) return text;

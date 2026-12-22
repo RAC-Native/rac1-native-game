@@ -73,7 +73,8 @@ void hd_pointer(uint32_t action) {
     clicked.store(int(action));
 }
 int hd_mode(int original) {
-    return options_ui::enabled() ? hd.mode : original;
+    (void)original;
+    return hd.mode;
 }
 bool hd_archive() {
     return hd.archive;
@@ -778,6 +779,7 @@ void room_page(bool pause) {
             opts.push_back(Txt::kHdHostOnly);
             opts.push_back(Txt::kHdContinue);
         }
+        if (menu_shared() || menu_state() != MpMenuState::kOff) opts.push_back(Txt::kHdReload);  // (as mp_menu.cpp's rows)
         if (menu_state() != MpMenuState::kOff) opts.push_back(Txt::kPlayers);
         if (players_local_count() >= 2) opts.push_back(Txt::kControllers);
         const float h = std::min(40.f, 110.f / opts.size());
@@ -998,9 +1000,7 @@ void HdMenu::draw() {
 
 void hd_frame(unsigned long long frame, uint8_t *packet, int game_mode) {
     static bool active = false;
-    // The chat is always this one. The pages and the toasts belong to the HD menus: the original menus have their own.
-    const bool menus = options_ui::enabled();
-    if (!menus) surface = 0;
+    // The Multiplayer pages, the chat and the toasts are these for everyone, whatever HD Menus (Daino, 22/12): that option is the pause menu's and the settings' style only
     const auto ps = net_play_status();
     if (game_mode != -1 && game_mode != 3 && !room_menu_on()) surface = 0;
     int page = surface.load();
@@ -1017,7 +1017,6 @@ void hd_frame(unsigned long long frame, uint8_t *packet, int game_mode) {
         if (screen != Screen::None) std::printf("[mp] HD page %d frame %llu\n", int(screen), frame);
     }
     bool in = net_play_chat_on();
-    if (!menus && hd.keys && !g_chat_in_play && !lobby_page_shown()) hd.keys.reset();  // left open on another page of the title
     if (screen == Screen::None && !in && !hd.was_session && !active && g_banners.empty() && !hd.keys) return;
     active = true;
     hd.update_chat(in);
@@ -1028,11 +1027,11 @@ void hd_frame(unsigned long long frame, uint8_t *packet, int game_mode) {
         hd.room.refresh(l.rows(), limit ? limit : lobby().max_players, l.is_host(), hd.server);
     }
     for (auto &b : g_banners)
-        if (menus && b.until > hd.banner) {
+        if (b.until > hd.banner) {
             hd.toasts.push(b.text, now_us(), 4000000);
             hd.banner = b.until;
         }
-    if (menus && hd.paused != ps.paused_by && ps.paused_by && ps.paused_by != ps.my_player) {
+    if (hd.paused != ps.paused_by && ps.paused_by && ps.paused_by != ps.my_player) {
         char text[160];
         auto name = net_play_hero_name(ps.paused_by);
         if (!name.empty())
@@ -1074,7 +1073,7 @@ void hd_frame(unsigned long long frame, uint8_t *packet, int game_mode) {
     hd.held = raw;
     hd.click = clicked.exchange(0);
     bool consuming = hd.keys || screen == Screen::Host || screen == Screen::Browser || screen == Screen::Room;
-    if (in && !hd.keys && screen == Screen::None && (game_mode == 3 || room_menu_on() || (!menus && lobby_page_shown())) && (press & R3)) {
+    if (in && !hd.keys && screen == Screen::None && (game_mode == 3 || room_menu_on()) && (press & R3)) {
         hd.keyboard(Edit::Chat);
         press &= ~R3;
         buttons = 0;

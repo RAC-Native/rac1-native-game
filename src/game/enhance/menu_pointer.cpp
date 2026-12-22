@@ -206,7 +206,7 @@ void log_items(uint32_t page) {
 // --- the host's thread ---
 
 rac::ui::Pointer& pointer() { return g_pointer; }
-bool open() { return now_ms() - g_seen.load(std::memory_order_relaxed) < 200; }
+bool open() { return g_pointer.enabled() && now_ms() - g_seen.load(std::memory_order_relaxed) < 200; }
 bool over_item() { return g_over.load(std::memory_order_relaxed); }
 void view(float x, float y, float w, float h, float xscale, float lines) {
     std::lock_guard<std::mutex> lock(g_view_lock);

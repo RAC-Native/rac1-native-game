@@ -252,6 +252,7 @@ void hud_box(int32_t x, int32_t y, int32_t w, int32_t h, uint64_t a) {
 // character: u, v, y offset, advance).
 // orig: 0x001fb040
 int32_t text_width(uint32_t s, int32_t n, uint32_t t) {
+    s = text_shown(s);  // enhancement (null: the original)
     int32_t w = 0;
     if (n == 0 || lbu(s) == 0) return 0;
     int32_t k = 0;
@@ -338,6 +339,7 @@ uint64_t effect_tex0(int32_t i) {
 // below 0x20 a wide grey one (24 x 16); the colour is kept in 0x16c838 unless 0x15f460.
 // orig: 0x001fb0f0
 void text_draw(int32_t x, int32_t y, uint64_t colour, uint32_t s, int32_t n, uint64_t tex0, uint32_t t) {
+    s = text_shown(s);  // enhancement (null: the original)
     if (lw(OV(0x0015f460)) == 0) sw(OV(0x0016c838), static_cast<uint32_t>(colour));
     if (n == 0 || lbu(s) == 0) return;
     int32_t k = 0;

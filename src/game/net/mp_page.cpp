@@ -415,7 +415,7 @@ int32_t join_games(char (*names)[64], int32_t* kinds, int32_t max) {
     Lobby& p = lobby();
     // The existing Join transition only needs one target. The host owns the
     // browser's live rows and freezes the chosen destination on confirmation.
-    if (options_ui::enabled() && max > 0) {
+    if (max > 0) {
         ascii_copy(names[0], 64, menu_ascii(txt(Txt::kJoin)));
         kinds[0] = 2;
         return 1;
@@ -637,7 +637,7 @@ void chat_archive_set(bool on) {
     const Lobby& p = lobby();
     const NetPlayStatus ps = net_play_status();
     const char* mode = ps.active ? (ps.free_mode ? (ps.independent ? "independent" : "shared") : "coop") : "lobby";
-    const std::string server = options_ui::enabled() ? p.server_address() : (p.server[0] ? p.server : kDefaultDirectory);
+    const std::string server = p.server_address();
     net_play_chat_archive_want(on, server, std::string("RAC1: ") + p.name,
                                update_check::version_text(), mode);
 }
@@ -799,7 +799,7 @@ const bool g_menu_hooks_set = [] {
         lobby().open_independent = mode == 2;
         if (g_host_on_play) host_on_play(false);
         lobby().open_room(game_start_level());
-        if (options_ui::enabled() && net_play_chat_archive_offered()) chat_archive_set(hd_archive());  // (the Lobby page: the players come in, then Start)
+        if (net_play_chat_archive_offered()) chat_archive_set(hd_archive());  // (the Lobby page: the players come in, then Start)
     };
     h.title_join = [] { g_open = true; };  // (G2: Join: this page, on the title)
     h.local_setup = [](int32_t players, int32_t layout) {  // (G3: Local, from the first frame in play)
@@ -852,6 +852,13 @@ const bool g_menu_hooks_set = [] {
             ascii_copy(rows[r.slot], 64, line);
         }
         if (size > 0) ascii_copy(code, static_cast<size_t>(size), l.is_host() ? l.code() : std::string());
+    };
+    h.reload = [] {
+        const bool mine = g_local_cross_frame != 0 && g_page_frame - g_local_cross_frame <= 30;
+        if (menu_shared() && !mine) return;  // (the world's menu: only where the Cross was)
+        std::printf("[mp] pause menu: Reload level: the chat's /reload\n");
+        std::fflush(stdout);
+        net_play_chat_command("/reload");
     };
     h.net_remove = [](int32_t slot) {
         LobbyModel& l = *lobby().lobby;
@@ -1042,19 +1049,8 @@ void over_messages(Overlay& o, const NetPlayStatus& ps) {
         over_say(o, y, menu_ascii(b), 0x8040d0f0u);
         y += 0x22;
     }
-    // another machine's player holds every machine in its pause menu or Vendor (two heroes, synced)
-    if (!options_ui::enabled() && ps.paused_by != 0 && ps.paused_by != ps.my_player) {
-        if (ps.paused_by == 1) std::snprintf(b, sizeof b, "%s", txt(Txt::kPausedByHost));
-        else if (const std::string n = net_play_hero_name(ps.paused_by); !n.empty()) std::snprintf(b, sizeof b, txt(Txt::kPausedByName), n.c_str());
-        else std::snprintf(b, sizeof b, txt(Txt::kPausedByPlayer), ps.paused_by);
-        static bool logged = false;
-        log_once(logged, b);
-        over_say(o, y, menu_ascii(b), 0x8040d0f0u);
-        y += 0x22;
-    }
     const uint64_t now = steady_ms();
     g_banners.erase(std::remove_if(g_banners.begin(), g_banners.end(), [now](const Banner& n) { return n.until <= now; }), g_banners.end());
-    if (!options_ui::enabled()) for (const Banner& n : g_banners) over_say(o, y, menu_ascii(n.text)), y += 0x22;
     for (int p = 1; p <= 4; ++p) {  // S3: synced mode's countdown, a line per player down
         const int left = players_down_left(p);
         if (left < 0) continue;

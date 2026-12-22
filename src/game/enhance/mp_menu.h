@@ -47,6 +47,8 @@ struct MpMenuHooks {
     // the choice made in the page: 0 off (close to friends), 1 open together, 2 open free, 3 leave (a guest); applied by
     // the multiplayer code at its next game frame
     void (*choose)(int32_t choice) = nullptr;
+    // the pause page's Reload level (a stuck game, 22/12): this planet loaded again for everyone in the game (the chat's /reload)
+    void (*reload)() = nullptr;
     // the main menu's Multiplayer > Online (G2): host (together, free or independent: the game opened to friends at the first frame
     // in play), or join (the Multiplayer page opened on the title: recent, LAN, code, address), bringing the save `slot`'s
     // player (title_save; -1 a new player); title_single: alone, whatever was chosen before

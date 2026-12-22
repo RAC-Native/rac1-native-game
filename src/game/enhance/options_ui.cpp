@@ -158,7 +158,7 @@ int rows(int section) {
         case buttons:
             return 20;
         case 3:
-            return 4;
+            return 5;
         default:
             return setting(9) < 0 ? 1 : 2;
     }

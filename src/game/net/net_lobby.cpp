@@ -78,7 +78,8 @@ static std::vector<Capability> join_check_capabilities() {
         std::snprintf(mods, sizeof mods, "x.mods:%016llx", static_cast<unsigned long long>(h));
     }
     const char* disc = disc_other_region() ? "x.disc:other" : "x.disc:ntsc-u";
-    return {{lang, 1, true}, {disc, 1, true}, {mods, 1, true}};
+    (void)lang;  // (the language no more since 22/12: a game runs in its host's, net_play.cpp lang_take)
+    return {{disc, 1, true}, {mods, 1, true}};
 }
 
 LobbyConfig lobby_config(const char* relay, bool drop_in) {
