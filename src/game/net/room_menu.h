@@ -8,6 +8,7 @@
 namespace rac1::mp {
 
 constexpr uint16_t kTripOffer = 0x107, kTripVote = 0x108;
+constexpr int kSessionSlots = -1;
 constexpr int kShipMap = 0xe;
 constexpr uint16_t kMenuAction = 0x103;  // (0x100 .. 0x102 are free_vendor.h's and net_play.cpp's; net_play_room_action's kind: a word the menu changed; room_menu_apply)
 

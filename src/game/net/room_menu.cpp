@@ -1,4 +1,5 @@
 #include <game/net/room_menu.h>
+#include <game/save/save_system.h>
 
 #include <algorithm>
 #include <any>
@@ -119,11 +120,24 @@ bool start() {
     players_context_copy(g.player);
     for (uint32_t i = 0; i < 30; ++i) sound_view().slots[i].state = 0;  // (the world's sounds are the world's)
     profile::menu_begin(true);
-    menu_open(g.screen);
+    if (g.screen == kSessionSlots) {
+        // Use the stock Options list's Save Game destination and the same
+        // return-to-page route the game uses after a movie.
+        const auto ms = OV(0x1b9cf0);
+        const auto options = OV(0x1b4af8);
+        uint32_t page = 0;
+        for (uint32_t e = lwu(options + 0x34), i = 0; e && i < 24 && lh(e); e += 12, ++i)
+            if (lh(e + 2) == 4) { page = lwu(e + 4); break; }
+        menu_open(0);
+        save_system::session_slot_summaries();
+        sw(ms + 0xf0, page);
+        sw(ms + 0xf4, 2);
+        std::printf("[menu] personal Save Game page=%x player=%d\n", page, g.player);
+    } else menu_open(g.screen);
     g.runs = runs_make();
     for (Run& r : g.runs) words_read(r.at, r.size, r.before);
     g.open = true;
-    std::printf("[menu] player %d's own %s opened: the world goes on\n", g.player, g.screen == kShipMap ? "ship map" : g.screen == 0xa ? "map" : "pause menu");
+    std::printf("[menu] player %d's own %s opened: the world goes on\n", g.player, g.screen == kSessionSlots ? "slot choice" : g.screen == kShipMap ? "ship map" : g.screen == 0xa ? "map" : "pause menu");
     std::fflush(stdout);
     return true;
 }
@@ -192,20 +206,22 @@ bool room_menu_frame() {
     while (!g.pads.empty() && lw(OV(0x0015f5c4)) == 3 && lw(OV(0x0015f570)) == 0) {
         pass(g.pads.front());
         g.pads.pop_front();
+        if (g.screen == kSessionSlots && !save_system::choosing_slot()) break;
     }
     return true;
 }
 void room_menu_frame_end() {
     if (!g.in) return;
     profile::menu_end();
-    const bool quit = lw(OV(0x0015f570)) != 0, over = quit || lw(OV(0x0015f5c4)) != 3;
+    const bool quit = lw(OV(0x0015f570)) != 0, over = quit || lw(OV(0x0015f5c4)) != 3 ||
+        (g.screen == kSessionSlots && !save_system::choosing_slot());
     if (over) {
         g.quit = quit;
         if (g.screen == kShipMap) {
             const int to = lw(OV(0x00184414));
             if (!quit && lw(OV(0x001b9cf0) + 0xc) == 2 && to != lw(0x15ed84) && to > 0 && to < 19)
                 net_play_room_action(kTripOffer, (uint32_t(g.player) << 16) | uint32_t(to), lwu(0x15ed84));
-        } else changes_send();
+        } else if (g.screen != kSessionSlots) changes_send();
     }
     sounds_send();
     states(false);

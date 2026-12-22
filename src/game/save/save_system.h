@@ -45,6 +45,8 @@ LocalNotice take_local_notice();
 void online_begin(bool host);
 // Only the local session prompt can choose a physical destination. -1 declines.
 bool choosing_slot();
+// Fill the private Save widget from the local card captured before isolation.
+void session_slot_summaries();
 bool choose_slot(int slot);
 int session_slot();
 bool session_export(uint32_t image, uint32_t size);

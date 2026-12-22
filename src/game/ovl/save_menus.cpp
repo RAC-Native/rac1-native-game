@@ -38,6 +38,7 @@ namespace rac1 {
 
 // (enhancement, graphics.cpp: the main menu's pages between a slot chosen and its game: 0 a new game, 1 one without a save,
 // 2 a save loaded; without them, and in the pause menu, nothing)
+extern bool g_menu_room;
 bool game_start_ask(int32_t what);
 bool game_start_go(int32_t what);
 void game_start_cancel();
@@ -122,6 +123,28 @@ uint32_t slot_keys(uint32_t w, uint32_t pressed) {
 int32_t save_slots_update(uint32_t w) {
     if (lwu(lwu(MS + 4) + 0x40) != w) return 0;
     if (lw(w + 0x4c) == 0 && lwu(MS + 0xd0) == OV(0x001b6678) && lw(lwu(MS + 0xd0) + 0x84) != 0) sw(w + 0x4c, 1);
+    if (g_menu_room && save_system::choosing_slot()) {
+        // The normal list, focus, sounds and overwrite question. Answering
+        // selects a destination only. No command goes to the virtual card.
+        if (lw(w + 0x4c) == 1) {
+            save_system::choose_slot(lw(w + 0x40));
+            return 0;
+        }
+        const int before = lw(w + 0x40);
+        const auto keys = slot_keys(w, 0x1a4);
+        const auto slot = lw(w + 0x40);
+        if (before != slot) moby_sound_start(1, 0x11, lwu(w + 0x14));
+        if (keys & 0x20) save_system::choose_slot(-1);
+        else if (keys & 0x40) {
+            if (lw(summary(slot) + 0x20) == -1) save_system::choose_slot(slot);
+            else {
+                sw(MS + 0xd4, 0);
+                sw(MS + 8, OV(0x001b6678));
+                sw(OV(0x001b6740), slot);
+            }
+        }
+        return 0;
+    }
     if (lw(w + 0x4c) == 1) {
         save_game_image(lwu(w + 0x48), lw(w + 0x40));
         sw(MS + 0x12c, 0x4fb5);
@@ -355,6 +378,10 @@ int32_t save_slots_draw(uint32_t w) {
             text_med(0x16, y, colour, sp, -1);
             y += 0x10;
         }
+        if (lw(w + 0x40) == i && g_menu_room && save_system::choosing_slot()) {
+            ee_put_text(sp, online::session_slot_text(), 0x50);
+            text_centered_small(width / 2, y + 3, 0x8020ffffu, sp, -1);
+        }
         if (lw(w + 0x40) == i && ovl_code_to_veldin(lwu(w)) == 0x00280f20 && save_system::has_recovery(i)) {
             ee_put_text(sp, online::recovery_text(), 0x50);
             text_centered_small(width / 2, y + 3, 0x8020ffffu, sp, -1);
@@ -374,7 +401,7 @@ int32_t save_slot_planet_draw(uint32_t w) {
     int32_t level = lw(summary(slot) + 0x20);
     texture_block_begin(0);
     if (card_ready() && lw(S + 8) == 2) {
-        if (level == -1) {
+        if (level < 0 || level >= 20) {
             const int32_t y = lw(w + 0x24) / 2 - 8;
             text_centered_small(lw(w + 0x20) / 2, y, 0x80ffa888u, sub_00203ad8(TXT(0x5217)), -1);
         } else {

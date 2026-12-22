@@ -77,6 +77,27 @@ bool session_host = false, following = false;
 std::string own_dir;
 constexpr int undecided = -2;
 int own_slot = -1;
+std::array<SlotSummary, kSlots> personal_slots;
+
+SlotSummary personal_summary(int slot) {
+    if (format() == Format::Card) {
+        SlotFiles f;
+        f.bin = mc_card_file_read(own_dir + "/save" + std::to_string(slot) + ".bin", f.bin_bytes);
+        return slot_summary(f);
+    }
+    if (g_m.inserted) return slot_summary(g_m.slots[slot]);
+    // A join from the title may precede the game's first card poll. Only
+    // read existing files here. A scan that imports old saves may write.
+    for (auto suffix : {"", ".bak", ".tmp"}) {
+        auto file = slot_path(saves_dir(), slot);
+        save_r1s::Save save;
+        if (!save_r1s::read_file(file += suffix, save)) continue;
+        SlotFiles f;
+        f.bin = static_cast<bool>(save_r1s::encode_bin(save, f.bin_bytes));
+        return slot_summary(f);
+    }
+    return {};
+}
 int resume_slot = -1;
 std::atomic<LocalNotice> notice{LocalNotice::None};
 // A pending online command must never resume on a guest's physical card.
@@ -683,6 +704,7 @@ void online_begin(bool host) {
     own_dir = ee_text(DIR);
     if (!own_dir.empty() && own_dir.front() == '/') own_dir.erase(0, 1);
     for (size_t i = 0; i < before_join.size(); ++i) before_join[i] = lwu(S + i * 4);
+    for (int i = 0; i < kSlots; ++i) personal_slots[i] = personal_summary(i);
     offline = g_m;
     mc_net_isolate();
 }
@@ -696,6 +718,25 @@ bool session_export(uint32_t image, uint32_t size) {
     ee_copy_out(f.bin_bytes.data(), image, size);
     f.pc_bytes = items_make().pc_bytes();
     return recover(own_slot, std::move(f));
+}
+
+void session_slot_summaries() {
+    if (!choosing_slot()) return;
+    sw(S + 8, 2);
+    sw(S + 0xd4, 0);
+    sw(S + 0xdc, 0xffffffffu);
+    sw(0x15eeb0, 1);
+    sw(0x15ee34, 0);
+    for (unsigned i = 0; i < kSlots; ++i) {
+        const auto& m = personal_slots[i];
+        const auto r = S + i * 0x1c;
+        sw(r + 0x20, static_cast<uint32_t>(m.level));
+        sw(r + 0x24, m.bolts);
+        sw(r + 0x28, m.challenge);
+        sw(r + 0x2c, m.play_time);
+        for (unsigned j = 0; j < m.clock.size(); ++j) sb(r + 0x30 + j, m.clock[j]);
+        sw(r + 0x38, m.bad);
+    }
 }
 
 bool choosing_slot() { return offline && own_slot == undecided; }

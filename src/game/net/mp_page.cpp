@@ -1151,49 +1151,13 @@ void over_wrapped(Overlay& o, int32_t& y, const std::string& text, size_t width)
 }
 // Host-side, before packet submission. Neither the cursor nor the chosen
 // slot travels with the simulation or a repair snapshot.
-bool destination_page(Overlay& o, uint8_t packet[6], int mode) {
-    static bool open = false, confirm = false;
-    static int cursor = 0;
-    if (!save_system::choosing_slot()) {
-        open = false;
-        return false;
-    }
+void destination_page() {
+    if (!save_system::choosing_slot()) return;
     if (std::getenv("RAC1_MP_PAGE_SCRIPT")) {
         const char* slot = std::getenv("RAC1_TEST_SESSION_SLOT");
-        if (slot && !std::strcmp(slot, "-1") && save_system::choose_slot(-1)) return false;
-        if (slot && slot[0] >= '0' && slot[0] <= '4' && !slot[1] && save_system::choose_slot(slot[0] - '0')) return false;
+        if (slot && !std::strcmp(slot, "-1") && save_system::choose_slot(-1)) return;
+        if (slot && slot[0] >= '0' && slot[0] <= '4' && !slot[1] && save_system::choose_slot(slot[0] - '0')) return;
     }
-    if (mode != 0) return false;
-    const uint32_t pressed = room_keys(packet);
-    if (!open) {
-        open = true;
-        confirm = false;
-        cursor = 0;
-    } else if (pressed & 8) {
-        save_system::choose_slot(-1);
-        open = false;
-    } else if (pressed & 3) {
-        cursor = (cursor + ((pressed & 1) ? 4 : 1)) % save_system::kSlots;
-        confirm = false;
-    } else if (pressed & 4) {
-        if (confirm) {
-            save_system::choose_slot(cursor);
-            open = false;
-        } else confirm = true;
-    }
-    packet[0] = packet[1] = 0xff;
-    std::fill(packet + 2, packet + 6, 0x7f);
-    if (open) {
-        over_line(o, 256, 84, 0, menu_ascii(txt(Txt::kDestination)), kOverPlain, true);
-        for (int i = 0; i < save_system::kSlots; ++i) {
-            char label[80];
-            std::snprintf(label, sizeof label, txt(Txt::kSaveSlot), i + 1);
-            over_line(o, 256, 120 + 24 * i, 0, menu_ascii(label), cursor == i ? kOverChosen : kOverPlain, true);
-        }
-        if (confirm) over_line(o, 256, 252, 0, menu_ascii(txt(Txt::kConfirmSlot)), kOverChosen);
-        over_line(o, 256, 276, 0, menu_ascii(txt(Txt::kDecline)), kOverPlain);
-    }
-    return true;
 }
 
 void room_pause_page(Overlay& o, const NetPlayStatus& ps, uint32_t pressed) {
@@ -1474,8 +1438,8 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
     prefs_read();
     script_step(game_frame);
     if (escape_network(packet)) return;
-    Overlay choice;
-    const bool choosing = destination_page(choice, packet, game_mode);
+    destination_page();
+    const bool choosing = save_system::choosing_slot();
     hd_frame(game_frame, packet, game_mode);
     {  // (this machine's own pad's Cross, before the network's records: a shared pause menu's choice is this machine's then)
         g_page_frame = game_frame;
@@ -1568,6 +1532,7 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
         bool watching = false;
         const bool movie = in_room && players_room_movie(movie_gain, watching) && watching;
         const bool allow_menu = in_room && !movie && players_private_menu_allowed(ps.my_player, game_mode);
+        if (choosing && allow_menu && !room_menu_on()) room_menu_open(ps.my_player, kSessionSlots);
         if (room_menu_on() && !allow_menu) room_menu_drop(in_room ? "the world is in a scene or a menu" : "not in a room");
         if (room_menu_on()) {  // (15.16: the game's own pause menu, this machine's; the world gets an idle pad)
             room_menu_pad(packet);
@@ -1652,10 +1617,9 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
         const bool page = (g_room_pause || g_vendor_open) && !g_open;
         const bool idle = g_room_pause || g_vendor_open;
         const uint32_t pressed = page ? room_keys(packet) : 0;
-        if (choosing) o = std::move(choice);
-        else if (page && g_vendor_open) room_vendor_page(o, pressed);
+        if (page && g_vendor_open) room_vendor_page(o, pressed);
         else if (page) room_pause_page(o, ps, pressed);
-        else over_messages(o, ps), over_labels(o);
+        else if (!choosing) over_messages(o, ps), over_labels(o);
         if (ps.trip && !choosing && !page && !room_menu_on()) {
             const std::string destination = menu_ascii(txt_level(ps.destination));
             over_say(o, 56, destination + "  " + std::to_string(ps.accepted) + "/" + std::to_string(ps.voters), kOverChosen);
