@@ -108,7 +108,7 @@ def pair(root, shared):
             binding = "cross = key:" + ("x" if i else "space") + "\n"
             (d / "controls.txt").write_text(binding)
             opts = dict(SESSION_MEM=1, LANGUAGE=5*i, NET_TEST_PORT=udp[i], NET_NAME=f"peer{i}", MP_PAGE_SCRIPT=scripts[i],
-                        NET_EXEC_TRACE=1, NET_PROFILE_TRACE=1, NET_RULES_EDIT=1, OWN_STEREO=i, OWN_CAMERA=("0,0,0", "1,1,2")[i],
+                        NET_EXEC_TRACE=1, NET_PROFILE_TRACE=1, NET_RULES_EDIT=1, OWN_STEREO=i, OWN_SUBTITLES=1-i, OWN_CAMERA=("0,0,0", "1,1,2")[i],
                         OWN_VOLUME=("800,500", "300,900")[i], CONTROLS_FILE=d / "controls.txt")
             if i:
                 opts.update(NET_PART_AT=780, NET_PROFILE_EDIT=1)
@@ -122,10 +122,10 @@ def pair(root, shared):
             check((d / "controls.txt").read_text() == binding, "bindings changed", log)
             for style, hero in [(STYLE[0], 1), (STYLE[1], 2), (EDIT, 2), (EDIT, 1), (STYLE[0], 2)]:
                 check(f"applied hero={hero} style={style}" in log, f"missing hero {hero} style {style}", log)
-            check(f"begin hero=1 style={STYLE[i]} rings={'00'*16} {DEVICE[i]} stereo={i}" in log, "bad seed", log)
+            check(f"begin hero=1 style={STYLE[i]} rings={'00'*16} {DEVICE[i]} stereo={i} subtitles={1-i}" in log, "bad seed", log)
             restored = f"style={EDIT if i else STYLE[0]} rings={'09' if i else '00'}{'00'*15} {CHANGED if i else DEVICE[0]}"
             for hero in (1, 2):
-                check(f"restored hero={hero} {restored} stereo={1-i}" in log, "lost profile after exit", log)
+                check(f"restored hero={hero} {restored} stereo={1-i} subtitles=1" in log, "lost profile after exit", log)
             check(" record=15 " in log and "executed=780 " in log, "missing tick or wrong record size", log)
             errors = [line[:180] for line in log.splitlines() if "enqueue failed" in line or "failed:" in line]
             check(not errors, f"network failure {errors[:3]}", log)

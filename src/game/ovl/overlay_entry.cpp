@@ -4,6 +4,7 @@
 // waits on (the RCNT1 counter, vsync, DMA kicks) is the host's: see host_rcnt1().
 // The zone grid *(0x15f600) (zone_grid_cell, zones_from_camera) is read from its host copy with RAC1_LD_GRIDS=native
 // (src/game/level/level_grids.h); the masks' EE addresses and the visible masks 0x173d00 .. are as before.
+#include <game/enhance/online_options.hpp>
 #include <host/menu_pointer.h>  // (enhancement: the mouse in the menus)
 #include <game/hero/hero.h>
 #include <game/ovl/frame_stages.h>
@@ -478,7 +479,7 @@ static void render_frame_overlay() {
         // counter moves as the original's either way: the simulation's)
         screen_bars(!g_draw_as_play && !g_bars_not_mine && !(g_view_widen > 1.01f));
     }
-    if (lw(OV(0x0015f5c4)) == 2 && lbu(0x0015ee40) != 0 && !g_draw_as_play) cutscene_subtitle_draw();
+    if (lw(OV(0x0015f5c4)) == 2 && (online::coupled ? online::device.subtitles : lbu(0x0015ee40)) && !g_draw_as_play) cutscene_subtitle_draw();
     if (g_frame_overlay_hook != nullptr && lw(OV(0x0015f5c4)) != 3) g_frame_overlay_hook();  // (host: the multiplayer code's messages)
     render_view_keep_note(hud_at, lwu(OV(0x001611c0u)));  // (host)
     prof_mark_end(OV(0x0015f3b8), 0xe);

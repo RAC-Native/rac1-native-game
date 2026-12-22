@@ -115,6 +115,8 @@ bool personalize(SlotFiles& f) {
             replace(0x15ede8, online::device.stereo);
             replace(0x15edec, online::device.music);
             replace(0x15edf0, online::device.effects);
+            if (base <= 0x15ee40 && 0x15ee40 - base < record.bytes.size())
+                record.bytes[0x15ee40 - base] = online::device.subtitles;
         }
     }
     f.pc = true;

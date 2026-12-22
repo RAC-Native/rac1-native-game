@@ -19,6 +19,7 @@ struct Hero {
 struct Device {
     uint8_t vibration = 0, triggers = 0;
     uint32_t music = 0, effects = 0, stereo = 1;
+    uint8_t subtitles = 0;
     bool operator==(const Device&) const = default;
 };
 
@@ -33,7 +34,7 @@ void write_rings(const Rings& rings);
 int menu_ring(int ring);
 Style local_style(int player);
 void neutral_device();
-void save_preferences(const Style& style, const Device& device);
+void save_preferences(const Style& style, const Device& device, bool language_changed = false);
 bool save_value(uint16_t id, uint8_t& value);
 bool follows(int hero);
 void advance_camera_input();

@@ -34,8 +34,8 @@ void log(const char* event, int n, const Hero& h) {
     for (auto v : h.style) std::printf("%02x", v);
     std::printf(" rings=");
     for (auto v : h.rings) std::printf("%02x", v);
-    std::printf(" hd=%d vibration=%u triggers=%u fx=%u music=%u stereo=%u\n", graphics_grid_menus(),
-                device.vibration, device.triggers, device.effects, device.music, device.stereo);
+    std::printf(" hd=%d vibration=%u triggers=%u fx=%u music=%u stereo=%u subtitles=%u\n", graphics_grid_menus(),
+                device.vibration, device.triggers, device.effects, device.music, device.stereo, device.subtitles);
 }
 void groups(uint32_t fx, uint32_t music) {
     const uint32_t levels[] = {fx * 8 / 10, music, fx * 8 / 10, fx * 7 / 10, fx * 7 / 10, fx};
@@ -71,6 +71,7 @@ void begin() {
         }
     }
     if (const char* mode = std::getenv("RAC1_OWN_STEREO"); first && tracing() && mode) sw(0x15ede8, *mode == '1');
+    if (const char* sub = std::getenv("RAC1_OWN_SUBTITLES"); first && tracing() && sub) sb(0x15ee40, *sub == '1');
     first = false;
     primary_changed = false;
     mine = {read_style(), read_rings()};
@@ -162,6 +163,7 @@ void menu_end() {
         d.music /= 2;
         d.effects /= 2;
         d.triggers ^= 1;
+        d.subtitles ^= 1;
         write_device(d);
     }
     for (uint32_t i = 0; i < primary.size(); ++i) primary[i] = inventory_view().ring[i];

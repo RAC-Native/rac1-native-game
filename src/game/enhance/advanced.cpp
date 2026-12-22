@@ -606,7 +606,9 @@ void advanced_net_end() {
 
 // orig: (none) — enhancement (advanced.h)
 void advanced_prefs_save() {
-    if (!g_advanced_disabled && g_loaded) settings_save();
+    if (g_advanced_disabled || !g_loaded) return;
+    if (online::coupled) online::save_preferences(online::read_style(), online::read_device(), true);
+    else settings_save();
 }
 
 // orig: (none) — enhancement (advanced.h)
@@ -2484,7 +2486,8 @@ void advanced_sound_mix_cycle() {
     if (g_advanced_disabled) return;
     settings_load();
     g_audio_mix = audio_mix_pref() == 1 ? 0 : 1;
-    if (g_loaded) settings_save();
+    if (online::coupled) online::save_preferences(online::read_style(), online::read_device());
+    else if (g_loaded) settings_save();
     if (g_advanced_audio_mix != nullptr) g_advanced_audio_mix(advanced_audio_hp());  // (RAC1_AUDIO_MIX over the menu)
 }
 
@@ -3002,13 +3005,15 @@ void write_style(const Style& s, bool gameplay) {
     if (change && gameplay && !g_advanced_disabled) combo_table_sync();
 }
 Device read_device() {
-    return {static_cast<uint8_t>(lbu(VIBRATION)), static_cast<uint8_t>(lbu(TRIGGERS)), lwu(0x15edec), lwu(0x15edf0), lwu(stereo)};
+    return {static_cast<uint8_t>(lbu(VIBRATION)), static_cast<uint8_t>(lbu(TRIGGERS)), lwu(0x15edec), lwu(0x15edf0), lwu(stereo),
+            static_cast<uint8_t>(lbu(0x15ee40))};
 }
 void write_device(const Device& d) {
     sb(VIBRATION, d.vibration);
     sb(TRIGGERS, d.triggers);
     sb(GRID, graphics_grid_menus() ? 1 : 0);
     sw(stereo, d.stereo);
+    sb(0x15ee40, d.subtitles);
     sw(0x15edec, d.music);
     sw(0x15edf0, d.effects);
 }
@@ -3044,6 +3049,7 @@ void neutral_device() {
     sb(VIBRATION, 0);
     sb(TRIGGERS, 0);
     sw(stereo, 1);
+    sb(0x15ee40, 0);
     sw(0x15edec, 1024);
     sw(0x15edf0, 1024);
 }
@@ -3059,10 +3065,13 @@ bool save_value(uint16_t id, uint8_t& value) {
 
 // Only patch rows owned by this player. Keep unrelated preferences, including
 // language, unknown keys and world rules, out of the private menu's EE copy.
-void save_preferences(const Style& style, const Device& d) {
+void save_preferences(const Style& style, const Device& d, bool language_changed) {
     const auto path = prefs_path();
     std::string text;
     prefs_lines(path, [&](const char* key, const char* value) {
+        if (g_audio_mix >= 0 && std::strcmp(key, "audio_mix") == 0) return;
+        if (language_changed && (!std::strcmp(key, "voice_language") || !std::strcmp(key, "subtitles") ||
+                                 !std::strcmp(key, "movie_subtitles"))) return;
         if (g_audio_channels && std::strcmp(key, "audio_channels") == 0) return;
         for (const Row& row : SETTINGS_ROWS) {
             if (std::strcmp(key, row.key) != 0) continue;
@@ -3078,6 +3087,8 @@ void save_preferences(const Style& style, const Device& d) {
             if (int bit = rule_bit(row.byte); bit >= 0)
                 text += std::string(row.key) + " " + std::to_string((desired >> bit) & 1) + "\n";
     }
+    if (language_changed) text += language_prefs_text();
+    if (g_audio_mix == 1) text += "audio_mix 1\n";
     if (g_audio_channels > 2) text += "audio_channels " + std::to_string(g_audio_channels) + "\n";
     text += "vibration " + std::to_string(d.vibration) + "\nadaptive_triggers " + std::to_string(d.triggers) + "\n";
     std::error_code ec;
