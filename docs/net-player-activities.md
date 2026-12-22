@@ -94,3 +94,36 @@ Also test an ordinary playthrough with separate paths, a player leaving
 during an interaction, real pads, audible mixer changes and each supported
 renderer. Scripted entry tests cannot validate every route into a cutscene
 or how a controller feels.
+
+## Follow-up from multiplayer issue #202
+
+Use a Shared room with Ratchet hosting and Clank as guest. Repeat with
+roles reversed. Record the actor, views, game mode, planet, tick and
+platform ID on both processes. Check both players at the same tick.
+
+* **Lifts.** In mode 2 check that a passenger receives exactly one ride
+  update per world tick. Also test a held hero in a mode 6 transition
+  and at a vendor. A gap over two units can break the platform latch.
+  Coordinate with the separate lift change on `fix/anya-202` before
+  enabling displacement compensation. Applying displacement twice to a
+  running hero would introduce another error. The initial scene tests
+  did not place a hero on a moving lift.
+* **Clank boundaries.** Test the exit of a Clank section while another
+  player enters a personal conversation. Repeat with Ratchet closer to
+  the barrier. A volume can affect multiple players in one tick. Give
+  it a per-player contact check, independent of the nearest player used
+  for ordinary objects. Advance shared object timers once. The suspected
+  boundary leak is unconfirmed.
+* **Progress.** Distinguish travel, a local checkpoint and a shared
+  objective in traces. Test a vote initiated by either role in Co-op.
+  Shared room discovery and catch-up on joining are separate from
+  voluntary travel. A successful vote does not establish that a specific
+  checkpoint or objective works in both directions.
+* **Rilgar.** A race has shared rivals and a single existing lap counter.
+  A cockpit claim alone cannot represent multiple racers. Before enabling
+  a group race, track checkpoints per entrant, filter contact with rivals
+  and give the finish script one completion event per race. A second
+  character on foot can currently interfere. Capture both processes
+  through the finish and the next scene. The reported replay and host
+  crash have no reproducer yet. The guest returning to the title after
+  host loss is a separate, expected recovery path.
