@@ -159,6 +159,9 @@ extern void (*g_hud_draw_hook)(bool begin);
 // peers and retain the generated primitives only in that player's view.
 extern bool (*g_ship_draw_hook)(uint32_t ship, bool begin);
 extern float (*g_vehicle_fade_hook)();
+// A teleporter keeps the same actor until the destination finishes opening.
+// While installed, the actor update also owns the ring's visibility effect.
+inline bool (*g_transfer_actor)(uint32_t from, uint32_t to) = nullptr;
 // orig: (host) called at the end of the frame's 2D pass, inside its texture block (render_frame), and of the pause menu's: the
 // multiplayer code's messages over the game. None otherwise
 extern void (*g_frame_overlay_hook)();

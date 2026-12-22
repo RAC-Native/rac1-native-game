@@ -87,6 +87,7 @@
 #include <game/ovl/veldin_mobys.h>  // (movie_play: the testing switch RAC1_MULTIHERO_MOVIE_AT)
 #include <game/lib/movie_player.h>  // (a room's movie shown, 15.19)
 #include <runtime/ipu/movie_hw.h>
+#include <game/enhance/movie_subtitles.h>
 #include <host/dualsense.h>
 #include <host/host_input.h>
 #include <host/quick_rings.h>
@@ -1766,6 +1767,13 @@ void visibomb_zones(uint32_t m) {
     if (draw) draw_callback_add(class832_draw_addr(), m);
 }
 
+bool transfer_actor(uint32_t from, uint32_t to) {
+    const auto actor = static_cast<rac::PlayerId>(g.upd_player - 1);
+    if (!g.activities.retarget(actor, from, to)) return false;
+    std::printf("[actor] player=%d class=%d arrived\n", g.upd_player, int(lh(from + 0xa6)));
+    return true;
+}
+
 void interaction_end() {
     const uint32_t m = std::exchange(g.interaction, 0u);
     if (!m) return;
@@ -1777,7 +1785,13 @@ void interaction_end() {
         g.activities.start(actor, m, flight ? rac::Audience::owner : rac::Audience::everyone))
         std::printf("[actor] player=%d class=%d started\n", g.upd_player, int(lh(m + 0xa6)));
     if (g.activities.owner(m) != actor) return;
-    if (state == 0 || state >= 0xfd || (!flight && state != 2 && state != 3) ||
+    // The original glow callback wrote the first hero's hidden bit after
+    // drawing. Apply its threshold once in the traveller's simulation step.
+    if (!flight && (g.before_state == 3 || g.before_state == 4)) {
+        const auto radius = lwc1(lwu(m + 0x78) + (lh(m + 0xa6) == 318 ? 0x3c : 0x34));
+        hero_view().byte_20a5 = state != 1 && radius < u2f(0x3f266666u);
+    }
+    if (state == 0 || state >= 0xfd || (!flight && state != 2 && state != 3 && state != 4) ||
         (flight && (state == 1 || state == 9) && !lwu(activity_fade(m)))) {
         std::printf("[actor] player=%d class=%d released state=%d\n", g.upd_player, int(lh(m + 0xa6)), state);
         g.activities.release(actor);
@@ -2096,7 +2110,7 @@ void moby_update_hook(uint32_t m) {
             std::getenv("RAC1_MULTIHERO_POKITARU"))
             std::printf("[actor] fighter context=%d gap=%.2f pilot=%u triangle=%d state=%u\n", g.upd_player,
                         moby_sphere_gap(m, hero_view().moby), unsigned(inventory_view().owned[7]),
-                        int(lwu(0x13cae4) & 16), lbu(m + 0x20));
+                        int(lwu(0x13cae4) & 16), int(lbu(m + 0x20)));
         g.interaction = m;
         g.before_state = lbu(m + 0x20);
         g.fade_before = lwu(OV(0x0015f3fc));
@@ -2635,8 +2649,8 @@ bool player_hero_pos(int number, float out[3]) {
 }
 void room_movie_end(const char* why) {
     if (!g.rm.on) return;
-    std::fprintf(stderr, "[multihero] game frame %llu: player %d's movie %d (shown in the room) ended after %u of %u frames: %s\n", g.game_frame,
-                 g.rm.owner, g.rm.n, g.rm.elapsed, g.rm.frames, why);
+    std::fprintf(stderr, "[multihero] game frame %llu: player %d's movie %d (shown in the room) ended after %u of %u frames: %s (%llu pictures)\n", g.game_frame,
+                 g.rm.owner, g.rm.n, g.rm.elapsed, g.rm.frames, why, static_cast<unsigned long long>(g.rm.shown));
     if (g_moby_held == g.rm.moby) g_moby_held = 0;
     if (g.rm.open) movie_player_close();
     {
@@ -2714,7 +2728,12 @@ bool room_movie_play(uint32_t sector, uint32_t size, uint32_t track, int32_t n) 
     g.rm.n = n;
     g.rm.frames = static_cast<uint32_t>(secs * 60.0 + 0.999);
     g_moby_held = moby;
+    // The movie fixture skips the initial level movies, then exercises
+    // real decoding for this clip on both peers.
+    const bool decoding = movie_hw_enabled();
+    if (g.movie_testing && std::getenv("RAC1_MULTIHERO_MOVIE_DECODE")) movie_hw_enable(true);
     g.rm.open = movie_player_open(sector, size, static_cast<int32_t>(track));
+    movie_hw_enable(decoding);
     g.rm.fps = g.rm.open && movie_hw_fps() > 0.0 ? movie_hw_fps() : fps;
     g_room_movie_on.store(true, std::memory_order_relaxed);
     g_room_movie_mine.store(room_movie_mine(), std::memory_order_relaxed);
@@ -2752,7 +2771,9 @@ void room_movie_step() {
         }
         if (got && !r.pic.empty()) {
             if (mine) {
-                movie_hw_show(r.pic, movie_hw_width(), movie_hw_height());
+                const double time = double(r.shown - 1) / r.fps;
+                movie_hw_show(movie_subtitles_picture(r.pic, movie_hw_width(), movie_hw_height(), time),
+                              movie_hw_width(), movie_hw_height());
             } else {
                 const std::lock_guard<std::mutex> lock(g_room_screen_mutex);
                 g_room_screen.rgba = r.pic;
@@ -4525,20 +4546,23 @@ void pokitaru_replay() {
     if (!test || g.ex.empty() || !g.ex.front().placed_now() || lw(0x15ed84) != 11) return;
     const auto at = g.ex.front().since_place;
     const int pilot = *test == '1' ? 1 : 2;
-    const bool jet = at == 90 || at == 93;
+    const bool jet = at >= 90 && at <= 94;
     const bool pad = at == 200 || at == 225;
     if (jet || pad) {
         const int actor = jet ? pilot : 3 - pilot;
         const int cls = jet ? 1242 : 318;
         for (auto m = lwu(OV(0x15ffd8)); m < lwu(OV(0x15ffdc)); m += kMobySize) {
-            if (lh(m + 0xa6) != cls || lbu(m + 0x20) >= 0xfd) continue;
+            if (lh(m + 0xa6) != cls || lbu(m + 0x20) != 1) continue;
             const auto pv = lwu(m + 0x78);
             if (!jet && (lw(pv) < 0 || (lhu(m + 0x34) & 1))) continue;
             players_run_as(actor, [&] {
-                if (at == 90 || at == 200) {
+                if (jet || at == 200) {
                     if (jet) inventory_view().owned[7] = 1;
                     hero_place(m + 0x10, m + 0x40, -1, 1);
                     hero_view().pos.z = hero_view().pos.z + 0.2f;
+                    // Boarding compares fixed-point collision bounds. A warp
+                    // immediately before the pass must refresh them as well.
+                    if (jet) moby_update_transform_kept(hero_view().moby);
                 }
                 if (at != 200) sw(0x13cae4, lwu(0x13cae4) | 0x10);
                 std::printf("[actor] replay frame=%llu player=%d class=%d state=%u contact=%d\n",
@@ -4548,7 +4572,8 @@ void pokitaru_replay() {
         }
     }
     if (at >= 90 && at <= 650 && at % 60 == 0) {
-        std::printf("[actor] replay frame=%llu view=%d states=%d,%d\n", at, g.view, hero_state_of(1), hero_state_of(2));
+        std::printf("[actor] replay frame=%llu view=%d states=%d,%d hidden=%d,%d\n", at, g.view, hero_state_of(1), hero_state_of(2),
+                    int(lbu(kHero + 0x20a5)), int(g.ex.front().ctx[1][0x20a5]));
     }
 }
 
@@ -4654,6 +4679,7 @@ void turn_on(const char* how) {
     g_draw_callback_hook = draw_callback_hook;
     g_visibomb_zones = visibomb_zones;
     g_visibomb_noise = [] { return g.outside_zone[g.view - 1]; };
+    g_transfer_actor = transfer_actor;
     g_ship_draw_hook = ship_draw_hook;
     g_vehicle_fade_hook = vehicle_fade;
     g_menu_leave_hook = menu_leave_hook;
@@ -5984,6 +6010,7 @@ void players_go_alone(int keep) {
     g_visibomb_zones = nullptr;
     g_visibomb_noise = nullptr;
     g.outside_zone.fill(0);
+    g_transfer_actor = nullptr;
     g_ship_draw_hook = nullptr;
     g_vehicle_fade_hook = nullptr;
     g_hero_lost_hook = nullptr;
