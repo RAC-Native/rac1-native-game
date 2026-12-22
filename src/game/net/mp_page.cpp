@@ -155,7 +155,8 @@ void do_join(const char* address) {
 }
 // ---- U5: this machine's multiplayer settings and its recent games (multiplayer-menus.md U5) ----
 // <config>/multiplayer.txt (RAC1_MP_FILE instead): "name <name>", "relay <@host[:port]>", "server <the online list's
-// address>" (none: the project's), "public 1" (a game opened is on that list), "recent code <code>",
+// address>" (none: the project's), "public 1" / "public 0" (a game opened is on that list, or for friends with its code; no line: public,
+// so that two players see each other's games without a code), "recent code <code>",
 // "recent address <address>" (the last five joined, newest first). RAC1_NET_NAME / RAC1_NET_RELAY still win.
 struct Recent {
     bool code = false;  // a code, else an address
@@ -180,13 +181,14 @@ void prefs_write() {
     o << "name " << p.name << "\n";
     if (p.relay[0] != 0) o << "relay " << p.relay << "\n";
     if (p.server[0] != 0) o << "server " << p.server << "\n";
-    if (p.listed) o << "public 1\n";
+    o << "public " << (p.listed ? 1 : 0) << "\n";
     for (const Recent& r : g_recent) o << "recent " << (r.code ? "code " : "address ") << r.what << "\n";
 }
 void prefs_read() {
     if (g_prefs_read) return;
     g_prefs_read = true;
     Lobby& p = lobby();
+    p.listed = true;
     std::ifstream in(prefs_file());
     std::string line;
     while (std::getline(in, line)) {
