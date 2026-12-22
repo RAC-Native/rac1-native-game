@@ -1,8 +1,10 @@
 # Membership and repair, phase 2
 
-RAC1 requires `rac1.atomic` and enables engine stream generations. The engine
-gitlink is `1793c0c`. With generations off the previous enrollment and wire
-formats remain the defaults.
+RAC1 requires `rac1.atomic2` and enables engine stream generations. The
+engine gitlink is `a516e4e`, including v0.1.13. Other games keep their wire
+format and behavior. Only generation-bound streams can dismiss a peer from
+room zero. The game merges dev through `75d1633d` and the engine pin from
+`7560ec56`. The online Options grid follows each machine's own preference.
 
 ## Protocol
 
@@ -10,12 +12,13 @@ formats remain the defaults.
   stream epochs, including for guest-led Shared rooms. Each room leader uses
   the low 16 bits for fresh bindings and refuses to wrap. A probe carries
   a nonce and planet. An offer echoes the nonce, returns a binding and pins
-  the roster revision. The leader records the load counter and expiry. Each
-  end enforces ten seconds on its own monotonic clock. The returned hashes
-  accept the offer before explicit running-slot admission. Guest-to-guest
+  the leader's and applicant's slots, including local pad indices. Both
+  sides check a ten-second offer lifetime on their own clocks. The leader
+  checks the load counter too. A valid reply can queue behind a transfer.
+  Slot ownership and generation are checked again before admission. Guest-to-guest
   rooms require block relay on both connections.
 * The leader holds tick T for initial enrollment, a drop-in or a repair.
-  It pins the roster, clock, card image, sound table, page hash, native
+  It pins each participant, clock, card image, sound table, page hash, native
   player state and last applied action. Incumbents receive a join notice at
   the same fence. The leader keeps each encoded payload immutable. The
   per-recipient limit is 128 MiB with four outstanding 48 KiB chunks.
@@ -23,37 +26,127 @@ formats remain the defaults.
   after ten seconds without progress or a hard budget of 15 seconds plus
   one second per MiB.
 * Participants check the sender, binding, transaction, schema, lengths,
-  digest, level, revision, game tick, card structure, player bindings and
+  digest, level, slots, game tick, card structure, player bindings and
   page indices. The frame thread waits on graphics before swapping a page
   journal. It keeps the old pages and native snapshots until a decision.
   The game checks the canonical EE and scratchpad hash after import and
   after installing the native components. The manifest digest identifies
   the exact bytes acknowledged. These are consistency checks, not proof
   against a malicious participant.
-* Ready is retried every half second. A leader can answer repeated ready
-  messages for the last committed transaction on each binding. A refusal,
-  departure, roster change, corrupt payload, timeout or lost session can
-  abort the attempt. The game restores the journal and prior state before
-  it exits. A failed room dissolves into solo play. A coupled failure uses
-  the existing local exit path. Recovery remains an explicit player action.
+* Ready is retried every half second. A final confirmation round checks
+  liveness after all installs. The leader answers a retry of the latest
+  committed decision for that binding. A new connection does not alter a
+  pending transfer. A repair can lose a guest and commit for the remainder.
+* Existing players stage a newcomer's inventory, settings and sound until
+  commit. A failed admission withdraws its slot event, including when that
+  event races the departure. The leader discards the staged bytes, releases
+  T and continues with the remaining players. A joining process that has
+  already installed restores its page journal and native state on abort.
+  Leader loss still ends the stream. There is no host migration.
 * The full 64-bit event cursor travels in the snapshot and reliable actions.
   The input record carries its five-bit projection with at most 24 pending
   events. The receiver waits for every action in the range before applying
   any of them. A baseline includes its applied prefix and replays the
   pending suffix. Closing and rejoining clear room-local repair bookkeeping.
 
-## Reproduction and limits
+## Saves after the phase 2 review
 
-Use the candidate build and pinned dev baseline described below. Keep the
-same private directories, memory and time limits and heavy-flock lanes.
+A private menu can prepare two pictures of the same frame. The first
+preparation starts a summary read in world RAM. A second call used to
+advance the same save operation in the menu's private RAM, queuing the
+write on a card machine that never runs. The real card then returned the
+missing summary for slot 0 (error 22) as the result of the write. World
+hooks now run once, before the menu swaps its RAM in, including when the
+live background is disabled. The original guest and host menu frames
+3100 and 3250 overlap the synchronized save at tick 720.
+
+The virtual command result is independent of local export. A local error
+produces a translated toast on the affected machine. A completed session
+rebinds the physical card to that player's selected slot. Circle leaves
+autosave off. The first solo autosave writes all planet blocks before the
+usual incremental update, even for an empty slot. Leaving alone does not
+write anything. A failed join keeps the previous solo destination.
+
+## Reproduction
+
+Use a Release build with dev tools, network lobby, local generated sources
+and unit tests. Use the same options on dev `75d1633d` with its own gitlink.
+Use private XDG directories, the build and game lanes of heavy-flock, and
+a time and memory limit. The commands below run inside those wrappers.
 
 ```bash
-ninja -C "$T/game" -j2 rac1-native membership_test save_system_test save_r1s_test
-ctest --test-dir "$T/game" -V -R 'membership_test|save_(system|r1s)_test'
+ninja -C "$T/game" -j2 rac1-native membership_test libmc_test save_system_test save_r1s_test
+ctest --test-dir "$T/game" -V -R 'libmc_test|membership_test|save_(system|r1s)_test'
 ctest --test-dir "$T/net" --output-on-failure
 "$T/control/control_test"
-python3 tests/net/online_profiles.py "$T/game/rac1-native" assets --case cancel
+bash "$ENGINE/tests/ps2/run.sh" "$ENGINE"
+python3 tests/net/interruptions.py "$T/game/rac1-native" assets "$T/interrupt" --rounds 5
+python3 tests/net/interruptions.py "$T/game/rac1-native" assets "$T/invalid" --rounds 1 --stages invalid
+python3 tests/net/online_profiles.py "$T/game/rac1-native" assets --baseline "$T/dev/rac1-native"
+for c in write-failure resume; do
+    python3 tests/net/online_profiles.py "$T/game/rac1-native" assets --case "$c"
+done
 ```
+
+The interruption harness uses fresh game processes over loopback. A
+headless gate pauses one process at the requested boundary for at most
+four seconds. The driver kills it at a seeded random offset or releases it
+after a fourth player connects. For a repair, the leader requests a real
+baseline at a quiet tick. Each survivor must execute the entire interval
+from the held tick once and agree on the next three checksum samples.
+The invalid case sends a truncated player inventory. The card tests use
+a real filesystem obstruction so write errors also occur when run as root.
+
+## Review validation, 22 December 2026
+
+The candidate contained the game sources in `db28b3e3`. Its build stamp
+is `09b0f917`, the parent at compile time. Later changes are test and
+documentation updates only. All counted process runs used the same binary.
+Tests ran on Linux with isolated homes and real processes over loopback.
+They do not establish WAN behavior or physical controller behavior.
+
+| Case | Co-op passes | Shared passes |
+| --- | ---: | ---: |
+| Kill before sending the baseline | 5 | 5 |
+| Kill on first chunk | 5 | 5 |
+| Kill after installing | 5 | 5 |
+| Kill before the final confirmation reply | 5 | 5 |
+| Fourth connection during admission | 6 | 5 |
+| Kill a repair recipient | 5 | 5 |
+| Truncated joining inventory, additional test | 1 | 1 |
+
+All 61 qualifying interruptions and both malformed joins kept the survivors
+in sync. Rechecking the process logs covered 22,940 individual executed
+ticks and 444 hash samples. The main four rounds used seed 781347. The
+first batch used 231222 with the fourth-player cases first. A Shared client
+missed the overlap while booting, so that attempt was excluded. The two
+extra fourth-player runs used 23722. The harness now preloads client four
+with `stdbuf` and uses SIGSTOP and SIGCONT before it starts networking.
+An earlier pilot also exposed a race in launch order. Now the first guest
+must commit before the newcomer can connect.
+
+The additional `write-failure` case blocked only the Italian guest's slot.
+Both games completed the virtual write with error 0. Only the guest got the
+local error, and its recovery file remained available. The `resume` case
+saved an empty slot and reloaded it from a new process in each format.
+Circle showed the notice and left the command idle in both formats.
+
+Engine network tests passed 31/31. Control, PS2 memory, sound bank and
+memory card tests passed. The four targeted RAC1 CTests passed, including
+1,000 randomized membership cycles with 2,000 commits and 1,807 expected
+aborts. Separate scripted Co-op and Shared cases deliberately inject a
+mismatch at tick 780 to test repair. Their repair commits precede ticks
+788 and 789 respectively.
+
+All 13 process cases passed with the original overlapping menu schedule.
+The guest reloaded both its normal R1S slot and its recovery file in Italian.
+Against dev `75d1633d` with its gitlink `3e4cfa9`, the 2,830-frame offline
+trace (185,557,440 bytes) and the frame 2,780 dump (33,570,816 bytes)
+matched byte for byte. The cancellation test verified that the host ran
+the withdrawn tick once and the rejected guest never ran it. The stall
+test intentionally exercised the emergency exit from a frozen simulation.
+
+## Earlier phase 2 results, before review
 
 * Engine networking passed 31/31 and control passed. The rooms test includes
   1,000 randomized cycles with the same four loopback sessions, same numeric
@@ -149,8 +242,8 @@ console preference writes, so the console file check alone is insufficient.
 Initial overlapping runs of coop-save and shared-save reported card error 22
 while the private menus were open. The independent pause exports succeeded.
 An isolated card write and the combined runs with the menu opened after
-the virtual command succeeded. Simultaneous operation on the card path remains
-unverified. Shared R1S passed in both orders.
+the virtual command succeeded. The review fix above restores the original
+overlap. Shared R1S passed in both orders.
 
 All twelve cases above passed in the final step A runs. The following notes describe the earlier build.
 
