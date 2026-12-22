@@ -8,8 +8,16 @@
 #include <cstdlib>
 #include <string>
 
+namespace rac1 {
+int g_fur = [] {
+    const char* v = std::getenv("RAC1_FUR");
+    return v != nullptr && std::atoi(v) != 0 ? 1 : 0;
+}();
+}  // namespace rac1
+
 namespace rac1::fur {
 namespace {
+bool g_on = false;  // (g_fur, for the whole of a frame)
 
 // orig: (none) — enhancement: a groom's file
 rac::fur::Groom load(const char* name) {
@@ -33,11 +41,17 @@ rac::fur::Groom load(const char* name) {
 }  // namespace
 
 // orig: (none) — enhancement (fur.h)
+bool begin_frame() {
+    const bool on = g_fur != 0, changed = on != g_on;
+    g_on = on;
+    return changed;
+}
+
+// orig: (none) — enhancement (fur.h)
 const Settings& settings() {
     static const Settings s = [] {
         Settings r;
-        const char* v = std::getenv("RAC1_FUR");
-        r.on = v != nullptr && std::atoi(v) != 0;
+        const char* v;
         if ((v = std::getenv("RAC1_FUR_LENGTH")) != nullptr) r.length = std::clamp(static_cast<float>(std::atof(v)), 0.0f, 10.0f);
         if ((v = std::getenv("RAC1_FUR_SHELLS")) != nullptr) r.most = std::clamp(std::atoi(v), 4, 64);
         if ((v = std::getenv("RAC1_FUR_LOOK")) != nullptr) {
@@ -52,7 +66,7 @@ const Settings& settings() {
 
 // orig: (none) — enhancement (fur.h)
 const rac::fur::Groom* groom_of(int o_class) {
-    if (!settings().on || o_class != 0) return nullptr;
+    if (!g_on || o_class != 0) return nullptr;
     static const rac::fur::Groom hero = load("hero.txt");
     return hero.empty() ? nullptr : &hero;
 }

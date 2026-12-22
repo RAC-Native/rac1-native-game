@@ -2207,6 +2207,7 @@ void mrp_moby_begin_frame(bool title, bool menu_mode, bool title_menu) {
     } else {
         if (!init_gl()) return;
     }
+    const bool fur_new = fur::begin_frame();  // (Ratchet's Fur turned on or off: the classes made again below)
     const int id = moby_level_id();
     const int guest = g_mrp_guest_class.load();  // (the free hoverboard's class asked for after the level's load: loaded again with it)
     const bool guest_new = guest >= 0 && guest != g_level.guest_key && guest / 10000 != id;
@@ -2223,7 +2224,7 @@ void mrp_moby_begin_frame(bool title, bool menu_mode, bool title_menu) {
         mix(lwu(OV(0x00197300) + cb * 4));
         mix(lhu(OV(0x00197a00) + cb * 2));
     }
-    if (g_level.loaded && h != g_level.table_hash) {
+    if (g_level.loaded && (h != g_level.table_hash || fur_new)) {
         g_level.table_hash = h;
         g_level.by_ptr.clear();
         g_level.miss.clear();
