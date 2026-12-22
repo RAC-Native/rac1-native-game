@@ -1,3 +1,4 @@
+#include <game/ovl/checkpoint_observer.h>
 // Ported overlay code: the gameplay frame (0x297f78) and the overlay's empty debug hooks.
 //. Callees not ported (or not yet proven with the oracle) are TODO_PORT.
 #include <game/hero/hero.h>
@@ -210,7 +211,7 @@ void gameplay_frame() {
     if (on(1)) {
         RAC1_PROF_ZONE(kGameHero);
         bug_fixes_faucet_ride();  // enhancement: Bug Fixes, fix 2 (the faucet's ride kept off its origin)
-        hero_frame_update();
+        if (!g_primary_down || !g_primary_down()) hero_frame_update();
     }
     if (on(1)) advanced_aim_after_hero();
     prof_mark(OV(0x00161008), 7);

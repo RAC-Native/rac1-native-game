@@ -19,7 +19,8 @@ parser.add_argument("game", type=Path)
 parser.add_argument("assets", type=Path)
 parser.add_argument("--baseline", type=Path)
 CONTACTS = ["g34-guest", "g34-host", "orxon-guest", "orxon-host"]
-ACTIVITIES = CONTACTS + ["shared-slot", "flight-guest", "flight-host", "ship-map", "scene", "kerwan", "movie"]
+RESPAWNS = ["respawn-host", "respawn-guest"]
+ACTIVITIES = RESPAWNS + CONTACTS + ["shared-slot", "flight-guest", "flight-host", "ship-map", "scene", "kerwan", "movie"]
 TRAVEL = ["shared-flight-guest", "shared-flight-host", "shared-map-back", "guest-consent"]
 CASES = ACTIVITIES + TRAVEL + [
     "planet-order", "consent", "coop", "shared", "saves", "kill", "stall", "gaspar", "planet", "three",
@@ -473,7 +474,11 @@ def activity(root, case):
             d = root / str(i)
             script = "2550:host" if i == 0 else f"2760:join:127.0.0.1:{udp}"
             options = {}
-            if case in CONTACTS:
+            if case in RESPAWNS:
+                if i == 0 and visitor == 2:
+                    script = "2550:host-free"
+                options.update(GOTO="1@100", MULTIHERO_CHECKPOINT=visitor, MULTIHERO_COUNTDOWN=25)
+            elif case in CONTACTS:
                 if i == 0 and visitor == 2:
                     script = "2550:host-free"
                 options.update(GOTO="6@100" if case.startswith("g34-") else "10@100",
@@ -493,7 +498,14 @@ def activity(root, case):
             log = finish(proc, d)
             check("out of sync" not in log and "failed:" not in log and "player 2 placed:" in log,
                   "activity diverged or player missing", log)
-            if case in CONTACTS:
+            if case in RESPAWNS:
+                marks = dict(re.findall(r"\[respawn\] record=(\d) at=([\d.,-]+)", log))
+                restored = re.findall(rf"\[respawn\] player={visitor} source=(\S+) at=([\d.,-]+) health=[1-9] state=0", log)
+                check(len(marks) == 2 and marks["1"] != marks["2"] and
+                      restored == [("checkpoint", marks[str(visitor)]), ("partner", marks[str(3-visitor)])] and
+                      log.count(f"[respawn] settled={visitor} alive=1 grounded=1") == 2,
+                      "wrong personal checkpoint or unsafe airborne fallback", log)
+            elif case in CONTACTS:
                 actor = 3 - visitor
                 check(f"scene actor={actor} audience=everyone" in log and "applied=0" not in log,
                       "wrong scene actor or missing contact effect", log)

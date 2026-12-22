@@ -2,6 +2,10 @@
 #include <game/boot/front_end.h>
 #include "players.h"
 #include <rac/core/player_activity.h>
+#include <rac/core/respawn.h>
+#include <game/ovl/checkpoint_observer.h>
+#include <game/ovl/checkpoint.h>
+#include <game/collision/collision.h>
 #include <game/ovl/variants_l10.h>
 #include <rac/net/coop.h>
 #include <game/hero/inventory.h>
@@ -306,7 +310,11 @@ struct Player {
     bool placed_now() const { return moby != 0 && ctx[1].size() == kHeroSize; }
 };
 
+using SpawnPose = std::array<float, 4>; // x, y, z, yaw
+using Trails = std::array<rac::RespawnTrail<SpawnPose>, kMaxPlayers>;
+
 struct State {
+    Trails trails{};
     int on = -1;  // -1 not read yet
     uint32_t at[kCount] = {};     // each range's EE address on this level (0: not translatable, left out)
     std::vector<Player> ex;       // the extra players (players 2..), in number order
@@ -479,6 +487,7 @@ void drop_old_level() {
         }
     if (g.activity_level != loads) {
         g.activities.clear();
+        g.trails = {};
         g.outside_zone.fill(0);
         g.activity_level = loads;
         g.interaction = 0;
@@ -1466,19 +1475,109 @@ void revive_ctx_from_place(Player& p, bool p1_dead) {
     }
     p.ctx[1][0x20b1] = 0;  // (the respawn flag: the living one's is clear)
 }
-// after the extra players' frames: a lost hero while another lives. A lost extra player is put back beside player 1 when
-// player 1 lives; a lost player 1 beside the first living extra player (by number). Lost with no one to join: the
-// original's restart (player 1's flag), the extra players placed after it; told once a change
 int32_t ctx_health(const Player& p) {
     int32_t h = 0;
     if (p.ctx[1].size() == kHeroSize) std::memcpy(&h, p.ctx[1].data() + 0x22a8, 4);
     return h;
 }
 bool ctx_lost(const Player& p) { return p.ctx[1].size() == kHeroSize && p.ctx[1][0x20b1] != 0; }
+constexpr unsigned kSettle = 10;
+bool sane_pose(const SpawnPose& p) {
+    for (auto v : p) if (!std::isfinite(v) || std::abs(v) > 100000.f) return false;
+    return true;
+}
+SpawnPose pose_at(uint32_t pos, uint32_t rot) {
+    return {lwc1(pos), lwc1(pos+4), lwc1(pos+8), lwc1(rot+8)};
+}
+SpawnPose current_pose() { return pose_at(hero_view().pos.ee_addr(), hero_view().rot.ee_addr()); }
+float separation(const SpawnPose& a, const SpawnPose& b) {
+    const auto x = a[0]-b[0], y = a[1]-b[1], z = a[2]-b[2];
+    return x*x + y*y + z*z;
+}
+bool normal_hero(int n) {
+    return hero_view().health > 0 && !hero_view().respawn && !hero_view().form &&
+           !g.activities.current(rac::net::coop_player_id(n));
+}
+void remember_ground(int n) {
+    if (!g.scene_play) return;
+    const auto pose = current_pose();
+    const auto h = hero_view();
+    const bool safe = normal_hero(n) && !h.move_mode && !h.swinging && !h.substate && !h.half_30e &&
+                      !h.platform_moby && !h.word_2fc && h.ground_normal.z > .85f &&
+                      std::abs(pose[2] - h.ground_z) < .1f && sane_pose(pose);
+    g.trails[n-1].sample(safe, pose, kSettle, 1.5f, separation);
+}
+
+// Check the centre and the footprint again. The level may have changed
+// since recording the pose. Never accept a moby, a ledge or a hazard.
+bool safe_floor(SpawnPose p) {
+    if (p[2] <= lwc1(OV(0x15f638))) return false;
+    for (const auto& d : {SpawnPose{}, SpawnPose{.33f}, SpawnPose{-.33f}, SpawnPose{0,.33f}, SpawnPose{0,-.33f}}) {
+        Vec4 a{p[0]+d[0], p[1]+d[1], p[2]+.65f, 1.f}, b = a;
+        b.z = p[2] - .65f;
+        if (!segment_collide_v(a, b, 2, hero_view().moby, nullptr) || coll_hit_moby() ||
+            coll_hit_normal().z < .85f || std::abs(coll_hit_point().z - p[2]) > .35f) return false;
+        const int surface = sub_001f35d8();
+        if (coll_hit_flags_signed() <= 0 || surface == 0 || surface == 3 || surface == 0xb || surface == 0xd) return false;
+    }
+    Vec4 a{p[0], p[1], p[2]+.15f, 1.f}, b = a;
+    b.z += 1.6f;
+    return !segment_collide_v(a, b, 2, hero_view().moby, nullptr);
+}
+
+void write_pose(uint32_t pos, const SpawnPose& pose) {
+    V(pos) = Vec4{pose[0], pose[1], pose[2], 1.f};
+    V(pos+16) = Vec4{0.f, 0.f, pose[3], 0.f};
+}
+
+// The living player is in place and p holds the lost one, also when the
+// caller exchanged the roles to bring back player 1. Never inherit a
+// partner's vehicle, magnetic gravity, rail or swingshot state.
+bool revive_after_death(Player& p, bool first, int survivor = 1) {
+    if (!g.scene_play) {
+        revive_ctx_from_place(p, first);
+        return true;
+    }
+    const int n = first ? 1 : p.number;
+    const int other = first ? p.number : survivor;
+    auto& own = g.trails[n-1];
+    const auto& partner = g.trails[other-1];
+    const auto target = current_pose();
+    auto pose = own.checkpoint;
+    const char* source = "checkpoint";
+    if (!pose || !safe_floor(*pose)) {
+        source = "partner";
+        pose = partner.nearest(target, separation, safe_floor);
+    }
+    if (!pose) {
+        source = "own";
+        pose = own.nearest(target, separation, safe_floor);
+    }
+    if (!pose && partner.checkpoint && safe_floor(*partner.checkpoint)) {
+        source = "partner-checkpoint";
+        pose = partner.checkpoint;
+    }
+    if (!pose) return false; // retry next tick, never copy an airborne player
+    holds_drop_player(n, "respawned");
+    swap_player(p);
+    if (hero_view().form) hero_mode_exit();
+    hero_view().health = lw(0x15eda0);
+    hero_view().respawn = 0;
+    const auto sp = ee_stack_alloc(32);
+    write_pose(sp, *pose);
+    hero_place(sp, sp+16, 0, 1);
+    ee_stack_free(32);
+    std::printf("[respawn] player=%d source=%s at=%.2f,%.2f,%.2f health=%d state=%d\n", n, source,
+                (*pose)[0], (*pose)[1], (*pose)[2], int(hero_view().health), int(hero_view().state));
+    swap_player(p);
+    own.stable = 0;
+    return true;
+}
+
 void deaths_countdown();
 void deaths_check() {
     if (!g.soft_death) return;
-    if (g.countdown != 0) return deaths_countdown();
+    if (g.scene_play || g.countdown != 0) return deaths_countdown();
     const bool p1_lost = hero_view().respawn != 0;
     int lost = p1_lost ? 1 : 0;  // (a bit by player number - 1)
     for (const Player& p : g.ex)
@@ -1579,7 +1678,7 @@ void deaths_countdown() {
         // each frame stands it up and lays it down again, s2b2. Its hero block, moby record and animation layers put back
         // each frame after the updates: simulation bytes, the same on every machine; RAC1_MULTIHERO_DOWN_HOLD=0 off)
         auto& h = g.p1_hold;
-        if (g.down_hold && flag1 != 0 && !h.on) {
+        if (!g.scene_play && g.down_hold && flag1 != 0 && !h.on) {
             h.m0 = lwu(OV(0x0015ffd8));
             copy_in(kHero, h.hero, kHeroSize);
             copy_in(kAnim, h.anim, kAnimSize);
@@ -1607,12 +1706,13 @@ void deaths_countdown() {
             for (Player& q : g.ex) {  // (put back beside a living player: roles exchanged, as deaths_check)
                 if (q.moby == 0 || ctx_lost(q) || ctx_health(q) <= 0) continue;
                 swap_player(q);
-                revive_ctx_from_place(q, true);
+                const bool back = revive_after_death(q, true);
                 swap_player(q);
+                if (!back) continue;
                 ++g.deaths[1];
                 g.down_at[1] = 0;
                 g.p1_hold.on = false;
-                std::fprintf(stderr, "[multihero] game frame %llu: player 1 back beside player %d after the countdown (%llu times)\n",
+                std::fprintf(stderr, "[multihero] game frame %llu: player 1 returned with player %d after the countdown (%llu times)\n",
                              g.game_frame, q.number, g.deaths[1]);
                 break;
             }
@@ -1621,11 +1721,20 @@ void deaths_countdown() {
     const bool p1_alive = g.down_at[1] == 0 && lbu(kRespawn) == 0 && hero_view().health > 0;
     for (Player& p : g.ex) {
         if (p.moby == 0 || !ctx_lost(p) || g.game_frame - g.down_at[p.number] < g.countdown) continue;
-        if (!p1_alive) continue;  // (beside player 1 only: revive_ctx_from_place's place; player 1 down too waits)
-        revive_ctx_from_place(p, false);
+        bool back = p1_alive && revive_after_death(p, false);
+        if (!back && g.scene_play) {
+            for (auto& q : g.ex) {
+                if (&q == &p || !q.placed_now() || q.gone || ctx_lost(q) || ctx_health(q) <= 0) continue;
+                swap_player(q);
+                back = revive_after_death(p, false, q.number);
+                swap_player(q);
+                if (back) break;
+            }
+        }
+        if (!back) continue;
         ++g.deaths[p.number];
         g.down_at[p.number] = 0;
-        std::fprintf(stderr, "[multihero] game frame %llu: player %d back beside player 1 after the countdown (%llu times)\n",
+        std::fprintf(stderr, "[multihero] game frame %llu: player %d returned after the countdown (%llu times)\n",
                      g.game_frame, p.number, g.deaths[p.number]);
     }
 }
@@ -3058,6 +3167,7 @@ void extra_heroes() {
             }
             if (p.moby != 0) {
                 leave_activity(p.number);
+                g.trails[p.number-1] = {};
                 holds_drop_player(p.number, "left");
                 retire(p);
             }
@@ -3085,6 +3195,7 @@ void extra_heroes() {
         g.respawn_want = 0;  // (a stale request never loses a later hero)
         return;
     }
+    remember_ground(1);
     board_note();  // (F4c: a boarding asked in player 1's own hero frame, after the moby pass: player 1's)
     Player& first = g.ex.front();  // (the testing switches count player 2's frames)
     if (g.goto_level >= 0 && first.moby != 0 && first.since_place == g.goto_at) {  // (testing: a level change on every machine at the same frame, 40)
@@ -3126,7 +3237,7 @@ void extra_heroes() {
         g_frame_player = p.number;  // (also whose jets a spawn makes; testing: the queries' callers, 14.15)
         pad_read_packet(kPad, p.packet, 6);  // (the player's pad state, from its packet)
         // Keep polling each wheel and HUD during a shared quick-select pause.
-        if (!online::wheel_pause) {
+        if (!online::wheel_pause && !(g.scene_play && g.down_at[p.number])) {
             if (hero_view().state != 0x1d && hero_view().state != 0x32) help_hint_update();
             advanced_other_hero_frame();
         }
@@ -3136,6 +3247,7 @@ void extra_heroes() {
             hud_update(1);
         }
         if (players_local_count() >= 2 || p.number == players_pad_player()) advanced_other_vibration();  // (his pad's, 20.6)
+        remember_ground(p.number);
         g_frame_player = 0;
         queue_own(p, queued);
         if (lw(OV(0x0015f630)) != 0 && !g.board_was) {  // (F4c: a boarding asked in this player's hero frame)
@@ -4700,12 +4812,48 @@ void pokitaru_replay() {
     }
 }
 
+void respawn_replay() {
+    static const char* test = std::getenv("RAC1_MULTIHERO_CHECKPOINT");
+    if (!test || g.ex.empty() || !g.ex.front().placed_now()) return;
+    const auto at = g.ex.front().since_place;
+    const int actor = *test == '1' ? 1 : 2;
+    const int before = g.upd_player;
+    if (at == 80 || at == 120) {
+        const int n = at == 80 ? actor : 3-actor;
+        upd_switch(n);
+        checkpoint_save(hero_view().pos.ee_addr(), hero_view().rot.ee_addr());
+        const auto pos = current_pose();
+        std::printf("[respawn] record=%d at=%.2f,%.2f,%.2f\n", n,pos[0],pos[1],pos[2]);
+    }
+    if (at == 160 || at == 280) {
+        if (at == 280) g.trails[actor-1].checkpoint.reset();
+        g.respawn_want |= 1u << (actor-1);
+    }
+    if (at == 305) {
+        // Put the living partner well above the landing spot during the
+        // respawn tick. Never copy their altitude or their active swing.
+        upd_switch(3-actor);
+        hero_view().pos.z = hero_view().pos.z + 7.f;
+        hero_view().swinging = 1;
+    }
+    if (at == 306) {
+        upd_switch(3-actor);
+        hero_view().swinging = 0;
+    }
+    if (at == 230 || at == 360) {
+        upd_switch(actor);
+        std::printf("[respawn] settled=%d alive=%d grounded=%d\n", actor, normal_hero(actor), int(!hero_view().half_30e));
+    }
+    upd_switch(before);
+}
+
 void stage_hook_body(FrameStage stage, bool after) {
     vendor_end_check();
     if (stage == FrameStage::Mobys && !after) {
         projection_of_player_1();
         pokitaru_replay();
         contact_replay(false);
+        respawn_replay();
         expire_view_requests();
     }
     const bool iso = stage == FrameStage::Render && g.isolate && !g_inside && !g_second;
@@ -4795,6 +4943,13 @@ void turn_on(const char* how) {
     g.on = 1;
     g_extra_heroes_hook = extra_heroes;
     g_scene_world_hook = scene_world;
+    g_primary_down = [] { return g.scene_play && g.down_at[1] && !g.restart_pending; };
+    g_player_checkpoint = [](uint32_t c) {
+        const int n = g_frame_player ? g_frame_player : g.upd_player;
+        if (!g.scene_play || !any_placed() || !normal_hero(n)) return;
+        const auto pose = pose_at(c+16, c+32);
+        if (sane_pose(pose)) g.trails[n-1].checkpoint = pose;
+    };
     g_player_contacts = player_contacts;
     g_scene_heroes_hook = scene_heroes;
     g_movie_heroes_hook = movie_heroes;
@@ -6098,6 +6253,17 @@ void players_go_alone(int keep) {
     }
     for (Player& p : g.ex)
         if (p.moby != 0 && !p.gone) retire(p);
+    // Carry only the keeper's pose into the stock checkpoint. The shared
+    // world (objects, story, inventory) stays at its current progress.
+    if (keep >= 1 && keep <= kMaxPlayers && g.activity_level == lvd::registry_loads()) {
+        const auto& cp = g.trails[keep-1].checkpoint;
+        const auto c = OV(0x1bb230);
+        if (cp && lw(c) && safe_floor(*cp)) {
+            write_pose(c+16, *cp);
+            sw(c+0x44, 0);
+            sw(c+0x48, hero_view().moby);
+        }
+    }
     g.ex.clear();
     g.on = 0;
     vibration_context(0, false);
@@ -6112,6 +6278,8 @@ void players_go_alone(int keep) {
     g.apart = false;
     g_extra_heroes_hook = nullptr;
     g_scene_world_hook = nullptr;
+    g_primary_down = nullptr;
+    g_player_checkpoint = nullptr;
     g_player_contacts = nullptr;
     g_scene_busy = false;
     g_scene_heroes_hook = nullptr;
@@ -6135,6 +6303,7 @@ void players_go_alone(int keep) {
     g_draw_callback_hook = nullptr;
     g_visibomb_zones = nullptr;
     g_visibomb_noise = nullptr;
+    g.trails = {};
     g.outside_zone.fill(0);
     g_transfer_actor = nullptr;
     g_ship_draw_hook = nullptr;
@@ -6337,7 +6506,27 @@ struct Take {
     }
 };
 // v8 added profiles, v9 vehicle and teleporter owners, v10 missile timers, v11 Orxon pad cameras.
-constexpr uint64_t kNetStateVersion = 11;
+constexpr uint64_t kNetStateVersion = 12; // personal checkpoints and safe ground
+bool take_trails(Take& t, Trails& trails) {
+    auto read = [&](SpawnPose& p) {
+        for (auto& f : p) {
+            auto v = t.u64();
+            if (v > UINT32_MAX) return false;
+            f = u2f(uint32_t(v));
+        }
+        return t.ok && sane_pose(p);
+    };
+    for (auto& a : trails) {
+        const auto cp = t.u64(), count = t.u64(), stable = t.u64();
+        if (cp > 1 || count > a.ground.size() || stable > kSettle) return false;
+        a = {};
+        a.stable = uint32_t(stable);
+        a.count = size_t(count);
+        if (cp && !read(a.checkpoint.emplace())) return false;
+        for (size_t j = 0; j < count; ++j) if (!read(a.ground[j])) return false;
+    }
+    return t.ok;
+}
 }  // namespace
 
 std::vector<uint8_t> players_net_state([[maybe_unused]] bool include_profiles) {
@@ -6389,6 +6578,13 @@ std::vector<uint8_t> players_net_state([[maybe_unused]] bool include_profiles) {
         put_u64(b, active ? active->entity : 0);
     }
     for (auto outside : g.outside_zone) put_u64(b, outside);
+    for (const auto& a : g.trails) {
+        put_u64(b, a.checkpoint.has_value());
+        put_u64(b, a.count);
+        put_u64(b, a.stable);
+        if (a.checkpoint) for (auto v : *a.checkpoint) put_u64(b, f2u(v));
+        for (size_t j = 0; j < a.count; ++j) for (auto v : a.ground[j]) put_u64(b, f2u(v));
+    }
     put_bytes(b, ee_words_wire_copy(g.uid5_kept));
     // (5: the controls state, as it lies: the hero in place's statics are in the globals, every slot's in its slot, with another
     // player in place (g.upd_player above) player 1's in his slot; the receiver sets the same arrangement. Docs 13.3)
@@ -6438,6 +6634,8 @@ bool players_validate_net_state(const std::vector<uint8_t>& b) {
         if (m && (i > count || m >= 0x02000000 || (m & 15))) return false;
     }
     for (int i = 0; i < kMaxPlayers; ++i) if (t.u64() > UINT32_MAX) return false;
+    Trails trails;
+    if (!take_trails(t, trails)) return false;
     for (int i = 0; i < 3; ++i) t.bytes();
 #ifdef RAC1_NET_LOBBY
     const auto profiles = t.bytes();
@@ -6558,6 +6756,7 @@ bool players_set_net_state(const std::vector<uint8_t>& b) {
                                 fighter(cls) ? rac::Audience::owner : rac::Audience::everyone)) return false;
     }
     for (auto& outside : g.outside_zone) outside = uint32_t(t.u64());
+    if (!take_trails(t, g.trails)) return false;
     g.uid5_kept = t.bytes();
     ee_words_from_wire(g.uid5_kept.data(), g.uid5_kept.size());
     const std::vector<uint8_t> adv = t.bytes(), rings = t.bytes();
@@ -6621,6 +6820,7 @@ void players_net_rejoin(int number) {
         for (std::vector<uint8_t>& c : p->ctx) c.clear();
         p->since_place = 0;
     }
+    g.trails[number-1] = {};
     holds_drop_player(number, "rejoined");
     p->seen = false;
     std::fprintf(stderr, "[multihero] game frame %llu: player %d joins the running game\n", g.game_frame, number);

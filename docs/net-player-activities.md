@@ -91,6 +91,30 @@ heroes remain eligible. The single-player path stays in the level code.
   with no pending transition. The extra context word changes the native
   join and repair snapshot to version 11. Rebuild all peers together.
 
+## Personal respawn
+
+Online, retain one checkpoint pose per hero at the stock checkpoint save
+site. Keep shared object and story progress intact. Sample at most twelve
+on-foot poses per player, separated by 1.5 units after ten consecutive
+grounded ticks. Ignore moving supports, vehicles, special gravity and
+swings. Recheck the centre, four footprint points and overhead clearance
+against the live map at respawn. A valid personal checkpoint takes
+priority. Otherwise try the nearest recorded safe spot to the living
+partner, then personal ground and the partner's checkpoint. If none pass,
+wait for safe footing. The last death still triggers the game restart.
+
+During the countdown skip the downed hero's update. Restoring an old pose
+and animation list while the item's links keep advancing can create a
+cycle during matrix evaluation. Reset the actor via the game's placement
+function and restore their own health and inventory. Drop all remembered
+poses at map change or slot reuse. Include them in admission and repair.
+
+Run `respawn-host` and `respawn-guest` for two distinct saves, a respawn
+command and a second one with a partner lifted off the ground. On real
+levels repeat at a Magneboots wall, during a grind, and on a Swingshot
+before the landing. Check a full death animation and the all-down case.
+The scripted test uses the movement flag and a height offset.
+
 ## Regression
 
 Build with `RAC1_DEVTOOLS=ON`, `RAC1_NET_LOBBY=ON` and `RAC1_UNIT_TESTS=ON`.
@@ -145,7 +169,7 @@ platform ID on both processes. Check both players at the same tick.
   different unlocks, then injects new unlocks and row 3004 collection
   events in both directions. Compare the ship list against the unlock
   flags on both machines. These cases do not exercise manual traversal
-  of every objective or change the teammate revival rule.
+  of every objective.
 * **Rilgar.** A race has shared rivals and a single existing lap counter.
   A cockpit claim alone cannot represent multiple racers. Before enabling
   a group race, track checkpoints per entrant, filter contact with rivals
