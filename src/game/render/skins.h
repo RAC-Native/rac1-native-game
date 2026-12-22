@@ -37,8 +37,9 @@ int worn_slot(int player);
 // as the renderers make it), one per slot: empty when no skin changes it, null for a skin that leaves it alone. Each made
 // once per skin and texture
 std::vector<std::shared_ptr<const Texture>> textures(uint32_t w, uint32_t h, const uint32_t* px);
-// orig: (none) — enhancement: the player (1..4) whose hero `moby` (EE address) is now, 0 none
-int hero_of(uint32_t moby);
+// orig: (none) — enhancement: the player (1..4) whose hero `moby` (EE address, its class) is now, 0 none; a Ratchet that is nobody's
+// hero (the actor of a level's cutscene) counts as this machine's own player
+int hero_of(uint32_t moby, int class_id);
 // orig: (none) — enhancement: the player whose menu is under way (the game's thread): a split screen's own, else this machine's
 int menu_hero();
 

@@ -2493,8 +2493,8 @@ void build_frame() {
     for (uint32_t mi = 0; mi < f.mobys.size(); ++mi) {
         const MrpMoby& m = f.mobys[mi];
         const bool own_view = F.title_menu && m.other_view && !m.rt;
-        // (a hero wearing a skin: skins.h; the Ratchet of the menus' panels, as the hero of the menu's player)
-        const int skin_slot = !skins::on() ? -1 : skins::worn_slot(m.menu_hero != 0 ? m.menu_hero : skins::hero_of(m.moby));
+        // (a hero wearing a skin: skins.h; the Ratchet of the menus' panels, as the hero of the menu's player; a cutscene's, as this machine's)
+        const int skin_slot = !skins::on() ? -1 : skins::worn_slot(m.menu_hero != 0 ? m.menu_hero : skins::hero_of(m.moby, m.class_id));
         CachedMoby* cm = nullptr;
         size_t cm_used = 0;  // (the moby's cached parts kept as they are, each one's room reused: no allocations frame after frame)
         struct Trim {

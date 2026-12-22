@@ -220,7 +220,10 @@ std::vector<std::shared_ptr<const Texture>> textures(uint32_t w, uint32_t h, con
 }
 
 // orig: (none) — enhancement (skins.h)
-int hero_of(uint32_t moby) { return mp::players_hero_number(moby); }
+int hero_of(uint32_t moby, int class_id) {
+    if (const int n = mp::players_hero_number(moby); n != 0 || class_id != 0) return n;
+    return mp::players_pad_player();  // (class 0 is Ratchet's: the actor of a level's cutscene)
+}
 
 // orig: (none) — enhancement (skins.h)
 int menu_hero() { return mp::players_local_count() >= 2 ? mp::players_menu_player() : mp::players_pad_player(); }
