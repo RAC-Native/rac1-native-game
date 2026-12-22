@@ -10,6 +10,8 @@
 #include <runtime/vu/vu1.h>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <cstdio>
@@ -82,6 +84,7 @@ long skip_of(const std::vector<MrpChainInput::Skip>& sk, uint32_t addr) {
 struct Walk {
     const MrpChainInput& in;
     explicit Walk(const MrpChainInput& i) : in(i) {}
+    const bool* stop = nullptr;  // (the reading's: set, the walk ends at the next tag)
     template <class Mem, class OnTag>
     void run(Mem&& mem, OnTag&& on_tag) {
         std::vector<uint32_t> stack;
@@ -91,7 +94,24 @@ struct Walk {
         uint32_t sub_lo = 0, sub_hi = 0, done = 0;
         const int nsubs = std::min(static_cast<int>(in.subs.size()), kMaxSubs);
         auto sub_addr = [&](uint32_t a) { return in_sub && a >= sub_lo && a < sub_hi ? sub_flagged(a, cur) : a; };
-        for (int guard = 0; guard < 200000; ++guard) {
+        // (host, 22/12) a chain that comes back to a tag with nothing called and the same substitute's state loops for good (a
+        // guest's first frames after a join: the reading ran up to the guard, VU1 programs and all, for seconds): Brent's
+        // cycle finding on those tags, the walk ended at the loop's first return
+        uint64_t brent_key = ~0ull, brent_power = 1, brent_lam = 0;
+        for (int guard = 0; guard < 200000 && (stop == nullptr || !*stop); ++guard) {
+            if (stack.empty()) {
+                const uint64_t key = static_cast<uint64_t>(addr) | static_cast<uint64_t>(in_sub) << 32 | static_cast<uint64_t>(drop) << 33 |
+                                     static_cast<uint64_t>(cur + 1) << 34 | static_cast<uint64_t>(done) << 40;
+                if (key == brent_key) {
+                    static std::atomic<int> told{0};
+                    if (told.fetch_add(1) < 8)
+                        std::fprintf(stderr, "[mrp-chain] a frame's chain loops back to its tag at %08x after %llu tags: read up to there\n", addr,
+                                     static_cast<unsigned long long>(brent_lam));
+                    return;
+                }
+                if (brent_lam == brent_power) brent_key = key, brent_power <<= 1, brent_lam = 0;
+                ++brent_lam;
+            }
             int event = 0;  // 1: a substitute starts here, 2: it ended (the real range from here), 3: the real range ended
             if (!in_sub && !drop)
                 for (int k = 0; k < nsubs; ++k)
@@ -207,6 +227,13 @@ public:
         std::unique_ptr<Saved> saved;
         size_t at = 0;
         Walk w(in);
+        // (host, 22/12) a reading that runs over 400 ms is let go: the frame drawn as far as it got. A guest's first frames
+        // after a join had readings of 2 s to a minute (the game's thread waiting on it, the network not pumped, Orxon and
+        // the tests: every thread's stack in net_play.cpp's [stall]); the game goes on, the next frame drawn whole
+        const auto read_from = std::chrono::steady_clock::now();
+        bool too_long = false;
+        uint32_t tags_seen = 0;
+        w.stop = &too_long;
         w.run(
             [&c, &at](uint32_t a, uint32_t) -> const uint8_t* {
                 if (at < c.spans.size() && c.spans[at][0] == a) {
@@ -234,11 +261,23 @@ public:
                     tag_regs_ = saved->tag_regs;
                     saved.reset();
                 }
+                if ((++tags_seen & 63u) == 0 && std::chrono::steady_clock::now() - read_from > std::chrono::milliseconds(400)) {
+                    too_long = true;
+                    std::fprintf(stderr, "[mrp-chain] a frame's reading let go after 400 ms: %u tags read, the last at %08x (qwc %u)\n",
+                                 tags_seen, addr, qwc);
+                    return;
+                }
                 sub_wide_ = in_sub;
                 sub_drop_ = drop;
                 ++frame.tags;
                 const uint8_t sb = in_sub ? static_cast<uint8_t>(cur + 1) : 0;
                 marks(addr, sb, in_sub);
+                // (the effects block's HUD part, MrpChainInput::keep: the substitute's not drawn, the real range's drawn as if alone)
+                sub_skip_ = false;
+                if ((in_sub || drop) && keep_at(addr, sb)) {
+                    if (in_sub) sub_skip_ = true;
+                    else sub_wide_ = sub_drop_ = false;
+                }
                 const bool dry = skip >= 0 && in.skips[static_cast<size_t>(skip)].dry;
                 if (skip >= 0) {
                     if (dry) ++frame.skipped_tags;
@@ -310,6 +349,7 @@ private:
     bool vu_kick_ = false;
     std::vector<bool> skip_started_;
     bool sub_wide_ = false, sub_drop_ = false;
+    bool sub_skip_ = false;  // (a substitute's HUD part: nothing of it drawn, MrpChainInput::keep)
     uint8_t fx_now_ = 0;
     uint32_t fx_id_ = 0;
     bool layer_now_ = false;
@@ -321,6 +361,15 @@ private:
     bool kicks_dropped_ = false;  // a program outside the ranges runs: its kicks read for the GS registers only
     long scr_prim_ = -1;
 
+    // the tag at `addr` in a HUD part (MrpChainInput::keep) of the real chain (sb 0) or of substitute sb - 1
+    bool keep_at(uint32_t addr, uint8_t sb) const {
+        const MrpChainInput& in = *in_;
+        if (in.keep.empty()) return false;
+        auto it = std::upper_bound(in.keep.begin(), in.keep.end(), std::make_pair(sb, addr), [](const std::pair<uint8_t, uint32_t>& k, const MrpChainInput::Keep& r) {
+            return k.first != r.sub ? k.first < r.sub : k.second < r.first;
+        });
+        return it != in.keep.begin() && std::prev(it)->sub == sb && addr >= std::prev(it)->first && addr <= std::prev(it)->last;
+    }
     // the ranges the tag at `addr` is in (`sb`: the substitute's index + 1, 0 the real chain)
     void marks(uint32_t addr, uint8_t sb, bool in_sub) {
         const MrpChainInput& in = *in_;
@@ -414,7 +463,7 @@ void Reader::vif_stream(const uint8_t* p, uint32_t n, uint32_t i) {
 // panels draw with it).
 // orig: (host)
 void Reader::mscal(uint32_t code) {
-    const bool range = (fx_now_ != 0 || vu7_now_) && !sub_drop_;
+    const bool range = (fx_now_ != 0 || vu7_now_) && !sub_drop_ && !sub_skip_;
     kicks_dropped_ = !range;
     ++frame.program_runs;
     vu1::vif1_command(vu_, code, nullptr, [this](const uint8_t* d, uint32_t q) {
@@ -557,7 +606,7 @@ void Reader::vertex_kick(const Vertex& vin, bool draw) {
     if (static_cast<int>(queue_.size()) < need) return;
     // kept: not a kick of program 7's kept batch (the MRP draws the batch from its input), not a kick of a program run only for
     // its GS state, not an effect of a real range a substitute stood in for (the substitute's are drawn)
-    const bool keep = draw && type != 0 && !(vu_kick_ && (vu7_drop_ || kicks_dropped_)) && !(sub_drop_ && fx_now_ != 0);
+    const bool keep = draw && type != 0 && !(vu_kick_ && (vu7_drop_ || kicks_dropped_)) && !(sub_drop_ && fx_now_ != 0) && !sub_skip_;
     if (draw && type != 0 && vu_kick_ && kicks_dropped_) ++frame.dropped_3d;
     if (keep) {
         if (scr_prim_ >= 0) screen_picture();  // (the frame's picture put back before this primitive)

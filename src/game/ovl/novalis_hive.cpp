@@ -1,6 +1,7 @@
 // Novalis's own moby classes, part 2a: the beehive. Header novalis_mobys2.h. Addresses are Novalis's (`orig: L1:`);
 // Novalis-only data is L1_ADDR, the globals the
 // engine shares with Veldin are the level's own (OV).
+#include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/novalis_mobys2.h>
 #include <game/ovl/ovl_common.h>
@@ -11,7 +12,8 @@ namespace rac1 {
 
 // How many of group `group`'s mobys (the list 0x1ab840 / Novalis 0x1abcc0, halfword ids, the last with bit 15) are
 // alive (state byte +0x20 not negative) and, unless `state` is -1, not in state `state`.
-// orig: L1:0x0026e008
+// (Shared: the same code on Blarg, Gaspar, Pokitaru, Hoven, Gemlik, Oltanis, Quartu and Kalebo III.)
+// orig: L1:0x0026e008 L6:0x00267ee8 L9:0x00278c78 L11:0x0027f058 L12:0x00271ff8 L13:0x00264f78 L14:0x00261728 L15:0x002489f0 L16:0x00254900
 int32_t moby_group_count_l1(int32_t group, int32_t state) {
     uint32_t p = lwu(OV(0x001ab840) + (static_cast<uint32_t>(group) << 2));
     if (p == 0) return 0;
@@ -87,8 +89,8 @@ void beehive_update_l1(uint32_t m) {
     swc1(bp + 0xb4, u2f(0x41500000u));
     sw(bp + 0x78, 0);
     sw(bp + 0x7c, 0);
-    const float dy = lwc1(0x0013f350 + 0x84) - lwc1(m + 0x14);
-    const float dx = lwc1(0x0013f350 + 0x80) - lwc1(m + 0x10);
+    const float dy = hero_view().pos.y - lwc1(m + 0x14);
+    const float dx = hero_view().pos.x - lwc1(m + 0x10);
     const float ang = angle_add(atan2_f(dx, dy), u2f(0x40490fdbu));
     move_state_start(b, rec, 5, 8, 0, ang);
     sb(b + 0x20, 9);

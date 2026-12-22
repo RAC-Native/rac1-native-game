@@ -9,6 +9,8 @@
 // the unpack buffer, +0x240..0x250 GS addresses, +0x258..0x268 the planets' TEX0, +0x278.. 5
 // buffers of planet data (+0x28c their planet | 0x1000 while read, +0x2a4 their sizes, +0x2a0 the
 // one being read).
+#include <game/hero/hero.h>
+#include <game/hero/inventory.h>
 #include <game/ovl/music_streams.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/ovl_common.h>
@@ -268,7 +270,7 @@ int32_t map_planet_index(int32_t p) {
 // +0x100 with the map-o-matic) whose data no buffer holds; -1 for none.
 // orig: 0x00246c50
 int32_t map_planet_to_read() {
-    const int32_t add = lbu(0x0013d4e1) != 0 ? 0x100 : 0;
+    const int32_t add = inventory_view().owned[0x21] != 0 ? 0x100 : 0;
     int32_t p = lw(MAP + 0x224) + add;
     if (map_buffer_of(p) == -1) return p;
     const int32_t cur = lw(MAP + 0x224);
@@ -435,10 +437,10 @@ void map_marker_text(int32_t idx, uint32_t out) {
 void map_markers_setup(int32_t planet, int32_t hero) {
     if (planet < 0x13 && lbu(0x0013dd58 + static_cast<uint32_t>(planet)) != 0) sw(MAP + 0x20, lwu(OV(0x00186cc0) + static_cast<uint32_t>(planet) * 4));
     else sw(MAP + 0x20, 0);
-    if (!(lwc1(0x0013f3d8) == 0.0f) && planet == lw(0x0015ed84) && hero != 0) {
+    if (!(hero_view().pos.z == 0.0f) && planet == lw(0x0015ed84) && hero != 0) {
         const int32_t idx = lw(OV(0x0015fdf8)) == 0 ? planet : planet + 0x64;
         const uint32_t xy = ee_stack_alloc(0x10);
-        sub_0024a7e8(fp(xy), fp(xy + 4), idx, lwc1(0x0013f3d0), lwc1(0x0013f3d4));
+        sub_0024a7e8(fp(xy), fp(xy + 4), idx, hero_view().pos.x, hero_view().pos.y);
         const int32_t x = cvt_w_s(fpu_mul(lwc1(xy), 4096.0f)), y = cvt_w_s(fpu_mul(lwc1(xy + 4), 4096.0f));
         sw(MAP + static_cast<uint32_t>(planet) * 4 + 0x104, static_cast<uint32_t>(x << 16));
         sw(MAP + static_cast<uint32_t>(planet) * 4 + 0x154, static_cast<uint32_t>(y << 16));
@@ -546,7 +548,7 @@ void planet_map_init() {
         swc1(o + 8, fpu_sub(v0, y0));
     }
     uint32_t table;
-    if (lbu(0x0013d4e1) != 0) {
+    if (inventory_view().owned[0x21] != 0) {
         table = 0x00138438;
         sw(MAP + 0x230, 1);
     } else {
@@ -631,7 +633,7 @@ void planet_map_page_start() {
         sw(MAP + 0x24, 0);
         return;
     }
-    if (lw(MAP + 0x230) == 0 && lbu(0x0013d4e1) != 0) {
+    if (lw(MAP + 0x230) == 0 && inventory_view().owned[0x21] != 0) {
         const uint32_t e = 0x00137b80 + (lwu(MAP + 0x224) << 3);
         const uint32_t n = lwu(e + 0x8bc);
         stream_disc_read(buf1, lwu(e + 0x8b8), n);
@@ -655,7 +657,7 @@ void planet_map_page_start() {
     stash_read(lwu(MAP + 0x27c), idx, 0, lw(MAP + 0x234), 0);
     const int32_t lv = lw(0x0015ed84);
     sw(MAP + 0x228, 0xfffffffeu);
-    sw(MAP + 0x290, static_cast<uint32_t>(lbu(0x0013d4e1) != 0 ? lv + 0x100 : lv));
+    sw(MAP + 0x290, static_cast<uint32_t>(inventory_view().owned[0x21] != 0 ? lv + 0x100 : lv));
     sw(MAP + 0x24, 1);
 }
 
@@ -721,7 +723,7 @@ int32_t planet_map_update(uint32_t w) {
         }
     }
     int32_t key = lw(MAP + 0x224);
-    if (lbu(0x0013d4e1) != 0) key += 0x100;
+    if (inventory_view().owned[0x21] != 0) key += 0x100;
     int32_t have = map_buffer_of(key);
     if (lw(MAP + 0x224) != lw(MAP + 0x228) && have != -1) {
         const int32_t reuse = map_buffer_to_reuse();

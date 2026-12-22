@@ -14,6 +14,9 @@ namespace rac1::setup {
 // orig: (host) mods/<folder>'s plugin built (`force`: even when current); false (said on stderr) when it cannot be
 bool build_mod_plugin(const std::string& folder, bool force);
 
+// orig: (host) the builder itself: mods/<folder>'s plugin built, always (the plugin cooker's cook, mod_cookers.h)
+bool build_plugin_now(const std::string& folder);
+
 // orig: (host) every mod's plugin in mods/ built whose build is missing or old (`force`: all); false when one failed
 bool build_mod_plugins(bool force);
 

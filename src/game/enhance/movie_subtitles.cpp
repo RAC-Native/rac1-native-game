@@ -3,6 +3,7 @@
 #include <game/enhance/movie_subtitles.h>
 
 #include <game/enhance/advanced.h>
+#include <io/asset_paths.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <runtime/kernel/disc.h>
@@ -30,12 +31,7 @@ int g_env = -1;             // RAC1_MOVIE_SUBTITLES: -1 unset, 0 off, 1 on
 bool g_env_read = false;
 
 // The font, as read at a movie's open (kept for a movie whose open finds none: the last good one)
-struct Font {
-    bool ok = false;
-    uint8_t glyph[256][4] = {};   // u, v, y offset (s8), advance (s8)
-    int tw = 0, th = 0;
-    std::vector<uint32_t> rgba;   // the texture, CT32 (alpha 0..0x80)
-};
+using Font = HostFont;
 Font g_font;
 
 // The open movie's cues (the text already in the game's characters)
@@ -76,7 +72,7 @@ const char* language_suffix(uint32_t lang) {
 // orig: (none) — enhancement: the folder of the files (RAC1_MOVIE_SUBTITLES_DIR, testing)
 std::string folder() {
     if (const char* d = std::getenv("RAC1_MOVIE_SUBTITLES_DIR")) return d;
-    return "assets/movie-subtitles";
+    return io::asset_path("movie-subtitles");
 }
 
 // orig: (none) — enhancement: the movie file at sector `lsn` of the game's disc, by its layout (assets/disc/layout.txt:
@@ -236,16 +232,31 @@ struct Overlay {
     }
     // orig: (none) — enhancement: a 16 x 16 glyph sprite (glyph_sprite 0x1fa290) from texels (u, v), modulated by the
     // grey `grey` (0x80 = 1, the colour 0x80b0b0b0's), point sampled
-    void glyph(int x, int y, int u, int v, int grey) {
+    void glyph(int x, int y, int u, int v, int grey) { glyph_c(static_cast<float>(x), static_cast<float>(y), u, v, 0x80000000u | static_cast<uint32_t>(grey) * 0x010101u, 1.0f); }
+    // (host: the chat's) the glyph at `scale` (point sampled), modulated by `colour` (0xAABBGGRR, 0x80 = 1)
+    void glyph_c(float x, float y, int u, int v, uint32_t colour, float scale) {
         const Font& f = g_font;
-        for (int j = 0; j < 16; ++j) {
-            for (int i = 0; i < 16; ++i) {
-                const int tu = u + i, tv = v + j;
-                if (tu >= f.tw || tv >= f.th) continue;
-                const uint32_t t = f.rgba[static_cast<size_t>(tv) * f.tw + tu];
-                const float a = std::min(static_cast<float>(t >> 24), 128.0f) / 128.0f;
-                auto ch = [grey](uint32_t c) { return std::min(static_cast<float>(c * static_cast<uint32_t>(grey) >> 7), 255.0f); };
-                blend(x + i, y + j, ch(t & 0xff), ch((t >> 8) & 0xff), ch((t >> 16) & 0xff), a);
+        const int n = static_cast<int>(16.0f * scale + 0.5f), x0 = static_cast<int>(x + 0.5f), y0 = static_cast<int>(y + 0.5f);
+        const float ca = static_cast<float>(std::min(colour >> 24, 0x80u)) / 128.0f;
+        // (each pixel the mean of 3 x 3 samples of its footprint on the glyph: a smaller glyph keeps its thin strokes)
+        for (int j = 0; j < n; ++j) {
+            for (int i = 0; i < n; ++i) {
+                float r = 0, g = 0, b = 0, a = 0;
+                for (int sj = 0; sj < 3; ++sj)
+                    for (int si = 0; si < 3; ++si) {
+                        const int tu = u + std::min(static_cast<int>((static_cast<float>(i) + (static_cast<float>(si) + 0.5f) / 3.0f) / scale), 15);
+                        const int tv = v + std::min(static_cast<int>((static_cast<float>(j) + (static_cast<float>(sj) + 0.5f) / 3.0f) / scale), 15);
+                        if (tu >= f.tw || tv >= f.th) continue;
+                        const uint32_t t = f.rgba[static_cast<size_t>(tv) * f.tw + tu];
+                        const float ta = std::min(static_cast<float>(t >> 24), 128.0f) / 128.0f;
+                        r += static_cast<float>(t & 0xff) * ta;
+                        g += static_cast<float>((t >> 8) & 0xff) * ta;
+                        b += static_cast<float>((t >> 16) & 0xff) * ta;
+                        a += ta;
+                    }
+                if (a <= 0.0f) continue;
+                const auto ch = [a](float c, uint32_t m) { return std::min(c / a * static_cast<float>(m) / 128.0f, 255.0f); };
+                blend(x0 + i, y0 + j, ch(r, colour & 0xff), ch(g, (colour >> 8) & 0xff), ch(b, (colour >> 16) & 0xff), a / 9.0f * ca);
             }
         }
     }
@@ -265,7 +276,6 @@ struct Overlay {
     }
 };
 Overlay g_overlay;
-
 // orig: (none) — enhancement: the cue's text drawn as cutscene_subtitle_draw (0x1f9a20) draws a scene's: the box
 // (left 0x28, right 0x1d8, x 0x100, line 0x12, centred both ways) at y = height - 0x3c, moved up when its lower half would
 // pass height - 0x14; the rounded box (alpha 0x60) behind, the lines over it in 0x80b0b0b0
@@ -515,18 +525,17 @@ void movie_subtitles_close() {
 
 // orig: (none) — enhancement (movie_subtitles.h)
 const std::vector<uint8_t>& movie_subtitles_picture(const std::vector<uint8_t>& rgba, int w, int h, double seconds) {
-    if (g_cues.empty() || !g_font.ok || w <= 0 || h <= 0 || rgba.size() < static_cast<size_t>(w) * h * 4) return rgba;
+    if (!g_font.ok || w <= 0 || h <= 0 || rgba.size() < static_cast<size_t>(w) * h * 4) return rgba;
+    if (g_cues.empty()) return rgba;
     int cue = -1;
     for (size_t i = 0; i < g_cues.size(); ++i)
         if (seconds >= g_cues[i].start && seconds < g_cues[i].end) cue = static_cast<int>(i);  // (overlapping: the later one)
     if (cue != g_last_cue) {
         g_last_cue = cue;
-        if (cue >= 0) {
-            int sh = lw(SCREEN_H);
-            if (sh < 256 || sh > 1024) sh = 448;
-            g_overlay.reset(512, sh);
-            cue_draw(g_cues[static_cast<size_t>(cue)].text, sh);
-        }
+        int sh = lw(SCREEN_H);
+        if (sh < 256 || sh > 1024) sh = 448;
+        g_overlay.reset(512, sh);
+        if (cue >= 0) cue_draw(g_cues[static_cast<size_t>(cue)].text, sh);
     }
     if (cue < 0) return rgba;
     // the overlay (the game's 512 x height screen) scaled onto the picture, bilinear, as the frame is scaled onto the window
@@ -557,4 +566,5 @@ const std::vector<uint8_t>& movie_subtitles_picture(const std::vector<uint8_t>& 
     return g_picture;
 }
 
+bool read_host_font(HostFont& font) { return font_read(font); }
 }  // namespace rac1

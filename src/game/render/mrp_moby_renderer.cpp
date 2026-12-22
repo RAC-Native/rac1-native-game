@@ -1,6 +1,8 @@
 // orig: (host) The MRP moby renderer (see mrp_moby_renderer.h).
+#include <game/hero/hero.h>
 #include <game/render/mrp_moby_renderer.h>
 #include <game/enhance/session.h>
+#include <io/asset_paths.h>
 #include <game/render/gl_draws.h>
 #include <profiler/host_profiler.h>
 #include <jobs/job_pool.h>
@@ -19,6 +21,8 @@
 #include <game/render/render_view.h>
 #include <game/render/frame_extrap.inc>
 #include <game/render/texture_mods.h>
+#include <game/render/skins.h>
+#include <runtime/level/host_layout.h>
 #include <runtime/gs/gs_draw.h>
 #include <runtime/gs/gs_emu.h>
 #include <runtime/vk/vk_context.h>
@@ -50,7 +54,7 @@
 
 namespace rac1 {
 
-// (mrp_lighting.cpp's, declared here: the headers of src/game are the generated code's fingerprint) Lighting: Original - the modern
+// (mrp_lighting.cpp's, declared here) Lighting: Original - the modern
 // lighting without its sun, the drop shadows drawn -, and the occlusion's mobys' marking taken up again after them (OpenGL)
 extern int g_lighting_original;
 void mrp_lighting_ao_moby_restart();
@@ -59,8 +63,8 @@ int g_mrp_moby_projection = 0;
 bool g_mrp_moby_keep_scissor = false;
 int g_mrp_moby_mip = 0;
 int g_mrp_moby_fog = 1;
-// The debug menu's free hoverboard (src/_devtools/dev_hoverboard.cpp; declared there, not in a header: the generated code is
-// fingerprinted with the headers of src/game, and a debug tool must not ask for ./setup.sh again): another level's class
+// The debug menu's free hoverboard (src/_devtools/dev_hoverboard.cpp; declared there, not in a header): another level's class
+//
 // drawn on the hero's feet. `g_mrp_guest_class`: level * 10000 + o_class to load beside the level's own (-1 none; loaded at
 // the next frame, with its textures added to the level's); `g_mrp_guest_on`: drawn this frame; `g_mrp_guest_lift`: its
 // origin above the hero's along his up axis.
@@ -198,6 +202,9 @@ struct Level {
     std::vector<mrp::Texture> textures;
     std::vector<int> tex_bucket, tex_layer;
     std::vector<Bucket> buckets;
+    // the skins' textures (skins.h): (skin slot << 32 | level texture) -> its bucket and layer, in buckets of their own after
+    // the level's (made at the load for every skin found: a player's hero draws its skin's in place of the level's)
+    std::unordered_map<uint64_t, std::pair<int, int>> skin_tex;
     std::vector<std::unique_ptr<mrp::MobyClass>> armor;  // armor/<k>_<s>.mrpm (the hero's classes, matched by vertex data)
     std::vector<int> armor_k, armor_s;                   // their armor file k, class s
     size_t level_textures = 0;  // the level's moby textures (textures.mrpt); the armors' after them, 2 per file
@@ -265,7 +272,7 @@ Stats g_st;
 
 std::string asset_root() {
     const char* r = std::getenv("RAC1_MRP_DIR");
-    return r != nullptr ? r : "assets/generated/mrp/moby";
+    return r != nullptr ? r : io::asset_path("generated/mrp/moby");
 }
 
 // the assets' level: the level 0x15ed84 names, or the boot module's title level while the boot runs
@@ -659,6 +666,7 @@ void import_classes(Level& L) {
 }
 
 void upload_buckets(Level& L, size_t first);
+void upload_skins(Level& L);
 
 // orig: (host) the import list changed during play (a session's class loaded or released): the new classes read and their
 // textures uploaded into arrays of their own, the released ones dropped; the level's own classes, textures and vertex data
@@ -737,6 +745,92 @@ void load_textures(Level& L) {
     L.tex_bucket.assign(L.textures.size(), -1);
     L.tex_layer.assign(L.textures.size(), 0);
     upload_buckets(L, 0);
+    upload_skins(L);
+}
+
+// orig: (none) — enhancement: the skins' textures (skins.h) for the level's and the armors' textures they change, each
+// skin's made from the texture as the level has it (level 0, the palette's colours: texture_mods' hash), uploaded into
+// texture arrays of their own by size. Nothing without skins
+void upload_skins(Level& L) {
+    L.skin_tex.clear();
+    if (!skins::on()) return;
+    auto csm1 = [](uint32_t i) { return ((i & 0x08) != 0) != ((i & 0x10) != 0) ? i ^ 0x18u : i; };
+    struct Made {
+        uint64_t key;
+        int texture;
+        std::shared_ptr<const skins::Texture> img;
+    };
+    std::vector<Made> made;
+    std::vector<uint32_t> px;
+    for (size_t i = 0; i < L.textures.size(); ++i) {
+        const mrp::Texture& t = L.textures[i];
+        if (t.width == 0 || t.height == 0 || t.mips.empty() || t.mips[0].size() < static_cast<size_t>(t.width) * t.height) continue;
+        px.resize(static_cast<size_t>(t.width) * t.height);
+        for (size_t k = 0; k < px.size(); ++k) px[k] = t.palette[csm1(t.mips[0][k])];
+        for (int slot = 0; slot < skins::count(); ++slot)
+            if (auto img = skins::texture(slot, t.width, t.height, px.data()))
+                made.push_back({static_cast<uint64_t>(slot) << 32 | static_cast<uint32_t>(i), static_cast<int>(i), std::move(img)});
+    }
+    std::map<std::pair<uint32_t, uint32_t>, int> by_size;
+    for (const Made& m : made) {
+        auto [it, fresh] = by_size.insert({{m.img->w, m.img->h}, static_cast<int>(L.buckets.size())});
+        if (fresh) {
+            Bucket b;
+            b.w = m.img->w;
+            b.h = m.img->h;
+            L.buckets.push_back(b);
+        }
+        Bucket& b = L.buckets[static_cast<size_t>(it->second)];
+        L.skin_tex[m.key] = {it->second, static_cast<int>(b.textures.size())};
+        b.textures.push_back(m.texture);
+        b.levels = std::max<uint32_t>(b.levels, static_cast<uint32_t>(std::min<size_t>(m.img->mips.size(), 4)));
+    }
+    for (const auto& [size, bi] : by_size) {
+        Bucket& b = L.buckets[static_cast<size_t>(bi)];
+        b.levels = std::max(1u, b.levels);
+        const uint32_t layers = static_cast<uint32_t>(b.textures.size());
+        if (vk::is_active()) {
+            vk::create_image(b.w, b.h, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT, b.vk_tex,
+                             layers, 0, VK_IMAGE_VIEW_TYPE_2D_ARRAY, b.levels);
+        } else {
+            glGenTextures(1, &b.tex);
+            rac1::prof::gl_track_n(rac1::prof::kGlTexture, 1, &b.tex, "MRP mobys: skins' texture arrays");
+            glBindTexture(GL_TEXTURE_2D_ARRAY, b.tex);
+            for (uint32_t l = 0; l < b.levels; ++l)
+                glTexImage3D(GL_TEXTURE_2D_ARRAY, static_cast<GLint>(l), GL_RGBA8, static_cast<GLsizei>(std::max(1u, b.w >> l)), static_cast<GLsizei>(std::max(1u, b.h >> l)),
+                             static_cast<GLsizei>(layers), 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_BASE_LEVEL, 0);
+            glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_LEVEL, static_cast<GLint>(b.levels) - 1);
+        }
+    }
+    for (const Made& m : made) {
+        const auto [bi, layer] = L.skin_tex[m.key];
+        Bucket& b = L.buckets[static_cast<size_t>(bi)];
+        if (!vk::is_active()) glBindTexture(GL_TEXTURE_2D_ARRAY, b.tex);
+        for (uint32_t l = 0; l < b.levels && l < m.img->mips.size(); ++l) {
+            const uint32_t w = std::max(1u, b.w >> l), h = std::max(1u, b.h >> l);
+            const std::vector<uint32_t>& lv = m.img->mips[l];
+            if (lv.size() != static_cast<size_t>(w) * h) continue;
+            if (vk::is_active())
+                vk::upload_image_2d(b.vk_tex, lv.data(), lv.size() * 4, 0, 0, static_cast<int>(w), static_cast<int>(h), 0, static_cast<uint32_t>(layer), l);
+            else
+                glTexSubImage3D(GL_TEXTURE_2D_ARRAY, static_cast<GLint>(l), 0, 0, static_cast<GLint>(layer), static_cast<GLsizei>(w), static_cast<GLsizei>(h), 1, GL_RGBA,
+                                GL_UNSIGNED_BYTE, lv.data());
+        }
+    }
+    if (!vk::is_active()) glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+    if (!made.empty()) std::printf("[skins] level %d: %zu skin textures in %zu arrays\n", L.id, made.size(), by_size.size());
+}
+
+// orig: (none) — enhancement: a draw's texture swapped for the skin's when the moby is a hero wearing one (skins.h)
+inline void skin_swap(int skin_slot, PrimInfo& pi) {
+    if (skin_slot < 0 || pi.bucket < 0 || (pi.word & 1) != 0 || g_level.skin_tex.empty()) return;
+    const Bucket& b = g_level.buckets[static_cast<size_t>(pi.bucket)];
+    if (pi.layer >= b.textures.size()) return;
+    const auto it = g_level.skin_tex.find(static_cast<uint64_t>(skin_slot) << 32 | static_cast<uint32_t>(b.textures[pi.layer]));
+    if (it == g_level.skin_tex.end()) return;
+    pi.bucket = it->second.first;
+    pi.layer = static_cast<uint32_t>(it->second.second);
 }
 
 // orig: (host) the textures from `first` on put in texture arrays of their own (one per size: the buckets the draws bind) and
@@ -930,6 +1024,14 @@ ClassGpu* class_of(uint32_t class_ptr, int class_id) {
             oc = static_cast<int>(lhu(OV(0x00197a00) + cb * 2));
             exact = oc == class_id;
         }
+    // (the item in hand of another player (multi-hero-n.md 15): the table's one entry of its class names the buffer of the player in
+    // place, and with both holding the same item the other's was not drawn. Its moby's own id names it)
+    // Nor is an entry of another class that names the buffer its: the one the buffer held before (the table keeps it), and the
+    // wrench was drawn with that weapon's mesh on its own joints (Daino, 13/12)
+    if (!exact && (class_ptr - host_layout::MULTIHERO_ITEMS < host_layout::MULTIHERO_ITEMS_SIZE * host_layout::MULTIHERO_FX_PLAYERS ||
+                   class_ptr - (lwu(OV(0x00173e14)) - 0x30000u) < 0x30000u)) {
+        oc = class_id;
+    }
     std::unique_ptr<mrp::MobyClass> asset;
     if (oc >= 0) {
         auto f = L.files.find(oc);
@@ -1733,6 +1835,7 @@ struct Frame {
     uint64_t env_test = 0x5360b, env_alpha = 0x44, env_zbuf = 0, env_xyoff = 0;
     bool built = false;
     bool uploaded = false;
+    uint64_t uploaded_at = 0;  // (Vulkan: in which frame, frame_uploaded)
     int mode = 0;
     float normals[0x200] = {};
     std::vector<MrpMat4> joints_all;
@@ -1928,6 +2031,7 @@ void mrp_moby_begin_frame(bool title, bool menu_mode, bool title_menu) {
         g_level.by_ptr.clear();
         g_level.miss.clear();
         g_level.guest_gpu.reset();
+        g_mcache.clear();  // (the casters kept out of the view: their parts and indices are of the classes dropped here)
         g_level.verts.clear();
         g_level.indices.clear();
         g_level.dirty = true;
@@ -2016,7 +2120,7 @@ void moby_emissive_refresh() {
 void append_guest(Frame& F, const MrpFrame& f, const ViewInverse& vinv, const glm::dmat4& vp, bool turned, const glm::mat3& turn) {
     Level& L = g_level;
     if (L.guest == nullptr || F.menu || F.title) return;
-    const uint32_t hero = lwu(0x0013f350u + 0x2080u);
+    const uint32_t hero = hero_view().moby;
     const MrpMoby* h = nullptr;
     for (const MrpMoby& m : f.mobys)
         if (m.moby == hero && !m.rt && !m.other_view && m.part_count > 0 && m.scale > 0.0f) {
@@ -2188,6 +2292,7 @@ void build_frame() {
     for (uint32_t mi = 0; mi < f.mobys.size(); ++mi) {
         const MrpMoby& m = f.mobys[mi];
         const bool own_view = F.title_menu && m.other_view && !m.rt;
+        const int skin_slot = skins::on() ? skins::worn_slot(skins::hero_of(m.moby)) : -1;  // (a hero wearing a skin: skins.h)
         CachedMoby* cm = nullptr;
         size_t cm_used = 0;  // (the moby's cached parts kept as they are, each one's room reused: no allocations frame after frame)
         struct Trim {
@@ -2364,6 +2469,7 @@ void build_frame() {
                 // packets drawn before (the kick program's A+D comes after its first vertices, e.g. Ratchet's packet 1)
                 PrimInfo pi = cur_tex;
                 if (run.prim >= 0 && static_cast<size_t>(run.prim) < pg.prims.size()) pi = pg.prims[static_cast<size_t>(run.prim)];
+                skin_swap(skin_slot, pi);
                 const uint32_t ci = static_cast<uint32_t>(F.cmds.size() / 4);
                 uint32_t word = pi.word;
                 // (testing, RAC1_MRP_MIP0=1: the textures whose big mip the frame did not upload, 0x199e80's slot 0: the
@@ -2467,10 +2573,16 @@ void build_frame() {
     }
 }
 
+// orig: (host) the frame's buffers are on the GPU. Vulkan: in the Vulkan frame under way, as they are in its ring, used again two
+// frames later - a split screen draws one pause menu in more than one (a view each, the picture alone between: the third draw
+// read buffers written over, the GPU hung)
+bool frame_uploaded() { return g_frame.uploaded && (!vk::is_active() || g_frame.uploaded_at == vk::frame_number()); }
+
 // orig: (host) the level's vertex / index data and the frame's buffers to the GPU
 void upload_frame() {
-    if (g_frame.uploaded) return;
+    if (frame_uploaded()) return;
     g_frame.uploaded = true;
+    if (vk::is_active()) g_frame.uploaded_at = vk::frame_number();
     Level& L = g_level;
 
     if (vk::is_active()) {
@@ -2630,7 +2742,7 @@ SplitScope::~SplitScope() {
 // `rt`: only the batches of the moby at that address drawn into a render target (0: the frame's own, those never)
 void draw_batches(int win_w, int win_h, const gs::Viewport* vp, bool shadows = false, uint32_t rt = 0) {
     if (vk::is_active()) {
-        if (!g_frame.uploaded) upload_frame();
+        if (!frame_uploaded()) upload_frame();
         Frame& F = g_frame;
         MobyVkPush push{};
         fill_common_vk_push(push, vp);
@@ -2942,10 +3054,25 @@ void draw_batches(int win_w, int win_h, const gs::Viewport* vp, bool shadows = f
 // (`sphere` (x, y, z, r): a point light's cube - the draws of the parts within its radius (+ a margin for the part's size) alone,
 // their commands in a buffer of their own)
 GLuint g_indirect_near = 0;
+// a draw command within the index list its draw reads. One past its end is never submitted: Radeon RX 5000 (GFX10) hangs on an
+// indexed draw with nothing left in its index buffer, and the drivers cannot see an indirect draw's first index (#210)
+bool caster_draw_ok(const DrawCmd& c) { return static_cast<uint64_t>(c.first_index) + c.count <= g_level.indices.size(); }
+// orig: (host) the batch's draws all within the index list (the first ones refused are logged)
+bool caster_batch_ok(const Frame& F, const Batch& b) {
+    if (static_cast<uint64_t>(b.first) + b.count > F.draws.size()) return false;
+    for (uint32_t i = b.first; i < b.first + b.count; ++i)
+        if (!caster_draw_ok(F.draws[i])) {
+            static uint32_t shown = 0;
+            if (shown++ < 8)
+                std::fprintf(stderr, "[mrp] shadow casters refused (indices): first %u count %u of %zu\n", F.draws[i].first_index, F.draws[i].count, g_level.indices.size());
+            return false;
+        }
+    return true;
+}
 void draw_casters(const float* light_vp, const float* sphere, const float* within) {
     Frame& F = g_frame;
     if (F.mode != 0 || F.batches.empty()) return;
-    if (vk::is_active() && !F.uploaded) upload_frame();
+    if (vk::is_active() && !frame_uploaded()) upload_frame();
     static std::vector<std::pair<uint32_t, uint32_t>> ranges;  // (per batch: first / count in the near buffer)
     static std::vector<DrawCmd> near;
     static std::vector<uint8_t> part_vis;
@@ -3005,7 +3132,7 @@ void draw_casters(const float* light_vp, const float* sphere, const float* withi
                 for (uint32_t i = b.first; i < b.first + b.count && i < F.draws.size(); ++i) {
                     const uint32_t ci = F.draws[i].base_instance;
                     const uint32_t part = 4 * ci < F.cmds.size() ? F.cmds[4 * ci] : 0xffffffffu;
-                    if (part >= nparts || !part_vis[part]) continue;
+                    if (part >= nparts || !part_vis[part] || !caster_draw_ok(F.draws[i])) continue;
                     near.push_back(F.draws[i]);
                 }
             }
@@ -3060,7 +3187,7 @@ void draw_casters(const float* light_vp, const float* sphere, const float* withi
             const uint32_t kztst = gs::field(k.test, 17, 2);
             const bool zwrite = gs::field(k.test, 16, 1) != 0 && kztst != 1 && gs::field(k.zbuf, 32, 1) == 0;
             if (!zwrite || k.own_view) continue;
-            if (static_cast<uint64_t>(b.first) + b.count > F.draws.size()) continue;
+            if (!filter && !caster_batch_ok(F, b)) continue;
             const uint32_t dfirst = filter ? ranges[bi].first : b.first, dcount = filter ? ranges[bi].second : b.count;
             if (dcount == 0) continue;
             if (!have || k.bucket != cur.bucket || k.sampler != cur.sampler) {
@@ -3103,7 +3230,7 @@ void draw_casters(const float* light_vp, const float* sphere, const float* withi
         const uint32_t kztst = gs::field(k.test, 17, 2);
         const bool zwrite = gs::field(k.test, 16, 1) != 0 && kztst != 1 && gs::field(k.zbuf, 32, 1) == 0;
         if (!zwrite || k.own_view) continue;
-        if (static_cast<uint64_t>(b.first) + b.count > F.draws.size()) continue;
+        if (!filter && !caster_batch_ok(F, b)) continue;
         const uint32_t dfirst = filter ? ranges[bi].first : b.first, dcount = filter ? ranges[bi].second : b.count;
         if (dcount == 0) continue;
         if (!have || k.bucket != cur.bucket) glBindTexture(GL_TEXTURE_2D_ARRAY, k.bucket >= 0 ? g_level.buckets[static_cast<size_t>(k.bucket)].tex : 0);
@@ -4262,7 +4389,7 @@ bool mrp_moby_rt_frame(MrpMobyRtFrame& out) {
     out.part_pose.clear();
     out.buckets.clear();
     if (!vk::is_active() || !F.active || !F.built || F.mode != 0 || F.menu || F.title || F.parts.empty() || F.part_w.size() != F.parts.size()) return false;
-    if (!F.uploaded) upload_frame();
+    if (!frame_uploaded()) upload_frame();
     const Level& L = g_level;
     if (L.vk_vbo.buffer == VK_NULL_HANDLE || L.vk_ibo.buffer == VK_NULL_HANDLE) return false;
     auto buf = [](VkBuffer b, VkDeviceSize off, size_t bytes) {

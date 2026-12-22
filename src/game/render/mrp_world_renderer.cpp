@@ -2,6 +2,7 @@
 #include <game/render/mrp_world_renderer.h>
 #include <game/render/frame_extrap.inc>
 #include <game/render/texture_mods.h>
+#include <io/asset_paths.h>
 #include <game/render/gl_draws.h>
 #include <game/render/mrp_chain.h>
 
@@ -87,7 +88,7 @@ double now_ms() { return std::chrono::duration<double, std::milli>(std::chrono::
 
 std::string asset_root() {
     const char* r = std::getenv("RAC1_MRPW_DIR");
-    return r != nullptr ? r : "assets/generated/mrp/world";
+    return r != nullptr ? r : io::asset_path("generated/mrp/world");
 }
 
 // the assets' level: the level 0x15ed84 names, or the boot module's title level while the boot runs (the title loop
@@ -1225,6 +1226,22 @@ struct VariantScope {
     }
 };
 
+// Whether the driver runs subgroupBroadcastFirst in a fragment shader (GL_KHR_shader_subgroup: its stages and its features; a
+// driver may have it in compute shaders only). Without it kFs compares its unit with each of the 16 instead: the same picture,
+// up to 16 turns a fragment. RAC1_GL_BALLOT=0: as without it (testing)
+bool gl_ballot() {
+    static const bool on = [] {
+        if (const char* e = std::getenv("RAC1_GL_BALLOT"); e != nullptr && e[0] == '0') return false;
+        if (glfwExtensionSupported("GL_KHR_shader_subgroup") != GLFW_TRUE) return false;
+        constexpr GLenum kStages = 0x9533, kFeatures = 0x9534;  // GL_SUBGROUP_SUPPORTED_STAGES_KHR, GL_SUBGROUP_SUPPORTED_FEATURES_KHR
+        GLint stages = 0, features = 0;
+        glGetIntegerv(kStages, &stages);
+        glGetIntegerv(kFeatures, &features);
+        return (stages & 0x2) != 0 && (features & 0x8) != 0;  // GL_FRAGMENT_SHADER_BIT, GL_SUBGROUP_FEATURE_BALLOT_BIT_KHR
+    }();
+    return on;
+}
+
 GLuint compile(GLenum type, const char* src) {
     const GLuint s = glCreateShader(type);
     glShaderSource(s, 1, &src, nullptr);
@@ -1249,6 +1266,11 @@ GLuint link(const char* vsrc, bool variant = false, bool early = false) {
         // (the shadow pass's depth-only variant: the depth test and write before the fragment shader - an opaque caster's fragments
         // hidden by nearer ones not run; its draws have no alpha test, the shader leaves at once)
         if (early && s == kFs) t.insert(t.find("smooth in vec3 vStq"), "layout(early_fragment_tests) in;\n");
+        if (s == kFs && !gl_ballot()) {
+            for (const auto& [from, to] : {std::pair<std::string, std::string>{"#extension GL_KHR_shader_subgroup_ballot : require\n", ""},
+                                           {"subgroupBroadcastFirst(unit)", "wl"}})
+                if (const size_t at = t.find(from); at != std::string::npos) t.replace(at, from.size(), to);
+        }
         return t;
     };
     const std::string vss = src(vsrc), fss = src(kFs);
@@ -1585,12 +1607,16 @@ VkPipeline get_world_vk_pipeline(const WorldVkPipeKey& k) {
 bool init_gl() {
     if (vk::is_active()) return init_vk_world();
     if (g_prog != 0) return true;
+    static bool failed = false;  // (said once, not compiled again every frame)
+    if (failed) return false;
+    if (!gl_ballot()) std::printf("[mrpw] OpenGL without subgroup operations in the fragment shader: the texture units compared one by one\n");
     p_multi_draw_elements_indirect = reinterpret_cast<PfnMultiDrawElementsIndirect>(glfwGetProcAddress("glMultiDrawElementsIndirect"));
     if (p_multi_draw_elements_indirect == nullptr) return false;
     g_prog = link(kVs);
     g_prog_gpu = link(kVsGpu);
     if (g_prog == 0 || g_prog_gpu == 0) {
         g_prog = 0;
+        failed = true;
         return false;
     }
     g_loc = locs(g_prog);
@@ -5135,6 +5161,7 @@ struct SceneWorker {
                         const rac1::prof::PartTimer part(rac1::prof::kPartSceneDecide);
                         // (the game's point lights per pixel instead; never before the level's colours were taken once)
                         const bool freeze = mrp_lighting_points_freeze() && g_colours_level == g_level.id;
+                        g_input.colours_frozen = freeze;
                         if (g_static_on) {  // (the colours alone kept while a light is in use: the instances are this frame's)
                             if (!freeze) resident_colours_update(g_rcols, colours);
                             static_frame_build(g_slevel, g_rcols, g_sframe, g_static_check);
@@ -5340,6 +5367,7 @@ void mrp_world_begin_frame_async(bool active, uint32_t chain_start, uint32_t cha
         g_worker.start(chain_start, chain_end, g_level.reset_walker, kicks, true, scene_addrs(), colour_source(), build_threaded());
     } else {
         const bool freeze = mrp_lighting_points_freeze() && g_colours_level == g_level.id;
+        g_input.colours_frozen = freeze;
         if (g_static_on) {  // (the colours alone kept while a light is in use: the instances are this frame's)
             if (!freeze) resident_colours_update(g_rcols, colour_source());
             static_frame_build(g_slevel, g_rcols, g_sframe, g_static_check);

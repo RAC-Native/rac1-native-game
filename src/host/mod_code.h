@@ -1,10 +1,11 @@
-// (Here, not in src/game: the generated code is fingerprinted by src/game's headers; the code is src/game/enhance/mod_code.cpp.)
+// (Here, not in src/game: the code is src/game/enhance/mod_code.cpp.)
 // The mods' code (docs/custom-levels.md, "Code"): the native plugins of the mods on whose code is loaded
 // (runtime/kernel/mods.h, ModInfo::code_on), loaded at the first level's load, called through the C interface of
 // sdk/rac1_mod.h. Every hook here does nothing when no plugin is loaded (no mod with code on: the original, byte for byte).
 #ifndef RAC1_HOST_MOD_CODE_H
 #define RAC1_HOST_MOD_CODE_H
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -75,6 +76,8 @@ uint32_t mod_code_pc_items(std::vector<uint8_t>& d);
 bool mod_code_pc_item(uint32_t id, const uint8_t* p, uint32_t size);
 void mod_code_pc_reset();
 void mod_code_save_loaded();
+// orig: (none) — enhancement: the plugins' items added to the save system's owners (save_system::item_owners_init)
+void mod_code_items_owner_add();
 
 // orig: (none) — enhancement: level.txt's path `name` of the current level mod (its level.sdk): its points, x y z each; false none
 bool mod_code_path_points(const std::string& name, std::vector<float>& xyz);
@@ -98,6 +101,35 @@ bool mod_code_music_track_on();
 // orig: (none) — enhancement: a section switch's music (its music table) while a music_track plays: kept for music_track(NULL),
 // true (the music not changed); false when no track plays (the switch's own)
 bool mod_code_music_defer(const uint32_t w[15]);
+
+// orig: (none) — enhancement: the edit mode's view of the level (src/host/edit_mode.h; the engine's docs/editor.md, "The
+// in-game edit mode"): what the game has placed, as the editor names it
+struct EditEntity {
+    const char* kind = "";   // "object", "trigger", "path", "moby"
+    std::string key;         // the editor's id: an object's or a trigger's or a path's name, a moby's "moby:<uid>"
+    std::string cls;         // an object's class name, a moby's class number
+    float pos[3] = {};       // where it is (a trigger: its low corner; a path: its first point)
+    float hi[3] = {};        // a trigger's high corner
+    bool box = false;
+    float sphere[4] = {};    // what a pick's ray meets (centre, radius; 0: none): a moby's or an object's bounding sphere (the
+                             // moby's words +0x00..+0x0c in 1/1024 units, as the game's collision test reads them), a path's first point's
+    int32_t section = 0;     // (an object) the section it is in (0 main's)
+    int32_t uid = -1;        // (a moby) its uid
+    int32_t state = 0;       // (a moby) its state (signed: < 0 not in play)
+    int32_t placed = -1;     // (an object) its object line in level.sdk, -1 spawned
+    std::vector<std::array<float, 3>> points;  // (a path) its points, in their order (the edit mode draws them)
+    float yaw = 0.0f;        // (a moby, an object) its yaw (radians, the moby's +0x48)
+    uint32_t moby = 0;       // (a moby, an object) the moby (an object's carrier): where a live edit writes
+    int32_t trigger = -1;    // (a trigger) its index among the level's triggers
+};
+// orig: (none) — enhancement: the level's objects, triggers and paths (a level mod's), and its mobys (any level's) now
+void mod_code_edit_entities(std::vector<EditEntity>& out);
+// orig: (none) — enhancement: the edit mode's live edit (E4): the entity put at `pos` (a trigger: its low corner, its
+// size kept), turned to `yaw` (radians; nullptr: kept) - a moby's or an object's through the plugins' journaled writes
+// (moby_set_pos, moby_set_yaw, moby_moved), a trigger's box in the level's list; false when it cannot be moved
+bool mod_code_edit_place(const EditEntity& e, const float pos[3], const float* yaw);
+// orig: (none) — enhancement: how many levels have started (the plugins' level_start) since the game began
+uint64_t mod_code_level_starts();
 
 }  // namespace rac1
 

@@ -1,19 +1,5 @@
-#ifndef RAC1_RUNTIME_EE_TYPES_H
-#define RAC1_RUNTIME_EE_TYPES_H
+// runtime/kernel/ee_types.h: forwarding header. This part of the PS2 runtime lives in the shared engine now, engine/src/rac/ps2/ee_types.h
+// (rac::ps2, stage A5; rac1's form through its knobs in CMakeLists.txt), in namespace rac1 (RAC_PS2_NS).
+#pragma once
 
-#include <cstdint>
-
-namespace rac1 {
-
-using s8 = std::int8_t;
-using u8 = std::uint8_t;
-using s16 = std::int16_t;
-using u16 = std::uint16_t;
-using s32 = std::int32_t;
-using u32 = std::uint32_t;
-using s64 = std::int64_t;
-using u64 = std::uint64_t;
-
-} // namespace rac1
-
-#endif // RAC1_RUNTIME_EE_TYPES_H
+#include <rac/ps2/ee_types.h>

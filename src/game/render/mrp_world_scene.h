@@ -344,6 +344,9 @@ struct SceneInput {
     // the resident colours (mrp_world_static.h; updated before the build, not changed while it runs): the GPU path's
     // instances name their slot there when their colours' UNPACK came from the table
     const ResidentColours* colours = nullptr;
+    // the table kept from before the game's point lights (the modern lighting draws them per pixel): the clipping programs' draws,
+    // which read VU1 memory's colours - the game's lights in them - take the table's too (else lit twice at the screen's edge)
+    bool colours_frozen = false;
     // (stage 2) the frame's ties / shrubs made by the host (mrp_world_static.h): for a pass it covers (`stat->on`), the
     // chain's own draws in that pass's range are decoded (their effects on the VU state kept) but not drawn, and these are drawn at
     // the range's end. `stat_check` (RAC1_MRPW_STATIC_CHECK=1): nothing replaced; the walker's tie / shrub draws compared with them
@@ -383,10 +386,12 @@ struct SceneInput {
 // particle program's kicks for its sprites, run on the private VU1) (the assets in `idx`; `reset`: the private VU1 started again,
 // e.g. a new level; `kicks`: the GPU path's packets get their CPU reference kicks as well, for the check)
 void scene_capture(uint32_t chain_start, uint32_t chain_end, SceneInput& in);
-// orig: (host) the overlay addresses the capture reads (translated on the game's thread: OV sites are not for other threads), and the
+// orig: (host) the overlay addresses the capture reads (translated on the game's thread: OV sites are not for other threads) and the
+// camera's position (read there through the cameras' view), and the
 // capture from them (any thread, while the game's state does not change; the passes' notes and shadow chains are not touched meanwhile)
 struct SceneAddrs {
-    uint32_t a = 0, a_clip = 0, camera = 0, sky_asset = 0;
+    uint32_t a = 0, a_clip = 0, sky_asset = 0;
+    std::array<float, 3> camera{};  // the camera's position 0x166dc0, read on the game's thread (the cameras' view: cameras.h)
 };
 SceneAddrs scene_addrs();
 void scene_capture(uint32_t chain_start, uint32_t chain_end, SceneInput& in, const SceneAddrs& ad);

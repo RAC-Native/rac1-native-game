@@ -1,6 +1,7 @@
 // Novalis's own moby classes, part 4: the NPCs (the Plumber). Header novalis_mobys.h. Addresses are Novalis's (`orig:
 // L1:`); Novalis-only data is L1_ADDR, the globals
 // the engine shares with Veldin are the level's own (OV).
+#include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/checkpoint.h>
 #include <game/ovl/cutscene.h>
@@ -8,7 +9,13 @@
 #include <game/ovl/novalis_mobys.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/ovl/region_core.h>
+#include <game/ovl/variants_l1.h>
+#include <game/ovl/variants_l8.h>
 #include <game/port_stubs.h>
+#include <game/level/level_data.h>
+#include <game/level/level_read.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
@@ -16,7 +23,8 @@ namespace rac1 {
 // `at` (relative to the moby, kind 1, or to its pvar block, else), in the list `list` (count +0, 16-byte
 // entries from +4: offset, the bytes, size +8, kind +0xa, the moby's +0xb2 / class +0xc / +0xe): the entry's
 // bytes replaced when the same one is there (and its kind is not 0), else a new entry.
-// orig: L1:0x0029b0a0
+// (Shared: the same code on Kerwan, Eudora, Rilgar and Batalia.)
+// orig: L1:0x0029b0a0 L3:0x00273f50 L4:0x00278610 L5:0x002af5e8 L8:0x0028fa30
 void moby_data_note_l1(uint32_t at, int32_t size, uint32_t m, int32_t kind, uint32_t list) {
     const int32_t uid = lh(m + 0xb2), cls = lh(m + 0xa6);
     int32_t s1 = kind;
@@ -41,36 +49,41 @@ void moby_data_note_l1(uint32_t at, int32_t size, uint32_t m, int32_t kind, uint
     sh(s0 + 0xc, static_cast<uint32_t>(uid));
 }
 
-// While the scripted camera runs (0x15f5c4 == 2, 0x15edb0 set) the mobys of the hero's block list (0x16cce0:
-// count +0x44, pointers from +0x178) of the moby's own class or 0x32b are given the camera node 0x17c8c0 (as
-// 0x2fb4b8) unless its byte +1 is set, and its +0x20 / +0x24 / +0x28 set from 0x161d30.
-// orig: L1:0x002ff028
+// While the scripted camera runs (0x15f5c4 == 2, 0x15edb0 set) the mobys of the hero's block list (the engine's
+// 0x16c860, Novalis's 0x16cce0: count +0x44, pointers from +0x178) of the moby's own class or 0x32b are given the
+// camera node (the engine's 0x17c440, Novalis's 0x17c8c0; as 0x2fb4b8) unless its byte +1 is set, and its +0x20 /
+// +0x24 / +0x28 set from the level's own float (Novalis's 0x161d30, Batalia's 0x161fb0).
+// (Shared: the same code on Batalia.)
+// orig: L1:0x002ff028 L8:0x002f8fd8
 void plumber_camera_nodes_l1(uint32_t m) {
     if (lw(OV(0x0015f5c4)) != 2) return;
     if (lbu(0x0015edb0) == 0) return;
-    const uint32_t list = L1_ADDR(0x0016cce0);
+    const uint32_t list = OV(0x0016c860);
     if (lh(list + 0x44) <= 0) return;
-    const uint32_t node = L1_ADDR(0x0017c8c0);
+    const uint32_t node = OV(0x0017c440);
     for (int32_t i = 0; i < lh(list + 0x44); ++i) {
         const uint32_t mm = lwu(list + 0x178 + static_cast<uint32_t>(i) * 4);
         const int16_t cls = lh(mm + 0xa6);
         if (cls != lh(m + 0xa6) && cls != 0x32b) continue;
         if (lbu(node + 1) != 0) continue;
         sub_0024f590(mm, 0, node);
-        const float v = lwc1(L1_ADDR(0x00161d30));
+        const float v = lwc1(on_level(BATALIA) ? L8_ADDR(0x00161fb0) : L1_ADDR(0x00161d30));
         swc1(node + 0x28, v);
         swc1(node + 0x20, v);
         swc1(node + 0x24, v);
     }
 }
 
-// The hero's block 0x16cce0 told to walk to a spot `r` in front of moby `m` (along its facing, +0x48): the flag
-// half +0x46 = 1, the target position (m's quad, moved by cos / sin * r) at +0x10, the target angles +0x20
-// cleared with the facing back toward the moby (+pi) at +0x28.
-// orig: L1:0x002783a8
+// The scene (the engine's 0x16c860, Novalis's 0x16cce0) told to put the hero at a spot `r` in front of moby `m` (along
+// its facing, +0x48) when it ends (cutscene.cpp): the flag half +0x46 = 1, the target position (m's quad, moved by cos /
+// sin * r) at +0x10, the target angles +0x20 cleared with the facing back toward the moby (+pi) at +0x28. (The PAL 2.00
+// build keeps the flag as a byte at +0x4a, its scene code reading it there: on that disc the port writes it there too.)
+// (Shared: the same code on Aridia, Kerwan, Rilgar, Blarg, Batalia, Pokitaru, Hoven, Oltanis and Kalebo III.)
+// orig: L1:0x002783a8 L2:0x00264d28 L3:0x00251988 L5:0x0028d960 L6:0x00272670 L8:0x0026d768 L11:0x00288e98 L12:0x0027bea8 L14:0x0026b390 L16:0x0025e948
 void hero_walk_to_l1(float r, uint32_t m) {
-    const uint32_t B = L1_ADDR(0x0016cce0);
-    sh(B + 0x46, 1);
+    const uint32_t B = OV(0x0016c860);
+    if (region_core_moved()) sb(B + 0x4a, 1);  // (region: the 1.02 build's flag, a byte at +0x4a: see cutscene_end)
+    else sh(B + 0x46, 1);
     lq_sq(B + 0x10, m + 0x10);
     swc1(B + 0x10, lwc1(B + 0x10) + cos_vu(lwc1(m + 0x48)) * r);
     swc1(B + 0x14, lwc1(B + 0x14) + sin_vu(lwc1(m + 0x48)) * r);
@@ -91,9 +104,8 @@ void hero_walk_to_l1(float r, uint32_t m) {
 void plumber_update_l1(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
     if (pv == 0) return;
-    const uint32_t P = g::PLAYER, hero = 0x0013f3d0;
     plumber_camera_nodes_l1(m);
-    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), V(OV(0x00166dc0))) < 32.0f) {
+    if (lbu(m + 0x31) != 0 && vec3_distance(V(m + 0x10), camera_view().position.ref()) < 32.0f) {
         moby_floor_band(m);
         sb(m + 0x7f, 0x1a);
     }
@@ -130,8 +142,8 @@ void plumber_update_l1(uint32_t m) {
         if (lbu(0x0014c050 + idx + (level << 4)) != 0xff) {
             checkpoint_mark_collected(idx);
             if (lw(pv + 0x4c) != -1) {
-                const uint32_t box = lwu(OV(0x001600ec)) + (static_cast<uint32_t>(lw(pv + 0x4c)) << 7);
-                checkpoint_save(box + 0x30, box + 0x70);
+                const uint32_t box = lvd::box(lvd::BOXES, lw(pv + 0x4c));
+                checkpoint_save_shape(box + 0x30, box + 0x70);
             }
         }
         sb(m + 0x20, 1);
@@ -158,9 +170,9 @@ void plumber_update_l1(uint32_t m) {
         if (lh(pv + 6) != 2) {
             sb(m + 0x20, 4);
         } else {
-            swc1(hero, u2f(0x43028000u));
-            swc1(hero + 8, u2f(0x42380000u));
-            swc1(hero + 4, u2f(0x4395c000u));
+            hero_view().pos.x = u2f(0x43028000u);
+            hero_view().pos.z = u2f(0x42380000u);
+            hero_view().pos.y = u2f(0x4395c000u);
             sb(m + 0x20, 6);
         }
         break;
@@ -174,18 +186,18 @@ void plumber_update_l1(uint32_t m) {
     bool looking = false;
     if (lbu(m + 0x53) == 0) {
         looking = true;
-        if (vec2_distance(V(m + 0x10), V(hero)) < 8.0f) {
-            const float yaw = atan2_f(lwc1(P + 0xd0) - lwc1(m + 0x10), lwc1(P + 0xd4) - lwc1(m + 0x14));
+        if (vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 8.0f) {
+            const float yaw = atan2_f(hero_view().centre.x - lwc1(m + 0x10), hero_view().centre.y - lwc1(m + 0x14));
             if (angle_dist(lwc1(m + 0x48), yaw) < u2f(0x3fc90fdbu)) {
-                if (u2f(0x3c23d70au) < vec3_length(V(0x0013f450))) sw(pv + 0x164, static_cast<uint32_t>(frame_scale_i(0x78)));
+                if (u2f(0x3c23d70au) < vec3_length(hero_view().vel.ref())) sw(pv + 0x164, static_cast<uint32_t>(frame_scale_i(0x78)));
                 else timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x164)));
             } else if (lw(pv + 0x164) != 0) {
                 sw(pv + 0x164, 0);
-                lq_sq(pv + 0x150, 0x0013f420);
+                hero_view().centre.copy_to_ee(pv + 0x150);
             }
         } else if (lw(pv + 0x164) != 0) {
             sw(pv + 0x164, 0);
-            lq_sq(pv + 0x150, 0x0013f420);
+            hero_view().centre.copy_to_ee(pv + 0x150);
         }
         if (timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x168))) != 0) {
             const float deg = u2f(0x3c8efa35u);
@@ -198,7 +210,7 @@ void plumber_update_l1(uint32_t m) {
             vec3_add(V(at), V(at), V(m + 0x10));
         }
         if (lw(pv + 0x164) != 0) {
-            lq_sq(tp, 0x0013f420);
+            hero_view().centre.copy_to_ee(tp);
             k = u2f(0x3d23d70au);
         } else {
             lq_sq(tp, pv + 0x150);

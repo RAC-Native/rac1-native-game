@@ -44,6 +44,10 @@ class SFXBlock : public SoundBank {
   std::vector<SFX> Sounds;
   // rac1: false (reported once) for an id past Sounds
   bool ValidSound(u32 sound_id, const char* where) const;
+  // rac1 (net play): every RAND_PLAY grain's last pick back to the bank's (each machine's history of picks reset at once,
+  // rac1 docs/multi-hero-n.md 14.25); NetRemember records them at the load
+  void NetReset();
+  void NetRemember();
   std::string Name;
   std::map<std::string, u32> Names;
   std::unique_ptr<u8[]> SampleData;

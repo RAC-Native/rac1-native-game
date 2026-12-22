@@ -4,17 +4,18 @@
 // the swing animation past 6) at the point behind the hand (the hand's +0xd0 vector scaled -0.5 from
 // its place), whose points then drift by a small random amount while the segment lives; the trail's
 // fade progress goes to 0x1616d4 and the draw callback 0x2bbb00 is registered.
+#include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/weapons.h>
 #include <game/port_stubs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
 namespace {
-constexpr uint32_t P = 0x0013f350;
 }  // namespace
 
 // The Walloper's hand frame (see the file's head). State 0 clears the segments' tables (lives
@@ -33,7 +34,7 @@ void walloper_update(uint32_t m) {
     const uint32_t sp = frame;
     const uint32_t A = OV(0x001dbec0), Bt = OV(0x001dbef0), Ct = OV(0x001dbf08), D = OV(0x001dbed8), PTS = OV(0x001dbba0);
     sw(sp + 0x80, 0);
-    if (lbu(lwu(P + 0x2080) + 0x53) != 0x82) swc1(OV(0x0017aebc), u2f(0x3dcccccdu));
+    if (lbu(hero_view().moby + 0x53) != 0x82) swc1(OV(0x0017aebc), u2f(0x3dcccccdu));
     const uint32_t st = lbu(m + 0x20);
     if (st == 0) {
         sb(m + 0x20, 2);
@@ -45,7 +46,7 @@ void walloper_update(uint32_t m) {
         sw(OV(0x001616cc), static_cast<uint32_t>(frame_scale_i(lw(OV(0x001616a8)))));
         sw(OV(0x001616d0), static_cast<uint32_t>(frame_scale_i(lw(OV(0x001616ac)))));
     } else if (st == 2) {
-        if (lw(P + 0x2084) != 0x20) {
+        if (hero_view().state != 0x20) {
             sw(OV(0x001616cc), static_cast<uint32_t>(frame_scale_i(lw(OV(0x001616a8)))));
             sw(OV(0x001616d0), static_cast<uint32_t>(frame_scale_i(lw(OV(0x001616ac)))));
             const int32_t a3 = frame_scale_i(0xc);
@@ -100,7 +101,7 @@ void walloper_update(uint32_t m) {
             float f20 = 1.0f;
             for (int32_t s3 = 3; s3 >= 0; --s3) {
                 const uint32_t pk = base + static_cast<uint32_t>(3 - s3) * 0x10;
-                vec3_sub(V(sp + 0x20), V(pk), V(OV(0x00166dc0)));
+                vec3_sub(V(sp + 0x20), V(pk), camera_view().position.ref());
                 const float r = rand_range_f(u2f(0x3e32b8c2u), u2f(0x3f490fdbu));
                 const float ang = r * f20;
                 vec_rotate_axis(V(sp + 0x10), V(sp + 0x10), V(sp + 0x20), ang);

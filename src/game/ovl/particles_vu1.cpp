@@ -18,6 +18,8 @@
 #include <game/ovl/ovl_common.h>
 #include <runtime/vu/vu1.h>
 
+#include <cstdio>
+
 namespace rac1 {
 
 namespace {
@@ -112,10 +114,21 @@ void one_w(VUState& s, VUVector& d) { put(d, 3, op(s.vf[0], 3) + op(s.vf[0], 0))
 
 }  // namespace
 
+// (host) the last starts, printed with the guard's first lines (multi-hero-n.md 14.6): start, vi15 after its flip, TOP,
+// the count read there
+struct Seen {
+    uint32_t start;
+    uint16_t vi15, top, count;
+};
+thread_local Seen t_seen[16];
+thread_local unsigned t_seen_n = 0;
+
 // orig: 0x00101088
 void particles_vu1(VUState& s, uint32_t start, const std::function<void(uint32_t)>& kick) {
     auto& vf = s.vf;
     auto& vi = s.vi;
+    Seen& seen = t_seen[t_seen_n++ % 16];
+    seen = {start, static_cast<uint16_t>(vi[15]), static_cast<uint16_t>(s.xtop), 0};
     if (start == 0) {  // 0x000..0x013: the constants
         mulbc(vf[12], vf[12], op(vf[0], 0), Z | W);
         mulbc(vf[13], vf[13], op(vf[0], 0), Z | W);
@@ -124,6 +137,16 @@ void particles_vu1(VUState& s, uint32_t start, const std::function<void(uint32_t
         vi[14] = 0x3ff;
         vi[15] = 0x200;
         vi[8] = -2;
+        return;
+    }
+    if (start != 0x14) {
+        // (host) not one of the program's two entries: a start meant for another program at micro address 0 (a moby
+        // shadow's MSCAL 0xa, moby_draw.cpp) that found this one there. The chain walker's micro memory is its own: a
+        // machine that took another's EE memory mid-game can have this program loaded where the chain expects another
+        // (multi-hero-n.md 14.7). Running it as 0x14 read a chunk that is not there; nothing is done
+        static int told = 0;
+        if (told++ < 4)
+            std::fprintf(stderr, "[VU1] particles: start %03x is not this program's entry: skipped\n", static_cast<unsigned>(start));
         return;
     }
     // 0x014: the other half of the double buffer, its count and first particle
@@ -136,6 +159,8 @@ void particles_vu1(VUState& s, uint32_t start, const std::function<void(uint32_t
     vi[11] = static_cast<int16_t>(vi[15] + 0x80);
     vi[13] = static_cast<int16_t>(vi[15] + 0x80);
     vi[12] = static_cast<int16_t>(vi[12] + vi[10]);
+    seen.vi15 = static_cast<uint16_t>(vi[15]);
+    seen.count = static_cast<uint16_t>(vi[12] - vi[15]);
     for (;;) {
         // 0x01d ibne vi9, vi0 -> 0x03f; its delay slot 0x01e
         const bool not_sprite = vi[9] != 0;
@@ -368,7 +393,29 @@ void particles_vu1(VUState& s, uint32_t start, const std::function<void(uint32_t
                 }
             }
         }
-        if (more) continue;
+        if (more) {
+            // (host) the guard: a chunk is at most 0x80 quadwords (its output from +0x80); read past them, the count was not
+            // this chunk's: the double buffer's half (vi15) is not the one VIF1 unpacked it to (TOP). Unguarded, the loop never
+            // ends (vi10 never meets vi12): a machine that took another's EE memory mid-game kept its own VU1 half, and its
+            // chain worker hung here (rac1 docs/multi-hero-n.md 14.5). The chunk is dropped, nothing kicked, and the half
+            // taken from TOP, so the next start flips to the right one again
+            if (static_cast<uint16_t>(vi[10] - vi[15]) > 0x80) {
+                static int told = 0;
+                if (told++ < 8) {
+                    std::fprintf(stderr, "[VU1] particles: the chunk at %03x ran past its half (count %03x, TOP %03x): dropped, the "
+                                         "half taken from TOP; the last starts (start vi15 TOP count):", static_cast<unsigned>(static_cast<uint16_t>(vi[15])),
+                                 static_cast<unsigned>(static_cast<uint16_t>(vi[12] - vi[15])), static_cast<unsigned>(s.xtop));
+                    for (unsigned k = t_seen_n > 16 ? t_seen_n - 16 : 0; k < t_seen_n; ++k) {
+                        const Seen& x = t_seen[k % 16];
+                        std::fprintf(stderr, " %x:%03x/%03x/%03x", x.start, x.vi15, x.top, x.count);
+                    }
+                    std::fprintf(stderr, "\n");
+                }
+                vi[15] = static_cast<int16_t>(static_cast<int16_t>(s.xtop) & vi[14]);
+                return;
+            }
+            continue;
+        }
         // [E] XGKICK vi13; the delay slot makes the last tag EOP before the GIF reads it
         iswx(s, vi[2], vi[1]);
         kick(static_cast<uint16_t>(vi[13]));

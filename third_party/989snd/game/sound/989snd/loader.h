@@ -37,6 +37,8 @@ class Loader {
   void UnloadBank(BankHandle id);
 
   BankHandle BankLoad(std::span<u8> bank);
+  // rac1 (net play): the banks' state their sounds change as they play put back (SFXBlock::NetReset)
+  void NetReset();
 
  private:
   std::vector<std::unique_ptr<SoundBank>> mBanks;

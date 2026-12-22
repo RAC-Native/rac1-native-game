@@ -11,6 +11,7 @@ namespace rac1 {
 // nothing of them shown; with "Original fades" (advanced_original_fades) and on the game's coroutine
 // each wait is a host frame (runtime/ee/ee_thread.h). The same RAM writes either way.
 void screen_fade(int32_t n);  // orig: 0x001f9838
+extern unsigned long long g_screen_fades;  // (host, testing: the fades run; the two heroes' hold line, docs/multiplayer-modes.md 13.4)
 
 }  // namespace rac1
 

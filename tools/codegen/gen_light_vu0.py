@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# Regenerates src/game/ovl/world_light_vu0.cpp (exact step function, tools/codegen/vu2cpp.py) and world_light_vu0_fast.cpp (the fast
-# form, tools/codegen/vu2cpp_fast.py) for the VU0 micro programs of the world's static lighting: the set render_frame
+# Regenerates src/game/ovl/world_light_vu0.cpp (exact step function, engine/tools/codegen/vu2cpp.py) and world_light_vu0_fast.cpp (the fast
+# form, engine/tools/codegen/vu2cpp_fast.py) for the VU0 micro programs of the world's static lighting: the set render_frame
 # (0x1f85b8) and the level load (gameplay_load) send by VIF0 from the chain at 0x100ae0 (one MPG of 0xb0 instructions at micro
 # address 0, its words at 0x100af0 in the ELF), started by the tie lighting 0x297728 (vcallms 0x58 / 0x84) and the shrub lighting
 # 0x288908 (vcallms 0x000 / 0x02c).
@@ -13,6 +13,7 @@ import struct
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import engine_tools  # noqa: F401 (the next ones, from engine/tools/codegen)
 import vu2cpp
 import vu2cpp_fast
 import gen_common
@@ -48,7 +49,7 @@ def from_elf(path):
     sys.exit('0x100af0 not in the ELF\'s segments')
 
 
-HEAD_EXACT = '''// Ported VU0 micro code (tools/codegen/gen_light_vu0.py: tools/codegen/vu2cpp.py, instruction by instruction): the world's static lighting
+HEAD_EXACT = '''// Ported VU0 micro code (tools/codegen/gen_light_vu0.py: engine/tools/codegen/vu2cpp.py, instruction by instruction): the world's static lighting
 // set -- 0xb0 instructions MPG'd from the ELF's data at 0x00100af0 (VIF0 chain 0x100ae0, sent by render_frame and the level load)
 // into micro memory 0x000..0x0af. Started by the tie lighting 0x297728 (0x058, 0x084) and the shrub lighting 0x288908
 // (0x000, 0x02c). Each step runs the instruction at the pipeline's pc exactly as the VU interpreter does (runtime/vu/vu_native.h),
@@ -65,7 +66,7 @@ namespace rac1 {
 // orig: 0x00100af0 (micro 0x000..0x0af: the tie / shrub static lighting)
 '''
 
-HEAD_FAST = '''// Ported VU0 micro code, fast form (tools/codegen/gen_light_vu0.py: tools/codegen/vu2cpp.py --fast): the same program as
+HEAD_FAST = '''// Ported VU0 micro code, fast form (tools/codegen/gen_light_vu0.py: engine/tools/codegen/vu2cpp.py --fast): the same program as
 // world_light_vu0.cpp, as basic blocks in one function, the flags kept only where a later instruction (or the caller) can read
 // them, the float ops on four lanes at once (runtime/vu/vu_native_fast.h). Observably identical to the exact port and to the VU
 // interpreter (the state compared where it can be seen -- block exits, the program's end); the exact one stays for

@@ -44,6 +44,9 @@ import front_match as fm  # noqa: E402
 import region_maps as rm  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.append(str(ROOT / "tools"))
+from asset_root import asset_root  # noqa: E402
+ASSETS = asset_root()  # the game's run-time data: RAC1_ASSETS, build/assets.txt, else assets/ (tools/asset_root.py)
 NTSC_ELF = "SCUS_971.99"
 CORE_END = 0x15EF00
 GP = om.GP_VALUE
@@ -123,6 +126,17 @@ def field_value(w):
     if op == 0x0F:
         return (w & 0xFFFF) << 16
     return _sx(w)
+
+
+def renumbered_text_id(n, v):
+    """Whether the North American word n loads a text id (addiu / ori rt, $zero, id) and the disc's word v the same text
+    under the 1.02 build's number (that build added five credits lines: ids from 20695 one higher, from 20742 five
+    higher; src/game/ovl/region_core.cpp, region_text_id). Not a relocated field: the disc's own number is kept, because
+    the text tables the game loads are the disc's (taken back, the code showed the text 5 places earlier, #137)."""
+    if n >> 16 != v >> 16 or n >> 26 not in (0x09, 0x0D) or (n >> 21) & 31 != 0:
+        return False
+    i, j = n & 0xFFFF, v & 0xFFFF
+    return i >= 20695 and j == (i + 1 if i < 20742 else i + 5)
 
 
 def apply_fix(w, d):
@@ -635,9 +649,12 @@ def cmd_check(a):
                 print(f"  {u}: layout differs")
             known = sum(V.known)
             diff = [i for i in range(len(N.code)) if V.known[i] and N.code[i] != V.code[i]]
+            texts = [i for i in diff if renumbered_text_id(N.code[i], V.code[i])]  # (the disc's own text ids: kept)
+            kept = set(texts)
+            diff = [i for i in diff if i not in kept]
             total_bad += len(diff)
             print(f"  {u}: {known} of {len(N.code)} words rebuilt, {len(diff)} differ from the NTSC-U disc's, "
-                  f"{V.unresolved} fields unresolved")
+                  f"{V.unresolved} fields unresolved, {len(texts)} text ids the disc's own")
             for i in diff[: a.show]:
                 ad = N.code_base + 4 * i
                 print(f"      {ad:08x}: ntsc {N.code[i]:08x} rebuilt {V.code[i]:08x} (pal {V.P.code[(V.R.code_fwd(ad) - V.P.code_base) // 4]:08x})")
@@ -699,7 +716,7 @@ def write_fixes(table, pal, ntsc):
             N, V = _pair(ni, pi, u, str(tmp))
             fx = []
             for i in range(len(N.code)):
-                if V.known[i] and N.code[i] != V.code[i]:
+                if V.known[i] and N.code[i] != V.code[i] and not renumbered_text_id(N.code[i], V.code[i]):
                     if om.mask(N.code[i]) != om.mask(V.code[i]):
                         raise SystemExit(f"[region_view] {u} {N.code_base + 4 * i:08x}: not a relocated field")
                     fx.append((N.code_base + 4 * i, field_value(N.code[i]) - field_value(V.code[i])))
@@ -770,15 +787,15 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("check")
-    c.add_argument("--pal", default=str(ROOT / "assets/iso/Ratchet Clank.iso"))
-    c.add_argument("--ntsc", default=str(ROOT / "assets/iso/rac1-ntsc-u.iso"))
+    c.add_argument("--pal", default=str(ASSETS / "iso/Ratchet Clank.iso"))
+    c.add_argument("--ntsc", default=str(ASSETS / "iso/rac1-ntsc-u.iso"))
     c.add_argument("--table")
     c.add_argument("--units", default="")
     c.add_argument("--show", type=int, default=6)
     c.add_argument("--data", action="store_true")
     f = sub.add_parser("fixes")
-    f.add_argument("--pal", default=str(ROOT / "assets/iso/Ratchet Clank.iso"))
-    f.add_argument("--ntsc", default=str(ROOT / "assets/iso/rac1-ntsc-u.iso"))
+    f.add_argument("--pal", default=str(ASSETS / "iso/Ratchet Clank.iso"))
+    f.add_argument("--ntsc", default=str(ASSETS / "iso/rac1-ntsc-u.iso"))
     f.add_argument("--table", required=True)
     m = sub.add_parser("maps")
     m.add_argument("--iso", required=True)

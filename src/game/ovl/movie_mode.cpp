@@ -16,6 +16,7 @@
 #include <game/ovl/veldin_mobys.h>
 #include <game/port_stubs.h>
 #include <runtime/kernel/bootstrap.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -115,7 +116,7 @@ void movie_mode_end() {
         sw(TK + 8, 0);
         talk_step(m, t, 1);
     }
-    sb(0x0013e550 + 0x6b, lbu(0x0013e550 + 0x6b) | 0x10u);
+    sound_view().reverb_changes = sound_view().reverb_changes | 0x10u;
 }
 
 // orig: 0x00299560

@@ -3,18 +3,20 @@
 // items attached to their joints (each a menu moby with its own update), the item 0x18's orbs
 // circling, the hero's animation for the weapon in hand queued (0x1b9fc0) and streamed from the
 // stash / the disc into the menu's two big buffers.
+#include <game/hero/hero.h>
+#include <game/hero/inventory.h>
 #include <game/ovl/music_streams.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/pause_menu.h>
 #include <game/ovl/pause_menu_pages.h>
 #include <game/port_stubs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
 namespace {
 constexpr OvConst<0x001b9cf0u> MS{};      // the menu's state
-constexpr OvConst<0x00166dc0u> CAM{};     // the camera's position
 constexpr OvConst<0x00179ac0u> ITEMS{};   // the item table (0x4c bytes per item)
 constexpr OvConst<0x001b9fc0u> Q{};       // the animation requests (8 x 0x38 bytes)
 constexpr OvConst<0x00160410u> QN{};      // their count
@@ -323,10 +325,13 @@ void hero_anim_extra_load(int32_t first, int32_t count) {
 
 // At the level start (overlay entry): the hero panel's 20 extra sequences (the disc table
 // 0x137b80 + 0xf8: sector, count) read into the level buffer *(0x173e08) and put in the IOP stash
-// (0x293c58, dest 0x1602d0), their stash entries kept at M+0x148 (0x1b9e38, read by 0x284690).
+// (0x293c58, dest 0x1602d0), their stash entries kept at M+0x148 (0x1b9e38, read by 0x284690). (The table's own address,
+// not M + 0x148: the 1.02 build, the PAL disc 2.00, put 16 bytes into the menu's state before it, so there the entries
+// sit at M+0x158, where hero_anim_extra_load reads them; with M + 0x148 the extras of the hero panel's animations came
+// from the entries four places further on, #163)
 // orig: 0x00276078
 void menu_sequences_stash() {
-    uint32_t id = MS + 0x148;
+    uint32_t id = OV(0x001b9e38);
     uint32_t e = 0x00137b80 + 0xf8;
     const uint32_t buf = lwu(OV(0x00173e08));
     for (int32_t k = 0x13; k >= 0; --k) {
@@ -355,9 +360,8 @@ void hero_model_refresh(uint32_t m) {
     hero_chain_world(m);
     hero_slot_mobys_update();
     sub_00234808();
-    constexpr uint32_t H = 0x0013f350;
-    for (uint32_t k : {0x11d0u, 0x11d4u, 0x1220u}) {
-        const uint32_t o = lwu(H + k);
+    for (uint32_t a : {offsetof(Hero, slots[4].moby), offsetof(Hero, slots[4].moby_2), offsetof(Hero, slots[5].moby)}) {
+        const uint32_t o = hero_view().field_at<uint32_t>(a);
         if (o != 0) sh(o + 0x34, lhu(o + 0x34) & 0xfffeu);
     }
 }
@@ -414,11 +418,11 @@ int32_t menu_hero_focus_in(uint32_t w) {
         sw(w + 0x44, m);
         sh(m + 0x34, 0);
         const uint32_t d = lwu(m + 0x78);
-        swc1(m + 0x10, fpu_add(lwc1(CAM), 4.0f));
-        swc1(m + 0x14, lwc1(CAM + 4));
+        swc1(m + 0x10, fpu_add(camera_view().position.x, 4.0f));
+        swc1(m + 0x14, camera_view().position.y);
         swc1(m + 0x48, PI_F);
         sw(m + 0x74, OVF(0x002827a8));
-        swc1(m + 0x18, fpu_sub(lwc1(CAM + 8), u2f(0x3f19999a)));
+        swc1(m + 0x18, fpu_sub(camera_view().position.z, u2f(0x3f19999a)));
         sw(d + 8, 0);
         sw(d, w);
         sw(d + 4, 0);
@@ -586,7 +590,7 @@ void hero_panel_weapon(uint32_t w, uint32_t& last) {
     if (cur != cls && loaded) {
         menu_moby_free(m);
         if (lbu(NODE_A + 1) != 0) sub_0024f608(lwu(w + 0x44), NODE_A);
-        const uint32_t held = lwu(0x00140408);
+        const uint32_t held = hero_view().slots[0].item.as<uint32_t>();
         if (held != 0 && item != held) hero_slot_close(0, 0);
         sw(OV(0x00160010), lw(MS + 0x118) == 0 ? 1u : 0u);
         item_class_load(static_cast<uint32_t>(cls), -1);
@@ -599,7 +603,7 @@ void hero_panel_weapon(uint32_t w, uint32_t& last) {
         m = menu_moby_spawn(static_cast<uint32_t>(cls));
         if (m != 0) {
             last = item;
-            if (lbu(0x0013e520 + last) != 0) sub_00207330(m, lwu(w + 0x44));
+            if (inventory_view().gold[last] != 0) sub_00207330(m, lwu(w + 0x44));
             sw(lwu(m + 0x78), w);
             sw(m + 0x74, OVF(0x002827b8));
             sh(m + 0x34, 4);
@@ -713,20 +717,20 @@ int32_t menu_hero_update(uint32_t w) {
     hero_panel_slot1(w, last);
     hero_panel_slot3(w);
     // the gadgets of items 0x23 / 0x21 / 0x22
-    slot_moby(w, 0x6c, lbu(0x0013d4c0 + 0x23) != 0 ? 0x197 : -1, OVF(0x00282d38));
-    slot_moby(w, 0x70, lbu(0x0013d4c0 + 0x21) != 0 ? 0x266 : -1, OVF(0x00282d38));
-    slot_moby(w, 0x74, lbu(0x0013d4c0 + 0x22) != 0 ? 0x26a : -1, OVF(0x00282d38));
+    slot_moby(w, 0x6c, inventory_view().owned[0x23] != 0 ? 0x197 : -1, OVF(0x00282d38));
+    slot_moby(w, 0x70, inventory_view().owned[0x21] != 0 ? 0x266 : -1, OVF(0x00282d38));
+    slot_moby(w, 0x74, inventory_view().owned[0x22] != 0 ? 0x26a : -1, OVF(0x00282d38));
     // the item 0x18's orbs (0x141347 of them, 0x141346 already risen)
     for (uint32_t k = 0; k < 8; ++k) {
         const uint32_t off = 0x78 + k * 4;
         uint32_t m = lwu(w + off);
         const int32_t cur = m != 0 ? lh(m + 0xa6) : -1;
-        const int32_t cls = static_cast<int32_t>(k) < static_cast<int32_t>(lbu(0x00141347)) ? 0x1df : -1;
+        const int32_t cls = static_cast<int32_t>(k) < static_cast<int32_t>(hero_view().drones_alive) ? 0x1df : -1;
         if (cur == cls) continue;
         m = static_cast<uint32_t>(menu_moby_free(m));
         if (cls != -1) {
             m = menu_moby_spawn(0x1df);
-            const float rise = static_cast<int32_t>(k) < static_cast<int32_t>(lbu(0x00141346)) ? 0.0f : 3.0f;
+            const float rise = static_cast<int32_t>(k) < static_cast<int32_t>(hero_view().drone_count) ? 0.0f : 3.0f;
             swc1(OV(0x001b9f90) + k * 4, rise);
             sw(OV(0x001b9fa8) + k * 4, 0);
             if (m != 0) {

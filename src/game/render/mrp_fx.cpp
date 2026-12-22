@@ -1,5 +1,6 @@
 // orig: (host) The MRP's particles (see mrp_fx.h).
 #include <game/render/mrp_fx.h>
+#include <game/camera/cameras.h>
 #include <game/render/mrp_particles.h>
 #include <profiler/host_profiler.h>
 
@@ -885,7 +886,7 @@ bool mrp_fx_particles_widen_needed(float widen) {
     const uint32_t pool = lwu(OV(0x0016016cu));
     const int32_t last = lw(OV(0x00160174u));
     if (pool == 0 || last < 0) return false;
-    const glm::dvec3 cam(lwc1(OV(0x00166dc0u)), lwc1(OV(0x00166dc4u)), lwc1(OV(0x00166dc8u)));
+    const glm::dvec3 cam(static_cast<float>(camera_view().position.x), static_cast<float>(camera_view().position.y), static_cast<float>(camera_view().position.z));
     glm::dvec3 rot[3];
     for (uint32_t r = 0; r < 3; ++r) rot[r] = glm::dvec3(lwc1(OV(0x00166c80u) + 0x10 * r), lwc1(OV(0x00166c84u) + 0x10 * r), lwc1(OV(0x00166c88u) + 0x10 * r));
     glm::dvec4 proj[4];
@@ -988,7 +989,7 @@ bool mrp_fx_chain_ranges(bool active, const std::vector<int>& subs, std::vector<
             else merged.push_back(r);
         }
         vu7.swap(merged);
-        const glm::dvec3 cam(lwc1(OV(0x00166dc0u)), lwc1(OV(0x00166dc4u)), lwc1(OV(0x00166dc8u)));
+        const glm::dvec3 cam(static_cast<float>(camera_view().position.x), static_cast<float>(camera_view().position.y), static_cast<float>(camera_view().position.z));
         F.vu7_g = rows_matrix(1024.0) * glm::translate(glm::dmat4(1.0), -cam);
         F.vu7_ginv = glm::inverse(F.vu7_g);
         F.vu7_ge = F.vu7_g;
@@ -1000,7 +1001,7 @@ bool mrp_fx_chain_ranges(bool active, const std::vector<int>& subs, std::vector<
     }
     // the frame's projections
     F.views.assign(kMrpFxKinds, View{});
-    const glm::dvec3 cam(lwc1(OV(0x00166dc0u)), lwc1(OV(0x00166dc4u)), lwc1(OV(0x00166dc8u)));
+    const glm::dvec3 cam(static_cast<float>(camera_view().position.x), static_cast<float>(camera_view().position.y), static_cast<float>(camera_view().position.z));
     const glm::dvec3 off(lwc1(OV(0x0016cbe0u)), lwc1(OV(0x0016cbe4u)), lwc1(OV(0x0016cbe8u)));
     F.views[kMrpFxParticles] = make_view(rows_matrix(1024.0), off, lwc1(OV(0x0016cc50u)), 1.0, cam);
     F.views[kMrpFxQuad] = make_view(rows_matrix(lwc1(OV(0x00160be8u))), off, lwc1(OV(0x00160bf0u)), 1.0, cam);  // (vf30.z, vf31.x)

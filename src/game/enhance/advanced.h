@@ -1,6 +1,7 @@
 // The "Advanced" options: settings of this PC version that the original does not have. Each one is off by default, so the
 // game plays as the original unless
-// the player turns it on. They are shown as a page of Options (Options > Advanced), built from the original's own
+// the player turns it on; the two rows of the game's own later build (1.02 Fixes, 1.02 Gameplay: fixes102.h) are on by
+// default and can be turned off. They are shown as a page of Options (Options > Advanced), built from the original's own
 // widgets: the page, its title and its settings widget are copies of the Camera page's, kept in a block of EE RAM the
 // game never uses. Two kinds of rows: a playthrough's settings (the gameplay rows: the pause menu's page; New Game's
 // Original / Modern sets them; kept with the saves, save<N>.pc next to the game's save<N>.bin, which stays untouched)
@@ -11,10 +12,14 @@
 #ifndef RAC1_GAME_ENHANCE_ADVANCED_H
 #define RAC1_GAME_ENHANCE_ADVANCED_H
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace rac1 {
+
+struct Vec4;
 
 // Every enhancement off and the preferences file never read (the oracle: the faithful port alone)
 extern bool g_advanced_disabled;
@@ -22,6 +27,12 @@ extern bool g_advanced_disabled;
 // orig: (none) — enhancement: the preferences read, once (for a setting read before the pages are made or a gameplay
 // frame ran: the Voice row's, voice_language.h); nothing while every enhancement is off
 void advanced_prefs_load();
+// orig: (none) — enhancement: online play (src/game/net, docs/multiplayer-modes.md 13): the host's Advanced settings are
+// the session's. Their bytes (0xf0000.., the Bug Fixes' 0xf1000..) are the game's memory, so the state transfer brings the
+// host's; a guest also takes the host's "every enhancement off" (a headless run's) and neither reads nor writes its own
+// preferences file until advanced_net_end, which puts its own switch back and reads its file again
+void advanced_net_begin(bool disabled);
+void advanced_net_end();
 // orig: (none) — enhancement: the preferences written now (a setting changed off the Advanced page's rows: the Language
 // page's); nothing before they are read or while every enhancement is off
 void advanced_prefs_save();
@@ -48,6 +59,8 @@ void advanced_save_written(int32_t slot);
 // orig: (none) — enhancement: the game loaded save<slot>.bin: the settings of its save<slot>.pc
 // applied (none: an older save, the settings kept as they are)
 void advanced_save_loaded(int32_t slot);
+// orig: (none) — enhancement: the settings added to the save system's owners of items (save_system::item_owners_init calls it)
+void advanced_items_owner_add();
 
 // orig: (none) — enhancement: the settings widget (0x27ef00) changed the byte `byte`: the settings
 // that go together kept so (Aiming = Modern needs Movement = RAC 3)
@@ -83,6 +96,9 @@ void advanced_frame();
 // orig: (none) — enhancement: the world holds still this frame (no hero, mobys, particles,
 // camera): "pause in the quick select" is on and the quick select is open, triangle held
 bool advanced_world_paused();
+// free mode (docs/multiplayer-modes.md 6 and 15, F5): nothing pauses the world, so "pause in the quick select" is not
+// applied while on (every machine of a free session sets it alike: the rule is the same in a room's every world)
+void advanced_world_pause_off(bool off);
 
 // orig: (none) — enhancement: Options > Advanced > Buy All Ammo is On: the Vendor's ammo list has the "All Ammo" entry
 // first (vendor_buy_all.h)
@@ -115,6 +131,22 @@ bool advanced_original_fades();
 // orig: (none) — the setting changed (the debug menu, the oracle)
 void advanced_set_original_fades(bool on);
 
+// orig: (none) — enhancement: where the gloves' camera aim starts its ray: the camera as in the original, or while an
+// enhanced aim is on the same ray's point beside the throw's start `from`. From the camera, up to 6 behind Ratchet, the
+// throw's short reach ended behind him when he looked up, or on what stood between them (issue #221)
+Vec4 advanced_throw_eye(const Vec4& from);
+
+// orig: (none) — enhancement: the heading a glove's throw is held to when its target is too close, or over 50 degrees off his
+// `facing` (the original's rule): the aim's while an enhanced aim is on, so a throw made while he is still turning to the
+// aim does not leave toward the camera (issue #221)
+float advanced_throw_yaw(float facing);
+
+// orig: (none) — enhancement: hero_lock_heading's heading while an enhanced aim is on, put in `yaw`: 0 the original's (the
+// stick's when it is held), 1 the aim's, a glove's throw (0x23), no target looked for (the throw goes to the reticle); 2 the
+// aim's, the Walloper's punch (0x20), the target then looked for around it. Along the stick, both went toward the camera
+// when he backed up (issue #221). `range`: 11 in those two states alone
+int advanced_lock_heading(float range, float& yaw);
+
 // --- The modern controls ---
 // orig: (none) — enhancement: pad_build's held buttons of pad `pad` remapped (Modern, in gameplay:
 // L2 taken as the aim, R2 as circle)
@@ -123,6 +155,21 @@ uint32_t advanced_pad_remap(uint32_t pad, uint32_t held);
 // Modern —, gameplay, the hero on the ground or jumping, not on a magnetic surface: #136): facing held, moving along the
 // stick
 bool advanced_strafing();
+// orig: (none) — enhancement: with two or more heroes (src/game/net/players.cpp), each hero's own controls state (the
+// aim, the strafe, the shoulder view, the legs, the mouse's pitch: host state kept across frames) exchanged with slot
+// `slot` (the player's number): its own inverse, called with the player's context going in and out
+// (docs/multiplayer-modes.md 13.3); advanced_hero_reset empties a slot (a player placed)
+void advanced_hero_swap(int slot);
+void advanced_hero_reset(int slot);
+// orig: (none) — enhancement: the controls state the simulation reads (the aim's heading and pitch, the release's frames, the
+// shoulder view, the mouse's pitch, the lock-strafe's last frame, the run's kept frames, the PC weapon keys' edge, the combo
+// table kept, the quick tap's list) of the hero in place and of every slot, in a canonical byte form (little endian 32-bit words:
+// a version word, the words of a hero's record and of the globals, then the records), appended to `out`; and read back (false,
+// nothing changed, when the form is not the one this build writes: another version, another length). For a machine that joins
+// a running game or is resynced (players.cpp players_net_state) and for the "controls" part of the checksum (docs/multiplayer-modes.md
+// 13.3). What the legs' twist and backpedal are (drawing) and the lock-strafe's internal springs (the engine's) are not in it
+void advanced_heroes_state(std::vector<uint8_t>& out);
+bool advanced_heroes_set_state(const uint8_t* p, size_t n);
 // orig: (none) — enhancement: aiming now (strafing with Aiming = Modern, which needs RAC 3): the
 // shoulder view, the pitch, the reticle, the weapons along the camera
 bool advanced_aiming();
@@ -173,6 +220,9 @@ struct AdvancedHostInput {
 };
 // orig: (none) — enhancement: the host's input of the game frame about to run (pad_packet)
 void advanced_host_input(const AdvancedHostInput& in);
+// orig: (none) — enhancement: the host's input as advanced_host_input last set it (testing: online play's record, which
+// sends it to the other machines and sets every machine's from the same record: src/_devtools/dev_net_play.h)
+AdvancedHostInput advanced_host_input_now();
 // orig: (none) — enhancement: whether the game takes the Direct mouse now: the follow camera ran the last game frame,
 // in gameplay (else the host gives the mouse as the stick: the first-person view, the menus, other cameras)
 bool advanced_mouse_direct();

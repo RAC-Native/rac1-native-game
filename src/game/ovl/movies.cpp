@@ -18,6 +18,7 @@
 #include <game/ovl/screen_fade.h>
 #include <game/port_stubs.h>
 #include <game/enhance/advanced.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -264,7 +265,7 @@ void movie_end() {
     gs_sync_path(0, 0);
     TODO_PORT(0x00122e68, "libgraph: the vsync callback set back (sceGsSyncVCallback 0x12f1c8)")(0x0012f1c8u);
     screen_fade(4);
-    sb(0x0013e550 + 0x6b, lbu(0x0013e550 + 0x6b) | 0x10);
+    sound_view().reverb_changes = sound_view().reverb_changes | 0x10;
 }
 bool g_movie_running = false;
 }  // namespace
@@ -279,7 +280,7 @@ void movie_start(int32_t k) {
     const uint32_t size = lwu(row + (pal ? 0x199c : 0x193c));
     const uint32_t lsn = lwu(row + (pal ? 0x1998 : 0x1938));
     const uint32_t buf = lwu(OV(0x00173e14));
-    sb(0x0013e550 + 0x6b, lbu(0x0013e550 + 0x6b) | 8);
+    sound_view().reverb_changes = sound_view().reverb_changes | 8;
     movie_stream_start(lsn, size, (buf + 0x3f) & ~0x3fu, (buf + 0x30003f) & ~0x3fu, lw(0x0015ed88));
     g_movie_running = true;
 }

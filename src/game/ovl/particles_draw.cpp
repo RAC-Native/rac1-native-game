@@ -9,11 +9,13 @@
 // texture (TEX0 table 0x1b1a80), +3 written to the packet, +4 the colour (and +0xc the end's,
 // shapes 2 / 3), +7 / +0xf the alpha, +8 the angle (256 steps, sine table 0x166880), +9 the
 // depth range (high nibble the far end, low the near end), +0xc the size, +0x10 the position.
+#include <bit>
 #include <game/ovl/particles_draw.h>
 
-#include <game/ovl/ovl_reloc.h>
+#include <game/camera/cameras.h>
 #include <game/enhance/packet_rings.h>
 #include <game/ovl/ovl_common.h>
+#include <game/ovl/ovl_reloc.h>
 #include <game/render/mrp_particles.h>
 
 namespace rac1 {
@@ -137,7 +139,7 @@ void particles_draw() {
     uint32_t t8 = lwu(OV(0x0016016c));
     int32_t t9 = lw(OV(0x00160174));
     const int32_t s3 = lw(OV(0x0016017c));
-    const Vf cam = ldv(OV(0x00166dc0));
+    const Vf cam = std::bit_cast<Vf>(camera_view().position.value());
     const Vf rot[3] = {ldv(OV(0x00166c80)), ldv(OV(0x00166c90)), ldv(OV(0x00166ca0))};
     Vf proj[4] = {ldv(OV(0x00166d40)), ldv(OV(0x00166d50)), ldv(OV(0x00166d60)), ldv(OV(0x00166d70))};
     Vf scr = ldv(OV(0x0016cc00));         // vf24

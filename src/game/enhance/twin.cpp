@@ -1,4 +1,6 @@
 // See twin.h.
+#include <game/ovl/mobys_state.h>
+#include <game/hero/hero.h>
 #include <game/enhance/twin.h>
 
 #include <game/enhance/class_profiles.h>
@@ -6,6 +8,7 @@
 #include <game/enhance/leveldata.h>
 #include <game/enhance/pool.h>
 #include <game/enhance/session.h>
+#include <game/level/level_data.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/globals.h>
@@ -32,7 +35,6 @@ uint32_t g_twin_moby = 0;
 namespace {
 
 constexpr uint32_t IMPURE_PTR = 0x0012f76cu, RAND_SEED = 0x58u;  // (newlib's reentrancy block: libc_rand's seed)
-constexpr uint32_t HEALTH = 0x001415f8u;
 constexpr uint32_t TWIN_SEED = 0x2545f491u;  // (the twin's own random seed at its start, in both runs)
 
 // One moby of the capture: the twin, or a moby it names (an attached part: Kalebo III's robot's 357)
@@ -139,19 +141,22 @@ void log_open() {
 void log_frame(uint64_t frame) {
     const uint32_t m = g_twin_moby;
     const uint32_t k = static_cast<uint32_t>(frame - g_t.start);
-    const uint32_t h = lwu(g::HERO_MOBY);
+    const uint32_t h = hero_view().moby;
     if (g_t.out != nullptr) {
         put32(g_t.out, k);
         uint8_t rec[0x100];
-        for (uint32_t i = 0; i < 0x100; ++i) rec[i] = lbu(m + i);
+        {
+            const MobysEeRead r(m, 0x100);  // (the record whole: mobys_state.h)
+            for (uint32_t i = 0; i < 0x100; ++i) rec[i] = lbu(m + i);
+        }
         put(g_t.out, rec, sizeof rec);
         std::vector<uint8_t> pv(g_t.pvars_size);
         for (uint32_t i = 0; i < g_t.pvars_size; ++i) pv[i] = lbu(g_t.pvars + i);
         put(g_t.out, pv.data(), pv.size());
         float hp[3] = {lwc1(h + 0x10), lwc1(h + 0x14), lwc1(h + 0x18)};
         put(g_t.out, hp, 12);
-        put32(g_t.out, lwu(HEALTH));
-        put32(g_t.out, lwu(g::HERO_STATE));
+        put32(g_t.out, hero_view().health.as<uint32_t>());
+        put32(g_t.out, hero_view().state.as<uint32_t>());
         put32(g_t.out, static_cast<uint32_t>(g_t.spawned.size()));
         for (const auto& s : g_t.spawned) {
             put32(g_t.out, s.cls);
@@ -166,7 +171,7 @@ void log_frame(uint64_t frame) {
         std::printf("[twin] %s frame +%u: state %02x at %.2f %.2f %.2f (from its start), hero at %.2f %.2f %.2f, health %d, %zu spawned (in all: %s)\n",
                     g_t.native ? "native" : "session", k, lbu(m + 0x20), lwc1(m + 0x10) - g_t.origin[0], lwc1(m + 0x14) - g_t.origin[1],
                     lwc1(m + 0x18) - g_t.origin[2], lwc1(h + 0x10) - g_t.origin[0], lwc1(h + 0x14) - g_t.origin[1], lwc1(h + 0x18) - g_t.origin[2],
-                    lw(HEALTH), g_t.spawned.size(), all.empty() ? "none" : all.c_str());
+                    static_cast<int32_t>(hero_view().health), g_t.spawned.size(), all.empty() ? "none" : all.c_str());
     }
     g_t.spawned.clear();
 }
@@ -181,7 +186,10 @@ Member take(uint32_t m) {
     const PoolClass* row = pool_open(true) ? pool_find(g_t.level, e.cls) : nullptr;
     e.block_size = row != nullptr ? row->block_size : 0;
     for (int i = 0; i < 3; ++i) e.pos[i] = lwc1(m + 0x10 + 4 * static_cast<uint32_t>(i));
-    for (uint32_t i = 0; i < 0x100; ++i) e.rec[i] = lbu(m + i);
+    {
+        const MobysEeRead r(m, 0x100);  // (the record whole: mobys_state.h)
+        for (uint32_t i = 0; i < 0x100; ++i) e.rec[i] = lbu(m + i);
+    }
     e.pv.resize(e.pvars_size);
     for (uint32_t i = 0; i < e.pvars_size; ++i) e.pv[i] = lbu(e.pvars + i);
     return e;
@@ -261,7 +269,7 @@ bool read_capture(Capture& c) {
 
 // the native run: the live moby of the class nearest the hero, and the mobys it names, taken and written to the file
 bool capture() {
-    const uint32_t h = lwu(g::HERO_MOBY);
+    const uint32_t h = hero_view().moby;
     uint32_t best = 0;
     float bd = 1e30f;
     for (uint32_t m = pool_lo(); m <= pool_hi() && lbu(m + 0x20) != 0xff; m += 0x100) {
@@ -285,7 +293,7 @@ bool capture() {
     c.pool_hi = pool_hi() + 0x100;
     for (int i = 0; i < 3; ++i) c.hero_pos[i] = lwc1(h + 0x10 + 4 * static_cast<uint32_t>(i));
     c.hero_yaw = lwc1(h + 0x48);
-    c.hero_state = lwu(g::HERO_STATE);
+    c.hero_state = hero_view().state.as<uint32_t>();
     c.clock = lwu(OV(CLOCK));
     c.m.reserve(16);  // (t below stays valid)
     c.m.push_back(take(best));
@@ -357,12 +365,16 @@ bool capture() {
     }
     // the level's paths (RAC1_TWIN_PATHS=1: the session's twin sees them, through a view of its context)
     if (const char* e = std::getenv("RAC1_TWIN_PATHS"); e != nullptr && std::atoi(e) != 0) {
-        const uint32_t n = std::min<uint32_t>(lwu(OV(PATH_COUNT)), TWIN_PATH_MAX);
+        const uint32_t n = std::min<uint32_t>(static_cast<uint32_t>(lvd::path_count()), TWIN_PATH_MAX);
         for (uint32_t k = 0; k < n; ++k) {
-            const uint32_t p = lwu(OV(PATH_TABLE) + 4 * k);
-            const uint32_t pts = p != 0 ? std::min<uint32_t>(lwu(p), 0x400) : 0;
+            const uint32_t p = lvd::path(static_cast<int32_t>(k));
+            // (the whole path, within what read_capture takes: 0x10000 bytes, 0xfff points; beyond it, the copy's count word
+            // the points copied, so that the session's copy and its count agree)
+            const uint32_t pts = p != 0 ? std::min<uint32_t>(lwu(p), 0xfff) : 0;
             std::vector<uint8_t> b(p != 0 ? 0x10 + 0x10 * pts : 0);
             for (uint32_t i = 0; i < b.size(); ++i) b[i] = lbu(p + i);
+            if (p != 0 && lwu(p) != pts)
+                for (uint32_t i = 0; i < 4; ++i) b[i] = static_cast<uint8_t>(pts >> (8 * i));
             c.paths.push_back(std::move(b));
         }
         std::printf("[twin] native: the level's %u paths taken\n", n);
@@ -410,7 +422,7 @@ bool spawn() {
     }
     const Member& t = c.m[0];
     const float* o = g_t.spawn_at_set ? g_t.spawn_at : t.pos;
-    const uint32_t h = lwu(g::HERO_MOBY);
+    const uint32_t h = hero_view().moby;
     // the game's frame clock as the native run's at the capture (the class's pvars hold times of it: a turret's next shot)
     if (lwu(OV(CLOCK)) != c.clock) {
         std::printf("[twin] session: the frame clock %u set to the native run's %u\n", lwu(OV(CLOCK)), c.clock);
@@ -473,6 +485,7 @@ bool spawn() {
         uint8_t rec[0x100];
         std::memcpy(rec, e.rec, 0x100);
         shift(rec + 0x10, 0xf0);
+        const MobysEeWrite ew(m, 0x100);  // (the record, the kept words aside: mobys_state.h)
         for (uint32_t i = 0; i < 0x100; i += 4) {
             uint32_t w = 0;
             std::memcpy(&w, rec + i, 4);
@@ -592,7 +605,7 @@ void twin_frame(uint64_t frame) {
             return;
         }
         // (the native run takes it when the hero stands still: his motion is not carried into the session, his place is)
-        if (g_t.native && lw(g::HERO_STATE) != 0 && frame < g_t.at + 300) return;
+        if (g_t.native && hero_view().state != 0 && frame < g_t.at + 300) return;
         g_t.started = g_t.native ? capture() : spawn();
         if (!g_t.started) {
             g_t.on = false;
@@ -600,7 +613,7 @@ void twin_frame(uint64_t frame) {
         }
         g_t.start = frame;
         if (g_t.alone) {
-            const uint32_t h = lwu(g::HERO_MOBY);
+            const uint32_t h = hero_view().moby;
             for (uint32_t m = pool_lo(); m <= pool_hi() && lbu(m + 0x20) != 0xff; m += 0x100)
                 if (live(m) && m != h && g_t.seed.count(m) == 0) g_t.held.push_back(m);
             std::printf("[twin] alone: %zu mobys of the level held\n", g_t.held.size());

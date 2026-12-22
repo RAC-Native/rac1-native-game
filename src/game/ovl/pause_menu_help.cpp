@@ -2,7 +2,10 @@
 // read from the disc
 // into the menu's buffer and swapped in as the text table), the scrolling text lists, the
 // skill / map pictures, the weapons / gadgets help lists.
+#include <host/menu_pointer.h>  // (enhancement: the mouse in the menus)
+#include <game/hero/inventory.h>
 #include <game/enhance/corrected_texts.h>
+#include <game/enhance/fixes102.h>
 #include <game/lib/libc.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/music_streams.h>
@@ -156,6 +159,7 @@ int32_t text_list_draw(uint32_t w) {
         do {
             const bool sel = focused && lw(w + 0x40) == i;
             const bool active = lh(lwu(w + 0x34) + off + 2) != 0;
+            const float top = static_cast<float>(lh(sp + 0xa));
             uint64_t c;
             if ((lwu(w + 0x30) & 2) != 0) c = 0xffffffff80ffa888ull;
             else if (sel) c = active ? 0xffffffff8020ffffull : 0xffffffff80006060ull;
@@ -183,6 +187,8 @@ int32_t text_list_draw(uint32_t w) {
             }
             const uint32_t y = lhu(sp + 0xa) + 8u;
             sh(sp + 0xa, y);
+            if (active && (lwu(w + 0x30) & 2) == 0)  // enhancement: the mouse's: the entry's lines
+                menu_pointer::item(w, i, 0.0f, top - 4.0f, static_cast<float>(lw(w + 0x20)), static_cast<float>(static_cast<int16_t>(y)) - top);
             const uint32_t f2 = lwu(w + 0x30);
             if ((f2 & 0x10000) == 0 && sel) {
                 const int32_t bottom = static_cast<int16_t>(y) + static_cast<int16_t>(lhu(sp + 0xe));
@@ -254,7 +260,7 @@ int32_t two_pictures_draw(uint32_t w) {
 // port: proved on each level by batch 411.
 // orig: 0x0027a6e0 L1:0x002904a0 L2:0x0027bbf8 L3:0x00269350 L4:0x0026da10 L5:0x002a49e8 L6:0x002894c0 L7:0x002a3100 L8:0x00284e30 L9:0x00299500 L10:0x0026d600 L11:0x0029fa68 L12:0x00293388 L13:0x00286860 L14:0x00282e70 L15:0x0026a388 L16:0x002759d8 L17:0x00274790 L18:0x0027c668
 int32_t items_help_focus_in(uint32_t w) {
-    sw(w + 0x34, lbu(0x0013d4c2) != 0 ? OV(0x001b47d0u) : OV(0x001b4808u));
+    sw(w + 0x34, inventory_view().owned[0x2] != 0 ? OV(0x001b47d0u) : OV(0x001b4808u));
     return 0;
 }
 
@@ -277,13 +283,17 @@ int32_t icon_list_update(uint32_t w) {
         const int32_t v = lw(w + 0x3c) + 1;
         if (v < lw(w + 0x40)) sw(w + 0x3c, static_cast<uint32_t>(v));
     }
-    if (lw(w + 0x3c) != old) moby_sound_start(1, 0x11, lwu(w + 0x14));
+    if (lw(w + 0x3c) != menu_pointer::was(w, old)) moby_sound_start(1, 0x11, lwu(w + 0x14));
+    // (1.02 Fixes, fix 28: the 1.02 build, 2.00 0x00278a50..0x00278adc, packs the icons 0x252 apart (37.1 pixels, not 38)
+    // and starts them 0x52 / 0x182 down (not 0x60 / 0x190): its icon_list_draw steps the same 0x252)
+    const bool tight = fixes102_on(28);
+    const int32_t step = tight ? 0x252 : 0x260;
     const int32_t h = lw(w + 0x24) << 4;
-    if (!(ee_div(h, 0x260) < lw(w + 0x40))) {
-        sw(w + 0x5c, 0x60);
+    if (!(ee_div(h, step) < lw(w + 0x40))) {
+        sw(w + 0x5c, tight ? 0x52u : 0x60u);
         return 0;
     }
-    int32_t rows = ee_div(h - 0x28, 0x260);
+    int32_t rows = ee_div(h - 0x28, step);
     const int32_t sel = lw(w + 0x3c);
     if (!(lw(w + 0x60) < sel)) {
         const int32_t v = sel - 1;
@@ -293,7 +303,7 @@ int32_t icon_list_update(uint32_t w) {
     rows -= 2;
     const int32_t top = lw(w + 0x3c) - rows;
     if (lw(w + 0x60) < top) sw(w + 0x60, static_cast<uint32_t>(top));
-    sw(w + 0x5c, static_cast<uint32_t>(0x190 - lw(w + 0x60) * 0x260));
+    sw(w + 0x5c, static_cast<uint32_t>((tight ? 0x182 : 0x190) - lw(w + 0x60) * step));
     return 0;
 }
 
@@ -307,8 +317,11 @@ int32_t icon_list_draw(uint32_t w) {
     texture_block_begin(0);
     if (lw(w + 0x40) > 0) {
         uint32_t off = 0;
-        for (int32_t i = 0; i < lw(w + 0x40); ++i, off += 10, y += 0x260) {
+        // (1.02 Fixes, fix 28: the 1.02 build's step 0x252, 2.00 0x00278c24)
+        const int32_t step = fixes102_on(28) ? 0x252 : 0x260;
+        for (int32_t i = 0; i < lw(w + 0x40); ++i, off += 10, y += step) {
             const uint32_t cell = lwu(w + 0x48) + off;
+            menu_pointer::item(w, i, static_cast<float>(x) / 16.0f - 3.0f, static_cast<float>(y) / 16.0f - 3.0f, 38.0f, 38.0f);  // enhancement: the mouse's
             if (lw(w + 0x3c) == i) {
                 const int32_t a = abs_i(static_cast<int32_t>(lwu(OV(0x0015f3f8)) & 0x3f) - 0x20);
                 const uint32_t col = (static_cast<uint32_t>(a + 0x40) * 0x10202u) | 0x80000000u;
@@ -339,9 +352,9 @@ int32_t weapons_help_focus_in(uint32_t) {
     uint32_t cell = OV(0x001ba1e0), text = OV(0x001ba278);
     for (int32_t i = 0; i < 0xf; ++i) {
         const int32_t item = lh(OV(0x001b3226) + static_cast<uint32_t>(i) * 10);
-        if (lbu(static_cast<uint32_t>(item) + 0x0013d4c0) == 0) continue;
+        if (inventory_view().owned[static_cast<uint32_t>(item)] == 0) continue;
         const uint32_t e = ITEMS + static_cast<uint32_t>(item * 0x4c);
-        const uint32_t gold = lbu(static_cast<uint32_t>(item) + 0x0013e520);
+        const uint32_t gold = inventory_view().gold[static_cast<uint32_t>(item)];
         sh(cell + 6, static_cast<uint32_t>(item));
         sh(cell + 4, 0);
         sh(cell + 2, gold != 0 ? 4u : 0u);
@@ -370,7 +383,7 @@ int32_t gadgets_help_focus_in(uint32_t) {
         else if (i < 0xc) src = OV(0x001b2d2c);
         else src = OV(0x001b2d2e);
         const int32_t item = lh(src + static_cast<uint32_t>(i) * 10);
-        if (lbu(static_cast<uint32_t>(item) + 0x0013d4c0) == 0) continue;
+        if (inventory_view().owned[static_cast<uint32_t>(item)] == 0) continue;
         ++n;
         const uint32_t e = ITEMS + static_cast<uint32_t>(item * 0x4c);
         sh(cell, lhu(e + 0x38));

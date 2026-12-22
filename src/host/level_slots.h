@@ -1,4 +1,4 @@
-// (Here, not in src/game: the generated code is fingerprinted by src/game's headers; the code is src/game/enhance/level_slots.cpp.)
+// (Here, not in src/game: the code is src/game/enhance/level_slots.cpp.)
 // Host level slots (docs/mods.md, "Level mods"): a level mod's level is a level of its own to the player and to the host,
 // on host slot S (19, 20, ...: runtime/kernel/mods.h), and runs on a base level B of the game (its code, its address map:
 // format 1, Veldin, level 0). While S is current the game's level number (0x15ed84) is B: the game's own code is B's,
@@ -153,6 +153,8 @@ bool level_slots_pc_item(uint32_t id, const uint8_t* p, uint32_t size);
 // planet prompt when that level's mod is not on
 void level_slots_pc_reset();
 void level_slots_save_loaded();
+// orig: (none) — enhancement: the level mods' (and the sessions') items added to the save system's owners (save_system::item_owners_init)
+void level_slots_items_owner_add();
 
 // orig: (none) — enhancement: the Save and Load pages' planet of save slot `slot` (save_slot_planet_draw; `level` the slot's
 // summary's level, the base level for a save made on a level mod's level): made on a level mod's level that is on, the text

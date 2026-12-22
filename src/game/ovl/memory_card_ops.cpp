@@ -24,6 +24,10 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/port_stubs.h>
+#include <game/save/save_system.h>
+
+#include <cstdio>
+#include <cstdlib>
 
 #include <vector>
 
@@ -108,6 +112,10 @@ void io_failed(int32_t r, uint32_t code, uint32_t err) {
 // Errors leave a code at +0xe4 (and the port at +0xe8) that the menus' card state shows.
 // orig: 0x0024b690
 void card_machine() {
+    if (save_system::menus_on()) {  // (the r1s form: the save system answers the menus, save_system.h)
+        save_system::menus_step();
+        return;
+    }
     if (lw(S + 0xcc) != 0) {
         sw(S + 0xcc, mc_sync(1, S + 0xb8, S + 0xbc) == 0 ? 1u : 0u);
         return;
@@ -122,6 +130,12 @@ void card_machine() {
 
 // orig: (helper) 0x0024b690's step of the state `st` (the frame at `sp`)
 void card_step(uint32_t st, uint32_t sp) {
+    static const bool log = std::getenv("RAC1_CARD_LOG") != nullptr;  // testing: the machine's first step said once
+    static bool said = false;
+    if (log && !said) {
+        said = true;
+        std::printf("[card] the card machine's steps run\n");
+    }
     const int32_t bc = lw(S + 0xbc);
     uint32_t d8 = lwu(S + 0xd8);
     switch (st) {

@@ -2,6 +2,7 @@
 #include <game/render/mrp_lod.h>
 #include <game/render/mrp_fx.h>
 
+#include <game/collision/collision_state.h>
 #include <game/debug_hooks.h>
 #include <game/ovl/ee_regs.h>
 #include <game/ovl/ovl.h>
@@ -426,10 +427,14 @@ struct Vu0Save {
     VuMicroRun run;
     uint32_t cmsar0 = 0;
     bool full = false;
+    // the collision's results (collision_state.h: the last hit, the hit list), which a shadow run's queries overwrite: the
+    // journal puts their EE words back, this their native state
+    CollState coll_state;
     explicit Vu0Save(bool save_mem_and_micro) : full(save_mem_and_micro) {
         const vu0::Vu0& v = vu0::global();
         const VUState& s = v.st;
         collide_vu_save(coll);
+        coll_state = g_coll_state;
         vf = s.vf; vi = s.vi; acc = s.acc;
         q = s.q; i = s.i; r = s.r; p = s.p;
         macflag = s.macflag; statusflag = s.statusflag; clipflag = s.clipflag;
@@ -451,6 +456,7 @@ struct Vu0Save {
             if (std::memcmp(now, coll, sizeof coll) != 0) ++g_collide_vu_put_back;
             collide_vu_restore(coll);
         }
+        g_coll_state = coll_state;
         s.vf = vf; s.vi = vi; s.acc = acc;
         s.q = q; s.i = i; s.r = r; s.p = p;
         s.macflag = macflag; s.statusflag = statusflag; s.clipflag = clipflag;
@@ -640,6 +646,7 @@ struct EffectsShadow {
     bool pending = false, ready = false;
     std::vector<std::pair<uint32_t, uint8_t>> drawn;  // the mobys' +0x31 as the moby pass's shadow left them (this frame)
     bool drawn_valid = false;
+    uint32_t drawn_frame = 0;  // (the game's frame counter 0x15f5cc then)
     uint32_t cur = 0, end = 0;
     std::vector<uint8_t> bytes;
     uint64_t runs = 0, overflow = 0, bytes_total = 0, real_total = 0, same = 0;  // (same: the shadow's chain the real block's byte for byte)
@@ -655,6 +662,12 @@ struct EffectsShadow {
 
 // orig: (host) see mrp_lod.h
 bool mrp_lod_in_effects_shadow() { return g_ps.running; }
+// orig: (host) see mrp_lod.h
+bool mrp_lod_moby_seen(uint32_t m) {
+    if (g_ps.drawn.empty() || lwu(OV(0x0015f5ccu)) - g_ps.drawn_frame > 8u) return false;  // (8: game frames not drawn in between)
+    const uint32_t at = (m - g_ps.drawn.front().first) >> 8;
+    return at < g_ps.drawn.size() && g_ps.drawn[at].first == m && g_ps.drawn[at].second != 0;
+}
 // orig: (host) see mrp_lod.h
 float mrp_lod_effects_widen() { return g_ps.running ? g_ps.widen : 1.0f; }
 
@@ -1104,6 +1117,7 @@ void mrp_lod_moby_shadow(void (*pass)(), size_t real_first, size_t real_count) {
                 for (int guard = 0; guard < 4096 && m != 0 && m < ee_game_ram_end() && lbu(m + 0x20) != 0xff; ++guard, m += 0x100)
                     g_ps.drawn.emplace_back(m, static_cast<uint8_t>(lbu(m + 0x31)));
             g_ps.drawn_valid = true;
+            g_ps.drawn_frame = lwu(OV(0x0015f5ccu));
         }
         g_st.pages += ee_journal_restore();
         patch_moby_undo();

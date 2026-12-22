@@ -1,4 +1,5 @@
 // Ported overlay code 0x002b0000..0x002dffff (moby spawners used by the hero).
+#include <game/hero/hero.h>
 #include <game/ovl/ovl_common.h>
 
 #include <game/ovl/ovl_reloc.h>
@@ -10,7 +11,6 @@ namespace rac1 {
 uint32_t spawn_moby_1df_v(uint32_t val, const Vec4& pos) {
     const uint32_t m = moby_spawn(0x1df);
     if (m == 0) return 0;
-    const uint32_t P = g::PLAYER;
     sb(m + 0x30, 0xff);
     sh(m + 0x32, 0xff);
     sb(m + 0x31, 1);
@@ -19,21 +19,20 @@ uint32_t spawn_moby_1df_v(uint32_t val, const Vec4& pos) {
     sb(m + 0xbc, 0);
     V(m + 0x10) = pos;
     sw(pv + 0x44, val);
-    sb(P + 0x1ff6, lbu(P + 0x1ff6) + 1u);
+    hero_view().drone_count = hero_view().drone_count + 1u;
     moby_update_transform(m);
     moby_copy_hero_color(m);
-    swc1(pv + 0x28, atan2_f(lwc1(m + 0x10) - lwc1(P + 0x80), lwc1(m + 0x14) - lwc1(P + 0x84)));
-    const float d = vec2_distance(V(P + 0x80), V(m + 0x10));
-    swc1(pv + 0x24, atan2_f(d, lwc1(m + 0x18) - lwc1(P + 0x88)));
-    swc1(pv + 0x20, vec2_distance(V(m + 0x10), V(P + 0x80)));
+    swc1(pv + 0x28, atan2_f(lwc1(m + 0x10) - hero_view().pos.x, lwc1(m + 0x14) - hero_view().pos.y));
+    const float d = vec2_distance(hero_view().pos.ref(), V(m + 0x10));
+    swc1(pv + 0x24, atan2_f(d, lwc1(m + 0x18) - hero_view().pos.z));
+    swc1(pv + 0x20, vec2_distance(V(m + 0x10), hero_view().pos.ref()));
     sh(pv + 0x54, 0);
-    swc1(pv + 0x3c, lwc1(P + 0x88));
+    swc1(pv + 0x3c, hero_view().pos.z);
     for (;;) {
         const int32_t i = lh(pv + 0x54);
         if (!(i < 6)) break;
-        const uint32_t slot = P + 0x2020 + static_cast<uint32_t>(i) * 4;
-        if (lw(slot) == 0) {
-            sw(slot, m);
+        if (hero_view().swarm_drones[static_cast<uint32_t>(i)].as<int32_t>() == 0) {
+            hero_view().swarm_drones[static_cast<uint32_t>(i)] = m;
             break;
         }
         sh(pv + 0x54, lhu(pv + 0x54) + 1u);
@@ -71,14 +70,13 @@ uint32_t spawn_moby_307(uint32_t pos, float scale) { return spawn_moby_307_v(V(p
 // (pvar +0x44) and given the launch vector (0.25 along the facing, 0.25 up). The first agent
 // links to whatever the caller had in $s1 (`prev`); the vector's w is uninitialised stack.
 void use_agents(uint32_t prev) {
-    const uint32_t P = g::PLAYER;
-    sb(P + 0x1ff5, 0);
+    hero_view().byte_1ff5 = 0;
     if (sub_00233e98(0x18) == 0) return;
     Vec4 launch{0.0f, 0.0f, 0.0f, 0.0f};
-    launch.x = cos_vu(lwc1(P + 0x98)) * 0.25f;
-    launch.y = sin_vu(lwc1(P + 0x98)) * 0.25f;
+    launch.x = cos_vu(hero_view().rot.z) * 0.25f;
+    launch.y = sin_vu(hero_view().rot.z) * 0.25f;
     launch.z = 0.25f;
-    if (!(lbu(P + 0x1ff6) < 6u)) return;
+    if (!(hero_view().drone_count < 6u)) return;
     sub_00233db8(0x18, 1);
     constexpr uint32_t S = 0x00141680;
     const uint32_t uses = lhu(S + 0xc0);
@@ -86,9 +84,9 @@ void use_agents(uint32_t prev) {
     if (static_cast<int32_t>(lhu(S + 0xc2)) < frame_scale_i(lw(0x0015eea4)) / 600) sh(S + 0xc2, static_cast<uint32_t>(frame_scale_i(lw(OV(0x00166c00u - 0x7d5c))) / 600));
     sw(S + 0xc4, static_cast<uint32_t>(lw(S + 0xc4)) | (1u << (static_cast<uint32_t>(lw(0x0015ed84)) & 31)) | 0x80000000u);
     Vec4 pos;
-    vec3_add(pos, V(P + 0x80), V(lw(P + 0x2080) + 0xe0));
-    vec3_add(pos, pos, V(lw(P + 0x2080) + 0xc0));
-    for (int32_t n = lbu(P + 0x1ff6); n < 6; ++n) {
+    vec3_add(pos, hero_view().pos.ref(), V(hero_view().moby.as<int32_t>() + 0xe0));
+    vec3_add(pos, pos, V(hero_view().moby.as<int32_t>() + 0xc0));
+    for (int32_t n = hero_view().drone_count; n < 6; ++n) {
         const uint32_t m = spawn_moby_1df_v(prev, pos);
         prev = m;
         if (m != 0) V(lw(m + 0x78)) = launch;

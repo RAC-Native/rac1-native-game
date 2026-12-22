@@ -1,6 +1,9 @@
 // Ported overlay code: the 3D item panels of the Weapons / Gadgets pages (see pause_menu_pages.h
 //): the focused item's model (and its ammo's) spawned as menu
 // mobys turning in front of the menu camera, the ammo count text; the hero panel's draw.
+#include <game/hero/hero.h>
+#include <game/hero/inventory.h>
+#include <game/enhance/fixes102.h>
 #include <game/lib/libc.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/ovl_common.h>
@@ -8,12 +11,12 @@
 #include <game/ovl/pause_menu.h>
 #include <game/ovl/pause_menu_pages.h>
 #include <game/port_stubs.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
 namespace {
 constexpr OvConst<0x001b9cf0u> MS{};    // the menu's state
-constexpr OvConst<0x00166dc0u> CAM{};   // the camera's position (the menu's: (256, 256, 64))
 constexpr OvConst<0x00179ac0u> ITEMS{};  // the item table (0x4c bytes per item)
 constexpr OvConst<0x001c4508u> PLACE{};  // per item: its model's offsets (0x20 bytes)
 constexpr float PI_F = 3.14159274f;     // 0x40490fdb
@@ -56,12 +59,15 @@ int32_t menu_model_focus_in(uint32_t w) {
     return 0;
 }
 
-// An item panel's focus out: its mobys freed.
+// An item panel's focus out: its mobys freed (the original frees the first one twice: the second, +0x48, stays until
+// the menu frees its mobys).
 // orig: 0x0027bba0
 int32_t menu_model_focus_out(uint32_t w) {
     const uint32_t a = static_cast<uint32_t>(menu_moby_free(lwu(w + 0x44)));
+    // (1.02 Fixes, fix 30: the 1.02 build, 2.00 0x0027cb80, frees the second moby +0x48, not the first call's result)
+    const uint32_t second = fixes102_on(30) ? lwu(w + 0x48) : a;
     sw(w + 0x44, a);
-    sw(w + 0x48, static_cast<uint32_t>(menu_moby_free(a)));
+    sw(w + 0x48, static_cast<uint32_t>(menu_moby_free(second)));
     return 0;
 }
 
@@ -108,7 +114,7 @@ int32_t menu_model_update(uint32_t w) {
         return 0;
     }
     if (held) {
-        const uint32_t h = lwu(0x00140408);
+        const uint32_t h = hero_view().slots[0].item.as<uint32_t>();
         if (h != 0 && cls != h) hero_slot_close(0, 0);
         if (cls != lwu(MS + 0x11c)) {
             item_class_load(cls, lw(MS + 0x118) == 0 ? 1 : 0);
@@ -121,13 +127,13 @@ int32_t menu_model_update(uint32_t w) {
     const uint32_t m = menu_moby_spawn(cls);
     const int32_t set = (item ^ 2) == 0 ? 6 : 1;
     if (m != 0) {
-        if (held && lbu(0x0013e520 + static_cast<uint32_t>(item)) != 0) sub_00207330(m, lwu(w + 0x14));
+        if (held && inventory_view().gold[static_cast<uint32_t>(item)] != 0) sub_00207330(m, lwu(w + 0x14));
         sw(w + 0x44, m);
         sh(m + 0x34, 0);
         const uint32_t t = PLACE + static_cast<uint32_t>(item) * 0x20;
-        swc1(m + 0x10, fpu_add(lwc1(CAM), alt ? lwc1(t) : lwc1(t + 4)));
-        swc1(m + 0x14, fpu_add(lwc1(CAM + 4), lwc1(t + 8)));
-        swc1(m + 0x18, fpu_add(lwc1(CAM + 8), lwc1(t + 0xc)));
+        swc1(m + 0x10, fpu_add(camera_view().position.x, alt ? lwc1(t) : lwc1(t + 4)));
+        swc1(m + 0x14, fpu_add(camera_view().position.y, lwc1(t + 8)));
+        swc1(m + 0x18, fpu_add(camera_view().position.z, lwc1(t + 0xc)));
         swc1(m + 0x40, lwc1(t + 0x10));
         sw(m + 0x74, OVF(0x0027c2e0));
         swc1(m + 0x48, PI_F);
@@ -165,9 +171,9 @@ void menu_item_moby_update(uint32_t m) {
     const int32_t item = lw(d + 0xc);
     swc1(m + 0x48, lwc1(w + 0x38));
     const uint32_t t = PLACE + static_cast<uint32_t>(item << 5);
-    swc1(m + 0x10, fpu_add(lwc1(CAM), (lwu(w + 0x30) & 1) != 0 ? lwc1(t) : lwc1(t + 4)));
-    swc1(m + 0x14, fpu_add(lwc1(CAM + 4), lwc1(t + 8)));
-    swc1(m + 0x18, fpu_add(lwc1(CAM + 8), lwc1(t + 0xc)));
+    swc1(m + 0x10, fpu_add(camera_view().position.x, (lwu(w + 0x30) & 1) != 0 ? lwc1(t) : lwc1(t + 4)));
+    swc1(m + 0x14, fpu_add(camera_view().position.y, lwc1(t + 8)));
+    swc1(m + 0x18, fpu_add(camera_view().position.z, lwc1(t + 0xc)));
     float a = lwc1(t + 0x1c);
     float b = lwc1(t + 0x18);
     const float c = cos_vu(lwc1(m + 0x48));
@@ -185,7 +191,7 @@ void menu_item_moby_update(uint32_t m) {
 // An item panel's draw: its mobys (the moby pass, 0x24ff08); nothing (0) for an item not owned.
 // orig: 0x0027c250
 int32_t menu_model_draw(uint32_t w) {
-    if (lbu(static_cast<uint32_t>(focused_item()) + 0x0013d4c0) == 0) return 0;
+    if (inventory_view().owned[static_cast<uint32_t>(focused_item())] == 0) return 0;
     if (lwu(w + 0x44) != 0) moby_draw_vu(lwu(w + 0x44));
     if (lwu(w + 0x48) != 0) moby_draw_vu(lwu(w + 0x48));
     return 8;
@@ -209,11 +215,11 @@ int32_t menu_ammo_update(uint32_t w) {
         sw(w + 0x44, m);
         sh(m + 0x34, 0);
         const uint32_t d = lwu(m + 0x78);
-        swc1(m + 0x10, fpu_add(lwc1(CAM), 6.0f));
-        swc1(m + 0x14, lwc1(CAM + 4));
+        swc1(m + 0x10, fpu_add(camera_view().position.x, 6.0f));
+        swc1(m + 0x14, camera_view().position.y);
         swc1(m + 0x48, PI_F);
         sw(m + 0x74, OVF(0x0027be40));
-        swc1(m + 0x18, fpu_sub(lwc1(CAM + 8), u2f(0x3e99999a)));
+        swc1(m + 0x18, fpu_sub(camera_view().position.z, u2f(0x3e99999a)));
         sw(d, w);
         return 0;
     }
@@ -240,7 +246,7 @@ void menu_ammo_moby_update(uint32_t m) { swc1(m + 0x48, angle_add(lwc1(m + 0x48)
 // item not owned.
 // orig: 0x0027bd58
 int32_t menu_ammo_draw(uint32_t w) {
-    if (lbu(static_cast<uint32_t>(focused_item()) + 0x0013d4c0) == 0) return 0;
+    if (inventory_view().owned[static_cast<uint32_t>(focused_item())] == 0) return 0;
     if (lwu(w + 0x44) != 0) {
         moby_draw_vu(lwu(w + 0x44));
         if (lwu(w + 0x48) == 0) return 8;
@@ -263,9 +269,9 @@ int32_t menu_ammo_draw(uint32_t w) {
 // orig: 0x0027cda0
 int32_t menu_ammo_count_draw(uint32_t w) {
     const int32_t item = focused_item();
-    if (lbu(static_cast<uint32_t>(item) + 0x0013d4c0) == 0) return 0;
+    if (inventory_view().owned[static_cast<uint32_t>(item)] == 0) return 0;
     const uint32_t e = OV(0x001c40b0) + static_cast<uint32_t>(item * 0x18);
-    const int32_t n = lw(0x0013d428 + static_cast<uint32_t>(item) * 4);
+    const int32_t n = inventory_view().ammo[static_cast<uint32_t>(item)];
     const int32_t max = lhu(e + 0xe);
     sub_002a0ba8(0x42, 0x44);
     sub_002a0ba8(0x47, 0xb);

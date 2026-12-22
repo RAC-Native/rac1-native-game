@@ -7,6 +7,9 @@
 // and throw streaks when they die. The hand's pvars: +0 the nozzle moby, +4..+0x3f 15 kept
 // flame particles, +0x44 the light slot, +0x4a the fire sound, +0x4c the fire's least time,
 // +0x4e the sparks' timer, +0x50 the frames fired in a row (0x2b8230).
+#include <game/hero/hero.h>
+#include <game/hero/inventory.h>
+#include <game/collision/collision.h>
 #include <game/enhance/advanced.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl_reloc.h>
@@ -14,11 +17,12 @@
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/port_stubs.h>
+#include <game/sound/sound_slots.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
 namespace {
-constexpr uint32_t P = 0x0013f350;
 constexpr uint32_t PAD = 0x0013c940;
 int16_t& h16(uint32_t a) { return *static_cast<int16_t*>(ee_ram_ptr(a)); }
 }  // namespace
@@ -78,7 +82,7 @@ uint32_t spawn_particle_0c(uint32_t pos, uint32_t vel, uint32_t flags, float siz
         sw(q + 0x14, rgba_lerp(lwu(OV(0x001601a8)), lwu(OV(0x001601ac)), rand_range_f(0.0f, 1.0f)));
         sw(q + 0x18, rgba_lerp(lwu(OV(0x001601b0)), lwu(OV(0x001601b4)), rand_range_f(0.0f, 1.0f)));
         up4 = fl & 4;
-        if (up4 != 0) set = lbu(0x0013e530) != 0 ? 8 : 0;
+        if (up4 != 0) set = inventory_view().gold[0x10] != 0 ? 8 : 0;
         const int32_t k = rand_mod(8) + set;
         sb(p + 3, 0x44);
         sb(p + 2, lbu(lwu(OV(0x001b20b0)) + static_cast<uint32_t>(k)));
@@ -90,11 +94,11 @@ uint32_t spawn_particle_0c(uint32_t pos, uint32_t vel, uint32_t flags, float siz
     swc1(q + 0x10, size);
     sb(q + 0x1f, fl);
     if (up4 != 0) {
-        const int32_t v = lh(p + 0xa) * static_cast<int32_t>(lbu(0x0013e530) + 2u);
+        const int32_t v = lh(p + 0xa) * static_cast<int32_t>(inventory_view().gold[0x10] + 2u);
         sh(p + 0xa, static_cast<uint32_t>(v / 2));
-        (void)color_swap_channels(lwu(p + 4), lbu(0x0013e530));
-        (void)color_swap_channels(lwu(q + 0x14), lbu(0x0013e530));
-        (void)color_swap_channels(lwu(q + 0x18), lbu(0x0013e530));
+        (void)color_swap_channels(lwu(p + 4), inventory_view().gold[0x10]);
+        (void)color_swap_channels(lwu(q + 0x14), inventory_view().gold[0x10]);
+        (void)color_swap_channels(lwu(q + 0x18), inventory_view().gold[0x10]);
     }
     sb(q + 0x1d, lbu(p + 0xa));
     return p;
@@ -111,7 +115,7 @@ void particle_0c_update(uint32_t p) {
     const uint32_t q = p + 0x20;
     float big = 1.0f;
     sb(p + 8, lbu(p + 8) + lbu(q + 0x1e));
-    if ((lbu(q + 0x1f) & 4) != 0) big = int_to_float(lbu(0x0013e530)) * 0.5f + big;
+    if ((lbu(q + 0x1f) & 4) != 0) big = int_to_float(inventory_view().gold[0x10]) * 0.5f + big;
     vec3_add(V(p + 0x10), V(p + 0x10), V(q));
     float vel = -vec3_length(V(q));
     seek_1d_v(*static_cast<float*>(ee_ram_ptr(p + 0x30)), vel, 0.0f, 0.0f, lwc1(OV(0x001601e8)) * lwc1(0x0015ed70), vel);
@@ -182,7 +186,7 @@ void pyrocitor_nozzle_update(uint32_t o) {
         sh(o + 0x34, f);
         sh(o + 0x34, f | (lhu(lwu(pv + 8) + 0x34) & 1u));
     }
-    if (lw(P + 0x10b0) < frame_scale_i(0x19)) sh(o + 0x34, lhu(o + 0x34) | 0x41u);
+    if (hero_view().slots[0].word_40 < frame_scale_i(0x19)) sh(o + 0x34, lhu(o + 0x34) | 0x41u);
     const int32_t was = lw(pv + 4);
     const int32_t now = was - 0xc0;
     sw(pv + 4, static_cast<uint32_t>(now));
@@ -235,8 +239,8 @@ void pyrocitor_fire_stats(uint32_t m) {
         }
         const int32_t s = lh(pv + 0x4a);
         if (s != -1) {
-            const uint32_t r = static_cast<uint32_t>(s * 0x70) + 0x0013e550;
-            if (lwu(r + 0x88) == m && lbu(r + 0x74) != 0) sub_0028d918(s);
+            const SoundSlotView& r = sound_view().slots[s];
+            if (r.moby == m && r.state != 0) sub_0028d918(s);
         }
         sh(pv + 0x4a, 0xffff);
         return;
@@ -257,10 +261,10 @@ void pyrocitor_fire_stats(uint32_t m) {
         if (static_cast<int32_t>(lhu(ST + 0x52)) < tens) sh(ST + 0x52, static_cast<uint32_t>(frame_scale_i(lw(0x0015eea4)) / 0x258));
         sw(ST + 0x54, lwu(ST + 0x54) | (1u << (lwu(0x0015ed84) & 31u)) | 0x80000000u);
     } else if (lh(pv + 0x50) < frame_scale_i(0x1e)) {
-        sb(P + 0x20b4, lbu(P + 0x20b4) + 1u);
+        hero_view().short_bursts = hero_view().short_bursts + 1u;
     }
     sh(pv + 0x50, 0);
-    if (!(lbu(P + 0x20b4) < 3)) sub_00203908(0x4e24, 0x4e);
+    if (!(hero_view().short_bursts < 3)) sub_00203908(0x4e24, 0x4e);
 }
 
 // The kept flame particles burn what they touch: each live one (type 0xc) hits the mobys in its
@@ -283,7 +287,7 @@ void pyrocitor_flames_hit(uint32_t m) {
         vec2_set_length(V(f + 0x10), V(p + 0x20), 1.0f);
         swc1(f + 0x1c, u2f(0x45afdf66u));
         swc1(f + 0x18, 1.0f);
-        sub_00259888(int_to_float(lbu(0x0013e530)) + 1.0f, f + 0x20, static_cast<int32_t>(m), 0x10000, f + 0x10);
+        sub_00259888(int_to_float(inventory_view().gold[0x10]) + 1.0f, f + 0x20, static_cast<int32_t>(m), 0x10000, f + 0x10);
         sh(f + 0x3a, lhu(m + 0xa6));
         sb(f + 0x38, 5);
         sb(f + 0x39, 1);
@@ -301,9 +305,9 @@ void pyrocitor_flames_hit(uint32_t m) {
             swc1(f + 0x6c, lwc1(OV(0x00166c00u - 0x56c0)));
             swc1(f + 0x68, lwc1(0x0015ed6c) * 4.0f);
             const uint32_t c0 = rgba_lerp(lwu(OV(0x00166c00u - 0x56bc)), lwu(OV(0x00166c00u - 0x56b8)), rand_range_f(0.0f, 1.0f));
-            (void)color_swap_channels(c0, lbu(0x0013e530));
+            (void)color_swap_channels(c0, inventory_view().gold[0x10]);
             const uint32_t c1 = rgba_lerp(lwu(OV(0x00166c00u - 0x56b4)), lwu(OV(0x00166c00u - 0x56b0)), rand_range_f(0.0f, 1.0f));
-            (void)color_swap_channels(c1, lbu(0x0013e530));
+            (void)color_swap_channels(c1, inventory_view().gold[0x10]);
             const int32_t h32 = float_to_int(frame_scale_f(rand_range_f(static_cast<float>(lw(OV(0x00166c00u - 0x56ac))), static_cast<float>(lw(OV(0x00166c00u - 0x56a8))))));
             const int32_t h34 = float_to_int(frame_scale_f(rand_range_f(static_cast<float>(lw(OV(0x00166c00u - 0x56ac))), static_cast<float>(lw(OV(0x00166c00u - 0x56a8))))));
             rand_sphere_point(f + 0x70, 0.0f, r + r);
@@ -338,7 +342,7 @@ void pyrocitor_update(uint32_t m) {
         sb(m + 0x20, 1);
     } else if (st == 1) {
         if (lbu(m + 0x52) == 1) sb(m + 0x20, 2);
-        if (lbu(m + 0x52) == 0 && 10.0f < moby_anim_time(m) && (lw(PAD + 0x1a0) & lw(P + 0x10a0)) != 0 && lbu(m + 0x53) != 1)
+        if (lbu(m + 0x52) == 0 && 10.0f < moby_anim_time(m) && (lw(PAD + 0x1a0) & hero_view().slots[0].button.as<int32_t>()) != 0 && lbu(m + 0x53) != 1)
             moby_anim_set(m, 1, 0, frame_scale_i(5));
     } else if (st == 2) {
         if (lwu(pv) == 0) {
@@ -356,12 +360,12 @@ void pyrocitor_update(uint32_t m) {
                 sh(pv + 0x44, 0xffff);
             }
         }
-        if ((lw(PAD + 0x1a0) & lw(P + 0x10a0)) != 0 && lbu(P + 0x20ac) == 0 && sub_00233e98(-1) != 0) {
+        if ((lw(PAD + 0x1a0) & hero_view().slots[0].button.as<int32_t>()) != 0 && hero_view().byte_20ac == 0 && sub_00233e98(-1) != 0) {
             sb(m + 0x20, 3);
             hero_hold_start();
             sh(pv + 0x4c, static_cast<uint32_t>(frame_scale_i(10)));
             if (lh(pv + 0x44) == -1) sh(pv + 0x44, static_cast<uint32_t>(sub_0023e5e0(m + 0x10, 0, 7.5f, 0.0f)));
-        } else if ((lw(PAD + 0x1a4) & lw(P + 0x10a0)) != 0 && sub_00233e98(-1) == 0) {
+        } else if ((lw(PAD + 0x1a4) & hero_view().slots[0].button.as<int32_t>()) != 0 && sub_00233e98(-1) == 0) {
             moby_sound_start(0, 0, m);
         }
     } else if (st == 3) {
@@ -369,8 +373,8 @@ void pyrocitor_update(uint32_t m) {
         if (lh(pv + 0x44) != -1 && lbu(m + 0x20) == 3) {
             // the light: at the hero's side, pulsing every 120 frames
             V(dir) = Vec4{2.0f, 0.0f, 2.0f, 0.0f};
-            mat3_transform(V(dir), V(dir), M(0x0013f990));
-            vec3_add(V(light(0x10)), V(0x0013f3d0), V(dir));
+            mat3_transform(V(dir), V(dir), hero_view().mat_640.ref());
+            vec3_add(V(light(0x10)), hero_view().pos.ref(), V(dir));
             const int32_t fr = lw(OV(0x0015f5cc)) % 0x78;
             swc1(light(0x1c), 7.5f);
             const float a = fpu_div(static_cast<float>(fr), 120.0f) * u2f(0x40c90fd0u) - u2f(0x40490fd0u);
@@ -381,26 +385,26 @@ void pyrocitor_update(uint32_t m) {
         // the flame's line: the hand along the hero's facing, or the camera's line
         swc1(f + 0x90, 0.0f);
         swc1(f + 0x94, 0.0f);
-        const float up4 = int_to_float(lbu(0x0013e530)) * 4.0f;
+        const float up4 = int_to_float(inventory_view().gold[0x10]) * 4.0f;
         sw(f + 0x98, (lw(OV(0x0015f5cc)) & 3) == 0 ? 1u : 0u);
-        if (lw(0x001413d4) == 1 && (lhu(m + 0x34) & 1u) != 0) {
-            vec3_set_length(V(from), V(OV(0x00166ff0)), -1.0f);
-            vec3_add(V(from), V(from), V(OV(0x00166dc0)));
-            vec3_set_length(V(dir), V(OV(0x00166fd0)), lwc1(OV(0x00166c00u - 0x56e0)) + up4 + 0.75f);
+        if (hero_view().state == 1 && (lhu(m + 0x34) & 1u) != 0) {
+            vec3_set_length(V(from), camera_view().rows.r2.ref(), -1.0f);
+            vec3_add(V(from), V(from), camera_view().position.ref());
+            vec3_set_length(V(dir), camera_view().rows.r0.ref(), lwc1(OV(0x00166c00u - 0x56e0)) + up4 + 0.75f);
             vec3_add(V(to), V(dir), V(from));
         } else {
             V(from) = V(nozzle);
-            vec3_set_length(V(dir), V(0x0013f9c0), lwc1(OV(0x00166c00u - 0x56e0)) + up4 + 0.75f);
+            vec3_set_length(V(dir), hero_view().mat_640.r3.ref(), lwc1(OV(0x00166c00u - 0x56e0)) + up4 + 0.75f);
             advanced_aim_shot(nozzle, dir);  // enhancement: the modern aim's line (advanced.h), the facing otherwise
             vec3_add(V(to), V(dir), V(nozzle));
         }
         float len;
-        if (segment_collide(0x0013f420, from, 2, 0, 0) != 0) {
+        if (segment_collide(hero_view().centre.ee_addr(), from, 2, 0, 0) != 0) {
             len = 0.0f;
         } else if (segment_collide(from, to, 2, 0, 0) == 0) {
             len = lwc1(OV(0x00166c00u - 0x56e0)) + up4;
         } else {
-            len = vec3_distance(V(from), V(OV(0x00173e60))) - 0.75f;
+            len = vec3_distance(V(from), coll_hit_point()) - 0.75f;
             if (len < 0.0f) len = 0.0f;
         }
         const float acc = lwc1(OV(0x001601e8));
@@ -422,11 +426,11 @@ void pyrocitor_update(uint32_t m) {
         }
         // the burn: two spheres ahead of the hand, a type-5 hit along the flame
         V(off) = Vec4{u2f(0xbe99999au), 0.0f, 0.0f, 0.0f};
-        mat3_transform(V(pt), V(off), M(0x0013f990));
+        mat3_transform(V(pt), V(off), hero_view().mat_640.ref());
         vec3_add(V(pt), V(pt), V(nozzle));
         sw(rec + 0x14, 0x10000);
         sw(rec + 0x10, m);
-        const float dmg = int_to_float(lbu(0x0013e530)) + 1.0f;
+        const float dmg = int_to_float(inventory_view().gold[0x10]) + 1.0f;
         V(rec) = V(dir);
         swc1(rec + 0x1c, dmg);
         sw(rec + 0x20, 1);
@@ -435,30 +439,30 @@ void pyrocitor_update(uint32_t m) {
         swc1(rec + 8, 1.0f);
         sw(rec + 0x20, 1);
         sb(rec + 0x18, 5);
-        mobys_in_sphere(pt, u2f(0x3ed70a3du), 5, lwu(P + 0x2080), rec);
+        mobys_in_sphere(pt, u2f(0x3ed70a3du), 5, hero_view().moby, rec);
         swc1(off, u2f(0xbf4ccccdu));
-        mat3_transform(V(pt), V(off), M(0x0013f990));
+        mat3_transform(V(pt), V(off), hero_view().mat_640.ref());
         vec3_add(V(pt), V(pt), V(nozzle));
-        mobys_in_sphere(pt, u2f(0x3ed70a3du), 5, lwu(P + 0x2080), rec);
+        mobys_in_sphere(pt, u2f(0x3ed70a3du), 5, hero_view().moby, rec);
         if (timer_tick_i16(h16(pv + 0x4e)) != 0) {  // sparks
             const int32_t n = float_to_int(frame_scale_f(rand_range_f(10.0f, 30.0f)));
             sh(pv + 0x4e, static_cast<uint32_t>(n));
             rand_sphere_point(pt, 0.0f, lwc1(0x0015ed6c) + lwc1(0x0015ed6c));
             vec3_scale(V(off), V(dir), rand_range_f(0.5f, 0.1f));
             vec3_add(V(off), V(off), V(pt));
-            spawn_particle_19(from, off, lbu(0x0013e530));
+            spawn_particle_19(from, off, inventory_view().gold[0x10]);
         }
         const int32_t per = frame_scale_i(lw(OV(0x00166c00u - 0x56d0)));
         if (per != 0 && lw(OV(0x0015f5cc)) % per == 0) sub_00233db8(-1, 1);  // (a zero period traps on the EE: break 7)
         const uint32_t ammo = sub_00233e98(-1);
         if (timer_tick_i16(h16(pv + 0x4c)) != 0) {
-            if (!((lw(PAD + 0x1a0) & lw(P + 0x10a0)) != 0 && lbu(P + 0x20ac) == 0 && ammo != 0)) {
+            if (!((lw(PAD + 0x1a0) & hero_view().slots[0].button.as<int32_t>()) != 0 && hero_view().byte_20ac == 0 && ammo != 0)) {
                 sb(m + 0x20, 2);
                 hero_hold_release();
                 const int32_t s = lh(pv + 0x4a);
                 if (s != -1) {
-                    const uint32_t r = static_cast<uint32_t>(s * 0x70) + 0x0013e550;
-                    if (lwu(r + 0x88) == m && lbu(r + 0x74) != 0) sub_0028d918(s);
+                    const SoundSlotView& r = sound_view().slots[s];
+                    if (r.moby == m && r.state != 0) sub_0028d918(s);
                 }
                 sh(pv + 0x4a, 0xffff);
                 if (ammo == 0) moby_sound_start(0, 0, m);

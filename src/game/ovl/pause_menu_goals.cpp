@@ -1,5 +1,6 @@
 // Ported overlay code: the level goals the pause menu shows (the goal records of the planet,
 // their conditions and tests) and the counts behind the cheats page. See pause_menu.h.
+#include <game/hero/inventory.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/pause_menu.h>
@@ -11,7 +12,7 @@ namespace {
 // The goal tests of the records (+0x1c, a0 = +0x20) and the conditions of kind 7 (their
 // argument is the test).
 // orig: 0x0024e120 — a gold bolt found (0x13d4c0[i])
-int32_t goal_test_24e120(uint32_t a0) { return lbu(0x0013d4c0 + a0) != 0 ? 1 : 0; }
+int32_t goal_test_24e120(uint32_t a0) { return inventory_view().owned[a0] != 0 ? 1 : 0; }
 // orig: 0x0024e138
 int32_t goal_test_24e138(uint32_t) {
     constexpr uint32_t B = 0x0013d5b0;
@@ -21,7 +22,7 @@ int32_t goal_test_24e138(uint32_t) {
     } else if (b == 0) {
         return 0;
     }
-    if (lbu(0x0013d4c2) == 0) return 0;
+    if (inventory_view().owned[0x2] == 0) return 0;
     return lwu(B + 0x16c) == 0 ? 2 : 0;
 }
 // orig: 0x0024e190
@@ -46,23 +47,23 @@ int32_t goal_test_24e078(uint32_t) { return lwu(0x0013d9dc) != 0 && lbu(0x0013d3
 // orig: 0x0024e0a0
 int32_t goal_test_24e0a0(uint32_t) { return lwu(0x0013da1c) != 0 && lbu(0x0013d3e9) != 0 ? 1 : 0; }
 // orig: 0x0024e0c8
-int32_t goal_test_24e0c8(uint32_t) { return lwu(0x0013db2c) != 0 && lbu(0x0013d4fd) != 0 ? 1 : 0; }
+int32_t goal_test_24e0c8(uint32_t) { return lwu(0x0013db2c) != 0 && inventory_view().given[0x15] != 0 ? 1 : 0; }
 // orig: 0x0024e0f0
 int32_t goal_test_24e0f0(uint32_t) {
-    if (lbu(0x0013d4c0 + 0x21) == 0) return 0;
-    return lbu(0x0013d4c0 + 0x1f) != 0 ? 1 : 0;
+    if (inventory_view().owned[0x21] == 0) return 0;
+    return inventory_view().owned[0x1f] != 0 ? 1 : 0;
 }
 // orig: 0x0024e1e8
 int32_t goal_test_24e1e8(uint32_t) {
-    if (lbu(0x0013d4d5) != 0) return 2;
+    if (inventory_view().owned[0x15] != 0) return 2;
     return lwu(0x0013db2c) != 0 ? 1 : 0;
 }
 // orig: 0x0024e210
-int32_t goal_test_24e210(uint32_t) { return lbu(0x0013d4df) != 0 ? 1 : 0; }
+int32_t goal_test_24e210(uint32_t) { return inventory_view().owned[0x1f] != 0 ? 1 : 0; }
 // orig: 0x0024e220
 int32_t goal_test_24e220(uint32_t) {
-    if (lbu(0x0013d4c0 + 0x1f) != 0) return 2;
-    return lbu(0x0013d4c0 + 0x21) != 0 ? 1 : 0;
+    if (inventory_view().owned[0x1f] != 0) return 2;
+    return inventory_view().owned[0x21] != 0 ? 1 : 0;
 }
 }  // namespace
 
@@ -99,8 +100,8 @@ int32_t goal_cond(int32_t kind, uint32_t arg) {
     switch (static_cast<uint32_t>(k) < 10u ? k : 9) {
         case 0: return 1;
         case 1: return lbu(0x0013dd40 + arg) != 0 ? 1 : 0;
-        case 2: return lbu(0x0013d4c0 + arg) != 0 ? 1 : 0;
-        case 3: return lbu(0x0013d4e8 + arg) != 0 ? 1 : 0;
+        case 2: return inventory_view().owned[arg] != 0 ? 1 : 0;
+        case 3: return inventory_view().given[arg] != 0 ? 1 : 0;
         case 4:
             if (!(a < 0x79)) return 0;
             return lwu(0x0013d5b0 + arg * 16 + 0xc) != 0 ? 1 : 0;
@@ -161,7 +162,7 @@ int32_t skill_points_count() {
 // orig: 0x002645f8
 int32_t gold_bolts_count() {
     int32_t n = 0;
-    for (uint32_t i = 0; i < 0x25; ++i) if (lbu(0x0013e520 + i) != 0) ++n;
+    for (uint32_t i = 0; i < 0x25; ++i) if (inventory_view().gold[i] != 0) ++n;
     if (n < 0) n = 0;
     return n < 0xb ? n : 0xa;
 }
@@ -183,6 +184,9 @@ void cheats_menu_entries() {
     sw(T + 0x14, sp15 ? 0x4fd3 : 0x4fd9);
     sw(T + 0x18, sp30 ? 0x4fd4 : 0x4fda);
     sw(T + 0x1c, gold ? 0x4fd7 : 0x4fdb);
+    // region: the PAL builds (1.00 and 2.00) hide the page's last entry, Commercials (its text 0 ends the list there), on
+    // the disc's region flag (1.00 0x002846f4..0x00284720; 2.00 the same code). Their discs have the three commercials.
+    if (lw(0x0015ee90) != 0) sh(E + 0x60, 0);
 }
 
 }  // namespace rac1

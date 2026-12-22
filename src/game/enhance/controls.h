@@ -26,10 +26,19 @@ namespace rac1 {
 class ControlsHost {
 public:
     virtual ~ControlsHost() = default;
+    virtual bool keyboard_active() const { return false; }
     // a row's inputs on a device as shown (the game font's button glyphs for a PlayStation pad)
     virtual std::string row_value(int row, int device) = 0;
     // the gamepad's name ("" when none is connected)
     virtual std::string pad_name() = 0;
+    // (2026-12-15) which gamepad plays (rac-engine rac/pad/choose.h): 0 Auto (*label: the pad it reads now, "" none), 1 a pad
+    // chosen and connected (*label: its short name), 2 chosen but not connected, 3 waiting for a pad's press
+    virtual int controller(std::string* label) {
+        if (label != nullptr) label->clear();
+        return 0;
+    }
+    // -1 / +1: the previous / next choice (Auto, each pad connected); 0: the next pad pressed is chosen
+    virtual void controller_step(int dir) { (void)dir; }
     // a new input awaited for a row (the game's pad idle until it is pressed and let go, or 5 s pass)
     virtual void rebind_begin(int row, int device) = 0;
     // awaited now; *step: for a group on the keyboard, the direction awaited (0 up, 1 down, 2 left, 3 right)
@@ -44,6 +53,9 @@ public:
     // the mouse's mode: Direct (the movement turns the camera and the aim) or Stick (a simulated right stick)
     virtual bool mouse_direct() = 0;
     virtual void set_mouse_direct(bool on) = 0;
+    // Mouse in Menus: the menus' pointer (src/host/menu_pointer.h), or the menus by pad and keyboard only
+    virtual bool menu_mouse() = 0;
+    virtual void set_menu_mouse(bool on) = 0;
     // Direct while aiming: a factor of the mouse's sensitivity
     virtual float aim_sensitivity() = 0;
     virtual void set_aim_sensitivity(float s) = 0;

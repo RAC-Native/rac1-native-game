@@ -6,10 +6,14 @@
 // return value.
 
 
+#include <game/collision/collision_scene.h>
 #include <game/enhance/advanced.h>
+#include <game/level/level_grids.h>
+#include <game/level/level_read.h>
 #include <runtime/ee/ps2_fpu.h>
 #include "ovl_oracle.h"
 
+#include <game/ovl/cached_tables.h>
 #include <game/ovl/ovl_reloc.h>
 using namespace rac1;
 using namespace rac1::oracle;
@@ -44,6 +48,23 @@ void veldin_boot() {
 int main(int argc, char** argv) {
     rac1::ps2fpu::enter_ee_rounding();  // the EE's float rounding (toward zero), as the runtime runs
     rac1::g_advanced_disabled = true;  // the PC version's enhancements off: the faithful port alone (src/game/enhance/advanced.h)
+    // the preferences are marked read while the settings are off, so they are never read: a fork check that lifts the
+    // line above for one call sees the fixes its run names (RAC1_FIXES102 / RAC1_GAMEPLAY102) and, for the other row,
+    // the settings' bytes of the snapshot (0: off), not this machine's preferences or the rows' default (on)
+    rac1::advanced_prefs_load();
+    rac1::coll_scene_set_check(true);  // the collision scene compared with EE memory at every use
+    rac1::ld_grids_set_check(true);  // the grids' copies (RAC1_LD_GRIDS=native) compared with EE memory at every lookup
+    // the level data's reads (stage 5): the harness (the level set-ups, the batches' own code) reads EE, as the cases store
+    // into the level data's EE words directly; the compared port runs in
+    // ORACLE_LD_READ's mode (native by default, the records pulled from EE before each: oracle_env.cpp's check_fn), every native
+    // read compared with the EE words
+    rac1::lvd::set_read_mode(rac1::lvd::ReadMode::EE);
+    rac1::lvd::set_read_check(true);
+    // the overlay's static tables (stage 5): the ports read the level cache's (setup_level loads it), every answer compared with
+    // the EE words the original reads
+    rac1::tables::set_check(true);
+    // the collision's results (stage 5) are the native state everywhere (collision_state.h): the case's EE words imported before
+    // each compared port run, the state flushed to them after it (oracle_env.cpp's check_fn)
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     // --batch N: that batch only; --level N (or ORACLE_LEVEL=N): on level N's own overlay (task 0307)
     int level = std::getenv("ORACLE_LEVEL") != nullptr ? std::atoi(std::getenv("ORACLE_LEVEL")) : 0;
@@ -246,10 +267,39 @@ int main(int argc, char** argv) {
     batch_481();
     batch_482();
     batch_483();
+    batch_501();
+    batch_502();
+    batch_503();
+    batch_505();
+    batch_506();
+    batch_504();
+    batch_507();
+    batch_508();
+    batch_509();
+    batch_510();
+    batch_511();
+    batch_512();
+    batch_513();
+    batch_514();
+    batch_515();
+    batch_517();
+    batch_518();
+    batch_516();
+    batch_519();
+    batch_520();
+    batch_530();
+    batch_531();
+    batch_540();
+    batch_541();
+    batch_542();
+    batch_543();
+    batch_544();
+    batch_545();
 
     // (also on level 0: a batch whose dumps are missing skips its checks, and a bare PASS would hide it)
     if (g_oracle_level != 0 || g_skipped != 0)
         std::printf("level %d: %d check(s) skipped (no equivalent function, or no dump)\n", g_oracle_level, g_skipped);
+    rac1::oracle::ld_read_oracle_report();  // (stage 5, LD4: the pulls' cost, the read API's misses and differences)
     rac1::ps2fpu::raw_report();  // (RAC1_PERF_FPU_RAW=2 / RAC1_PERF_VU0_RAW=2: the helpers' raw forms against their rules)
     std::printf("%s: %d failing function(s)\n", g_fail ? "FAIL" : "PASS", g_fail);
     return g_fail ? 1 : 0;

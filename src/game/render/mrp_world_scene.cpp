@@ -1,6 +1,8 @@
 // The MRP world's scene: see mrp_world_scene.h. Host code.
 #include <game/render/mrp_world_scene.h>
 
+#include <game/camera/cameras.h>
+
 #include <formats/host_meshes.h>
 
 #include <game/ovl/ovl_common.h>
@@ -234,6 +236,15 @@ void chk_clip(Build& b, int kind, uint32_t src, const void* pk, const float* mor
     b.chk[kind].push_back(r);
 }
 
+// (host) an instance's colours as the resident table keeps them, in the form VU1 memory has them (the bytes alone replaced)
+template <class C>
+void frozen_colours(const uint32_t* m, C& colour, uint32_t n, int lanes) {
+    for (uint32_t c = 0; c < n; ++c)
+        for (int l = 0; l < lanes; ++l) {
+            auto& w = colour[c][l];
+            w = static_cast<std::remove_reference_t<decltype(w)>>((static_cast<uint32_t>(w) & ~0xffu) | ((m[c] >> (8 * l)) & 0xff));
+        }
+}
 // orig: (host) a tie A instance's 64 colours (VU1 `table`, STMOD 1 with the row 0x4b000000: 2^23 + byte) are the resident
 // table's when their UNPACK's data was the instance data's +0x40 (the walker notes each UNPACK's EE source): its slot named
 // instead of a copy (RAC1_MRPW_STATIC_VERIFY=1: compared word by word with the mirror)
@@ -368,6 +379,12 @@ void draw_shrub_impl(Build& b, VUState& st, Program prog) {
         for (uint32_t cc = 0; cc < 24; ++cc)
             for (int l = 0; l < 4; ++l) in.colour[cc][l] = static_cast<int32_t>(w32(mem, in.block + 5 + cc, l));
         in.alpha = static_cast<int32_t>(w32(mem, in.block + 5, 3));
+        if (!gpu && b.in.colours_frozen && b.in.colours != nullptr) {
+            int64_t slot = b.in.colours->shrub_slot(b.walker->unpack_src[(in.block + 5) & 0x3ff]);
+            const uint32_t a6 = b.walker->unpack_src[(in.block + 6) & 0x3ff];
+            if (slot < 0 && a6 >= 4) slot = b.in.colours->shrub_slot(a6 - 4);
+            if (slot >= 0) frozen_colours(b.in.colours->mirror.data() + slot, in.colour, kShrubColours, 3);
+        }
         Kicked k;
         if (!gpu || b.kicks) {
             k.want_hp = true;
@@ -500,6 +517,10 @@ void draw_tie_impl(Build& b, VUState& st, Program prog) {
     }
     for (uint32_t c = 0; c < 64; ++c)
         for (int l = 0; l < 4; ++l) in.colour[c][l] = w32(mem, table + c, l);
+    if (clip && b.in.colours_frozen && b.in.colours != nullptr) {
+        const int64_t slot = b.in.colours->tie_slot(b.walker->unpack_src[table & 0x3ff]);
+        if (slot >= 0) frozen_colours(b.in.colours->mirror.data() + slot, in.colour, kTieColours, 4);
+    }
     std::vector<std::array<uint32_t, 4>> tex;
     for (uint32_t q = 0; q < 5 * p.prims.size(); ++q) tex.push_back(q128(mem, 1 + q));
     if (clip) {
@@ -2193,7 +2214,10 @@ void scene_capture(uint32_t chain_start, uint32_t chain_end, SceneInput& in) {
 }
 
 // orig: (host) see mrp_world_scene.h
-SceneAddrs scene_addrs() { return SceneAddrs{OV(0x00166d00u), OV(0x00166d40u), OV(0x00166dc0u), OV(0x0016051cu)}; }
+SceneAddrs scene_addrs() {
+    return SceneAddrs{OV(0x00166d00u), OV(0x00166d40u), OV(0x0016051cu),
+                      {camera_view().position.x, camera_view().position.y, camera_view().position.z}};
+}
 
 // orig: (host) see mrp_world_scene.h
 void scene_capture(uint32_t chain_start, uint32_t chain_end, SceneInput& in, const SceneAddrs& ad) {
@@ -2219,7 +2243,7 @@ void scene_capture(uint32_t chain_start, uint32_t chain_end, SceneInput& in, con
         in.a[k] = lwc1(ad.a + 4 * k);
         in.a_clip[k] = lwc1(ad.a_clip + 4 * k);
     }
-    for (uint32_t k = 0; k < 3; ++k) in.camera[k] = lwc1(ad.camera + 4 * k);
+    in.camera = ad.camera;
     if (host_meshes_bound_any()) {  // (a level mod's host meshes: the tie pass's fog, 0x16cc60, for their draws)
         float fog[4];
         for (uint32_t k = 0; k < 4; ++k) fog[k] = lwc1(OV(0x0016cc60u) + 4 * k);

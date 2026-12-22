@@ -14,6 +14,7 @@
 
 #include <runtime/kernel/vu0.h>  // rac1::Vec4
 
+#include <bit>
 #include <cstdint>
 
 namespace rac1 {
@@ -58,13 +59,53 @@ float int_to_float(int32_t v);         // orig: 0x00200240
 int32_t float_to_int(float v);         // orig: 0x00200250
 
 // --- vectors ------------------------------------------------------------------
-void vec_clear(Vec4& d);                                  // orig: 0x001ff260
+// The five smallest (a clear, the add, the in-place add, the sub, the scale) are defined here, forced inline (RAC1_VEC_INLINE):
+// the ported code's inner steps call them (Kerwan's traffic's spline, the paths, the banking), each was a call for three lane
+// operations, and GCC left a plain inline copy out of line in the files that call them most. The
+// same C++ expressions as before (vecmath.cpp), so the same values: the build's -ffp-contract=off -frounding-math keep every
+// operation rounded on its own wherever it is inlined.
+#define RAC1_VEC_INLINE [[gnu::always_inline]] inline
+namespace vecmath_detail {
+// orig: (helper) a VU0 result: denormals become signed zero, Inf / NaN +-max
+RAC1_VEC_INLINE float vu_result(float f) {
+    uint32_t u = std::bit_cast<uint32_t>(f);
+    const uint32_t e = u & 0x7f800000u;
+    if (e == 0) u &= 0x80000000u;
+    else if (e == 0x7f800000u) u = (u & 0x80000000u) | 0x7f7fffffu;
+    return std::bit_cast<float>(u);
+}
+// orig: (helper) a VU0 operand: Inf / NaN is read as +-max, a denormal as a signed zero (so -denormal + 0 is +0, not -0; the Devastator's rocket)
+RAC1_VEC_INLINE float vu_in(float f) {
+    uint32_t u = std::bit_cast<uint32_t>(f);
+    if ((u & 0x7f800000u) == 0) u &= 0x80000000u;
+    else if ((u & 0x7f800000u) == 0x7f800000u) u = (u & 0x80000000u) | 0x7f7fffffu;  // (exponent 255: read as +-max, as the VU0 / PCSX2's vuDouble do)
+    return std::bit_cast<float>(u);
+}
+}  // namespace vecmath_detail
+// orig: 0x001ff260
+RAC1_VEC_INLINE void vec_clear(Vec4& d) { d = Vec4{0.0f, 0.0f, 0.0f, 0.0f}; }
 void vec_set_unit_z(Vec4& d);                             // orig: 0x001ff268
-void vec3_add(Vec4& d, const Vec4& a, const Vec4& b);     // orig: 0x001ff278
-void vec3_add_inplace(Vec4& a, const Vec4& b);            // orig: 0x001ff290
-void vec3_sub(Vec4& d, const Vec4& a, const Vec4& b);     // orig: 0x001ff2a8
+// orig: 0x001ff278
+RAC1_VEC_INLINE void vec3_add(Vec4& d, const Vec4& a, const Vec4& b) {
+    using vecmath_detail::vu_in, vecmath_detail::vu_result;
+    d = Vec4{vu_result(vu_in(a.x) + vu_in(b.x)), vu_result(vu_in(a.y) + vu_in(b.y)), vu_result(vu_in(a.z) + vu_in(b.z)), a.w};
+}
+// orig: 0x001ff290
+RAC1_VEC_INLINE void vec3_add_inplace(Vec4& a, const Vec4& b) {
+    using vecmath_detail::vu_in, vecmath_detail::vu_result;
+    a = Vec4{vu_result(vu_in(a.x) + vu_in(b.x)), vu_result(vu_in(a.y) + vu_in(b.y)), vu_result(vu_in(a.z) + vu_in(b.z)), a.w};
+}
+// orig: 0x001ff2a8
+RAC1_VEC_INLINE void vec3_sub(Vec4& d, const Vec4& a, const Vec4& b) {
+    using vecmath_detail::vu_in, vecmath_detail::vu_result;
+    d = Vec4{vu_result(vu_in(a.x) - vu_in(b.x)), vu_result(vu_in(a.y) - vu_in(b.y)), vu_result(vu_in(a.z) - vu_in(b.z)), a.w};
+}
 void vec3_lerp(Vec4& d, const Vec4& a, const Vec4& b, float t);  // orig: 0x001ff2d8
-void vec3_scale(Vec4& d, const Vec4& a, float s);         // orig: 0x001ff300
+// orig: 0x001ff300
+RAC1_VEC_INLINE void vec3_scale(Vec4& d, const Vec4& a, float s) {
+    using vecmath_detail::vu_in, vecmath_detail::vu_result;
+    d = Vec4{vu_result(vu_in(a.x) * vu_in(s)), vu_result(vu_in(a.y) * vu_in(s)), vu_result(vu_in(a.z) * vu_in(s)), a.w};
+}
 void vec4_scale(Vec4& d, const Vec4& a, float s);         // orig: 0x001ff330
 void vec3_mul(Vec4& d, const Vec4& a, const Vec4& b);     // orig: 0x001ff348
 void vec4_mul(Vec4& d, const Vec4& a, const Vec4& b);     // orig: 0x001ff360

@@ -22,6 +22,14 @@
 
 namespace rac1 {
 
+struct HostFont {
+    bool ok = false;
+    uint8_t glyph[256][4] = {};   // u, v, y offset (s8), advance (s8)
+    int tw = 0, th = 0;
+    std::vector<uint32_t> rgba;   // the texture, CT32 (alpha 0..0x80)
+};
+bool read_host_font(HostFont& font);
+
 // orig: (none) — enhancement: the setting (Options > Language > Movie Subtitles); RAC1_MOVIE_SUBTITLES (on / off) over
 // it, also in the headless runs. Off while every enhancement is off unless RAC1_MOVIE_SUBTITLES says on.
 bool movie_subtitles_on();

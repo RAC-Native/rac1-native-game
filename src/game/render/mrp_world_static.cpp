@@ -1,6 +1,8 @@
 // orig: (host) The MRP world's static data (see mrp_world_static.h).
+#include <bit>
 #include <game/render/mrp_world_static.h>
 
+#include <game/camera/cameras.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/vu0_regs.h>
@@ -132,7 +134,7 @@ void static_note_pass(int kind, bool handle, float scale, float widen, float wid
     S.widen_y = widen_y;
     for (uint32_t r = 0; r < 3; ++r) S.rot[r] = rq(OV(0x00166c80u) + 0x10 * r);
     for (uint32_t r = 0; r < 4; ++r) S.a[r] = rq(OV(0x00166d00u) + 0x10 * r);
-    S.cam = rq(OV(0x00166dc0u));
+    S.cam = std::bit_cast<std::array<float, 4>>(camera_view().position.value());
     S.fog = rq(OV(0x0016cc60u));
     S.near = rq(OV(0x0016cae0u));
     S.tan = rq(OV(0x0016caf0u));
@@ -771,7 +773,9 @@ void static_shadow_build(const StaticLevel& L, const ResidentColours& rc, Static
                 bool clipf = false;
                 // (only the clipping-free draws: an instance across the frustum's edge is drawn by tie B, its triangles clipped to the view -
                 // its shadow cut at the screen's edge; the renderer keeps those out of the shadow maps and this whole one casts instead)
-                drawn = tie_cu.visible(S, sph, dist, zv, clipf) && !clipf;
+                // (one whose zone is not seen is not drawn, wherever it stands in the view: it casts here)
+                const bool zone_seen = cell < 0x80 && (mask & S.zone[cell]) != 0;
+                drawn = zone_seen && tie_cu.visible(S, sph, dist, zv, clipf) && !clipf;
             }
             if (drawn) views &= static_cast<uint16_t>(~7u);  // (the point lights' cubes take every instance near them: the frame's
                                                              // draws are not drawn there)

@@ -1,4 +1,5 @@
 // See session.h.
+#include <game/hero/hero.h>
 #include <game/enhance/session.h>
 #include <game/enhance/session_runtime.h>
 
@@ -769,7 +770,7 @@ void cycle_frame(uint64_t frame) {
     const int32_t id = session_import_load(c.level, c.cls, "test");
     c.loaded = true;
     ++c.done;
-    const uint32_t h = lwu(g::HERO_MOBY);
+    const uint32_t h = hero_view().moby;
     for (int k = 0; k < 2 && id >= 0; ++k) {
         const float yaw = lwc1(h + 0x48);
         const float at[3] = {lwc1(h + 0x10) + (6.0f + 2.0f * k) * std::cos(yaw), lwc1(h + 0x14) + (6.0f + 2.0f * k) * std::sin(yaw), lwc1(h + 0x18) + 1.0f};

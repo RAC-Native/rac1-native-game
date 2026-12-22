@@ -4,6 +4,9 @@
 // the textures, +0x28 the palettes) comes from the level; its textures go into the GS memory on
 // demand (the upload queue 0x16cd80). Sprites and text are GS packets (REGLIST) in the frame
 // packet; positions in 1/16 pixels from the screen area origin 0x13e510 / 0x13e514.
+#include <game/ovl/frame_stages.h>
+#include <game/hero/hero.h>
+#include <game/hero/inventory.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl_reloc.h>
 #include <host/mod_code.h>
@@ -249,6 +252,7 @@ void hud_box(int32_t x, int32_t y, int32_t w, int32_t h, uint64_t a) {
 // character: u, v, y offset, advance).
 // orig: 0x001fb040
 int32_t text_width(uint32_t s, int32_t n, uint32_t t) {
+    s = text_shown(s);  // enhancement (null: the original)
     int32_t w = 0;
     if (n == 0 || lbu(s) == 0) return 0;
     int32_t k = 0;
@@ -335,6 +339,7 @@ uint64_t effect_tex0(int32_t i) {
 // below 0x20 a wide grey one (24 x 16); the colour is kept in 0x16c838 unless 0x15f460.
 // orig: 0x001fb0f0
 void text_draw(int32_t x, int32_t y, uint64_t colour, uint32_t s, int32_t n, uint64_t tex0, uint32_t t) {
+    s = text_shown(s);  // enhancement (null: the original)
     if (lw(OV(0x0015f460)) == 0) sw(OV(0x0016c838), static_cast<uint32_t>(colour));
     if (n == 0 || lbu(s) == 0) return;
     int32_t k = 0;
@@ -398,6 +403,10 @@ void hud_message_box(int32_t x, int32_t y, uint64_t colour, uint32_t s) {
 // 0x15f648, 100 when none).
 // orig: 0x0023af48
 void hud_draw() {
+    struct HudDrawScope {  // (host: the shown player's HUD in place, frame_stages.h; nothing unless set)
+        HudDrawScope() { if (g_hud_draw_hook != nullptr) g_hud_draw_hook(true); }
+        ~HudDrawScope() { if (g_hud_draw_hook != nullptr) g_hud_draw_hook(false); }
+    } const hud_draw_scope;
     if (lw(H + 0x30) != 0 || lw(OV(0x0015f404)) != 0) {
         sw(H + 0x30, 0);
         return;
@@ -494,20 +503,27 @@ void hud_init() {
     sb(lwu(OV(0x0015fa70)) + 0x20, 0xff);
 }
 
+// The hold on the current weapon's ammo element (0x15f968: camera_reset sets it, hud_weapon_element shows nothing while
+// it is not 0) one lower, when there is one.
+// orig: 0x0023af30
+void hud_weapon_element_release() {
+    const int32_t hold = lw(OV(0x0015f968));
+    if (hold != 0) sw(OV(0x0015f968), static_cast<uint32_t>(hold - 1));
+}
+
 // The current weapon's ammo element (slot 0, key 60000 + the item, for items with ammo; none
 // while 0x1413f4 (P+0x20a4)), or with P+0x20a4 = 2 the element 0xffff on P+0x1630.
 // orig: 0x0023adb8
 void hud_weapon_element() {
     if (lw(OV(0x0015f968)) != 0) return;
-    constexpr uint32_t P = 0x0013f350;
-    int32_t item = lw(P + 0x10b8);
-    const uint32_t mode = lbu(P + 0x20a4);
+    int32_t item = hero_view().slots[0].item;
+    const uint32_t mode = hero_view().form;
     if (lhu(OV(0x001c40b0) + static_cast<uint32_t>(item) * 0x18 + 8) == 0) item = 0;
     if (mode != 0) item = 0;
     if (item != 0) {
         sw(OV(0x0015f96c), static_cast<uint32_t>(item));
         sw(OV(0x0015f970), static_cast<uint32_t>(camera_request(0x10, static_cast<uint32_t>(item) + 60000, OVF(0x0023a760), OVF(0x0023cdb8), OVF(0x0023a7a8),
-                                                           0x0013d428 + static_cast<uint32_t>(item) * 4,
+                                                           inventory_view().ammo[item].ee_addr(),
                                                            lhu(OV(0x001c40b0) + static_cast<uint32_t>(item) * 0x18 + 0xe))));
         return;
     }
@@ -516,7 +532,7 @@ void hud_weapon_element() {
             hud_request_flags(lw(OV(0x0015f970)), 0);
             sw(OV(0x0015f970), 0xffffffffu);
         }
-        sh(P + 0x1634, static_cast<uint32_t>(camera_request(0x10, 0xffff, OVF(0x00235d80), OVF(0x00235ea0), OVF(0x0023a640), P + 0x1630, 200)));
+        hero_view().camera_request = static_cast<uint32_t>(camera_request(0x10, 0xffff, OVF(0x00235d80), OVF(0x00235ea0), OVF(0x0023a640), hero_view().word_1630.ee_key(), 200));
         return;
     }
     if (lw(OV(0x0015f970)) != -1) {
@@ -530,6 +546,7 @@ void hud_weapon_element() {
 // request started once faded out, the update function (+0x14) with `run`. The slots shown.
 // orig: 0x0023ac78
 int32_t hud_update(int32_t run) {
+    const FrameStageScope stage_scope(FrameStage::Hud);  // (host: the testing hook, frame_stages.h; nothing unless set)
     hud_weapon_element();
     int32_t shown = 0;
     for (uint32_t e = OV(0x0017dc50); e < OV(0x0017dc50) + 0x750; e += 0x90) {

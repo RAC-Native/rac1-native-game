@@ -1,6 +1,7 @@
 // Ported overlay code: the planet map's drawing (see planet_map.h): the map image and its explored mask, the marker slots, the markers (overlapping ones
 // pushed apart, rotated arrows, their text boxes), the hero's arrow; the planet picture
 // (layered, scrolling); the legend.
+#include <game/hero/hero.h>
 #include <game/lib/libc.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/ovl_common.h>
@@ -435,14 +436,14 @@ void planet_map_draw() {
         const int32_t f = hud_frame(0xe99a, 5);
         const float zoom = lwc1(MAP + 0xb4 + static_cast<uint32_t>(lw(MAP + 0x228)) * 4);
         const float k = fpu_div(fpu_mul(fpu_add(fpu_mul(zoom, 4.0f), 10.0f), 0.75f), 13.0f);
-        float ang = lwc1(0x0013f3e8);
-        if ((lw(0x001413dc) ^ 0xf) == 0) ang = angle_add(ang, HALF_PI);
+        float ang = hero_view().rot.z;
+        if ((hero_view().substate ^ 0xf) == 0) ang = angle_add(ang, HALF_PI);
         const uint32_t xy = ee_stack_alloc(0x10);
         if (lw(OV(0x0015fdf8)) != 0) {
-            sub_0024a7e8(fp(xy), fp(xy + 4), lw(0x0015ed84) + 0x64, lwc1(0x0013f3d0), lwc1(0x0013f3d4));
+            sub_0024a7e8(fp(xy), fp(xy + 4), lw(0x0015ed84) + 0x64, hero_view().pos.x, hero_view().pos.y);
             ang = angle_add(ang, HALF_PI);
         } else {
-            sub_0024a7e8(fp(xy), fp(xy + 4), lw(0x0015ed84), lwc1(0x0013f3d0), lwc1(0x0013f3d4));
+            sub_0024a7e8(fp(xy), fp(xy + 4), lw(0x0015ed84), hero_view().pos.x, hero_view().pos.y);
         }
         const float w = static_cast<float>(x1 - x0), h = static_cast<float>(y1 - y0);
         swc1(xy, fpu_add(static_cast<float>(x0), fpu_mul(lwc1(xy), w)));

@@ -5,7 +5,9 @@
 //    skinning record (the 0x10-byte units the loop built on the scratchpad, then sent to the ring);
 //  - the pose observer (moby_skin.h) gives the joint matrices on the scratchpad the skinning reads;
 //  - the chain (DMA tags + VIF codes in the packet buffer) is decoded into the parts and UNPACKs.
+#include <bit>
 #include <game/render/mrp_scene.h>
+#include <game/camera/cameras.h>
 #include <game/render/mrp_pose_memo.h>
 
 #include <game/ovl/moby_draw.h>
@@ -112,7 +114,7 @@ void on_draw(uint32_t moby, uint32_t chain_begin, uint32_t chain_end, uint32_t r
     const bool rt = view_w != static_cast<int32_t>(lhu(0x001518d0)) || view_h != static_cast<int32_t>(lhu(0x001518d2));
     if (!g_have_camera && !rt) {  // the VU1 constant block and the view the loop sends / uses (0x16ca40 x 6, 0x166dc0, 0x166cc0..0x166cf0)
         for (uint32_t i = 0; i < 6; ++i) f.proj[i] = vec4_at(OV(0x0016ca40) + 16 * i);
-        f.cam_pos = vec4_at(OV(0x00166dc0));
+        f.cam_pos = std::bit_cast<MrpVec4>(camera_view().position.value());
         for (uint32_t i = 0; i < 3; ++i) f.view_rows[i] = vec4_at(OV(0x00166cc0) + 16 * i);
         f.view_trans = vec4_at(OV(0x00166cf0));
         g_have_camera = true;
@@ -124,7 +126,7 @@ void on_draw(uint32_t moby, uint32_t chain_begin, uint32_t chain_end, uint32_t r
     MrpMoby& m = in_place ? f.mobys.emplace_back() : aside.emplace();
     if (!rt) {  // (the view the loop uses now against the frame's)
         auto same = [](const MrpVec4& a, const MrpVec4& b, size_t n) { return std::memcmp(&a, &b, n) == 0; };
-        bool s = same(f.cam_pos, vec4_at(OV(0x00166dc0)), 12);
+        bool s = same(f.cam_pos, std::bit_cast<MrpVec4>(camera_view().position.value()), 12);
         for (uint32_t i = 0; s && i < 4; ++i) s = same(i < 3 ? f.view_rows[i] : f.view_trans, vec4_at(OV(0x00166cc0) + 16 * i), 16);
         m.other_view = !s;
     }
@@ -734,7 +736,7 @@ void mrp_scene_shadow_end(const std::vector<uint32_t>* left_out) {
         g_extras.left_out = *left_out;
         if (!g_have_camera) {  // (the run drew no moby: the frame's view as its first moby's observer would have read it, on_draw)
             for (uint32_t i = 0; i < 6; ++i) f.proj[i] = vec4_at(OV(0x0016ca40) + 16 * i);
-            f.cam_pos = vec4_at(OV(0x00166dc0));
+            f.cam_pos = std::bit_cast<MrpVec4>(camera_view().position.value());
             for (uint32_t i = 0; i < 3; ++i) f.view_rows[i] = vec4_at(OV(0x00166cc0) + 16 * i);
             f.view_trans = vec4_at(OV(0x00166cf0));
         }

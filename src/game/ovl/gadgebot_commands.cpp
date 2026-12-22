@@ -6,6 +6,7 @@
 // triangle is let go the chosen slot's command goes to 0x141610 (0 for none), which the Gadgebots'
 // update reads (Blarg's class 857 L6:0x2f0040: 1 follow -> state 3, 2 -> 4, 3 -> 5, 4 -> 7).
 // The element's slot shown +0x74, the stick's hold timer +0x78, its fade counters +0x70 / +0x71.
+#include <game/hero/hero.h>
 #include <game/lib/libc.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/math/vecmath.h>
@@ -108,7 +109,7 @@ void gadgebot_cmd_update(uint32_t e) {
         if (lbu(b) != 0) return;
     } else {
         const int32_t s = lw(e + 0x74);
-        sw(0x00141610, s == -1 ? 0u : lwu(gc_slot(s) + 0x18));
+        hero_view().word_22c0 = s == -1 ? 0u : lwu(gc_slot(s) + 0x18);
         if (lbu(b) != 0) {
             sb(b, lbu(b) - 1);
             if (lbu(b) != 0) return;

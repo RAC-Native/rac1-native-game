@@ -54,8 +54,8 @@ and Daxter:
    and [Vulkan](vulkan.md)).
 
 It is not an emulator: no MIPS code runs while you play. Everything that runs is C++ compiled for
-your machine. (The repository does contain an R5900 interpreter, `runtime/ee/ee_interpreter.cpp`,
-and a VU interpreter, `runtime/vu/vu_interpreter.cpp`. The first is the reference used to prove
+your machine. (The repository does contain an R5900 interpreter, `engine/src/rac/ps2/ee_interpreter.cpp`,
+and a VU interpreter, `engine/src/rac/ps2/vu_interpreter.cpp`. The first is the reference used to prove
 ports and is not called by the game. The second is the reference the translated VU microprograms
 are proved against; while playing, it only runs a VU0 program that has no C++ translation yet. See
 [Decisions](decisions.md), sections 5 and 6.)
@@ -140,7 +140,7 @@ sequenceDiagram
    PCSX2 or from a headless run of the game. Snapshots are the user's own data and are never
    committed.
 2. The original function is run from the snapshot by an R5900 interpreter
-   (`runtime/ee/ee_interpreter.cpp`). Its memory writes and its return value are recorded. The
+   (`engine/src/rac/ps2/ee_interpreter.cpp`). Its memory writes and its return value are recorded. The
    interpreter is not an emulator: it has no timing, no interrupts and no GS, and hardware
    registers read as 0. It is enough to run one function, or a frame's worth of game code, from a
    memory image.
