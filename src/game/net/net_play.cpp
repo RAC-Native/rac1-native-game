@@ -62,6 +62,13 @@
 #include <runtime/ee/ee_thread.h>
 #include <runtime/ee/ee_timer.h>
 #include "wire_le.h"  // (the messages' numbers little-endian on every machine)
+#if defined(__linux__) && defined(__GLIBC__)
+#include <csignal>
+#include <execinfo.h>
+#include <pthread.h>
+#include <unistd.h>
+#define RAC1_STALL_STACK 1
+#endif
 
 
 namespace rac1 {
@@ -1901,6 +1908,50 @@ void link_watch(uint64_t t) {
         std::fflush(stdout);
     }
 }
+// The game's thread stopped (it pumps the network every frame): its call stack written to the log, once 2 s into the stop
+// and again at 10 s (the same frames: stuck there; others: slow). Orxon 22/12: the game stopped 18 s and 54 s, a log
+// with no clue where. Linux: SIGURG to the game's thread, glibc's backtrace in the handler (warmed up first); each frame
+// "binary(+offset)" for addr2line on the same build
+#ifdef RAC1_STALL_STACK
+pthread_t g_game_thread{};
+std::atomic<bool> g_game_thread_known{false};
+void stall_stack_signal(int) {
+    void* frames[48];
+    const int n = backtrace(frames, 48);
+    static const char head[] = "[stall] the game's thread, its stack:\n";
+    (void)!write(2, head, sizeof head - 1);
+    backtrace_symbols_fd(frames, n, 2);
+}
+void stall_stack_note_thread() {
+    if (g_game_thread_known.load(std::memory_order_relaxed)) return;
+    void* warm[4];
+    backtrace(warm, 4);  // (the unwinder's library loaded now, not in the handler)
+    struct sigaction sa {};
+    sa.sa_handler = stall_stack_signal;
+    sa.sa_flags = SA_RESTART;
+    sigemptyset(&sa.sa_mask);
+    sigaction(SIGURG, &sa, nullptr);
+    g_game_thread = pthread_self();
+    g_game_thread_known.store(true);
+}
+void stall_stack_check(uint64_t t, uint64_t last_pump) {
+    static uint64_t dumped_for = 0;
+    static int dumps = 0;
+    if (!g_game_thread_known.load() || last_pump == 0) return;
+    if (dumped_for != last_pump) dumped_for = last_pump, dumps = 0;
+    const uint64_t stopped = t - last_pump;
+    if ((dumps == 0 && stopped > 2'000'000) || (dumps == 1 && stopped > 10'000'000)) {
+        ++dumps;
+        std::printf("[stall] the game's thread stopped for %llu ms: its stack (%d of 2)\n",
+                    static_cast<unsigned long long>(stopped / 1000), dumps);
+        std::fflush(stdout);
+        pthread_kill(g_game_thread, SIGURG);
+    }
+}
+#else
+void stall_stack_note_thread() {}
+void stall_stack_check(uint64_t, uint64_t) {}
+#endif
 void keepalive_loop() {
     uint64_t lock_wait_from = 0, lock_logged = 0, pump_logged = 0, link_logged = 0;
     while (!g_keepalive_stop.load()) {
@@ -1926,6 +1977,7 @@ void keepalive_loop() {
             if (g.last_pump_us == 0 || t - g.last_pump_us < 100'000) continue;
             g.session->update(t);
             ++g.kept_alive;
+            stall_stack_check(t, g.last_pump_us);
             if (t - g.last_pump_us > 1'000'000 && t - pump_logged > 1'000'000) {
                 std::printf("[net] the game has not pumped the network for %llu ms (game frame %llu, phase 'free'; kept "
                                      "alive %llu times)\n", static_cast<unsigned long long>((t - g.last_pump_us) / 1000), g.game_frame,
@@ -1945,6 +1997,7 @@ void keepalive_loop() {
         g.lockstep->update(t);
         ++g.kept_alive;
         t = now_us();
+        stall_stack_check(t, g.last_pump_us);
         if (t - g.last_pump_us > 1'000'000 && t - pump_logged > 1'000'000) {
             std::printf("[net] the game has not pumped the network for %llu ms (game frame %llu, phase '%s'; kept "
                                  "alive %llu times)\n", static_cast<unsigned long long>((t - g.last_pump_us) / 1000),
@@ -2673,6 +2726,14 @@ namespace {
 void own_options_frame(unsigned long long game_frame);  // (below)
 }
 bool net_game_frame(unsigned long long game_frame) {
+    stall_stack_note_thread();
+    {  // (testing: RAC1_NET_TEST_STALL=<frame>:<ms>, the game's thread stopped there: the stall's stack in the log)
+        static const char* const st = std::getenv("RAC1_NET_TEST_STALL");
+        if (st != nullptr && std::strtoull(st, nullptr, 10) == game_frame) {
+            const char* c = std::strchr(st, ':');
+            std::this_thread::sleep_for(std::chrono::milliseconds(c != nullptr ? std::atoi(c + 1) : 3000));
+        }
+    }
     players_frame_begin();  // (testing: RAC1_MULTIHERO_DRAW_APART=check, docs/multi-hero.md 25)
     travel_step(game_frame);       // (U2: toward the host's level, the game playing alone meanwhile)
     g_quiet_frames = net_play_quiet() ? g_quiet_frames + 1 : 0;
