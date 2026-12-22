@@ -487,18 +487,18 @@ constexpr const char* DETAIL_TEXTS[][2] = {
 // reads it at each overlay load, so the pages change from the next level or restart)
 // Label shared with RAC2 and RAC3, encoded in RAC1's font. Keep the existing preference on disk.
 constexpr const char* GRID_TEXTS[][2] = {
-    {"HD Menus", "HD menus. Off restores the originals. Restart to apply."},
-    {"HD Menus", "HD menus. Off restores the originals. Restart to apply."},
-    {"Menus HD", "Menus HD. Choisis Non pour les originaux. Red\x8c" "marre le jeu pour appliquer."},
-    {"HD-Men\xa7s", "HD-Men\xa7s. Aus zeigt die Originale. Gilt nach dem Neustart."},
-    {"Men\xa4s HD", "Men\xa4s HD. Elige No para usar los originales. Se aplica al reiniciar."},
-    {"Menu HD", "Menu HD. Scegli No per tornare agli originali. Riavvia il gioco per applicare."},
+    {"Grid Menu", "Options as a grid. Off shows them as a list. Restart to apply."},
+    {"Grid Menu", "Options as a grid. Off shows them as a list. Restart to apply."},
+    {"Menu en grille", "Les options en grille. Non les affiche en liste. Red\x8c" "marre le jeu pour appliquer."},
+    {"Rastermen\xa7", "Optionen als Raster. Aus zeigt sie als Liste. Gilt nach dem Neustart."},
+    {"Men\xa4 en cuadr\x94cula", "Opciones en cuadr\x94cula. No las muestra en lista. Se aplica al reiniciar."},
+    {"Menu a griglia", "Opzioni a griglia. No le mostra come elenco. Riavvia il gioco per applicare."},
 };
 static_assert([] {
     for (auto& t : GRID_TEXTS)
         if (std::char_traits<char>::length(t[0]) >= 0x40 || std::char_traits<char>::length(t[1]) >= STRING_SIZE) return false;
     return true;
-}(), "an HD Menus text is longer than its string");
+}(), "a Grid Menu text is longer than its string");
 // The Display page (0): the renderer, the window, the picture, the view, the detail
 constexpr Row DISPLAY_ROWS[] = {
     {S_RENDERER, T_RENDERER, H_RENDERER},    {S_GPU, T_GPU, H_GPU},
