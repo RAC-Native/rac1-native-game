@@ -7,6 +7,7 @@
 //
 // The board's pvars: its last position +0 and its home +0x10, the race's flag +0x50 (it does not go home). The HUD's
 // layout and its formats are the engine's (OV: 0x15f778.., 0x15fa04..0x15fa60, the laps' words 0x15fae0..0x15faec).
+#include <game/ovl/race_hooks.h>
 #include <game/hero/hero.h>
 #include <game/ovl/shared_hoverboard.h>
 
@@ -59,12 +60,13 @@ void class439_update(uint32_t m) {
     if (st == 0) {
         if (vec3_distance(hero_view().pos.ref(), V(pos)) < 5.5f && !(lw(OV(0x0015f5cc)) < 4)) {
             const int32_t mode = hero_view().substate;
-            if (mode != 0x15 && mode != 0x16) {
+            if (mode != 0x15 && mode != 0x16 && (!g_race_hooks || g_race_hooks->may_mount())) {
                 hero_view().board_moby = m;
                 hero_set_state(0x6b, 1);
                 if (lw(pv + 0x50) == 0) lq_sq(pv + 0x10, pos);
                 sb(m + 0x20, 1);
                 sb(m + 0x30, 0xff);
+                if (g_race_hooks) g_race_hooks->mounted(m);
             }
         }
     } else if (st == 1) {

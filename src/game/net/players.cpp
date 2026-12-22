@@ -1,6 +1,7 @@
 // src/game/net/players.cpp - see players.h. Host code, no game function.
 #include <game/boot/front_end.h>
 #include "players.h"
+#include "race.h"
 #include <rac/core/player_activity.h>
 #include <rac/core/respawn.h>
 #include <game/ovl/checkpoint_observer.h>
@@ -487,6 +488,7 @@ void drop_old_level() {
         }
     if (g.activity_level != loads) {
         g.activities.clear();
+        race::round = {};
         g.trails = {};
         g.outside_zone.fill(0);
         g.activity_level = loads;
@@ -1307,6 +1309,7 @@ void read_packet(Player& p) {
                              g.game_frame, p.number, p.pad_frames, held, p.number);
         }
     }
+    race::input(p.number, p.packet);
     room_movie_input(p.number, p.packet);  // (a room's movie: its owner's packet idle, its Start noted, 15.19)
 }
 
@@ -1947,6 +1950,7 @@ int nearest_player(uint32_t m) {
     for (const Player& p : g.ex)
         if (m == p.moby) return 1;
     const int cls = lh(m + 0xa6);
+    if (const int rider = race::route(m, cls)) return rider;
     if (fighter(cls) || transporter(cls)) {
         if (auto owner = g.activities.owner(m)) return rac::net::coop_player_of(*owner);
         if (transporter(cls)) {
@@ -2066,7 +2070,7 @@ void menu_context_in(Player& p) {
     g.vendor_player = p.number;
     g.moment_scene = false;
     g.moment_live = false;
-    if (lw(0x00141660) == 0x24) sw(0x00141660, 0);  // (as menu_open does for player 1: the hoverboard)
+    if (!race::participating(p.number) && lw(0x00141660) == 0x24) sw(0x00141660, 0);  // (as menu_open does for player 1: the hoverboard)
 }
 // a choice in the pause menu that leaves the game (g_menu_leave_hook). In local split screen player 1's only (Daino,
 // 12/12), and the host's over the network; with player 1's context back first: what is loaded goes in place
@@ -2693,6 +2697,7 @@ void scene_play_set(bool on) {
     if (g.scene_play != on)
         std::fprintf(stderr, "[multihero] game frame %llu: scenes %s\n", g.game_frame,
                      on ? "in the world: the other players play on (F7)" : "hold every player again");
+    if (!on) race::attach(false);
     g.scene_play = on;
     if (on) g.scene_gather = false;
     if (!on) movie_room_off();
@@ -3183,6 +3188,7 @@ void extra_heroes() {
             }
             if (p.moby != 0) {
                 leave_activity(p.number);
+                race::leave(p.number);
                 g.trails[p.number-1] = {};
                 holds_drop_player(p.number, "left");
                 retire(p);
@@ -3198,6 +3204,7 @@ void extra_heroes() {
             if (hero_view().health <= 0) continue;  // (not before the hero lives on the level)
             p.loads = loads;
             if (!place(p)) continue;
+            race::placed(p.number);
         }
         if (p.moby == 0) {
             ++p.skipped;
@@ -3253,7 +3260,7 @@ void extra_heroes() {
         g_frame_player = p.number;  // (also whose jets a spawn makes; testing: the queries' callers, 14.15)
         pad_read_packet(kPad, p.packet, 6);  // (the player's pad state, from its packet)
         // Keep polling each wheel and HUD during a shared quick-select pause.
-        if (!online::wheel_pause && !(g.scene_play && g.down_at[p.number])) {
+        if (!online::wheel_pause && !(g.scene_play && g.down_at[p.number]) && !race::waiting_at_finish(p.number)) {
             if (hero_view().state != 0x1d && hero_view().state != 0x32) help_hint_update();
             advanced_other_hero_frame();
         }
@@ -4871,6 +4878,11 @@ void stage_hook_body(FrameStage stage, bool after) {
         pokitaru_replay();
         contact_replay(false);
         respawn_replay();
+        race::attach(g.scene_play && (race::round.organiser || any_placed()));
+        if (g.scene_play) {
+            race::advance();
+            if (!g.ex.empty()) race::replay(g.ex.front().since_place);
+        }
         expire_view_requests();
     }
     const bool iso = stage == FrameStage::Render && g.isolate && !g_inside && !g_second;
@@ -4960,7 +4972,7 @@ void turn_on(const char* how) {
     g.on = 1;
     g_extra_heroes_hook = extra_heroes;
     g_scene_world_hook = scene_world;
-    g_primary_down = [] { return g.scene_play && g.down_at[1] && !g.restart_pending; };
+    g_primary_down = [] { return (g.scene_play && g.down_at[1] && !g.restart_pending) || race::waiting_at_finish(1); };
     g_player_checkpoint = [](uint32_t c) {
         const int n = g_frame_player ? g_frame_player : g.upd_player;
         if (!g.scene_play || !any_placed() || !normal_hero(n)) return;
@@ -5465,6 +5477,33 @@ void players_net_split(const std::vector<int>& players) {
     std::string list;
     for (int n : g.split_list) list += (list.empty() ? "" : ", ") + std::to_string(n);
     std::fprintf(stderr, "[multihero] this machine's %zu local players in split screen: players %s\n", g.split_list.size(), list.c_str());
+}
+
+int race::view() { return g.view; }
+int race::actor() { return g_frame_player ? g_frame_player : g.upd_player; }
+bool race::available(int n) {
+    if (!players_placed(n) || g.down_at[n]) return false;
+    bool ok = false;
+    players_run_as(n, [&] { ok = normal_hero(n) && hero_view().substate != 0x16; });
+    return ok;
+}
+uint32_t race::copy_board(uint32_t source) {
+    std::vector<uint32_t> reserved;
+    for (auto offset : owned_word_offsets()) {
+        reserved.push_back(lwu(kHero + offset));
+        for (const Player& p : g.ex) {
+            if (!p.placed_now()) continue;
+            uint32_t m;
+            std::memcpy(&m, p.ctx[1].data() + offset, 4);
+            reserved.push_back(m);
+        }
+    }
+    auto m = spawn_avoiding(439, reserved, lwu(OV(0x15ffd8)), lwu(OV(0x15ffe0)));
+    if (!m) return 0;
+    moby_copy(m, source);
+    pose_own(m);
+    sw(m+0xa0, 0x80807f7f);
+    return m;
 }
 
 void players_net_packet(int player, const uint8_t packet[6]) {
@@ -6015,7 +6054,7 @@ void menus_step(const uint8_t packet1[6]) {
         g_menus.others.push_back(std::move(m));
         if (n == 1) {  // (player 1's is the game's own: its screens, its leaving)
             std::swap(g_menus.first, g_menus.others.back());
-            if (lw(0x00141660) == 0x24) sw(0x00141660, 0);  // (as menu_open: the hoverboard)
+            if (!race::participating(1) && lw(0x00141660) == 0x24) sw(0x00141660, 0);  // (as menu_open: the hoverboard)
         }
     }
     for (size_t i = 0; i < g_menus.others.size();) {
@@ -6025,7 +6064,7 @@ void menus_step(const uint8_t packet1[6]) {
         if (!over) {
             menus_in(m);
             menus_track();
-            if (m.pages.empty() && lw(0x00141660) == 0x24) sw(0x00141660, 0);  // (as menu_open: the hoverboard)
+            if (m.pages.empty() && !race::participating(m.player) && lw(0x00141660) == 0x24) sw(0x00141660, 0);  // (as menu_open: the hoverboard)
             sw(OV(0x0015f5d8), 0);
             menus_frame_start();
             pad_read_packet(0x0013c940, p->packet, 6);
@@ -6154,6 +6193,7 @@ void players_pad(uint8_t packet[6]) {
         if (const uint32_t at = g.at[range_of(kCamEffects)]; at != 0) sw(at + 0xc0, 0);
     if (g.on != 1) return;
     room_movie_step();  // (a room's movie: its end, its picture, 15.19)
+    race::input(1, packet);
     room_movie_input(1, packet);
     std::memcpy(g.p1_packet, packet, 6);  // (F7: player 1's own, for its hero when another player's scene holds pad 1)
     vendor_end_check();
@@ -6254,6 +6294,8 @@ void players_set_own_part(const std::vector<uint8_t>& part) { g_own_part = part;
 void players_go_alone(int keep) {
     if (g.on != 1) return;
     if (g.upd_player != 1) upd_switch(1);
+    race::close();
+    race::attach(false);
     if (keep != 1) leave_activity(1);
     for (const Player& p : g.ex)
         if (p.number != keep && p.moby) leave_activity(p.number);
@@ -6523,7 +6565,7 @@ struct Take {
     }
 };
 // v8 added profiles, v9 vehicle and teleporter owners, v10 missile timers, v11 Orxon pad cameras.
-constexpr uint64_t kNetStateVersion = 12; // personal checkpoints and safe ground
+constexpr uint64_t kNetStateVersion = 13; // v12 personal checkpoints and safe ground, v13 races
 bool take_trails(Take& t, Trails& trails) {
     auto read = [&](SpawnPose& p) {
         for (auto& f : p) {
@@ -6595,6 +6637,7 @@ std::vector<uint8_t> players_net_state([[maybe_unused]] bool include_profiles) {
         put_u64(b, active ? active->entity : 0);
     }
     for (auto outside : g.outside_zone) put_u64(b, outside);
+    put_bytes(b, race::save());
     for (const auto& a : g.trails) {
         put_u64(b, a.checkpoint.has_value());
         put_u64(b, a.count);
@@ -6651,6 +6694,7 @@ bool players_validate_net_state(const std::vector<uint8_t>& b) {
         if (m && (i > count || m >= 0x02000000 || (m & 15))) return false;
     }
     for (int i = 0; i < kMaxPlayers; ++i) if (t.u64() > UINT32_MAX) return false;
+    if (!race::read(t.bytes(), false)) return false;
     Trails trails;
     if (!take_trails(t, trails)) return false;
     for (int i = 0; i < 3; ++i) t.bytes();
@@ -6773,7 +6817,7 @@ bool players_set_net_state(const std::vector<uint8_t>& b) {
                                 fighter(cls) ? rac::Audience::owner : rac::Audience::everyone)) return false;
     }
     for (auto& outside : g.outside_zone) outside = uint32_t(t.u64());
-    if (!take_trails(t, g.trails)) return false;
+    if (!race::read(t.bytes(), true) || !take_trails(t, g.trails)) return false;
     g.uid5_kept = t.bytes();
     ee_words_from_wire(g.uid5_kept.data(), g.uid5_kept.size());
     const std::vector<uint8_t> adv = t.bytes(), rings = t.bytes();
@@ -6837,6 +6881,7 @@ void players_net_rejoin(int number) {
         for (std::vector<uint8_t>& c : p->ctx) c.clear();
         p->since_place = 0;
     }
+    race::leave(number);
     g.trails[number-1] = {};
     holds_drop_player(number, "rejoined");
     p->seen = false;

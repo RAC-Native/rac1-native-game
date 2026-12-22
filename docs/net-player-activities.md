@@ -171,11 +171,45 @@ platform ID on both processes. Check both players at the same tick.
   events in both directions. Compare the ship list against the unlock
   flags on both machines. These cases do not exercise manual traversal
   of every objective.
-* **Rilgar.** A race has shared rivals and a single existing lap counter.
-  A cockpit claim alone cannot represent multiple racers. Before enabling
-  a group race, track checkpoints per entrant, filter contact with rivals
-  and give the finish script one completion event per race. A second
-  character on foot can currently interfere. Capture both processes
-  through the finish and the next scene. The reported replay and host
-  crash have no reproducer yet. The guest returning to the title after
-  host loss is a separate, expected recovery path.
+* **Rilgar and Kalebo III.** Run `rilgar-pair`, `kalebo-pair`,
+  `rilgar-solo` and `kalebo-solo`. Repeat manually from the conversation
+  through the award and the next playable tick. Also test ignoring the
+  invite, retrying after a loss, another player leaving during the race
+  and a bystander attacking the field. The reported post-race crash had
+  no original stack trace. Keep logs from both processes.
+
+## Hoverboard races
+
+In Co-op or Shared, speak to the organiser as usual. The other active
+heroes see Select + Cross to enter and Select + Circle to sit out.
+They can keep playing. The invitation expires after 480 simulation
+ticks. If the last person answers sooner, the start proceeds immediately.
+Late arrivals and reused slots cannot take someone else's invitation.
+
+The adapter in `src/game/net/race.cpp` uses the common invitation state.
+The organiser and prize talk stay with the speaker. One course and one
+field of rivals run in the world. Players take separate board mobys and
+use their own hero blocks for lap, waypoint, time, boost and camera.
+Rivals use a remaining active rider's context and only the Kalebo
+Zoomerator can shoot a rival off its board. The Kalebo sea and death
+height use the current actor for gameplay, with the displayed water
+height chosen separately by view. Course scenery and music are shared.
+
+The first human finish starts a 1,800 tick grace period. Finishers wait
+while the other players continue. The game processes one result at the
+organiser, in the winner's context for the prize. A loss returns the
+riders to the organiser for another attempt without opening a global
+retry screen. The race invitation and travel consent have separate
+state. Only the latter requires everyone to agree.
+
+The four process tests inject the conversation result at the stock
+organiser, the responding peer’s Select chord before map dispatch and the last lap on
+different ticks. The board and character logic, opponents and prize
+script run in the game. This tests deterministic transitions. Steering
+through three laps with gamepads, course visibility from outside and
+the real dialogue choices still need playtesting.
+
+Use `rilgar-late` to admit a third process during an active race. The
+first guest stays on foot. The new guest starts at the organiser when
+the placement template is a rider. The diagnostic expects an empty board
+reference and a walking state on all three peers.

@@ -1,5 +1,6 @@
 // Ported overlay code: the hero's per-frame input -> state transitions (0x229b70).
 #include <game/hero/inventory.h>
+#include <game/ovl/race_hooks.h>
 #include <host/mod_code.h>
 #include <game/enhance/advanced.h>
 #include <game/enhance/quick_tap.hpp>
@@ -2576,7 +2577,9 @@ void hero_input_update() {
                 }
             }
         }
-        if (hero_view().pos.z < lwc1(OV(0x0015f638)) && 2.0f < hero_view().float_2dc && hero_view().form != 2 && hero_view().state != 0x77) {
+        float death_height = lwc1(OV(0x0015f638));
+        if (g_race_hooks) death_height = g_race_hooks->death_height(death_height);
+        if (hero_view().pos.z < death_height && 2.0f < hero_view().float_2dc && hero_view().form != 2 && hero_view().state != 0x77) {
             hero_set_state(0x77, 1);
             return;
         }

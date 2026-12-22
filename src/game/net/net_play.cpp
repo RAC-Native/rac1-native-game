@@ -1,6 +1,7 @@
 // src/game/net/net_play.cpp - rac1 over the network (net_play.h). Host code, no game function.
 #include <game/net/net_play.h>
 #include "players.h"
+#include "race.h"
 #include "profile.h"
 #include "rac1_sim_id.h"
 #include <rac1_version.h>
@@ -3532,7 +3533,7 @@ void trip_pad(int hero, uint8_t* pad) {
     const uint8_t buttons = ~pad[1] & 0x60;
     const uint8_t pressed = buttons & ~g.held_votes[hero];
     g.held_votes[hero] = buttons;
-    if (!g.trip.serial() || (pad[0] & 1)) return;
+    if (!g.trip.serial() || race::invited(hero) || (pad[0] & 1)) return;
     pad[0] |= 1;
     pad[1] |= 0x60;
     if (pressed)

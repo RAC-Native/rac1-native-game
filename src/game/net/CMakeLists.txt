@@ -5,6 +5,7 @@
 
 add_library(rac1_mp STATIC
     players.cpp
+    race.cpp
 )
 target_include_directories(rac1_mp PUBLIC
     ${CMAKE_SOURCE_DIR}

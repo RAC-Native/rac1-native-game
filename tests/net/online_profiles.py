@@ -20,7 +20,8 @@ parser.add_argument("assets", type=Path)
 parser.add_argument("--baseline", type=Path)
 CONTACTS = ["g34-guest", "g34-host", "orxon-guest", "orxon-host"]
 RESPAWNS = ["respawn-host", "respawn-guest"]
-ACTIVITIES = RESPAWNS + CONTACTS + ["shared-slot", "flight-guest", "flight-host", "ship-map", "scene", "kerwan", "movie"]
+RACES = ["rilgar-pair", "rilgar-solo", "kalebo-pair", "kalebo-solo"]
+ACTIVITIES = RACES + RESPAWNS + CONTACTS + ["rilgar-late", "shared-slot", "flight-guest", "flight-host", "ship-map", "scene", "kerwan", "movie"]
 TRAVEL = ["shared-flight-guest", "shared-flight-host", "shared-map-back", "guest-consent"]
 CASES = ACTIVITIES + TRAVEL + [
     "planet-order", "consent", "coop", "shared", "saves", "kill", "stall", "gaspar", "planet", "three",
@@ -458,6 +459,29 @@ def cancel(root):
 def activity(root, case):
     """Both peers run the same object scripts, with different local views."""
     udp = port()
+    if case == "rilgar-late":
+        # The third process enters after the on-foot guest declined.
+        # Its initial hero is seeded from a player already on a board.
+        procs = []
+        try:
+            for i, start in enumerate((2550, 2760, 3340)):
+                d = root / str(i)
+                script = "2550:host" if not i else f"{start}:join:127.0.0.1:{udp}"
+                procs.append((launch(d, 4650, GOTO="5@100", MULTIHERO_RACE="1L", SESSION_MEM=1,
+                                     NET_TEST_PORT=udp, NET_NAME=f"peer{i}", NET_EXEC_TRACE=1,
+                                     MP_PAGE_SCRIPT=f"{script},{4530-i*100}:leave"), d))
+                time.sleep(.65)
+            for proc, d in procs:
+                log = finish(proc, d)
+                check("out of sync" not in log and "failed:" not in log and
+                      "[race] late arrival=3 mode=0 board=0" in log,
+                      "late join inherited the host's board or failed to install", log)
+        finally:
+            for proc, _ in procs:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait()
+        return
     if case == "shared-slot":
         # Shared starts before meeting anyone on this planet.
         log = finish(launch(root, 3310, NET_TEST_PORT=udp, SESSION_MEM=1, TEST_SESSION_SLOT="pad",
@@ -471,12 +495,21 @@ def activity(root, case):
     visitor = 1 if case.endswith("-host") else 2
     if case in RESPAWNS:
         end = 4280
+    if case in RACES:
+        end = 6800
+    pair = case.endswith("-pair")
+    proposer = 1 if case in ("rilgar-solo", "kalebo-pair") else 2
     try:
         for i in range(2):
             d = root / str(i)
             script = "2550:host" if i == 0 else f"2760:join:127.0.0.1:{udp}"
             options = {}
-            if case in RESPAWNS:
+            if case in RACES:
+                if i == 0 and not pair:
+                    script = "2550:host-free"
+                options.update(GOTO="5@100" if case.startswith("rilgar-") else "16@100",
+                               MULTIHERO_RACE=f"{proposer}{'+' if pair else '-'}")
+            elif case in RESPAWNS:
                 if i == 0 and visitor == 2:
                     script = "2550:host-free"
                 options.update(GOTO="1@100", MULTIHERO_CHECKPOINT=visitor, MULTIHERO_COUNTDOWN=25,
@@ -501,7 +534,26 @@ def activity(root, case):
             log = finish(proc, d)
             check("out of sync" not in log and "failed:" not in log and "player 2 placed:" in log,
                   "activity diverged or player missing", log)
-            if case in RESPAWNS:
+            if case in RACES:
+                riders = {1, 2} if pair else {proposer}
+                live = re.findall(r"tick=170 player=(\d) mode=22 frames=([1-9]\d*) board=([0-9a-f]+)", log)
+                check(f"[race] player={3-proposer} accepted={int(pair)}" in log and
+                      {int(n) for n, _, _ in live} == riders and len({m for _, _, m in live}) == len(riders) and
+                      sorted(int(n) for n in re.findall(r"\[race\] finished=(\d)", log)) == sorted(riders) and
+                      log.count("[race] returned player=") == 1 and
+                      f"[race] finished={proposer} place=1 prize={proposer}" in log and
+                      f"scene actor={proposer} audience=everyone" in log and
+                      log.count("the scene in the room ended") == 1 and
+                      re.search(r"ended after ([1-9]\d*) frames: \1 other hero frames run; \1 world ticks", log) and
+                      re.findall(r"tick=280 player=(\d) mode=0 frames=\d+ board=0 hp=[1-9]", log) == ["1", "2"],
+                      "wrong race participation, shared board, duplicate result or stalled return", log)
+                if pair:
+                    check(f"[race] finished={3-proposer} place=2 prize={proposer}" in log,
+                          "the second finish changed the prize owner or rank", log)
+                else:
+                    check(f"tick=170 player={3-proposer} mode=0 frames=0 board=0 hp=4" in log,
+                          "the bystander was drawn into the race", log)
+            elif case in RESPAWNS:
                 marks = dict(re.findall(r"\[respawn\] record=(\d) at=([\d.,-]+)", log))
                 restored = re.findall(rf"\[respawn\] player={visitor} source=(\S+) at=([\d.,-]+) health=[1-9] state=0", log)
                 check(len(marks) == 2 and marks["1"] != marks["2"] and

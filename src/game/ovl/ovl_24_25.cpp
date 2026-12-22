@@ -1,4 +1,5 @@
 // Ported overlay code 0x00240000..0x0025ffff.
+#include <game/ovl/race_hooks.h>
 #include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
@@ -904,6 +905,7 @@ int32_t sub_00256de0_v(const Vec4& pos, float* t, int32_t* idx) {
 // *(0x173e54)), unless its current entry is stronger than `strength`. (Gemlik's build, its own ring and counter: the same
 // instructions, proved by batch 410.)
 void sub_00259bc8_vv(uint32_t moby, uint32_t a, uint32_t b, const Vec4& pos, const Vec4& dir, float strength) {
+    if (g_race_hooks && !g_race_hooks->hit(moby, a)) return;
     const uint32_t s = coll_contact_next();
     const uint32_t cur = lbu(moby + 0xa4);
     if (cur != 0xff) {
@@ -1818,11 +1820,13 @@ float surface_height_at(const Vec4& pos, Vec4* n) {
         float h = pos.z;
         if (region_height_sample_v(&h, n, pos.x, pos.y, pos.z) != 0) return h;
     }
-    bool disc = lw(OV(0x001612dc)) != 0 && abs_f(pos.z - lwc1(OV(0x001612e8))) < 0.5f;
+    float water = lwc1(OV(0x001612e8));
+    if (g_race_hooks) water = g_race_hooks->sea(water, false);
+    bool disc = lw(OV(0x001612dc)) != 0 && abs_f(pos.z - water) < 0.5f;
     if (disc) disc = vec2_distance(pos, V(OV(0x001612e0))) < lwc1(OV(0x001612ec));
     if (disc) {
         if (n != nullptr) vec_set_unit_z(*n);
-        return lwc1(OV(0x001612e8));
+        return water;
     }
     if (n != nullptr) vec_set_unit_z(*n);
     return pos.z;
@@ -3790,6 +3794,11 @@ int32_t moby_coll_flag8(uint32_t m) {
 // orig: 0x00259a88 — record a hit on moby m in the 64-entry ring at 0x178100 (next slot
 // *(0x173e54)), unless the moby's current record is newer (+0x1c below its +0x2c).
 void moby_hit_record_v(uint32_t m, const uint8_t* rec) {
+    if (g_race_hooks) {
+        uint32_t source;
+        std::memcpy(&source, rec + 0x10, 4);
+        if (!g_race_hooks->hit(m, source)) return;
+    }
     const int32_t slot = static_cast<int32_t>(coll_contact_next());
     const uint32_t cur = lbu(m + 0xa4);
     float strength;

@@ -10,6 +10,7 @@
 #include "net_play.h"
 #include "mp_texts.h"
 #include "players.h"
+#include "race.h"
 
 #include <GLFW/glfw3.h>
 #include "free_vendor.h"
@@ -1565,13 +1566,24 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
             g_triangle_was = triangle;
             // (Select or R3, the game's map: this player's own, as its pause menu, while the world goes on. Daino, 20/12: R3
             // reached the room's world, whose map stopped everyone; and Select's map is the player's too, not only nothing)
-            const bool map = !ps.trip && (packet[0] & 0x05) != 0x05;
+            // Keep Select in the submitted record for a race answer.
+            // Suppress a held chord until release after the answer, too.
+            const bool invitation = race::invited(ps.my_player);
+            if (invitation) race::replay_packet(packet);
+            static bool race_held = false;
+            if (packet[0] & 1) race_held = false;
+            else if (invitation) race_held = true;
+            if (!invitation && race_held) {
+                packet[0] |= 1;
+                packet[1] |= 0x60;
+            }
+            const bool map = !ps.trip && !invitation && (packet[0] & 0x05) != 0x05;
             if (map && !g_map_was && !g_vendor_open && !g_room_pause && ps.my_player != 0) {
                 g_room_held = ~0u;
                 room_menu_open(ps.my_player, 0xa);
             }
             g_map_was = map;
-            packet[0] |= ps.trip ? 0x0c : 0x0d;  // (Start, Select and R3 never reach the room's world)
+            packet[0] |= (ps.trip || invitation) ? 0x0c : 0x0d;  // (Start, Select and R3 never reach the room's world)
         } else if (!in_room) {
             room_pause_set(false, "not in a room");
             vendor_set(false, "not in a room");
@@ -1623,7 +1635,18 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
         if (page && g_vendor_open) room_vendor_page(o, pressed);
         else if (page) room_pause_page(o, ps, pressed);
         else if (!choosing) over_messages(o, ps), over_labels(o);
-        if (ps.trip && !choosing && !page && !room_menu_on()) {
+        if (race::invited(ps.my_player) && !choosing && !page && !room_menu_on()) {
+            over_say(o, 56, online::local_text("Hoverboard race", "Course d'hoverboard", "Hoverboard-Rennen",
+                "Carrera de hoverboard", "Gara di hoverboard") + std::string("  ") +
+                std::to_string((race::round.invite.remaining + 59) / 60), kOverChosen);
+            over_say(o, 76, online::local_text("Select + X  Race   /   Select + O  Skip",
+                "Select + X  Courir   /   Select + O  Passer", "Select + X  Start   /   Select + O  Auslassen",
+                "Select + X  Competir   /   Select + O  Pasar", "Select + X  Partecipa   /   Select + O  Salta"));
+        } else if (race::waiting_at_finish(ps.my_player) && !choosing && !page && !room_menu_on()) {
+            over_say(o, 56, online::local_text("Waiting for the other racers", "En attente des autres pilotes",
+                "Warten auf die anderen Fahrer", "Esperando a los pilotos", "In attesa degli altri piloti") +
+                std::string("  ") + std::to_string((race::round.grace + 59) / 60), kOverChosen);
+        } else if (ps.trip && !choosing && !page && !room_menu_on()) {
             const std::string destination = menu_ascii(txt_level(ps.destination));
             over_say(o, 56, destination + "  " + std::to_string(ps.accepted) + "/" + std::to_string(ps.voters), kOverChosen);
             over_say(o, 76, online::local_text("Select + X  Travel   /   Select + O  Stay",
