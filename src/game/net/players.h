@@ -184,6 +184,7 @@ bool players_placed(int number);
 // a room's own menu (room_menu.h), in its copy of the memory: player `number`'s context (and its hero's moby record) written over
 // player 1's, the players' own state as it is
 void players_context_copy(int number);
+bool players_private_menu_allowed(int number, int mode);
 // F5b: player `number`'s hero stands at a Vendor (the test of game_frame.cpp: sub-state 9, state 0x32, its +0x15f0 moby
 // a Vendor's class 0x45 / 0x563 / 0x4da), read from its context (player 1's from memory)
 bool players_hero_at_vendor(int number);

@@ -1564,12 +1564,16 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
             do_close_or_leave();
             if (host) mp_menu_quit_game();
         }
-        if (room_menu_on() && (!in_room || game_mode != 0)) room_menu_drop(in_room ? "the world is in a scene or a menu" : "not in a room");
+        float movie_gain = 1.f;
+        bool watching = false;
+        const bool movie = in_room && players_room_movie(movie_gain, watching) && watching;
+        const bool allow_menu = in_room && !movie && players_private_menu_allowed(ps.my_player, game_mode);
+        if (room_menu_on() && !allow_menu) room_menu_drop(in_room ? "the world is in a scene or a menu" : "not in a room");
         if (room_menu_on()) {  // (15.16: the game's own pause menu, this machine's; the world gets an idle pad)
             room_menu_pad(packet);
             packet[0] = packet[1] = 0xff;
             packet[2] = packet[3] = packet[4] = packet[5] = 0x7f;
-        } else if (in_room && game_mode == 0) {
+        } else if (allow_menu) {
             if (circle_pressed && (g_vendor_open || g_room_pause)) {
                 if (g_vendor_open) vendor_set(false, "Circle");
                 else room_pause_set(false, "Circle");

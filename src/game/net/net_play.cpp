@@ -635,6 +635,7 @@ void reset_locked() {
     } else if (online::coupled) {
         room_menu_drop("session ended");
         if (g.last_tick >= 0 || g.phase == Phase::kPlaying) players_go_alone(online::local_hero);
+        players_scene_play(false);
         players_synced_rules(false, "session ended");
     }
     links = {};
@@ -2172,10 +2173,7 @@ void enter_playing() {
     if (!lead()) ee_t1_set(0x2580);  // (as the host at serving_now: the timer 1 alike from the state's frame boundary)
     if (g.driver == NetDriver::kHeroes) {
         players_net(my_player(), std::min<int>(static_cast<int>(g.lockstep->slot_count()), kMaxHeroes), g.drop_in);
-        if (g.free_mode && g.room != 0) {  // (F7: a scene in a room is its starter's; RAC1_FREE_SCENES=0 keeps them shared)
-            const char* v = std::getenv("RAC1_FREE_SCENES");
-            players_scene_play(!(v != nullptr && std::strcmp(v, "0") == 0));
-        }
+        players_scene_play(events_on());
         std::vector<int> mine;  // (this machine's local players, N6: two or more in split screen)
         for (uint8_t slot : g.lockstep->local_slots())
             if (hero_of_slot(slot) <= kMaxHeroes) mine.push_back(hero_of_slot(slot));

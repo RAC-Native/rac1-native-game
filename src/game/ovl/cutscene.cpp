@@ -66,7 +66,7 @@ bool update_on(uint32_t bit, uint32_t mask) {
 // the markers hidden, its sound (dialog line `scene`) awaited and continued, block 1 asked for.
 // orig: 0x00298840
 void cutscene_start(int32_t scene) {
-    if (scene < 0) return;
+    if (scene < 0 || g_scene_busy) return;
     if (fixes102_cutscene_refused()) return;  // enhancement: 1.02 Fixes, fix 15: none while one runs (off: never)
     if (hero_view().health == 0) {
         hero_lost();
@@ -191,8 +191,15 @@ void cutscene_update() {
     if (update_on(2, 0x200)) draw_lists_reset();
     if ((lwu(C + 8) & 0x10) == 0 || (lwu(PAD + 0x1a4) & 0x220) != 0) cutscene_level_extras();
     if (update_on(2, 0x200)) {
+        const bool live = g_scene_world_hook && g_scene_world_hook(true);
+        if (live) moby_free_slots_count();
         moby_update_visible();
+        if (live) g_scene_world_hook(false);
         sound_emitters_update();
+        if (live) {
+            wind_update();
+            spin_timers_update();
+        }
     }
     prof_mark(OV(0x00160ff8), 3);
     if (update_on(1, 0x200)) hero_frame_update();

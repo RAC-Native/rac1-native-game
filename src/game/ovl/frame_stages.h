@@ -96,6 +96,10 @@ extern bool g_draw_as_play;
 extern bool g_bars_not_mine;
 using SceneHeroesHook = void (*)();
 extern SceneHeroesHook g_scene_heroes_hook;
+// Called around the existing visible-object pass, never a second world pass.
+// A second conversation cannot overwrite the active script's continuation.
+inline bool (*g_scene_world_hook)(bool begin) = nullptr;
+inline bool g_scene_busy = false;
 // orig: (host) a movie's frame (game mode 1, overlay_movie_pass, before the movie player's frame): free mode's movies in the
 // world (docs/multiplayer-modes.md 15.17, F7 part 5): the movie is its player's, the other players' heroes and cameras go on;
 // null unless the players' code sets it. Defined in overlay_entry.cpp
