@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import random
 import re
+import signal
 import socket
 import subprocess
 import time
@@ -14,12 +15,12 @@ def run(root, shared, stage, rng):
     with socket.socket(type=socket.SOCK_DGRAM) as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    procs = []
+    procs = {}
     join = f"join:127.0.0.1:{port}"
     host = "host-free" if shared else "host"
     count = 4 if stage == "fourth" else 3
     frame = rng.randrange(185, 345)
-    scripts = [f"120:{host}", f"235:{join}", f"{frame}:{join}", f"{rng.randrange(85, 140)}:{join}"]
+    scripts = [f"120:{host}", f"235:{join}", f"{frame}:{join}", f"{rng.randrange(140, 205)}:{join}"]
     delay = rng.uniform(.015, .27)
 
     def log(i):
@@ -34,7 +35,10 @@ def run(root, shared, stage, rng):
         raise AssertionError(reason)
 
     try:
-        for i in range(count):
+        # Warm the fourth process before starting the admission. Stop at
+        # frame 60, before it creates a connection. Loading the game itself
+        # can take longer than the four-second transfer gate on a busy GPU.
+        for i in ([0, 1, 3, 2] if count == 4 else [0, 1, 2]):
             d = root / str(i)
             d.mkdir()
             env = {k: v for k, v in os.environ.items() if not k.startswith("RAC1_") or k in
@@ -53,15 +57,18 @@ def run(root, shared, stage, rng):
                 opts.update(NET_TEST_GATE="during" if stage == "fourth" else stage)
             env.update({f"RAC1_{k}": str(v) for k, v in opts.items()})
             with (d / "log").open("w") as out:
-                procs.append(subprocess.Popen([args.game, "--debug-tools"], cwd=d, env=env, stdout=out, stderr=out))
+                cmd = (["stdbuf", "-oL"] if i == 3 else []) + [args.game, "--debug-tools"]
+                procs[i] = subprocess.Popen(cmd, cwd=d, env=env, stdout=out, stderr=out)
             if i == 0:
                 wait(lambda: "playing (" in log(0) or "chat: on (shared" in log(0), "host not listening")
             elif i == 1:
                 # A faster process can otherwise claim member 1 instead.
                 wait(lambda: "committed transfer" in log(1), "first guest never joined")
                 time.sleep(rng.uniform(.02, .24))
-            elif i == 2 and count == 4:
-                wait(lambda: "[net-test] gate " in log(2), "third not transferring")
+            elif i == 3:
+                wait(lambda: "[orig] frame 60 " in log(3), "fourth process did not boot")
+                procs[3].send_signal(signal.SIGSTOP)
+                assert "MP_PAGE_SCRIPT join" not in log(3)
 
         if stage == "invalid":
             wait(lambda: "withdrew member 2" in log(0), "invalid inventory was not refused")
@@ -72,6 +79,7 @@ def run(root, shared, stage, rng):
             fence = int(re.search(r"gate \w+ tick=(\d+)", log(gate))[1])
             assert "member=2 host=0" in log(2) and "member=1 host=0" in log(1)
             if count == 4:
+                procs[3].send_signal(signal.SIGCONT)
                 wait(lambda: "member 3 connected during transfer" in log(0), "fourth connection outside transfer", 4)
                 time.sleep(delay)
                 (root / "2/release.gate").touch()
@@ -110,7 +118,7 @@ def run(root, shared, stage, rng):
             assert executed == list(range(fence, ticks[-1] + 1)), (i, fence, executed[:3])
         return f"frame={frame} delay={delay:.3f} T={fence} checked_through={ticks[-1]}"
     finally:
-        for proc in procs:
+        for proc in procs.values():
             if proc.poll() is None:
                 proc.kill()
             proc.wait()
