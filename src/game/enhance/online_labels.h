@@ -19,7 +19,6 @@ inline const char* locked_text() {
 }
 inline const char* recovery_text() {
     // The font's Square glyph, as on the other controller prompts.
-    return local_text("\x13 Load online backup", "\x13 Charger la copie en ligne", "\x13 Online-Kopie laden",
-                      "\x13 Cargar copia en linea", "\x13 Carica copia online");
+    return local_text("\x13 Restore", "\x13 Restaurer", "\x13 Kopie", "\x13 Recuperar", "\x13 Recupera");
 }
 }  // namespace rac1::online
