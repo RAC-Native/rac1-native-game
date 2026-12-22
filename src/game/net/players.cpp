@@ -2,6 +2,7 @@
 #include <game/boot/front_end.h>
 #include "players.h"
 #include <rac/core/player_activity.h>
+#include <game/ovl/variants_l10.h>
 #include <rac/net/coop.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/arrival.h>
@@ -144,6 +145,7 @@ struct Range {
 };
 // the level's look camera's counters (its data block's +0x20..+0x27: camera_look.cpp): no fixed address, found by translate()
 constexpr uint32_t kLookData = 0;
+constexpr uint32_t kOrxonEase = 0x001618a8u;
 constexpr uint32_t kCamEffects = 0x00169040u, kCamEffectsSize = 0xd0u;  // (3 of 0x30 each, +0xc0 the count)
 constexpr uint32_t kCamRecords = 0x00167150u;  // (the 48 camera records, 0xa0 each)
 constexpr uint32_t kPad = 0x0013c940u, kPadSize = 0x350;  // pad 1 (pad_build.cpp: fields up to +0x348)
@@ -254,6 +256,7 @@ const Range kList[] = {
     {0x0015fff0u, 4, true, "camera's picture: a draw distance", 0, false},
     {0x0016017cu, 4, true, "camera's picture: a draw distance", 0, false},
     {0x00152078u, 4, false, "camera's picture: the background's colour", 0, false},
+    {kOrxonEase, 4, true, "camera: Orxon pad transition", 0, false},
 };
 constexpr size_t kCount = sizeof kList / sizeof kList[0];
 
@@ -592,6 +595,10 @@ void translate() {
             g.at[i] = 0;
             continue;
         }
+        if (r.lo == kOrxonEase) {
+            g.at[i] = on_orxon() ? L10_ADDR(0x001618a8) : 0;
+            continue;
+        }
         if (r.lo == kLookData) {
             g.at[i] = 0;
             for (int32_t c = 0; c < lvd::camera_count() && g.at[i] == 0; ++c)
@@ -869,7 +876,10 @@ uint8_t* camera_marker_word(Player& p) {
 bool place(Player& p) {
     const uint32_t m0 = lwu(OV(0x0015ffd8)), end = lwu(OV(0x0015ffe0));
     if (m0 == 0) return false;
-    const std::vector<uint32_t> offs = owned_word_offsets();
+    auto offs = owned_word_offsets();
+    // In Clank form these can be two references to the same playable moby.
+    if (hero_view().form == 1 && hero_view().ridden_moby == hero_view().moby)
+        offs.push_back(offsetof(Hero, ridden_moby));
     std::vector<uint32_t> reserved;
     for (uint32_t o : offs) reserved.push_back(lwu(kHero + o));
     for (const Player& q : g.ex) {
@@ -902,6 +912,8 @@ bool place(Player& p) {
     if (!p.inventory_kept && !p.part_in.empty()) part_into_ctx(p, p.part_in);
     p.inventory_kept = true;
     if (uint8_t* w = camera_marker_word(p)) std::memset(w, 0, 4);  // (none yet: its camera spawns its own)
+    auto& ease = p.ctx[range_of(kOrxonEase)];
+    std::fill(ease.begin(), ease.end(), 0);  // joining during someone else's transition
     // player 2's own items: each live moby the hero block names (not moby 0: the exchange gives player 2 its place there)
     std::vector<std::pair<uint32_t, uint32_t>> copies;  // (original, copy)
     for (uint32_t o : offs) {
@@ -1630,26 +1642,30 @@ void deaths_countdown() {
 // (with N players: each moby's update with the nearest living player's context, ties to the lower number; the hero
 // mobys and player 1's items with player 1, each player's item copies with it; a change from player j to k goes
 // through player 1: docs/multi-hero-n.md)
-int hero_alive_dist(int number, uint32_t m, float* d2) {
+bool hero_alive_pos(int number, float p[3]) {
     // (the hero in place reads from EE memory; player 1, when another is in place, from that player's context slot,
     // which holds player 1's bytes then; any other from its own slot)
     const bool in_place = number == g.upd_player;
     uint8_t respawn;
     int32_t health;
-    float p[3];
     if (in_place) {
         respawn = static_cast<uint8_t>(lbu(kHero + 0x20b1));
         health = lw(kHero + 0x22a8);
         for (int k = 0; k < 3; ++k) p[k] = u2f(lwu(kHeroPosX + 4u * k));
     } else {
         const Player* slot = player(number == 1 ? g.upd_player : number);
-        if (slot == nullptr || !slot->placed_now()) return 0;
+        if (slot == nullptr || !slot->placed_now()) return false;
         const std::vector<uint8_t>& h = slot->ctx[1];
         respawn = h[0x20b1];
         std::memcpy(&health, h.data() + 0x22a8, 4);
         std::memcpy(p, h.data() + (kHeroPosX - kHero), 12);
     }
-    if (respawn != 0 || health <= 0) return 0;
+    return respawn == 0 && health > 0;
+}
+
+int hero_alive_dist(int number, uint32_t m, float* d2) {
+    float p[3];
+    if (!hero_alive_pos(number, p)) return 0;
     const float dx = u2f(lwu(m + 0x10)) - p[0], dy = u2f(lwu(m + 0x14)) - p[1], dz = u2f(lwu(m + 0x18)) - p[2];
     *d2 = dx * dx + dy * dy + dz * dz;
     return 1;
@@ -2072,9 +2088,111 @@ void expire_view_requests() {
     }
 }
 
+const char* contact_test() {
+    static const char* test = std::getenv("RAC1_MULTIHERO_CONTACT");
+    return test;
+}
+
+// A replay checks the game's actual hit record or arrival coordinates.
+void trace_contact(PlayerContact kind, uint32_t m, int n, int original, uint32_t before) {
+    bool applied;
+    uint32_t ease = 0;
+    if (kind == PlayerContact::Wall) {
+        const auto hit = sub_0025a420(hero_view().moby, 0x10001, 1);
+        applied = hit && lwu(hit + 0x20) == m;
+    } else {
+        ease = lwu(L10_ADDR(0x001618a8));
+        if (ease <= before) return;  // just ticking down
+        const auto dest = lwu(OV(0x15ffd8)) + lwu(lwu(m + 0x78)) * kMobySize;
+        applied = hero_view().pos.x == lwc1(dest + 0x10) && hero_view().pos.y == lwc1(dest + 0x14);
+    }
+    std::printf("[boundary] response player=%d class=%d form=%d scene=%d original=%d applied=%d ease=%u\n",
+                n, lh(m + 0xa6), int(hero_view().form), g.scene_objects, original, applied, ease);
+}
+
+// Read only from the context holding this hero until every candidate has
+// been sampled. A transfer can move the closest hero and change the camera.
+bool player_contacts(PlayerContact kind, uint32_t m, uint32_t scratch, ContactResponse respond) {
+    if (!g.scene_play || !any_placed() || g_inside || g.on != 1) return false;
+    const int original = g.upd_player;
+    const int actor = g.vendor_player ? g.vendor_player : 1;
+    const auto mode = lwu(OV(0x15f5c4));
+    if (!g.scene_objects && mode != 0) return false;
+    static const size_t ease = range_of(kOrxonEase);
+    rac::for_each_contact<kMaxPlayers>([&](rac::PlayerId id) {
+        const int n = rac::net::coop_player_of(id);
+        if (g.scene_objects && n == actor) return false;
+        if (const auto* p = player(n); p && p->gone) return false;
+        float pos[3];
+        if (!hero_alive_pos(n, pos)) return false;
+        const Player* slot = n == original ? nullptr : player(n == 1 ? original : n);
+        if (kind == PlayerContact::Wall) {
+            if (!slot) return hero_view().word_23c.as<uint32_t>() == m;
+            uint32_t wall;
+            std::memcpy(&wall, slot->ctx[1].data() + offsetof(Hero, word_23c), sizeof wall);
+            return wall == m;
+        }
+        // Keep ticking this hero's own camera on every pad update. Otherwise
+        // reject distant heroes before swapping. The pad tests the exact radius.
+        uint32_t left = 0;
+        if (!slot) left = lwu(L10_ADDR(0x001618a8));
+        else if (slot->ctx[ease].size() == sizeof left) std::memcpy(&left, slot->ctx[ease].data(), sizeof left);
+        return left != 0 || (lw(lwu(m + 0x78)) != -1 &&
+                            std::abs(pos[0] - lwc1(m + 0x10)) <= 0.5f && std::abs(pos[1] - lwc1(m + 0x14)) <= 0.5f);
+    }, [&](rac::PlayerId id) {
+        const int n = rac::net::coop_player_of(id);
+        upd_switch(n);
+        if (g.scene_objects) sw(OV(0x15f5c4), 0);
+        const bool pad = kind == PlayerContact::ClankPad;
+        const auto before = pad && contact_test() ? lwu(L10_ADDR(0x001618a8)) : 0;
+        respond(m, scratch);
+        if (contact_test()) trace_contact(kind, m, n, original, before);
+    });
+    upd_switch(original);
+    if (g.scene_objects) sw(OV(0x15f5c4), mode);
+    return true;
+}
+
+// Dev replay: put both players at a boundary and leave the farther player
+// in contact. The world's normal update owns dispatch and collision effects.
+void contact_replay(bool scene) {
+    const char* test = contact_test();
+    if (!test || g.ex.empty() || !g.ex.front().placed_now()) return;
+    if (scene ? g.scene_from != 0 : g.ex.front().since_place != 80) return;
+    const int level = lw(0x15ed84);
+    if (level != 6 && level != 10) return;
+    const int target = level == 6 ? 1035 : 1301;
+    const int visitor = *test == '1' ? 1 : 2;
+    const auto first = lwu(OV(0x15ffd8));
+    uint32_t gate = 0, clank = 0;
+    for (auto m = first; m < lwu(OV(0x15ffdc)); m += kMobySize) {
+        const auto cls = lh(m + 0xa6);
+        const auto pv = lwu(m + 0x78);
+        if (!pv) continue;
+        if (cls == 1061 && level == 6 && lw(pv + 0x6c) >= 0) clank = first + lwu(pv + 0x6c) * kMobySize;
+        if (cls == target && !gate && lbu(m + 0x20) < 2 && (level == 6 || lw(pv) >= 0)) gate = m;
+    }
+    std::printf("[boundary] scene=%d level=%d gate=%x clank=%x visitor=%d\n", scene, level, gate, clank, visitor);
+    if (!gate) return;
+    const int before = g.upd_player;
+    for (int n : {1, 2}) {
+        upd_switch(n);
+        if (n == visitor && !scene && clank && hero_view().form == 0) hero_mode_enter(1, 0x43, clank);
+        hero_place(gate + 0x10, gate + 0x40, -1, 1);
+        // The wall is solid at the outer edge. On Orxon both players are
+        // inside the same source pad before the scene takes control of one.
+        if (n == visitor) hero_view().pos.x = hero_view().pos.x + (level == 6 ? 1.5f : 0.25f);
+        std::printf("[boundary] hero=%d form=%d moby=%x health=%d\n", n, int(hero_view().form), uint32_t(hero_view().moby), int(hero_view().health));
+    }
+    upd_switch(before);
+}
+
 bool scene_world(bool begin) {
     if (begin && (!g.scene_play || !any_placed())) return false;
-    if (begin) expire_view_requests();
+    if (begin) {
+        contact_replay(true);
+        expire_view_requests();
+    }
     g.scene_objects = begin;
     g_scene_busy = begin;
     return true;
@@ -4587,6 +4705,7 @@ void stage_hook_body(FrameStage stage, bool after) {
     if (stage == FrameStage::Mobys && !after) {
         projection_of_player_1();
         pokitaru_replay();
+        contact_replay(false);
         expire_view_requests();
     }
     const bool iso = stage == FrameStage::Render && g.isolate && !g_inside && !g_second;
@@ -4676,6 +4795,7 @@ void turn_on(const char* how) {
     g.on = 1;
     g_extra_heroes_hook = extra_heroes;
     g_scene_world_hook = scene_world;
+    g_player_contacts = player_contacts;
     g_scene_heroes_hook = scene_heroes;
     g_movie_heroes_hook = movie_heroes;
     g_movie_play_hook = room_movie_play;
@@ -5992,6 +6112,7 @@ void players_go_alone(int keep) {
     g.apart = false;
     g_extra_heroes_hook = nullptr;
     g_scene_world_hook = nullptr;
+    g_player_contacts = nullptr;
     g_scene_busy = false;
     g_scene_heroes_hook = nullptr;
     g_movie_heroes_hook = nullptr;
@@ -6215,8 +6336,8 @@ struct Take {
         return v;
     }
 };
-// v8 added profiles, v9 vehicle and teleporter owners, v10 missile timers.
-constexpr uint64_t kNetStateVersion = 10;
+// v8 added profiles, v9 vehicle and teleporter owners, v10 missile timers, v11 Orxon pad cameras.
+constexpr uint64_t kNetStateVersion = 11;
 }  // namespace
 
 std::vector<uint8_t> players_net_state([[maybe_unused]] bool include_profiles) {

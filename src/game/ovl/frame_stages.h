@@ -100,6 +100,11 @@ extern SceneHeroesHook g_scene_heroes_hook;
 // A second conversation cannot overwrite the active script's continuation.
 inline bool (*g_scene_world_hook)(bool begin) = nullptr;
 inline bool g_scene_busy = false;
+// A shared object updates once. Run just its contact response in each
+// matching hero context. Return false to keep the single-player path.
+enum class PlayerContact { Wall, ClankPad };
+using ContactResponse = void (*)(uint32_t object, uint32_t scratch);
+inline bool (*g_player_contacts)(PlayerContact kind, uint32_t object, uint32_t scratch, ContactResponse respond) = nullptr;
 // orig: (host) a movie's frame (game mode 1, overlay_movie_pass, before the movie player's frame): free mode's movies in the
 // world (docs/multiplayer-modes.md 15.17, F7 part 5): the movie is its player's, the other players' heroes and cameras go on;
 // null unless the players' code sets it. Defined in overlay_entry.cpp
