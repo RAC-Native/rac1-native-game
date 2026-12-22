@@ -317,7 +317,6 @@ struct Play {
     int mode_notice = 0;                 // a guest: the host's kMsgMode came (1 together, 2 free), 0 none
     uint8_t room_host = kNoMember;       // its host (the first on the planet): hero 1, the transfers' and the ticks' lead
     std::vector<uint8_t> room_members;   // the room host's: its members (itself first)
-    std::map<int, unsigned long long> boarded;  // F4c: heroes gone to the ship, by the game frame (its zeros a few ticks on)
     // The full action cursor is compressed only in the input record.
     std::map<uint64_t, RoomEvent> room_events;  // by seq: known, not applied yet
     uint64_t seq_given = 0;               // the room host's: the last number given to an event (its records carry it)
@@ -338,7 +337,9 @@ struct Play {
     std::deque<uint8_t> cmd_alone;       // alone (free mode outside a room): commands asked here, run at the next frame boundary
     Consent trip;
     uint8_t held_votes[kMaxHeroes + 1]{};
-    int destination = 0, departing = 0;
+    int destination = 0;  // Co-op proposal under consideration
+    int departing = 0;    // shared by all peers after consent, local only in a Shared room
+    uint32_t flight_origin = 0;  // reject a stale choice if a story exit intervened
     bool reload_pending = false;         // a /reload applied at a tick: the level change is made at the next frame boundary (reload_step)
     uint32_t presence_logged = 0;        // (the directory's version last logged)
     bool advanced_taken = false;         // a guest: the host's Advanced settings taken (advanced_net_begin) until the end
@@ -673,7 +674,6 @@ void reset_locked() {
     g.room = 0;
     g.room_host = kNoMember;
     g.room_members.clear();
-    g.boarded.clear();
     g.trip = {};
     g.departing = 0;
     g.room_events.clear();
@@ -3257,7 +3257,6 @@ void room_end_now(unsigned long long game_frame) {
     g.room = 0;
     g.room_host = kNoMember;
     g.room_members.clear();
-    g.boarded.clear();
     g.trip = {};
     g.departing = 0;
     g.room_events.clear();
@@ -3295,49 +3294,6 @@ void room_end_now(unsigned long long game_frame) {
     online::write_rules(online::desired);
     online::applied = g.queued = online::desired;
     g.room_level = -1;  // (the arrival rule looks again from scratch)
-}
-
-// a hero's member (the member whose first local player has its slot), kNoMember when none
-uint8_t member_of_hero(int hero) {
-    const uint8_t slot = slot_of_hero(hero);
-    for (const SessionPlayer& p : g.session->roster().players)
-        if (p.slot == slot && p.local_index == 0) return p.member;
-    return kNoMember;
-}
-
-// F4c, at a frame boundary in a room: hero `who` asked the ship's boarding in the tick before (players_boarder; the flag
-// already cleared on every machine, so the room's world never boards). Its own machine leaves the room and boards alone
-// (the flag set again for its next frame, its hero player 1 there); the room's host leaving ends the room for everyone
-// (the others form it again by the arrival rule); any other member's hero leaves at the zeros the room host's dismiss
-// gives it. True when this machine left the room (the frame runs alone)
-bool room_board(int who, unsigned long long game_frame) {
-    const int mine = my_player();
-    const uint8_t member = member_of_hero(who);
-    if (who == mine) {
-        std::printf("[free] game frame %llu: hero %d boards the ship: this machine leaves room %u for another planet\n", game_frame,
-                    who, static_cast<unsigned>(g.room));
-        std::fflush(stdout);
-        g.room_end_why = "this machine boarded the ship";
-        room_end_now(game_frame);
-        ee_write<int32_t>(ovl_xlate_data(0x0015f630u), 1);  // (its boarding, alone now: game_frame.cpp's ship_takeoff_start)
-        return true;
-    }
-    if (member == g.room_host) {
-        g.room_end_why = "the room's host left on the ship";
-        room_end_now(game_frame);
-        return true;
-    }
-    if (auto it = g.boarded.find(who); it != g.boarded.end() && game_frame < it->second + 600) return false;  // (told already)
-    g.boarded[who] = game_frame;
-    bool dismissed = false;
-    if (lead() && member != kNoMember) {
-        dismissed = links.active.count(member);
-        room_let_go(member);
-    }
-    std::printf("[free] game frame %llu: hero %d (member %u) left room %u on the ship%s\n", game_frame, who, static_cast<unsigned>(member),
-                static_cast<unsigned>(g.room), dismissed ? ": dismissed" : "");
-    std::fflush(stdout);
-    return false;
 }
 
 // ---- the chat's commands (chat_commands.h, docs/multiplayer.md): carried to every machine of a world, run at one tick ----
@@ -3554,11 +3510,10 @@ void room_send_pending(uint8_t member) {
     for (const auto& [seq, ev] : g.room_events) room_send_event(member, seq, ev);
 }
 
-// after a tick's records, on every machine of a room: the numbers the room host's record carries. `apply` false: only
-// whether every event up to it is known here (false: hold the tick until it arrives); true: applied, in order
+// The map can stay open while a character or the world changes state.
 bool can_fly_to(int level) {
-    if (level <= 0 || level >= 19 || planet() == uint32_t(level) || boot_active() ||
-        ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u)) != 0 || reload_world_check() != Say::kNone) return false;
+    if (level <= 0 || level >= 19 || reload_world_check() != Say::kNone || planet() == uint32_t(level) ||
+        ee_read<int32_t>(ovl_xlate_data(0x0015f570u)) != 0 || ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u)) != 0) return false;
     for (uint32_t i = 0; i < 20; ++i) {
         const int unlocked = ee_read<int32_t>(0x0013d510 + i * 4);
         if (!unlocked) break;
@@ -3595,11 +3550,16 @@ void trip_step(uint32_t tick, const std::vector<uint8_t>& records) {
     }
     const auto result = g.trip.advance(tick, present);
     if (result == Consent::Result::waiting) return;
-    if (result == Consent::Result::unanimous && can_fly_to(g.destination)) g.departing = g.destination;
+    if (result == Consent::Result::unanimous && can_fly_to(g.destination)) {
+        g.departing = g.destination;
+        g.flight_origin = planet();
+    }
     std::printf("[trip] tick %u planet=%d %s (result %d)\n", tick, g.destination,
                 g.departing ? "unanimous" : "cancelled", int(result));
 }
 
+// after a tick's records, on every machine of a room: the numbers the room host's record carries. `apply` false: only
+// whether every event up to it is known here (false: hold the tick until it arrives); true: applied, in order
 bool room_seq_take(const std::vector<uint8_t>& all, unsigned long long game_frame, uint32_t tick, bool apply) {
     if (g.driver != NetDriver::kHeroes || (g.room != 0 ? !g.free_mode : !coop_events())) return true;
     const size_t at = static_cast<size_t>(slot_of_hero(1)) * kRecord + 6;
@@ -4005,16 +3965,28 @@ bool net_game_frame(unsigned long long game_frame) {
             }
         }
     }
-    // F4c: the ship's boarding asked in a room (docs/multiplayer-modes.md 14.5), seen after the tick's hash on every
-    // machine alike: nobody's world boards; the boarder's machine leaves and boards alone
-    if (coop_events() && g.departing) {
+    // A Shared traveller leaves only after confirming the private map.
+    // Wait out an admission or repair, and recheck in the live world,
+    // never against the menu's private RAM. Room teardown notifies peers
+    // and restores this machine's own hero before the planet load.
+    if (g.departing && (coop_events() || (g.room && !tx.barrier.id && !g.resync_want && g.resync_tick < 0))) {
         const int to = std::exchange(g.departing, 0);
-        if (can_fly_to(to)) {
-            room_menu_drop("leaving together");
+        const bool alone = g.room != 0;
+        if (planet() == g.flight_origin && can_fly_to(to)) {
+            if (alone) {
+                std::printf("[trip] Shared member=%u hero=%d from=%u to=%d after tick %lld\n",
+                            unsigned(g.session->member()), my_player(), planet(), to, static_cast<long long>(g.last_tick));
+                room_end("this machine confirmed a flight");
+                room_end_now(game_frame);
+            } else {
+                room_menu_drop("leaving together");
+            }
             level_change_request(0, to);
             level_exit_to(to);
+            if (alone) return true;  // room_end_now released ls
         }
     }
+    // Clear the same request on every peer. Only its owner sees the map.
     if (events_on() && g.driver == NetDriver::kHeroes) {
         int who = players_boarder();
         // (testing: RAC1_FREE_BOARD_AT=<hero>@<tick> on every machine of the room: that hero boards at that tick, as if it
@@ -4024,9 +3996,7 @@ bool net_game_frame(unsigned long long game_frame) {
             who = std::atoi(b);
         if (who != 0) {
             ee_write<int32_t>(ovl_xlate_data(0x0015f630u), 0);
-            if (coop_events()) {
-                if (who == my_player() && !g.trip.serial()) room_menu_open(who, kShipMap);
-            } else if (room_board(who, game_frame)) return true;
+            if (who == my_player() && !g.trip.serial()) room_menu_open(who, kShipMap);
         }
     }
     {  // testing: RAC1_NET_PART_AT=<tick>: this machine alone moves player 1 at that tick, so the worlds part (25)
@@ -4142,6 +4112,15 @@ bool net_play_room_action(uint16_t kind, uint32_t id, uint64_t value) {
 namespace {
 bool room_action_locked(uint16_t kind, uint32_t id, uint64_t value) {
     if (!events_on() || !g.session || g.phase != Phase::kPlaying) return false;
+    if (g.room && (kind == kTripOffer || kind == kTripVote)) {
+        // Private intent only. No vote or remote command can move a Shared player.
+        const int to = int(id & 0xffff);
+        if (kind != kTripOffer || int(id >> 16) != my_player() || value != planet() ||
+            to <= 0 || to >= 19 || g.departing) return false;
+        g.departing = to;
+        g.flight_origin = uint32_t(value);
+        return true;
+    }
     ProgressEvent ev;
     ev.kind = kind;
     ev.id = id;
