@@ -6,7 +6,7 @@ the engine, what stays in this repository, how to get and update the engine, and
 `main` and the 0.8.x releases do **not** use the engine. Everything here is about `dev` (`native/1.0`, the branch this
 work had until 2026-12-19, is merged into it) and the short-lived branches made from it.
 
-State of 2026-12-22: `engine/` pinned at rac-engine release **v0.1.13** (`RAC_GAME_ENGINE_VERSION 0.1.13`).
+State of 2026-12-22: `engine/` pinned at rac-engine release **v0.1.16** (`RAC_GAME_ENGINE_VERSION 0.1.16`).
 The sections below "What comes from the engine" were written on 2026-12-14; the module list is today's.
 
 ## Getting it, updating it
