@@ -469,6 +469,8 @@ def activity(root, case):
     end = {"scene": 6200, "kerwan": 6900, "movie": 7500}.get(case, 3970)
     pilot = 2 if case == "flight-guest" else 1
     visitor = 1 if case.endswith("-host") else 2
+    if case in RESPAWNS:
+        end = 4280
     try:
         for i in range(2):
             d = root / str(i)
@@ -477,7 +479,8 @@ def activity(root, case):
             if case in RESPAWNS:
                 if i == 0 and visitor == 2:
                     script = "2550:host-free"
-                options.update(GOTO="1@100", MULTIHERO_CHECKPOINT=visitor, MULTIHERO_COUNTDOWN=25)
+                options.update(GOTO="1@100", MULTIHERO_CHECKPOINT=visitor, MULTIHERO_COUNTDOWN=25,
+                               MULTIHERO_KILL=f"{visitor}:400:die")
             elif case in CONTACTS:
                 if i == 0 and visitor == 2:
                     script = "2550:host-free"
@@ -502,8 +505,9 @@ def activity(root, case):
                 marks = dict(re.findall(r"\[respawn\] record=(\d) at=([\d.,-]+)", log))
                 restored = re.findall(rf"\[respawn\] player={visitor} source=(\S+) at=([\d.,-]+) health=[1-9] state=0", log)
                 check(len(marks) == 2 and marks["1"] != marks["2"] and
-                      restored == [("checkpoint", marks[str(visitor)]), ("partner", marks[str(3-visitor)])] and
-                      log.count(f"[respawn] settled={visitor} alive=1 grounded=1") == 2,
+                      restored[:2] == [("checkpoint", marks[str(visitor)]), ("partner", marks[str(3-visitor)])] and
+                      len(restored) == 3 and f"player {visitor} made die" in log and
+                      log.count(f"[respawn] settled={visitor} alive=1 grounded=1 input=1") == 3,
                       "wrong personal checkpoint or unsafe airborne fallback", log)
             elif case in CONTACTS:
                 actor = 3 - visitor

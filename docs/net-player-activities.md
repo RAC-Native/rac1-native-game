@@ -110,10 +110,11 @@ function and restore their own health and inventory. Drop all remembered
 poses at map change or slot reuse. Include them in admission and repair.
 
 Run `respawn-host` and `respawn-guest` for two distinct saves, a respawn
-command and a second one with a partner lifted off the ground. On real
-levels repeat at a Magneboots wall, during a grind, and on a Swingshot
-before the landing. Check a full death animation and the all-down case.
-The scripted test uses the movement flag and a height offset.
+command, a second one with a partner lifted off the ground and a third
+death through the game's own death animation. The airborne test uses a
+surface flag and a height offset. On real levels repeat at a Magneboots
+wall, during a grind and on a Swingshot before the landing. Also check
+the all-down restart.
 
 ## Regression
 

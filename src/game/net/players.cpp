@@ -1502,7 +1502,10 @@ void remember_ground(int n) {
     if (!g.scene_play) return;
     const auto pose = current_pose();
     const auto h = hero_view();
-    const bool safe = normal_hero(n) && !h.move_mode && !h.swinging && !h.substate && !h.half_30e &&
+    // Only standing and running. Rails (0x28), Swingshot (0x2c) and
+    // magnetic boots can have a nearby floor without standing on it.
+    const bool safe = normal_hero(n) && (h.state == 0 || h.state == 1) &&
+                      !h.move_mode && !h.half_308 && !h.swinging && !h.substate && !h.half_30e &&
                       !h.platform_moby && !h.word_2fc && h.ground_normal.z > .85f &&
                       std::abs(pose[2] - h.ground_z) < .1f && sane_pose(pose);
     g.trails[n-1].sample(safe, pose, kSettle, 1.5f, separation);
@@ -1518,7 +1521,11 @@ bool safe_floor(SpawnPose p) {
         if (!segment_collide_v(a, b, 2, hero_view().moby, nullptr) || coll_hit_moby() ||
             coll_hit_normal().z < .85f || std::abs(coll_hit_point().z - p[2]) > .35f) return false;
         const int surface = sub_001f35d8();
-        if (coll_hit_flags_signed() <= 0 || surface == 0 || surface == 3 || surface == 0xb || surface == 0xd) return false;
+        // -1 with positive flags denotes ordinary untagged ground.
+        // Match hero_surface_update's water, beam, lava, skating,
+        // quicksand and sinking tags even on an otherwise flat triangle.
+        if (coll_hit_flags_signed() <= 0 || surface == 0 || surface == 2 || surface == 3 ||
+            surface == 7 || surface == 0xb || surface == 0xd || surface == 0xe) return false;
     }
     Vec4 a{p[0], p[1], p[2]+.15f, 1.f}, b = a;
     b.z += 1.6f;
@@ -1563,6 +1570,15 @@ bool revive_after_death(Player& p, bool first, int survivor = 1) {
     if (hero_view().form) hero_mode_exit();
     hero_view().health = lw(0x15eda0);
     hero_view().respawn = 0;
+    // The terminal death substate rejects even hero_place's idle state
+    // and locks controls until the stock level reload. Release both only
+    // for the hero whose countdown has finished.
+    if (hero_view().substate == 0x14) hero_view().substate = 0;
+    hero_view().byte_20ac = 0;
+    hero_view().move_mode = 0;
+    hero_view().half_308 = 0;
+    hero_view().byte_12e7 = 0;
+    hero_view().swinging = 0;
     const auto sp = ee_stack_alloc(32);
     write_pose(sp, *pose);
     hero_place(sp, sp+16, 0, 1);
@@ -4831,7 +4847,7 @@ void respawn_replay() {
     }
     if (at == 305) {
         // Put the living partner well above the landing spot during the
-        // respawn tick. Never copy their altitude or their active swing.
+        // respawn tick. Never copy their altitude or their surface state.
         upd_switch(3-actor);
         hero_view().pos.z = hero_view().pos.z + 7.f;
         hero_view().swinging = 1;
@@ -4840,9 +4856,10 @@ void respawn_replay() {
         upd_switch(3-actor);
         hero_view().swinging = 0;
     }
-    if (at == 230 || at == 360) {
+    if (at == 230 || at == 360 || at == 685) {
         upd_switch(actor);
-        std::printf("[respawn] settled=%d alive=%d grounded=%d\n", actor, normal_hero(actor), int(!hero_view().half_30e));
+        std::printf("[respawn] settled=%d alive=%d grounded=%d input=%d\n", actor, normal_hero(actor),
+                    int(!hero_view().half_30e), int(!hero_view().byte_20ac));
     }
     upd_switch(before);
 }
