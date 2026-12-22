@@ -632,6 +632,8 @@ void reset_locked() {
     if (g.free_mode && g.room != 0) {
         if (g.room_end_why.empty()) g.room_end_why = "the session ended";
         room_end_now(g.game_frame);
+    } else if (g.free_mode) {
+        room_menu_drop("session ended outside a room");
     } else if (online::coupled) {
         room_menu_drop("session ended");
         if (g.last_tick >= 0 || g.phase == Phase::kPlaying) players_go_alone(online::local_hero);

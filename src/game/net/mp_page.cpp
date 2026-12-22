@@ -1151,7 +1151,7 @@ void over_wrapped(Overlay& o, int32_t& y, const std::string& text, size_t width)
 }
 // Host-side, before packet submission. Neither the cursor nor the chosen
 // slot travels with the simulation or a repair snapshot.
-void destination_page() {
+void scripted_destination() {
     if (!save_system::choosing_slot()) return;
     if (std::getenv("RAC1_MP_PAGE_SCRIPT")) {
         const char* slot = std::getenv("RAC1_TEST_SESSION_SLOT");
@@ -1438,7 +1438,7 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
     prefs_read();
     script_step(game_frame);
     if (escape_network(packet)) return;
-    destination_page();
+    scripted_destination();
     const bool choosing = save_system::choosing_slot();
     hd_frame(game_frame, packet, game_mode);
     {  // (this machine's own pad's Cross, before the network's records: a shared pause menu's choice is this machine's then)
@@ -1531,8 +1531,11 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
         float movie_gain = 1.f;
         bool watching = false;
         const bool movie = in_room && players_room_movie(movie_gain, watching) && watching;
-        const bool allow_menu = in_room && !movie && players_private_menu_allowed(ps.my_player, game_mode);
-        if (choosing && allow_menu && !room_menu_on()) room_menu_open(ps.my_player, kSessionSlots);
+        // Shared can start on separate planets, before either player has
+        // a room number. The local campaign is in the first hero slot then.
+        const bool own_card = choosing && ps.free_mode && !ps.room && !boot_active() && game_mode == 0;
+        const bool allow_menu = own_card || (in_room && !movie && players_private_menu_allowed(ps.my_player, game_mode));
+        if (choosing && allow_menu && !room_menu_on()) room_menu_open(own_card ? 1 : ps.my_player, kSessionSlots);
         if (room_menu_on() && !allow_menu) room_menu_drop(in_room ? "the world is in a scene or a menu" : "not in a room");
         if (room_menu_on()) {  // (15.16: the game's own pause menu, this machine's; the world gets an idle pad)
             room_menu_pad(packet);
