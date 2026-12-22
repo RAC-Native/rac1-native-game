@@ -18,6 +18,7 @@
 #include <runtime/kernel/ee_memory.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -75,6 +76,7 @@ bool session_host = false, following = false;
 std::string own_dir;
 constexpr int undecided = -2;
 int own_slot = -1;
+std::atomic<LocalNotice> notice{LocalNotice::None};
 // A pending online command must never resume on a guest's physical card.
 std::array<uint32_t, 0x100 / 4> before_join;
 
@@ -117,10 +119,11 @@ bool personalize(SlotFiles& f) {
 }
 
 bool recover(int slot, SlotFiles f) {
-    if (!offline || own_slot < 0 || !f.bin || slot < 0 || slot >= kSlots) return false;
+    if (!offline || own_slot < 0) return false;
     // Only completed saves reach here. slot_store validates the game records,
     // stages a replacement and keeps a backup. Never mirror deletes or imports.
-    if (own_dir.empty() || !personalize(f)) {
+    if (!f.bin || slot < 0 || slot >= kSlots || own_dir.empty() || !personalize(f)) {
+        notice = LocalNotice::SaveFailed;
         std::fprintf(stderr, "[saves] invalid online save %d\n", slot);
         return false;
     }
@@ -133,6 +136,8 @@ bool recover(int slot, SlotFiles f) {
                                            : mc_net_store(own_dir, dest, f.bin_bytes, f.pc_bytes);
     if (!ok) std::fprintf(stderr, "[saves] cannot update local slot %d\n", dest);
     else offline->slots[dest] = std::move(f);
+    if (!ok) notice = LocalNotice::SaveFailed;
+    else if (!copy) notice = LocalNotice::RecoveryFailed;
     return ok;
 }
 
@@ -661,6 +666,8 @@ void step(uint32_t st, uint32_t sp) {
     }
 }
 }  // namespace
+
+LocalNotice take_local_notice() { return notice.exchange(LocalNotice::None); }
 
 // orig: (host) see save_system.h
 void online_begin(bool host) {

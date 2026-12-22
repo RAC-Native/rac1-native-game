@@ -39,6 +39,9 @@
 
 namespace rac1::save_system {
 
+// Local UI only. Never feed an export error into the simulated card.
+enum class LocalNotice { None, SaveFailed, RecoveryFailed };
+LocalNotice take_local_notice();
 void online_begin(bool host);
 // Only the local session prompt can choose a physical destination. -1 declines.
 bool choosing_slot();

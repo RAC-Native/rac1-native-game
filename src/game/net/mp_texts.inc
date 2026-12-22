@@ -242,3 +242,5 @@ RAC1_MP_TXT(kHdHostOnly, "Only the host can change this.", "Seul l'hôte peut ch
 RAC1_MP_TXT(kDestination, "Your session saves", "Vos sauvegardes", "Deine Spielstaende", "Tus partidas", "I tuoi salvataggi")
 RAC1_MP_TXT(kDecline, "Circle - Play without saving", "Rond - Jouer sans sauvegarder", "Kreis - Ohne Speichern spielen", "Circulo - Jugar sin guardar", "Cerchio - Gioca senza salvare")
 RAC1_MP_TXT(kConfirmSlot, "Cross again to allow overwriting", "Croix pour confirmer le remplacement", "Kreuz zum Ueberschreiben", "Cruz para sobrescribir", "Croce per confermare la sovrascrittura")
+RAC1_MP_TXT(kLocalSaveFailed, "Could not save to your slot", "Echec de la sauvegarde locale", "Lokales Speichern fehlgeschlagen", "No se pudo guardar en tu ranura", "Salvataggio locale non riuscito")
+RAC1_MP_TXT(kLocalRecoveryFailed, "Saved, but the recovery copy failed", "Sauvegarde faite, copie de secours impossible", "Gespeichert, aber Sicherung fehlgeschlagen", "Partida guardada, fallo la copia de seguridad", "Partita salvata, copia di recupero non riuscita")

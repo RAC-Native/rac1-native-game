@@ -17,7 +17,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("game", type=Path)
 parser.add_argument("assets", type=Path)
 parser.add_argument("--baseline", type=Path)
-parser.add_argument("--case", choices=["coop", "shared", "saves", "offline", "gaspar", "stall", "kill", "planet", "three", "coop-save", "shared-save", "shared-r1s", "cancel"])
+parser.add_argument("--case", choices=["coop", "shared", "saves", "offline", "gaspar", "stall", "kill", "planet", "three", "coop-save", "shared-save", "shared-r1s", "cancel", "write-failure"])
 args = parser.parse_args()
 game = args.game.resolve(strict=True)
 assets = args.assets.resolve(strict=True)
@@ -295,7 +295,7 @@ def saves(d, kill=False):
     check("load test: loaded, the level left for level 1" in log, "recovery did not load", log)
 
 
-def paired_save(root, shared, r1s=False):
+def paired_save(root, shared, r1s=False, blocked=False):
     if r1s:
         # Seed the guest's actual slot via a normal offline operation.
         guest = root / "1"
@@ -313,6 +313,8 @@ def paired_save(root, shared, r1s=False):
                 if not r1s:
                     (card / "save2.bin").write_bytes(b"guest original" if i else b"")
                     (card / "save2.pc").write_bytes(b"private")
+                    if blocked and i:
+                        (card / "save3.bin").mkdir()  # a real host replacement failure
             before = {p: p.read_bytes() for p in (d / "card").rglob("*") if p.is_file()}
             cfg = d / "conf/rac1-native"
             cfg.mkdir(parents=True, exist_ok=True)
@@ -333,6 +335,13 @@ def paired_save(root, shared, r1s=False):
         for i, (p, d, before) in enumerate(procs):
             log = finish(p, d)
             check("save done (error 0)" in log and "out of sync" not in log, "paired save failed", log)
+            if blocked and i:
+                check("cannot update local slot 3" in log and "local notice Salvataggio locale" in log,
+                      "guest not notified of failed export", log)
+                check((d / "saves/multiplayer-recovery/save3.r1s").is_file(), "missing recovery", log)
+                assert {p: p.read_bytes() for p in (d / "card").rglob("*") if p.is_file()} == before
+                continue
+            check("local notice" not in log, "spurious local error", log)
             check(f"pause Save Game slot {2+i} saved" in log, "online Save Game failed", log)
             check((d / f"saves/multiplayer-recovery/save{2+i}.r1s").is_file(), "missing recovery", log)
             after = {p: p.read_bytes() for p in (d / "card").rglob("*") if p.is_file()}
@@ -415,6 +424,8 @@ with tempfile.TemporaryDirectory(prefix="rac1-profiles-") as tmp:
             travel_or_three(root, case == "planet")
         elif case in ("coop-save", "shared-save", "shared-r1s"):
             paired_save(root, case != "coop-save", case == "shared-r1s")
+        elif case == "write-failure":
+            paired_save(root, False, blocked=True)
         elif case == "cancel":
             cancel(root)
         elif case == "offline":
