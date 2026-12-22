@@ -34,14 +34,15 @@ void log(const char* event, int n, const Hero& h) {
     for (auto v : h.style) std::printf("%02x", v);
     std::printf(" rings=");
     for (auto v : h.rings) std::printf("%02x", v);
-    std::printf(" hd=%d vibration=%u triggers=%u fx=%u music=%u\n", graphics_grid_menus(),
-                device.vibration, device.triggers, device.effects, device.music);
+    std::printf(" hd=%d vibration=%u triggers=%u fx=%u music=%u stereo=%u\n", graphics_grid_menus(),
+                device.vibration, device.triggers, device.effects, device.music, device.stereo);
 }
 void groups(uint32_t fx, uint32_t music) {
     const uint32_t levels[] = {fx * 8 / 10, music, fx * 8 / 10, fx * 7 / 10, fx * 7 / 10, fx};
     for (int i = 0; i < 6; ++i) sound_view().group_volume[i] = levels[i];
 }
 void mix(bool active) {
+    snd989_own_playback(active, !device.stereo);
     // All peers run at reference level, even when the owner of hero one is muted.
     // The mirror still follows the simulation's fades, underwater and scene ducking.
     for (int i = 0; i < 6; ++i)
@@ -69,6 +70,7 @@ void begin() {
             sw(0x15edec, music);
         }
     }
+    if (const char* mode = std::getenv("RAC1_OWN_STEREO"); first && tracing() && mode) sw(0x15ede8, *mode == '1');
     first = false;
     primary_changed = false;
     mine = {read_style(), read_rings()};
@@ -115,7 +117,7 @@ void end() {
 
 void menu_begin(bool opening) {
     if (!coupled) return;
-    write_rules(host ? desired : applied, false);
+    write_rules(host ? desired : applied);
     // EE RAM is already the menu's private copy. Native ring arrays are not.
     saved_buttons.clear();
     saved_wheel.clear();
@@ -140,7 +142,7 @@ void menu_end() {
         const uint8_t before = read_rules();
         for (int id : {10, 5, 4, 1}) options_ui::setting(id, 1);
         if (!locked(0x15ede8)) sw(0x15ede8, lw(0x15ede8) ? 0 : 1);
-        std::printf("[profile] rules edit host=%d locked=%d changed=%u\n", host, locked(0x15ede8), before ^ read_rules());
+        std::printf("[profile] rules edit host=%d locked=%d changed=%u\n", host, rules_locked(), before ^ read_rules());
     }
     if (host && read_rules() != desired) {
         desired = read_rules();
@@ -156,7 +158,7 @@ void menu_end() {
         rings[0] = 9;
         write_rings(rings);
         write_style(s, false);
-        auto d = device;
+        auto d = read_device();
         d.music /= 2;
         d.effects /= 2;
         d.triggers ^= 1;
@@ -247,7 +249,7 @@ void swap(int hero) {
 void trace(uint32_t tick) {
     online::tick = tick;
     if (tracing() && tick % 60 == 0) {
-        std::printf("[profile] tick=%u level=%d rules=%u locked=%d\n", tick, lw(0x15ed84), read_rules(), locked(0x15ede8));
+        std::printf("[profile] tick=%u level=%d rules=%u locked=%d\n", tick, lw(0x15ed84), read_rules(), rules_locked());
         log("owner", local_hero, mine);
         log("applied", in_place, {read_style(), read_rings()});
     }

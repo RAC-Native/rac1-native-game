@@ -112,6 +112,7 @@ bool personalize(SlotFiles& f) {
             if (language >= 0) replace(0x15ed88, static_cast<uint32_t>(language));
             if (!online::coupled) continue;
             for (int i = 0; i < 3; ++i) replace(0x15eddc + 4 * i, hero.style[11 + i]);
+            replace(0x15ede8, online::device.stereo);
             replace(0x15edec, online::device.music);
             replace(0x15edf0, online::device.effects);
         }

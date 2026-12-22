@@ -682,7 +682,7 @@ void reset_locked() {
     if (g.advanced_taken) advanced_net_end();
     profile::end();
     if (online::session) {
-        online::write_rules(online::host ? online::desired : online::original, true);
+        online::write_rules(online::host ? online::desired : online::original);
         online::session = online::host = false;
     }
     g.advanced_taken = false;
@@ -1444,7 +1444,7 @@ void on_event(SessionEvent e) {
             if (transfer_message(e)) break;
             if (g.room != 0 && from_lead(e)) g.room_heard = now_us();
             if (e.type == kMsgRules && online::session && g.free_mode && !online::host &&
-                e.member == kHostMember && e.data.size() == 1 && e.data[0] < 32) {
+                e.member == kHostMember && e.data.size() == 1 && e.data[0] < 16) {
                 online::desired = e.data[0];
             } else if (e.type == kMsgClosing && g.room && from_lead(e)) {
                 room_end("room closed by leader");
@@ -3276,7 +3276,7 @@ void room_end_now(unsigned long long game_frame) {
     }
     profile::end();
     save_system::online_follow(false);
-    online::write_rules(online::desired, true);
+    online::write_rules(online::desired);
     online::applied = g.queued = online::desired;
     g.room_level = -1;  // (the arrival rule looks again from scratch)
 }
@@ -3495,7 +3495,7 @@ void room_give_events() {
         if (g.free_mode && !g.room && online::host) online::desired = online::read_rules();
         if (g.free_mode && online::host && online::desired != g.announced && announce_rules()) g.announced = online::desired;
         if (g.free_mode && !g.room) {
-            online::write_rules(online::desired, true);
+            online::write_rules(online::desired);
             online::applied = g.queued = online::desired;
         } else if (lead() && g.phase == Phase::kPlaying && g.queued != online::desired) {
             g.queued = online::desired;
@@ -3545,9 +3545,9 @@ bool room_seq_take(const std::vector<uint8_t>& all, unsigned long long game_fram
         auto it = g.room_events.find(s);
 
         const RoomEvent& x = it->second;
-        if (x.kind == kRulesAction && x.id < 32) {
+        if (x.kind == kRulesAction && x.id < 16) {
             online::applied = static_cast<uint8_t>(x.id);
-            online::write_rules(online::applied, true);
+            online::write_rules(online::applied);
             std::printf("[net] rules tick=%u mask=%u\n", tick, x.id);
         } else if (x.kind == kProfileAction) {
             profile::apply(x.id, x.profile.data());
@@ -4009,7 +4009,7 @@ bool net_game_frame(unsigned long long game_frame) {
     }
     room_seq_take(all, game_frame, tick, true);
     if (g.driver == NetDriver::kHeroes) {
-        online::write_rules(online::applied, true);
+        online::write_rules(online::applied);
         online::advance_camera_input();
     }
     apply_records(all, ls.slot_count(), g.driver);

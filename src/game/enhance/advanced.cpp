@@ -439,7 +439,7 @@ constexpr uint32_t world_bytes[] = {SKIP_SCENES, VENDOR_ALL, FADES, QS_PAUSE};
 constexpr uint32_t stereo = 0x15ede8;
 int rule_bit(uint32_t byte) {
     for (int i = 0; i < 4; ++i) if (world_bytes[i] == byte) return i;
-    return byte == stereo ? 4 : -1;
+    return -1;
 }
 
 bool g_net = false;            // online as a guest: the host's settings, this machine's file left alone (advanced_net_begin)
@@ -2452,7 +2452,8 @@ bool advanced_sound_output_cycle(uint32_t mono_byte) {
     sw(mono_byte, next == 0 ? 0u : 1u);
     constexpr int kChannels[4] = {2, 2, 6, 8};
     g_audio_channels = kChannels[next];
-    if (g_loaded) settings_save();
+    if (online::coupled) online::save_preferences(online::read_style(), online::read_device());
+    else if (g_loaded) settings_save();
     if (g_advanced_audio_reopen != nullptr) g_advanced_audio_reopen(advanced_audio_channels());  // (RAC1_AUDIO_CHANNELS over the menu)
     return true;
 }
@@ -2965,21 +2966,17 @@ void advanced_hero_reset(int slot) {
 }  // namespace rac1
 
 namespace rac1::online {
-bool locked(uint32_t address) { return session && !host && rule_bit(address) >= 0; }
+bool rules_locked() { return session && !host; }
+bool locked(uint32_t address) { return rules_locked() && rule_bit(address) >= 0; }
 
 uint8_t read_rules() {
-    uint8_t mask = lw(stereo) ? 16 : 0;
+    uint8_t mask = 0;
     for (int i = 0; i < 4; ++i) if (lbu(world_bytes[i])) mask |= 1u << i;
     return mask;
 }
 
-void write_rules(uint8_t rules, bool sound) {
+void write_rules(uint8_t rules) {
     for (int i = 0; i < 4; ++i) sb(world_bytes[i], (rules >> i) & 1);
-    const uint32_t out = (rules >> 4) & 1;
-    if (out != lwu(stereo)) {
-        sw(stereo, out);
-        if (sound) snd_cmd_0b(out ? 0 : 1);
-    }
 }
 
 Style read_style() {
@@ -3005,12 +3002,13 @@ void write_style(const Style& s, bool gameplay) {
     if (change && gameplay && !g_advanced_disabled) combo_table_sync();
 }
 Device read_device() {
-    return {static_cast<uint8_t>(lbu(VIBRATION)), static_cast<uint8_t>(lbu(TRIGGERS)), lwu(0x15edec), lwu(0x15edf0)};
+    return {static_cast<uint8_t>(lbu(VIBRATION)), static_cast<uint8_t>(lbu(TRIGGERS)), lwu(0x15edec), lwu(0x15edf0), lwu(stereo)};
 }
 void write_device(const Device& d) {
     sb(VIBRATION, d.vibration);
     sb(TRIGGERS, d.triggers);
     sb(GRID, graphics_grid_menus() ? 1 : 0);
+    sw(stereo, d.stereo);
     sw(0x15edec, d.music);
     sw(0x15edf0, d.effects);
 }
@@ -3045,6 +3043,7 @@ void neutral_device() {
     sb(GRID, 0);
     sb(VIBRATION, 0);
     sb(TRIGGERS, 0);
+    sw(stereo, 1);
     sw(0x15edec, 1024);
     sw(0x15edf0, 1024);
 }
@@ -3064,6 +3063,7 @@ void save_preferences(const Style& style, const Device& d) {
     const auto path = prefs_path();
     std::string text;
     prefs_lines(path, [&](const char* key, const char* value) {
+        if (g_audio_channels && std::strcmp(key, "audio_channels") == 0) return;
         for (const Row& row : SETTINGS_ROWS) {
             if (std::strcmp(key, row.key) != 0) continue;
             if (row.byte == VIBRATION || row.byte == TRIGGERS || (host && rule_bit(row.byte) >= 0)) return;
@@ -3078,6 +3078,7 @@ void save_preferences(const Style& style, const Device& d) {
             if (int bit = rule_bit(row.byte); bit >= 0)
                 text += std::string(row.key) + " " + std::to_string((desired >> bit) & 1) + "\n";
     }
+    if (g_audio_channels > 2) text += "audio_channels " + std::to_string(g_audio_channels) + "\n";
     text += "vibration " + std::to_string(d.vibration) + "\nadaptive_triggers " + std::to_string(d.triggers) + "\n";
     std::error_code ec;
     if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path(), ec);

@@ -108,7 +108,7 @@ def pair(root, shared):
             binding = "cross = key:" + ("x" if i else "space") + "\n"
             (d / "controls.txt").write_text(binding)
             opts = dict(SESSION_MEM=1, LANGUAGE=5*i, NET_TEST_PORT=udp[i], NET_NAME=f"peer{i}", MP_PAGE_SCRIPT=scripts[i],
-                        NET_EXEC_TRACE=1, NET_PROFILE_TRACE=1, NET_RULES_EDIT=1, OWN_CAMERA=("0,0,0", "1,1,2")[i],
+                        NET_EXEC_TRACE=1, NET_PROFILE_TRACE=1, NET_RULES_EDIT=1, OWN_STEREO=i, OWN_CAMERA=("0,0,0", "1,1,2")[i],
                         OWN_VOLUME=("800,500", "300,900")[i], CONTROLS_FILE=d / "controls.txt")
             if i:
                 opts.update(NET_PART_AT=780, NET_PROFILE_EDIT=1)
@@ -122,10 +122,10 @@ def pair(root, shared):
             check((d / "controls.txt").read_text() == binding, "bindings changed", log)
             for style, hero in [(STYLE[0], 1), (STYLE[1], 2), (EDIT, 2), (EDIT, 1), (STYLE[0], 2)]:
                 check(f"applied hero={hero} style={style}" in log, f"missing hero {hero} style {style}", log)
-            check(f"begin hero=1 style={STYLE[i]} rings={'00'*16} {DEVICE[i]}" in log, "bad seed", log)
+            check(f"begin hero=1 style={STYLE[i]} rings={'00'*16} {DEVICE[i]} stereo={i}" in log, "bad seed", log)
             restored = f"style={EDIT if i else STYLE[0]} rings={'09' if i else '00'}{'00'*15} {CHANGED if i else DEVICE[0]}"
             for hero in (1, 2):
-                check(f"restored hero={hero} {restored}" in log, "lost profile after exit", log)
+                check(f"restored hero={hero} {restored} stereo={1-i}" in log, "lost profile after exit", log)
             check(" record=15 " in log and "executed=780 " in log, "missing tick or wrong record size", log)
             errors = [line[:180] for line in log.splitlines() if "enqueue failed" in line or "failed:" in line]
             check(not errors, f"network failure {errors[:3]}", log)
@@ -135,9 +135,9 @@ def pair(root, shared):
             diagnostics.append(mismatch)
             changes = re.findall(r"\[net\] (?:rules tick=\d+ mask=\d+|profile tick=\d+ hero=\d+ bytes=30)", log)
             check(len(changes) == 2 and sum("hero=2" in e for e in changes) == 1, f"wrong edit events {changes}", log)
-            check(f"rules edit host={1-i} locked={i} changed={0 if i else 31}" in log, "incorrect world rule ownership", log)
+            check(f"rules edit host={1-i} locked={i} changed={0 if i else 15}" in log, "incorrect world rule ownership", log)
             mask = int(re.search(r"mask=(\d+)", " ".join(changes))[1])
-            check(f"rules={mask ^ 31} locked={i}" in log and f"rules={mask} locked={i}" in log, "rules not applied", log)
+            check(f"rules={mask ^ 15} locked={i}" in log and f"rules={mask} locked={i}" in log, "rules not applied", log)
             events.append(changes)
             if not i:
                 check("repair member=1 profile_bytes=0" in log, "unchanged profiles resent on repair", log)
