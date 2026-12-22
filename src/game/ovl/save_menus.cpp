@@ -306,6 +306,31 @@ int32_t new_game_slots_update(uint32_t w) {
 // The five slots drawn: each a frame (the focused one highlighted while the card is idle) with,
 // for a PS2 card, "Empty" or the time played (hours:minutes), the challenge mode, the bolts and
 // the date.
+namespace {
+void slot_hint(uint32_t buf, const char* message, int width, int y) {
+    ee_put_text(buf, message, 0x50);
+    const int size = text_width_small(buf, -1);
+    if (width <= 8 || size <= 0) return;
+    const float scale = size > width - 8 ? float(width - 8) / size : 1.f;
+    text_draw_f(0x8020ffffu, buf, -1, effect_tex0(1), OV(0x001c3150), (width - size * scale) * .5f, float(y), scale);
+}
+}  // namespace
+
+bool session_slot_legend(uint32_t w) {
+    if (!g_menu_room || !save_system::choosing_slot() || !(lwu(w + 0x30) & 2)) return false;
+    const auto list = lwu(lwu(MS + 4) + 0x40);
+    if (!list || ovl_code_to_veldin(lwu(list)) != 0x00280bd0) return false;
+    const auto buf = ee_stack_alloc(0x50);
+    const auto width = lw(w + 0x20), height = lw(w + 0x24);
+    for (int i = 0; i < 2; ++i) {
+        const auto y = i * height / 2;
+        slot_hint(buf, online::session_slot_text(i != 0), width, y + height / 4 - 6);
+        menu_pointer::legend(w, buf, 0.f, float(y), float(width), height * .5f);
+    }
+    ee_stack_free(0x50);
+    return true;
+}
+
 // orig: 0x00281628
 int32_t save_slots_draw(uint32_t w) {
     const uint32_t sp = ee_stack_alloc(0x50);
@@ -378,13 +403,8 @@ int32_t save_slots_draw(uint32_t w) {
             text_med(0x16, y, colour, sp, -1);
             y += 0x10;
         }
-        if (lw(w + 0x40) == i && g_menu_room && save_system::choosing_slot()) {
-            ee_put_text(sp, online::session_slot_text(), 0x50);
-            text_centered_small(width / 2, y + 3, 0x8020ffffu, sp, -1);
-        }
         if (lw(w + 0x40) == i && ovl_code_to_veldin(lwu(w)) == 0x00280f20 && save_system::has_recovery(i)) {
-            ee_put_text(sp, online::recovery_text(), 0x50);
-            text_centered_small(width / 2, y + 3, 0x8020ffffu, sp, -1);
+            slot_hint(sp, online::recovery_text(), width, y + 3);
         }
         y += lw(0x0015ed80) == 0 ? 0x1b : 0x24;
     }

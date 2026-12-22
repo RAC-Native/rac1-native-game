@@ -17,10 +17,10 @@ inline const char* local_text(const char* en, const char* fr, const char* de, co
 inline const char* locked_text() {
     return local_text("Locked", "Verrouill\x8c", "Gesperrt", "Bloqueado", "Bloccato");
 }
-inline const char* session_slot_text() {
-    return local_text("\x10 Session   \x11 No save", "\x10 Session   \x11 Sans sauvegarde",
-                      "\x10 Sitzung   \x11 Ohne Speichern", "\x10 Partida   \x11 Sin guardar",
-                      "\x10 Sessione   \x11 Non salvare");
+inline const char* session_slot_text(bool decline) {
+    if (decline) return local_text("\x11 No saving", "\x11 Sans sauvegarde", "\x11 Ohne Speichern",
+                                   "\x11 Sin guardar", "\x11 Non salvare");
+    return local_text("\x10 Session slot", "\x10 Session", "\x10 Sitzung", "\x10 Partida", "\x10 Sessione");
 }
 inline const char* recovery_text() {
     // The font's Square glyph, as on the other controller prompts.

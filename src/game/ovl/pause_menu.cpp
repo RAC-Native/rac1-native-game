@@ -836,6 +836,9 @@ void menu_update() {
         if (cur == to && cur != OV(0x001b71f0) && cur != OV(0x001b7dd0) && cur != OV(0x001b80e0) && cur != OV(0x001b63f8) && cur != OV(0x001b78f0) && cur != OV(0x001b6820)) {
             if ((lw(MS) ^ 0x23) != 0) back = !back;
         }
+        // The Save page normally animates from Options. A direct opening
+        // has cur == to, but still needs the forward five-slot geometry.
+        if (cur == to && g_menu_room && save_system::choosing_slot()) back = false;
         for (uint32_t i = 0; i < 0xe; ++i) {
             const uint32_t w = widget_of(lwu(MS + 8), i);
             if (w != 0) sw(w + 0x14, lwu(MOBYS + i * 4));
