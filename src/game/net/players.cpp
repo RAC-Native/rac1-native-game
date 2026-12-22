@@ -77,6 +77,7 @@
 #include <game/ovl/level_change.h>
 #include <game/ovl/frame_stages.h>
 #include <game/ovl/ovl.h>
+#include <game/ovl/shared_class832.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/screen_fade.h>
@@ -389,7 +390,8 @@ struct State {
     };
     std::vector<Hold> holds;
     uint64_t holds_loads = 0;        // (the level load they belong to)
-    rac::PlayerActivities<uint32_t, 4> activities;
+    rac::PlayerActivities<uint32_t, kMaxPlayers> activities;
+    std::array<uint32_t, kMaxPlayers> outside_zone{};
     uint64_t activity_level = 0;
     uint32_t interaction = 0, fade_before = 0;
     int before_state = 0;
@@ -471,6 +473,7 @@ void drop_old_level() {
         }
     if (g.activity_level != loads) {
         g.activities.clear();
+        g.outside_zone.fill(0);
         g.activity_level = loads;
         g.interaction = 0;
     }
@@ -1685,6 +1688,7 @@ bool hold_bindable(uint32_t m) {
 }
 // the holds of player `number` dropped (he left, was placed again, rejoined)
 void holds_drop_player(int number, const char* why) {
+    g.outside_zone[number - 1] = 0;
     g.activities.release(static_cast<rac::PlayerId>(number - 1));
     for (size_t i = 0; i < g.holds.size();) {
         if (g.holds[i].player != number) {
@@ -1741,6 +1745,25 @@ bool transporter(int cls) { return cls == 1135 || (cls == 318 && lw(0x15ed84) ==
 
 uint32_t activity_fade(uint32_t m) {
     return lwu(m + 0x78) + (lh(m + 0xa6) == 69 ? 0x7cu : 0x130u);
+}
+
+void visibomb_zones(uint32_t m) {
+    bool draw = false;
+    for (int n = 1; n <= kMaxPlayers; ++n) {
+        auto& outside = g.outside_zone[n - 1];
+        if (!players_placed(n) || hero_state_of(n) != 0x1d) {
+            outside = 0;
+            continue;
+        }
+        players_run_as(n, [&] {
+            uint32_t bomb = hero_view().word_1fe0;
+            if (!is_moby(bomb, lwu(OV(0x15ffd8)), lwu(OV(0x15ffe0))) ||
+                lh(bomb + 0xa6) != 0xac || lbu(bomb + 0x20) >= 0xfd) bomb = 0;
+            draw |= class832_check(m, bomb, outside);
+        });
+    }
+    sw(lwu(m + 0x78) + 0x140, g.outside_zone[0]);
+    if (draw) draw_callback_add(class832_draw_addr(), m);
 }
 
 void interaction_end() {
@@ -4629,6 +4652,8 @@ void turn_on(const char* how) {
     g_hud_draw_hook = hud_draw_hook;
     g_jet_spawn_hook = jet_spawn_hook;
     g_draw_callback_hook = draw_callback_hook;
+    g_visibomb_zones = visibomb_zones;
+    g_visibomb_noise = [] { return g.outside_zone[g.view - 1]; };
     g_ship_draw_hook = ship_draw_hook;
     g_vehicle_fade_hook = vehicle_fade;
     g_menu_leave_hook = menu_leave_hook;
@@ -5956,6 +5981,9 @@ void players_go_alone(int keep) {
     g_moby_update_hook = nullptr;
     g_jet_spawn_hook = nullptr;
     g_draw_callback_hook = nullptr;
+    g_visibomb_zones = nullptr;
+    g_visibomb_noise = nullptr;
+    g.outside_zone.fill(0);
     g_ship_draw_hook = nullptr;
     g_vehicle_fade_hook = nullptr;
     g_hero_lost_hook = nullptr;
@@ -6155,7 +6183,7 @@ struct Take {
         return v;
     }
 };
-constexpr uint64_t kNetStateVersion = 9;  // 9: vehicle and teleporter owners, per-view prompts and visibility.  // (8: confirmed hero profiles. 7: Shared mode's counters of bolts and ammo, progress_map_state. 6: a room's movie shown, 15.19. 5: the controls state of the heroes and of the quick rings, the host statics the simulation reads, 13.3. 4: the holds (a moby that put a hero in state 0x72, whose it is) and the scripted camera's kept pvars, 27. 3: who is down and since when, player 1 as it lay: a resync comes at any time, 25. 2: the cameras' records, work blocks and look counters, the worn items and the HUD in the contexts)
+constexpr uint64_t kNetStateVersion = 10;  // 10: personal missile timers. 9: vehicle and teleporter owners, per-view prompts and visibility.  // (8: confirmed hero profiles. 7: Shared mode's counters of bolts and ammo, progress_map_state. 6: a room's movie shown, 15.19. 5: the controls state of the heroes and of the quick rings, the host statics the simulation reads, 13.3. 4: the holds (a moby that put a hero in state 0x72, whose it is) and the scripted camera's kept pvars, 27. 3: who is down and since when, player 1 as it lay: a resync comes at any time, 25. 2: the cameras' records, work blocks and look counters, the worn items and the HUD in the contexts)
 }  // namespace
 
 std::vector<uint8_t> players_net_state([[maybe_unused]] bool include_profiles) {
@@ -6206,6 +6234,7 @@ std::vector<uint8_t> players_net_state([[maybe_unused]] bool include_profiles) {
         const auto* active = g.activities.current(static_cast<rac::PlayerId>(i));
         put_u64(b, active ? active->entity : 0);
     }
+    for (auto outside : g.outside_zone) put_u64(b, outside);
     put_bytes(b, ee_words_wire_copy(g.uid5_kept));
     // (5: the controls state, as it lies: the hero in place's statics are in the globals, every slot's in its slot, with another
     // player in place (g.upd_player above) player 1's in his slot; the receiver sets the same arrangement. Docs 13.3)
@@ -6254,6 +6283,7 @@ bool players_validate_net_state(const std::vector<uint8_t>& b) {
         const auto m = t.u64();
         if (m && (i > count || m >= 0x02000000 || (m & 15))) return false;
     }
+    for (int i = 0; i < kMaxPlayers; ++i) if (t.u64() > UINT32_MAX) return false;
     for (int i = 0; i < 3; ++i) t.bytes();
 #ifdef RAC1_NET_LOBBY
     const auto profiles = t.bytes();
@@ -6373,6 +6403,7 @@ bool players_set_net_state(const std::vector<uint8_t>& b) {
             !g.activities.start(static_cast<rac::PlayerId>(i), uint32_t(entity),
                                 fighter(cls) ? rac::Audience::owner : rac::Audience::everyone)) return false;
     }
+    for (auto& outside : g.outside_zone) outside = uint32_t(t.u64());
     g.uid5_kept = t.bytes();
     ee_words_from_wire(g.uid5_kept.data(), g.uid5_kept.size());
     const std::vector<uint8_t> adv = t.bytes(), rings = t.bytes();

@@ -200,7 +200,10 @@ void draw_list_run(uint32_t count, uint32_t fns, uint32_t args) {
         const uint32_t fn = lwu(fns + static_cast<uint32_t>(i) * 4);
         const bool private_views = g_ship_draw_hook != nullptr;
         const bool static_fx = (layers || private_views) && screen_layer_fn(fn);
-        if (private_views && static_fx && !lwu(OV(0x0015f30c))) continue;
+        // The static callback consumes random numbers. Run it on every
+        // machine, discard only its packets on an unaffected view.
+        const bool hide_noise = private_views && static_fx && g_visibomb_noise &&
+                                (!lwu(OV(0x0015f30c)) || !g_visibomb_noise());
         const bool layer = layers && static_fx;
         const bool ship = (g_view_widen > 1.0f || private_views) && ship_hud_fn(fn);  // (host: a space fight's HUD, in the real block and the shadows)
         const uint32_t at = lwu(CUR);  // (host: the callback's chain range: the MRP's program 7 surfaces, the notes below)
@@ -219,6 +222,7 @@ void draw_list_run(uint32_t count, uint32_t fns, uint32_t args) {
             ovl_call_moby_fn(fn, owned);
             if (g_draw_callback_hook != nullptr) g_draw_callback_hook(owned, false);
         }
+        if (hide_noise) { sw(CUR, at); continue; }
         if (inventory) mrp_fx_list_call(fn, at, lwu(CUR));
         {  // (host: its VU1 program 7 batches drawn by the MRP, mrp_fx.h; the argument's class when it is a moby, for the emissive surfaces)
             const uint32_t arg = lwu(args + static_cast<uint32_t>(i) * 4), m0 = lwu(OV(0x0015ffd8u)), m1 = lwu(OV(0x0015ffdcu));
