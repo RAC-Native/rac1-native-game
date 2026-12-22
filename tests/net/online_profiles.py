@@ -335,6 +335,10 @@ def paired_save(root, shared, r1s=False, blocked=False):
         for i, (p, d, before) in enumerate(procs):
             log = finish(p, d)
             check("save done (error 0)" in log and "out of sync" not in log, "paired save failed", log)
+            if not i:
+                # The host opens at 3250, before tick 720 even with no stalls.
+                opened = log.find("own pause menu opened")
+                check(0 <= opened < log.index("save done (error 0)"), "private pause missed the write", log)
             if blocked and i:
                 check("cannot update local slot 3" in log and "local notice Salvataggio locale" in log,
                       "guest not notified of failed export", log)
