@@ -1935,7 +1935,7 @@ def allow_plugins():
                        capture_output=True, text=True)
     if r.returncode:
         return
-    for folder in [line.strip() for line in r.stdout.splitlines() if line.strip()]:
+    for folder in [line[len("waiting: "):].strip() for line in r.stdout.splitlines() if line.startswith("waiting: ")]:
         print(f"  The mod {folder} comes with code of its own (mods/{folder}/plugin): it is built on this computer and runs "
               "with the game, able to do anything your user can. Allow it only for a mod you trust.", flush=True)
         if ask(f"Build and run the code of {folder}?", False):

@@ -481,7 +481,7 @@ int run_setup(int argc, char** argv) {
     }
     if (!allow.empty()) return allow_plugin(allow) ? 0 : 1;
     if (waiting) {
-        for (const std::string& f : plugins_waiting()) std::cout << f << "\n";
+        for (const std::string& f : plugins_waiting()) std::cout << "waiting: " << f << "\n";  // (tools/setup.py reads these lines)
         return 0;
     }
     if (!mod_plugin.empty()) return allow_plugin(mod_plugin) && build_mod_plugin(mod_plugin, true) ? 0 : 1;  // (typed by the player)
