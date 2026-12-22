@@ -144,6 +144,9 @@ int players_other_in_form(int form);
 // As in Deadlocked's co-op a weapon is one player's at a time; free again when that player changes weapon, dies or leaves.
 // 0 when only one hero plays (single player unchanged) and in Shared mode (everyone picks freely)
 int players_weapon_holder(int item);
+// Shared mode's raised ammo maximum (players.cpp, ammo_caps_update) never reaches a save: in `bytes` (the copy of `size`
+// EE bytes from `ee`) each weapon's ammo above the game's own maximum is put back to it. Nothing with the game's maximum
+void players_ammo_save_clamp(uint32_t ee, uint32_t size, uint8_t* bytes);
 // before each game frame (net_game_frame): RAC1_MULTIHERO_DRAW_APART=check's pages opened again and its notes logged
 void players_frame_begin();
 // the desync check's hash while two heroes play over the network (net_play): the simulation's state only, without what

@@ -586,6 +586,7 @@ void moby_exchange(uint32_t a, uint32_t b) {  // two moby records exchanged
 // (S3: also set by players_synced_rules, from the menus' Co-op: local, or the session's setting byte 4; the variable
 // wins over it when set)
 constexpr unsigned long long kSyncedCountdown = 600;  // (10 s at 60 frames: S3's default, as S2's runs)
+bool g_synced_rules = false;  // (Co-op's rules on: players_synced_rules; players_weapon_holder, ammo_caps_update)
 int g_items_shared = -1;  // -1 not read yet
 bool items_shared() {
     if (g_items_shared < 0) {
@@ -5072,7 +5073,32 @@ static void hold_line(unsigned long long game_frame) {
     was = now;
 }
 
+// Shared mode's ammo (Anya's idea, Daino 22/12): each weapon's maximum (the weapon table 0x1c40b0, 0x18 a row, +0xe) times
+// the heroes in this world (this machine's and the placed others': the same on every machine of a room, in step), the
+// game's own value again with one hero or out of Shared. The table is the overlay's: a level load writes it again, seen
+// here as a value other than the one set (then the level's value is the new base). Saves never keep more than the base:
+// players_ammo_save_clamp. Single player: nothing written
+uint16_t g_cap_base[kInventoryItems] = {}, g_cap_set[kInventoryItems] = {};
+int g_cap_mult = 1;
+void ammo_caps_update() {
+    int mult = 1;
+    if (g.on == 1 && !g_synced_rules && items_shared())
+        for (const Player& p : g.ex) mult += p.placed_now() && !p.gone ? 1 : 0;
+    for (int i = 1; i < kInventoryItems; ++i) {
+        const uint32_t row = OV(0x001c40b0) + static_cast<uint32_t>(i) * 0x18;
+        const uint16_t now = static_cast<uint16_t>(lhu(row + 0xe));
+        if (now != g_cap_set[i] || g_cap_set[i] == 0) g_cap_base[i] = now;  // (first seen, or the table written again)
+        const uint16_t want = static_cast<uint16_t>(std::min<uint32_t>(0xffffu, uint32_t(g_cap_base[i]) * uint32_t(mult)));
+        if (want != now) sh(row + 0xe, want);
+        g_cap_set[i] = want;
+    }
+    if (mult != g_cap_mult)
+        std::fprintf(stderr, "[multihero] game frame %llu: ammo maximum x%d (Shared: the heroes in this world)\n", g.game_frame, mult);
+    g_cap_mult = mult;
+}
+
 void players_frame(unsigned long long game_frame) {
+    ammo_caps_update();
     if (g.on < 0) {
         // (the switches the network's two heroes use too, read whether or not RAC1_MULTIHERO turns player 2 on here)
         if (const char* v = std::getenv("RAC1_MULTIHERO_ISOLATE")) g.isolate = std::atoi(v) != 0;
@@ -5448,7 +5474,6 @@ void players_items_shared(bool on, const char* why) {  // (Shared mode: one inve
     g_items_shared = on ? 1 : 0;
     std::fprintf(stderr, "[multihero] one inventory and bolts %s (%s)\n", on ? "on" : "off", why);
 }
-bool g_synced_rules = false;  // (Co-op's rules on: players_synced_rules; players_weapon_holder)
 void players_synced_rules(bool on, const char* why) {
     g_synced_rules = on;
     // (the variables, when set, win: a run's own choice; S3, docs/multiplayer-modes.md 11. Off: the variables' again, so
@@ -5578,7 +5603,6 @@ bool players_quick_open() {
 }
 // orig: (none) — enhancement (players.h)
 int players_in_place() { return g.on == 1 ? g.upd_player : 1; }
-extern bool g_synced_rules;
 int players_weapon_holder(int item) {
     if (g.on != 1 || !g_synced_rules || !items_shared() || item == 8 || item <= 0 || item >= 0x24) return 0;
     static constexpr uint8_t kNotWeapons[] = {0x0c, 0x16, 0x1a, 0x1b, 0x1f, 0x20, 0x02, 0x03, 0x04, 0x05, 0x06,
@@ -5599,6 +5623,21 @@ int players_weapon_holder(int item) {
         if (health > 0 && h[0x20b1] == 0 && (hand == item || asked == item)) return n;
     }
     return 0;
+}
+
+void players_ammo_save_clamp(uint32_t ee, uint32_t size, uint8_t* bytes) {
+    if (g_cap_mult <= 1) return;
+    constexpr uint32_t kAmmo = 0x0013d428;  // (inventory.h: ammo[item], int32 each)
+    for (int i = 1; i < kInventoryItems; ++i) {
+        const uint32_t at = kAmmo + 4u * static_cast<uint32_t>(i);
+        if (at < ee || at + 4 > ee + size || g_cap_base[i] == 0) continue;
+        int32_t v;
+        std::memcpy(&v, bytes + (at - ee), 4);
+        if (v > int32_t(g_cap_base[i])) {
+            v = g_cap_base[i];
+            std::memcpy(bytes + (at - ee), &v, 4);
+        }
+    }
 }
 
 int players_other_in_form(int form) {

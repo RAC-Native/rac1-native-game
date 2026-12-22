@@ -1,4 +1,5 @@
 // See save_items.h (the save's items).
+#include <game/net/players.h>
 #include <game/save/save_items.h>
 
 #include <formats/level_cache.h>
@@ -118,6 +119,7 @@ void read_item(const Item& it, int level, std::vector<uint8_t>& out) {
     const uint32_t src = it.addr + static_cast<uint32_t>(level) * it.size;
     const InventoryEeRead inv(src, it.size);  // (an item of the inventory: its EE image made current first, inventory_state.h)
     for (uint32_t i = 0; i < it.size; ++i) out[i] = lbu(src + i);
+    mp::players_ammo_save_clamp(src, it.size, out.data());  // (enhancement: Shared mode's raised ammo maximum never saved)
 }
 
 }  // namespace
