@@ -517,13 +517,16 @@ def consent(root):
     udp = port()
     procs = []
     try:
-        # A guest proposes the first trip. The host vetoes, then proposes
-        # again. The old votes must not carry over to the second journey.
-        for i, script in enumerate(("2550:host,3550:trip:no,3770:trip:2,5810:leave",
-                                    f"2850:join:127.0.0.1:{udp},3220:trip:2,3990:trip:yes,5640:leave")):
+        # Board as the guest and choose the next planet on the real map.
+        # The host vetoes, then proposes again. Use pad chords for both
+        # answers so a binding swallowed by the private menu fails here.
+        for i, script in enumerate(("2550:host,4500:trip:2,6600:leave",
+                                    f"2760:join:127.0.0.1:{udp},6420:leave")):
             d = root / str(i)
-            procs.append((launch(d, 5990, SESSION_MEM=1, NET_TEST_PORT=udp, NET_NAME=f"peer{i}",
-                                 NET_PROFILE_TRACE=1, UNLOCK_PLANETS="1,2", MP_PAGE_SCRIPT=script), d))
+            presses = "3390+3:d;3450+3:x;3540+3:x;4880+4:se+x" if i else "4120+4:se+o"
+            procs.append((launch(d, 6700, SESSION_MEM=1, NET_TEST_PORT=udp, NET_NAME=f"peer{i}",
+                                 NET_PROFILE_TRACE=1, UNLOCK_PLANETS="1,2", FREE_BOARD_AT="2@650",
+                                 SIM_EXTRA=presses, MP_PAGE_SCRIPT=script), d))
             time.sleep(0.65)
         decisions = []
         for proc, d in procs:

@@ -31,6 +31,7 @@ struct HdMenu {
     Screen screen = Screen::None;
     int row = 0, focus = 0, mode = 0, held = 0, held_frames = 0, select_ticks = 0, target = -1, quick = -1;
     int click = 0, kick = -1, released = 0;
+    bool voting = false;
     bool archive = false, prefs = false, accept = false, joining = false, physical = false, chat_key = false;
     bool invalid = false, was_session = false, pending = false;
     // The chat's own key: a tap writes under the small pane, held it opens the large window. `opening` lasts until it is let go.
@@ -1062,10 +1063,15 @@ void hd_frame(unsigned long long frame, uint8_t *packet, int game_mode) {
         stick = dir ? stick + 1 : 0;
         if (dir && (stick == 1 || (stick > 15 && stick % 4 == 0))) hd.chat.scroll(dir);
     }
+    // A vote needs the physical Select state. Deferring it to release for
+    // chat splits the chord into two unrelated inputs. On completion wait
+    // for the chord to be released before passing it to gameplay or chat.
+    if (hd.voting && !ps.trip && (hd.held & Select)) hd.released |= hd.held & (Select | Cross | 0x20);
+    hd.voting = ps.trip != 0;
     hd.released &= raw;
     raw &= ~hd.released;
     int buttons = raw;
-    if (in && !hd.keys && screen == Screen::None && game_mode == 0 && !room_menu_on()) {
+    if (in && !hd.voting && !hd.keys && screen == Screen::None && game_mode == 0 && !room_menu_on()) {
         if (raw & Select) {
             buttons &= ~Select;
             if (++hd.select_ticks == 25) hd.keyboard(Edit::Chat);
