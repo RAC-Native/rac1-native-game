@@ -4,6 +4,7 @@
 #include <game/enhance/options_ui.hpp>
 #include <game/enhance/ee_text.h>  // (the menus' strings as the PS2's bytes)
 #include <host/menu_pointer.h>
+#include <ui/atlas.h>
 #include <game/enhance/advanced.h>
 #include <game/enhance/controls.h>
 #include <game/enhance/graphics.h>
@@ -513,6 +514,7 @@ void panel(Box b, bool flash = false) {
 void icon(int id, int x, int y, bool focus, int scale = 1) {
     if (id < 0 || id >= int(sizeof(masks) / sizeof(*masks))) return;
     const uint32_t color = ink(focus);
+    bool first = true;
     for (int j = 0; j < 16; ++j) {
         int mask = masks[id][j];
         for (int i = 0; i < 16;) {
@@ -522,7 +524,10 @@ void icon(int id, int x, int y, bool focus, int scale = 1) {
             }
             int start = i++;
             while (i < 16 && (mask & (1 << i))) ++i;
-            rect(x + (start - 8) * scale, y + (j - 8) * scale, (i - start) * scale, scale, color);
+            const int left = x + (start - 8) * scale, top = y + yoffset + (j - 8) * scale;
+            const auto note = first ? ui_atlas::first(id, start, j) : ui_atlas::continuation;
+            gs_flat_rect(left, top, left + (i - start) * scale, top + scale, ui_atlas::ink(color, note), 0);
+            first = false;
         }
     }
 }

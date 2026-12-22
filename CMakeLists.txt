@@ -436,6 +436,7 @@ endif()
 option(RAC1_NO_GENERATED "Compile without the generated sources (no disc): libraries only, no executable" OFF)
 
 # ---- src/game/ : the game's code, ported (`// orig: 0xADDR`) ----
+include(cmake/UIAssets.cmake)
 add_subdirectory(src/game)
 
 # ---- src/_devtools/ : the debug menu (host code, behind --debug-tools) ----
