@@ -790,6 +790,7 @@ add_library(rac1_game STATIC
     ../ui/atlas.cpp
     render/texture_mods.cpp
     render/skins.cpp
+    render/fur.cpp
     render/mrp_chain.cpp
     render/mrp_fx.cpp
     render/mrp_shadows.cpp
@@ -807,7 +808,7 @@ add_library(rac1_game STATIC
 )
 set_property(SOURCE ../ui/atlas.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_BINARY_DIR}")
 target_include_directories(rac1_game PUBLIC ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(rac1_game PUBLIC rac1_runtime tinygltf_headers ${CMAKE_DL_LIBS} PRIVATE rac::skin rac::control rac::ui rac::look)  # (rac::look: render/mrp_lighting.cpp, the occlusion's GLSL) (rac::ui: enhance/menu_pointer.cpp) (rac::skin: render/skins.cpp)  # (dlopen: the mods' plugins, enhance/mod_code.cpp)
+target_link_libraries(rac1_game PUBLIC rac1_runtime tinygltf_headers ${CMAKE_DL_LIBS} PRIVATE rac::skin rac::fur rac::control rac::ui rac::look)  # (rac::look: render/mrp_lighting.cpp, the occlusion's GLSL) (rac::ui: enhance/menu_pointer.cpp) (rac::skin: render/skins.cpp)  # (dlopen: the mods' plugins, enhance/mod_code.cpp)
 # the bridge guard (bridge/guard.h): in the runtime's library, beside ee_memory.cpp that calls it (so every program linking it has it)
 target_sources(rac1_runtime PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/bridge/guard.cpp)
 

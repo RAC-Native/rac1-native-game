@@ -427,6 +427,11 @@ The variables are read in `src/` and `runtime/` (search for `"RAC1_` to find the
 | `RAC1_TF_HITS` | integer; default 3 | Testing threshold for the terrain shadow build: a candidate with fewer than this many hits is discarded. |
 | `RAC1_TIE_NEAR` | x,y,z[,r[,frame]]; default off | With the modern lighting, prints once (after that many of its frames, default 60) the tie instances and the mobys within r units (default 6) of that point, with their class. |
 | `RAC1_TITLE_TRACE` | any value = on; default off | Prints the title scene's state (frame, block, mobys, lists) about once every 100 frames while the title screen runs. |
+| `RAC1_FUR` | 0 or 1; default: Options > Graphics > Ratchet's Fur (Off) | Short fur on Ratchet, on every renderer: `data/fur/hero.txt` through `rac::fur` (engine/docs/fur.md). Off, nothing of it is built or drawn. |
+| `RAC1_FUR_DIR` | a folder; default data/fur | Where the fur's files are read from. |
+| `RAC1_FUR_LENGTH` | float 0..10; default 1 | Multiplies the fur's length. |
+| `RAC1_FUR_LOOK` | "cell lean root tip vary", five floats; unset = `rac::fur::Look`'s | The hairs' look, for tuning: thickness in model units, how far they lie down, brightness at the root and at the tip, change from hair to hair. |
+| `RAC1_FUR_SHELLS` | integer 4..64; default 24 | The most shells the fur is drawn with, near the camera. |
 | `RAC1_VIEW_ANGLE` | angle in radians as a float; default 0 | With RAC1_VIEW_HERO_FRONT, the angle around the hero (from straight in front) at which the debug camera sits. |
 | `RAC1_VIEW_AT` | six comma-separated floats "ex,ey,ez,ax,ay,az"; unset = game camera | Forces a fixed host debug camera: eye position then target point, in world units. |
 | `RAC1_VIEW_DIST` | float; default 1.3 | With RAC1_VIEW_HERO_FRONT, the distance of the debug camera from the hero. |

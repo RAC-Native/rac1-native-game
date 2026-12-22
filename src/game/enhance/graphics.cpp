@@ -73,6 +73,7 @@ namespace rac1 {
 
 // (mrp_lighting.cpp's, declared here) Lighting: Original
 extern int g_lighting_original;
+extern int g_fur;  // (fur.h)
 
 namespace {
 constexpr uint32_t GFX = 0x000f2000u;
@@ -110,6 +111,7 @@ constexpr uint32_t POP2_PICTURE = GFX + 0xe80;
 constexpr uint32_t POP2_ENTRIES = GFX + 0xf00;  // its list entries (5 and the end, 0xc each)
 constexpr uint32_t POP2_HELP = GFX + 0xf50;     // its help label's texts
 constexpr uint32_t POP2_PICTURES = GFX + 0xf70;  // its picture's images (..0xf98)
+constexpr uint32_t FUR_NAME = GFX + 0xfa0;      // the Ratchet's Fur row's name (0x60; the texts' own place is full)
 constexpr uint32_t STRINGS = GFX + 0x1000;    // the texts, made at each lookup (0xa0 each; the Controls page from 0xf6000)
 constexpr uint32_t STRING_SIZE = 0x70;  // (0xa0 until the Water, Foliage and Grass rows, 0x80 until the restart popup took the block's end: the longest text is under 0x70, texts_fit)
 constexpr int VISIBLE = 10;  // the rows the box shows at once
@@ -121,6 +123,7 @@ constexpr uint32_t RLIST = RP + 0xe0;
 constexpr uint32_t R_ENTRIES = RP + 0x200;   // (2 entries and the end)
 constexpr uint32_t R_HELP = RP + 0x240;
 constexpr uint32_t R_PICTURES = RP + 0x260;
+constexpr uint32_t FUR_HELP = RP + 0x288;    // (the Ratchet's Fur row's help: STRING_SIZE, as FUR_NAME)
 constexpr uint32_t R_STRINGS = RP + 0x300;   // (the texts, made at each lookup: R_OFFSETS)
 constexpr int32_t RT_FIRST = 0x7ee0;
 enum : int32_t { RT_TITLE, RT_NOW, RT_LATER, RT_HELP_NOW, RT_HELP_LATER, RT_COUNT };
@@ -157,7 +160,7 @@ enum : uint32_t { PIC_GFX = 1, PIC_ORIGINAL = 2, PIC_MODERN = 3 };  // (advanced
 // S_GPU: the GPU row, the choice kept by name and UUID (State::gpu_name), never in the EE bytes (after S_PRESET: the RAM hashes);
 // 1 Medium, 2 High, 3 Original (LIGHTING_ORIGINAL, #138: the original's lighting under the effects) - until the switch, 0 was
 // Original and 1..3 Low..High)
-enum Setting : uint32_t { S_DISPLAY, S_MONITOR, S_WINDOW, S_SCALE, S_ASPECT, S_FIT, S_LOD, S_FOV, S_VSYNC, S_CAP, S_LIGHTING, S_DYN_SHADOWS, S_SEC_LIGHTS, S_SHADOW_DIST, S_AO, S_MIPS, S_SHADOW_STR, S_SUN_RAYS, S_AO_STR, S_HUD, S_RENDERER, S_SURFACE, S_PARTICLES, S_GRASS, S_WREFL, S_GFX, S_PRESET, S_GPU, S_DETAIL_LAYERS, S_GRID_MENUS, S_COUNT };
+enum Setting : uint32_t { S_DISPLAY, S_MONITOR, S_WINDOW, S_SCALE, S_ASPECT, S_FIT, S_LOD, S_FOV, S_VSYNC, S_CAP, S_LIGHTING, S_DYN_SHADOWS, S_SEC_LIGHTS, S_SHADOW_DIST, S_AO, S_MIPS, S_SHADOW_STR, S_SUN_RAYS, S_AO_STR, S_HUD, S_RENDERER, S_SURFACE, S_PARTICLES, S_GRASS, S_WREFL, S_GFX, S_PRESET, S_GPU, S_DETAIL_LAYERS, S_GRID_MENUS, S_FUR, S_COUNT };
 static_assert(S_COUNT <= 0x20, "the settings' values end where the step bytes begin");
 constexpr int LIGHTING_ORIGINAL = 3;  // the Lighting row's Original: the modern lighting's sun off (mrp_lighting.cpp g_lighting_original)
 constexpr float SHADOW_DISTS[] = {40.0f, 80.0f, 140.0f, 0.0f};  // Low, Medium, High, Maximum (0: as far as the cascades reach)
@@ -469,12 +472,13 @@ struct Row {
 enum : int { P_DISPLAY, P_GRAPHICS, PAGE_COUNT };
 // Two ids after the visible value strings. All 96 Graphics text ids are taken.
 constexpr int32_t DETAIL_FIRST = VALUE_FIRST + PAGE_COUNT * VISIBLE;
-constexpr int32_t T_DETAIL = DETAIL_FIRST - TEXT_FIRST, H_DETAIL = T_DETAIL + 1, T_GRID_MENUS = T_DETAIL + 2, H_GRID_MENUS = T_DETAIL + 3;
+constexpr int32_t T_DETAIL = DETAIL_FIRST - TEXT_FIRST, H_DETAIL = T_DETAIL + 1, T_GRID_MENUS = T_DETAIL + 2, H_GRID_MENUS = T_DETAIL + 3, T_FUR = T_DETAIL + 4, H_FUR = T_DETAIL + 5;
 constexpr int32_t EXTRA_TEXTS = 3;  // (Detail layers' two and HD Menus' help in the page's strings; its name: GRID_NAME)
 // (the HD Menus row's name: the restart popup's block's spare end, the page's strings being full)
 constexpr uint32_t GRID_NAME = R_STRINGS + R_OFFSETS[RT_COUNT];
 static_assert(R_OFFSETS[RT_COUNT] + 0x40 <= 0x300);
-static_assert(DETAIL_FIRST + 4 <= RT_FIRST);
+static_assert(DETAIL_FIRST + 6 <= RT_FIRST);
+static_assert(FUR_NAME + 0x60 <= STRINGS && FUR_HELP + STRING_SIZE <= R_STRINGS);
 constexpr const char* DETAIL_TEXTS[][2] = {
     {"Detail layers", "Show locally generated texture details after restart."},
     {"Detail layers", "Show locally generated texture details after restart."},
@@ -499,6 +503,20 @@ static_assert([] {
         if (std::char_traits<char>::length(t[0]) >= 0x40 || std::char_traits<char>::length(t[1]) >= STRING_SIZE) return false;
     return true;
 }(), "a Grid Menu text is longer than its string");
+// The Ratchet's Fur row (game/render/fur.h), as GRID_TEXTS
+constexpr const char* FUR_TEXTS[][2] = {
+    {"Ratchet's Fur", "Short fur on Ratchet, seen close to the camera. Costs a little more."},
+    {"Ratchet's Fur", "Short fur on Ratchet, seen close to the camera. Costs a little more."},
+    {"Pelage de Ratchet", "Un pelage court sur Ratchet, visible de pr\x8d" "s. Un peu plus lourd."},
+    {"Ratchets Fell", "Kurzes Fell auf Ratchet, aus der N\x87he zu sehen. Etwas aufwendiger."},
+    {"Pelaje de Ratchet", "Pelo corto en Ratchet, visible de cerca. Algo m\x84s pesado."},
+    {"Pelo di Ratchet", "Un pelo corto su Ratchet, visibile da vicino. Poco pi\xa5 pesante."},
+};
+static_assert([] {
+    for (auto& t : FUR_TEXTS)
+        if (std::char_traits<char>::length(t[0]) >= 0x60 || std::char_traits<char>::length(t[1]) >= STRING_SIZE) return false;
+    return true;
+}(), "a Ratchet's Fur text is longer than its string");
 // The Display page (0): the renderer, the window, the picture, the view, the detail
 constexpr Row DISPLAY_ROWS[] = {
     {S_RENDERER, T_RENDERER, H_RENDERER},    {S_GPU, T_GPU, H_GPU},
@@ -517,6 +535,7 @@ constexpr Row GRAPHICS_ROWS[] = {
     {S_WREFL, T_WREFL, H_WREFL},
     {S_GRASS, T_GRASS, H_GRASS},
     {S_PARTICLES, T_PARTICLES, H_PARTICLES},
+    {S_FUR, T_FUR, H_FUR},  // (in no preset: the player's own choice)
 };
 
 // A page's EE blocks and rows
@@ -576,7 +595,7 @@ struct State : PageState {
     bool live_enh = false;
     bool stash_ok = false;
     bool installed = false;  // (the pages built: their rows follow the switch)
-    int stash[9] = {};
+    int stash[10] = {};
     int win_w = 960, win_h = 720;                      // the window mode's size
     bool host_fullscreen = false;
     GraphicsDisplay display;
@@ -615,7 +634,7 @@ struct State : PageState {
 // orig: (none) — enhancement: the number of values of a setting
 uint32_t value_count(Setting s) {
     switch (s) {
-        case S_GRID_MENUS: case S_DETAIL_LAYERS: case S_DISPLAY: case S_FIT: case S_VSYNC: case S_DYN_SHADOWS: case S_MIPS: case S_GFX: return 2;
+        case S_FUR: case S_GRID_MENUS: case S_DETAIL_LAYERS: case S_DISPLAY: case S_FIT: case S_VSYNC: case S_DYN_SHADOWS: case S_MIPS: case S_GFX: return 2;
         case S_RENDERER:  // OpenGL, Vulkan, DirectX 12 (Windows)
 #if defined(RAC1_HAVE_D3D12)
             return 3;
@@ -691,11 +710,11 @@ void preset_set(int* v, int p) {
 
 // The renderer's switches of the additions (each one's Off is the original's picture)
 struct Additions {
-    int modern, dyn, ao, rays, surface, particles, grass, refl, original;
+    int modern, dyn, ao, rays, surface, particles, grass, refl, original, fur;
 };
 // orig: (none) — enhancement: the renderer's switches as they are now
 Additions additions_now() {
-    return {g_modern_shadows, g_point_shadows, g_ao, g_sun_rays, g_surface_detail, g_ambient_particles, g_grass, g_water_reflections, g_lighting_original};
+    return {g_modern_shadows, g_point_shadows, g_ao, g_sun_rays, g_surface_detail, g_ambient_particles, g_grass, g_water_reflections, g_lighting_original, g_fur};
 }
 // orig: (none) — enhancement: the renderer's switches set
 void additions_set(const Additions& a) {
@@ -708,6 +727,7 @@ void additions_set(const Additions& a) {
     g_grass = a.grass;
     g_water_reflections = a.refl;
     g_lighting_original = a.original;
+    g_fur = a.fur;
 }
 
 // orig: (none) — enhancement: THE GATE. The renderer's switches of the additions set from the rows `v`, every one off unless `on`
@@ -732,6 +752,7 @@ void additions_apply(const int* v, bool on, bool env) {
     if (ours("RAC1_SURFACE_DETAIL")) g_surface_detail = on ? v[S_SURFACE] : 0;
     if (ours("RAC1_PARTICLES")) g_ambient_particles = on ? v[S_PARTICLES] : 0;
     if (ours("RAC1_GRASS")) g_grass = on ? v[S_GRASS] : 0;
+    if (ours("RAC1_FUR")) g_fur = on ? v[S_FUR] : 0;
     if (ours("RAC1_WATER_REFLECTIONS")) g_water_reflections = on ? v[S_WREFL] + 1 : 0;
     if (ours("RAC1_SHADOW_STRENGTH")) g_shadow_strength = SHADOW_STRS[v[S_SHADOW_STR]];
     if (ours("RAC1_AO_INTENSITY")) g_ao_intensity = AO_STRS[v[S_AO_STR]];
@@ -751,6 +772,7 @@ void rows_from_live(int* v, const Additions& a) {
     v[S_SURFACE] = std::clamp(a.surface, 0, 2);
     v[S_PARTICLES] = std::clamp(a.particles, 0, 2);
     v[S_GRASS] = std::clamp(a.grass, 0, 2);
+    v[S_FUR] = a.fur != 0 ? 1 : 0;
     v[S_WREFL] = std::clamp(a.refl - 1, 0, 3);
     v[S_SHADOW_STR] = nearest(SHADOW_STRS, g_shadow_strength);
     v[S_AO_STR] = nearest(AO_STRS, g_ao_intensity);
@@ -912,6 +934,7 @@ bool prefs_read(const std::filesystem::path& path) {
         else if (std::strcmp(key, "ambient_particles") == 0 && a >= 0 && a < 3) gs_.value[S_PARTICLES] = a;
         // ("foliage" and "water", the Foliage and Water rows' until they were removed: read like any other key and ignored)
         else if (std::strcmp(key, "grass") == 0 && a >= 0 && a < 3) gs_.value[S_GRASS] = a;
+        else if (std::strcmp(key, "ratchet_fur") == 0) gs_.value[S_FUR] = a == 1;
         else if (std::strcmp(key, "water_reflections") == 0 && a >= 0 && a < 4) gs_.value[S_WREFL] = a;  // (0 Low, 1 Medium, 2 Medium (RT), 3 High (RT))
         // ("overscan", the Overscan row's until 0.4: read like any other key and ignored, the full frame always shown)
         // ("mode", the New Game mode until it became a playthrough's, kept with the saves alone: read like any other key
@@ -977,13 +1000,13 @@ void prefs_write() {
     {
         const int* v = gs_.value;
         static constexpr const char* kFormat =
-            "display %d\nmonitor %s\nwindow %d %d\nrender_scale %d\naspect %d\nfit %d\nlod %d\nfov %d\nvsync %d\nfps_cap %d\nlighting %d\ndynamic_shadows %d\nsecondary_lights %d\nshadow_distance %d\nambient_occlusion %d\ntexture_detail %d\nshadow_strength %d\nsun_rays_quality %d\nao_intensity %d\nambient_particles %d\nhud %d\nrenderer %s\nrenderer_set %d\nsurface_detail %d\ngrass %d\nwater_reflections %d\ngraphics %d\nlighting_quality %d\ndetail_layers %d\ngrid_menus %d\n";
+            "display %d\nmonitor %s\nwindow %d %d\nrender_scale %d\naspect %d\nfit %d\nlod %d\nfov %d\nvsync %d\nfps_cap %d\nlighting %d\ndynamic_shadows %d\nsecondary_lights %d\nshadow_distance %d\nambient_occlusion %d\ntexture_detail %d\nshadow_strength %d\nsun_rays_quality %d\nao_intensity %d\nambient_particles %d\nhud %d\nrenderer %s\nrenderer_set %d\nsurface_detail %d\ngrass %d\nwater_reflections %d\ngraphics %d\nlighting_quality %d\ndetail_layers %d\ngrid_menus %d\nratchet_fur %d\n";
         // (`lighting` as the versions before the switch read it: 0 Original, 1..3 Low..High; Lighting: Original their Original)
         const int old_lighting = v[S_GFX] != 0 && v[S_LIGHTING] != LIGHTING_ORIGINAL ? v[S_LIGHTING] + 1 : 0;
         auto format = [&](char* out, size_t n) {
             return std::snprintf(out, n, kFormat, v[S_DISPLAY], gs_.monitor_name.c_str(), gs_.win_w, gs_.win_h, SCALES[v[S_SCALE]], v[S_ASPECT], v[S_FIT], v[S_LOD], FOVS[v[S_FOV]], v[S_VSYNC], CAPS[v[S_CAP]], old_lighting, v[S_DYN_SHADOWS],
                      v[S_SEC_LIGHTS], v[S_SHADOW_DIST], v[S_AO], v[S_MIPS], SHADOW_STRS[v[S_SHADOW_STR]], v[S_SUN_RAYS], AO_STRS[v[S_AO_STR]], v[S_PARTICLES], v[S_HUD], gs_.renderer_auto ? "auto" : v[S_RENDERER] == 2 ? "d3d12" : v[S_RENDERER] != 0 ? "vulkan" : "opengl", gs_.renderer_set ? 1 : 0, v[S_SURFACE], v[S_GRASS], v[S_WREFL],
-                     v[S_GFX], v[S_LIGHTING], v[S_DETAIL_LAYERS], v[S_GRID_MENUS]);
+                     v[S_GFX], v[S_LIGHTING], v[S_DETAIL_LAYERS], v[S_GRID_MENUS], v[S_FUR]);
         };
         // (through a temporary file: a crash or a full disk never leaves the preferences half written)
         const int len = format(nullptr, 0);
@@ -1146,7 +1169,7 @@ std::string value_text(Setting s) {
             const int p = preset_of(gs_.value);
             return t[p >= PRESET_COUNT ? T_CUSTOM : T_LOW + p];
         }
-        case S_GRID_MENUS: case S_DETAIL_LAYERS: case S_DYN_SHADOWS: return t[v != 0 ? T_ON : T_OFF];
+        case S_FUR: case S_GRID_MENUS: case S_DETAIL_LAYERS: case S_DYN_SHADOWS: return t[v != 0 ? T_ON : T_OFF];
         case S_SEC_LIGHTS: return t[v == 0 ? T_OFF : v == 1 ? T_SEC_GAME : T_SEC_ALL];
         case S_SHADOW_DIST: return t[T_LOW + v];
         case S_SUN_RAYS: return t[v == 0 ? T_OFF : T_LOW + v - 1];
@@ -1482,6 +1505,7 @@ uint32_t graphics_display_page() { return DPAGE; }
 static std::string graphics_label(int32_t key) {
     const auto lang = std::min(lwu(0x0015ed88), 5u);
     if (key == T_GRID_MENUS || key == H_GRID_MENUS) return GRID_TEXTS[lang][key == H_GRID_MENUS];
+    if (key == T_FUR || key == H_FUR) return FUR_TEXTS[lang][key == H_FUR];
     if (key == T_DETAIL || key == H_DETAIL) return DETAIL_TEXTS[lang][key == H_DETAIL];
     if (key == H_RENDERER) return renderer_help();
     if (key == H_GPU) return gpu_help();
@@ -1543,6 +1567,11 @@ uint32_t graphics_text(int32_t id) {
     if (id == TEXT_FIRST + T_GRID_MENUS) {  // (its own place, GRID_NAME)
         ee_put_text(GRID_NAME, graphics_label(T_GRID_MENUS), 0x40);
         return GRID_NAME;
+    }
+    if (id == TEXT_FIRST + T_FUR || id == TEXT_FIRST + H_FUR) {  // (their own places too)
+        const bool help = id == TEXT_FIRST + H_FUR;
+        ee_put_text(help ? FUR_HELP : FUR_NAME, graphics_label(id - TEXT_FIRST), help ? STRING_SIZE : 0x60);
+        return help ? FUR_HELP : FUR_NAME;
     }
     if (id >= DETAIL_FIRST && id < DETAIL_FIRST + 4) {
         s = graphics_label(id - TEXT_FIRST);

@@ -152,6 +152,7 @@ every addition. None of them changes the game's state.
 | Water Reflections | Low, Medium, Medium (RT), High (RT): what Surface Detail's water mirrors. Low cube maps of the sky and the far scenery from fixed probes (one per zone of the level and body of water; nothing near, nothing that moves, never moving on its own); Medium the scene drawn again mirrored about the water at half resolution each frame (unlit, only where the water is), Ratchet and every moving object in it, the cube maps where it has nothing; Medium (RT) the reflection ray traced through the level's static world (ties, shrubs, terrain) and shaded from what it hits, at half resolution: no planar view's hole or cut and the least flicker, but no characters or objects, about 1 ms more than Medium at 5120 x 1440 on a Radeon 890M; High (RT) the same with Ratchet, the ships and every moving object traced too (see [Materials](materials.md#water-reflections), [Rendering](rendering.md#ray-tracing-phase-3-the-mobys); `water_reflections` in the preferences: 0 Low, 1 Medium, 2 Medium (RT), 3 High (RT)). The RT values are shown only with the Vulkan renderer on a GPU with ray queries and non-uniform sampled-image indexing; saved and played elsewhere (OpenGL, another GPU) they play as Medium, said once in the log | Medium |
 | Grass | Off, Low, High: the ground a level's light file tags as grass gets a fine relief of blades (Low, no geometry), and on High also a few very low layers of blades near the camera (`grass` in the preferences) | High |
 | Ambient Particles | Off, Low, High: our own dust, embers, fireflies, rain and snow on some levels, not in the original (see [Ambient particles](particles.md); `ambient_particles` in the preferences) | High |
+| Ratchet's Fur | Off, On: short fur over Ratchet's skin, on his ears, head, body and tail (`ratchet_fur` in the preferences). It shows close to the camera and fades out with the distance. No preset sets it | Off |
 
 - **Graphics: Original** draws the original's picture, byte for byte the same as with every addition off, whatever the rows
   under it hold: they are hidden (the page shows the switch alone) and ignored, not reset. **Enhanced** shows them and they
@@ -187,6 +188,7 @@ of it:
 | Surface Detail | works (metal, wet ground, puddles, water, lava); the sun's own highlights on metal and its light on the grass's relief are gone with the sun, the point lights' highlights and the reflections stay |
 | Water Reflections | works (Low, Medium and the RT values) |
 | Grass | works (Low's relief, High's shells) |
+| Ratchet's Fur | works, lit as Ratchet is |
 | Ambient Particles | works |
 | Shadow Strength, Shadow Distance, Dynamic Shadows, Sun Rays | greyed: they need the sun. Their help says so, their values are kept and they cannot be stepped until Lighting is Low, Medium or High again |
 
@@ -206,7 +208,7 @@ What every Enhanced row's own Off is:
 | Lighting | Original (the sun off) |
 | Shadow Strength | none: a strength (50 to 100 %); Lighting: Original is the sun's shadows off |
 | Shadow Distance | none: Low (40 units) is the shortest; an Off would leave the mobys out of the sun's shadows, the world still casting (not added) |
-| Dynamic Shadows, Secondary Lights, Ambient Occlusion, Sun Rays, Surface Detail, Grass, Ambient Particles | Off |
+| Dynamic Shadows, Secondary Lights, Ambient Occlusion, Sun Rays, Surface Detail, Grass, Ambient Particles, Ratchet's Fur | Off |
 | AO Intensity | none: a strength; Ambient Occlusion: Off |
 | Water Reflections | none on the page (the debug menu has Off, saved as Low): Surface Detail's water without reflections (not added: a new value for `water_reflections`) |
 
