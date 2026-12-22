@@ -5839,7 +5839,14 @@ int main(int argc, char** argv) {
         // memory before the menu's frame swaps its own in, drawn as a view frame that is not shown and kept as `last_shown`, which the
         // menu's frame then draws over. Not pipelined, not extrapolated. A local split screen keeps the still picture)
         static const bool room_live_on = std::getenv("RAC1_ROOM_MENU_LIVE") == nullptr || std::atoi(std::getenv("RAC1_ROOM_MENU_LIVE")) != 0;
-        if (room_live_on && rac1::g_split_views < 2 && rac1::mp::room_menu_ready() && !ee_thread_suspended() && !exiting && !boot_active()) {
+        // A held network tick has no new world packets. The previous prepare
+        // consumed the draw lists, so a second pass could capture sky alone.
+        static uint64_t captured_world = ~uint64_t{0};
+        const bool want_live = room_live_on && rac1::g_split_views < 2 && rac1::mp::room_menu_ready() &&
+                               !ee_thread_suspended() && !exiting && !boot_active();
+        if (want_live && captured_world == game_frame && last_shown.valid() && last_shown.w == w && last_shown.h == h) {
+            room_live = true;
+        } else if (want_live) {
             if (presented) {  // (a pipelined picture drawn this host frame: shown before this one's frames begin)
                 fprof.mark(7);
                 RAC1_PROF_ZONE(kPresent);
@@ -5880,6 +5887,7 @@ int main(int argc, char** argv) {
             if (room_menu) g_mode_at_update = 3;
         }
         g_room_live_bg = room_live && room_menu;
+        captured_world = g_room_live_bg ? game_frame : ~uint64_t{0};
         if (!room_menu)
 #endif
         rac1::frame_view_swap(true);  // (testing: two heroes, another player's view in place for the picture; frame_stages.h)
