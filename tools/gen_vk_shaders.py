@@ -1589,6 +1589,10 @@ layout(push_constant) uniform Push {
 };
 #define uFogCol (uFogCol_Min.xyz)
 #define uFogMin (uFogCol_Min.w)
+#ifdef SH_FUR  // (the fur's shells: uMode is 0, which leaves these two free)
+#define uFur uFrame     /* the shell's height 0..1, the longest hair, the lean, the hairs' spacing */
+#define uFurLook uXyOff /* the colour at the root, at the tip, its variation; how much of the fur is there */
+#endif
 """
 
 MRP_MOBY_VS_BODY = """
@@ -1619,6 +1623,12 @@ layout(location = 2) noperspective out float vFog;
 layout(location = 3) flat out uvec4 vCmd;
 #ifdef SH_SPLIT
 layout(location = 4) noperspective out vec4 vColorNoKey;
+#endif
+#ifdef SH_FUR
+layout(location = 9) in uvec4 aFurBytes;  // the hair's direction, its length / the groom's longest (signed bytes)
+layout(location = 8) smooth out vec4 vFurPosLen;
+layout(location = 9) smooth out vec3 vFurFlow;
+FUR_VERTEX
 #endif
 
 vec4 joint_row(uint j, int r, int first, int count) {
@@ -1733,6 +1743,15 @@ void main() {
 
     if (uMode == 0) {
         gl_Position = sh_clip(mat4(P.clip[0], P.clip[1], P.clip[2], P.clip[3]) * vec4(vec3(q), 1.0));
+#ifdef SH_FUR
+        vec4 fur = max(vec4((ivec4(aFurBytes) << 24) >> 24) / 127.0, vec4(-1.0));
+        vec3 fd = m[0].xyz * fur.x + m[1].xyz * fur.y + m[2].xyz * fur.z;
+        float fl = length(fd);
+        vec3 fo = fur_offset(n.xyz * qn, fl > 1e-6 ? fd / fl : vec3(0.0), max(fur.w, 0.0) * uFur.y, uFur.x, uFur.z);
+        gl_Position = sh_clip(mat4(P.clip[0], P.clip[1], P.clip[2], P.clip[3]) * vec4(vec3(q) + fo, 1.0));
+        vFurPosLen = vec4(vec3(aPosN.xyz), max(fur.w, 0.0) * uFur.y);
+        vFurFlow = fur.xyz;
+#endif
     } else {
         vShWorld = vec3(0.0);
         gl_ClipDistance[0] = 1.0;
@@ -1761,8 +1780,19 @@ layout(location = 3) flat in uvec4 vCmd;
 #ifdef SH_SPLIT
 layout(location = 4) noperspective in vec4 vColorNoKey;
 #endif
+#ifdef SH_FUR
+layout(location = 8) smooth in vec4 vFurPosLen;
+layout(location = 9) smooth in vec3 vFurFlow;
+layout(set = 0, binding = 5) uniform sampler2DArray uFurVol;  // (the hairs, rac::fur::hair_volume: a layer a slice)
+#define FUR_ARRAY 1
+FUR_FRAGMENT
+#endif
 layout(location = 0) out vec4 FragColor;
 void main() {
+#ifdef SH_FUR
+    vec2 hair = fur_coverage(uFurVol, vFurPosLen.xyz, vFurFlow, vFurPosLen.w, uFur.w, uFur.x);
+    if (hair.x < 0.04) discard;  // (a demote: the derivatives below stand)
+#endif
     sh_prepare();
     vec4 c = vColor;
 #ifdef SH_SPLIT
@@ -1817,6 +1847,9 @@ void main() {
     }
     if (uShade == 1) o.rgb = c.rgb;
     else if (uShade == 3) o.rgb = vec3(0.8);
+#ifdef SH_FUR
+    o.rgb = fur_tint(o.rgb, uFur.x, hair.y, uFurLook);
+#endif
     o = clamp(o, 0.0, 1.0);
     if (uFge != 0) {
         float f = vFog / 255.0;
@@ -1837,6 +1870,9 @@ void main() {
         if (!pass && uPass == 1 && uAfail != 2) discard;
     }
     FragColor = vec4(o.rgb, min(o.a * (255.0 / 128.0), 1.0));
+#ifdef SH_FUR
+    FragColor.a *= hair.x * uFurLook.w;
+#endif
 }
 """
 
@@ -1844,6 +1880,24 @@ MRP_MOBY_VS = "#version 450\n" + MRP_MOBY_VS_BODY
 MRP_MOBY_FS = "#version 450\n" + MRP_MOBY_FS_BODY
 MRP_MOBY_SPLIT_VS = "#version 450\n#define SH_SPLIT 1\n" + MRP_MOBY_VS_BODY
 MRP_MOBY_SPLIT_FS = "#version 450\n#define SH_SPLIT 1\n#define SH_MOBY 1\n" + MRP_MOBY_FS_BODY
+
+
+def fur_glsl(name):
+    """The GLSL of the engine's src/rac/fur/shells.h (its raw string `name`), the same text as the OpenGL shaders'. RAC_ENGINE_DIR:
+    another checkout of the engine than the submodule (the build's option of that name)."""
+    root = os.environ.get("RAC_ENGINE_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "engine")
+    text = open(os.path.join(root, "src", "rac", "fur", "shells.h"), encoding="utf-8").read()
+    start = text.index('R"(', text.index(name)) + 3
+    return text[start:text.index(')";', start)]
+
+
+# the fur's shells (docs/env-vars.md RAC1_FUR, the engine's docs/fur.md): the mobys' shaders with a shell's offset and its hairs
+MRP_MOBY_FUR_VS, MRP_MOBY_FUR_SPLIT_VS = (
+    s.replace("#version 450\n", "#version 450\n#define SH_FUR 1\n").replace("FUR_VERTEX\n", fur_glsl("kVertexGlsl"))
+    for s in (MRP_MOBY_VS, MRP_MOBY_SPLIT_VS))
+MRP_MOBY_FUR_FS, MRP_MOBY_FUR_SPLIT_FS = (
+    s.replace("#version 450\n", "#version 450\n#define SH_FUR 1\n").replace("FUR_FRAGMENT\n", fur_glsl("kFragmentGlsl"))
+    for s in (MRP_MOBY_FS, MRP_MOBY_SPLIT_FS))
 
 # ---------------------------------------------------------------------------
 # 7. mrp_world_renderer.cpp shaders
@@ -2526,6 +2580,10 @@ SHADERS = [
     ("kMrpMobyFs", "frag", MRP_MOBY_FS),
     ("kMrpMobySplitVs", "vert", MRP_MOBY_SPLIT_VS),
     ("kMrpMobySplitFs", "frag", MRP_MOBY_SPLIT_FS),
+    ("kMrpMobyFurVs", "vert", MRP_MOBY_FUR_VS),
+    ("kMrpMobyFurFs", "frag", MRP_MOBY_FUR_FS),
+    ("kMrpMobyFurSplitVs", "vert", MRP_MOBY_FUR_SPLIT_VS),
+    ("kMrpMobyFurSplitFs", "frag", MRP_MOBY_FUR_SPLIT_FS),
     ("kMrpWorldVs", "vert", MRP_WORLD_VS),
     ("kMrpWorldGpuVs", "vert", MRP_WORLD_GPU_VS),
     ("kMrpWorldFs", "frag", MRP_WORLD_FS),

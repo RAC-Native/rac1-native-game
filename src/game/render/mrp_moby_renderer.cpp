@@ -240,6 +240,7 @@ struct Level {
     size_t vbo_cap = 0, ibo_cap = 0;
     vk::GpuBuffer vk_vbo{};
     vk::GpuBuffer vk_ibo{};
+    vk::GpuBuffer vk_fur{};
 };
 Level g_level;
 
@@ -464,7 +465,7 @@ PrimInfo prim_info(const mrp::TexturePrim& t, uint32_t mem_prim, bool& from_memo
 // orig: (none) — enhancement: the class's hair (fur.h): each vertex's from the class's groom, and the triangles with some
 // listed again after the class's own, a run each. Nothing without a groom
 void build_fur(const mrp::MobyClass& c, ClassGpu& cg) {
-    const rac::fur::Groom* groom = vk::is_active() ? nullptr : fur::groom_of(c.o_class);
+    const rac::fur::Groom* groom = fur::groom_of(c.o_class);
     if (groom == nullptr) return;
     Level& L = g_level;
     L.fur.resize(L.verts.size());
@@ -975,6 +976,7 @@ void free_level(Level& L) {
     } else {
         if (L.vk_vbo.buffer != VK_NULL_HANDLE) vk::destroy_buffer(L.vk_vbo);
         if (L.vk_ibo.buffer != VK_NULL_HANDLE) vk::destroy_buffer(L.vk_ibo);
+        if (L.vk_fur.buffer != VK_NULL_HANDLE) vk::destroy_buffer(L.vk_fur);
     }
     L = Level{};
 }
@@ -1703,6 +1705,7 @@ static_assert(sizeof(MobyVkPush) == 112);
 
 struct MobyVkPipeKey {
     bool split_prog = false;
+    bool fur = false;  // (the fur's shells, fur.h)
     bool caster = false;
     bool depth_clamp = false;
     bool depth_test = false;
@@ -1727,6 +1730,8 @@ struct MobyVkState {
     VkShaderModule fs = VK_NULL_HANDLE;
     VkShaderModule split_vs = VK_NULL_HANDLE;
     VkShaderModule split_fs = VK_NULL_HANDLE;
+    std::array<VkShaderModule, 4> fur{};  // the fur's shells' (fur.h): vs, fs, the lighting's variant's; made at the first furred draw
+    vk::GpuImage fur_volume{};            // rac::fur::hair_volume, an array of its slices
     std::vector<std::pair<MobyVkPipeKey, VkPipeline>> pipes;
     vk::RingAlloc joints_alloc{};
     vk::RingAlloc parts_alloc{};
@@ -1742,6 +1747,8 @@ void moby_vk_shutdown() {
     }
     if (g_level.vk_vbo.buffer != VK_NULL_HANDLE) vk::destroy_buffer_now(g_level.vk_vbo);
     if (g_level.vk_ibo.buffer != VK_NULL_HANDLE) vk::destroy_buffer_now(g_level.vk_ibo);
+    if (g_level.vk_fur.buffer != VK_NULL_HANDLE) vk::destroy_buffer_now(g_level.vk_fur);
+    if (g_vk_moby.fur_volume.image != VK_NULL_HANDLE) vk::destroy_image_now(g_vk_moby.fur_volume);
     g_level.vk_loaded = false;
     if (g_level.id >= 0 && !g_level.gl_loaded) g_level.id = -1;
 
@@ -1753,6 +1760,8 @@ void moby_vk_shutdown() {
     if (g_vk_moby.fs != VK_NULL_HANDLE) vkDestroyShaderModule(dev, g_vk_moby.fs, nullptr);
     if (g_vk_moby.split_vs != VK_NULL_HANDLE) vkDestroyShaderModule(dev, g_vk_moby.split_vs, nullptr);
     if (g_vk_moby.split_fs != VK_NULL_HANDLE) vkDestroyShaderModule(dev, g_vk_moby.split_fs, nullptr);
+    for (VkShaderModule m : g_vk_moby.fur)
+        if (m != VK_NULL_HANDLE) vkDestroyShaderModule(dev, m, nullptr);
     if (g_vk_moby.pipe_layout != VK_NULL_HANDLE) vkDestroyPipelineLayout(dev, g_vk_moby.pipe_layout, nullptr);
     if (g_vk_moby.set_layout != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(dev, g_vk_moby.set_layout, nullptr);
     const bool reg = g_vk_moby.shutdown_reg;
@@ -1769,7 +1778,7 @@ bool init_vk() {
         g_vk_moby.shutdown_reg = true;
     }
 
-    VkDescriptorSetLayoutBinding bindings[5]{};
+    VkDescriptorSetLayoutBinding bindings[6]{};
     for (uint32_t i = 0; i < 4; ++i) {
         bindings[i].binding = i;
         bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
@@ -1780,10 +1789,12 @@ bool init_vk() {
     bindings[4].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     bindings[4].descriptorCount = 1;
     bindings[4].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    bindings[5] = bindings[4];  // (the fur's hairs, fur.h)
+    bindings[5].binding = 5;
 
     VkDescriptorSetLayoutCreateInfo dslci{};
     dslci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    dslci.bindingCount = 5;
+    dslci.bindingCount = 6;
     dslci.pBindings = bindings;
     vkCreateDescriptorSetLayout(dev, &dslci, nullptr, &g_vk_moby.set_layout);
 
@@ -1820,6 +1831,10 @@ VkPipeline get_moby_vk_pipeline(const MobyVkPipeKey& key) {
     desc.layout = g_vk_moby.pipe_layout;
     desc.vs = key.split_prog ? g_vk_moby.split_vs : g_vk_moby.vs;
     desc.fs = key.split_prog ? g_vk_moby.split_fs : g_vk_moby.fs;
+    if (key.fur) {
+        desc.vs = g_vk_moby.fur[key.split_prog ? 2 : 0];
+        desc.fs = g_vk_moby.fur[key.split_prog ? 3 : 1];
+    }
     desc.vertex_bindings = {
         {0, sizeof(GpuVertex), VK_VERTEX_INPUT_RATE_VERTEX},
     };
@@ -1833,6 +1848,10 @@ VkPipeline get_moby_vk_pipeline(const MobyVkPipeKey& key) {
         {6, 0, VK_FORMAT_R8G8B8A8_UINT, static_cast<uint32_t>(offsetof(GpuVertex, q2joint))},
         {7, 0, VK_FORMAT_R8G8B8A8_UINT, static_cast<uint32_t>(offsetof(GpuVertex, q2weight))},
     };
+    if (key.fur) {  // (its signed bytes as the shader takes them: not every back end has the SNORM vertex format)
+        desc.vertex_bindings.push_back({1, 4, VK_VERTEX_INPUT_RATE_VERTEX});
+        desc.vertex_attribs.push_back({9, 1, VK_FORMAT_R8G8B8A8_UINT, 0});
+    }
     desc.cull_mode = VK_CULL_MODE_NONE;
     desc.depth_clamp = key.depth_clamp;
     desc.depth_test = key.depth_test;
@@ -1852,6 +1871,10 @@ VkPipeline get_moby_vk_pipeline(const MobyVkPipeKey& key) {
         desc.depth_bias_enable = true;  // (OpenGL's glPolygonOffset(1.5, 2.0) in mrp_lighting, as the world's casters)
         desc.depth_bias_constant = 2.0f;
         desc.depth_bias_slope = 1.5f;
+    } else if (key.fur) {
+        desc.blend_enable = true;
+        desc.src_alpha_blend = VK_BLEND_FACTOR_ZERO;
+        desc.dst_alpha_blend = VK_BLEND_FACTOR_ONE;
     } else {
         gs::DrawState ds{};
         ds.prim = key.prim;
@@ -1862,6 +1885,17 @@ VkPipeline get_moby_vk_pipeline(const MobyVkPipeKey& key) {
     VkPipeline pipe = vk::create_graphics_pipeline(desc);
     g_vk_moby.pipes.emplace_back(key, pipe);
     return pipe;
+}
+
+// orig: (none) — enhancement: the fur's hairs (rac::fur::hair_volume) on the GPU, a layer a slice (FUR_ARRAY, fur.h)
+void make_fur_volume_vk() {
+    constexpr uint32_t kN = rac::fur::kVolume;
+    if (!vk::create_image(kN, kN, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT, g_vk_moby.fur_volume, kN, 0,
+                          VK_IMAGE_VIEW_TYPE_2D_ARRAY, 1))
+        return;
+    const std::vector<uint8_t> texels = rac::fur::hair_volume();
+    constexpr size_t kSlice = static_cast<size_t>(kN) * kN * 4;
+    for (uint32_t z = 0; z < kN; ++z) vk::upload_image_2d(g_vk_moby.fur_volume, texels.data() + z * kSlice, kSlice, 0, 0, static_cast<int>(kN), static_cast<int>(kN), 0, z);
 }
 
 void bind_moby_vk_set0(VkCommandBuffer cb, int bucket, uint32_t sampler_bits, int mm) {
@@ -1909,7 +1943,13 @@ void bind_moby_vk_set0(VkCommandBuffer cb, int bucket, uint32_t sampler_bits, in
     }
     iinfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
-    VkWriteDescriptorSet writes[5]{};
+    VkDescriptorImageInfo finfo{};
+    const bool hairs = g_vk_moby.fur_volume.view != VK_NULL_HANDLE;
+    finfo.sampler = hairs ? vk::get_sampler(VK_FILTER_LINEAR, VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT, VK_SAMPLER_ADDRESS_MODE_REPEAT) : iinfo.sampler;
+    finfo.imageView = hairs ? g_vk_moby.fur_volume.view : vk::white_texture_array().view;
+    finfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+
+    VkWriteDescriptorSet writes[6]{};
     for (uint32_t i = 0; i < 4; ++i) {
         writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         writes[i].dstSet = set;
@@ -1924,7 +1964,10 @@ void bind_moby_vk_set0(VkCommandBuffer cb, int bucket, uint32_t sampler_bits, in
     writes[4].descriptorCount = 1;
     writes[4].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     writes[4].pImageInfo = &iinfo;
-    vkUpdateDescriptorSets(vk::device(), 5, writes, 0, nullptr);
+    writes[5] = writes[4];
+    writes[5].dstBinding = 5;
+    writes[5].pImageInfo = &finfo;
+    vkUpdateDescriptorSets(vk::device(), 6, writes, 0, nullptr);
     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_vk_moby.pipe_layout, 0, 1, &set, 0, nullptr);
 }
 
@@ -2754,8 +2797,19 @@ void upload_frame() {
     g_frame.uploaded = true;
     if (vk::is_active()) g_frame.uploaded_at = vk::frame_number();
     Level& L = g_level;
+    for (size_t k = 0; k < g_frame.fur_draws.size(); ++k) {
+        Frame& F = g_frame;
+        if (F.fur_draws[k].empty() || F.fur_base[k] != 0) continue;
+        F.fur_base[k] = static_cast<uint32_t>(F.draws.size());
+        F.draws.insert(F.draws.end(), F.fur_draws[k].begin(), F.fur_draws[k].end());
+    }
 
     if (vk::is_active()) {
+        if (!L.fur.empty() && (L.vk_dirty || L.vk_fur.buffer == VK_NULL_HANDLE)) {
+            L.fur.resize(L.verts.size());
+            vk::upload_buffer(L.vk_fur, L.fur.data(), L.fur.size() * 4, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+        }
+        if (!L.fur.empty() && g_vk_moby.fur_volume.image == VK_NULL_HANDLE) make_fur_volume_vk();
         if (L.vk_dirty || L.vk_vbo.buffer == VK_NULL_HANDLE || L.vk_ibo.buffer == VK_NULL_HANDLE) {
             GpuVertex dummy_v{};
             uint32_t dummy_i = 0;
@@ -2783,12 +2837,6 @@ void upload_frame() {
         return;
     }
 
-    for (size_t k = 0; k < g_frame.fur_draws.size(); ++k) {
-        Frame& F = g_frame;
-        if (F.fur_draws[k].empty() || F.fur_base[k] != 0) continue;
-        F.fur_base[k] = static_cast<uint32_t>(F.draws.size());
-        F.draws.insert(F.draws.end(), F.fur_draws[k].begin(), F.fur_draws[k].end());
-    }
     if (L.dirty && !L.fur.empty()) {
         L.fur.resize(L.verts.size());
         if (L.fur_vbo == 0) {
@@ -2926,10 +2974,69 @@ SplitScope::~SplitScope() {
     }
 }
 
+void set_batch_push(MobyVkPush& push, const Key& k) {
+    push.uTme = gs::field(k.prim, 4, 1) != 0 ? 1 : 0;
+    push.uFge = g_mrp_moby_fog != 0 && gs::field(k.prim, 5, 1) != 0 ? 1 : 0;
+    push.uAte = static_cast<int32_t>(gs::field(k.test, 0, 1));
+    push.uAtst = static_cast<int32_t>(gs::field(k.test, 1, 3));
+    push.uAref = static_cast<int32_t>(gs::field(k.test, 4, 8));
+    push.uAfail = static_cast<int32_t>(gs::field(k.test, 12, 2));
+}
+
+// orig: (none) — enhancement: draw_fur's Vulkan draws (`px` the longest hair on the screen, `push` the frame's). The view (set 1) and
+// the vertices are bound; the pipeline, the push constants and set 0 are left to set again
+void draw_fur_vk(const std::vector<const Batch*>& batches, bool split, float px, float longest, MobyVkPush push) {
+    if (g_level.vk_fur.buffer == VK_NULL_HANDLE || g_vk_moby.fur_volume.view == VK_NULL_HANDLE) return;
+    if (g_vk_moby.fur[0] == VK_NULL_HANDLE) {
+        g_vk_moby.fur = {vk::create_shader_module(vk::shaders::kMrpMobyFurVs, sizeof(vk::shaders::kMrpMobyFurVs)),
+                         vk::create_shader_module(vk::shaders::kMrpMobyFurFs, sizeof(vk::shaders::kMrpMobyFurFs)),
+                         vk::create_shader_module(vk::shaders::kMrpMobyFurSplitVs, sizeof(vk::shaders::kMrpMobyFurSplitVs)),
+                         vk::create_shader_module(vk::shaders::kMrpMobyFurSplitFs, sizeof(vk::shaders::kMrpMobyFurSplitFs))};
+    }
+    const fur::Settings& s = fur::settings();
+    const Frame& F = g_frame;
+    const auto& target = vk::current_target();
+    MobyVkPipeKey pk{};
+    pk.fur = true;
+    pk.split_prog = split;
+    pk.depth_test = true;
+    pk.depth_write = true;
+    pk.color_fmt = target.color_view != VK_NULL_HANDLE ? target.color_format : VK_FORMAT_UNDEFINED;
+    pk.depth_fmt = target.depth_view != VK_NULL_HANDLE ? target.depth_format : VK_FORMAT_UNDEFINED;
+    pk.has_stencil = target.stencil_view != VK_NULL_HANDLE;
+    pk.ao_mark = pk.has_stencil && mrp_lighting_vk_ao_marking();
+    VkCommandBuffer cb = vk::cmd();
+    const VkBuffer buffers[2] = {g_level.vk_vbo.buffer, g_level.vk_fur.buffer};
+    const VkDeviceSize offsets[2] = {0, 0};
+    vkCmdBindVertexBuffers(cb, 0, 2, buffers, offsets);
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, get_moby_vk_pipeline(pk));
+    push.uPass = 0;
+    const Batch* last = nullptr;
+    rac::fur::each_shell(px, s.most, [&](int shell_class, float h, float fade) {
+        const size_t c = static_cast<size_t>(shell_class);
+        // (the shader's uFur and uFurLook in the two vectors the world's projection leaves unused: 128 bytes are all there may be)
+        const float shell[4] = {h, longest, s.look.lean, s.look.cell}, look[4] = {s.look.root, s.look.tip, s.look.vary, fade};
+        std::memcpy(push.uFrame, shell, sizeof shell);
+        std::memcpy(push.uXyOff, look, sizeof look);
+        for (const Batch* b : batches) {
+            if (b->fur_count[c] == 0) continue;
+            if (b != last) {
+                bind_moby_vk_set0(cb, b->key.bucket, b->key.sampler, g_mrp_moby_mip != 0 ? 1 : 0);
+                set_batch_push(push, b->key);
+                last = b;
+            }
+            vkCmdPushConstants(cb, g_vk_moby.pipe_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
+            vkCmdDrawIndexedIndirect(cb, g_vk_moby.indirect_alloc.buffer,
+                                     g_vk_moby.indirect_alloc.offset + static_cast<VkDeviceSize>(F.fur_base[c] + b->fur_first[c]) * sizeof(DrawCmd), b->fur_count[c], sizeof(DrawCmd));
+            ++g_st.gl_calls;
+        }
+    });
+}
+
 // orig: (none) — enhancement: the fur (fur.h) of some batches over them, shell by shell from the skin out, each over the ones
 // below. After all of them: a part drawn after its neighbour's shells would be hidden at the seam behind their see-through
 // edges. The depth's test is these batches' own; the program, the texture and the state are left to set again
-void draw_fur(const std::vector<const Batch*>& batches, bool split, int win_w, int win_h, const gs::Viewport* vp) {
+void draw_fur(const std::vector<const Batch*>& batches, bool split, int win_w, int win_h, const gs::Viewport* vp, const MobyVkPush* vk_push = nullptr) {
     const fur::Settings& s = fur::settings();
     const rac::fur::Groom* groom = fur::groom_of(0);
     if (groom == nullptr) return;
@@ -2938,9 +3045,13 @@ void draw_fur(const std::vector<const Batch*>& batches, bool split, int win_w, i
     const float longest = groom->max_length() * s.length;
     const float px = longest * unit * 0.5f * static_cast<float>(vp != nullptr ? vp->h : win_h);
     if (rac::fur::shell_count(px, s.most) == 0) return;
+    const Frame& F = g_frame;
+    if (vk::is_active()) {
+        draw_fur_vk(batches, split, px, longest, *vk_push);
+        return;
+    }
     const FurProg& p = fur_prog(split);
     if (p.prog == 0) return;
-    const Frame& F = g_frame;
     glUseProgram(p.prog);
     set_common_uniforms(p.loc, win_w, win_h, vp);
     glUniform1i(p.loc.tex, 0);
@@ -2959,23 +3070,9 @@ void draw_fur(const std::vector<const Batch*>& batches, bool split, int win_w, i
     glDepthFunc(GL_LEQUAL);
     glDepthMask(GL_TRUE);
     const Batch* last = nullptr;
-    // the classes' shells together, in the order of their height: a see-through edge must not hide a lower one of its neighbour's
-    std::array<int, rac::fur::kLengthClasses> shells{}, next{};
-    for (size_t c = 0; c < shells.size(); ++c) {
-        shells[c] = rac::fur::shell_count(px * rac::fur::length_class_top(static_cast<int>(c)), s.most);
-        next[c] = 1;
-    }
-    for (;;) {
-        size_t c = shells.size();
-        float h = 2.0f;
-        for (size_t i = 0; i < shells.size(); ++i)
-            if (next[i] <= shells[i] && static_cast<float>(next[i]) < h * static_cast<float>(shells[i])) {
-                h = static_cast<float>(next[i]) / static_cast<float>(shells[i]);
-                c = i;
-            }
-        if (c == shells.size()) break;
-        ++next[c];
-        glUniform4f(p.look, s.look.root, s.look.tip, s.look.vary, rac::fur::shell_fade(px * rac::fur::length_class_top(static_cast<int>(c))));
+    rac::fur::each_shell(px, s.most, [&](int shell_class, float h, float fade) {
+        const size_t c = static_cast<size_t>(shell_class);
+        glUniform4f(p.look, s.look.root, s.look.tip, s.look.vary, fade);
         glUniform4f(p.fur, h, longest, s.look.lean, s.look.cell);
         for (const Batch* b : batches) {
             if (b->fur_count[c] == 0) continue;
@@ -2994,7 +3091,7 @@ void draw_fur(const std::vector<const Batch*>& batches, bool split, int win_w, i
             gl_multi_draw_elements(F.draws.data(), F.fur_base[c] + b->fur_first[c], b->fur_count[c]);
             ++g_st.gl_calls;
         }
-    }
+    });
     glActiveTexture(GL_TEXTURE0 + kFurUnit);
     glBindTexture(GL_TEXTURE_3D, 0);
     glActiveTexture(GL_TEXTURE0);
@@ -3002,6 +3099,10 @@ void draw_fur(const std::vector<const Batch*>& batches, bool split, int win_w, i
 
 // orig: (host) the draw itself (the bound framebuffer, the viewport set by the caller)
 // `rt`: only the batches of the moby at that address drawn into a render target (0: the frame's own, those never)
+// (the furred batches' shells drawn before the batch of `k`: one that is blended, writes no depth or comes after the drop shadows)
+bool fur_before(const Key& k, const Key& furred, bool shadows_to_come) {
+    return gs::field(k.zbuf, 32, 1) != 0 || k.own_view || (shadows_to_come && k.deferred) || k.prim != furred.prim || k.alpha != furred.alpha;
+}
 void draw_batches(int win_w, int win_h, const gs::Viewport* vp, bool shadows = false, uint32_t rt = 0) {
     if (vk::is_active()) {
         if (!frame_uploaded()) upload_frame();
@@ -3077,10 +3178,19 @@ void draw_batches(int win_w, int win_h, const gs::Viewport* vp, bool shadows = f
         const VkFormat dfmt = rt_info.depth_view != VK_NULL_HANDLE ? rt_info.depth_format : VK_FORMAT_UNDEFINED;
         const bool has_stencil = rt_info.stencil_view != VK_NULL_HANDLE;
 
+        static std::vector<const Batch*> furred;  // (as OpenGL's below)
+        furred.clear();
+        auto draw_furred = [&] {
+            if (furred.empty()) return;
+            draw_fur(furred, split_prog, win_w, win_h, vp, &push);
+            furred.clear();
+            have = false;
+        };
         for (const Batch& b : F.batches) {
             const Key& k = b.key;
             if (k.caster_only) continue;
             if (k.rt != rt) continue;
+            if (!furred.empty() && fur_before(k, furred[0]->key, !shadows_done)) draw_furred();
             if (rt == 0) own_view(k.own_view);
             if (!shadows_done && k.deferred) draw_shadows();
             {
@@ -3103,12 +3213,7 @@ void draw_batches(int win_w, int win_h, const gs::Viewport* vp, bool shadows = f
                 bind_moby_vk_set0(cb, k.bucket, k.sampler, mm);
             }
             if (!have || k.prim != cur.prim || k.test != cur.test || k.alpha != cur.alpha || k.zbuf != cur.zbuf) {
-                push.uTme = gs::field(k.prim, 4, 1) != 0 ? 1 : 0;
-                push.uFge = g_mrp_moby_fog != 0 && gs::field(k.prim, 5, 1) != 0 ? 1 : 0;
-                push.uAte = static_cast<int32_t>(gs::field(k.test, 0, 1));
-                push.uAtst = static_cast<int32_t>(gs::field(k.test, 1, 3));
-                push.uAref = static_cast<int32_t>(gs::field(k.test, 4, 8));
-                push.uAfail = static_cast<int32_t>(gs::field(k.test, 12, 2));
+                set_batch_push(push, k);
                 gs::DrawState ds{};
                 ds.prim = k.prim;
                 ds.alpha = k.alpha;
@@ -3155,7 +3260,9 @@ void draw_batches(int win_w, int win_h, const gs::Viewport* vp, bool shadows = f
             vkCmdDrawIndexedIndirect(cb, g_vk_moby.indirect_alloc.buffer, g_vk_moby.indirect_alloc.offset + static_cast<VkDeviceSize>(b.first) * sizeof(DrawCmd), b.count,
                                      sizeof(DrawCmd));
             ++g_st.gl_calls;
+            if (b.furred && rt == 0 && zwrite) furred.push_back(&b);
         }
+        draw_furred();
         if (!shadows_done) draw_shadows();
         own_view(false);
         return;
@@ -3242,8 +3349,7 @@ void draw_batches(int win_w, int win_h, const gs::Viewport* vp, bool shadows = f
         const Key& k = b.key;
         if (k.caster_only) continue;  // (the cached mobys outside the view: the shadow maps' only)
         if (k.rt != rt) continue;     // (a render target's mobys, drawn there)
-        if (!furred.empty() && (gs::field(k.zbuf, 32, 1) != 0 || k.own_view || (!shadows_done && k.deferred) || !(k.prim == furred[0]->key.prim && k.alpha == furred[0]->key.alpha)))
-            draw_furred();
+        if (!furred.empty() && fur_before(k, furred[0]->key, !shadows_done)) draw_furred();
         if (rt == 0) own_view(k.own_view);
         if (!shadows_done && k.deferred) draw_shadows();
         {  // the batch's draw commands checked against the buffers they read: one outside them is refused (logged)
