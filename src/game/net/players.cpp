@@ -2287,25 +2287,25 @@ bool player_contacts(PlayerContact kind, uint32_t m, uint32_t scratch, ContactRe
 void contact_replay(bool scene) {
     const char* test = contact_test();
     if (!test || g.ex.empty() || !g.ex.front().placed_now()) return;
-    if (scene ? g.scene_from != 0 : g.ex.front().since_place != 80) return;
-    const int level = lw(0x15ed84);
-    if (level == 15 && !scene) {  // Quartu: the visitor next to Giant Clank's pad (class 1430), the other where it is
+    const auto since = g.ex.front().since_place;
+    if (lw(0x15ed84) == 15 && !scene && (since == 80 || since == 600)) {
+        // Quartu: Giant Clank's pad (class 1451): at 80 the visitor on it (its machine presses Triangle, the test's
+        // RAC1_SIM_EXTRA), at 600 the other (it presses too: refused while the visitor is Giant Clank)
         const int visitor = *test == '1' ? 1 : 2;
+        const int who = since == 80 ? visitor : 3 - visitor;
         uint32_t pad = 0;
         for (auto m = lwu(OV(0x15ffd8)); m < lwu(OV(0x15ffdc)) && !pad; m += kMobySize)
-            if (lh(m + 0xa6) == 1430 && lwu(m + 0x78) != 0 && lbu(m + 0x20) < 4) pad = m;
-        std::printf("[boundary] scene=0 level=15 pad=%x state=%d visitor=%d at=%.1f,%.1f,%.1f item=%d\n", pad, pad ? int(lbu(pad + 0x20)) : -1, visitor,
-                    pad ? lwc1(pad + 0x10) : 0.f, pad ? lwc1(pad + 0x14) : 0.f, pad ? lwc1(pad + 0x18) : 0.f, int(lbu(0x0013d38a)));
+            if (lh(m + 0xa6) == 1451 && lwu(m + 0x78) != 0) pad = m;
+        std::printf("[boundary] scene=0 level=15 pad=%x state=%d hero=%d\n", pad, pad ? int(lbu(pad + 0x20)) : -1, who);
         if (!pad) return;
-        if (lbu(0x0013d38a) == 0) sb(0x0013d38a, 1);  // (Clank's item: the pad wants it)
         const int before = g.upd_player;
-        upd_switch(visitor);
+        upd_switch(who);
         hero_place(pad + 0x10, pad + 0x40, -1, 1);
-        hero_view().pos.x = hero_view().pos.x + 1.0f;
-        std::printf("[boundary] hero=%d form=%d moby=%x health=%d\n", visitor, int(hero_view().form), uint32_t(hero_view().moby), int(hero_view().health));
         upd_switch(before);
         return;
     }
+    if (scene ? g.scene_from != 0 : since != 80) return;
+    const int level = lw(0x15ed84);
     if (level != 6 && level != 10) return;
     const int target = level == 6 ? 1035 : 1301;
     const int visitor = *test == '1' ? 1 : 2;
@@ -4898,7 +4898,7 @@ void stage_hook_body(FrameStage stage, bool after) {
             g.ex.front().since_place % 120 == 0) {  // (the Quartu replay: each hero's form and place)
             const int before = g.upd_player;
             for (auto m = lwu(OV(0x15ffd8)); m < lwu(OV(0x15ffdc)); m += kMobySize)
-                if (lh(m + 0xa6) == 1430 && lwu(m + 0x78) != 0)
+                if (lh(m + 0xa6) == 1451 && lwu(m + 0x78) != 0)
                     std::printf("[giant] pad %x state=%d at=%.1f,%.1f,%.1f\n", m, int(lbu(m + 0x20)), lwc1(m + 0x10), lwc1(m + 0x14), lwc1(m + 0x18));
             for (int n : {1, 2}) {
                 upd_switch(n);
@@ -5448,7 +5448,9 @@ void players_items_shared(bool on, const char* why) {  // (Shared mode: one inve
     g_items_shared = on ? 1 : 0;
     std::fprintf(stderr, "[multihero] one inventory and bolts %s (%s)\n", on ? "on" : "off", why);
 }
+bool g_synced_rules = false;  // (Co-op's rules on: players_synced_rules; players_weapon_holder)
 void players_synced_rules(bool on, const char* why) {
+    g_synced_rules = on;
     // (the variables, when set, win: a run's own choice; S3, docs/multiplayer-modes.md 11. Off: the variables' again, so
     // a session after a Co-op one does not keep its rules)
     if (std::getenv("RAC1_MULTIHERO_SHARED") == nullptr) g_items_shared = on ? 1 : 0;
@@ -5576,6 +5578,40 @@ bool players_quick_open() {
 }
 // orig: (none) — enhancement (players.h)
 int players_in_place() { return g.on == 1 ? g.upd_player : 1; }
+extern bool g_synced_rules;
+int players_weapon_holder(int item) {
+    if (g.on != 1 || !g_synced_rules || !items_shared() || item == 8 || item <= 0 || item >= 0x24) return 0;
+    static constexpr uint8_t kNotWeapons[] = {0x0c, 0x16, 0x1a, 0x1b, 0x1f, 0x20, 0x02, 0x03, 0x04, 0x05, 0x06,
+                                              0x07, 0x1c, 0x1d, 0x1e, 0x21, 0x22, 0x23};  // (progress_map.cpp's kItemIds)
+    for (uint8_t id : kNotWeapons)
+        if (item == id) return 0;
+    constexpr size_t kHand = offsetof(Hero, slots) + 0x48;  // (slot 0's item kind: the item in hand)
+    constexpr size_t kAsked = offsetof(Hero, slot_kinds);
+    for (int n = 1; n <= kMaxPlayers; ++n) {
+        if (n == g.upd_player) continue;
+        const Player* slot = player(n == 1 ? g.upd_player : n);
+        if (slot == nullptr || !slot->placed_now() || slot->gone) continue;
+        const std::vector<uint8_t>& h = slot->ctx[1];
+        int32_t hand, asked, health;
+        std::memcpy(&hand, h.data() + kHand, 4);
+        std::memcpy(&asked, h.data() + kAsked, 4);
+        std::memcpy(&health, h.data() + 0x22a8, 4);
+        if (health > 0 && h[0x20b1] == 0 && (hand == item || asked == item)) return n;
+    }
+    return 0;
+}
+
+int players_other_in_form(int form) {
+    if (g.on != 1) return 0;
+    // (as hero_alive_pos: player 1, when another is in place, in that player's context slot)
+    for (int n = 1; n <= kMaxPlayers; ++n) {
+        if (n == g.upd_player) continue;
+        const Player* slot = player(n == 1 ? g.upd_player : n);
+        if (slot == nullptr || !slot->placed_now() || slot->gone) continue;
+        if (slot->ctx[1][offsetof(Hero, form)] == form) return n;
+    }
+    return 0;
+}
 int players_hero_number(uint32_t moby) {
     if (moby == 0) return 0;
     if (moby == lwu(OV(0x0015ffd8))) return 1;

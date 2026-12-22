@@ -523,7 +523,9 @@ def activity(root, case):
             elif case in GIANT:
                 if i == 0 and visitor == 2:
                     script = "2550:host-free"
-                options.update(GOTO="15@100", MULTIHERO_CONTACT=visitor)
+                # the visitor's machine presses Triangle on the pad, later the other's (refused: one Giant Clank)
+                presses = "2900+8:t" if i == visitor - 1 else "3420+8:t;3520+8:t"
+                options.update(GOTO="15@100", MULTIHERO_CONTACT=visitor, SIM_EXTRA=presses)
             elif case.startswith("flight-"):
                 options.update(GOTO="11@100", MULTIHERO_POKITARU=pilot, GIVE_FRAME=2190, GIVE_ITEMS="7")
             elif case == "movie":

@@ -1,4 +1,5 @@
 // Ported overlay code 0x00200000..0x0020ffff.
+#include <game/net/players.h>
 #include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/enhance/advanced.h>
@@ -2763,7 +2764,10 @@ void hero_slot_update(int32_t k, uint32_t prev) {
     }
     if (k == 0 && (lw(FLAGS) & 0x20) != 0 && hero_view().byte_20a7 == 0) {
         const int32_t cur = hero_view().slots[0].item, want = lw(KIND);
-        if (cur != want && want != 0) {
+        if (cur != want && want != 0 && mp::players_weapon_holder(want) != 0) {
+            // enhancement: multiplayer Co-op: another player holds that weapon (Deadlocked's rule): the choice undone
+            sw(KIND, static_cast<uint32_t>(cur));
+        } else if (cur != want && want != 0) {
             hero_view().slot_kinds[0] = static_cast<uint32_t>(want);
             changed = true;
         }

@@ -136,6 +136,14 @@ int players_hero_number(uint32_t moby);
 // started, and in the moby pass); 1 when only one hero plays. With player N in place, moby 0 is N's hero (players_hero_number
 // names moby 0 player 1's)
 int players_in_place();
+// another placed player (1..4, not the one in place) whose hero is in that form (Hero::form: 1 Clank alone, 2 Giant Clank),
+// 0 for none; 0 when only one hero plays. Quartu's Giant Clank is one moby: a second hero must not board it
+int players_other_in_form(int form);
+// Co-op (one inventory, RAC1_MULTIHERO_SHARED / the synced rules): the weapon `item` (not the wrench, not a gadget or an
+// item: the Gadgets and Items pages' ids) in another placed player's hand or asked for by it: the player (1..4), else 0.
+// As in Deadlocked's co-op a weapon is one player's at a time; free again when that player changes weapon, dies or leaves.
+// 0 when only one hero plays (single player unchanged) and in Shared mode (everyone picks freely)
+int players_weapon_holder(int item);
 // before each game frame (net_game_frame): RAC1_MULTIHERO_DRAW_APART=check's pages opened again and its notes logged
 void players_frame_begin();
 // the desync check's hash while two heroes play over the network (net_play): the simulation's state only, without what
