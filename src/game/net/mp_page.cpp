@@ -1152,7 +1152,8 @@ bool destination_page(Overlay& o, uint8_t packet[6], int mode) {
     }
     if (std::getenv("RAC1_MP_PAGE_SCRIPT")) {
         const char* slot = std::getenv("RAC1_TEST_SESSION_SLOT");
-        if (slot && save_system::choose_slot(std::atoi(slot))) return false;
+        if (slot && !std::strcmp(slot, "-1") && save_system::choose_slot(-1)) return false;
+        if (slot && slot[0] >= '0' && slot[0] <= '4' && !slot[1] && save_system::choose_slot(slot[0] - '0')) return false;
     }
     if (mode != 0) return false;
     const uint32_t pressed = room_keys(packet);

@@ -88,12 +88,12 @@ def pair(root, shared):
             cfg = d / "conf/rac1-native"
             cfg.mkdir(parents=True)
             prefs = dict(zip(KEYS, bytes.fromhex(STYLE[i])))
-            prefs.update(vibration=2*i, adaptive_triggers=i)
+            prefs.update(vibration=2*i, adaptive_triggers=i, voice_language=("en", "it")[i])
             (cfg / "advanced_options.txt").write_text("".join(f"{k} {v}\n" for k, v in prefs.items()))
             (cfg / "graphics_options.txt").write_text(f"grid_menus {i}\n")
             binding = "cross = key:" + ("x" if i else "space") + "\n"
             (d / "controls.txt").write_text(binding)
-            opts = dict(SESSION_MEM=1, NET_TEST_PORT=udp[i], NET_NAME=f"peer{i}", MP_PAGE_SCRIPT=scripts[i],
+            opts = dict(SESSION_MEM=1, LANGUAGE=5*i, NET_TEST_PORT=udp[i], NET_NAME=f"peer{i}", MP_PAGE_SCRIPT=scripts[i],
                         NET_EXEC_TRACE=1, NET_PROFILE_TRACE=1, NET_RULES_EDIT=1, OWN_CAMERA=("0,0,0", "1,1,2")[i],
                         OWN_VOLUME=("800,500", "300,900")[i], CONTROLS_FILE=d / "controls.txt")
             if i:
@@ -132,6 +132,7 @@ def pair(root, shared):
                 if shared:
                     check("joining member 0" in log and "room 1 formed" in log, "missing room change", log)
             prefs = (d / "conf/rac1-native/advanced_options.txt").read_text()
+            check(("voice_language it" if i else "voice_language en") in prefs, "lost voice preference", log)
             check(f"lock_speed {62 if i else 16}\n" in prefs, "lost preferences", log)
         assert events[0] == events[1]
         assert diagnostics[0] == diagnostics[1]
@@ -237,7 +238,18 @@ def saves(d, kill=False):
     before = {p: p.read_bytes() for p in d.rglob("*") if p.is_file()}
     recovery = d / "saves/multiplayer-recovery"
     target = recovery / "save2.r1s"
-    proc = launch(d, 3450, SESSION_MEM=1, NET_TEST_PORT=port(), SESSION_SAVE_AT="2780:2", TEST_SESSION_SLOT=2,
+    if not kill:
+        # Decline via a real Circle edge. Even a completed virtual write
+        # must leave all local slots, including recovery, untouched.
+        skipped = finish(launch(d, 3370, SESSION_MEM=1, NET_TEST_PORT=port(), SESSION_SAVE_AT="2780:2",
+                                TEST_SESSION_SLOT="pad", SIM_EXTRA="2650+3:o", SAVE_FORMAT="card",
+                                MP_PAGE_SCRIPT="2550:host,3300:leave"), d)
+        check("local session destination -1" in skipped and "save done (error 0)" in skipped,
+              "no-save selection failed", skipped)
+        assert not recovery.exists()
+        assert {p: p.read_bytes() for p in (d / "card").rglob("*") if p.is_file()} == before
+    proc = launch(d, 3450, SESSION_MEM=1, NET_TEST_PORT=port(), SESSION_SAVE_AT="2780:2", TEST_SESSION_SLOT="pad",
+                  SIM_EXTRA="2630+3:d;2650+3:d;2670+3:x;2690+3:x",
                   SAVE_FORMAT="r1s" if kill else "card", MP_PAGE_SCRIPT="2550:host,3300:leave")
     if kill:
         try:
