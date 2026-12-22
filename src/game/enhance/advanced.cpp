@@ -977,7 +977,7 @@ bool g_world_pause_off = false;  // (free mode, F5)
 void advanced_world_pause_off(bool off) { g_world_pause_off = off; }
 
 bool advanced_world_paused() {
-    if (!online::session && (g_world_pause_off || mp::players_on())) return false;
+    if (g_world_pause_off || (!online::session && mp::players_on())) return false;
     if (lbu(QS_PAUSE) == 0) return false;
     if (online::coupled && mp::players_quick_open()) return true;
     if ((lwu(0x0013c940 + 0x1c0) & 0x10) == 0) return false;  // triangle held
