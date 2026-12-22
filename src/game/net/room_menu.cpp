@@ -55,8 +55,7 @@ struct Menu {
     int32_t screen = 0;      // (menu_open's: 0 the pause menu, 0xa the map)
     bool open = false, in = false, quit = false, starting = false;
     std::deque<std::vector<uint8_t>> pads;
-    std::vector<uint8_t> vram;
-    gs::LocalMemory::TransferState transfer;
+    gs::LocalMemory::Snapshot video;
     std::vector<Run> runs;
     std::any states[std::size(kStates)];
 } g;
@@ -95,9 +94,7 @@ void states(bool in) {
     for (size_t i = 0; i < std::size(kStates); ++i) kStates[i](in ? nullptr : &g.states[i], in ? &g.states[i] : nullptr);
 }
 void finish() {
-    g.transfer = {};
-    g.vram.clear();
-    g.vram.shrink_to_fit();
+    g.video = {};
     g.runs.clear();
     g.pads.clear();
     for (std::any& s : g.states) s.reset();
@@ -115,8 +112,7 @@ bool start() {
         g.player = 0;
         return false;
     }
-    g.vram = gs::local_memory().bytes();
-    g.transfer = gs::local_memory().transfer_state();
+    g.video = gs::local_memory().snapshot();
     players_context_copy(g.player);
     for (uint32_t i = 0; i < 30; ++i) sound_view().slots[i].state = 0;  // (the world's sounds are the world's)
     profile::menu_begin(true);
@@ -197,7 +193,12 @@ bool room_menu_frame() {
         room_menu_drop("its memory no longer fits the game's");
         return false;
     } else {
-        gs::local_memory().exchange_bytes(g.vram, g.transfer);
+        if (!gs::local_memory().exchange_bytes(g.video)) {
+            ee_ram_aside_swap();
+            snd989_menu_commands(false);
+            room_menu_drop("the graphics memory changed size");
+            return false;
+        }
         states(true);
         profile::menu_begin(false);
     }
@@ -230,7 +231,7 @@ void room_menu_frame_end() {
     // Leave the latest world textures in place between frames, including
     // on a forced close or a repair while the player is still in the menu.
     gs::memory_join();
-    gs::local_memory().exchange_bytes(g.vram, g.transfer);
+    gs::local_memory().exchange_bytes(g.video);
     ee_ram_aside_swap();
     snd989_menu_commands(false);
     if (over) finish();
