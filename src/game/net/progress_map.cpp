@@ -35,7 +35,7 @@ enum Kind : uint16_t {
     kGold = 7,     // the gold weapons 0x13e520[item], OR
     kGain = 8,     // a member's counter of what came in: id = member << 6 | slot (0 the bolts, 1.. ammo[slot]), the max
     kSpend = 9,    //   and of what went out
-    kFlags = 10,   // the story's and the levels' flags: the save's rows below, a byte each: id = level << 20 | row << 12 | offset, OR
+    kStage = 10,   // level item 3001: unseen (0), reached (1), completed (2)
     // the levels' rows kept as rac::world facts (docs/world.md, phase 2): a word each, id = level * the slice's words + word
     kWorld3004 = 11,  // a level's doors and items, kGrow (OR); its working copy 0x15fc88 while it is loaded
     kWorld3005 = 12,  // a level's mobys gone for good, a bit a placement uid, kBits (set and cleared); its working copy 0x1ba4d0
@@ -63,29 +63,18 @@ struct Watched {
     uint16_t kind;
     uint32_t id;
 };
-// kFlags' rows (F0's, 12.1: those seen only set, never cleared): the game's 20, 1004, 1005 and each level's 3001, 4001,
-// 4002 (3004, 3005 and 3006 are the world's facts, below). Their places come from the save's lists once a level is in play
-// (flags_find)
-struct FlagRow {
-    bool level;
-    uint32_t item;
-    uint32_t addr = 0, size = 0;  // (0: not in this disc's lists)
-};
-// (0: a row now a world fact, 3004 / 3005 / 3006; its place kept, so the others' ids are those of the builds before)
-FlagRow g_flag_rows[] = {{false, 20}, {false, 1004}, {false, 1005}, {true, 3001}, {true, 0}, {true, 0}, {true, 0}, {true, 4001}, {true, 4002}};
-constexpr uint32_t kFlagRowMax = 0x200;  // (a row larger is not a set of flags)
-uint32_t flag_addr(uint32_t id) {
-    const uint32_t level = id >> 20, row = (id >> 12) & 0xff, off = id & 0xfff;
-    if (row >= std::size(g_flag_rows)) return 0;
-    const FlagRow& r = g_flag_rows[row];
-    if (r.addr == 0 || off >= r.size) return 0;
-    return r.addr + (r.level ? level * r.size : 0) + off;
-}
-std::vector<Watched>& watched_list() {
-    static std::vector<Watched> w = [] {
+// Keep the existing item 3001 IDs. Game item 20 is the ordered ship list,
+// derived from kVisited. Items 1004/1005 and 4001/4002 are hit/death counts
+// (hero_input.cpp), not objectives to OR into another world's progress.
+constexpr uint32_t kStageAt = 0x0013dd58;
+constexpr uint32_t stage_id(uint32_t level) { return (level << 20) | (3u << 12); }
+constexpr uint32_t kWorldRowMax = 0x200;
+const std::vector<Watched>& watched() {
+    static const std::vector<Watched> w = [] {
         std::vector<Watched> v;
         for (uint32_t i = 0; i < 80; ++i) v.push_back({kGoldBolts, i});
         for (uint32_t i = 0; i < 0x14; ++i) v.push_back({kVisited, i});
+        for (uint32_t i = 0; i < save_items::kLevels; ++i) v.push_back({kStage, stage_id(i)});
         for (uint8_t i : kItemIds) v.push_back({kItems, i});
         for (uint8_t i : kGoodieIds) v.push_back({kGoodies, i});
         for (uint32_t i = 0; i < 30; ++i) v.push_back({kSkill, i});
@@ -100,7 +89,6 @@ std::vector<Watched>& watched_list() {
     }();
     return w;
 }
-const std::vector<Watched>& watched() { return watched_list(); }
 
 // ---- the world's facts (docs/world.md, phase 2): rows 3004, 3005 and 3006 of every level, a word each ----
 using rac::world::Fact;
@@ -138,7 +126,7 @@ void world_make() {
     std::vector<rac::world::Row> rows;
     for (const Want& w : want) {
         save_items::Item it;
-        if (!save_items::find(save_items::List::Level, w.item, it) || it.size == 0 || it.size % 4 != 0 || it.size > kFlagRowMax) {
+        if (!save_items::find(save_items::List::Level, w.item, it) || it.size == 0 || it.size % 4 != 0 || it.size > kWorldRowMax) {
             std::fprintf(stderr, "[free] world: row %u not in this disc's lists: no facts\n", w.item);
             return;
         }
@@ -321,35 +309,13 @@ void world_frame(Progress& progress, unsigned long long game_frame, bool record)
         }
     }
 }
-// the flags' rows found and added to the watched bytes, once (true: added now)
-bool flags_find() {
-    static bool done = false;
-    if (done) return false;
-    save_items::Item it;
-    if (!save_items::find(save_items::List::Game, 20, it)) return false;  // (no lists yet)
-    done = true;
-    uint32_t added = 0;
-    for (uint32_t row = 0; row < std::size(g_flag_rows); ++row) {
-        FlagRow& r = g_flag_rows[row];
-        if (r.item == 0) continue;
-        if (!save_items::find(r.level ? save_items::List::Level : save_items::List::Game, r.item, it) || it.size == 0 ||
-            it.size > kFlagRowMax) {
-            std::fprintf(stderr, "[free] flags: row %u not kept (size %u)\n", r.item, it.size);
-            continue;
-        }
-        r.addr = it.addr, r.size = it.size;
-        for (uint32_t level = 0; level < (r.level ? uint32_t(save_items::kLevels) : 1u); ++level)
-            for (uint32_t off = 0; off < r.size; ++off) watched_list().push_back({kFlags, level << 20 | row << 12 | off}), ++added;
-    }
-    std::fprintf(stderr, "[free] flags: %u bytes of the story's and the levels' flags watched\n", added);
-    world_make();
-    return added != 0;
-}
-// a level's flag of the level played here waits until this machine leaves it (its live state is written over the row then)
-std::map<uint32_t, uint8_t> g_flags_held;
-bool flag_here(uint32_t id) {
-    const uint32_t row = (id >> 12) & 0xff;
-    return row < std::size(g_flag_rows) && g_flag_rows[row].level && (id >> 20) == static_cast<uint32_t>(lw(0x0015ed84));
+// Finish the local visit before applying remote completion to that level.
+std::map<uint32_t, uint8_t> g_held_stages;
+bool stage_here(uint32_t id) { return (id >> 20) == lwu(0x0015ed84); }
+
+uint8_t merge_byte(uint16_t kind, uint8_t a, uint8_t b) {
+    if (kind == kStage) return std::min<uint8_t>(2, std::max(a, b));
+    return static_cast<uint8_t>(a | b);
 }
 
 uint8_t read_byte(uint16_t kind, uint32_t id) {
@@ -362,16 +328,12 @@ uint8_t read_byte(uint16_t kind, uint32_t id) {
         case kCheats: return static_cast<uint8_t>(lbu(kCheatsAt + id));
         case kWeapons: return static_cast<uint8_t>(inventory_view().owned[static_cast<int>(id)]);
         case kGold: return static_cast<uint8_t>(inventory_view().gold[static_cast<int>(id)]);
-        case kFlags: {
-            const uint32_t a = flag_addr(id);
-            return a != 0 ? static_cast<uint8_t>(lbu(a)) : 0;
-        }
+        case kStage: return static_cast<uint8_t>(lbu(kStageAt + (id >> 20)));
         default: return 0;
     }
 }
 
 bool known(uint16_t kind, uint32_t id) {
-    if (kind == kFlags) return flag_addr(id) != 0;
     for (const Watched& w : watched())
         if (w.kind == kind && w.id == id) return true;
     return false;
@@ -416,7 +378,7 @@ void gold_bolt_live(uint32_t id) {
 // scene), and which in a room is this machine's alone until the room applies the event at its tick (run f6b2 on
 // 361100c: the poking guest retired the bolt 22 ticks before the room did, out of sync)
 void set_byte(uint16_t kind, uint32_t id, uint8_t value, bool live = true) {
-    const uint8_t now = read_byte(kind, id), want = static_cast<uint8_t>(now | value);
+    const uint8_t now = read_byte(kind, id), want = merge_byte(kind, now, value);
     if (want == now) return;
     switch (kind) {
         case kGoldBolts:
@@ -440,15 +402,30 @@ void set_byte(uint16_t kind, uint32_t id, uint8_t value, bool live = true) {
             inventory_view().given[static_cast<int>(id)] = 1;
             break;
         case kGold: inventory_view().gold[static_cast<int>(id)] = want; break;
-        case kFlags:
-            if (flag_here(id)) {  // (the level played here: when it is left)
-                g_flags_held[id] |= value;
-            } else if (const uint32_t a = flag_addr(id); a != 0) {
-                sb(a, want);
-            }
+        case kStage:
+            if (stage_here(id)) g_held_stages[id] = std::max(g_held_stages[id], want);
+            else sb(kStageAt + (id >> 20), want);
             break;
         default: break;
     }
+}
+
+// A guest can bring a different unlock order, including destinations
+// absent from this campaign. Keep valid entries in their original order,
+// then fill gaps from the final flags. Subsequent unlocks append normally.
+void rebuild_ship_order() {
+    constexpr uint32_t order = 0x0013d510;
+    constexpr uint32_t count = 20;
+    bool listed[count]{};
+    uint32_t kept = 0;
+    auto keep = [&](uint32_t level) {
+        if (!level || level >= count || listed[level] || !lbu(kVisitedAt + level)) return;
+        listed[level] = true;
+        sw(order + kept++ * 4, level);
+    };
+    for (uint32_t i = 0; i < count; ++i) keep(lwu(order + i * 4));
+    for (uint32_t level = 1; level < count; ++level) keep(level);
+    for (; kept < count; ++kept) sw(order + kept * 4, 0);
 }
 
 // a byte written to exactly `value` (F3e's replace: bits cleared too); planets and items through their own stores
@@ -462,9 +439,7 @@ void put_byte(uint16_t kind, uint32_t id, uint8_t value) {
         case kCheats: sb(kCheatsAt + id, value); break;
         case kWeapons: inventory_view().owned[static_cast<int>(id)] = value; break;
         case kGold: inventory_view().gold[static_cast<int>(id)] = value; break;
-        case kFlags:
-            if (const uint32_t a = flag_addr(id); a != 0 && !flag_here(id)) sb(a, value);
-            break;
+        case kStage: sb(kStageAt + (id >> 20), value); break;
         default: break;
     }
 }
@@ -542,7 +517,7 @@ void progress_map_apply(uint16_t kind, uint32_t id, uint64_t value, unsigned lon
 
 std::vector<Merge> progress_kinds() {
     std::vector<Merge> k(kKinds, Merge::kOr);
-    k[kGain] = k[kSpend] = Merge::kMax;
+    k[kGain] = k[kSpend] = k[kStage] = Merge::kMax;
     k[kWorld3005] = Merge::kBits;  // (the rows' rules, docs/world.md: 3004 and 3006 only grow, 3005's bits go back too)
     return k;
 }
@@ -602,6 +577,7 @@ bool progress_map_set_state(const std::vector<uint8_t>& b) {
 }
 
 void progress_map_reset() {
+    g_held_stages.clear();
     g.shadow.assign(watched().size(), 0);
     g_world.based = g_world.given = false;
     g.stats = {};
@@ -701,7 +677,7 @@ void progress_map_frame(Progress& progress, unsigned long long game_frame, bool 
         if (const char* v = std::getenv("RAC1_PROGRESS_POKE")) {
             unsigned long long f = 0;
             unsigned k = 0, id = 0, val = 0;
-            if (std::sscanf(v, "%llu:%u:%u:%u", &f, &k, &id, &val) == 4 && (k == kFlags || known(static_cast<uint16_t>(k), id)) && val != 0) {
+            if (std::sscanf(v, "%llu:%u:%u:%u", &f, &k, &id, &val) == 4 && known(static_cast<uint16_t>(k), id) && val != 0) {
                 g.poke_at = f;
                 g.poke_kind = static_cast<uint16_t>(k);
                 g.poke_id = id;
@@ -713,21 +689,21 @@ void progress_map_frame(Progress& progress, unsigned long long game_frame, bool 
     }
     if (g.shadow.size() != watched().size()) progress_map_reset();
     if (!in_play()) return;
-    if (flags_find()) g.shadow.resize(watched().size(), 0);  // (the flags' bytes from now: what is set here is recorded as new)
+    world_make();
     if (g_world.facts && !g.replace && !g_world.given) {  // (the session's host: its facts are the session's)
         world_base();
         world_give(progress);
         g_world.given = true;
     }
-    if (!g_flags_held.empty()) {  // (the flags of a level left since: on its row now)
-        for (auto it = g_flags_held.begin(); it != g_flags_held.end();) {
-            if (flag_here(it->first)) {
+    if (!g_held_stages.empty()) {
+        for (auto it = g_held_stages.begin(); it != g_held_stages.end();) {
+            if (stage_here(it->first)) {
                 ++it;
                 continue;
             }
-            set_byte(kFlags, it->first, it->second);
-            std::fprintf(stderr, "[free] game frame %llu: flag %08x of a level left applied now\n", game_frame, it->first);
-            it = g_flags_held.erase(it);
+            set_byte(kStage, it->first, it->second);
+            std::fprintf(stderr, "[free] game frame %llu: stage %08x of a level left applied now\n", game_frame, it->first);
+            it = g_held_stages.erase(it);
         }
     }
     const auto& w = watched();
@@ -738,7 +714,16 @@ void progress_map_frame(Progress& progress, unsigned long long game_frame, bool 
         for (size_t i = 0; i < w.size(); ++i) {
             const auto want = static_cast<uint8_t>(progress.value(w[i].kind, w[i].id));
             const uint8_t now = read_byte(w[i].kind, w[i].id);
-            if (now != want) {
+            if (w[i].kind == kStage) {
+                // Keep a currently occupied planet reached until departure.
+                const bool here = stage_here(w[i].id);
+                const uint8_t local = here && (want < 2 || now < 2) ? 1 : std::min<uint8_t>(want, 2);
+                if (now != local) {
+                    put_byte(kStage, w[i].id, local);
+                    ++changed;
+                }
+                if (here && local < want) g_held_stages[w[i].id] = 2;
+            } else if (now != want) {
                 // (its own bits out; but the planet it stands on stays visited: the ship's map and the level's own state need it)
                 const bool here = w[i].kind == kVisited && static_cast<int32_t>(w[i].id) == lw(0x0015ed84);
                 if ((now & ~want) != 0 && !here) put_byte(w[i].kind, w[i].id, static_cast<uint8_t>(now & want));
@@ -747,6 +732,7 @@ void progress_map_frame(Progress& progress, unsigned long long game_frame, bool 
             }
             g.shadow[i] = read_byte(w[i].kind, w[i].id);
         }
+        rebuild_ship_order();
         world_take_session(progress);
         ProgressEvent drop;
         while (apply && progress.poll(drop)) {}  // (what the state already held, polled: applied above)
@@ -791,20 +777,19 @@ void progress_map_frame(Progress& progress, unsigned long long game_frame, bool 
     // this machine's growth since the last look
     for (size_t i = 0; i < w.size(); ++i) {
         uint8_t now = read_byte(w[i].kind, w[i].id);
-        // a byte without some of the campaign's bits (a save loaded: the slot's own older progress; a level's load that
-        // wrote its rows) gets them back, as an event from another machine would give them (multiplayer-modes.md 12.6). Only
-        // when the byte changed since the last look: one try (a give the game refuses here is not tried each frame)
+        // Reapply a missing unlock or a more advanced stage once after
+        // a save or a level load replaces the local row.
         const auto merged = static_cast<uint8_t>(progress.value(w[i].kind, w[i].id));
-        if (apply && progress.synced() && now != g.shadow[i] && (now & merged) != merged) {
+        if (apply && progress.synced() && now != g.shadow[i] && merge_byte(w[i].kind, now, merged) != now) {
             set_byte(w[i].kind, w[i].id, merged);
             ++g.stats.reapplied;
             std::fprintf(stderr, "[free] game frame %llu: re-applied kind %u id %u value %u (the byte had %u: a save loaded)\n",
                          game_frame, w[i].kind, w[i].id, merged, now);
             now = read_byte(w[i].kind, w[i].id);
         }
-        const uint8_t grown = static_cast<uint8_t>(now & ~g.shadow[i]);
+        const bool grown = merge_byte(w[i].kind, g.shadow[i], now) != g.shadow[i];
         g.shadow[i] = now;
-        if (grown == 0) continue;
+        if (!grown) continue;
         if (progress.record(w[i].kind, w[i].id, now)) {
             ++g.stats.recorded;
             std::fprintf(stderr, "[free] game frame %llu: recorded kind %u id %u value %u\n", game_frame, w[i].kind, w[i].id, now);
