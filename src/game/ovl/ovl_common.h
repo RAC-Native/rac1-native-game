@@ -227,5 +227,13 @@ inline void ee_stack_free(uint32_t n) {  // (the bytes cleared: no leftovers for
     }
     ee_stack_ptr() += m;
 }
+// enhancement (host): the text a drawing shows in place of the game's string `s` (an address in EE memory), for a game over
+// the network in its host's language: this machine's own language's string of the same text (net_play.cpp lang_*). Null,
+// the original: the string itself. Only the drawing's primitives ask (text_width, text_draw, text_draw_f, text_box)
+extern uint32_t (*g_text_shown_hook)(uint32_t s);
+// and at a level's load, after its text table's copy (level_load.cpp): the header with every language's block. Null: nothing
+extern void (*g_texts_loaded_hook)(uint32_t header, uint32_t table, int32_t count);
+inline uint32_t text_shown(uint32_t s) { return g_text_shown_hook != nullptr ? g_text_shown_hook(s) : s; }
+
 }  // namespace rac1
 #endif

@@ -17,6 +17,8 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <runtime/level/host_layout.h>
+#include <string>
 #include <thread>
 #include <cstdio>
 #include <ctime>
@@ -62,6 +64,13 @@
 #include <runtime/ee/ee_thread.h>
 #include <runtime/ee/ee_timer.h>
 #include "wire_le.h"  // (the messages' numbers little-endian on every machine)
+#include <game/enhance/voice_language.h>  // (voice_session_own: the session's language)
+#include <mutex>
+#include <unordered_map>
+namespace rac1 {
+extern uint32_t (*g_text_shown_hook)(uint32_t s);  // (game/ovl/ovl_common.h: the texts a drawing shows)
+extern void (*g_texts_loaded_hook)(uint32_t header, uint32_t table, int32_t count);  // (and the level's load)
+}
 #if defined(__linux__) && defined(__GLIBC__)
 #include <csignal>
 #include <execinfo.h>
@@ -416,6 +425,154 @@ bool travel_on() {
 bool travel_to(int32_t level);  // (below, with transfer_quiet)
 
 void chat_hist_take_locked();  // (the chat's history, below)
+// ---- the session's language (Daino 22/12: machines of different languages play together) ----
+// The language word 0x15ed88 decides what the levels load (their text block, copied into EE memory before the rest of the
+// level's data: another language, another memory) and what the game's code reads by it. So a game over the network runs
+// in its host's language on every machine: a guest takes the host's word (free: from the host's directory entry, before
+// its levels load; Co-op: with the host's state), and its own language goes on for its voices (voice_session_own: the
+// Voice row's "same as the text" is this machine's own). At the session's end its own word comes back. The texts are the
+// host's in the simulation, and this machine's own on its screen (own_text)
+int32_t g_lang_own = -1;  // this machine's own language while a session runs (-1: none)
+// The texts a drawing shows: the level's text table (0x15f660, 0x17943c records of 16 bytes: +0 the string, +4 the id) is
+// the session's language, copied at the level's load from its header (each language's block: a count, a size, then its
+// records, their strings' offsets from the block). The header is gone after the load (the level's data on it), so the
+// load gives this machine's own block of the same level (own_texts_loaded: kept here, by id; and at the session's start
+// the table in place, still this machine's own). A string of the table drawn shows the own one of the same id, written
+// at each drawing into a ring above the game's 32 MB (host_layout::OWN_TEXTS: no desync hash, a state received
+// overwrites it only between drawings). No own string, or another level's: the session's, as the original
+struct OwnTexts {
+    int32_t count = -1;                                // the table they are from (its records)
+    uint32_t level = ~0u;                              // the level they are for (another language: another count)
+    std::unordered_map<int32_t, std::string> by_id;    // this machine's own strings
+    uint32_t sig_base = 0, sig_first = 0, sig_last = 0;  // the table in place when `ids` was made
+    int32_t sig_count = -1;
+    std::unordered_map<uint32_t, int32_t> ids;         // the table in place: a string -> its id
+    uint32_t ring = 0;                                 // where the next string goes in OWN_TEXTS
+};
+OwnTexts g_own_texts;
+std::mutex g_own_texts_lock;  // (the drawing may run beside the game's thread)
+std::string ee_string(uint32_t a) {
+    std::string t;
+    const uint32_t ram = ee_ram_size();
+    while (a < ram && t.size() < 0x800) {
+        const uint8_t c = static_cast<uint8_t>(lbu(a++));
+        if (c == 0) break;
+        t.push_back(static_cast<char>(c));
+    }
+    return t;
+}
+void own_texts_note(int32_t count, std::unordered_map<int32_t, std::string>&& by_id, const char* from) {
+    const std::lock_guard<std::mutex> hold(g_own_texts_lock);
+    g_own_texts.count = count;
+    g_own_texts.level = ee_read<uint32_t>(kLevelWord);
+    g_own_texts.by_id = std::move(by_id);
+    g_own_texts.sig_count = -1;
+    std::printf("[net] the texts shown in this machine's own language %d: %zu strings (%s, the table's %d records, level %u)\n", g_lang_own,
+                g_own_texts.by_id.size(), from, count, g_own_texts.level);
+    std::fflush(stdout);
+}
+// the level's load (level_load.cpp, after the table's copy): this machine's own block from the header
+void own_texts_loaded(uint32_t header, uint32_t table, int32_t count) {
+    (void)table;
+    const int32_t own = g_lang_own;
+    const uint32_t ram = ee_ram_size();
+    if (own < 0 || own > 5 || header == 0 || header + 0x30 >= ram) return;
+    std::unordered_map<int32_t, std::string> by_id;
+    const uint32_t b = header + lwu(header + 0x10 + static_cast<uint32_t>(own) * 4);
+    const int32_t n = b + 8 < ram ? lw(b) : 0;
+    for (int32_t j = 0; j < n && j < 0x4000; ++j) {
+        const uint32_t r = b + 8 + static_cast<uint32_t>(j) * 16;
+        if (r + 16 > ram) break;
+        by_id[lw(r + 4)] = ee_string(b + lwu(r));
+    }
+    own_texts_note(count, std::move(by_id), "the level's load");
+}
+// the session's start: the table in place is this machine's own language
+void own_texts_from_table() {
+    const uint32_t base = lwu(ovl_xlate_data(0x0015f660u));
+    const int32_t count = lw(ovl_xlate_data(0x0017943cu));
+    if (count <= 0 || count >= 0x4000 || base == 0 || base + static_cast<uint32_t>(count) * 16 > ee_ram_size()) return;
+    std::unordered_map<int32_t, std::string> by_id;
+    for (int32_t i = 0; i < count; ++i) by_id[lw(base + static_cast<uint32_t>(i) * 16 + 4)] = ee_string(lwu(base + static_cast<uint32_t>(i) * 16));
+    own_texts_note(count, std::move(by_id), "the table in place");
+}
+uint32_t own_text(uint32_t s) {
+    const int32_t own = g_lang_own, session = lw(0x0015ed88);
+    if (own < 0 || own == session) return s;
+    const std::lock_guard<std::mutex> hold(g_own_texts_lock);
+    OwnTexts& o = g_own_texts;
+    const uint32_t base = lwu(ovl_xlate_data(0x0015f660u));
+    const int32_t count = lw(ovl_xlate_data(0x0017943cu));
+    if (ee_read<uint32_t>(kLevelWord) != o.level || count <= 0 || count >= 0x4000 || o.by_id.empty()) return s;
+    const uint32_t first = lwu(base), last = lwu(base + static_cast<uint32_t>(count - 1) * 16);
+    if (base != o.sig_base || count != o.sig_count || first != o.sig_first || last != o.sig_last) {
+        o.sig_base = base, o.sig_count = count, o.sig_first = first, o.sig_last = last;
+        o.ids.clear();
+        for (int32_t i = 0; i < count; ++i) o.ids.emplace(lwu(base + static_cast<uint32_t>(i) * 16), lw(base + static_cast<uint32_t>(i) * 16 + 4));
+    }
+    const auto i = o.ids.find(s);
+    if (i == o.ids.end()) return s;
+    const auto t = o.by_id.find(i->second);
+    if (t == o.by_id.end() || t->second.empty()) return s;
+    const uint32_t need = static_cast<uint32_t>(t->second.size()) + 1;
+    if (o.ring + need > host_layout::OWN_TEXTS_SIZE) o.ring = 0;
+    const uint32_t at = host_layout::OWN_TEXTS + o.ring;
+    for (uint32_t k = 0; k + 1 < need; ++k) sb(at + k, static_cast<uint8_t>(t->second[k]));
+    sb(at + need - 1, 0);
+    o.ring = (o.ring + need + 15) & ~15u;
+    static int s_told = 0;
+    if (s_told < 4) {
+        ++s_told;
+        std::printf("[net] a text shown in this machine's own language: id %d \"%.40s\" for \"%.40s\"\n", i->second, t->second.c_str(),
+                    ee_string(s).c_str());
+        std::fflush(stdout);
+    }
+    return at;
+}
+
+// (testing: RAC1_TEST_OWN_LANGUAGE=N, alone too: the texts drawn in language N, the game's own staying)
+struct OwnTextsTest {
+    OwnTextsTest() {
+        if (const char* v = std::getenv("RAC1_TEST_OWN_LANGUAGE"); v != nullptr && *v != 0) {
+            g_lang_own = std::atoi(v);
+            g_text_shown_hook = own_text;
+            g_texts_loaded_hook = own_texts_loaded;
+        }
+    }
+} g_own_texts_test;
+
+void lang_start() {
+    if (g_lang_own >= 0) return;
+    g_lang_own = lw(0x0015ed88);
+    voice_session_own(g_lang_own);
+    own_texts_from_table();
+    g_text_shown_hook = own_text;
+    g_texts_loaded_hook = own_texts_loaded;
+}
+void lang_take(int32_t host) {
+    if (host < 0 || host > 5 || g_lang_own < 0 || lw(0x0015ed88) == host) return;
+    std::printf("[net] the session's language: the host's %d here (this machine's own %d for its voices, back at the end)\n",
+                static_cast<int>(host), static_cast<int>(g_lang_own));
+    std::fflush(stdout);
+    sw(0x0015ed88, static_cast<uint32_t>(host));
+}
+void lang_end() {
+    if (g_lang_own < 0) return;
+    if (lw(0x0015ed88) != g_lang_own) {
+        std::printf("[net] the session's language: this machine's own %d again\n", static_cast<int>(g_lang_own));
+        std::fflush(stdout);
+        sw(0x0015ed88, static_cast<uint32_t>(g_lang_own));
+    }
+    voice_session_own(-1);
+    g_text_shown_hook = nullptr;
+    g_texts_loaded_hook = nullptr;
+    {
+        const std::lock_guard<std::mutex> hold(g_own_texts_lock);
+        g_own_texts = OwnTexts{};
+    }
+    g_lang_own = -1;
+}
+
 void reset_locked() {
     // (the session over while in a room of a free game: the room's end first, this machine's own hero as player 1 and the
     // room's other heroes retired. Without it they stayed on: a second Clank placed at the next level's load, offline, and
@@ -424,6 +581,7 @@ void reset_locked() {
         if (g.room_end_why.empty()) g.room_end_why = "the session ended";
         room_end_now(g.game_frame);
     }
+    lang_end();
     if (g.chat_owner == nullptr) chat_hist_take_locked();
     g.phase = Phase::kOff;
     g.session = nullptr;
@@ -2041,6 +2199,7 @@ void net_play_start(Session& session, NetDriver driver, bool drop_in, bool indep
     keepalive_start();
     std::lock_guard<std::mutex> lock(g.mutex);
     reset_locked();
+    lang_start();
     g_guest_over = false;  // (joined again: not over)
     g.session = &session;
     if (g.chat != nullptr && g.chat_session == &session) {  // (the lobby's, made when its session was: its lines come with it)
@@ -2185,7 +2344,11 @@ void presence_frame(unsigned long long game_frame) {
     // (its room and whether it hosts it: info[0], F4b)
     g.presence->set(g.room, loading ? -1 : ee_read<int32_t>(kLevelWord),
                     static_cast<uint8_t>(std::min<uint32_t>(ee_read<uint32_t>(ovl_xlate_data(0x0015f5c4u)), 0xff)),
-                    {static_cast<uint8_t>(g.room != 0 && lead() ? 1 : 0)});
+                    {static_cast<uint8_t>(g.room != 0 && lead() ? 1 : 0), static_cast<uint8_t>(lw(0x0015ed88) + 1)});
+    // (info[1]: the language + 1. A guest plays in the host's: taken before its levels load, the session's language)
+    if (g.session != nullptr && !g.session->is_host())
+        if (const PresenceEntry* const h = g.presence->find(kHostMember); h != nullptr && h->info.size() >= 2 && h->info[1] != 0)
+            lang_take(static_cast<int32_t>(h->info[1]) - 1);
     if (g.presence->version() == g.presence_logged) return;
     g.presence_logged = g.presence->version();
     std::fprintf(stderr, "[free] game frame %llu: where everyone is (version %u):", game_frame, g.presence_logged);

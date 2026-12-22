@@ -44,6 +44,10 @@ bool voice_japanese_available();
 // orig: (none) — the voice language now (a game language code): the choice, or the text language 0x15ed88 for "the same"
 // (and for Japanese without the Japanese disc)
 uint32_t voice_language();
+// orig: (none) — a game over the network plays in its host's language (0x15ed88, net_language.h): this machine's own
+// language kept here meanwhile, the voices' when the choice is "the same as the text" (-1: none, the game alone)
+void voice_session_own(int32_t language);
+int32_t voice_session_own_language();  // (-1: no session)
 
 // The voice sites: the sector the game would play (`text_lsn`, the text language's) and what the voice language plays
 // instead (`text_lsn` itself when the voice is the text's, or the voice has no such line).

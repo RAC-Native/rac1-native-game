@@ -12,6 +12,9 @@
 
 namespace rac1 {
 
+uint32_t (*g_text_shown_hook)(uint32_t s) = nullptr;  // (ovl_common.h)
+void (*g_texts_loaded_hook)(uint32_t header, uint32_t table, int32_t count) = nullptr;
+
 namespace {
 constexpr OvConst<0x001611c0u> CUR{};
 // orig: (helper) a sign-extended word shifted left (the 64-bit dsll of the originals)
@@ -115,6 +118,7 @@ void glyph_sprite_f(int32_t u, int32_t v, int32_t tw, int32_t th, uint64_t colou
 // float positions: colour codes 8..15, accents, the wide grey glyphs below 0x20).
 // orig: 0x001fb4f0
 void text_draw_f(uint64_t colour, uint32_t s, int32_t n, uint64_t tex0, uint32_t t, float x, float y, float scale) {
+    s = text_shown(s);  // enhancement (null: the original)
     if (lw(OV(0x0015f460)) == 0) sw(OV(0x0016c838), static_cast<uint32_t>(colour));
     const float g16 = scale * 16.0f;
     if (n == 0 || lbu(s) == 0) return;
@@ -174,6 +178,7 @@ void text_box_set(uint32_t b, int32_t top, int32_t bottom, int32_t left, int32_t
 // back to the first when that adds lines), each line in its colour code; clipped to the box.
 // orig: 0x001fbf48
 void text_box(uint32_t b, uint64_t colour, uint32_t s, int32_t n, uint64_t tex0, uint32_t t) {
+    s = text_shown(s);  // enhancement (null: the original)
     // the original's frame: the lines' starts +0, ends +0x40, colour codes +0x80 (halfwords), the
     // colour +0xc0, TEX0 +0xc8, the full width +0xd0
     const uint32_t f = ee_stack_alloc(0xe0);

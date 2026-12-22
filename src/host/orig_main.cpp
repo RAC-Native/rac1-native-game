@@ -4267,7 +4267,10 @@ int main(int argc, char** argv) {
                 // the game's frame on the EE thread's coroutine (ADR 0012): a vsync wait inside a blocking loop (the screen fade
                 // 0x1f9838) suspends it, this host frame shows that frame and the next one resumes it (the lambda not called again)
                 if (!ee_thread_suspended()) g_mode_at_update = boot_active() ? -100 : lw(OV(0x0015f5c4));
-                rac1::host_language::note(lwu(0x0015ed88));  // (a language chosen in the game: kept as the console's)
+                {  // (a language chosen in the game: kept as the console's; in a session the host's is in the word, this machine's own is kept)
+                    const int32_t own = rac1::voice_session_own_language();
+                    rac1::host_language::note(own >= 0 ? static_cast<uint32_t>(own) : lwu(0x0015ed88));
+                }
                 const int prof_code = rac1::prof::begin(rac1::prof::kGameCode);
                 ee_thread_run([&] {
                     if (exiting) {  // the level exit's loops (the loading screen, the load), then the new level

@@ -227,6 +227,7 @@ uint32_t gameplay_load(int32_t level) {
             for (int32_t i = 0; i < lw(OV(0x0017943c)); ++i, e += 0x10) sw(e, lwu(e) + base - 8);
         }
         corrected_texts_patch(lwu(OV(0x0015f660)), lw(OV(0x0017943c)), lw(0x0015ed88));  // enhancement (off: nothing)
+        if (g_texts_loaded_hook != nullptr) g_texts_loaded_hook(H, lwu(OV(0x0015f660)), lw(OV(0x0017943c)));  // enhancement (null: nothing)
         s8 = align64(s8 + size);
     }
     fixes102_level_load();  // enhancement: 1.02 Fixes' Glove of Doom ring cleared (off: nothing)
