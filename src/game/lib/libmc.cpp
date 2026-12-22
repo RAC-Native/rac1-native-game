@@ -100,6 +100,7 @@ bool resolve(const std::string& name, std::string& out) {
         while (i <= s.size()) {
             const size_t j = s.find('/', i);
             const std::string p = s.substr(i, j == std::string::npos ? std::string::npos : j - i);
+            if (p.find_first_of("\\:") != std::string::npos) return false;
             if (p == "..") {
                 if (parts.empty()) return false;
                 parts.pop_back();
@@ -150,9 +151,8 @@ int32_t used_clusters() {
 fs::path host_path(const std::string& p) { return fs::path(g_card.host) / p; }
 
 // orig: (host) the file as the card has it
-bool host_write(const std::string& p) {
+bool host_write(const std::string& p, const Entry& e) {
     if (g_card.host.empty()) return true;
-    const Entry& e = g_card.entries[p];
     // (through a temporary file renamed over the old one: a crash or a full disk during a save never leaves half a file)
     if (!platform::write_file_replace(host_path(p), e.data.data(), e.data.size())) {
         std::fprintf(stderr, "[memcard] cannot write %s\n", host_path(p).string().c_str());
@@ -162,10 +162,13 @@ bool host_write(const std::string& p) {
 }
 
 // orig: (host)
-void host_mkdir(const std::string& p) {
-    if (g_card.host.empty()) return;
+bool host_mkdir(const std::string& p) {
+    if (g_card.host.empty()) return true;
     std::error_code ec;
     fs::create_directories(host_path(p), ec);
+    if (!ec) return true;
+    std::fprintf(stderr, "[memcard] cannot make %s\n", host_path(p).string().c_str());
+    return false;
 }
 
 // orig: (host)
@@ -255,21 +258,22 @@ int32_t do_open(int32_t port, int32_t slot, const std::string& name, int32_t mod
     if ((mode & 0x40) != 0) {  // a directory made
         if (it != g_card.entries.end()) return NOT_FOUND;
         if (used_clusters() + 1 > CLUSTERS) return NO_ROOM;
+        if (!host_mkdir(p)) return DENIED;
         Entry e;
         e.dir = true;
         e.order = g_card.next_order++;
         e.created = e.modified = card_now();
         g_card.entries[p] = e;
-        host_mkdir(p);
         return 0;
     }
     if (it == g_card.entries.end()) {
         if ((mode & 0x200) == 0) return NOT_FOUND;
         Entry e;
-        e.order = g_card.next_order++;
+        e.order = g_card.next_order;
         e.created = e.modified = card_now();
-        it = g_card.entries.emplace(p, e).first;
-        host_write(p);
+        if (!host_write(p, e)) return DENIED;
+        ++g_card.next_order;
+        it = g_card.entries.emplace(p, std::move(e)).first;
     } else if (it->second.dir) {
         return DENIED;
     }
@@ -361,7 +365,12 @@ int32_t mc_write(int32_t fd, uint32_t buf, int32_t size) {
     OpenFile* f = file_of(fd);
     if (f == nullptr) return post(6, g_card.present ? NOT_FOUND : NO_CARD);
     if ((f->mode & 2) == 0) return post(6, DENIED);
-    Entry& e = g_card.entries[f->path];
+    // Stage disk-backed changes until replacement succeeds. A virtual
+    // session card has no fallible host operation and can write in place.
+    Entry& file = g_card.entries[f->path];
+    Entry staged;
+    if (!g_card.host.empty()) staged = file;
+    Entry& e = g_card.host.empty() ? file : staged;
     const uint32_t n = size <= 0 ? 0u : static_cast<uint32_t>(size);
     const size_t end = static_cast<size_t>(f->pos) + n;
     if (end > e.data.size()) {
@@ -375,9 +384,10 @@ int32_t mc_write(int32_t fd, uint32_t buf, int32_t size) {
         for (uint32_t i = 0; i < n; ++i) h = (h ^ e.data[f->pos + i]) * 0x01000193u;
         trace(0x60, h);
     }
-    f->pos += n;
     e.modified = card_now();
-    host_write(f->path);
+    if (!host_write(f->path, e)) return post(6, DENIED);
+    if (!g_card.host.empty()) file = std::move(staged);
+    f->pos += n;
     return post(6, static_cast<int32_t>(n));
 }
 
@@ -575,15 +585,17 @@ bool mc_card_file_write(const std::string& path, const std::vector<uint8_t>& dat
     if (!g_card.present || !g_card.formatted) return false;
     std::string p;
     if (!resolve("/" + path, p) || p.empty() || !dir_exists(parent_of(p))) return false;
-    Entry& e = g_card.entries[p];
-    if (e.dir) return false;
-    if (e.order == 0) {
-        e.order = g_card.next_order++;
-        e.created = card_now();
-    }
-    e.modified = card_now();
-    e.data = data;
-    return host_write(p);
+    const auto it = g_card.entries.find(p);
+    if (it != g_card.entries.end() && it->second.dir) return false;
+    Entry next;
+    next.modified = card_now();
+    next.created = it == g_card.entries.end() ? next.modified : it->second.created;
+    next.order = it == g_card.entries.end() ? g_card.next_order : it->second.order;
+    next.data = data;
+    if (!host_write(p, next)) return false;
+    if (it == g_card.entries.end()) ++g_card.next_order;
+    g_card.entries[p] = std::move(next);
+    return true;
 }
 
 // orig: (host)
@@ -690,11 +702,14 @@ bool mc_net_store(const std::string& dir, int slot, const std::vector<uint8_t>& 
         dir.find_first_of("/\\:") != std::string::npos || slot < 0 || slot >= 5) return false;
     std::swap(g_card, g_net_saved);
     if (!dir_exists(dir) && !g_card.entries.count(dir)) {
+        if (!host_mkdir(dir)) {
+            std::swap(g_card, g_net_saved);
+            return false;
+        }
         auto& e = g_card.entries[dir];
         e.dir = true;
         e.order = g_card.next_order++;
         e.created = e.modified = card_now();
-        host_mkdir(dir);
     }
     const auto base = dir + "/save" + std::to_string(slot);
     const bool ok = mc_card_file_write(base + ".bin", bin) && mc_card_file_write(base + ".pc", pc);

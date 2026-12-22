@@ -519,6 +519,10 @@ endif()
 #      formats only, no game), with the host unit tests (RAC1_UNIT_TESTS) ----
 #   ./build/tests/save_system_test [--tmp <folder>] [--card <a copy of the card folder's game directory>]
 if(RAC1_UNIT_TESTS)
+    add_executable(libmc_test tests/unit/libmc_test.cpp src/game/lib/libmc.cpp)
+    target_include_directories(libmc_test PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src)
+    target_link_libraries(libmc_test PRIVATE rac::ps2 rac::verify rac::platform)
+    add_test(NAME libmc_test COMMAND libmc_test)
     add_executable(save_system_test tests/unit/save_system_test.cpp src/game/save/save_system.cpp)
     target_include_directories(save_system_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
     target_link_libraries(save_system_test PRIVATE rac1_formats)
