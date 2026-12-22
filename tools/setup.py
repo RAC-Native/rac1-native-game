@@ -1926,6 +1926,25 @@ def generate(iso, forced):
     level_mods()
 
 
+def allow_plugins():
+    """The mods whose code (plugin/) the player has not allowed yet: each one asked about, since building it runs its build
+    files and the plugin then runs with the player's rights (the audit of 2026-12-22). Not asked, it is not built: the game
+    lists the mod as needing the setup. The answers are kept by the game (assets/generated/mods/plugins-allowed.txt), with
+    the stamp of the code, so a mod whose code changes is asked about again."""
+    r = subprocess.run([str(EXE), "--setup", "--plugins-waiting", *setup_args()], cwd=ROOT, env=game_env(),
+                       capture_output=True, text=True)
+    if r.returncode:
+        return
+    for folder in [line.strip() for line in r.stdout.splitlines() if line.strip()]:
+        print(f"  The mod {folder} comes with code of its own (mods/{folder}/plugin): it is built on this computer and runs "
+              "with the game, able to do anything your user can. Allow it only for a mod you trust.", flush=True)
+        if ask(f"Build and run the code of {folder}?", False):
+            subprocess.run([str(EXE), "--setup", "--allow-plugin", folder, *setup_args()], cwd=ROOT, env=game_env())
+        else:
+            warn(f"The code of {folder} is not built (to allow it later: {SETUP_CMD} again, or rac1-native --setup "
+                 f"--allow-plugin {folder}).")
+
+
 def level_mods():
     """The level mods in mods/ (docs/mods.md, "Level mods"): each one whose build is missing or old composed with the disc's
     files into assets/generated/mods/<folder>/, and the mods' plugins (their code, docs/custom-levels.md) built from their
@@ -1949,6 +1968,7 @@ def level_mods():
             pass
     if not found:
         return
+    allow_plugins()
     if subprocess.run([str(EXE), "--setup", "--level-mods", *setup_args()], cwd=ROOT, env=game_env()).returncode:
         warn("A level mod could not be composed or a mod's code built (see the [compose] / [plugin] lines above); the game lists it "
              "as needing the setup.")
