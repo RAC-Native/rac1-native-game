@@ -660,7 +660,8 @@ void session_rt_test_frame(uint64_t frame) {
         }
         // (a run started by RAC1_GOTO never read the card, so the port's record still says "unchecked" (+0xac -1, set when
         // the card was seen) and the game refuses to save over it; a game loaded from the title read it: as that one)
-        if (lw(S + lw(S + 0xc4) * 0xb8 + 0xac) < 0) sw(S + lw(S + 0xc4) * 0xb8 + 0xac, 0);
+        // The idle poll cursor (+0xc4) can be 1..30. This request is for port zero.
+        if (lw(S + 0xac) < 0) sw(S + 0xac, 0);
         save_game_image(buf, save_op.slot);
         save_op.step = 2;
         std::printf("[session] save test: the game saved into slot %d at frame %llu (%u bytes)\n", save_op.slot, static_cast<unsigned long long>(frame), size);

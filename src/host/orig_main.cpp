@@ -4438,6 +4438,20 @@ int main(int argc, char** argv) {
         }
         int w, h;
         fprof.mark(0);
+        // A private pause may prepare two pictures for one game frame.
+        // Session commands (including card I/O) belong to the world alone.
+        bool world_prepared = false;
+        auto world_hooks = [&] {
+            if (world_prepared) return;
+            world_prepared = true;
+            // testing: RAC1_SESSION_TWIN (the open engine's twin run: game/enhance/twin.h)
+            if (!exiting && !ee_thread_suspended()) {
+                rac1::twin_frame(frame);
+                rac1::session_frame(frame);  // (a session's unloads and tests: nothing unless a session's memory is on)
+                rac1::world_probe_frame(frame);  // (testing: RAC1_COLL_PROBE, the collision probed on a grid)
+                rac1::lvd::registry_verify_frame(frame);  // (debugging: RAC1_LD_VERIFY, the native level registries against the EE tables)
+            }
+        };
         auto prepare = [&](FrameDraw& fd, bool snapshot) {
             RAC1_PROF_ZONE(kPrepare);
             {  // a level change: the textures decoded for the old level forgotten (the chain's walk and the drawing idle here)
@@ -4922,13 +4936,7 @@ int main(int argc, char** argv) {
                     }
                 }
             }
-            // testing: RAC1_SESSION_TWIN (the open engine's twin run: game/enhance/twin.h)
-            if (!exiting && !ee_thread_suspended()) {
-                rac1::twin_frame(frame);
-                rac1::session_frame(frame);  // (a session's unloads and tests: nothing unless a session's memory is on)
-                rac1::world_probe_frame(frame);  // (testing: RAC1_COLL_PROBE, the collision probed on a grid)
-                rac1::lvd::registry_verify_frame(frame);  // (debugging: RAC1_LD_VERIFY, the native level registries against the EE tables)
-            }
+            world_hooks();
             // testing: RAC1_UNLOCK_PLANETS=<l>,<l>..: at the first gameplay frame those planets made reachable by
             // the ship (the game's own 0x2607d0, as a level's infobot does: 0x13dd40[l], the list 0x13d510 the galactic map shows)
             if (const char* up = std::getenv("RAC1_UNLOCK_PLANETS"); up != nullptr && !unlock_done && !exiting && !ee_thread_suspended() && lw(OV(0x0015f5c4)) == 0) {
@@ -5866,6 +5874,7 @@ int main(int argc, char** argv) {
             mrp_shadows_begin_frame(false);
             mrp_scene_begin_frame();
             rac1::mrpw::scene_begin_update();
+            world_hooks();  // still background or split screen: before swapping in the menu's private RAM
             room_menu = rac1::mp::room_menu_frame();
             mrp_scene_end_frame();
             if (room_menu) g_mode_at_update = 3;
