@@ -147,7 +147,7 @@ enum : uint32_t {
                                          // that tick: its log names the parts that differ (docs/multi-hero-n.md 14.8)
     kMsgProfile,  // owner -> lead, changed profile for its first local slot
     kMsgRules,
-    kMsgProbe, kMsgOffer, kMsgSlice, kMsgAck, kMsgReady, kMsgCommit, kMsgAbort, kMsgClosing, kMsgLease, kMsgGrant,
+    kMsgProbe, kMsgOffer, kMsgSlice, kMsgAck, kMsgReady, kMsgCommit, kMsgWithdraw, kMsgConfirm, kMsgConfirmed, kMsgAbort, kMsgClosing, kMsgLease, kMsgGrant,
 };
 constexpr uint16_t kProfileAction = 0x105, kRulesAction = 0x106;
 struct RoomEvent : ProgressEvent {
@@ -574,6 +574,11 @@ void lang_end() {
 using membership::Bytes;
 struct Transfer {
     membership::Barrier barrier;
+    struct Pin { uint64_t generation, progress; uint32_t slots; };
+    std::map<uint8_t, Pin> pins;
+    uint8_t newcomer = kNoMember;
+    bool confirming = false;
+    Bytes join_parts, join_sound;
     std::map<uint8_t, TransferWindow> out;
     TransferBuffer incoming;
     membership::Manifest stage;
@@ -594,6 +599,7 @@ struct Links {
     uint64_t lease = 0, lease_request = 0;
     uint32_t issued = 0;
     int64_t cancelled_repair = -1;
+    std::map<uint8_t, uint32_t> withdrawn;
     struct Result { uint64_t id; uint32_t tick; };
     std::map<uint8_t, Result> decision;
     std::map<uint8_t, membership::Offer> accepted;
@@ -737,7 +743,7 @@ bool scoped(uint32_t type) {
     return type == kMsgApply || type == kMsgProfile || type == kMsgAction ||
            type == kMsgClosing || type == kMsgRoomGone || type == kMsgResyncOff || type == kMsgRefuse ||
            type == kMsgSlice || type == kMsgAck || type == kMsgReady ||
-           type == kMsgCommit || type == kMsgAbort || type == kMsgHashes;
+           type == kMsgCommit || type == kMsgWithdraw || type == kMsgConfirm || type == kMsgConfirmed || type == kMsgAbort || type == kMsgHashes;
 }
 bool tagged(uint8_t to, uint32_t type, const void* data, size_t bytes, bool bulk) {
     Bytes body;
@@ -977,31 +983,56 @@ uint32_t end_choice_pad_locked(uint32_t pressed) {
     return pressed;
 }
 
-// a member gone from this machine's room (the session left, or its wait given up)
+// A roster revision also changes when an unrelated machine connects.
+// Pin only the two endpoints' slot ownership and their stream generation.
+// Each nibble names the local pad on that slot, one-based, or zero.
+uint32_t binding(uint8_t member) {
+    uint32_t mask = 0;
+    for (const auto& p : g.session->roster().players) {
+        if (p.slot >= kMaxHeroes) continue;
+        if (p.member == member) mask |= (1u + p.local_index) << (4 * p.slot);
+        if (p.member == lead_member()) mask |= (1u + p.local_index) << (16 + 4 * p.slot);
+    }
+    return mask;
+}
+
+bool reply(uint8_t to, uint32_t type, uint64_t id, uint32_t at, uint64_t digest = 0);
+void withdraw(uint8_t member, uint32_t tick, uint64_t id) {
+    for (const auto& [peer, generation] : links.active)
+        if (peer != member && !reply(peer, kMsgWithdraw, id, tick, member))
+            std::fprintf(stderr, "[net] withdrawal to %u failed at %u\n", peer, tick);
+}
+
+// Only the stream leader decides which slot is withdrawn. On an incumbent
+// the roster can arrive before either the slot event or the final decision.
 void room_let_go(uint8_t member) {
-    if (tx.out.count(member)) tx.barrier.cancel("participant departed");
-    // Incumbents might already have the slot notice but no transaction
-    // body yet. End the generation so they cannot wait for it indefinitely.
-    if (!tx.barrier.id && std::any_of(g.joins.begin(), g.joins.end(),
-            [member](const auto& j) { return !j.done && j.member == member; })) {
-        if (g.room) room_end("departure before installation");
-        else fail("departure before installation");
+    if (g.lockstep && lead()) {
+        if (member == tx.newcomer) tx.barrier.cancel("newcomer departed");
+        tx.out.erase(member);
+        tx.pins.erase(member);
+        tx.barrier.expected.erase(member);
+        for (auto& j : g.joins) {
+            if (j.member != member || j.done || j.left) continue;
+            if (member != tx.newcomer) withdraw(member, j.tick, serial());
+            j.left = true;
+        }
+        g.lockstep->dismiss(member);
+        std::erase(g.room_members, member);
     }
     links.active.erase(member);
     links.decision.erase(member);
     links.offered.erase(member);
     links.accepted.erase(member);
     if (g.lockstep) g.lockstep->bind_generation(member, 0);
-    if (g.room != 0 && lead()) {
-        auto m = std::find(g.room_members.begin(), g.room_members.end(), member);
-        if (m != g.room_members.end()) {
-            g.room_members.erase(m);
-            g.lockstep->dismiss(member);  // (its hero retired as a leaving player's: its records zeros, N4)
-        }
-    }
-    for (auto& j : g.joins)  // (a newcomer gone before its state went over: its join is let go, its slots idle)
-        if (j.member == member && !j.done) j.left = true;
     g.requests.erase(member);
+}
+
+void drop_peer(uint8_t member, const char* why) {
+    std::printf("[net] dropping member %u at tick %u (%s)\n", member, g.lockstep->tick(), why);
+    if (g.room) {
+        if (g.lockstep->generation(member)) reliable(member, kMsgClosing, nullptr, 0);
+    } else if (g.session->is_host() && g.lockstep->generation(member)) g.session->kick(member);
+    room_let_go(member);
 }
 
 // another member's parts at a tick whose checksums differed: the ones that differ from this machine's, in the log
@@ -1033,14 +1064,12 @@ void parts_compare(uint8_t member, const std::vector<uint8_t>& d, bool reply) {
 }
 
 void enter_playing();
-uint32_t revision() { return g.session->roster().revision; }
 uint32_t planet() { return boot_active() ? kTitleLevel : ee_read<uint32_t>(kLevelWord); }
 
 void begin_transfer(uint32_t tick) {
     tx = {};
     tx.barrier.id = serial();
     tx.barrier.tick = tick;
-    tx.barrier.revision = revision();
     tx.progress = tx.since = now_us();
 }
 void backup_install() {
@@ -1056,6 +1085,14 @@ void backup_install() {
 void discard_transfer() {
     if (tx.installed && tx.barrier.decision != membership::Decision::commit) {
         std::printf("[net] reverting transfer before tick %u (%s)\n", tx.barrier.tick, tx.barrier.reason.c_str());
+        // Joining profiles and sound on continuing peers are staged
+        // until commit, so withdrawing a slot needs no destructive reset.
+        if (tx.newcomer != kNoMember) {
+            std::printf("[net] prior RAM and virtual card restored=%d\n",
+                        int(state_hash() == tx.prior_hash && mc_net_image() == tx.prior_card));
+            tx = {};
+            return;
+        }
         rac1::gs::memory_join();
         if (tx.journal_live) {
             if (g.last_tick < 0 && g.driver == NetDriver::kHeroes) {
@@ -1091,7 +1128,8 @@ bool send_window(uint8_t to, TransferWindow& window) {
 }
 bool prepare(uint8_t to, membership::Manifest& m) {
     m.tick = tx.barrier.tick;
-    m.revision = tx.barrier.revision;
+    m.binding = binding(to);
+    tx.pins[to] = {g.lockstep->generation(to), now_us(), m.binding};
     m.level = planet();
     m.cursor = g.seq_applied;
     auto& window = tx.out[to];
@@ -1099,7 +1137,7 @@ bool prepare(uint8_t to, membership::Manifest& m) {
     tx.barrier.expected[to] = membership::digest(window.bytes);
     return send_window(to, window);
 }
-bool reply(uint8_t to, uint32_t type, uint64_t id, uint32_t at, uint64_t digest = 0) {
+bool reply(uint8_t to, uint32_t type, uint64_t id, uint32_t at, uint64_t digest) {
     Bytes b;
     Writer w(b);
     w.u64(id);
@@ -1107,10 +1145,42 @@ bool reply(uint8_t to, uint32_t type, uint64_t id, uint32_t at, uint64_t digest 
     w.u64(digest);
     return reliable(to, type, b.data(), b.size());
 }
+// Process regression gate. Only a headless fixture with an explicit
+// stage waits. External tests kill the real process or release it early.
+void test_gate(const char* stage) {
+    static const char* gate = std::getenv("RAC1_HEADLESS") ? std::getenv("RAC1_NET_TEST_GATE") : nullptr;
+    if (!gate || std::strcmp(stage, gate)) return;
+    gate = nullptr;
+    std::printf("[net-test] gate %s tick=%u\n", stage, g.lockstep->tick());
+    std::fflush(stdout);
+    const auto until = now_us() + 4'000'000;
+    while (now_us() < until) {
+        if (auto* f = std::fopen("release.gate", "rb")) {
+            std::fclose(f);
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+}
+
 void guest_ready() {
     tx.retry = now_us() + 500'000;
     if (!reply(lead_member(), kMsgReady, tx.barrier.id, tx.barrier.tick, tx.checksum))
         tx.barrier.cancel("ready enqueue failed");
+}
+
+// A fresh snapshot is still the pre-join image. Apply only the new
+// bindings, identically on the receiving machine and continuing machines.
+void install_join(const Bytes& parts) {
+    if (g.driver != NetDriver::kHeroes) return;
+    Reader r(parts.data(), parts.size());
+    const auto count = r.u8();  // valid_parts checked the whole body
+    for (unsigned i = 0; i < count; ++i) {
+        players_net_rejoin(r.u8());
+        r.take(online::kBytes);
+        r.take(r.u32());
+    }
+    take_parts_body(parts);
 }
 
 // Runs at the game fence. Neither the keepalive thread nor the transport
@@ -1124,9 +1194,40 @@ bool decision_step() {
     size_t bytes = tx.incoming.total;
     for (const auto& peer : tx.out) bytes += peer.second.bytes.size();
     const uint64_t budget = 15'000'000 + (bytes >> 20) * 1'000'000ull;
-    if (now - tx.since > budget || now - tx.progress > 10'000'000) b.cancel("transfer deadline");
     if (lead()) {
-        b.decide(revision(), false);
+        std::vector<uint8_t> lost;
+        for (const auto& [peer, pin] : tx.pins) {
+            const bool waiting = b.expected.count(peer);
+            if (pin.generation != g.lockstep->generation(peer) || pin.slots != binding(peer) ||
+                (waiting && (now - tx.since > budget || now - pin.progress > 10'000'000)))
+                lost.push_back(peer);
+        }
+        for (auto peer : lost) drop_peer(peer, "participant changed or timed out");
+        // A final round trip covers a departure after Ready while other
+        // machines were installing. Silence only evicts the missing peer.
+        if (b.decision == Decision::pending && b.expected.empty() && !tx.confirming) {
+            tx.confirming = true;
+            lost.clear();
+            for (auto& [peer, pin] : tx.pins) {
+                pin.progress = now;
+                b.expected[peer] = pin.generation;
+                if (!reply(peer, kMsgConfirm, b.id, b.tick)) lost.push_back(peer);
+            }
+            for (auto peer : lost) drop_peer(peer, "confirmation enqueue failed");
+        }
+        b.decide(false);
+        if (b.decision == Decision::abort && tx.newcomer != kNoMember) {
+            const auto member = tx.newcomer;
+            withdraw(member, b.tick, b.id);
+            if (links.active.count(member)) drop_peer(member, b.reason.c_str());
+            for (auto& j : g.joins)
+                if (j.tick == b.tick && j.member == member) j.done = true;
+            std::printf("[net] withdrew member %u before tick %u (%s)\n", member, b.tick, b.reason.c_str());
+            discard_transfer();
+            g.wait_since = 0;
+            g.lockstep->release();
+            return false;
+        }
         if (b.decision != Decision::pending) {
             for (const auto& [to, window] : tx.out) {
                 if (b.decision == Decision::commit) links.decision[to] = {b.id, b.tick};
@@ -1134,6 +1235,8 @@ bool decision_step() {
                     std::fprintf(stderr, "[net] decision pending retry for %u\n", to);
             }
         }
+    } else if (now - tx.since > budget + 10'000'000 || now - tx.progress > 20'000'000) {
+        b.cancel("leader deadline");
     } else if (b.decision == Decision::pending) {
         if (!tx.installed) return true;  // receive or advance incumbent to T
         if (now >= tx.retry) guest_ready();
@@ -1149,7 +1252,12 @@ bool decision_step() {
         } else fail(why);
         return false;
     }
+    if (tx.newcomer != kNoMember) {
+        install_join(tx.join_parts);
+        if (const auto why = snd989_iop_net_reset(tx.join_sound); !why.empty()) fail(why);
+    }
     const bool start = tx.start;
+    g.wait_since = 0;
     links.last = b.id;
     std::printf("[net] committed transfer %llu before tick %u\n", static_cast<unsigned long long>(b.id), b.tick);
     tx = {};
@@ -1187,11 +1295,11 @@ bool transfer_message(const SessionEvent& e) {
             reply(from, kMsgRetry, nonce, planet());
             return true;
         }
-        if (links.active.count(from) || nonce <= links.last_nonce[from]) return true;
+        if (links.active.count(from) || links.accepted.count(from) || nonce <= links.last_nonce[from]) return true;
         links.last_nonce[from] = nonce;
-        const membership::Offer offer{nonce, links.lease | ++links.issued, now_us() + 10'000'000, level, revision(), lvd::registry_loads()};
+        const membership::Offer offer{nonce, links.lease | ++links.issued, now_us() + 10'000'000, level, binding(from), lvd::registry_loads()};
         links.offered[from] = offer;
-        if (!reply(from, kMsgOffer, nonce, offer.revision, offer.generation)) links.offered.erase(from);
+        if (!reply(from, kMsgOffer, nonce, offer.binding, offer.generation)) links.offered.erase(from);
         return true;
     }
     if (e.type == kMsgOffer || e.type == kMsgRetry) {
@@ -1200,7 +1308,7 @@ bool transfer_message(const SessionEvent& e) {
         const auto generation = r.u64();
         if (!g.lockstep || lead() || !from_lead(e) || nonce != links.nonce || !nonce || !r.ok() || r.left()) return true;
         links.nonce = 0;
-        if (e.type == kMsgRetry || value != revision() || !generation || now_us() > links.probe_expiry) {
+        if (e.type == kMsgRetry || value != binding(g.session->member()) || !generation || now_us() > links.probe_expiry) {
             if (g.room) room_end("room offer expired");
             else {
                 if (e.type == kMsgRetry && value != planet()) travel_to(static_cast<int32_t>(value));
@@ -1227,6 +1335,7 @@ bool transfer_message(const SessionEvent& e) {
             tx.since = now_us();
             tx.checksum = checksum;
         }
+        if (!offset && g.phase == Phase::kGuestWait) test_gate(g.last_tick < 0 ? "during" : "repair");
         const auto n = r.left();
         if (!r.ok() || tx.checksum != checksum || !tx.incoming.append(total, offset, r.take(n), n)) {
             b.cancel("invalid transfer chunk");
@@ -1237,12 +1346,11 @@ bool transfer_message(const SessionEvent& e) {
         if (!tx.incoming.complete()) return true;
         auto& m = tx.stage;
         if (membership::digest(tx.incoming.bytes) != checksum || !m.decode(tx.incoming.bytes) ||
-            m.level != planet() || m.revision != revision() || m.tick < g.lockstep->tick()) {
+            m.level != planet() || m.binding != binding(g.session->member()) || m.tick < g.lockstep->tick()) {
             b.cancel("invalid transfer manifest");
             return true;
         }
         tx.incoming.bytes = {};
-        b.revision = m.revision;
         b.tick = m.tick;
         if (m.incumbent.empty()) {
             if (g.phase != Phase::kGuestWait || m.tick != g.lockstep->tick()) b.cancel("unexpected baseline");
@@ -1258,7 +1366,22 @@ bool transfer_message(const SessionEvent& e) {
     const auto at = r.u32();
     const auto digest = r.u64();
     if (!r.ok() || r.left()) return true;
-    if (lead() && e.type == kMsgReady && links.decision.count(from) &&
+    if (e.type == kMsgWithdraw && !lead() && from_lead(e)) {
+        if (id <= links.last || digest >= kNoMember || (b.id && b.id != id)) return true;
+        const auto member = static_cast<uint8_t>(digest);
+        for (auto& j : g.joins)
+            if (j.member == member && j.tick == at) j.done = true;
+        links.withdrawn[member] = at;
+        g.join_bodies.erase({at, member});
+        links.last = id;
+        // A staged incumbent has made no live changes. Do not exit the
+        // session or acknowledge this as a failed local installation.
+        if (b.id == id) tx = {};
+        g.wait_since = 0;
+        std::printf("[net] withdrew member %u before tick %u (leader decision)\n", member, at);
+        return true;
+    }
+    if (lead() && (e.type == kMsgReady || e.type == kMsgConfirmed) && links.decision.count(from) &&
         links.decision.at(from).id == id && links.decision.at(from).tick == at) {
         reply(from, kMsgCommit, id, at);
         return true;
@@ -1266,13 +1389,22 @@ bool transfer_message(const SessionEvent& e) {
     if (id != b.id) return true;
     if (lead() && tx.out.count(from)) {
         auto& window = tx.out.at(from);
-        if (e.type == kMsgAck && b.expected.count(from)) {
-            if (at > window.acked) tx.progress = now_us();
-            if (!window.acknowledge(at) || !send_window(from, window)) b.cancel("invalid transfer acknowledgement");
-        } else if (e.type == kMsgReady && window.acked == window.bytes.size()) {
-            b.ready(from, id, at, digest);
-        } else if (e.type == kMsgAbort) b.cancel("participant aborted");
+        if (e.type == kMsgAck && !tx.confirming && b.expected.count(from)) {
+            if (at > window.acked) tx.pins.at(from).progress = now_us();
+            if (!window.acknowledge(at) || !send_window(from, window)) drop_peer(from, "invalid transfer acknowledgement");
+        } else if (e.type == kMsgReady && !tx.confirming && window.acked == window.bytes.size()) {
+            const auto it = b.expected.find(from);
+            if (it != b.expected.end() && it->second != digest) drop_peer(from, "participant digest mismatch");
+            else b.ready(from, id, at, digest);
+        } else if (e.type == kMsgConfirmed && tx.confirming) {
+            b.ready(from, id, at, g.lockstep->generation(from));
+        } else if (e.type == kMsgAbort) drop_peer(from, "participant aborted");
     } else if (!lead() && from_lead(e)) {
+        if (e.type == kMsgConfirm && tx.installed && b.tick == at && b.decision == membership::Decision::pending) {
+            tx.progress = now_us();
+            test_gate("ready");
+            if (!reply(from, kMsgConfirmed, id, at)) b.cancel("confirmation failed");
+        }
         if (e.type == kMsgCommit && tx.installed && b.tick == at && b.decision == membership::Decision::pending)
             b.decision = membership::Decision::commit;
         if (e.type == kMsgAbort) b.cancel("leader aborted");
@@ -1294,7 +1426,7 @@ void on_event(SessionEvent e) {
                 if (!id) break;
                 if (e.type == kMsgHashes && lead() && !links.active.count(e.member)) {
                     const auto it = links.offered.find(e.member);
-                    if (it == links.offered.end() || it->second.load != lvd::registry_loads() || !it->second.accepts(id, now_us(), planet(), revision()) ||
+                    if (it == links.offered.end() || it->second.load != lvd::registry_loads() || !it->second.accepts(id, now_us(), planet(), binding(e.member)) ||
                         g.session->roster().of_member(e.member).empty()) break;
                     links.accepted[e.member] = it->second;
                     links.offered.erase(it);
@@ -1315,12 +1447,17 @@ void on_event(SessionEvent e) {
             } else if ((e.type == kMsgParts2 || e.type == kMsgPartsReply) && e.data.size() >= 4) {
                 parts_compare(e.member, e.data, e.type == kMsgParts2);
             } else if (e.type == kMsgHashes && lead()) {
-                if (!g.lockstep || e.data.size() < 12 || !g.room_end_why.empty()) break;
+                if (!g.lockstep || !g.room_end_why.empty()) break;
                 Reader request(e.data.data(), e.data.size());
                 const auto tick = request.u32();
                 const auto level = request.u32();
                 const auto pages = request.u32();
-                if (level != planet() || pages != ram_pages() + kSprPages || request.left() < pages * 8ull) break;
+                if (!request.ok() || level != planet() || pages != ram_pages() + kSprPages ||
+                    request.left() < pages * 8ull || (!links.active.count(e.member) && tick != UINT32_MAX)) {
+                    if (!links.active.count(e.member) || (tick == g.resync_tick && !tx.barrier.id))
+                        drop_peer(e.member, "invalid state request");
+                    break;
+                }
                 if (links.active.count(e.member)) {
                     if (tick != g.resync_tick || tx.barrier.id) break;
                 } else {
@@ -1418,6 +1555,10 @@ void on_event(SessionEvent e) {
             }
             break;
         case SessionEvent::Kind::kMemberJoined:
+            if (tx.barrier.id) {
+                std::printf("[net] member %u connected during transfer %llu\n", e.member, static_cast<unsigned long long>(tx.barrier.id));
+                std::fflush(stdout);
+            }
             if (online::session && online::host && g.free_mode) reliable(e.member, kMsgRules, &online::desired, 1);
             break;
         case SessionEvent::Kind::kMemberLeft:
@@ -1646,15 +1787,15 @@ void pump_locked() {
             if (links.active.count(m)) continue;
             const auto offer = links.accepted.find(m);
             if (offer == links.accepted.end() || offer->second.load != lvd::registry_loads() ||
-                !offer->second.accepts(g.lockstep->generation(m), now_us(), planet(), revision())) {
-                const auto offer_level = planet();
-                if (g.room) reliable(m, kMsgClosing, nullptr, 0);
-                else reliable(m, kMsgRefuse, &offer_level, sizeof offer_level);
-                room_let_go(m);
+                !offer->second.accepts(g.lockstep->generation(m), now_us(), planet(), binding(m))) {
+                drop_peer(m, "offer expired or slot changed");
                 break;
             }
             links.accepted.erase(m);
-            if (!g.lockstep->admit(m)) return fail("cannot bind the offered slots");
+            if (!g.lockstep->admit(m)) {
+                drop_peer(m, "cannot bind offered slots");
+                break;
+            }
             links.active[m] = g.lockstep->generation(m);
             if (g.room) g.room_members.push_back(m);
             break;
@@ -1664,9 +1805,10 @@ void pump_locked() {
     while (g.lockstep->poll_slot_event(se)) {
         // (this machine's own join: its state comes from the host, nothing to do at the tick)
         if (se.member == g.session->member()) continue;
-        if (g.session->roster().of_member(se.member).empty() || (lead() && !links.active.count(se.member))) {
-            if (g.room) room_end("admission withdrawn");
-            else fail("admission withdrawn");
+        if (!lead() && links.withdrawn.count(se.member) && links.withdrawn.at(se.member) == se.tick) continue;
+        if (lead() && !links.active.count(se.member)) {
+            withdraw(se.member, se.tick, serial());
+            if (g.lockstep->holding()) g.lockstep->release();
             continue;
         }
         std::printf("[net] game frame %llu: member %u joins the running game at tick %u (%zu players)\n", g.game_frame,
@@ -2080,8 +2222,10 @@ Serving serving_now() {
 // Only the roster can assign a joining profile to a hero. Secondary local pads
 // have profiles too, but share the machine's single initial inventory part.
 void add_part(int hero, const uint8_t* data, const std::vector<uint8_t>& part, std::vector<uint8_t>& parts) {
-    if (!profile::apply(hero, data)) return fail("invalid profile on admission");
-    if (!part.empty()) players_set_part(hero, part);
+    if (tx.newcomer == kNoMember) {
+        if (!profile::apply(hero, data)) return fail("invalid profile on admission");
+        if (!part.empty()) players_set_part(hero, part);
+    }
     parts.push_back(static_cast<uint8_t>(hero));
     parts.insert(parts.end(), data, data + online::kBytes);
     append_le(parts, static_cast<uint32_t>(part.size()));
@@ -2109,7 +2253,10 @@ bool take_part(const std::vector<uint8_t>& req, uint32_t n, uint32_t member, std
         const int hero = hero_of_slot(p.slot);
         if (hero < 2 || hero > kMaxHeroes) continue;
         std::vector<uint8_t> part;
-        if (!p.local_index) part.assign(req.begin() + end, req.end());
+        if (!p.local_index) {
+            part.assign(req.begin() + end, req.end());
+            if (!players_part_valid(part)) return false;
+        }
         add_part(hero, req.data() + at + p.local_index * online::kBytes, part, parts);
     }
     return true;
@@ -2189,8 +2336,11 @@ void host_serve() {
     for (const auto& [member, req] : g.requests) {
         const auto it = links.accepted.find(member);
         if (it == links.accepted.end() || it->second.level != planet() || it->second.load != lvd::registry_loads() ||
-            it->second.revision != revision() || g.session->roster().of_member(member).empty())
-            return fail("start membership or load changed");
+            it->second.binding != binding(member) || g.session->roster().of_member(member).empty())
+        {
+            drop_peer(member, "start membership or load changed");
+            return;
+        }
     }
     links.accepted.clear();
     begin_transfer(g.lockstep->tick());
@@ -2207,10 +2357,12 @@ void host_serve() {
             if (!take_part(req, s.n, member, s.parts)) req.clear();  // serve_member refuses this sender
         s.controls = controls_state_now();  // (the first start: the controls' globals as the host has them, 13.3)
     }
+    std::vector<uint8_t> refused;
     for (const auto& [member, req] : g.requests) {
         if (serve_member(static_cast<uint8_t>(member), req, s, true) != Served::kServed)
-            return tx.barrier.cancel("start refused");
+            refused.push_back(member);
     }
+    for (auto member : refused) drop_peer(member, "start refused");
     g.requests.clear();
     if (const auto why = snd989_iop_net_reset(s.sound); !why.empty()) tx.barrier.cancel(why);
 }
@@ -2237,14 +2389,12 @@ bool joins_at(uint32_t tick) {
                 }
                 return false;
             }
+            if (j.member == 2) test_gate("before");
             begin_transfer(tick);
+            tx.newcomer = j.member;
             backup_install();
             Serving s = serving_now();
             if (g.driver == NetDriver::kHeroes) {
-                for (uint8_t slot : j.slots) {
-                    if (hero_of_slot(slot) > kMaxHeroes) continue;
-                    players_net_rejoin(hero_of_slot(slot));
-                }
                 if (!take_part(req->second, s.n, j.member, s.parts)) req->second.clear();
                 s.heroes = players_net_state();
             }
@@ -2275,10 +2425,8 @@ bool joins_at(uint32_t tick) {
                     return false;
                 }
             }
-            if (const std::string why = snd989_iop_net_reset(s.sound); !why.empty()) {
-                fail("the sound's reset: " + why);
-                return false;
-            }
+            tx.join_sound = std::move(s.sound);
+            tx.join_parts = std::move(s.parts);
             j.done = true;
             return false;
         }
@@ -2307,18 +2455,10 @@ bool joins_at(uint32_t tick) {
             tx.barrier.cancel("invalid join bindings");
             return false;
         }
-        backup_install();
-        const std::vector<uint8_t> sound(d.begin() + 12, d.begin() + 12 + size);
-        if (g.driver == NetDriver::kHeroes) {
-            for (uint8_t slot : j.slots)
-                if (hero_of_slot(slot) <= kMaxHeroes) players_net_rejoin(hero_of_slot(slot));
-            take_parts_body(parts);
-        }
-        if (const std::string why = snd989_iop_net_reset(sound); !why.empty()) {
-            fail("the sound's reset: " + why);
-            return false;
-        }
-        if (g.phase == Phase::kFailed) return false;
+        tx.newcomer = j.member;
+        tx.join_sound.assign(d.begin() + 12, d.begin() + 12 + size);
+        tx.join_parts = parts;
+        tx.installed = true;  // validated and waiting for the common decision
         g.join_bodies.erase(b);
         j.done = true;
         guest_ready();
@@ -2343,6 +2483,12 @@ bool resync_step() {
     const uint64_t now = now_us();
     const bool quiet = !boot_active() && !ee_thread_suspended() && ee_read<int32_t>(ovl_xlate_data(0x0015f570u)) == 0 && transfer_quiet();
     const bool joining = std::any_of(g.joins.begin(), g.joins.end(), [](const Play::Join& j) { return !j.done; });
+    static bool test_repair = std::getenv("RAC1_HEADLESS") && std::getenv("RAC1_NET_TEST_REPAIR");
+    if (test_repair && lead() && !joining && links.active.size() >= 2 && !g.joins.empty() &&
+        ls.tick() >= g.joins.back().tick + 70) {
+        test_repair = false;
+        g.resync_want = true;
+    }
     if (lead() && g.resync_want && g.resync_tick < 0 && now >= g.resync_next && quiet && !joining && g.held_all.empty() && ls.resync()) {
         g.resync_since = now;
         std::printf("[net] game frame %llu: the host gives its state again (last mismatch: %s)\n", g.game_frame,
@@ -2357,7 +2503,7 @@ bool resync_step() {
         guest_send_hashes();  // (then as a newcomer: kGuestWait, guest_apply; or refused, on another level: it goes there)
         return false;
     }
-    const std::vector<uint8_t> members = ls.resync_members();
+    auto members = ls.resync_members();
     const bool join_here = std::any_of(g.joins.begin(), g.joins.end(),
                                        [&](const Play::Join& j) { return !j.done && j.tick == ls.tick(); });
     auto go_on = [&] {
@@ -2369,10 +2515,7 @@ bool resync_step() {
         for (uint8_t m : members) {
             Bytes body;
             append_le(body, at);
-            if (!reliable(m, kMsgResyncOff, body.data(), body.size())) {
-                fail("repair cancellation failed");
-                return false;
-            }
+            if (!reliable(m, kMsgResyncOff, body.data(), body.size())) drop_peer(m, "repair cancellation failed");
             g.requests.erase(m);
         }
         go_on();
@@ -2385,8 +2528,11 @@ bool resync_step() {
         return false;
     }
     if (!all) {
-        fail("missing repair request from pinned roster");
-        return false;
+        std::erase_if(members, [&](uint8_t m) {
+            if (g.requests.count(m)) return false;
+            drop_peer(m, "missing repair request");
+            return true;
+        });
     }
     begin_transfer(ls.tick());
     backup_install();
@@ -2396,29 +2542,30 @@ bool resync_step() {
     std::vector<uint8_t> with_profiles;
     if (g.driver == NetDriver::kHeroes) s.heroes = players_net_state(false);
     const uint64_t before = g.pages_moved;
-    size_t served = 0;
     for (uint8_t m : members) {
         auto req = g.requests.find(m);
         if (req == g.requests.end()) continue;  // checked again against the pinned count below
         const size_t end = 8 + static_cast<size_t>(s.n) * 8;
         uint64_t checksum = 0;
         if (req->second.size() == end + 8) get_le_into(checksum, req->second.data() + end);
+        if (g.driver == NetDriver::kHeroes && req->second.size() != end + 8) {
+            drop_peer(m, "bad repair request length");
+            continue;
+        }
         const bool changed = g.driver == NetDriver::kHeroes && checksum != profiles_hash();
         if (changed) {
             if (with_profiles.empty()) with_profiles = players_net_state(true);
             s.heroes.swap(with_profiles);
         }
-        if (serve_member(m, req->second, s, false) == Served::kServed) ++served;
+        const auto result = serve_member(m, req->second, s, false);
         if (changed) s.heroes.swap(with_profiles);
         std::printf("[net] repair member=%u profile_bytes=%zu\n", m, changed ? 4 * online::kBytes : size_t{0});
         g.requests.erase(req);
+        if (result != Served::kServed) drop_peer(m, "repair transfer refused");
     }
+    const auto served = tx.out.size();
     if (const std::string why = snd989_iop_net_reset(s.sound); !why.empty()) {
         fail("the sound's reset: " + why);
-        return false;
-    }
-    if (served != members.size()) {
-        tx.barrier.cancel("incomplete repair roster");
         return false;
     }
     g.resync_want = false;
@@ -2442,7 +2589,7 @@ void guest_apply() {
     if (!mc_net_validate(m.card) || (!m.heroes.empty() && !players_validate_net_state(m.heroes)) ||
         (g.driver == NetDriver::kHeroes && (!valid_parts(m.parts) || (m.heroes.empty() && m.controls.empty()))))
         return tx.barrier.cancel("invalid card or hero bindings");
-    if (!tx.barrier.id || m.revision != revision() || m.level != planet() || m.tick != g.lockstep->tick() ||
+    if (!tx.barrier.id || m.binding != binding(g.session->member()) || m.level != planet() || m.tick != g.lockstep->tick() ||
         m.cursor < g.seq_applied || !tx.journal.stage(src.pages, m.pages, m.count))
         return tx.barrier.cancel("invalid baseline or duplicate page");
     projection_home();
@@ -2462,14 +2609,17 @@ void guest_apply() {
     g.room_events.erase(g.room_events.begin(), g.room_events.upper_bound(m.cursor));
     if (g.driver == NetDriver::kHeroes) {
         if (m.parts.empty()) return tx.barrier.cancel("missing player bindings");
-        take_parts_body(m.parts);
+        if (m.heroes.empty()) take_parts_body(m.parts);
         if (g.phase == Phase::kFailed) return;
     }
+    const bool newcomer = !m.heroes.empty() && !m.parts.empty() && m.parts.front();
     g.heroes_state = std::move(m.heroes);
     g.controls_state = std::move(m.controls);
     enter_playing();
     if (g.phase != Phase::kPlaying) return;
+    if (newcomer) install_join(m.parts);
     if (state_hash() != m.hash) return tx.barrier.cancel("final canonical state mismatch");
+    test_gate("installed");
     if (std::getenv("RAC1_HEADLESS") && std::getenv("RAC1_NET_TEST_ABORT"))
         return tx.barrier.cancel("injected abort after install");
     guest_ready();
@@ -3748,6 +3898,8 @@ bool net_game_frame(unsigned long long game_frame) {
                 k.iop = snd989_iop_describe();
                 while (g.kept.size() > 4) g.kept.erase(g.kept.begin());
             }
+            if (std::getenv("RAC1_NET_TEST_HASH"))
+                std::printf("[net-test] hash tick=%lld %016llx\n", static_cast<long long>(g.last_tick), static_cast<unsigned long long>(h));
             if (g.driver == NetDriver::kHeroes && parts_due(static_cast<uint32_t>(g.last_tick))) {
                 std::fprintf(stderr, "[net] tick %lld: reported %016llx\n", static_cast<long long>(g.last_tick), static_cast<unsigned long long>(h));
                 // (the game's IOP at each checksum tick of the window: where it starts to part, 14.21)

@@ -35,16 +35,16 @@ bool actions_ready(const Events& pending, uint64_t cursor, uint8_t seq, uint64_t
 
 struct Offer {
     uint64_t nonce = 0, generation = 0, expiry = 0;
-    uint32_t level = 0, revision = 0, load = 0;
-    bool accepts(uint64_t id, uint64_t now, uint32_t planet, uint32_t roster) const {
-        return generation && generation == id && now <= expiry && level == planet && revision == roster;
+    uint32_t level = 0, binding = 0, load = 0;
+    bool accepts(uint64_t id, uint64_t now, uint32_t planet, uint32_t slots) const {
+        return generation && generation == id && now <= expiry && level == planet && binding == slots;
     }
 };
 
 enum class Decision { pending, commit, abort };
 struct Barrier {
     uint64_t id = 0;
-    uint32_t tick = 0, revision = 0;
+    uint32_t tick = 0;
     std::map<uint8_t, uint64_t> expected;
     Decision decision = Decision::pending;
     std::string reason;
@@ -61,10 +61,9 @@ struct Barrier {
         if (digest != it->second) return cancel("participant digest mismatch");
         expected.erase(it);
     }
-    Decision decide(uint32_t roster, bool expired) {
+    Decision decide(bool expired) {
         if (decision != Decision::pending) return decision;
-        if (roster != revision) cancel("membership changed");
-        else if (expired) cancel("transfer deadline");
+        if (expired) cancel("transfer deadline");
         else if (expected.empty()) decision = Decision::commit;
         return decision;
     }
@@ -72,7 +71,7 @@ struct Barrier {
 
 enum Field : uint8_t { Pages = 1, Card, Parts, Heroes, Controls, Sound, Incumbent };
 struct Manifest {
-    uint32_t tick = 0, level = 0, revision = 0, count = 0;
+    uint32_t tick = 0, level = 0, binding = 0, count = 0;
     uint64_t cursor = 0, hash = 0, clock = 0;
     std::vector<Bytes> pages;
     Bytes card, parts, heroes, controls, sound, incumbent;
@@ -83,7 +82,7 @@ struct Manifest {
         w.u32(1);
         w.u32(tick);
         w.u32(level);
-        w.u32(revision);
+        w.u32(binding);
         w.u32(count);
         w.u64(cursor);
         w.u64(hash);
@@ -108,7 +107,7 @@ struct Manifest {
         if (r.u32() != 1) return false;
         tick = r.u32();
         level = r.u32();
-        revision = r.u32();
+        binding = r.u32();
         count = r.u32();
         cursor = r.u64();
         hash = r.u64();

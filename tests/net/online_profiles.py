@@ -393,7 +393,12 @@ def cancel(root):
             match = re.search(r"reverting transfer before tick (\d+) \((.+)\)", log)
             check(match and "committed transfer" not in log, "partial transaction", log)
             ticks.append(int(match[1]))
-            check(all(int(t) < ticks[-1] for t in re.findall(r"executed=(\d+)", log)), "ran uncommitted tick", log)
+            executed = [int(t) for t in re.findall(r"executed=(\d+)", log)]
+            if len(ticks) == 1:
+                check("withdrew member" in log and executed.count(ticks[-1]) == 1 and max(executed) > ticks[-1],
+                      "host did not resume at the withdrawn tick", log)
+            else:
+                check(all(t < ticks[-1] for t in executed), "newcomer ran uncommitted tick", log)
             check("prior RAM and virtual card restored=1" in log and "cannot restore" not in log, "failed to restore", log)
         assert ticks[0] == ticks[1] and "injected abort after install" in log
     finally:
@@ -414,7 +419,7 @@ def offline(d):
 
 
 with tempfile.TemporaryDirectory(prefix="rac1-profiles-") as tmp:
-    cases = ["coop", "shared", "saves", "kill", "stall", "gaspar", "planet", "three", "coop-save", "shared-save", "shared-r1s"] + (["offline"] if args.baseline else [])
+    cases = ["coop", "shared", "saves", "kill", "stall", "gaspar", "planet", "three", "coop-save", "shared-save", "shared-r1s", "cancel"] + (["offline"] if args.baseline else [])
     for case in [args.case] if args.case else cases:
         root = Path(tmp) / case
         root.mkdir()

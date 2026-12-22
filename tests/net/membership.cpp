@@ -40,7 +40,7 @@ void attempt(uint64_t id, uint32_t rev, Image& host, Image& guest, Fault fault, 
     std::shuffle(diff.begin(), diff.end(), rng);
     Manifest m;
     m.tick = tick;
-    m.revision = rev;
+    m.binding = rev;
     m.level = offer.level;
     m.cursor = cursor;
     m.count = static_cast<uint32_t>(diff.size());
@@ -62,7 +62,6 @@ void attempt(uint64_t id, uint32_t rev, Image& host, Image& guest, Fault fault, 
     Barrier barrier;
     barrier.id = id;
     barrier.tick = tick;
-    barrier.revision = rev;
     barrier.expected = {{1, sum}, {2, id}};
     barrier.ready(1, id - 1, tick, sum);
     barrier.ready(1, id, tick + 1, sum);
@@ -91,7 +90,7 @@ void attempt(uint64_t id, uint32_t rev, Image& host, Image& guest, Fault fault, 
         if (digest(buf.bytes) != sum || !staged.decode(buf.bytes) ||
             !journal.stage(dst.pages, staged.pages, staged.count)) barrier.cancel("baseline rejected");
         else {
-            REQUIRE(staged.tick == tick && staged.cursor == cursor && staged.revision == rev);
+            REQUIRE(staged.tick == tick && staged.cursor == cursor && staged.binding == rev);
             REQUIRE(guest.bytes == before);
             journal.swap(dst);
             installed = true;
@@ -103,7 +102,8 @@ void attempt(uint64_t id, uint32_t rev, Image& host, Image& guest, Fault fault, 
             barrier.ready(2, id, tick, id);
         }
     }
-    const auto decision = barrier.decide(rev + (fault == ChangedRoster), fault == Lost);
+    if (fault == ChangedRoster) barrier.cancel("participant binding changed");
+    const auto decision = barrier.decide(fault == Lost);
     REQUIRE(decision != Decision::pending);
     REQUIRE((decision == Decision::commit) == (fault == None));
     if (decision == Decision::abort) {
@@ -117,7 +117,7 @@ void attempt(uint64_t id, uint32_t rev, Image& host, Image& guest, Fault fault, 
     }
     barrier.ready(1, id, tick, sum);
     barrier.cancel("late");
-    REQUIRE(barrier.decide(rev, true) == decision);
+    REQUIRE(barrier.decide(true) == decision);
 }
 }  // namespace
 

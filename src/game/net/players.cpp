@@ -604,20 +604,21 @@ std::vector<uint8_t> part_make(Get get) {
 }
 // each known section of `part` handed to `set(i, bytes)`; false: not a part
 template <typename Set>
-bool part_read(const std::vector<uint8_t>& part, Set set) {
+bool part_read(const std::vector<uint8_t>& part, Set set, bool strict = false) {
     if (part.size() < 8 || std::memcmp(part.data(), kPartMagic, 4) != 0) return false;
     const auto count = get_le<uint16_t>(part.data() + 6);
     size_t at = 8;
-    for (uint16_t s = 0; s < count && at + 6 <= part.size(); ++s) {
+    for (uint16_t s = 0; s < count; ++s) {
+        if (at + 6 > part.size()) return !strict;
         const auto id = get_le<uint16_t>(part.data() + at);
         const auto n = get_le<uint32_t>(part.data() + at + 2);
         at += 6;
-        if (at + n > part.size()) return false;
+        if (n > part.size() - at) return false;
         for (size_t i = 0; i < kCount; ++i)
             if (kList[i].part == id && kList[i].size == n) set(i, part.data() + at);
         at += n;
     }
-    return true;
+    return !strict || (at == part.size() && get_le<uint16_t>(part.data() + 4) == kPartVersion);
 }
 // this machine's own player's part (the bytes in place: player 1's, or a guest's own game before the state transfer)
 std::vector<uint8_t> part_of_own() {
@@ -5836,6 +5837,9 @@ bool players_part_of_slot(int slot, std::vector<uint8_t>& out, std::string& why)
     return true;
 }
 
+bool players_part_valid(const std::vector<uint8_t>& part) {
+    return part_read(part, [](size_t, const uint8_t*) {}, true);
+}
 void players_set_part(int player, const std::vector<uint8_t>& part) {
     if (player < 2 || player > kMaxPlayers) return;
     players_up_to(player);

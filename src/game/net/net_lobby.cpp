@@ -92,7 +92,7 @@ LobbyConfig lobby_config(const char* relay, bool drop_in) {
     c.hello.build = "rac1-devtools-lobby";
     // (only this page's peers join each other; the game's frames go through Lockstep: net_play.h; free mode's progress
     // through Progress and where everyone is through Presence, docs/multiplayer-modes.md 12)
-    c.hello.capabilities = {{"rac1.devplay", 3, true}, {"rac1.atomic", 1, true}, {kCapabilityLockstep, 1, true}, {kCapabilityProgress, 1, true},
+    c.hello.capabilities = {{"rac1.devplay", 3, true}, {"rac1.atomic2", 1, true}, {kCapabilityLockstep, 1, true}, {kCapabilityProgress, 1, true},
                             {"progress:rac1-1", 1, true}, {kCapabilityPresence, 1, true}, {kCapabilityChat, 1, false},
                             {"sim:" RAC1_SIM_ID, 1, true}};  // (the kinds of progress_map.h; a change of them: a new version)
     for (const Capability& x : join_check_capabilities()) c.hello.capabilities.push_back(x);

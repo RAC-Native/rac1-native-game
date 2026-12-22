@@ -187,6 +187,7 @@ void players_context_copy(int number);
 // F5b: player `number`'s hero stands at a Vendor (the test of game_frame.cpp: sub-state 9, state 0x32, its +0x15f0 moby
 // a Vendor's class 0x45 / 0x563 / 0x4da), read from its context (player 1's from memory)
 bool players_hero_at_vendor(int number);
+bool players_part_valid(const std::vector<uint8_t>& part);
 // player `player` (2..) starts from `part` (the network: on every machine, before the first played frame)
 void players_set_part(int player, const std::vector<uint8_t>& part);
 // where player 2's part is written (every 600 frames and on players_save_part)
