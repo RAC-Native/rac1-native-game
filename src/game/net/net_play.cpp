@@ -74,6 +74,8 @@ extern void (*g_texts_loaded_hook)(uint32_t header, uint32_t table, int32_t coun
 #if defined(__linux__) && defined(__GLIBC__)
 #include <csignal>
 #include <execinfo.h>
+#include <dirent.h>
+#include <sys/syscall.h>
 #include <pthread.h>
 #include <unistd.h>
 #define RAC1_STALL_STACK 1
@@ -2073,12 +2075,30 @@ void link_watch(uint64_t t) {
 #ifdef RAC1_STALL_STACK
 pthread_t g_game_thread{};
 std::atomic<bool> g_game_thread_known{false};
+std::atomic<int> g_stall_done{0};
 void stall_stack_signal(int) {
     void* frames[48];
     const int n = backtrace(frames, 48);
-    static const char head[] = "[stall] the game's thread, its stack:\n";
-    (void)!write(2, head, sizeof head - 1);
+    char head[96];
+    const int k = std::snprintf(head, sizeof head, "[stall] thread %ld%s, its stack:\n", static_cast<long>(syscall(SYS_gettid)),
+                                pthread_equal(pthread_self(), g_game_thread) ? " (the game's)" : "");
+    (void)!write(2, head, static_cast<size_t>(k > 0 ? k : 0));
     backtrace_symbols_fd(frames, n, 2);
+    g_stall_done.fetch_add(1);
+}
+// every thread's stack, one after the other (the game's may wait on another: the drawing's workers, 22/12)
+void stall_stack_all() {
+    DIR* d = opendir("/proc/self/task");
+    if (d == nullptr) return;
+    const long self = static_cast<long>(syscall(SYS_gettid));
+    while (const dirent* e = readdir(d)) {
+        const long tid = std::atol(e->d_name);
+        if (tid <= 0 || tid == self) continue;
+        const int before = g_stall_done.load();
+        if (syscall(SYS_tgkill, static_cast<long>(getpid()), tid, SIGURG) != 0) continue;
+        for (int i = 0; i < 100 && g_stall_done.load() == before; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    closedir(d);
 }
 void stall_stack_note_thread() {
     if (g_game_thread_known.load(std::memory_order_relaxed)) return;
@@ -2103,7 +2123,7 @@ void stall_stack_check(uint64_t t, uint64_t last_pump) {
         std::printf("[stall] the game's thread stopped for %llu ms: its stack (%d of 2)\n",
                     static_cast<unsigned long long>(stopped / 1000), dumps);
         std::fflush(stdout);
-        pthread_kill(g_game_thread, SIGURG);
+        stall_stack_all();
     }
 }
 #else
@@ -2579,6 +2599,13 @@ Say world_check() {
     return Say::kNone;
 }
 
+// a reload's (22/12: Reload level, for a stuck game): a scene, the hero's loss or a menu do not refuse it, only the title and a
+// level's load. The reload itself waits for the menus to close (reload_step)
+Say reload_world_check() {
+    if (boot_active() || ee_read<int32_t>(ovl_xlate_data(0x0015f5d8u)) != 0) return Say::kNotNow;
+    return Say::kNone;
+}
+
 // (under the lock) hero `hero`'s name in the roster; this machine's own when alone
 std::string command_name(int hero, bool alone) {
     for (const SessionPlayer& p : g.session->roster().players)
@@ -2629,7 +2656,7 @@ public:
         return net_play_room_action(kCommandAction, id, 0);
     }
     Say respawn_check() override { return world_check(); }
-    Say reload_check() override { return world_check(); }
+    Say reload_check() override { return reload_world_check(); }
     // (from here on at a tick, under the lock, on every machine of the world alike)
     void respawn(const Origin& who) override {
         std::printf("[cmd] game frame %llu: hero %d (%s) respawns\n", g.game_frame, who.hero, who.name.c_str());
@@ -2686,8 +2713,10 @@ void commands_alone(unsigned long long game_frame) {
 void reload_step(unsigned long long game_frame, bool alone) {
     if (!g.reload_pending || g.room != 0 || alone != (g.phase == Phase::kFree)) return;
     if (ee_thread_suspended()) return;  // (a blocking loop of the game's runs: the next boundary)
+    if (ee_read<int32_t>(ovl_xlate_data(0x0015f570u)) != 0 || ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u)) == 3)
+        return;  // (a menu open: the reload when it closes, on every machine alike)
     g.reload_pending = false;
-    if (world_check() != Say::kNone) {
+    if (reload_world_check() != Say::kNone) {
         std::printf("[cmd] game frame %llu: the reload is not made: the world is not in play any more\n", game_frame);
         std::fflush(stdout);
         return;

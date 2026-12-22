@@ -839,6 +839,13 @@ const bool g_menu_hooks_set = [] {
         }
         if (size > 0) ascii_copy(code, static_cast<size_t>(size), l.is_host() ? l.code() : std::string());
     };
+    h.reload = [] {
+        const bool mine = g_local_cross_frame != 0 && g_page_frame - g_local_cross_frame <= 30;
+        if (menu_shared() && !mine) return;  // (the world's menu: only where the Cross was)
+        std::printf("[mp] pause menu: Reload level: the chat's /reload\n");
+        std::fflush(stdout);
+        net_play_chat_command("/reload");
+    };
     h.net_remove = [](int32_t slot) {
         LobbyModel& l = *lobby().lobby;
         const bool mine = g_local_cross_frame != 0 && g_page_frame - g_local_cross_frame <= 30;

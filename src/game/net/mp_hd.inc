@@ -779,6 +779,7 @@ void room_page(bool pause) {
             opts.push_back(Txt::kHdHostOnly);
             opts.push_back(Txt::kHdContinue);
         }
+        if (menu_shared() || menu_state() != MpMenuState::kOff) opts.push_back(Txt::kHdReload);  // (as mp_menu.cpp's rows)
         if (menu_state() != MpMenuState::kOff) opts.push_back(Txt::kPlayers);
         if (players_local_count() >= 2) opts.push_back(Txt::kControllers);
         const float h = std::min(40.f, 110.f / opts.size());

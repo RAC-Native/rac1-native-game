@@ -85,6 +85,7 @@ RAC1_MP_TXT(kDownPlayer, "Player %d is down: back in %d s", "Le joueur %d est à
 RAC1_MP_TXT(kTitleScreen, "the title screen", "l'écran titre", "dem Titelbild", "la pantalla de título", "la schermata del titolo")
 RAC1_MP_TXT(kRoomPaused, "PAUSE", "PAUSE", "PAUSE", "PAUSA", "PAUSA")
 RAC1_MP_TXT(kRoomPausedHelp, "The world goes on: your friends keep playing, and your hero waits where it stands.", "Le monde continue : vos amis jouent toujours, et votre héros attend sur place.", "Die Welt läuft weiter: deine Freunde spielen weiter, dein Held wartet, wo er steht.", "El mundo sigue: tus amigos siguen jugando y tu héroe espera donde está.", "Il mondo va avanti: i tuoi amici continuano a giocare e il tuo eroe aspetta dov'è.")
+RAC1_MP_TXT(kHdReload, "Reload level", "Recharger le niveau", "Level neu laden", "Recargar nivel", "Ricarica livello")
 RAC1_MP_TXT(kResume, "Resume", "Reprendre", "Weiter", "Continuar", "Riprendi")
 RAC1_MP_TXT(kMultiplayerPage, "Multiplayer", "Multijoueur", "Mehrspieler", "Multijugador", "Multigiocatore")
 RAC1_MP_TXT(kInRoom, "Playing together here", "Partie commune ici", "Hier gemeinsam unterwegs", "Jugando juntos aquí", "Qui si gioca insieme")
