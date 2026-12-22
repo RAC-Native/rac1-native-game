@@ -50,20 +50,24 @@ free controllers. To change: pause > **Options** > **Multiplayer** > **Controlle
 button on the controller that player should use (or a key, to give them the keyboard). It works at any time while
 playing. A DualSense or DualShock 4 lights up in its player's colour: 1 blue, 2 red, 3 green, 4 pink.
 
-**Chat** (online). T (the **Chat** row of Options > Controls, Keyboard / Mouse) opens a line at the left of the HUD; Enter
-sends it, Escape drops it, and the keyboard does not move Ratchet meanwhile. The chat shows when a message comes and fades
-after 8 seconds; over the pause menu the new messages are under its buttons. It stays inside the HUD's width (Options >
-Graphics > HUD). The messages go through the host's game (rac-engine `docs/net-game.md` 2b): no server keeps them, nothing
-is saved, and who joins later gets the last 20. The game's font has no `& * = [ ] { } | \ ^ ~ # $ % @`: the nearest
-letters are drawn. Not yet: writing with a pad, a side to choose, sounds.
+**Chat** (online). One chat everywhere: the box at the bottom left, drawn over the finished picture at the window's
+resolution, in the play, the loads, the menus, the lobby and the movies. It does not depend on Options > Display > HD Menus,
+neither this machine's nor the host's. T (the **Chat** row of Options > Controls, Keyboard / Mouse) writes under the box, held it
+opens the large window; Select held opens the one for the pad ([controls](multiplayer-hd.md)). Enter sends, Escape drops the line,
+and the keyboard does not move Ratchet meanwhile. A message shows for 8 seconds. The messages go through the host's game
+(rac-engine `docs/net-game.md` 2b): no server keeps them unless the host asks for it (below), nothing is saved, and who joins
+later gets the last 20.
+
+*21 December 2026, one chat instead of three.* There were an HD chat (only with the HD menus on; a guest follows the host's
+menus, so it changed on entering a room), the older one in the HUD, and one drawn into the movie's 512 x 416 picture before it
+was scaled. The last two are gone. While a load or a movie keeps the game in a blocking loop, `page_held` runs the chat alone.
 
 *18 December 2026, the chat in Co-op.* The chat exists in every online mode from `net_play_start` (T works at once); only local
 play (split screen, no session) has none: `net_play_chat_on()` is false without `g.chat` and a live session. Its hint ("T: write
 to the others", 8 s) was shown on the first frame, which in Co-op is before the state transfer (seconds of a held game), so the
 player never saw it. It now waits until this machine plays with the others (Co-op: phase "playing"; Shared and Separate: free
 mode; not while a guest travels to the host's level or waits for a quiet frame) and is armed again when a machine joins while
-nobody has written. The log says it: `[mp] chat: on (mode, host|guest)`, `hint shown`, `box opened by its key`, `key refused
-(reason)`, `a line sent|not sent`, `box closed (Escape)`.
+nobody has written. The log says it: `[mp] chat: on (mode, host|guest)`, `hint shown`, `HD chat: small|large`.
 
 *19 December 2026, the chat in the lobby.* The chat now lives as long as the lobby's session, not as long as the play: it is
 made as soon as the lobby has a session (hosting, in the lobby as a guest, connecting) and dropped when that session ends or is
@@ -73,11 +77,9 @@ stopping no longer drops it. Until the play starts the lobby does the polling (`
 update, its events to the chat, the others as `GameLobby::frame` takes them); from the play's start `pump_locked` does, never
 both. T opens the box on the lobby page (not on another page of the title, not while a text field of the Multiplayer pages is
 typed); the lobby's hint ("press T to write") is shown once a session, when the page is shown with another machine in it. The
-title screen's 2D pass has no overlay hook (its fonts are the front end's), so on the lobby page the chat is shown in the page's
-own help line: the last two lines, then the field (an arriving line covers the page's help for 8 seconds). Commands: `/help`
+box of the play shows there too. Commands: `/help`
 works; `/respawn` and `/reload` answer "Not in a game with the others". The log says `[mp] chat: on (lobby, host|guest)`, then,
-when the play starts, the play's own `[mp] chat: on (mode, host|guest)`. Not yet: the pane of the play on the lobby page (it
-needs a one-line hook in the title menu's draw and the front end's font addresses).
+when the play starts, the play's own `[mp] chat: on (mode, host|guest)`.
 
 **Each player's own menu and settings.** Any player's Start opens the pause menu on every view. Players 2-4 can open
 their own **Help**, **Camera**, **Controls** and **Advanced** pages; the other entries belong to player 1 and are shown

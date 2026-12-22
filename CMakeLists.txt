@@ -99,8 +99,8 @@ set(RAC_GAME_APP_NAME rac1-native)  # (the settings' and data's folders: ~/.conf
 set(RAC_GAME_ENV_PREFIX RAC1_)      # (every variable the engine reads keeps its RAC1_ name: RAC_ENV("DUALSENSE_OUT"))
 set(RAC_GAME_NAMESPACE rac1)
 set(RAC_GAME_ENGINE_API 0)
-# the engine release engine/ is pinned to (the tag v0.1.9, engine/CHANGELOG.md): the configure stops when they differ
-set(RAC_GAME_ENGINE_VERSION 0.1.9)
+# the engine release engine/ is pinned to (the tag v0.1.10, engine/CHANGELOG.md): the configure stops when they differ
+set(RAC_GAME_ENGINE_VERSION 0.1.10)
 set(RAC_GAME_TRACE_ID 0)            # (the behaviour trace's header word: the goldens hold 0)
 set(RAC_GAME_REQUIRED_OPTIONS -frounding-math -ffp-contract=off -fno-strict-aliasing)  # (checked by the engine)
 # (the modules taken from the engine so far; the rest of the description comes with each later module)
@@ -108,7 +108,7 @@ set(RAC_GAME_MODULES pad platform io audio vk_safety profiler jobs vk verify ps2
 # (the multiplayer, on the main menu and in the pause menu: src/game/net/ over the engine's net module. OFF leaves it out)
 option(RAC1_NET_LOBBY "the multiplayer: online and split screen (the engine's net module)" ON)
 if(RAC1_NET_LOBBY)
-    list(APPEND RAC_GAME_MODULES net)
+    list(APPEND RAC_GAME_MODULES net world)  # (world: the levels' flags as facts, shared between planets: progress_map.cpp)
 endif()
 # (the profiler's stages, workers, parts and options: R&C1's file, also on the game's include path as <rac_game/...>)
 set(RAC_GAME_PROFILER_ZONES ${CMAKE_CURRENT_SOURCE_DIR}/src/rac_game/profiler_zones.def)

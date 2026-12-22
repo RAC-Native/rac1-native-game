@@ -12,11 +12,12 @@
 > SDK (#145). 0.8.1 adds new music for Daino's Arena, "Awaiting Challenge" by Anya-Thoughtmane, and a
 > shorter frame in the widened view; 0.8.2 brings Windows and arena fixes (0.8.3: a Windows hotfix). See [Status](docs/status.md).
 
-**This branch, `native/1.0`,** is the work toward 1.0: the game built on [rac-engine](https://github.com/RAC-Native/rac-engine),
+**The branch `dev`** is the work toward 1.0 (previews `v0.9.0-preview.N`): the game built on [rac-engine](https://github.com/RAC-Native/rac-engine),
 the engine the native ports share, as the git submodule `engine/` (clone with `--recurse-submodules`; for a zip download
 the setup fetches it). The platform, the profiler, the job pool, the Vulkan device, the pad and the whole PS2 runtime come from the
-engine now; the game, the renderer and the setup stay here. See [The shared engine](docs/engine.md). The releases
-(0.8.x) are built from `main`, without the engine.
+engine now, and so does the multiplayer's online and split screen play (the engine's `net`, [Multiplayer](docs/multiplayer.md));
+the game, the renderer and the setup stay here. See [The shared engine](docs/engine.md) and [Branches](docs/branches.md).
+The releases (0.8.x) are built from `main`, without the engine.
 
 A native PC port of **Ratchet & Clank** (PlayStation 2, 2002), for Linux and Windows, and macOS on
 Apple Silicon.
@@ -251,7 +252,7 @@ For contributors, and for reverse-engineering and decompilation people:
 - [Decisions](docs/decisions.md): the project's architectural decisions.
 - [Architecture](docs/architecture.md): the source tree, the layers, the `// orig:` annotations, the
   per-level overlays.
-- [The shared engine](docs/engine.md): `native/1.0` on rac-engine: the modules and PS2 groups taken, what stays here,
+- [The shared engine](docs/engine.md): `dev` on rac-engine: the modules and PS2 groups taken, what stays here,
   getting and updating `engine/`, how a change moves between the two.
 - [Port inventory](docs/port-inventory.md): what is ported, what is left, what the game never runs.
 - [The emulated memory](docs/emulated-memory.md): which of the game's state is native data now, what still
@@ -278,7 +279,7 @@ For contributors, and for reverse-engineering and decompilation people:
 
 ## Licence
 
-The project's own code is under the [MIT licence](LICENSE). The third-party components it uses are
+The project's own code is under the [MIT licence](LICENSE) (RAC-Native contributors, see [CREDITS.md](CREDITS.md)). The third-party components it uses are
 listed, with their licences, in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Daino's Arena's music,
 "Awaiting Challenge" by Anya-Thoughtmane and "Arena Fight" by Daino Selvatico (`examples/night-arena/music/`), is under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), not MIT.

@@ -27,6 +27,7 @@ keyboard and overlay keep their usual controls. The developer build needs
   capture and before screenshots. The published sprite list is guarded by
   the display lock. The 4:3 canvas is centred in a wide viewport and the HUD
   chat follows the HUD's width. The menu models allocate no EE pages.
+* The chat runs with the original menus too: `hd_frame` then keeps the pages and the toasts off.
 
 ## Controls
 
@@ -41,9 +42,11 @@ keyboard and overlay keep their usual controls. The developer build needs
 | Lobby | Up / Down, Cross | Select a player, ask to remove, confirm with Cross |
 | Lobby or pause Multiplayer | R3, L2 / R2 | Write, move through chat history |
 | Play | Tap or hold Select | Map on release, chat after 25 held frames |
-| Chat | T or the assigned chat key | Write with a physical keyboard |
+| Play | Tap T (the assigned chat key) | Write under the small pane, bottom left, with a physical keyboard |
+| Play | Hold T | The large chat window |
+| Chat | Enter, Esc / Triangle | Send (the small line then closes, the large window stays open), close; the key does not reach the game |
 | Chat editor | R3, Left / Right, Cross | Open quick phrases, select and send |
-| Chat editor | Select / Circle, Page Up / Page Down | Read older or newer messages |
+| Chat editor | Select / Circle, right stick, Page Up / Page Down, mouse wheel | Read older or newer messages |
 | Editor | L1 / R1, L2 / R2 | Key layers, caret |
 | Editor | Square, Triangle, Start | Delete, cancel, confirm |
 | Physical keyboard | Tab, arrows, Backspace, Esc, Enter | Code or address, caret, delete, cancel, confirm |

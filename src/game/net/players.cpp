@@ -272,6 +272,9 @@ struct Player {
     unsigned long long since_place = 0, logged_at = 0, counted_at = 0;  // (its gameplay frames since it was placed)
     unsigned long long unplaced_frames = 0;  // (game frames since a level load with it not placed yet)
     int32_t placed_level = -1;  // (the level of its last placing)
+    // (its last put back beside another, by its gameplay frames since placed, the same on every machine: lost again soon after,
+    // the spot 1.5 aside was over a drop, Orxon 22/12, put back and fallen every 150 frames; then the living one's own spot)
+    unsigned long long put_back_at = ~0ull, p1_put_back_at = ~0ull;
     bool log_parts = true;      // (the parts lines after this placing: not after a restart of the same level)
     unsigned long long runs = 0, skipped = 0, placed = 0, refused = 0, scene_moves = 0;
     unsigned long long target_count = 0;  // (mobys updated with its context: the nearest player)
@@ -923,6 +926,7 @@ bool place(Player& p) {
     std::memcpy(p.ctx[1].data() + (kHeroPosX - kHero), &x, 4);
     ++p.placed;
     p.since_place = 0;
+    p.put_back_at = p.p1_put_back_at = ~0ull;
     advanced_hero_reset(p.number);  // (its controls' host state from nothing, as player 1's at a start: 13.3)
     p.pad_frames = 0;
     // (the parts lines after a placing: the first, and each on another level; not after a restart of the same level, S2's
@@ -1315,6 +1319,7 @@ bool g_inside = false;
 // `p` the extra player whose context slot is revived: its own (p1_dead false: the lost one is p, player 1 in place), or
 // player 1's (p1_dead: player 1 lost, swapped out with p in place): its item links name player 1's originals again
 void holds_drop_player(int number, const char* why);  // (the hold, 27: below)
+constexpr unsigned long long kPutBackAgain = 600;  // (gameplay frames: lost again sooner, the spot aside is not safe)
 void revive_ctx_from_place(Player& p, bool p1_dead) {
     const uint32_t m0 = lwu(OV(0x0015ffd8));
     holds_drop_player(p1_dead ? 1 : p.number, "was placed again");
@@ -1394,9 +1399,15 @@ void revive_ctx_from_place(Player& p, bool p1_dead) {
     std::fprintf(stderr, "\n");
     // (1.5 units aside on x, per player number for an extra player put back beside player 1: three or four heroes do not
     // stand in one place; player 2's is 1.5 either way)
+    unsigned long long& last = p1_dead ? p.p1_put_back_at : p.put_back_at;
+    const unsigned long long after = last != ~0ull && p.since_place >= last ? p.since_place - last : ~0ull;
+    const bool again = after < kPutBackAgain;
+    last = p.since_place;
     float x;
     std::memcpy(&x, p.ctx[1].data() + (kHeroPosX - kHero), 4);
-    x += p1_dead ? 1.5f : 1.5f * static_cast<float>(p.number - 1);
+    if (!again) x += p1_dead ? 1.5f : 1.5f * static_cast<float>(p.number - 1);
+    else std::fprintf(stderr, "[multihero] game frame %llu: player %d lost again %llu frames after it was put back: on the living "
+                              "one's own spot\n", g.game_frame, p1_dead ? 1 : p.number, after);
     std::memcpy(p.ctx[1].data() + (kHeroPosX - kHero), &x, 4);
     for (size_t i = 0; i < kCount; ++i) {  // (the health: the lost one's own most)
         if (kList[i].part != 6 || p.ctx[i].size() < 4) continue;
@@ -5040,13 +5051,16 @@ std::vector<uint8_t> players_moby_bytes(uint32_t& first) {
     return std::vector<uint8_t>(b, b + (end - first));
 }
 
-uint64_t players_sim_hash() {
+uint64_t players_sim_hash(std::vector<uint64_t>* parts) {
     const Parts p = sim_parts(0);
+    if (parts != nullptr) *parts = p.hash;
     uint64_t h = 0xcbf29ce484222325ull;
     for (size_t i = 0; i < p.hash.size(); ++i)
         if (!p.logged_only[i]) h = (h ^ p.hash[i]) * 1099511628211ull;  // (the logged-only parts left out)
     return h;
 }
+
+std::vector<std::string> players_sim_part_names() { return sim_parts(0).names; }
 
 // RAC1_MULTIHERO_PARTS_GROUPS=<n>: the parts line's moby records in n groups (default 32; `each`: one part a moby, the
 // part's name its index + 1), multi-hero-n.md 14.9

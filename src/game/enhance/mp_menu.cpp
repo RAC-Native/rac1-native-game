@@ -86,6 +86,7 @@ enum : int32_t {
     I_PLAYERS_NET, I_HELP_PLAYERS_NET, I_EMPTY_SLOT, I_HELP_REMOVE, I_CODE_FMT, I_HOST, I_HELP_HOST,
     I_GAME, I_HELP_NEW, I_HELP_LOAD, I_KEEP, I_SAVE, I_DROP, I_HELP_SAVE, I_HELP_DROP,
     I_FRIENDS_ONLY, I_PUBLIC, I_HELP_FRIENDS_ONLY, I_HELP_PUBLIC, I_HELP_NET, I_HOST_SEPARATE, I_HELP_HOST_SEPARATE,
+    I_RELOAD, I_HELP_RELOAD,
     I_STATIC_COUNT,
     I_DYN = I_STATIC_COUNT,  // (the entries made at each showing: games to join, players' devices; their text from g_dyn)
     I_PDYN = I_DYN + static_cast<int32_t>(MAX_ENTRIES),  // (the Players page's rows, this machine's words: g_pdyn)
@@ -123,7 +124,7 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
      "Players", "Who plays in this game, and the game's code.", "-", "Cross removes that player from the game.", "Code %s. ", "Host", "Make a game for your friends: the mode, then a new game or a save, then the lobby.",
      "Game", "A new game to play together.", "Go on together from one of your saves.", "Save?", "Save game", "Don't save", "Keep the progress in one of your own saves, then back to the main menu.", "Back to the main menu, keeping nothing.",
      "Friends only", "Public", "A game you open is joined with its code. Cross: show it to everyone.", "A game you open is on the online list: anyone can join. Cross: friends only.", "A game open to everyone, from the online list.", "Separate",
-     "Each plays their own game with their own progress. You see who is on which planet."},
+     "Each plays their own game with their own progress. You see who is on which planet.", "Reload level", "This planet loaded again for everyone in the game, the progress kept. For a game that is stuck."},
     {"Multijoueur", "Ouvrir cette partie aux amis, ou la fermer", "Multijoueur", "Ferme", "Coop", "Partagee",
      "Quitter", "Personne ne peut rejoindre. Les joueurs deja la continuent seuls.",
      "Les amis rejoignent cette partie : un seul monde, tout partage sauf la sante.",
@@ -147,7 +148,7 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
      "Joueurs", "Qui joue dans cette partie, et son code.", "-", "Croix retire ce joueur de la partie.", "Code %s. ", "Creer", "Creer une partie pour vos amis : le mode, puis nouvelle ou sauvegarde, puis le salon.",
      "Partie", "Une nouvelle partie a jouer ensemble.", "Continuer ensemble une de vos sauvegardes.", "Sauver ?", "Sauvegarder", "Ne pas sauver", "Garder la progression dans une de vos sauvegardes, puis retour au menu principal.", "Retour au menu principal sans rien garder.",
      "Amis", "Publique", "On rejoint votre partie avec son code. Croix : la montrer a tous.", "Votre partie est dans la liste en ligne : tous peuvent la rejoindre. Croix : amis seulement.", "Une partie ouverte a tous, de la liste en ligne.", "Separee",
-     "Chacun joue sa partie avec sa progression. Vous voyez qui est sur quelle planete."},
+     "Chacun joue sa partie avec sa progression. Vous voyez qui est sur quelle planete.", "Recharger le niveau", "Cette planete rechargee pour tous les joueurs, la progression gardee. Pour une partie bloquee."},
     {"Mehrspieler", "Dieses Spiel fuer Freunde oeffnen oder schliessen", "Mehrspieler", "Aus", "Koop", "Geteilt",
      "Verlassen", "Niemand kann beitreten. Wer schon da ist, spielt allein weiter.",
      "Freunde treten diesem Spiel bei: eine Welt, alles geteilt ausser Gesundheit.",
@@ -171,7 +172,7 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
      "Spieler", "Wer in diesem Spiel spielt, und sein Code.", "-", "Kreuz entfernt diesen Spieler aus dem Spiel.", "Code %s. ", "Erstellen", "Ein Spiel fuer Freunde: der Modus, dann neu oder ein Spielstand, dann die Lobby.",
      "Spiel", "Ein neues Spiel, zusammen gespielt.", "Einen deiner Spielstaende zusammen weiterspielen.", "Speichern?", "Speichern", "Verwerfen", "Den Fortschritt in einem eigenen Spielstand behalten, dann zum Hauptmenue.", "Zum Hauptmenue, ohne etwas zu behalten.",
      "Nur Freunde", "Offen", "Deinem Spiel tritt man mit dem Code bei. Kreuz: allen zeigen.", "Dein Spiel steht in der Online-Liste: jeder kann beitreten. Kreuz: nur Freunde.", "Ein offenes Spiel aus der Online-Liste.", "Getrennt",
-     "Jeder spielt sein eigenes Spiel mit eigenem Stand. Ihr seht, wer auf welchem Planeten ist."},
+     "Jeder spielt sein eigenes Spiel mit eigenem Stand. Ihr seht, wer auf welchem Planeten ist.", "Level neu laden", "Dieser Planet wird fuer alle Spieler neu geladen, der Fortschritt bleibt. Fuer ein haengendes Spiel."},
     {"Multijugador", "Abrir esta partida a amigos, o cerrarla", "Multijugador", "Cerrada", "Coop", "Compartida",
      "Salir", "Nadie puede unirse. Los que ya estan siguen solos.",
      "Los amigos se unen a esta partida: un mundo, todo compartido menos la salud.",
@@ -195,7 +196,7 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
      "Jugadores", "Quien juega en esta partida, y su codigo.", "-", "Equis quita a ese jugador de la partida.", "Codigo %s. ", "Crear", "Crea una partida para tus amigos: el modo, nueva o guardada, y luego la sala.",
      "Partida", "Una partida nueva para jugar juntos.", "Seguir juntos una de tus partidas guardadas.", "Guardar?", "Guardar", "No guardar", "Guarda el progreso en una de tus partidas y vuelve al menu principal.", "Vuelve al menu principal sin guardar nada.",
      "Solo amigos", "Publica", "A tu partida se entra con su codigo. Equis: mostrarla a todos.", "Tu partida esta en la lista en linea: cualquiera puede entrar. Equis: solo amigos.", "Una partida abierta a todos, de la lista en linea.", "Separada",
-     "Cada uno juega su partida con su progreso. Veis quien esta en que planeta."},
+     "Cada uno juega su partida con su progreso. Veis quien esta en que planeta.", "Recargar nivel", "Este planeta se carga de nuevo para todos, el progreso se mantiene. Para una partida bloqueada."},
     {"Multiplayer", "Apri questa partita agli amici, o chiudila", "Multigiocatore", "Chiusa", "Coop",
      "Condivisa", "Esci", "Nessuno puo entrare. Chi c'e gia continua da solo.",
      "Gli amici entrano in questa partita: un mondo, tutto condiviso tranne la salute.",
@@ -219,7 +220,7 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
      "Giocatori", "Chi gioca in questa partita, e il suo codice.", "-", "Croce rimuove quel giocatore dalla partita.", "Codice %s. ", "Crea", "Crea una partita per gli amici: la modalita, poi nuova o salvata, poi la sala d'attesa.",
      "Partita", "Una nuova partita da giocare insieme.", "Continuate insieme un tuo salvataggio.", "Salvare?", "Salva", "Non salvare", "Tieni i progressi in uno dei tuoi salvataggi, poi torni al menu principale.", "Torni al menu principale senza tenere nulla.",
      "Solo amici", "Pubblica", "Nella partita che apri si entra con il codice. Croce: mostrala a tutti.", "La partita che apri e nella lista online: puo entrare chiunque. Croce: solo amici.", "Una partita aperta a tutti, dalla lista online.", "Separata",
-     "Ognuno gioca la sua partita con i suoi progressi. Vedete chi e su quale pianeta."},
+     "Ognuno gioca la sua partita con i suoi progressi. Vedete chi e su quale pianeta.", "Ricarica livello", "Questo pianeta ricaricato per tutti i giocatori, i progressi restano. Per una partita bloccata."},
 };
 
 // Each text's place: as long as its longest language, 16 bytes at least (they filled the block at 0xa0 each)
@@ -260,6 +261,7 @@ bool g_built[P_COUNT] = {};
 int32_t g_shown = -1;   // the pause page's entries: the state they were made for (-1 none yet)
 int32_t g_players = 2;  // Local: the players chosen (its split chosen next)
 char g_dyn[MAX_ENTRIES][64] = {};  // G6: the texts of the entries made at each showing (I_DYN..)
+int32_t g_pause_actions = 0, g_pause_reload = -1;  // (the pause page's rows that act, and Reload level's: -1 none)
 char g_pdyn[4][64] = {};           // the Players page's rows (I_PDYN..), this machine's words
 int32_t g_dyn_count = 0;
 uint32_t g_dyn_sum[P_COUNT] = {};  // (each dynamic page's entries as last made: made again when they change)
@@ -365,9 +367,11 @@ void pause_entries(MpMenuState st) {
     const uint32_t back = OPTIONS_PAGE;
     if (shared_pause()) {
         shared_texts(st);
+        // (enhancement, 22/12: Reload level after the three, for a stuck game: the world's rows, the same on every machine)
         const Entry e[] = {{I_DYN, I_DYN + SHARED_ROWS, back}, {I_DYN + 1, I_DYN + SHARED_ROWS + 1, back}, {I_DYN + 2, I_DYN + SHARED_ROWS + 2, back},
-                           {I_PLAYERS_NET, I_HELP_PLAYERS_NET, page_at(P_NETPLAYERS)}};
-        entries_make(P_PAUSE, e, page_in_ee(P_NETPLAYERS) ? 4 : 3, 0);
+                           {I_RELOAD, I_HELP_RELOAD, back}, {I_PLAYERS_NET, I_HELP_PLAYERS_NET, page_at(P_NETPLAYERS)}};
+        entries_make(P_PAUSE, e, page_in_ee(P_NETPLAYERS) ? 5 : 4, 0);
+        g_pause_actions = 3, g_pause_reload = 3;
         g_shown = 0x100 + static_cast<int32_t>(st);
         return;
     }
@@ -385,6 +389,8 @@ void pause_entries(MpMenuState st) {
         e[n++] = {I_TOGETHER, I_HELP_TOGETHER, back};
         e[n++] = {I_FREE, I_HELP_FREE, back};
     }
+    g_pause_actions = static_cast<int32_t>(n), g_pause_reload = -1;
+    if (st != MpMenuState::kOff) g_pause_reload = static_cast<int32_t>(n), e[n++] = {I_RELOAD, I_HELP_RELOAD, back};  // (a stuck game: 22/12)
     if (net) e[n++] = people;
     if (local) e[n++] = pads;
     entries_make(P_PAUSE, e, n, st == MpMenuState::kGuest ? 0 : static_cast<int32_t>(st));
@@ -634,7 +640,7 @@ bool mp_menu_quit() { return mp_menu_available() && g_hooks.quit != nullptr && g
 
 // Observe the existing widget without creating an EE page or changing its selection.
 bool mp_menu_surface(uint32_t ms) {
-    if (!g_hooks.surface || !options_ui::enabled()) return false;
+    if (!g_hooks.surface) return false;  // (the HD Multiplayer pages for everyone, whatever HD Menus: Daino, 22/12)
     const auto p = lwu(ms + 4);
     MpSurface screen = MpSurface::None;
     if (p) {
@@ -918,11 +924,20 @@ bool mp_menu_choice(uint32_t w) {
                 // the multiplayer code acts where the Cross was this machine's)
                 if (g_shown < 0x100) shared_texts(g_hooks.state()), g_shown = 0x100 + static_cast<int32_t>(g_hooks.state());
                 std::printf("[mp] pause menu (shared): row %d chosen\n", sel);
+                if (sel == g_pause_reload) {
+                    if (g_hooks.reload != nullptr) g_hooks.reload();
+                    break;
+                }
                 g_hooks.choose(0x100 + sel);
                 break;
             }
             const bool guest = (g_shown & 0xf) == static_cast<int32_t>(MpMenuState::kGuest);
-            if ((guest && sel == 1) || (!guest && sel == 3)) break;  // (G6: Controllers, a page)
+            if (sel == g_pause_reload) {
+                std::printf("[mp] pause menu: Reload level chosen\n");
+                if (g_hooks.reload != nullptr) g_hooks.reload();
+                break;
+            }
+            if (sel >= g_pause_actions) break;  // (G6: Players and Controllers, pages)
             const int32_t choice = guest ? 3 : sel;
             static constexpr const char* NAMES[] = {"Off", "Open: together", "Open: free", "Leave"};
             std::printf("[mp] pause menu: Multiplayer %s chosen\n", NAMES[choice >= 0 && choice <= 3 ? choice : 0]);

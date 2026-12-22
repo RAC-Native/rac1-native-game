@@ -598,7 +598,9 @@ void advanced_prefs_save() {
 // orig: (none) — enhancement (advanced.h)
 // (the byte, the same on every machine; the grid's own state, options_ui_menu_state, each menu's as our pages' are)
 static bool grid_on() { return !g_advanced_disabled && lbu(GRID) != 0; }
-bool options_ui::enabled() { return grid_on(); }
+// (the new pages: always, the original ones only with the enhancements off; the grid itself: the Grid Menu row, Daino 22/12)
+bool options_ui::enabled() { return !g_advanced_disabled; }
+bool options_ui::grid() { return grid_on(); }
 
 void advanced_menu_install() {
     options_ui::reset();
@@ -621,7 +623,7 @@ void advanced_menu_install() {
     ee_copy(PAGE, CAMERA_PAGE, 0x84);
     ee_copy(TITLE, CAMERA_TITLE, 0x50);
     ee_copy(ROWS_WIDGET, CAMERA_SETTINGS, 0x50);
-    sw(TITLE + 0x34, TEXT_FIRST + (grid_on() ? (front ? T_VERSION : T_GAMEPLAY) : T_ADVANCED));
+    sw(TITLE + 0x34, TEXT_FIRST + (options_ui::enabled() ? (front ? T_VERSION : T_GAMEPLAY) : T_ADVANCED));
     // Separate storage in the unused tail of ADV. Both pages must keep
     // their own selection and value lists while the title menu is open.
     constexpr uint32_t game_title = ADV + 0x890, game_widget = options_ui::gameplay_widget, game_rows = ADV + 0x980;
@@ -640,7 +642,7 @@ void advanced_menu_install() {
     g_page_rows = 0;
     for (const Row& r : SETTINGS_ROWS) {
         if (!row_shown(r) || r.style || (!front && r.global)) continue;
-        if (grid_on() ? moved(r) : r.global != front) continue;
+        if (options_ui::enabled() ? moved(r) : r.global != front) continue;
         uint32_t& dst = front && !r.global ? local : row;
         if (r.global == front) ++g_page_rows;
         sw(dst, static_cast<uint32_t>(TEXT_FIRST + r.name));
@@ -670,7 +672,7 @@ void advanced_menu_install() {
     sw(PAGE + 0xc, lwu(TALL_PAGE + 0xc));
     sw(PAGE + 0x80, 0);
 
-    if (front && grid_on()) {
+    if (front && options_ui::enabled()) {
         const uint32_t gp = options_ui::gameplay_page;
         ee_copy(gp, PAGE, 0x84);
         ee_copy(game_title, TITLE, 0x50);
@@ -747,7 +749,7 @@ void advanced_menu_install() {
                 sw(pic, PICTURE_SECTOR + PIC_CONTROLS);
                 sw(pic + 4, 1);
                 pic += 8;
-                sh(d, TEXT_FIRST + (grid_on() ? T_GAMEPLAY : T_ADVANCED));
+                sh(d, TEXT_FIRST + (options_ui::enabled() ? T_GAMEPLAY : T_ADVANCED));
                 sh(d + 2, 3);  // action 3: the page +4
                 sw(d + 4, PAGE);
                 sh(d + 8, 0);
@@ -2483,7 +2485,7 @@ uint32_t advanced_page() { return PAGE; }
 // orig: (none) — enhancement (advanced.h)
 uint32_t advanced_main_page() { return ovl_reloc_level() == OVL_FRONT && g_page_rows != 0 ? PAGE : 0u; }
 // orig: (none) — enhancement (advanced.h)
-int32_t advanced_title_text() { return TEXT_FIRST + (grid_on() ? T_VERSION : T_ADVANCED); }
+int32_t advanced_title_text() { return TEXT_FIRST + (options_ui::enabled() ? T_VERSION : T_ADVANCED); }
 int32_t options_ui::gameplay_text() { return TEXT_FIRST + T_GAMEPLAY; }
 
 // orig: (none) — enhancement (graphics.h): Original: every gameplay row off; Modern: on. Fades is not an enhancement but

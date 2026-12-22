@@ -158,7 +158,7 @@ int rows(int section) {
         case buttons:
             return 20;
         case 3:
-            return 4;
+            return 5;
         default:
             return setting(9) < 0 ? 1 : 2;
     }
@@ -333,7 +333,7 @@ void resize(int w, int h) {
 // approach to a grid, fan the last projected boxes out to the new locations.
 // The reverse transition converges before handing back to the original path.
 static bool custom(uint32_t page) {
-    return page && (page == options() || page == controls_page() || graphics_values_page(page));
+    return page && ((page == options() && grid()) || page == controls_page() || graphics_values_page(page));
 }
 static int transition(uint32_t ms) {
     if (lw(ms) != 1 || lwu(ms + 4)) return 0;

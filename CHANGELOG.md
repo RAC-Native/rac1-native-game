@@ -6,12 +6,21 @@ What changed in each release. Releases are source only: you build the game with 
 ## Unreleased
 
 ### Menus
+- **Grid Menu** (Options > Display) only chooses the Options page as a grid or as the original list. The new pages (Controls,
+  Display, Graphics, Gameplay) are always used, and the list reaches all of them.
 - **HD Menus** matches the name in RAC2 and RAC3. The switch covers Display and Graphics. Both layouts keep the original equipment icons. Existing `grid_menus` preferences are preserved.
 - **The new grid menus are on by default** in Options > Display > HD Menus (On, Off for
   the original lists; after a restart). It was a row of Advanced on the title screen, off by default: that old setting is
   ignored, so everyone starts on the grids ([details](docs/options-ui.md)).
 - **The grid menus in multiplayer too**: the pause menu of a split screen's players, of Shared rooms and of Co-op online now has
   the grids instead of the original lists. Online every machine follows the host's choice, taken when the session starts.
+
+- **One chat everywhere online**: the HD box at the window's resolution in the play, the loads, the lobby and the movies, whatever
+  menus you or the host use. The older chat in the HUD and the low resolution one in the movies are gone.
+- **The large chat window stays open** after a message is sent: Esc or Triangle closes it. Older messages scroll with the mouse
+  wheel and the right stick too.
+- **The chat in the play**: a tap on T writes under the small box at the bottom left; T (or Select) held opens the large window, now
+  without the darker area behind it. "+ Chat" shows only with the small box. Esc or Enter in the chat no longer opens the pause menu.
 
 ### Controls
 - **The mouse works in the menus.** The main menu, the pause menu and its pages, Options, the save slots and the Vendor: the
