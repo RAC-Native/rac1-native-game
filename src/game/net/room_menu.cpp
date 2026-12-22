@@ -55,6 +55,7 @@ struct Menu {
     bool open = false, in = false, quit = false, starting = false;
     std::deque<std::vector<uint8_t>> pads;
     std::vector<uint8_t> vram;
+    gs::LocalMemory::TransferState transfer;
     std::vector<Run> runs;
     std::any states[std::size(kStates)];
 } g;
@@ -93,7 +94,7 @@ void states(bool in) {
     for (size_t i = 0; i < std::size(kStates); ++i) kStates[i](in ? nullptr : &g.states[i], in ? &g.states[i] : nullptr);
 }
 void finish() {
-    if (g.open) gs::local_memory().set_bytes(g.vram);
+    g.transfer = {};
     g.vram.clear();
     g.vram.shrink_to_fit();
     g.runs.clear();
@@ -108,13 +109,13 @@ void sounds_send() {  // (its commands to the IOP now: a disc read among them la
     }
 }
 bool start() {
-    gs::memory_join();
     if (!ee_ram_aside_take() || !ee_ram_aside_swap()) {
         std::printf("[menu] no memory for player %d's menu now\n", g.player);
         g.player = 0;
         return false;
     }
     g.vram = gs::local_memory().bytes();
+    g.transfer = gs::local_memory().transfer_state();
     players_context_copy(g.player);
     for (uint32_t i = 0; i < 30; ++i) sound_view().slots[i].state = 0;  // (the world's sounds are the world's)
     profile::menu_begin(true);
@@ -167,6 +168,7 @@ void room_menu_pad(const uint8_t packet[6]) {
 
 bool room_menu_frame() {
     if (g.player == 0 || g.in || (!g.open && g.pads.empty())) return false;
+    gs::memory_join();
     snd989_menu_commands(true);
     if (!g.open) {
         g.starting = true;
@@ -181,6 +183,7 @@ bool room_menu_frame() {
         room_menu_drop("its memory no longer fits the game's");
         return false;
     } else {
+        gs::local_memory().exchange_bytes(g.vram, g.transfer);
         states(true);
         profile::menu_begin(false);
     }
@@ -204,6 +207,10 @@ void room_menu_frame_end() {
     states(false);
     g_menu_room = false;
     g.in = false;
+    // Leave the latest world textures in place between frames, including
+    // on a forced close or a repair while the player is still in the menu.
+    gs::memory_join();
+    gs::local_memory().exchange_bytes(g.vram, g.transfer);
     ee_ram_aside_swap();
     snd989_menu_commands(false);
     if (over) finish();
