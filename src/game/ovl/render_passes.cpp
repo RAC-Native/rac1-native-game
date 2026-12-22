@@ -2,6 +2,7 @@
 // fixed packets, the texture uploads into the GS memory (the queue 0x16cd80), the draw callback
 // lists, the screen bars. The 3D passes (VU1 programs) are the host renderer's.
 #include <game/ovl/ovl.h>
+#include <game/ovl/frame_stages.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/ovl_common.h>
 #include <game/port_stubs.h>
@@ -184,6 +185,8 @@ bool ship_hud_fn(uint32_t fn) {
 
 // (host: the argument's owner's state in place around its callback; null with one hero: net/players.cpp)
 }  // namespace
+bool (*g_ship_draw_hook)(uint32_t, bool) = nullptr;
+float (*g_vehicle_fade_hook)() = nullptr;
 void (*g_draw_callback_hook)(uint32_t arg, bool begin) = nullptr;
 namespace {
 
@@ -195,14 +198,27 @@ void draw_list_run(uint32_t count, uint32_t fns, uint32_t args) {
     const bool layers = g_view_widen > 1.0f && mrp_lod_shadow_slot() < 0;
     for (int32_t i = 0; i < lw(count); ++i) {
         const uint32_t fn = lwu(fns + static_cast<uint32_t>(i) * 4);
-        const bool layer = layers && screen_layer_fn(fn);
-        const bool ship = g_view_widen > 1.0f && ship_hud_fn(fn);  // (host: a space fight's HUD, in the real block and the shadows)
+        const bool private_views = g_ship_draw_hook != nullptr;
+        const bool static_fx = (layers || private_views) && screen_layer_fn(fn);
+        if (private_views && static_fx && !lwu(OV(0x0015f30c))) continue;
+        const bool layer = layers && static_fx;
+        const bool ship = (g_view_widen > 1.0f || private_views) && ship_hud_fn(fn);  // (host: a space fight's HUD, in the real block and the shadows)
         const uint32_t at = lwu(CUR);  // (host: the callback's chain range: the MRP's program 7 surfaces, the notes below)
         if (inventory) mrp_fx_list_call(0, 0, 0);
         const uint32_t owned = lwu(args + static_cast<uint32_t>(i) * 4);
-        if (g_draw_callback_hook != nullptr) g_draw_callback_hook(owned, true);  // (host)
-        ovl_call_moby_fn(fn, owned);
-        if (g_draw_callback_hook != nullptr) g_draw_callback_hook(owned, false);
+        if (ship && private_views) {
+            const bool show = g_ship_draw_hook(owned, true);
+            ovl_call_moby_fn(fn, owned);
+            g_ship_draw_hook(owned, false);
+            if (!show) {
+                sw(CUR, at);
+                continue;
+            }
+        } else {
+            if (g_draw_callback_hook != nullptr) g_draw_callback_hook(owned, true);
+            ovl_call_moby_fn(fn, owned);
+            if (g_draw_callback_hook != nullptr) g_draw_callback_hook(owned, false);
+        }
         if (inventory) mrp_fx_list_call(fn, at, lwu(CUR));
         {  // (host: its VU1 program 7 batches drawn by the MRP, mrp_fx.h; the argument's class when it is a moby, for the emissive surfaces)
             const uint32_t arg = lwu(args + static_cast<uint32_t>(i) * 4), m0 = lwu(OV(0x0015ffd8u)), m1 = lwu(OV(0x0015ffdcu));
@@ -210,7 +226,7 @@ void draw_list_run(uint32_t count, uint32_t fns, uint32_t args) {
             mrp_fx_note_list(at, lwu(CUR), cls);
         }
         if (layer) render_view_layer_note(at, lwu(CUR));  // (host)
-        if (ship) render_view_proj_note(at, lwu(CUR));    // (host)
+        if (ship && g_view_widen > 1.0f) render_view_proj_note(at, lwu(CUR));    // (host)
     }
     mrp_lod_draw_list_widen(false);  // (host)
 }

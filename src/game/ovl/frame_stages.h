@@ -151,6 +151,10 @@ extern int g_split_layout;
 // orig: (host) called before the HUD's drawing and after it (hud_draw): the multiplayer code puts the shown player's HUD in
 // place for it. None otherwise
 extern void (*g_hud_draw_hook)(bool begin);
+// A fighter HUD also advances missile targeting. Run with the pilot on all
+// peers and retain the generated primitives only in that player's view.
+extern bool (*g_ship_draw_hook)(uint32_t ship, bool begin);
+extern float (*g_vehicle_fade_hook)();
 // orig: (host) called at the end of the frame's 2D pass, inside its texture block (render_frame), and of the pause menu's: the
 // multiplayer code's messages over the game. None otherwise
 extern void (*g_frame_overlay_hook)();

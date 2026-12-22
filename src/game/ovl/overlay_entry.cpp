@@ -596,7 +596,10 @@ void render_frame() {
         if (lw(EN + 0x44) != 0) {
             sub_002a0ba8(0x42, 0x8000000044ull);
             if (camera_view().underwater != 0) sub_001fa050(lbu(OV(0x00161200)), lbu(OV(0x00161201)), lbu(OV(0x00161202)), lbu(OV(0x00161203)));
-            if (0.0f < lwc1(OV(0x0015f3fc))) {
+            const float flight = g_vehicle_fade_hook ? g_vehicle_fade_hook() : 0.f;
+            if (flight > lwc1(OV(0x0015f3fc)) && flight > 0.f) {
+                sub_001fa050(0, 0, 0, float_to_int(flight * 128.f));
+            } else if (0.0f < lwc1(OV(0x0015f3fc))) {
                 if (1.0f < lwc1(OV(0x0015f3fc))) swc1(OV(0x0015f3fc), 1.0f);
                 sub_001fa050(0, 0, 0, float_to_int(lwc1(OV(0x0015f3fc)) * 128.0f));
             }

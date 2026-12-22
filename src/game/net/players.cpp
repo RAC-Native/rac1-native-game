@@ -1,5 +1,8 @@
 // src/game/net/players.cpp - see players.h. Host code, no game function.
 #include "players.h"
+#include <rac/core/player_activity.h>
+#include <game/hero/inventory.h>
+#include <game/ovl/arrival.h>
 #include <game/enhance/online_options.hpp>
 #ifdef RAC1_NET_LOBBY
 #include "profile.h"
@@ -225,7 +228,19 @@ const Range kList[] = {
     // (what a view is drawn with besides its camera: the Visibomb's screen, the fog, the background's colour and the draw
     // distances, changed while a Visibomb flies (visibomb_2b56d0) and by the fog's camera zones. Shared, one player's rocket
     // turned every view green, and a second one launched meanwhile kept the green as the fog to put back)
-    {0x0015f30cu, 4, true, "camera's picture: the Visibomb's screen", 0, false},
+    // A held HUD prompt also gates the action (notably a teleporter).
+    // Exchange its timer, camera ticket and text together.
+    {0x0015f590u, 8, true, "camera: prompt countdown and holder", 0, false},
+    {0x00161e04u, 8, true, "camera: prompt request and text ID", 0, false},
+    {0x0017e530u, 0x50, true, "camera: prompt text", 0, false},
+    {0x0017e508u, 4, true, "hud: gadget request", 0, false},
+    {0x0016caf0u, 0x10, true, "camera: FOV and projection scale", 0, false},
+    {0x0016cc10u, 0x30, true, "camera: projection ratios", 0, false},
+    {0x0016cd00u, 0x40, true, "camera: projected view constants", 0, false},
+    {0x0015f608u, 12, true, "camera: zone mode and last cell", 0, false},
+    {0x00173d00u, 0x100, true, "camera: visible zones and neighbour union", 0, false},
+    {0x0015f458u, 4, true, "camera: gadget fog mode", 0, false},
+    {0x0015f30cu, 8, true, "camera's picture: the Visibomb's screen", 0, false},
     {0x0015f444u, 0x14, true, "camera's picture: the fog", 0, false},
     {0x00169ff8u, 4, true, "camera's picture: the sky's switch", 0, false},
     {0x00160f80u, 4, true, "camera's picture: a draw distance", 0, false},
@@ -371,6 +386,10 @@ struct State {
     };
     std::vector<Hold> holds;
     uint64_t holds_loads = 0;        // (the level load they belong to)
+    rac::PlayerActivities<uint32_t, 4> activities;
+    uint64_t activity_level = 0;
+    uint32_t interaction = 0, fade_before = 0;
+    int before_state = 0;
     uint32_t hold_prev = 0;          // (the moby whose update runs, 0 between passes) and the hero in place's state before it
     int32_t hold_pre = 0;
     std::vector<uint8_t> uid5_kept;  // (the scripted camera's moby's pvars +0x80..+0xa0 before a Vendor or scene another player opened)
@@ -446,6 +465,11 @@ void drop_old_level() {
             p.moby = 0;
             p.copies.clear();
         }
+    if (g.activity_level != loads) {
+        g.activities.clear();
+        g.activity_level = loads;
+        g.interaction = 0;
+    }
     if (!g.holds.empty() && g.holds_loads != loads) {  // (the holding mobys went with the old level)
         std::fprintf(stderr, "[multihero] game frame %llu: a level load: %zu hold(s) dropped\n", g.game_frame, g.holds.size());
         g.holds.clear();
@@ -1657,6 +1681,7 @@ bool hold_bindable(uint32_t m) {
 }
 // the holds of player `number` dropped (he left, was placed again, rejoined)
 void holds_drop_player(int number, const char* why) {
+    g.activities.release(static_cast<rac::PlayerId>(number - 1));
     for (size_t i = 0; i < g.holds.size();) {
         if (g.holds[i].player != number) {
             ++i;
@@ -1697,11 +1722,61 @@ void hold_note() {
                  "player's context until he is released\n",
                  g.game_frame, prev, static_cast<int>(lh(prev + 0xa6)), g.upd_player);
 }
+// These classes switch to state 2 when the actor commits to boarding or
+// teleporting. At this point the ship pointer may still be null for a full
+// fade. The player in place is authoritative until the sequence finishes.
+bool fighter(int cls) {
+    switch (cls) {
+    case 1242: return lw(0x15ed84) == 11;
+    case 69: return lw(0x15ed84) == 13;
+    case 1379: return lw(0x15ed84) == 17;
+    default: return false;
+    }
+}
+bool transporter(int cls) { return cls == 1135 || (cls == 318 && lw(0x15ed84) == 11); }
+
+uint32_t activity_fade(uint32_t m) {
+    return lwu(m + 0x78) + (lh(m + 0xa6) == 69 ? 0x7cu : 0x130u);
+}
+
+void interaction_end() {
+    const uint32_t m = std::exchange(g.interaction, 0u);
+    if (!m) return;
+    const auto actor = static_cast<rac::PlayerId>(g.upd_player - 1);
+    const int state = lbu(m + 0x20);
+    const bool flight = fighter(lh(m + 0xa6));
+    if (flight) sw(OV(0x0015f3fc), g.fade_before);
+    if (state == 2 && (g.before_state == 1 || g.before_state == 6) &&
+        g.activities.start(actor, m, flight ? rac::Audience::owner : rac::Audience::everyone))
+        std::printf("[actor] player=%d class=%d started\n", g.upd_player, int(lh(m + 0xa6)));
+    if (g.activities.owner(m) != actor) return;
+    if (state == 0 || state >= 0xfd || (!flight && state != 2 && state != 3) ||
+        (flight && (state == 1 || state == 9) && !lwu(activity_fade(m)))) {
+        std::printf("[actor] player=%d class=%d released state=%d\n", g.upd_player, int(lh(m + 0xa6)), state);
+        g.activities.release(actor);
+    }
+}
+
 int nearest_player(uint32_t m) {
     const uint32_t m0 = lwu(OV(0x0015ffd8));
     if (m == m0) return 1;
     for (const Player& p : g.ex)
         if (m == p.moby) return 1;
+    const int cls = lh(m + 0xa6);
+    if (fighter(cls) || transporter(cls)) {
+        if (auto owner = g.activities.owner(m)) return int(rac::index(*owner)) + 1;
+        if (transporter(cls)) {
+            // A nearby passenger may be closer to the centre than the hero
+            // actually standing on the pad.
+            if (lwu(kHero + 0x2fc) == m) return g.upd_player;
+            for (const Player& p : g.ex) {
+                if (!p.placed_now()) continue;
+                uint32_t floor;
+                std::memcpy(&floor, p.ctx[1].data() + 0x2fc, 4);
+                if (floor == m) return p.number == g.upd_player ? 1 : p.number;
+            }
+        }
+    }
     if (const State::Hold* h = hold_of(m)) return h->player;  // (his hold's: its begin, timer and release in one context; hold_note frees it)
     for (size_t i = 0; i < kItemWords; ++i)  // (an item: its hero's, by the hero blocks as they are now)
         if (lwu(kHero + item_word(i)) == m) return g.upd_player;
@@ -1935,6 +2010,7 @@ void moby_update_hook(uint32_t m) {
     query_charge(m);
     movie_origin_note(g.upd_player);  // (F7 part 5: a movie asked for by the update that ran last: its context is the movie's)
     drop_old_level();
+    interaction_end();
     if (g.on == 1) board_note();
     hold_note();  // (before vendor_end_check and any switch: the previous moby's context is still in place)
     vendor_end_check();
@@ -1954,6 +2030,12 @@ void moby_update_hook(uint32_t m) {
         const CostScope cost(g_cost.mobys);
         upd_switch(want);
         ++g.target_swaps;
+    }
+    const int cls = lh(m + 0xa6);
+    if (fighter(cls) || transporter(cls)) {
+        g.interaction = m;
+        g.before_state = lbu(m + 0x20);
+        g.fade_before = lwu(OV(0x0015f3fc));
     }
     g.hold_prev = m;  // (hold_note at the next hook: did this update put the hero in place into the hold?)
     g.hold_pre = lw(kHero + kHeroStateAt);
@@ -2783,7 +2865,10 @@ void extra_heroes() {
         g_frame_player = p.number;  // (also whose jets a spawn makes; testing: the queries' callers, 14.15)
         pad_read_packet(kPad, p.packet, 6);  // (the player's pad state, from its packet)
         // Keep polling each wheel and HUD during a shared quick-select pause.
-        if (!online::wheel_pause) advanced_other_hero_frame();
+        if (!online::wheel_pause) {
+            if (hero_view().state != 0x1d && hero_view().state != 0x32) help_hint_update();
+            advanced_other_hero_frame();
+        }
         render_view_setup();  // (its view block, as its drawing leaves player 1's: the next frame's weapons read it)
         if (lw(OV(0x0015f5c4)) == 0) {  // (its HUD's frame, the quick select in it: as gameplay_frame's for player 1)
             hud_button();
@@ -3437,6 +3522,47 @@ void hud_draw_hook(bool begin) {
 // writes stays out of the context, as the HUD's
 Player* g_callback_p = nullptr;
 std::vector<std::vector<uint8_t>> g_callback_kept;
+float vehicle_fade() {
+    const auto* active = g.activities.current(static_cast<rac::PlayerId>(g.view - 1));
+    if (!active || !fighter(lh(active->entity + 0xa6))) return 0.f;
+    return std::clamp(lwc1(activity_fade(active->entity)), 0.f, 1.f);
+}
+
+// The three ship callbacks update lock-on, help and timers while drawing.
+// Swapping the pilot's camera, hero and pad here keeps those writes identical
+// on each machine, including the machine whose own picture is on foot.
+bool ship_draw_hook(uint32_t ship, bool begin) {
+    const auto owner = g.activities.owner(ship);
+    if (!owner) return true;
+    const int pilot = int(rac::index(*owner)) + 1;
+    const bool visible = g.activities.visible(ship, static_cast<rac::ViewId>(g.view - 1));
+    if (begin && !g.ex.empty() && g.ex.front().since_place == 180 && std::getenv("RAC1_MULTIHERO_POKITARU"))
+        std::printf("[actor] ship view=%d pilot=%d hud=%d\n", g.view, pilot, visible);
+    Player* p = pilot == g.upd_player ? nullptr : player(pilot == 1 ? g.upd_player : pilot);
+    auto hero_and_pad = [&] {
+        if (p && p->placed_now()) {
+            exchange(kPad, p->ctx[0]);
+            exchange(kHero, p->ctx[1]);
+        }
+    };
+    if (begin) {
+        hero_and_pad();
+        if (!visible) {
+            if (g_one_view_p) cameras_exchange(*g_one_view_p);
+            if (p) cameras_exchange(*p);
+            render_view_setup();
+        }
+    } else {
+        if (!visible) {
+            if (p) cameras_exchange(*p);
+            if (g_one_view_p) cameras_exchange(*g_one_view_p);
+            render_view_setup();
+        }
+        hero_and_pad();
+    }
+    return visible;
+}
+
 void draw_callback_hook(uint32_t arg, bool begin) {
     if (begin) {
         g_callback_p = nullptr;
@@ -4275,9 +4401,52 @@ void fog_of_view(bool put) {
     sw(word, was);
     if (put) sw(clip, clip_was);
 }
+// Deterministic two-process replay. Both machines place the actors on the
+// same simulation frames. The original objects handle boarding and travel.
+void pokitaru_replay() {
+    static const char* test = std::getenv("RAC1_MULTIHERO_POKITARU");
+    if (!test || g.ex.empty() || !g.ex.front().placed_now() || lw(0x15ed84) != 11) return;
+    const auto at = g.ex.front().since_place;
+    const int pilot = *test == '1' ? 1 : 2;
+    const bool jet = at == 90 || at == 93;
+    const bool pad = at == 200 || at == 225;
+    if (jet || pad) {
+        const int actor = jet ? pilot : 3 - pilot;
+        const int cls = jet ? 1242 : 318;
+        for (auto m = lwu(OV(0x15ffd8)); m < lwu(OV(0x15ffdc)); m += kMobySize) {
+            if (lh(m + 0xa6) != cls || lbu(m + 0x20) >= 0xfd) continue;
+            const auto pv = lwu(m + 0x78);
+            if (!jet && (lw(pv) < 0 || (lhu(m + 0x34) & 1))) continue;
+            players_run_as(actor, [&] {
+                if (at == 90 || at == 200) {
+                    if (jet) inventory_view().owned[7] = 1;
+                    hero_place(m + 0x10, m + 0x40, -1, 1);
+                    hero_view().pos.z = hero_view().pos.z + 0.2f;
+                } else sw(0x13cae4, lwu(0x13cae4) | 0x10);
+                std::printf("[actor] replay frame=%llu player=%d class=%d state=%u contact=%d\n",
+                            at, actor, cls, lbu(m + 0x20), lwu(kHero + 0x2fc) == m);
+            });
+            break;
+        }
+    }
+    if (at >= 90 && at <= 650 && at % 60 == 0) {
+        std::printf("[actor] replay frame=%llu view=%d states=%d,%d\n", at, g.view, hero_state_of(1), hero_state_of(2));
+    }
+}
+
 void stage_hook_body(FrameStage stage, bool after) {
     vendor_end_check();
-    if (stage == FrameStage::Mobys && !after) projection_of_player_1();
+    if (stage == FrameStage::Mobys && !after) {
+        projection_of_player_1();
+        pokitaru_replay();
+        // These are one-frame requests. The renderer clears only the view
+        // it drew, and its changes are undone. Expire for every hero alike.
+        for (size_t i = 0; i < kCount; ++i) {
+            if ((kList[i].lo != 0x15f608 && kList[i].lo != 0x15f458) || !g.at[i]) continue;
+            sw(g.at[i], 0);
+            for (auto& p : g.ex) if (p.ctx[i].size() >= 4) std::fill_n(p.ctx[i].begin(), 4, 0);
+        }
+    }
     const bool iso = stage == FrameStage::Render && g.isolate && !g_inside && !g_second;
     const bool one = stage == FrameStage::Render && g.one_drawing && !g_inside;
     const bool apart = stage == FrameStage::Render && g.apart && !g_inside && !g_second;
@@ -4370,6 +4539,8 @@ void turn_on(const char* how) {
     g_hud_draw_hook = hud_draw_hook;
     g_jet_spawn_hook = jet_spawn_hook;
     g_draw_callback_hook = draw_callback_hook;
+    g_ship_draw_hook = ship_draw_hook;
+    g_vehicle_fade_hook = vehicle_fade;
     g_menu_leave_hook = menu_leave_hook;
     g_menu_guest_hook = menu_guest_hook;
     g_menu_updated_hook = menus_updated;
@@ -5688,6 +5859,8 @@ void players_go_alone(int keep) {
     g_moby_update_hook = nullptr;
     g_jet_spawn_hook = nullptr;
     g_draw_callback_hook = nullptr;
+    g_ship_draw_hook = nullptr;
+    g_vehicle_fade_hook = nullptr;
     g_hero_lost_hook = nullptr;
     if (g_frame_stage_hook == stage_hook) g_frame_stage_hook = g.next_hook;
     g_view_swap_hook = nullptr;
@@ -5880,7 +6053,7 @@ struct Take {
         return v;
     }
 };
-constexpr uint64_t kNetStateVersion = 8;  // (8: confirmed hero profiles. 7: Shared mode's counters of bolts and ammo, progress_map_state. 6: a room's movie shown, 15.19. 5: the controls state of the heroes and of the quick rings, the host statics the simulation reads, 13.3. 4: the holds (a moby that put a hero in state 0x72, whose it is) and the scripted camera's kept pvars, 27. 3: who is down and since when, player 1 as it lay: a resync comes at any time, 25. 2: the cameras' records, work blocks and look counters, the worn items and the HUD in the contexts)
+constexpr uint64_t kNetStateVersion = 9;  // 9: vehicle and teleporter owners, per-view prompts and visibility.  // (8: confirmed hero profiles. 7: Shared mode's counters of bolts and ammo, progress_map_state. 6: a room's movie shown, 15.19. 5: the controls state of the heroes and of the quick rings, the host statics the simulation reads, 13.3. 4: the holds (a moby that put a hero in state 0x72, whose it is) and the scripted camera's kept pvars, 27. 3: who is down and since when, player 1 as it lay: a resync comes at any time, 25. 2: the cameras' records, work blocks and look counters, the worn items and the HUD in the contexts)
 }  // namespace
 
 std::vector<uint8_t> players_net_state([[maybe_unused]] bool include_profiles) {
@@ -5927,6 +6100,10 @@ std::vector<uint8_t> players_net_state([[maybe_unused]] bool include_profiles) {
         put_u64(b, static_cast<uint64_t>(h.player));
         put_u64(b, h.since == 0 ? 0 : g.game_frame - h.since + 1);  // (the frames since, as the machines count their game frames apart)
     }
+    for (unsigned i = 0; i < 4; ++i) {
+        const auto* active = g.activities.current(static_cast<rac::PlayerId>(i));
+        put_u64(b, active ? active->entity : 0);
+    }
     put_bytes(b, ee_words_wire_copy(g.uid5_kept));
     // (5: the controls state, as it lies: the hero in place's statics are in the globals, every slot's in its slot, with another
     // player in place (g.upd_player above) player 1's in his slot; the receiver sets the same arrangement. Docs 13.3)
@@ -5970,6 +6147,10 @@ bool players_validate_net_state(const std::vector<uint8_t>& b) {
     const auto holds = t.u64();
     if (holds > 64) return false;
     words(3 * holds);
+    for (unsigned i = 0; i < 4; ++i) {
+        const auto m = t.u64();
+        if (m && (i > count || m >= 0x02000000 || (m & 15))) return false;
+    }
     for (int i = 0; i < 3; ++i) t.bytes();
 #ifdef RAC1_NET_LOBBY
     const auto profiles = t.bytes();
@@ -6078,6 +6259,17 @@ bool players_set_net_state(const std::vector<uint8_t>& b) {
         g.holds.push_back(h);
     }
     g.holds_loads = loads;
+    g.activities.clear();
+    g.activity_level = loads;
+    for (unsigned i = 0; i < 4; ++i) {
+        const auto entity = t.u64();
+        if (!entity) continue;
+        if (entity > UINT32_MAX || !is_moby(uint32_t(entity), lwu(OV(0x15ffd8)), lwu(OV(0x15ffe0)))) return false;
+        const int cls = lh(uint32_t(entity) + 0xa6);
+        if ((!fighter(cls) && !transporter(cls)) ||
+            !g.activities.start(static_cast<rac::PlayerId>(i), uint32_t(entity),
+                                fighter(cls) ? rac::Audience::owner : rac::Audience::everyone)) return false;
+    }
     g.uid5_kept = t.bytes();
     ee_words_from_wire(g.uid5_kept.data(), g.uid5_kept.size());
     const std::vector<uint8_t> adv = t.bytes(), rings = t.bytes();
