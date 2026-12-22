@@ -795,8 +795,9 @@ uint8_t lead_member() { return g.room != 0 ? g.room_host : kHostMember; }
 // a message a guest takes from the lead only (in a room, a member of another room or a free machine says nothing to it)
 bool from_lead(const SessionEvent& e) { return e.member == lead_member(); }
 
-bool valid_parts(const Bytes& d) {
+bool valid_parts(const Bytes& d, const std::vector<uint8_t>* admitted = nullptr) {
     if (d.empty() || d.front() >= kMaxHeroes) return false;
+    if (admitted && d.front() != admitted->size()) return false;
     Reader r(d.data() + 1, d.size() - 1);
     bool seen[kMaxHeroes + 1]{};
     for (unsigned i = 0; i < d.front(); ++i) {
@@ -805,8 +806,15 @@ bool valid_parts(const Bytes& d) {
         online::Hero decoded;
         if (!r.ok() || player < 2 || player > kMaxHeroes || seen[player] || !profile::decode(data, decoded)) return false;
         seen[player] = true;
-        const auto& roster = g.session->roster().players;
-        if (std::none_of(roster.begin(), roster.end(), [&](const auto& p) { return hero_of_slot(p.slot) == player; })) return false;
+        // The departed member may already be absent from the live roster
+        // while the leader's withdrawal is still in flight. Validate the
+        // incumbent's staged body against the slot event for this fence.
+        if (admitted) {
+            if (std::none_of(admitted->begin(), admitted->end(), [&](auto slot) { return hero_of_slot(slot) == player; })) return false;
+        } else {
+            const auto& roster = g.session->roster().players;
+            if (std::none_of(roster.begin(), roster.end(), [&](const auto& p) { return hero_of_slot(p.slot) == player; })) return false;
+        }
         const auto n = r.u32();
         if (n > r.left()) return false;
         r.take(n);
@@ -1775,6 +1783,16 @@ void pump_locked() {
                 if (m != g.room_host && roster.of_member(m).empty()) room_let_go(m);
         }
     }
+    if (lead()) {
+        // A transport may stay alive without ever returning a valid state
+        // request. Reclaim that offer without binding it to a running slot.
+        for (auto it = links.offered.begin(); it != links.offered.end();) {
+            const auto [member, offer] = *it++;
+            if (t <= offer.expiry) continue;
+            if (g.session->is_host() && !g.room && binding(member) == offer.binding) g.session->kick(member);
+            room_let_go(member);
+        }
+    }
     // Only one new binding at a time. Queue accepted requests behind a
     // repair or another admission without exposing a second partial roster.
     if (lead() && g.phase == Phase::kPlaying && g.drop_in && !tx.barrier.id &&
@@ -1785,8 +1803,11 @@ void pump_locked() {
             if (links.active.count(m)) continue;
             const auto offer = links.accepted.find(m);
             if (offer == links.accepted.end() || offer->second.load != lvd::registry_loads() ||
-                !offer->second.accepts(g.lockstep->generation(m), now_us(), planet(), binding(m))) {
-                drop_peer(m, "offer expired or slot changed");
+                offer->second.generation != g.lockstep->generation(m) || offer->second.level != planet() ||
+                offer->second.binding != binding(m)) {
+                // Expiry was checked on acceptance, before this request
+                // could be queued behind a different peer's transfer.
+                drop_peer(m, "accepted slot or level changed");
                 break;
             }
             links.accepted.erase(m);
@@ -1912,6 +1933,7 @@ void guest_send_hashes() {
             const auto part = players_own_part();
             players_set_part(my_player(), part);
             body.insert(body.end(), part.begin(), part.end());
+            if (std::getenv("RAC1_HEADLESS") && std::getenv("RAC1_NET_TEST_BAD_PART")) body.pop_back();
         } else {
             // Repair checks confirmed state only. Never resend an owner's
             // pending edit or import their inventory as a new player.
@@ -2334,8 +2356,7 @@ void host_serve() {
     for (const auto& [member, req] : g.requests) {
         const auto it = links.accepted.find(member);
         if (it == links.accepted.end() || it->second.level != planet() || it->second.load != lvd::registry_loads() ||
-            it->second.binding != binding(member) || g.session->roster().of_member(member).empty())
-        {
+            it->second.binding != binding(member) || g.session->roster().of_member(member).empty()) {
             drop_peer(member, "start membership or load changed");
             return;
         }
@@ -2449,7 +2470,7 @@ bool joins_at(uint32_t tick) {
             return false;
         }
         const Bytes parts(d.begin() + 12 + size, d.end());
-        if (g.driver == NetDriver::kHeroes && !valid_parts(parts)) {
+        if (g.driver == NetDriver::kHeroes && !valid_parts(parts, &j.slots)) {
             tx.barrier.cancel("invalid join bindings");
             return false;
         }

@@ -47,7 +47,9 @@ def run(root, shared, stage, rng):
                         MP_PAGE_SCRIPT=scripts[i])
             if stage == "repair" and not i:
                 opts.update(NET_TEST_REPAIR=1)
-            if i == (0 if stage == "before" else 2):
+            if stage == "invalid" and i == 2:
+                opts.update(NET_TEST_BAD_PART=1)
+            elif i == (0 if stage == "before" else 2):
                 opts.update(NET_TEST_GATE="during" if stage == "fourth" else stage)
             env.update({f"RAC1_{k}": str(v) for k, v in opts.items()})
             with (d / "log").open("w") as out:
@@ -61,33 +63,40 @@ def run(root, shared, stage, rng):
             elif i == 2 and count == 4:
                 wait(lambda: "[net-test] gate " in log(2), "third not transferring")
 
-        gate = 0 if stage == "before" else 2
-        wait(lambda: "[net-test] gate " in log(gate), "stage not reached")
-        fence = int(re.search(r"gate \w+ tick=(\d+)", log(gate))[1])
-        assert "member=2 host=0" in log(2) and "member=1 host=0" in log(1)
-        if count == 4:
-            wait(lambda: "member 3 connected during transfer" in log(0), "fourth connection outside transfer", 4)
-            time.sleep(delay)
-            (root / "2/release.gate").touch()
-            wait(lambda: "committed transfer" in log(3), "fourth never committed")
-            fence = int(re.search(r"committed transfer \d+ before tick (\d+)", log(3))[1])
+        if stage == "invalid":
+            wait(lambda: "withdrew member 2" in log(0), "invalid inventory was not refused")
+            fence = int(re.search(r"withdrew member 2 before tick (\d+)", log(0))[1])
         else:
-            time.sleep(delay)
-            assert procs[2].poll() is None
-            procs[2].kill()
-            assert procs[2].wait() == -9
-            if stage == "before":
-                (root / "0/release.gate").touch()
-            if stage == "repair":
-                wait(lambda: log(0).count("committed transfer") == 3 and "member 2 left" in log(0), "repair stalled")
+            gate = 0 if stage == "before" else 2
+            wait(lambda: "[net-test] gate " in log(gate), "stage not reached")
+            fence = int(re.search(r"gate \w+ tick=(\d+)", log(gate))[1])
+            assert "member=2 host=0" in log(2) and "member=1 host=0" in log(1)
+            if count == 4:
+                wait(lambda: "member 3 connected during transfer" in log(0), "fourth connection outside transfer", 4)
+                time.sleep(delay)
+                (root / "2/release.gate").touch()
+                wait(lambda: "committed transfer" in log(3), "fourth never committed")
+                fence = int(re.search(r"committed transfer \d+ before tick (\d+)", log(3))[1])
             else:
-                wait(lambda: "withdrew member 2" in log(0), "withdrawal missing")
+                time.sleep(delay)
+                assert procs[2].poll() is None
+                procs[2].kill()
+                assert procs[2].wait() == -9
+                if stage == "before":
+                    (root / "0/release.gate").touch()
+                if stage == "repair":
+                    wait(lambda: log(0).count("committed transfer") == 3 and "member 2 left" in log(0), "repair stalled")
+                else:
+                    wait(lambda: "withdrew member 2" in log(0), "withdrawal missing")
         survivors = range(4 if count == 4 else 2)
 
         def hashes(i):
             return {int(t): h for t, h in re.findall(r"hash tick=(\d+) (\w+)", log(i)) if int(t) > fence}
 
         wait(lambda: all(len(hashes(i)) >= 3 for i in survivors), "survivors stalled", 15)
+        if stage not in ("repair", "fourth"):
+            assert f"withdrew member 2 before tick {fence}" in log(1)
+            assert "prior RAM and virtual card restored=1" in log(0)
         reference = hashes(0)
         ticks = sorted(reference)[:3]
         for i in survivors:
