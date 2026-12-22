@@ -34,6 +34,11 @@ What changed in each release. Releases are source only: you build the game with 
   (`pads.txt` beside controls.txt); a chosen pad that is unplugged shows "not connected" and the others play until it is back.
 
 ### Graphics
+- **True black where the game draws nothing.** The frame was cleared to a dark navy (5, 5, 10 of 255), a leftover of the
+  first host renderer: the bars around a picture narrower than the window, the frames between two screens and any gap showed it,
+  lit on an OLED where RAC2, RAC3 and the movies are off. It is black (0, 0, 0) now, in OpenGL, Vulkan and Metal, and behind a
+  level with no sky yet; the render scale's
+  target comes from the engine (rac-engine's same fix).
 - **Options > Display > Renderer: DirectX 12, on Windows (in testing).** Beside OpenGL and Vulkan, which stays the default; from the
   next start. The same picture as Vulkan, slower in heavy levels for now. When it cannot start the game uses Vulkan and the row says so.
 - **Options > Display > GPU: choose the graphics card Vulkan runs on**, for a laptop's integrated and discrete GPU or an

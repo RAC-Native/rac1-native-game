@@ -1297,7 +1297,7 @@ void scaled_scene_begin(int, int, int bw, int bh) {
     }
     end_encoder();
     g.scaled_active = true;
-    const float clear_col[4] = {0.02f, 0.02f, 0.04f, 1.0f};
+    const float clear_col[4] = {0.0f, 0.0f, 0.0f, 1.0f};  // (true black: the frame's edges and gaps nothing draws)
     set_viewport(0, 0, bw, bh);
     push_target(image_target(g.scaled_color, &g.scaled_depth), true, clear_col, true, 1.0f, true, 0);
 }

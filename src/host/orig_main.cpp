@@ -276,6 +276,7 @@ constexpr const char* PLAYER_ENV[] = {
     "RAC1_AUDIO_PERIOD_MS", "RAC1_AUDIO_PERIODS", "RAC1_MOVIE_VOLUME", "RAC1_PRIORITY", "RAC1_IOP_MIRROR",
     "RAC1_DUALSENSE_BT",  // (0: Windows, a Bluetooth DualSense left to DirectInput: docs/input.md)
     "RAC1_PROGRESS",  // (where progress.json goes for the launcher, or 0: docs/launcher.md)
+    "RAC1_HD_TEXT",  // (0 keeps the disc sheets and the original Options masks)
     "RAC1_MODS", "RAC1_MODS_FILE",  // (0: every mod off; the Mods menu's choices file: docs/mods.md)
     "RAC1_PYTHON",  // (set by tools/setup.py for the setup mode: the Python it runs the overlay matcher with)
     "RAC1_ASSETS",  // (the game's data elsewhere: src/io/asset_paths.h, docs/setup.md)
@@ -4438,6 +4439,20 @@ int main(int argc, char** argv) {
         }
         int w, h;
         fprof.mark(0);
+        // A private pause may prepare two pictures for one game frame.
+        // Session commands (including card I/O) belong to the world alone.
+        bool world_prepared = false;
+        auto world_hooks = [&] {
+            if (world_prepared) return;
+            world_prepared = true;
+            // testing: RAC1_SESSION_TWIN (the open engine's twin run: game/enhance/twin.h)
+            if (!exiting && !ee_thread_suspended()) {
+                rac1::twin_frame(frame);
+                rac1::session_frame(frame);  // (a session's unloads and tests: nothing unless a session's memory is on)
+                rac1::world_probe_frame(frame);  // (testing: RAC1_COLL_PROBE, the collision probed on a grid)
+                rac1::lvd::registry_verify_frame(frame);  // (debugging: RAC1_LD_VERIFY, the native level registries against the EE tables)
+            }
+        };
         auto prepare = [&](FrameDraw& fd, bool snapshot) {
             RAC1_PROF_ZONE(kPrepare);
             {  // a level change: the textures decoded for the old level forgotten (the chain's walk and the drawing idle here)
@@ -4922,13 +4937,7 @@ int main(int argc, char** argv) {
                     }
                 }
             }
-            // testing: RAC1_SESSION_TWIN (the open engine's twin run: game/enhance/twin.h)
-            if (!exiting && !ee_thread_suspended()) {
-                rac1::twin_frame(frame);
-                rac1::session_frame(frame);  // (a session's unloads and tests: nothing unless a session's memory is on)
-                rac1::world_probe_frame(frame);  // (testing: RAC1_COLL_PROBE, the collision probed on a grid)
-                rac1::lvd::registry_verify_frame(frame);  // (debugging: RAC1_LD_VERIFY, the native level registries against the EE tables)
-            }
+            world_hooks();
             // testing: RAC1_UNLOCK_PLANETS=<l>,<l>..: at the first gameplay frame those planets made reachable by
             // the ship (the game's own 0x2607d0, as a level's infobot does: 0x13dd40[l], the list 0x13d510 the galactic map shows)
             if (const char* up = std::getenv("RAC1_UNLOCK_PLANETS"); up != nullptr && !unlock_done && !exiting && !ee_thread_suspended() && lw(OV(0x0015f5c4)) == 0) {
@@ -5069,13 +5078,13 @@ int main(int argc, char** argv) {
             if (rac1::vk::is_active()) {
                 RAC1_PROF_ZONE(kFrameBegin);
                 // (colour, depth and stencil cleared; a split screen's view: a frame of its own, not shown, SplitCompose)
-                if (g_split_overlay_off) rac1::vk::begin_view_frame(w, h, 0.02f, 0.02f, 0.04f, 1.0f);
-                else rac1::vk::begin_frame(w, h, 0.02f, 0.02f, 0.04f, 1.0f);
+                if (g_split_overlay_off) rac1::vk::begin_view_frame(w, h, 0.0f, 0.0f, 0.0f, 1.0f);
+                else rac1::vk::begin_frame(w, h, 0.0f, 0.0f, 0.0f, 1.0f);
                 mrp_rt_frame_begin();  // (a level's ray tracing structures changed here, nothing bound yet: mrp_rt.h)
                 rac1::vk::set_viewport(vx, vy, vw, vh);
             } else {
                 glViewport(0, 0, w, h);
-                glClearColor(0.02f, 0.02f, 0.04f, 1.0f);
+                glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
                 glClearStencil(0);
                 glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);  // (the stencil with the depth: free; the ambient occlusion's moby mark starts at 0)
                 glViewport(vx, vy, vw, vh);
@@ -5831,7 +5840,14 @@ int main(int argc, char** argv) {
         // memory before the menu's frame swaps its own in, drawn as a view frame that is not shown and kept as `last_shown`, which the
         // menu's frame then draws over. Not pipelined, not extrapolated. A local split screen keeps the still picture)
         static const bool room_live_on = std::getenv("RAC1_ROOM_MENU_LIVE") == nullptr || std::atoi(std::getenv("RAC1_ROOM_MENU_LIVE")) != 0;
-        if (room_live_on && rac1::g_split_views < 2 && rac1::mp::room_menu_ready() && !ee_thread_suspended() && !exiting && !boot_active()) {
+        // A held network tick has no new world packets. The previous prepare
+        // consumed the draw lists, so a second pass could capture sky alone.
+        static uint64_t captured_world = ~uint64_t{0};
+        const bool want_live = room_live_on && rac1::g_split_views < 2 && rac1::mp::room_menu_ready() &&
+                               !ee_thread_suspended() && !exiting && !boot_active();
+        if (want_live && captured_world == game_frame && last_shown.valid() && last_shown.w == w && last_shown.h == h) {
+            room_live = true;
+        } else if (want_live) {
             if (presented) {  // (a pipelined picture drawn this host frame: shown before this one's frames begin)
                 fprof.mark(7);
                 RAC1_PROF_ZONE(kPresent);
@@ -5866,11 +5882,13 @@ int main(int argc, char** argv) {
             mrp_shadows_begin_frame(false);
             mrp_scene_begin_frame();
             rac1::mrpw::scene_begin_update();
+            world_hooks();  // still background or split screen: before swapping in the menu's private RAM
             room_menu = rac1::mp::room_menu_frame();
             mrp_scene_end_frame();
             if (room_menu) g_mode_at_update = 3;
         }
         g_room_live_bg = room_live && room_menu;
+        captured_world = g_room_live_bg ? game_frame : ~uint64_t{0};
         if (!room_menu)
 #endif
         rac1::frame_view_swap(true);  // (testing: two heroes, another player's view in place for the picture; frame_stages.h)

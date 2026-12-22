@@ -8,6 +8,7 @@
 #include <game/collision/collision.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/blarg_own.h>
+#include <game/ovl/frame_stages.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
@@ -64,6 +65,22 @@ void barrier_line(uint32_t m, uint32_t frame, float side) {
 
 // Whether the shock counts: no help shown yet for it (help message 0x2b), no grace time running (pvar +0x16)
 bool shock_counts(uint32_t pv) { return lhu(HELP_GADGEBOTS) == 0 && lh(pv + 0x16) == 0; }
+// The contact response is independent of the camera that draws the bolts.
+void barrier_push(uint32_t m, uint32_t sp) {
+    const uint32_t rel = sp + 0x70, push = sp + 0x40, pv = lwu(m + 0x78);
+    vec3_sub(V(rel), hero_view().pos.ref(), V(m + 0x10));
+    vec3_set_length(V(push), V(m + 0xc0), 0.0f < vec3_dot(V(rel), V(m + 0xc0)) ? 1.0f : -1.0f);
+    moby_hit_record(hero_view().moby, push);
+    if (shock_counts(pv)) count_shock(pv);
+}
+
+// Each contact needs a fresh hit record, even outside the camera's line test.
+void barrier_contact(uint32_t m, uint32_t sp) {
+    vec_clear(V(sp + 0x20));
+    sw(sp + 0x58, 0);
+    sub_00259888(5.0f, sp + 0x40, static_cast<int32_t>(m), 0x10001, sp + 0x20);
+    barrier_push(m, sp);
+}
 }  // namespace
 
 // The barrier's four bolts animated: the barrier spins about x (0x161e10 degrees a second) at the size 0x161e14 times its
@@ -138,22 +155,18 @@ void blg_class1035_update_l6(uint32_t m) {
         timer_tick_i16(*static_cast<int16_t*>(ee_ram_ptr(pv + 0x16)));
         if (sub_0028d8c0(m, lw(pv + 0x10)) == 0) sw(pv + 0x10, static_cast<uint32_t>(moby_sound_start(0, 4, m)));
         barrier_bolts_l6(m);
-        if (vec3_distance(V(pos), camera_view().position.ref()) < 48.0f) {  // (the camera's position)
+        const bool near = vec3_distance(V(pos), camera_view().position.ref()) < 48.0f;
+        if (near) {
             approach_f(pv + 0x18, 1.0f, fpu_add(dt(), dt()));
             barrier_line(m, sp, lwc1(m + 0x48));
             if (shock_counts(pv) && coll_hit_moby() == hero_view().moby) count_shock(pv);
             barrier_line(m, sp, angle_add(lwc1(m + 0x48), u2f(0x40490fdbu)));
             if (shock_counts(pv) && coll_hit_moby() == hero_view().moby) count_shock(pv);
-            if (hero_view().word_23c.as<uint32_t>() == m) {  // the hero against it: thrown back to his side
-                const uint32_t rel = sp + 0x70, push = sp + 0x40;
-                vec3_sub(V(rel), hero_view().pos.ref(), V(pos));
-                vec3_set_length(V(push), V(m + 0xc0), 0.0f < vec3_dot(V(rel), V(m + 0xc0)) ? 1.0f : -1.0f);
-                moby_hit_record(hero_view().moby, push);
-                if (shock_counts(pv)) count_shock(pv);
-            }
         } else {
             approach_f(pv + 0x18, 0.0f, fpu_add(dt(), dt()));
         }
+        const bool handled = g_player_contacts && g_player_contacts(PlayerContact::Wall, m, sp, barrier_contact);
+        if (!handled && near && hero_view().word_23c.as<uint32_t>() == m) barrier_push(m, sp);
         if (lwc1(pv + 0x18) != 0.0f) sub_001f93e0(L6_ADDR(0x002f6dd0), m);  // (its draw callback queued)
         if (lhu(HELP_GADGEBOTS) == 0) {
             if (lh(pv + 0x16) == 0 && sub_0025a420(m, NOT_ADDR(0x330000), 0) != 0) count_shock(pv);

@@ -1,7 +1,9 @@
+#include <game/ovl/checkpoint_observer.h>
 // Ported overlay code: the gameplay frame (0x297f78) and the overlay's empty debug hooks.
 //. Callees not ported (or not yet proven with the oracle) are TODO_PORT.
 #include <game/hero/hero.h>
 #include <game/enhance/advanced.h>
+#include <game/enhance/online_options.hpp>
 #include <game/enhance/bug_fixes.h>
 #include <game/enhance/fixes102.h>
 #include <host/level_slots.h>
@@ -209,7 +211,7 @@ void gameplay_frame() {
     if (on(1)) {
         RAC1_PROF_ZONE(kGameHero);
         bug_fixes_faucet_ride();  // enhancement: Bug Fixes, fix 2 (the faucet's ride kept off its origin)
-        hero_frame_update();
+        if (!g_primary_down || !g_primary_down()) hero_frame_update();
     }
     if (on(1)) advanced_aim_after_hero();
     prof_mark(OV(0x00161008), 7);
@@ -228,7 +230,9 @@ void gameplay_frame() {
         if (lw(C + 0x14) == 2) TODO_PORT(0x001f4490, "cutscene camera target")();
     }
     advanced_aim_after_camera();
+    online::wheel_pause = online::coupled && g_world_paused;
     frame_extra_heroes();  // (host: testing, two heroes, frame_stages.h; nothing unless set)
+    online::wheel_pause = false;
     if (g_mod_code_any) mod_code_camera();  // enhancement: the mods' code
     prof_mark(OV(0x00161028), 8);
     sound_frame();

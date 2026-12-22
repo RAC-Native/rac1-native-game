@@ -39,6 +39,26 @@
 
 namespace rac1::save_system {
 
+// Local UI only. Never feed an export error into the simulated card.
+enum class LocalNotice { None, SaveFailed, RecoveryFailed, AutosaveOff };
+LocalNotice take_local_notice();
+void online_begin(bool host);
+// Only the local session prompt can choose a physical destination. -1 declines.
+bool choosing_slot();
+// Fill the private Save widget from the local card captured before isolation.
+void session_slot_summaries();
+bool choose_slot(int slot);
+int session_slot();
+bool session_export(uint32_t image, uint32_t size);
+void online_follow(bool following);
+bool has_recovery(int slot);
+bool recovery_begin(int slot);
+bool recovery_end();
+void online_end(bool continuing);
+// First solo transition after a session. The usual incremental save
+// needs a complete file belonging to this campaign in the chosen slot.
+bool resume_baseline(int slot);
+
 enum class Format : uint8_t {
     Card,  // save<N>.bin and save<N>.pc on the card folder
     R1s,   // <saves dir>/save<N>.r1s

@@ -1,6 +1,7 @@
 // Novalis's own moby classes, part 2c: the teleporter pads (class 1135). Header novalis_mobys2.h. Every function here serves
 // every level's copy of it (the `orig:` lines list them): the globals the engine shares with Veldin are the level's own (OV),
 // the levels' own words come from per-level tables (L<n>_ADDR), the base ELF's are bare.
+#include <game/ovl/frame_stages.h>
 #include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/arrival.h>
@@ -333,6 +334,10 @@ void teleporter_update_l1(uint32_t m) {
             return;
         }
         const uint32_t s0 = lwu(OV(0x0015ffd8)) + (lwu(pv) << 8);
+        if (g_transfer_actor && !g_transfer_actor(m, s0)) {
+            sb(m + 0x20, 4);  // occupied destination, reopen the source
+            return;
+        }
         const uint32_t s3 = lwu(s0 + 0x78);
         const uint32_t buf = ee_stack_alloc(0x10);
         lq_sq(buf, s0 + 0x10);

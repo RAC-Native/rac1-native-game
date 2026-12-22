@@ -1,0 +1,43 @@
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" width="1024" height="512" viewBox="0 0 256 128" fill="none" stroke="white" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <path id="pad" d="M12 8h8c3-2 7-1 8 4l2 11c0 3-3 5-6 2l-4-5h-8l-4 5c-3 3-6 1-6-2l2-11c1-5 5-6 8-4Z M7 14h6m-3-3v6m11-2h.2m3-3h.2"/>
+    <path id="players" d="M5 10a5 5 0 1 0 10 0 5 5 0 1 0-10 0Zm-3 16v-2a8 7 0 0 1 16 0v2Zm18-21a5 5 0 1 1 0 10m2 2c5 0 8 3 8 7v2h-8"/>
+    <path id="bubble" d="M3 9Q3 5 7 5H25Q29 5 29 9V20Q29 23 25 23H16L9 28V23H7Q3 23 3 20Z"/>
+    <path id="sound" d="M3 13v7h6l6 6V7l-6 6ZM20 12q5 4 0 9m4-14q9 9 0 18"/>
+    <path id="globe" d="M3 16a13 13 0 1 0 26 0 13 13 0 1 0-26 0ZM3 16h26M16 3C8 8 8 24 16 29C24 24 24 8 16 3Z"/>
+  </defs>
+  <!-- Options. The cell order follows options_ui.cpp. -->
+  <use xlink:href="#pad"/>
+  <g transform="translate(32 0)"><path d="M3 11q0-2 2-2h5l2-4h8l2 4h5q2 0 2 2v14H3Z"/><circle cx="16" cy="17" r="5"/></g>
+  <g transform="translate(64 0)"><rect x="3" y="5" width="26" height="18" rx="2"/><path d="M11 28h10m-5-5v5M7 12V9h5m8 10h5v-3"/></g>
+  <path transform="translate(96 0)" d="M16 2 29 9V23L16 30 3 23V9ZM3 9l13 7 13-7M16 16v14M9 6l13 7v6"/>
+  <use xlink:href="#sound" x="128"/>
+  <g transform="translate(160 0)"><use xlink:href="#bubble"/><path d="M11 19l5-10 5 10m-8-3h6"/></g>
+  <path transform="translate(192 0)" d="M11 20c1-10 9-16 18-17-1 9-7 17-17 18ZM12 14H7l-4 6h7m8 1v4l-6 4v-6m-4 0-5 5m16-17a2 2 0 1 0 4 0 2 2 0 1 0-4 0Z"/>
+  <path transform="translate(224 0)" d="M4 8h4m6 0h14M4 16h14m6 0h4M4 24h7m6 0h11M8 5h6v6H8Zm10 8h6v6h-6Zm-7 8h6v6h-6Z"/>
+  <!-- Updates, Controls, Fixes and Mods -->
+  <path transform="translate(0 32)" d="M16 3v17m-7-7 7 7 7-7M4 22v6h24v-6"/>
+  <use xlink:href="#pad" x="32" y="32"/>
+  <path transform="translate(64 32)" d="M16 3 29 16 16 29 3 16ZM11 16h10m-5-5v10"/>
+  <g transform="translate(96 32)"><circle cx="16" cy="7" r="4"/><circle cx="25" cy="16" r="4"/><circle cx="16" cy="25" r="4"/><circle cx="7" cy="16" r="4"/></g>
+  <g transform="translate(128 32)"><rect x="7" y="3" width="18" height="26" rx="9"/><path d="M16 3v10m-9 1h18"/></g>
+  <g transform="translate(160 32)"><rect x="11" y="6" width="10" height="20" rx="3"/><path d="M6 10q-4 6 0 12m20-12q4 6 0 12M4 6q-5 10 0 20M28 6q5 10 0 20"/></g>
+  <path transform="translate(192 32)" d="M16 8A9 9 0 0 1 28 3l-6 6 2 3 6-5q1 10-10 10L9 29Q3 31 3 24l12-12Z"/>
+  <path transform="translate(224 32)" d="M4 6h8c-3-6 10-6 7 0h8v8c-7-3-7 10 0 7v7h-8c3-7-10-7-7 0H4v-7c7 3 7-10 0-7Z"/>
+  <!-- Subtitles, Help, Save, Load, Exit, Multiplayer -->
+  <g transform="translate(0 64)"><rect x="3" y="6" width="26" height="20" rx="2"/><path d="M7 16h6m4 0h8M7 21h9m4 0h5"/></g>
+  <g transform="translate(32 64)"><circle cx="16" cy="16" r="13"/><path d="M11 12c0-7 11-7 10 0 0 3-5 3-5 7m0 4v.3"/></g>
+  <path transform="translate(64 64)" d="M4 4h19l5 5v19H4ZM9 4v8h12V4M10 28V17h12v11m-5-21v2"/>
+  <path transform="translate(96 64)" d="M4 25V6h9l4 4h10v4M4 26h22l4-12H8Z"/>
+  <path transform="translate(128 64)" d="M14 4H4v24h10m-2-12h17m-7-7 7 7-7 7"/>
+  <use xlink:href="#players" x="160" y="64"/>
+  <!-- Online pages, 100 through 107 -->
+  <use xlink:href="#globe" x="192" y="64"/>
+  <use xlink:href="#players" x="224" y="64"/>
+  <path transform="translate(0 96)" d="M5 16h22M16 5v22"/>
+  <g transform="translate(32 96)"><circle cx="13" cy="13" r="10"/><path d="m20 20 9 9"/></g>
+  <path transform="translate(64 96)" d="m4 16 8 8L28 7"/>
+  <path transform="translate(96 96)" d="M10 8q-8 8 0 16m12-16q8 8 0 16M7 4q-11 12 0 24M25 4q11 12 0 24M16 13a3 3 0 1 0 .1 0Z"/>
+  <use xlink:href="#sound" x="128" y="96"/>
+  <path transform="translate(160 96)" d="M4 5h24v22H4ZM4 12h24M10 5v7m5 7h8m-14 3h14"/>
+</svg>

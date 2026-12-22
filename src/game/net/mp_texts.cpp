@@ -1,6 +1,7 @@
 // src/game/net/mp_texts.cpp - see mp_texts.h.
 #include "mp_texts.h"
 
+#include <game/enhance/voice_language.h>
 #include <cstdlib>
 #include <cstring>
 
@@ -31,7 +32,8 @@ int txt_language() {
         return -1;
     }();
     if (forced >= 0) return forced;
-    switch (ee_read<int32_t>(0x0015ed88u)) {  // (the game's text language: 0 English, 2 French, 3 German, 4 Spanish, 5 Italian)
+    const int own = voice_session_own_language();
+    switch (own >= 0 ? own : ee_read<int32_t>(0x0015ed88u)) {  // (the game's text language: 0 English, 2 French, 3 German, 4 Spanish, 5 Italian)
         case 2: return 1;
         case 3: return 2;
         case 4: return 3;

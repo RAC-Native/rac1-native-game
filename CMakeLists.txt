@@ -99,8 +99,8 @@ set(RAC_GAME_APP_NAME rac1-native)  # (the settings' and data's folders: ~/.conf
 set(RAC_GAME_ENV_PREFIX RAC1_)      # (every variable the engine reads keeps its RAC1_ name: RAC_ENV("DUALSENSE_OUT"))
 set(RAC_GAME_NAMESPACE rac1)
 set(RAC_GAME_ENGINE_API 0)
-# the engine release engine/ is pinned to (the tag v0.1.10, engine/CHANGELOG.md): the configure stops when they differ
-set(RAC_GAME_ENGINE_VERSION 0.1.10)
+# the engine release engine/ is pinned to (the tag v0.1.19, engine/CHANGELOG.md): the configure stops when they differ
+set(RAC_GAME_ENGINE_VERSION 0.1.19)
 set(RAC_GAME_TRACE_ID 0)            # (the behaviour trace's header word: the goldens hold 0)
 set(RAC_GAME_REQUIRED_OPTIONS -frounding-math -ffp-contract=off -fno-strict-aliasing)  # (checked by the engine)
 # (the modules taken from the engine so far; the rest of the description comes with each later module)
@@ -441,6 +441,7 @@ endif()
 option(RAC1_NO_GENERATED "Compile without the generated sources (no disc): libraries only, no executable" OFF)
 
 # ---- src/game/ : the game's code, ported (`// orig: 0xADDR`) ----
+include(cmake/UIAssets.cmake)
 add_subdirectory(src/game)
 
 # ---- src/_devtools/ : the debug menu (host code, behind --debug-tools) ----
@@ -524,11 +525,21 @@ endif()
 #      formats only, no game), with the host unit tests (RAC1_UNIT_TESTS) ----
 #   ./build/tests/save_system_test [--tmp <folder>] [--card <a copy of the card folder's game directory>]
 if(RAC1_UNIT_TESTS)
+    add_executable(libmc_test tests/unit/libmc_test.cpp src/game/lib/libmc.cpp)
+    target_include_directories(libmc_test PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src)
+    target_link_libraries(libmc_test PRIVATE rac::ps2 rac::verify rac::platform)
+    add_test(NAME libmc_test COMMAND libmc_test)
     add_executable(save_system_test tests/unit/save_system_test.cpp src/game/save/save_system.cpp)
     target_include_directories(save_system_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
     target_link_libraries(save_system_test PRIVATE rac1_formats)
     set_target_properties(save_system_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tests)
     add_test(NAME save_system_test COMMAND save_system_test)
+    if(RAC1_NET_LOBBY AND TARGET rac::net)
+        add_executable(membership_test tests/net/membership.cpp)
+        target_include_directories(membership_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+        target_link_libraries(membership_test PRIVATE rac::net)
+        add_test(NAME membership_test COMMAND membership_test)
+    endif()
 endif()
 
 # ---- tests/host/ : the Controls page's rebinding (host code only, no window: not built by default) ----
@@ -654,6 +665,10 @@ add_custom_target(rac1_version
     BYPRODUCTS "${RAC1_VERSION_H}"
     VERBATIM)
 add_dependencies(rac1-native rac1_version)
+if(TARGET rac1_mp AND RAC1_NET_LOBBY)
+    add_dependencies(rac1_mp rac1_version)
+    target_include_directories(rac1_mp PRIVATE "${CMAKE_BINARY_DIR}/version")
+endif()
 target_include_directories(rac1-native PRIVATE "${CMAKE_BINARY_DIR}/version")
 if(RAC1_DEVTOOLS)
     target_link_libraries(rac1-native PRIVATE rac1_devtools)

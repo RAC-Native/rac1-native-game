@@ -21,11 +21,37 @@ the player you bring (your weapons, bolts, health); New Game brings a new player
 | Mode | In the menus | What is shared | Best for |
 |------|--------------|----------------|----------|
 | **Co-op** (synced) | Host co-op | Everything except health: one world, one planet at a time, the same progress, weapons, ammo and bolts. On one computer one player's pause menu or Vendor is shown to everyone; online each player's pause menu and Vendor are their own and the game goes on. | Split screen, or friends playing the story side by side |
-| **Free** | Host free | The progress only: gold bolts, planets, gadgets, items, skill points and cheats unlocked by one are unlocked for all. Each player can be on a different planet; nothing pauses the others (pause menu, Vendor, quick select). A cutscene does not stop anyone: players nearby watch it in the world. | Online, each at their own pace |
+| **Free** | Host free | The progress only: gold bolts, planets, gadgets, items, skill points and cheats unlocked by one are unlocked for all. Players can visit different planets. Pause menus and the Vendor are private. Quick Select can pause the current room. A cutscene does not stop anyone: players nearby watch it in the world. | Online, each at their own pace |
 | **Independent** | Independent | Nothing: each player keeps their own game and progress. Players see each other in the player list (who is on which planet). | Playing "next to" a friend |
 
 Joining a **Free** game: the host's campaign (its unlocks and progress) replaces yours for that game. Each player
 keeps their own health.
+
+## Online settings and recovery
+
+Your aim, movement, lock-on, camera and quick-select choices follow your hero. You can change them
+in your own pause menu while playing Co-op or sharing a planet. HD Menus, device bindings, vibration,
+adaptive triggers and the volume mix stay on your machine. Use matching game builds on both PCs.
+
+If the game is waiting for another player, press **Ctrl+Shift+F12** or **Start+Select+L1+R1** together
+to leave. This also closes a game you host. The shortcut works while the game can still sample input,
+including a held network tick.
+
+The session host sets Skip Cutscenes, Buy All, Fades, Quick Select pause and mono/stereo.
+Guests see these choices as locked. In Co-op the host can pause the world whenever
+a player opens Quick Select. In Shared the world keeps running.
+
+At the start of Co-op or Shared, pick your own destination with Up or Down and press
+**Cross** twice to allow overwriting it. **Circle** plays without writing any files.
+Each player chooses independently. **Options → Save Game** writes your local hero
+to this slot immediately. Completed automatic saves use the same destination.
+Every saved slot has a second copy under
+`<saves directory>/multiplayer-recovery/saveN.r1s`.
+
+To recover after a crash, open **Load Game**, highlight the corresponding slot and press
+**Square** when the recovery hint appears. **Cross** still loads the normal save.
+The recovery starts with autosave off. Use **Save Game** to choose a destination.
+Recovery covers completed saves only. Joining, leaving and repairing a desync do not create checkpoints.
 
 ## Getting a build with multiplayer
 

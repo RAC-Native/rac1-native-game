@@ -5,6 +5,7 @@
 #include <game/hero/inventory.h>
 #include <host/quick_rings.h>
 #include <game/enhance/advanced.h>
+#include "online_options.hpp"
 #include <host/mod_code.h>
 
 #include <game/math/vecmath.h>
@@ -17,6 +18,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <utility>
 #include <utility>
 
 namespace rac1 {
@@ -271,6 +273,15 @@ void quick_rings_give(uint32_t id) {
         for (uint8_t& place : ring)
             if (place == 0) {
                 place = static_cast<uint8_t>(id);
+                // Only the owner can publish this new assignment. Other machines
+                // see it with the next confirmed profile from that player.
+                if (online::coupled && online::local_hero == online::in_place) {
+                    for (auto& item : online::owner.rings)
+                        if (item == 0) {
+                            item = place;
+                            break;
+                        }
+                }
                 return;
             }
 }
@@ -465,3 +476,14 @@ bool quick_rings_heroes_set_state(const uint8_t* p, size_t n) {
 }
 
 }  // namespace rac1
+
+namespace rac1::online {
+Rings read_rings() {
+    Rings r;
+    static_assert(sizeof g_rings == r.size());
+    std::memcpy(r.data(), g_rings, r.size());
+    return r;
+}
+void write_rings(const Rings& r) { std::memcpy(g_rings, r.data(), r.size()); }
+int menu_ring(int ring) { return std::exchange(g_menu_ring, ring); }
+}  // namespace rac1::online

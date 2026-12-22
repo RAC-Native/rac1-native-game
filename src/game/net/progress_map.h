@@ -3,15 +3,17 @@
 // are the campaign's progress (the kinds), a change of them seen after a game frame as an event, and an event from another
 // machine applied as the game's own code would. Openly invented (ADR 0003); only with -DRAC1_NET_LOBBY=ON.
 //
-// The kinds (12.1), every one merged by OR (a byte once set stays set), by the addresses the game's code writes:
+// The first six kinds merge by OR, by the addresses the game writes.
 //   0 gold bolts       0x14bec0[level * 4 + k]   id level * 4 + k
-//   1 planets visited  0x13dd40[level]           id level (applied through level_mark_visited: the visit order, the map)
+//   1 planet unlocks   0x13dd40[level]           id level (applied through level_mark_visited: the visit order, the map)
 //   2 gadgets, items   the inventory's owned[item], the Gadgets and Items pages' ids (applied through item_give)
 //   3 goodies          0x13d388[i], i = 0 Zoomerator, 1 Raritanium, 2 CodeBot (the nanotech is the player's: its health)
 //   4 skill points     0x13d408[0..29]
 //   5 cheats unlocked  0x15edc0[0..11]
-// The player's own (bolts, weapons, ammo, gold weapons, the nanotech) are not here. The story and level flags (12.1's kind
-// 6) wait for F3a's probe.
+//   6-9 weapons, gold weapons and per-member gain/spend counters for bolts and ammo
+//  10 level stage     0x13dd58[level]           maximum of unseen, reached and completed
+//  11-13 world facts  level rows 3004-3006      docs/multiplayer-modes.md 15.23
+// The ship list is derived from unlocks. Hits and deaths are statistics outside this event stream.
 #include <cstdint>
 #include <vector>
 
