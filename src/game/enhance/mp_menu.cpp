@@ -634,7 +634,7 @@ bool mp_menu_quit() { return mp_menu_available() && g_hooks.quit != nullptr && g
 
 // Observe the existing widget without creating an EE page or changing its selection.
 bool mp_menu_surface(uint32_t ms) {
-    if (!g_hooks.surface || !options_ui::enabled()) return false;
+    if (!g_hooks.surface) return false;  // (the HD Multiplayer pages for everyone, whatever HD Menus: Daino, 22/12)
     const auto p = lwu(ms + 4);
     MpSurface screen = MpSurface::None;
     if (p) {
