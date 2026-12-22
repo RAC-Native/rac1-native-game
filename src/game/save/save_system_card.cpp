@@ -7,6 +7,7 @@
 #include <game/enhance/voice_language.h>
 #include <game/lib/libmc.h>
 #include <game/ovl/memory_card.h>
+#include <game/ovl/level_change.h>
 #include <game/ovl/memory_card_ops.h>
 #include <game/ovl/music_streams.h>
 #include <game/ovl/ovl.h>
@@ -76,6 +77,7 @@ bool session_host = false, following = false;
 std::string own_dir;
 constexpr int undecided = -2;
 int own_slot = -1;
+int resume_slot = -1;
 std::atomic<LocalNotice> notice{LocalNotice::None};
 // A pending online command must never resume on a guest's physical card.
 std::array<uint32_t, 0x100 / 4> before_join;
@@ -716,18 +718,72 @@ void online_follow(bool value) {
     }
 }
 
-void online_end() {
+void online_end(bool continuing) {
     if (!offline) return;
     online_follow(false);
-    // Drop any queued virtual commands and disarm the autosave destination
-    // for both roles. Resuming solo cannot overwrite the pre-session slot.
     for (size_t i = 0; i < before_join.size(); ++i) sw(S + i * 4, before_join[i]);
-    sw(S + 0xc0, 0xffffffffu);
-    sw(S + 0xf4, 0);
-    own_slot = -1;
     g_m = std::move(*offline);
     offline.reset();
-    mc_net_unmount();
+    const int dest = own_slot;
+    own_slot = -1;
+    const bool selected = continuing && dest != undecided;
+    mc_net_unmount(selected);
+    if (!selected) return;
+
+    // Discard the virtual command and the old port's polling position.
+    // A failed join never reaches here and retains the old solo choice.
+    g_m.sync = g_m.cmd_on = false;
+    g_m.file = g_m.store = -1;
+    for (auto off : {0x1c, 0xac, 0xc4, 0xcc, 0xd4, 0xd8, 0xe4, 0xec}) sw(S + off, 0);
+    sw(S + 0xdc, 0xffffffffu);
+    sw(S + 0xe0, 0xffffffffu);
+    sw(S + 0xc0, dest < 0 ? 0xffffffffu : 0);
+    sw(S + 0x14, static_cast<uint32_t>(dest));
+    sw(S + 0xf4, dest >= 0);
+    sb(S + 0x108, 1);
+    sw(0x0015eeb0, 1);
+    sw(0x0015eeb4, 0);
+    resume_slot = dest;
+    if (dest < 0) notice = LocalNotice::AutosaveOff;
+    std::printf("[saves] solo autosave destination %d\n", dest);
+}
+
+bool resume_baseline(int slot) {
+    if (offline || resume_slot < 0) return true;
+    const int dest = resume_slot;
+    resume_slot = -1;
+    if (slot != dest || normal) return true;  // another game has been loaded
+
+    // A fresh slot may be absent, or belong to an entirely different
+    // campaign. Seed all planets once, then resume normal two-block saves.
+    // Use the regular work buffers while the level-save filters are active.
+    SlotFiles f;
+    f.bin = f.pc = true;
+    f.time = std::time(nullptr);
+    f.pc_bytes = items_make().pc_bytes();
+    const uint32_t game = OV(0x001845c0), level = OV(0x001848c0);
+    const auto a = save_list_size(game), b = save_list_size(level);
+    f.bin_bytes.resize(8 + a + 20 * b);
+    for (int i = 0; i < 4; ++i) {
+        f.bin_bytes[i] = static_cast<uint8_t>(a >> (8 * i));
+        f.bin_bytes[4 + i] = static_cast<uint8_t>(b >> (8 * i));
+    }
+    save_block_write(GAME_BLOCK, 0, game);
+    ee_copy_out(f.bin_bytes.data() + 8, GAME_BLOCK, a);
+    for (int i = 0; i < 20; ++i) {
+        save_block_write(LEVEL_BLOCK, i, level);
+        ee_copy_out(f.bin_bytes.data() + 8 + a + i * b, LEVEL_BLOCK, b);
+    }
+    const bool ok = format() == Format::R1s ? slot_store(saves_dir(), own_dir, dest, f)
+                                           : mc_card_store_slot(own_dir, dest, f.bin_bytes, f.pc_bytes);
+    if (ok) g_m.slots[dest] = std::move(f);
+    else {
+        notice = LocalNotice::SaveFailed;
+        sw(S + 0xc0, 0xffffffffu);
+        sw(S + 0xf4, 0);
+        sw(0x0015eeb4, lwu(0x0015eeb4) & ~0x200u);
+    }
+    return ok;
 }
 
 bool items_write(int slot, const std::vector<uint8_t>& bytes) {

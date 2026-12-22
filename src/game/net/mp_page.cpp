@@ -1476,10 +1476,8 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
         g_local_cross_was = cross;
     }
     menu_choice_apply();
-    {  // a game joined is over (12): no autosave over this machine's own saves (the slot is the host's), and the pause menu opened
-       // on its question: keep the progress? Not when the host only changes the mode (joined again in a moment)
+    {  // The card owner has already restored this machine's destination.
         if (net_play_left()) {
-            sw(0x0013d384, 0);
             mp_menu_left(false);  // Destination already decided, including no saving.
             if (const int r = net_play_end_reason(); r >= 0 && g_rejoin_at == 0) {  // (not by this machine's Leave: why, and the lobby let go,
                 // whose ended session would be played again)

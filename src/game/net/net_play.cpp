@@ -620,6 +620,7 @@ void discard_transfer();
 
 void reset_locked() {
     discard_transfer();
+    const bool continuing = g.joined_play || (g.session && g.session->is_host() && (g.free_mode || g.last_tick >= 0));
     // (the session over while in a room of a free game: the room's end first, this machine's own hero as player 1 and the
     // room's other heroes retired. Without it they stayed on: a second Clank placed at the next level's load, offline, and
     // the camera on the player who no longer plays, Orxon 22/12)
@@ -704,10 +705,7 @@ void reset_locked() {
     g.clock_taken = false;
     g.clock_base = 0;
     g_level_load_clear_spawn_pvars = false;
-    if (g.card_mounted) {
-        save_system::online_end();
-        if (g.joined_play) ee_write<uint32_t>(0x0013d384, 0);  // no autosave into the restored card
-    }
+    if (g.card_mounted) save_system::online_end(continuing);
     if (g.joined_play) g_guest_over = true;  // (a guest's play is over: its game goes on alone, net_game_frame)
     g.joined_play = false;
     g.card_mounted = false;

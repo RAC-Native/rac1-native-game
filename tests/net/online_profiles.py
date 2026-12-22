@@ -17,7 +17,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("game", type=Path)
 parser.add_argument("assets", type=Path)
 parser.add_argument("--baseline", type=Path)
-parser.add_argument("--case", choices=["coop", "shared", "saves", "offline", "gaspar", "stall", "kill", "planet", "three", "coop-save", "shared-save", "shared-r1s", "cancel", "write-failure"])
+parser.add_argument("--case", choices=["coop", "shared", "saves", "offline", "gaspar", "stall", "kill", "planet", "three", "coop-save", "shared-save", "shared-r1s", "cancel", "write-failure", "resume"])
 args = parser.parse_args()
 game = args.game.resolve(strict=True)
 assets = args.assets.resolve(strict=True)
@@ -368,12 +368,45 @@ def paired_save(root, shared, r1s=False, blocked=False):
                 assert normal.stat().st_size > 0
             else:
                 assert any(p.name == "save2.bin" and len(data) > 1024 for p, data in after.items())
+            check(f"solo autosave destination {2+i}" in log, "session slot lost", log)
             check("keep its progress?" not in log, "second destination prompt", log)
     finally:
         for p, _, _ in procs:
             if p.poll() is None:
                 p.kill()
                 p.wait()
+
+
+def resume(root):
+    # No online export. A newly selected slot has no file to update.
+    for fmt in ("card", "r1s"):
+        for slot in (3, -1):
+            d = root / f"{fmt}-{slot}"
+            d.mkdir()
+            for region in ("BESCES-50916RATCHET", "BASCUS-97199RATCHET"):
+                c = d / "card" / region
+                c.mkdir(parents=True)
+                (c / "save1.bin").write_bytes(b"other campaign")
+            log = finish(launch(d, 1040, BOOT=0, GOTO="", NET_TEST_PORT=port(), SESSION_MEM=1,
+                                MP_PAGE_SCRIPT="175:host,520:leave", SESSION_AUTOSAVE_AT=690,
+                                SIM_EXTRA="380+3:o" if slot < 0 else "", TEST_SESSION_SLOT="pad" if slot < 0 else slot,
+                                SAVE_FORMAT=fmt), d)
+            check(f"solo autosave destination {slot}" in log, "no solo destination", log)
+            for path in (d / "card").glob("*/save1.bin"):
+                assert path.read_bytes() == b"other campaign"
+            targets = list((d / "card").glob("*/save3.bin")) + list((d / "saves").glob("save3.r1s"))
+            if slot < 0:
+                check("solo request port=-1 slot=-1 enabled=0 op=-1" in log and "Autosave is off" in log,
+                      "Circle did not disarm autosave", log)
+                assert not targets
+            else:
+                check("solo request port=0 slot=3 enabled=1 op=15" in log and "solo autosave done (error 0)" in log,
+                      "solo autosave failed", log)
+                assert len(targets) == 1 and targets[0].stat().st_size > 1024
+                r = d / "verify"
+                loaded = finish(launch(r, 3310, SESSION_MEM=1, MEMCARD_DIR=d / "card", SAVES_DIR=d / "saves",
+                                       SAVE_FORMAT=fmt, SESSION_LOAD_AT="2610:3"), r)
+                check("load test: loaded, the level left for level 0" in loaded, "new slot not loadable", loaded)
 
 
 def cancel(root):
@@ -429,6 +462,8 @@ with tempfile.TemporaryDirectory(prefix="rac1-profiles-") as tmp:
             travel_or_three(root, case == "planet")
         elif case in ("coop-save", "shared-save", "shared-r1s"):
             paired_save(root, case != "coop-save", case == "shared-r1s")
+        elif case == "resume":
+            resume(root)
         elif case == "write-failure":
             paired_save(root, False, blocked=True)
         elif case == "cancel":

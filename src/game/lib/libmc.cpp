@@ -697,22 +697,24 @@ void mc_net_isolate() {
 
 // Commit only the local player's completed pair. Never flush a mounted
 // room image, including its filenames, deletes or other slots, to disk.
-bool mc_net_store(const std::string& dir, int slot, const std::vector<uint8_t>& bin, const std::vector<uint8_t>& pc) {
-    if (!g_net_mounted || dir.empty() || dir == "." || dir == ".." ||
+bool mc_card_store_slot(const std::string& dir, int slot, const std::vector<uint8_t>& bin, const std::vector<uint8_t>& pc) {
+    if (dir.empty() || dir == "." || dir == ".." ||
         dir.find_first_of("/\\:") != std::string::npos || slot < 0 || slot >= 5) return false;
-    std::swap(g_card, g_net_saved);
     if (!dir_exists(dir) && !g_card.entries.count(dir)) {
-        if (!host_mkdir(dir)) {
-            std::swap(g_card, g_net_saved);
-            return false;
-        }
+        if (!host_mkdir(dir)) return false;
         auto& e = g_card.entries[dir];
         e.dir = true;
         e.order = g_card.next_order++;
         e.created = e.modified = card_now();
     }
     const auto base = dir + "/save" + std::to_string(slot);
-    const bool ok = mc_card_file_write(base + ".bin", bin) && mc_card_file_write(base + ".pc", pc);
+    return mc_card_file_write(base + ".bin", bin) && mc_card_file_write(base + ".pc", pc);
+}
+
+bool mc_net_store(const std::string& dir, int slot, const std::vector<uint8_t>& bin, const std::vector<uint8_t>& pc) {
+    if (!g_net_mounted) return false;
+    std::swap(g_card, g_net_saved);
+    const bool ok = mc_card_store_slot(dir, slot, bin, pc);
     std::swap(g_card, g_net_saved);
     return ok;
 }
@@ -764,12 +766,15 @@ bool mc_net_validate(const std::vector<uint8_t>& image) { return read_net_card(i
 bool mc_net_mount(const std::vector<uint8_t>& image) { return read_net_card(image, true); }
 
 // orig: (host)
-void mc_net_unmount() {
+void mc_net_unmount(bool resume) {
     if (!g_net_mounted) return;
     g_card = std::move(g_net_saved);
-    g_card.seen = false;  // (a card put in again: the game reads its slots, instead of the host's it knows)
+    // A resumed solo game has just selected this machine's own card.
+    // Reporting CHANGED would invalidate that selection at the next poll.
+    g_card.seen = resume;
     g_net_saved = Card{};
     g_mc = g_net_pending;
+    if (resume) g_mc = {};
     g_net_mounted = false;
 }
 

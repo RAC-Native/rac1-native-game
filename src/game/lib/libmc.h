@@ -85,7 +85,8 @@ void mc_net_isolate();
 bool mc_net_store(const std::string& dir, int slot, const std::vector<uint8_t>& bin, const std::vector<uint8_t>& pc);
 bool mc_net_validate(const std::vector<uint8_t>& image);
 bool mc_net_mount(const std::vector<uint8_t>& image);
-void mc_net_unmount();
+bool mc_card_store_slot(const std::string& dir, int slot, const std::vector<uint8_t>& bin, const std::vector<uint8_t>& pc);
+void mc_net_unmount(bool resume = false);
 
 }  // namespace rac1
 

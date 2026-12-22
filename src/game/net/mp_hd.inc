@@ -1019,7 +1019,8 @@ void hd_frame(unsigned long long frame, uint8_t *packet, int game_mode) {
     bool in = net_play_chat_on();
     const auto notice = save_system::take_local_notice();
     if (notice != save_system::LocalNotice::None) {
-        const auto text = txt(notice == save_system::LocalNotice::SaveFailed ? Txt::kLocalSaveFailed : Txt::kLocalRecoveryFailed);
+        const auto text = txt(notice == save_system::LocalNotice::AutosaveOff ? Txt::kAutosaveOff :
+                              notice == save_system::LocalNotice::SaveFailed ? Txt::kLocalSaveFailed : Txt::kLocalRecoveryFailed);
         std::printf("[saves] local notice %s\n", text);
         hd.toasts.push(text, now_us(), 4'000'000);
         active = true;

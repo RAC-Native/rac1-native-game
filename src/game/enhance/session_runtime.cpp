@@ -15,6 +15,7 @@
 #include <game/ovl/globals.h>
 #include <game/ovl/cutscene.h>
 #include <game/ovl/memory_card.h>
+#include <game/ovl/level_change.h>
 #include <game/ovl/save_menus.h>
 #include <game/save/save_system.h>
 #include <game/ovl/ovl.h>
@@ -630,12 +631,26 @@ void session_rt_test_frame(uint64_t frame) {
         parse(at_tick ? at_tick : std::getenv("RAC1_SESSION_SAVE_AT"), save_op);
         parse(std::getenv("RAC1_SESSION_LOAD_AT"), load_op);
     }
+    constexpr uint32_t S = 0x0013d290u;
+    static const char* solo = std::getenv("RAC1_SESSION_AUTOSAVE_AT");
+    if (solo) {
+        static bool asked = false;
+        if (!asked && frame >= std::strtoull(solo, nullptr, 10) && !online::session &&
+            lw(S + 0xd4) < 3 && lw(S + 0xdc) < 0) {
+            asked = true;
+            level_change_request(0, -1);
+            std::printf("[session] solo request port=%d slot=%d enabled=%d op=%d\n",
+                        lw(S + 0xc0), lw(S + 0x14), lw(S + 0xf4), lw(S + 0xdc));
+        } else if (asked && lw(S + 0xd4) < 3 && lw(S + 0xdc) < 0) {
+            std::printf("[session] solo autosave done (error %d)\n", lw(S + 0xe4));
+            solo = nullptr;
+        }
+    }
     if (save_op.slot < 0 && load_op.slot < 0) return;
     if (at_tick) {
         if (online::tick < 0) return;
         frame = static_cast<uint64_t>(online::tick);
     }
-    constexpr uint32_t S = 0x0013d290u;
     const bool ready = lw(S + 0xd4) < 3 && lw(S + 0xdc) < 0;
     static uint32_t buf = 0;
     // (as the pages do when they open: the card's slots' summaries read first, operation 0x15: a card just seen is checked)
