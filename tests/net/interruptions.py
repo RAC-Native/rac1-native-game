@@ -18,8 +18,8 @@ def run(root, shared, stage, rng):
     join = f"join:127.0.0.1:{port}"
     host = "host-free" if shared else "host"
     count = 4 if stage == "fourth" else 3
-    frame = rng.randrange(3050, 3260)
-    scripts = [f"2550:{host}", f"2770:{join}", f"{frame}:{join}", f"{frame + rng.randrange(130, 195)}:{join}"]
+    frame = rng.randrange(185, 345)
+    scripts = [f"120:{host}", f"235:{join}", f"{frame}:{join}", f"{rng.randrange(85, 140)}:{join}"]
     delay = rng.uniform(.015, .27)
 
     def log(i):
@@ -41,7 +41,7 @@ def run(root, shared, stage, rng):
                    ("RAC1_GPU", "RAC1_RENDERER", "RAC1_GPU_WATCH")}
             env.update(HOME=str(d), XDG_CONFIG_HOME=str(d / "conf"), XDG_DATA_HOME=str(d / "data"))
             opts = dict(HEADLESS=1, NO_AUDIO=1, NO_MOVIES=1, WINDOW="640x360", ASSETS=args.assets,
-                        FRAMES=14000, ADVANCED=1, GOTO="1@100", SIM_INPUT="shipskip", NET_SERVER="",
+                        FRAMES=14000, ADVANCED=1, BOOT=0, SIM_INPUT="shipskip", NET_SERVER="",
                         NET_PUNCH=0, TEST_SESSION_SLOT=-1, MEMCARD_DIR=d / "card", SAVES_DIR=d / "saves",
                         NET_TEST_PORT=port, SESSION_MEM=1, NET_TEST_HASH=1, NET_EXEC_TRACE=1, NET_NAME=f"peer{i}",
                         MP_PAGE_SCRIPT=scripts[i])
@@ -52,14 +52,19 @@ def run(root, shared, stage, rng):
             env.update({f"RAC1_{k}": str(v) for k, v in opts.items()})
             with (d / "log").open("w") as out:
                 procs.append(subprocess.Popen([args.game, "--debug-tools"], cwd=d, env=env, stdout=out, stderr=out))
-            if i < 2:
-                time.sleep(rng.uniform(.52, .78))
+            if i == 0:
+                wait(lambda: "playing (" in log(0) or "chat: on (shared" in log(0), "host not listening")
+            elif i == 1:
+                # A faster process can otherwise claim member 1 instead.
+                wait(lambda: "committed transfer" in log(1), "first guest never joined")
+                time.sleep(rng.uniform(.02, .24))
             elif i == 2 and count == 4:
-                time.sleep(.4)
+                wait(lambda: "[net-test] gate " in log(2), "third not transferring")
 
         gate = 0 if stage == "before" else 2
         wait(lambda: "[net-test] gate " in log(gate), "stage not reached")
         fence = int(re.search(r"gate \w+ tick=(\d+)", log(gate))[1])
+        assert "member=2 host=0" in log(2) and "member=1 host=0" in log(1)
         if count == 4:
             wait(lambda: "member 3 connected during transfer" in log(0), "fourth connection outside transfer", 4)
             time.sleep(delay)
@@ -89,6 +94,8 @@ def run(root, shared, stage, rng):
             text = log(i)
             assert procs[i].poll() is None
             assert not any(x in text for x in ("out of sync", "failed:", "emergency disconnect", "alone again")), i
+            if count == 4:
+                assert "withdrew member" not in text and "reverting transfer" not in text
             assert all(hashes(i).get(t) == reference[t] for t in ticks), (i, ticks)
             executed = [int(x) for x in re.findall(r"executed=(\d+)", text) if fence <= int(x) <= ticks[-1]]
             assert executed == list(range(fence, ticks[-1] + 1)), (i, fence, executed[:3])
