@@ -491,7 +491,7 @@ constexpr const char* GRID_TEXTS[][2] = {
     {"Grid Menu", "Options as a grid. Off shows them as a list. Restart to apply."},
     {"Menu en grille", "Les options en grille. Non les affiche en liste. Red\x8c" "marre le jeu pour appliquer."},
     {"Rastermen\xa7", "Optionen als Raster. Aus zeigt sie als Liste. Gilt nach dem Neustart."},
-    {"Men\xa4 en cuadr\x94cula", "Opciones en cuadr\x94cula. No las muestra en lista. Se aplica al reiniciar."},
+    {"Men\xa4 en cuadr\x94" "cula", "Opciones en cuadr\x94" "cula. No las muestra en lista. Se aplica al reiniciar."},
     {"Menu a griglia", "Opzioni a griglia. No le mostra come elenco. Riavvia il gioco per applicare."},
 };
 static_assert([] {
