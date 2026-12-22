@@ -2,6 +2,7 @@
 //. Callees not ported (or not yet proven with the oracle) are TODO_PORT.
 #include <game/hero/hero.h>
 #include <game/enhance/advanced.h>
+#include <game/enhance/online_options.hpp>
 #include <game/enhance/bug_fixes.h>
 #include <game/enhance/fixes102.h>
 #include <host/level_slots.h>
@@ -228,7 +229,9 @@ void gameplay_frame() {
         if (lw(C + 0x14) == 2) TODO_PORT(0x001f4490, "cutscene camera target")();
     }
     advanced_aim_after_camera();
+    online::wheel_pause = online::coupled && g_world_paused;
     frame_extra_heroes();  // (host: testing, two heroes, frame_stages.h; nothing unless set)
+    online::wheel_pause = false;
     if (g_mod_code_any) mod_code_camera();  // enhancement: the mods' code
     prof_mark(OV(0x00161028), 8);
     sound_frame();

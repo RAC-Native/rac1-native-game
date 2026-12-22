@@ -111,7 +111,7 @@ int players_device_listening();
 int players_device(int player);
 // drop-in (docs/multi-hero-n.md 14): the extra players' state the simulation reads outside EE memory, between two game
 // frames (the host's, for a machine joining at that frame), and its taking on the newcomer (false: not understood)
-std::vector<uint8_t> players_net_state();
+std::vector<uint8_t> players_net_state(bool include_profiles = true);
 bool players_set_net_state(const std::vector<uint8_t>& state);
 // every machine, at the join's tick: player `number` a newcomer's (a slot whose machine left starts over)
 void players_net_rejoin(int number);
@@ -126,6 +126,7 @@ void players_pad(uint8_t packet[6]);
 void players_pads_presample();
 // player 2 is on
 bool players_on();
+bool players_quick_open();
 // the player (1..4) whose hero `moby` (EE address) is now: moby 0 player 1's (in single player too), each extra
 // player's own moby its number, and the items each hero's block names (its slots' mobys, moby_2: what it wears or
 // holds) that hero's; 0 for any other (the skins, game/render/skins.h)

@@ -681,6 +681,25 @@ void mc_net_isolate() {
     g_net_mounted = true;
 }
 
+// Commit only the local host's completed pair. Never flush a mounted
+// room image, including its filenames, deletes or other slots, to disk.
+bool mc_net_store(const std::string& dir, int slot, const std::vector<uint8_t>& bin, const std::vector<uint8_t>& pc) {
+    if (!g_net_mounted || dir.empty() || dir == "." || dir == ".." ||
+        dir.find_first_of("/\\:") != std::string::npos || slot < 0 || slot >= 5) return false;
+    std::swap(g_card, g_net_saved);
+    if (!dir_exists(dir) && !g_card.entries.count(dir)) {
+        auto& e = g_card.entries[dir];
+        e.dir = true;
+        e.order = g_card.next_order++;
+        e.created = e.modified = card_now();
+        host_mkdir(dir);
+    }
+    const auto base = dir + "/save" + std::to_string(slot);
+    const bool ok = mc_card_file_write(base + ".bin", bin) && mc_card_file_write(base + ".pc", pc);
+    std::swap(g_card, g_net_saved);
+    return ok;
+}
+
 bool mc_net_mount(const std::vector<uint8_t>& image) {
     Reader r{image};
     if (r.u32() != kNetCardMagic) return false;

@@ -3,6 +3,7 @@
 #include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/enhance/session_runtime.h>
+#include <game/enhance/online_options.hpp>
 
 #include <game/enhance/class_profiles.h>
 #include <game/enhance/hero_modes.h>
@@ -617,6 +618,7 @@ void session_rt_test_frame(uint64_t frame) {
         int step = 0;  // 0 waiting, 1 asked, 2 done
     };
     static Op save_op, load_op;
+    static const char* at_tick = std::getenv("RAC1_SESSION_SAVE_TICK");
     static bool read = false;
     if (!read) {
         read = true;
@@ -625,10 +627,14 @@ void session_rt_test_frame(uint64_t frame) {
             int sl = -1;
             if (e != nullptr && std::sscanf(e, "%llu:%d", &f, &sl) == 2 && sl >= 0 && sl < 5) o.at = f, o.slot = sl;
         };
-        parse(std::getenv("RAC1_SESSION_SAVE_AT"), save_op);
+        parse(at_tick ? at_tick : std::getenv("RAC1_SESSION_SAVE_AT"), save_op);
         parse(std::getenv("RAC1_SESSION_LOAD_AT"), load_op);
     }
     if (save_op.slot < 0 && load_op.slot < 0) return;
+    if (at_tick) {
+        if (online::tick < 0) return;
+        frame = static_cast<uint64_t>(online::tick);
+    }
     constexpr uint32_t S = 0x0013d290u;
     const bool ready = lw(S + 0xd4) < 3 && lw(S + 0xdc) < 0;
     static uint32_t buf = 0;
@@ -665,6 +671,10 @@ void session_rt_test_frame(uint64_t frame) {
     if (load_op.slot >= 0 && load_op.step == 0 && frame >= load_op.at && lw(OV(0x0015f5c4)) == 0 && ready) {
         summaries(load_op);
     } else if (load_op.step == 1 && ready) {
+        if (std::getenv("RAC1_SESSION_RECOVERY")) {
+            load_op.step = save_system::recovery_begin(load_op.slot) ? 2 : 3;
+            return;
+        }
         sw(S + 0xc0, 0);
         sw(S + 0x14, static_cast<uint32_t>(load_op.slot));
         sw(S + 0xe0, 0);
@@ -673,13 +683,14 @@ void session_rt_test_frame(uint64_t frame) {
         std::printf("[session] load test: slot %d asked at frame %llu\n", load_op.slot, static_cast<unsigned long long>(frame));
     } else if (load_op.step == 2 && ready) {
         load_op.step = 3;
+        const bool recovered = save_system::recovery_end();
         if (lw(S + 0xe4) != 0) {
             std::printf("[session] load test: the card's error %d\n", lw(S + 0xe4));
             return;
         }
         // (the Load page's end, save_menus.cpp's load_slots_update: the volumes from the save's settings, the level left)
         const int32_t fx = lw(0x0015edf0);
-        sw(S + 0xf4, 1);
+        sw(S + 0xf4, recovered ? 0 : 1);
         sound_view().group_volume[1] = lwu(0x0015edec);
         const int32_t fx8 = fx * 8 / 10, fx7 = (fx * 8 - fx) / 10;
         sound_view().group_volume[0] = static_cast<uint32_t>(fx8);

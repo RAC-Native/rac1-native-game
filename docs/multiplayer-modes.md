@@ -160,8 +160,8 @@ beside them (today's revive). If every player is dead before it ends, the level 
 from the last checkpoint, as the original's death does with one hero. Free mode keeps today's rules (a dead player
 comes back beside another player in the room, or at the checkpoint when alone).
 
-The quick select's pause (Advanced > Quick Select = Pause) is not applied in synced mode either (18 December 2026): with
-more than one player on it never pauses the world, as in free mode. The pause menu and the Vendor are the shared menus above.
+Online, the session host controls Quick Select pause. A wheel held open by any hero can pause
+the room. Local split screen keeps its existing behavior.
 
 ## 9. Milestones
 
@@ -478,14 +478,33 @@ Co-op and Shared rooms use three distinct sources of settings.
 | Source | Contents | Lifetime |
 | --- | --- | --- |
 | Local device | HD Menus, physical bindings, vibration, adaptive triggers, music and effects | Stays on this machine. Only the resulting inputs cross the network. The audio mirror scales the reference mix. |
-| Hero | Aim style and offsets, movement, ring count, lock layout, speed, inversion and assist, both camera axes and camera speed, rings two and three | Each 15-byte pad record carries 14 choice bytes and 16 ring slots. The primary ring is part of the player's inventory. |
-| World | Game version rules, fixes, cutscene rules and world pause policy | The simulation uses the same rules on every peer. Independent games have separate worlds. |
+| Hero | Aim style and offsets, movement, ring count, lock layout, speed, inversion and assist, both camera axes and camera speed, rings two and three | Joining and profile edits send 14 choice bytes and 16 ring slots. The primary ring is part of the player's inventory. |
+| World | Skip Cutscenes, Buy All, Fades, Quick Select pause and mono/stereo | The session host changes these. Guests see locked rows. Independent games have separate worlds. |
 
 `src/game/net/profile.cpp` captures the owner before accepting pages. A private menu updates the
 owner each frame. `apply_records` maps each confirmed input slot to a hero using the current room
-leader. The confirmed profiles enter the simulation checksum and version 8 hero snapshots. Pending
-edits stay with their owner, even if a repair arrives before their input tick. The slot exchange also
-moves direct mouse input and weapon key edges. The lock camera's spring state travels with its hero.
+leader. The slot exchange also moves direct mouse input and weapon key edges. The lock camera's
+spring state travels with its hero.
+
+The required `rac1.devplay` capability is now version 2. A pad is 15 bytes. With four slots,
+16 ticks fit in a 1,024-byte message after the 10-byte header. A joining member supplies one
+profile per local pad. The roster assigns the heroes. A changed profile travels reliably to the
+leader, which includes it in a numbered event. The lead pad's sequence selects the first tick
+that uses it. A peer missing the event holds that tick. A join includes the last applied sequence
+and pending events. The confirmed profiles enter the simulation checksum and version 8 join
+snapshots. Repair compares a checksum of confirmed profiles and omits the profile block when
+they agree. A private edit waiting for its tick stays with its owner.
+
+In Shared the session host sends the rule mask to each member. Each room leader schedules
+that value on its own clock. A player outside a room takes it at a frame boundary. During
+Quick Select pause the HUD and pad handlers keep running for all heroes so any wheel can close.
+
+The temporary card answers simulation reads. A completed write also stores a personalized
+recovery copy. Only the session host writes through to a normal slot. While following a
+guest-led room the host keeps its previous destination, falling back to recovery alone if
+there was no active slot. On exit a guest has no active port for forced checkpoints.
+Loading recovery temporarily uses the existing R1S loader, including its backup handling,
+and leaves autosave disabled until the player chooses a slot.
 
 On a held tick the input loop remains live. The playing watchdog allows 15 seconds without tick progress,
 the transfer phases 60 seconds each, and travel or lobby holds 90 seconds. A room can leave earlier when
@@ -503,7 +522,8 @@ Run `python3 tests/net/online_profiles.py BUILD/rac1-native ASSETS --baseline DE
 game checkout with local game data and debug tools. The paired cases start two processes on loopback,
 force a mismatch at tick 780, and swap hosting roles in a new session. The edit fixture exercises the
 private menu's state capture directly. The Gaspar case sends hero two's Pilot's Helmet request through
-the ordinary numbered action path. Use `--case` to run a single case.
+the ordinary numbered action path. Use `--case` to run a single case. See the
+[validation log](net-player-validation.md) for the commands, baselines and coverage.
 
 ### 13.3 Each hero's own controls state
 
@@ -743,8 +763,7 @@ hold it; alone the world is only that player's.
 - **In a room**: Start and Select never reach the world (each machine strips them from its own pad before its record
   is made, so the room's world never opens the pause menu or the map). Start opens this machine's own pause page (F5a);
   the Vendor gets a native page whose purchases reach every machine at one tick (F5b); saving in a room (F5c).
-- **The quick select**: the game's own wheel does not stop the world; the Advanced option "pause in the quick select"
-  is not applied in free mode (every machine of the session alike).
+- **Quick Select** follows the session host's rule in Shared, as described in section 13.2.
 - Other menus the world can open by itself (the card's screen 0x15eeb4, the tutorial page menu(5), the level 15
   ship's menu(4)) still hold the room as in synced mode: rare, left for later.
 

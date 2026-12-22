@@ -6,6 +6,7 @@
 #include <cstdlib>
 
 #include <game/enhance/graphics.h>
+#include <game/enhance/options_ui.hpp>
 #include <host/quick_rings.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/ovl_common.h>
@@ -16,7 +17,7 @@ namespace rac1::mp::profile {
 namespace {
 using namespace online;
 Hero& mine = owner;                // local intent, never restored from a peer
-Hero other_local[4];
+Hero other_local[4], sent;
 Hero heroes[5];                    // last confirmed input by simulation hero
 AdvancedHostInput mouse[5];
 std::array<uint32_t, 8> primary, primary_before;
@@ -71,6 +72,7 @@ void begin() {
     first = false;
     primary_changed = false;
     mine = {read_style(), read_rings()};
+    sent = mine;
     device = read_device();
     for (int i = 1; i < 4; ++i) other_local[i] = {local_style(i + 1), mine.rings};
     neutral_device();
@@ -81,11 +83,11 @@ void begin() {
     log("begin", local_hero, mine);
 }
 
-void playing(int local) {
+void playing(int local, bool snapshot) {
     if (!coupled) return;
     local_hero = std::clamp(local, 1, 4);
     in_place = std::clamp(players_in_place(), 1, 4);
-    heroes[in_place] = {read_style(), read_rings()};
+    if (!snapshot) heroes[in_place] = {read_style(), read_rings()};
     // Leave the device preferences entirely outside the canonical sound block.
     neutral_device();
     groups(1024, 1024);
@@ -105,12 +107,15 @@ void end() {
     mix(false);
     if (tracing() && read_device() != device) std::fprintf(stderr, "[profile] failed: restoring device settings\n");
     log("restored", local_hero, {read_style(), read_rings()});
+    online::tick = -1;
+    wheel_pause = false;
     coupled = false;
     in_place = local_hero = 1;
 }
 
 void menu_begin(bool opening) {
     if (!coupled) return;
+    write_rules(host ? desired : applied, false);
     // EE RAM is already the menu's private copy. Native ring arrays are not.
     saved_buttons.clear();
     saved_wheel.clear();
@@ -130,6 +135,17 @@ void menu_begin(bool opening) {
 }
 void menu_end() {
     if (!coupled) return;
+    if (static bool edit_rules = tracing() && std::getenv("RAC1_HEADLESS") && std::getenv("RAC1_NET_RULES_EDIT"); edit_rules) {
+        edit_rules = false;
+        const uint8_t before = read_rules();
+        for (int id : {10, 5, 4, 1}) options_ui::setting(id, 1);
+        if (!locked(0x15ede8)) sw(0x15ede8, lw(0x15ede8) ? 0 : 1);
+        std::printf("[profile] rules edit host=%d locked=%d changed=%u\n", host, locked(0x15ede8), before ^ read_rules());
+    }
+    if (host && read_rules() != desired) {
+        desired = read_rules();
+        save_preferences(mine.style, device);
+    }
     // Take changes every menu frame. A room can close without a final Back press.
     if (static bool edit = tracing() && std::getenv("RAC1_HEADLESS") && std::getenv("RAC1_NET_PROFILE_EDIT"); edit) {
         edit = false;
@@ -168,19 +184,29 @@ void encode(uint8_t* out, size_t index) {
     std::copy(local.rings.begin(), local.rings.end(), out);
 }
 
-bool apply(int hero, const uint8_t* data, const AdvancedHostInput& input) {
-    Hero next;
+bool changed() { return mine != sent; }
+void published() { sent = mine; }
+
+bool decode(const uint8_t* data, Hero& next) {
     std::copy_n(data, next.style.size(), next.style.begin());
     std::copy_n(data + next.style.size(), next.rings.size(), next.rings.begin());
-    if (!valid(next.style) || std::any_of(next.rings.begin(), next.rings.end(), [](auto id) { return id >= 0x25; })) return false;
+    return valid(next.style) && std::none_of(next.rings.begin(), next.rings.end(), [](auto id) { return id >= 0x25; });
+}
+
+bool apply(int hero, const uint8_t* data) {
+    Hero next;
+    if (hero < 1 || hero > 4 || !decode(data, next)) return false;
     if (heroes[hero] != next) log("confirmed", hero, next);
     heroes[hero] = next;
+    return true;
+}
+
+void input(int hero, const AdvancedHostInput& input) {
     mouse[hero] = input;
     if (hero == in_place) {
-        write_style(next.style, true);
-        write_rings(next.rings);
+        write_style(heroes[hero].style, true);
+        write_rings(heroes[hero].rings);
     }
-    return true;
 }
 
 // A drop-in may arrive before another hero has a fresh record. Only confirmed
@@ -199,7 +225,7 @@ bool restore(const std::vector<uint8_t>& bytes) {
     if (bytes.size() != 4 * kBytes) return false;
     in_place = std::clamp(players_in_place(), 1, 4);
     for (int n = 1; n <= 4; ++n)
-        if (!apply(n, bytes.data() + (n - 1) * kBytes, {})) return false;
+        if (!apply(n, bytes.data() + (n - 1) * kBytes)) return false;
     return true;
 }
 
@@ -219,7 +245,9 @@ void swap(int hero) {
 }
 
 void trace(uint32_t tick) {
+    online::tick = tick;
     if (tracing() && tick % 60 == 0) {
+        std::printf("[profile] tick=%u level=%d rules=%u locked=%d\n", tick, lw(0x15ed84), read_rules(), locked(0x15ede8));
         log("owner", local_hero, mine);
         log("applied", in_place, {read_style(), read_rings()});
     }

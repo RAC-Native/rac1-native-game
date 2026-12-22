@@ -69,7 +69,13 @@ struct Menus {
     SlotFiles before;       // the slot written's files before (put back when it cannot be stored)
 };
 Menus g_m;
-std::optional<Menus> offline;
+std::optional<Menus> offline, normal;
+bool writer = false, following = false;
+std::string own_dir;
+int own_slot = -1;
+// A pending online command must never resume on a guest's physical card.
+std::array<uint32_t, 0x100 / 4> before_join;
+
 
 // Personalise the *copy*. Changing the card's live bytes would make the next
 // read produce different data on each peer. Resolve record ids through this
@@ -107,10 +113,22 @@ void recover(int slot, SlotFiles f) {
     if (!offline || !f.bin || slot < 0 || slot >= kSlots) return;
     // Only completed saves reach here. slot_store validates the game records,
     // stages a replacement and keeps a backup. Never mirror deletes or imports.
-    std::string dir = ee_text(DIR);
-    if (!dir.empty() && dir.front() == '/') dir.erase(0, 1);
-    if (dir.empty() || !personalize(f) || !slot_store(saves_dir() / "multiplayer-recovery", dir, slot, f))
-        std::fprintf(stderr, "[saves] cannot update multiplayer recovery slot %d\n", slot);
+    if (own_dir.empty() || !personalize(f)) {
+        std::fprintf(stderr, "[saves] invalid online save %d\n", slot);
+        return;
+    }
+    // A Shared room can be led by a guest. Its slot number never selects
+    // the session host's destination. Without an active slot keep only recovery.
+    const int dest = following ? own_slot : slot;
+    if (writer && dest >= 0 && dest < kSlots) {
+        const bool ok = format() == Format::R1s ? slot_store(saves_dir(), own_dir, dest, f)
+                                               : mc_net_store(own_dir, dest, f.bin_bytes, f.pc_bytes);
+        if (!ok) std::fprintf(stderr, "[saves] cannot update host slot %d\n", dest);
+        else offline->slots[dest] = f;
+    }
+    const int copy = writer && dest >= 0 && dest < kSlots ? dest : slot;
+    if (!slot_store(saves_dir() / "multiplayer-recovery", own_dir, copy, f))
+        std::fprintf(stderr, "[saves] cannot update multiplayer recovery slot %d\n", copy);
 }
 
 uint32_t rec(uint32_t field) { return S + static_cast<uint32_t>(lw(S + 0xc4) * 0xb8) + field; }  // orig: (host) the port's record
@@ -640,14 +658,41 @@ void step(uint32_t st, uint32_t sp) {
 }  // namespace
 
 // orig: (host) see save_system.h
-void online_begin() {
+void online_begin(bool host) {
     if (offline) return;
+    writer = host;
+    following = false;
+    own_dir = ee_text(DIR);
+    if (!own_dir.empty() && own_dir.front() == '/') own_dir.erase(0, 1);
+    for (size_t i = 0; i < before_join.size(); ++i) before_join[i] = lwu(S + i * 4);
     offline = g_m;
     mc_net_isolate();
 }
 
+void online_follow(bool value) {
+    if (!writer || !offline || following == value) return;
+    following = value;
+    if (following) {
+        for (size_t i = 0; i < before_join.size(); ++i) before_join[i] = lwu(S + i * 4);
+        own_slot = lw(S + 0xc0) == 0 && lw(S + 0xf4) ? lw(S + 0x14) : -1;
+    } else {
+        // Resume the host's card and controller after a guest-led room.
+        for (size_t i = 0; i < before_join.size(); ++i) sw(S + i * 4, before_join[i]);
+        g_m = *offline;
+        mc_net_unmount();
+        mc_net_isolate();
+    }
+}
+
 void online_end() {
-    if (offline) g_m = std::move(*offline);
+    if (!offline) return;
+    online_follow(false);
+    if (!writer) {
+        for (size_t i = 0; i < before_join.size(); ++i) sw(S + i * 4, before_join[i]);
+        sw(S + 0xc0, 0xffffffffu);  // no active port, even for a forced checkpoint
+        sw(S + 0xf4, 0);
+    }
+    g_m = std::move(*offline);
     offline.reset();
     mc_net_unmount();
 }
@@ -675,7 +720,7 @@ bool items_write(int slot, const std::vector<uint8_t>& bytes) {
 
 // orig: (host) see save_system.h
 bool items_read(int slot, std::vector<uint8_t>& out) {
-    if (format() != Format::R1s) return mc_card_file_read(items_path(slot), out);
+    if (!normal && format() != Format::R1s) return mc_card_file_read(items_path(slot), out);
     if (slot < 0 || slot >= kSlots || !g_m.inserted) return false;
     const SlotFiles& f = g_m.slots[static_cast<size_t>(slot)];
     if (!f.bin || !f.pc) return false;
@@ -712,7 +757,48 @@ bool items_read(int slot, ItemChunk chunk, std::vector<save_r1s::Item>& out) {
 }
 
 // orig: (host) see save_system.h
-bool menus_on() { return format() == Format::R1s; }
+bool menus_on() { return normal || format() == Format::R1s; }
+
+bool has_recovery(int slot) {
+    if (offline || normal || slot < 0 || slot >= kSlots) return false;
+    const auto path = slot_path(saves_dir() / "multiplayer-recovery", slot);
+    std::error_code ec;
+    for (const char* suffix : {"", ".bak", ".tmp"}) {
+        auto file = path;
+        file += suffix;
+        if (fs::is_regular_file(file, ec)) return true;
+    }
+    return false;
+}
+
+// Borrow the normal load operation (including all item owners) for one
+// read. No imports from the card, and no new autosave destination.
+bool recovery_begin(int slot) {
+    if (!has_recovery(slot) || lw(S + 0xdc) >= 0 || lw(S + 0xd4) >= 3) return false;
+    Menus recovery;
+    recovery.game_dir = ee_text(DIR);
+    if (!recovery.game_dir.empty() && recovery.game_dir.front() == '/') recovery.game_dir.erase(0, 1);
+    card_slots(saves_dir() / "multiplayer-recovery", recovery.game_dir, {}, {}, recovery.slots);
+    if (!recovery.slots[slot].bin) return false;
+    recovery.inserted = true;
+    normal = std::move(g_m);
+    g_m = std::move(recovery);
+    sw(S + 0xc0, 0);
+    sw(S + 0x14, slot);
+    sw(S + 0xe0, 0);
+    sw(S + 0xdc, 0xd);
+    std::printf("[saves] loading multiplayer recovery slot %d\n", slot);
+    return true;
+}
+
+bool recovery_end() {
+    if (!normal) return false;
+    g_m = std::move(*normal);
+    normal.reset();
+    sw(S + 0xc0, 0xffffffffu);
+    sw(S + 0xf4, 0);
+    return true;
+}
 
 // orig: (host) see save_system.h
 void menus_insert(const std::string& card_dir) {

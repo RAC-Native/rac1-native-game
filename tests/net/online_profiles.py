@@ -1,6 +1,6 @@
 """Run with python3 tests/net/online_profiles.py BUILD/rac1-native ASSETS [--baseline DEV_BINARY].
 
-Uses two actual game processes, a private LAN port, temporary cards and settings.
+Uses two or three actual game processes, a private LAN port, temporary cards and settings.
 Requires a build with dev tools and the network lobby. GPU selection is inherited.
 """
 import argparse
@@ -17,7 +17,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("game", type=Path)
 parser.add_argument("assets", type=Path)
 parser.add_argument("--baseline", type=Path)
-parser.add_argument("--case", choices=["coop", "shared", "saves", "offline", "gaspar", "stall", "kill"])
+parser.add_argument("--case", choices=["coop", "shared", "saves", "offline", "gaspar", "stall", "kill", "planet", "three", "coop-save", "shared-save", "shared-r1s"])
 args = parser.parse_args()
 game = args.game.resolve(strict=True)
 assets = args.assets.resolve(strict=True)
@@ -75,8 +75,10 @@ def pair(root, shared):
         udp[1] = port()
     join = f"join:127.0.0.1:{udp[0]}"
     back = f"join:127.0.0.1:{udp[1]}"
-    scripts = [f"2550:{host},4030:leave,4032:resume-solo,4780:{back},5520:leave",
-               f"2750:{join},3040:room-menu,3940:escape-net,3942:resume-solo,4230:{host},5700:leave"]
+    # The two game frame counters can differ by hundreds of frames. Leave
+    # room for the guest's emergency exit before the original host closes.
+    scripts = [f"2550:{host},3160:room-menu,4470:leave,4472:resume-solo,4860:{back},6090:leave",
+               f"2750:{join},3040:room-menu,3940:escape-net,3942:resume-solo,4230:{host},6750:leave"]
     # Each simulated PC has a separate listen socket. Both processes continue
     # and exchange session roles. Seeds run once, at first entry only.
     procs = []
@@ -92,14 +94,15 @@ def pair(root, shared):
             binding = "cross = key:" + ("x" if i else "space") + "\n"
             (d / "controls.txt").write_text(binding)
             opts = dict(SESSION_MEM=1, NET_TEST_PORT=udp[i], NET_NAME=f"peer{i}", MP_PAGE_SCRIPT=scripts[i],
-                        NET_EXEC_TRACE=1, NET_PROFILE_TRACE=1, OWN_CAMERA=("0,0,0", "1,1,2")[i],
+                        NET_EXEC_TRACE=1, NET_PROFILE_TRACE=1, NET_RULES_EDIT=1, OWN_CAMERA=("0,0,0", "1,1,2")[i],
                         OWN_VOLUME=("800,500", "300,900")[i], CONTROLS_FILE=d / "controls.txt")
             if i:
                 opts.update(NET_PART_AT=780, NET_PROFILE_EDIT=1)
-            procs.append((launch(d, 5840, **opts), d, binding))
+            procs.append((launch(d, 6860, **opts), d, binding))
             if not i:
                 time.sleep(0.6)
         diagnostics = []
+        events = []
         for i, (proc, d, binding) in enumerate(procs):
             log = finish(proc, d)
             check((d / "controls.txt").read_text() == binding, "bindings changed", log)
@@ -109,20 +112,84 @@ def pair(root, shared):
             restored = f"style={EDIT if i else STYLE[0]} rings={'09' if i else '00'}{'00'*15} {CHANGED if i else DEVICE[0]}"
             for hero in (1, 2):
                 check(f"restored hero={hero} {restored}" in log, "lost profile after exit", log)
-            check("executed=780 " in log and "enqueue failed" not in log and "failed:" not in log, "network failure", log)
+            check(" record=15 " in log and "executed=780 " in log, "missing tick or wrong record size", log)
+            errors = [line[:180] for line in log.splitlines() if "enqueue failed" in line or "failed:" in line]
+            check(not errors, f"network failure {errors[:3]}", log)
             mismatch = set(re.findall(r"out of sync at tick (\d+) with member \d+, the parts that differ: (.*)", log))
             check(len(mismatch) == 1 and next(iter(mismatch))[0] == "780" and "p1:13f350" in next(iter(mismatch))[1],
                   "unexpected divergence", log)
             diagnostics.append(mismatch)
+            changes = re.findall(r"\[net\] (?:rules tick=\d+ mask=\d+|profile tick=\d+ hero=\d+ bytes=30)", log)
+            check(len(changes) == 2 and sum("hero=2" in e for e in changes) == 1, f"wrong edit events {changes}", log)
+            check(f"rules edit host={1-i} locked={i} changed={0 if i else 31}" in log, "incorrect world rule ownership", log)
+            mask = int(re.search(r"mask=(\d+)", " ".join(changes))[1])
+            check(f"rules={mask ^ 31} locked={i}" in log and f"rules={mask} locked={i}" in log, "rules not applied", log)
+            events.append(changes)
+            if not i:
+                check("repair member=1 profile_bytes=0" in log, "unchanged profiles resent on repair", log)
             if i:
                 check("the host's state taken again" in log and "emergency disconnect" in log, "missing repair or exit", log)
                 if shared:
                     check("joining member 0" in log and "room 1 formed" in log, "missing room change", log)
             prefs = (d / "conf/rac1-native/advanced_options.txt").read_text()
             check(f"lock_speed {62 if i else 16}\n" in prefs, "lost preferences", log)
+        assert events[0] == events[1]
         assert diagnostics[0] == diagnostics[1]
     finally:
         for p, _, _ in procs:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+
+
+def travel_or_three(root, travel):
+    udp = port()
+    procs = []
+    styles = [*STYLE, "0201010020000000000000010001"]
+    cameras = ["0,0,0", "1,1,2", "1,0,1"]
+    if travel:
+        styles.pop()
+    try:
+        for i, style in enumerate(styles):
+            d = root / str(i)
+            cfg = d / "conf/rac1-native"
+            cfg.mkdir(parents=True)
+            prefs = dict(zip(KEYS, bytes.fromhex(style)))
+            (cfg / "advanced_options.txt").write_text("".join(f"{k} {v}\n" for k, v in prefs.items()))
+            script = "2550:host" if not i else f"{2550+300*i}:join:127.0.0.1:{udp}"
+            end = 5800 if travel else 4380
+            opts = dict(SESSION_MEM=1, NET_TEST_PORT=udp, NET_NAME=f"peer{i}",
+                        MP_PAGE_SCRIPT=f"{script},{end - i*80}:leave",
+                        NET_PROFILE_TRACE=1, NET_EXEC_TRACE=1, OWN_CAMERA=cameras[i])
+            if travel:
+                opts.update(MULTIHERO_GOTO="2@350")
+            elif i == 2:
+                opts.update(NET_PROFILE_EDIT=1, MP_PAGE_SCRIPT=f"{script},3560:room-menu,4150:leave")
+            procs.append((launch(d, end + 100, **opts), d))
+            time.sleep(0.65)
+        edits = set()
+        for i, (p, d) in enumerate(procs):
+            log = finish(p, d)
+            check("out of sync" not in log and "failed:" not in log, "network divergence", log)
+            # Peer three receives the already placed second hero in its snapshot.
+            if i < 2:
+                check("player 2 placed:" in log, "first drop-in failed", log)
+            for n, style in enumerate(styles):
+                check(f"applied hero={n+1} style={style}" in log, f"missing profile {n+1}", log)
+            if travel:
+                check("the level change to 2 asked" in log and " level=2 rules=" in log, "no planet change", log)
+                after = log.split(" level=2 rules=", 1)[1]
+                check("player 2 placed:" in log.split("the level change to 2 asked", 1)[1], "no new placement", log)
+                check(f"owner hero={i+1} style={styles[i]}" in after, "lost profile on load", log)
+            else:
+                ticks = re.findall(r"profile tick=(\d+) hero=3 bytes=30", log)
+                check("player 3 placed:" in log and len(ticks) == 1, "third edit missing", log)
+                edits.update(ticks)
+                check("applied hero=3 style=0201010021000000000000000001" in log, "third profile lost", log)
+        if not travel:
+            assert len(edits) == 1, edits
+    finally:
+        for p, _ in procs:
             if p.poll() is None:
                 p.kill()
                 p.wait()
@@ -181,14 +248,71 @@ def saves(d, kill=False):
         finally:
             proc.kill()
             proc.wait()
-        assert not (d / "saves/save2.r1s").exists()
+        assert (d / "saves/save2.r1s").stat().st_size > 0
     else:
         log = finish(proc, d)
         check(target.is_file() and "save done (error 0)" in log, "no recovery", log)
-    assert before == {p: p.read_bytes() for p in (d / "card").rglob("*") if p.is_file()}
+    if not kill:
+        assert any(p.stat().st_size for p in (d / "card").rglob("save2.bin"))
+        assert any(p.stat().st_size for p in (d / "card").rglob("save2.pc"))
+    for p, original in before.items():
+        if kill or p.name != "save2.bin":
+            assert p.read_bytes() == original
+    original = {p: p.read_bytes() for p in d.rglob("*") if p.is_file() and p.suffix in (".bin", ".pc", ".r1s")}
     r = d / "relaunch"
-    log = finish(launch(r, 3300, SESSION_MEM=1, SAVE_FORMAT="r1s", SAVES_DIR=recovery, SESSION_LOAD_AT="2610:2"), r)
+    log = finish(launch(r, 3300, SESSION_MEM=1, SAVES_DIR=d / "saves", SESSION_RECOVERY=1, SESSION_LOAD_AT="2610:2"), r)
+    check("loading multiplayer recovery slot 2" in log, "normal slot selected", log)
+    for p, data in original.items():
+        assert p.read_bytes() == data
     check("load test: loaded, the level left for level 1" in log, "recovery did not load", log)
+
+
+def paired_save(root, shared, r1s=False):
+    if r1s:
+        # Seed the guest's actual slot via a normal offline operation.
+        guest = root / "1"
+        seed = finish(launch(guest, 3100, SESSION_MEM=1, SESSION_SAVE_AT="2620:2", SAVE_FORMAT="r1s"), guest)
+        check("save done (error 0)" in seed, "guest seed failed", seed)
+        private = (guest / "saves/save2.r1s").read_bytes()
+    udp = port()
+    procs = []
+    try:
+        for i in range(2):
+            d = root / str(i)
+            for region in ("BESCES-50916RATCHET", "BASCUS-97199RATCHET"):
+                card = d / "card" / region
+                card.mkdir(parents=True)
+                if not r1s:
+                    (card / "save2.bin").write_bytes(b"guest original" if i else b"")
+                    (card / "save2.pc").write_bytes(b"private")
+            before = {p: p.read_bytes() for p in (d / "card").rglob("*") if p.is_file()}
+            host = "host-free" if shared else "host"
+            script = f"2750:join:127.0.0.1:{udp},3900:leave" if i else f"2550:{host},4160:leave"
+            proc = launch(d, 4270, NET_TEST_PORT=udp, SESSION_MEM=1, SESSION_SAVE_TICK="720:2",
+                          SAVE_FORMAT="r1s" if r1s else "card",
+                          NET_PROFILE_TRACE=1, MP_PAGE_SCRIPT=script)
+            procs.append((proc, d, before))
+            if not i:
+                time.sleep(0.6)
+        for i, (p, d, before) in enumerate(procs):
+            log = finish(p, d)
+            check("save done (error 0)" in log and "out of sync" not in log, "paired save failed", log)
+            check((d / "saves/multiplayer-recovery/save2.r1s").is_file(), "missing recovery", log)
+            after = {p: p.read_bytes() for p in (d / "card").rglob("*") if p.is_file()}
+            normal = d / "saves/save2.r1s"
+            if i:
+                check(before == after, "guest wrote to its card", log)
+                check(normal.read_bytes() == private if r1s else not normal.exists(), "guest wrote own slot", log)
+                check("keep its progress?" in log, "guest did not get a choice", log)
+            else:
+                card_saved = any(p.name == "save2.bin" and len(data) > 1024 for p, data in after.items())
+                check(normal.stat().st_size > 0 if r1s else card_saved, "host slot missing", log)
+                check("keep its progress?" not in log, "host prompted to keep own progress", log)
+    finally:
+        for p, _, _ in procs:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
 
 
 def offline(d):
@@ -202,12 +326,16 @@ def offline(d):
 
 
 with tempfile.TemporaryDirectory(prefix="rac1-profiles-") as tmp:
-    cases = ["coop", "shared", "saves", "kill", "stall", "gaspar"] + (["offline"] if args.baseline else [])
+    cases = ["coop", "shared", "saves", "kill", "stall", "gaspar", "planet", "three", "coop-save", "shared-save", "shared-r1s"] + (["offline"] if args.baseline else [])
     for case in [args.case] if args.case else cases:
         root = Path(tmp) / case
         root.mkdir()
         if case in ("coop", "shared"):
             pair(root, case == "shared")
+        elif case in ("planet", "three"):
+            travel_or_three(root, case == "planet")
+        elif case in ("coop-save", "shared-save", "shared-r1s"):
+            paired_save(root, case != "coop-save", case == "shared-r1s")
         elif case == "offline":
             offline(root)
         elif case in ("saves", "kill"):

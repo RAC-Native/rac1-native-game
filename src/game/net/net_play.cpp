@@ -87,7 +87,8 @@ using namespace rac::net;
 
 int member_player(uint32_t member);  // (below)
 
-constexpr size_t kRecord = kPadRecordSize + online::kBytes;  // online-n0.md: the 6-byte packet, a flags byte, four int16 (the engine's, 9.23)
+constexpr size_t kRecord = kPadRecordSize;  // online-n0.md: the 6-byte packet, a flags byte, four int16 (the engine's, 9.23)
+static_assert(kRecord == 15);
 constexpr size_t kPage = kStatePage;
 constexpr uint32_t kGamePages = 8192;  // the game's 32 MB (what the desync hash covers, as RAC1_RAMHASH)
 constexpr uint32_t kSprPages = 4;
@@ -102,7 +103,7 @@ enum : uint32_t {
     kMsgHashes = kFirstGameMessageType,  // guest -> host (a block): u32 level, u32 page count, u64 per page (RAM, then the scratchpad)
     kMsgPages,                           // host -> guest (a block): u32 n, n x (u32 page, 4096 bytes)
     kMsgDone,                            // host -> guest: u32 pages sent, u64 the state's hash after them, then the host's
-                                         // sound table (snd989_iop_net_table; older guests read the first 12 bytes only)
+                                         // last applied sequence byte and sound table (snd989_iop_net_table)
     kMsgRefuse,                          // host -> guest: u32 the host's level (not the guest's)
     kMsgRetry,                           // host -> guest: u32 the host's level: not the guest's yet, ask again later
     kMsgClock,                           // host -> guest, before kMsgDone: u64 the console clock at tick 0 (Unix seconds;
@@ -110,7 +111,7 @@ enum : uint32_t {
     kMsgCard,                            // host -> guest (a block), before kMsgDone: the host's memory card (mc_net_image;
                                          // docs/multi-hero.md 41), held in memory by the guest while playing
     kMsgParts,                           // host -> guest (a block), before kMsgDone, heroes only: the guests' player parts,
-                                         // u8 count, then per part u8 player, u32 size, the part (docs/multi-hero-n.md 10).
+                                         // u8 count, then per part u8 player, profile, u32 size, the part.
                                          // Every machine starts each extra player from the same part. An older guest ignores it
     kMsgHeroes,                          // host -> a newcomer (a block), drop-in, heroes only, before kMsgDone: the extra
                                          // players' state outside EE memory at the join's tick (players_net_state)
@@ -142,6 +143,13 @@ enum : uint32_t {
     kMsgPartsReply,                     // component comparison reply, never echoed
     kMsgParts2,                          // to the member whose checksum differed: u32 the tick, u64 per part of the sim hash at
                                          // that tick: its log names the parts that differ (docs/multi-hero-n.md 14.8)
+    kMsgProfile,  // owner -> lead, changed profile for its first local slot
+    kMsgRules,
+};
+constexpr uint16_t kProfileAction = 0x105, kRulesAction = 0x106;
+struct RoomEvent : ProgressEvent {
+    RoomEvent(ProgressEvent event = {}) : ProgressEvent(event) {}
+    std::array<uint8_t, online::kBytes> profile{};
 };
 constexpr uint64_t kRoomAnswerUs = 20'000'000;  // (a room's guest waiting for its state, nothing heard from the host: alone again)
 constexpr uint64_t kRoomGoneUs = 10'000'000;    // (an entry of a room that ended, not trusted this long unless it changes)
@@ -237,12 +245,12 @@ AdvancedHostInput extra_input(const PadRecord& rec) {
             pad_record_unquantise(rec.look[2]), pad_record_unquantise(rec.look[3]),
             (rec.flags & kPadRecordNext) != 0, (rec.flags & kPadRecordPrev) != 0};
 }
-bool apply_records(const std::vector<uint8_t>& all, size_t slots, NetDriver driver) {
+void apply_records(const std::vector<uint8_t>& all, size_t slots, NetDriver driver) {
     const size_t n = driver == NetDriver::kCopilot ? slots : std::min<size_t>(slots, 1);
     if (driver == NetDriver::kHeroes) {
         for (int hero = 1; hero <= std::min<int>(slots, kMaxHeroes); ++hero) {
             const uint8_t* r = all.data() + slot_of_hero(hero) * kRecord;
-            if (pad_record_present(r) && !profile::apply(hero, r + kPadRecordSize, extra_input(pad_record_decode(r)))) return false;
+            if (pad_record_present(r)) profile::input(hero, extra_input(pad_record_decode(r)));
         }
         for (int player = 2; player <= std::max<int>(2, std::min<int>(static_cast<int>(slots), kMaxHeroes)); ++player) {
             uint8_t pk[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
@@ -263,7 +271,6 @@ bool apply_records(const std::vector<uint8_t>& all, size_t slots, NetDriver driv
     const PadRecord rec = pad_record_decode(r);
     pad_record_to_packet(rec, g_host_pad_packet);
     advanced_host_input(extra_input(rec));
-    return true;
 }
 
 struct Play {
@@ -282,6 +289,7 @@ struct Play {
     std::unique_ptr<Presence> presence;  // free: where everyone is (multiplayer-modes.md 12.5)
     // free mode's rooms (docs/multiplayer-modes.md 14, F4b): two or more machines on one planet play it together as the
     // heroes do (driver kHeroes while in the room), with a Lockstep over the room's members. 0: alone
+    uint8_t announced = 0, queued = 0;
     bool free_mode = false;              // the session is free mode (Progress and Presence stay while in a room)
     bool independent = false;            // free mode's independent form (16): no Progress, no rooms, the directory only
     bool ending_seen = false;            // F8: the end of the game already told here (once a session)
@@ -305,13 +313,12 @@ struct Play {
     uint8_t room_host = kNoMember;       // its host (the first on the planet): hero 1, the transfers' and the ticks' lead
     std::vector<uint8_t> room_members;   // the room host's: its members (itself first)
     std::map<int, unsigned long long> boarded;  // F4c: heroes gone to the ship, by the game frame (its zeros a few ticks on)
-    // F4d: a room's progress events, numbered 1..31 round (0 never: the first records' number is only taken)
-    std::map<uint8_t, ProgressEvent> room_events;  // by seq: known, not applied yet
+    // F4d: a room's progress events, numbered 1..31 round (0 only before the first event)
+    std::map<uint8_t, RoomEvent> room_events;  // by seq: known, not applied yet
     uint8_t seq_given = 0;               // the room host's: the last number given to an event (its records carry it)
     uint8_t seq_applied = 0;             // every machine's: the last number applied
-    bool seq_known = false;              // the room's first records seen (a newcomer takes the number they carry)
     std::vector<uint8_t> held_all;       // the records of a tick held for an event not arrived yet
-    std::vector<ProgressEvent> actions;  // F5b, the room's host: the members' actions to number (before the progress events)
+    std::vector<RoomEvent> actions;  // F5b, the room's host: the members' actions to number (before the progress events)
     uint32_t held_tick = 0;
     int32_t room_level = -1;             // the level the arrival rule looked at last, and since when it is there quiet
     unsigned long long room_level_since = 0;
@@ -460,7 +467,6 @@ void reset_locked() {
     g.boarded.clear();
     g.room_events.clear();
     g.seq_given = g.seq_applied = 0;
-    g.seq_known = false;
     g.held_all.clear();
     g.actions.clear();
     g.room_level = -1;
@@ -474,6 +480,10 @@ void reset_locked() {
     g_lead_slot = 0;
     if (g.advanced_taken) advanced_net_end();
     profile::end();
+    if (online::session) {
+        online::write_rules(online::host ? online::desired : online::original, true);
+        online::session = online::host = false;
+    }
     g.advanced_taken = false;
     advanced_world_pause_off(false);  // (F5: free mode's rule off)
     g.message.clear();
@@ -536,6 +546,12 @@ bool sent(bool ok, uint8_t to, uint32_t type, size_t bytes) {
 bool reliable(uint8_t to, uint32_t type, const void* data, size_t bytes) {
     return sent(g.session->send(to, Channel::kReliable, type, data, bytes), to, type, bytes);
 }
+bool announce_rules() {
+    bool ok = true;
+    for (const auto& p : g.session->roster().players)
+        if (!p.local_index && p.member != kHostMember && !reliable(p.member, kMsgRules, &online::desired, 1)) ok = false;
+    return ok;
+}
 bool block(uint8_t to, uint32_t type, const void* data, size_t bytes) {
     return sent(g.session->send_block(to, type, data, bytes), to, type, bytes);
 }
@@ -564,18 +580,20 @@ uint8_t lead_member() { return g.room != 0 ? g.room_host : kHostMember; }
 // a message a guest takes from the lead only (in a room, a member of another room or a free machine says nothing to it)
 bool from_lead(const SessionEvent& e) { return e.member == lead_member(); }
 
-// a kMsgParts body: u8 count, then per part u8 player, u32 size, the part; each given to its player here
+// a kMsgParts body: u8 count, then per part u8 player, profile, u32 size, the part; each given to its player here
 void take_parts_body(const std::vector<uint8_t>& d) {
     if (d.empty()) return;
     size_t at = 1;
-    for (uint8_t k = 0; k < d[0] && at + 5 <= d.size(); ++k) {
-        const int player = d[at];
+    for (unsigned k = 0; k < d[0]; ++k) {
+        if (at + online::kBytes + 5 > d.size()) return fail("truncated joining profile");
+        const int player = d[at++];
+        if (player < 2 || !profile::apply(player, d.data() + at)) return fail("invalid joining profile");
+        at += online::kBytes;
         uint32_t size = 0;
-        get_le_into(size, d.data() + at + 1);
-        at += 5;
-        if (at + size > d.size()) break;
-        players_set_part(player, std::vector<uint8_t>(d.begin() + static_cast<std::ptrdiff_t>(at),
-                                                             d.begin() + static_cast<std::ptrdiff_t>(at + size)));
+        get_le_into(size, d.data() + at);
+        at += 4;
+        if (size > d.size() - at) return fail("truncated joining inventory");
+        if (size) players_set_part(player, std::vector<uint8_t>(d.begin() + at, d.begin() + at + size));
         at += size;
     }
 }
@@ -787,7 +805,10 @@ void on_event(const SessionEvent& e) {
     switch (e.kind) {
         case SessionEvent::Kind::kMessage:
             if (g.room != 0 && from_lead(e)) g.room_heard = now_us();
-            if (e.type == kMsgHashes && g.free_mode && !room_answers(e)) {
+            if (e.type == kMsgRules && online::session && g.free_mode && !online::host &&
+                e.member == kHostMember && e.data.size() == 1 && e.data[0] < 32) {
+                online::desired = e.data[0];
+            } else if (e.type == kMsgHashes && g.free_mode && !room_answers(e)) {
                 // (asked for a room that is no more, or on another planet: told at once, or the guest waited for ever,
                 // Daino's machine on Rilgar, 21/12)
                 uint8_t body[4];
@@ -811,7 +832,6 @@ void on_event(const SessionEvent& e) {
                         break;
                     }
                     g.room_members.push_back(e.member);
-                    room_send_pending(e.member);  // (F4d: the events numbered, not applied yet)
                     std::printf("[free] game frame %llu: member %u admitted to room %u\n", g.game_frame, static_cast<unsigned>(e.member),
                                 static_cast<unsigned>(g.room));
                     std::fflush(stdout);
@@ -822,10 +842,14 @@ void on_event(const SessionEvent& e) {
                 std::fflush(stdout);
             } else if (e.type == kMsgPages && !lead() && from_lead(e) && !(g.free_mode && g.room == 0)) {
                 g.blocks.push_back(e.data);
-            } else if (e.type == kMsgDone && !lead() && from_lead(e) && e.data.size() >= 12 && !(g.free_mode && g.room == 0)) {
+            } else if (e.type == kMsgDone && !lead() && from_lead(e) && e.data.size() >= 13 && !(g.free_mode && g.room == 0)) {
                 get_le_into(g.expect_pages, e.data.data());
                 get_le_into(g.expect_hash, e.data.data() + 4);
-                g.sound_table.assign(e.data.begin() + 12, e.data.end());
+                // Drop pre-admission broadcasts covered by the snapshot.
+                // The reliable stream replays outstanding numbers after Done.
+                if (g.last_tick < 0) g.room_events.clear();
+                g.seq_applied = e.data[12];
+                g.sound_table.assign(e.data.begin() + 13, e.data.end());
                 g.phase = Phase::kGuestApply;
             } else if (e.type == kMsgEnding && g.free_mode && !e.data.empty()) {
                 // (the host: a guest's end passed on to every guest, once; every machine: its own credits, F8)
@@ -864,12 +888,26 @@ void on_event(const SessionEvent& e) {
                 get_le_into(member, e.data.data() + 4);
                 g.join_bodies[{tick, member}] = e.data;
             } else if (e.type == kMsgApply && events_on() && !lead() && from_lead(e) && e.data.size() >= 15) {
-                ProgressEvent ev;
+                RoomEvent ev;
                 const uint8_t seq = e.data[0];
                 get_le_into(ev.kind, e.data.data() + 1);
                 get_le_into(ev.id, e.data.data() + 3);
                 get_le_into(ev.value, e.data.data() + 7);
+                if (ev.kind == kProfileAction) {
+                    online::Hero decoded;
+                    if (ev.id < 1 || ev.id > kMaxHeroes || e.data.size() != 15 + online::kBytes ||
+                        !profile::decode(e.data.data() + 15, decoded)) break;
+                    std::copy_n(e.data.data() + 15, online::kBytes, ev.profile.begin());
+                }
                 if (seq >= 1 && seq <= 31) g.room_events[seq] = ev;
+            } else if (e.type == kMsgProfile && events_on() && lead() && e.data.size() == online::kBytes &&
+                       (!g.room || std::find(g.room_members.begin(), g.room_members.end(), e.member) != g.room_members.end())) {
+                const int hero = member_player(e.member);
+                online::Hero decoded;
+                if (hero < 2 || hero > kMaxHeroes || !profile::decode(e.data.data(), decoded)) break;
+                RoomEvent ev(ProgressEvent{kProfileAction, static_cast<uint32_t>(hero), 0});
+                std::copy_n(e.data.data(), online::kBytes, ev.profile.begin());
+                g.actions.push_back(ev);
             } else if (e.type == kMsgAction && events_on() && lead() && e.data.size() >= 14 &&
                        (g.room == 0 || std::find(g.room_members.begin(), g.room_members.end(), e.member) != g.room_members.end())) {
                 ProgressEvent ev;
@@ -878,7 +916,7 @@ void on_event(const SessionEvent& e) {
                 get_le_into(ev.value, e.data.data() + 6);
                 const int own = member_player(e.member);
                 const int of = static_cast<int>(ev.kind == kMenuAction ? ev.value >> 32 : ev.id >> 16);
-                if (ev.kind >= 0x100 && of == own) g.actions.push_back(ev);  // (its own player's only)
+                if (ev.kind >= 0x100 && ev.kind <= kCommandAction && of == own) g.actions.push_back(ev);  // (its own player's only)
             } else if (e.type == kMsgResyncOff && !lead() && from_lead(e)) {
                 if (g.phase == Phase::kGuestWait && g.last_tick >= 0) g.phase = Phase::kPlaying;
                 g.resync_tick = -1;
@@ -917,6 +955,9 @@ void on_event(const SessionEvent& e) {
                     say(NetWord::kGoThereFirst, static_cast<int32_t>(level));
                 }
             }
+            break;
+        case SessionEvent::Kind::kMemberJoined:
+            if (online::session && online::host && g.free_mode) reliable(e.member, kMsgRules, &online::desired, 1);
             break;
         case SessionEvent::Kind::kMemberLeft:
             g.message = "member " + std::to_string(e.member) + " left (its players now idle)";
@@ -1203,6 +1244,12 @@ void projection_home() {
     if (const size_t n = render_view_projection_undo(); n != 0)
         std::printf("[net] game frame %llu: the game's own projection back before the state goes over (%zu runs)\n", g.game_frame, n);
 }
+uint64_t profiles_hash() {
+    uint64_t hash = kStateHashSeed;
+    for (uint8_t b : profile::confirmed()) hash = state_hash_step(hash, b);
+    return hash;
+}
+
 void guest_send_hashes() {
     projection_home();
     std::vector<uint8_t> body(4);
@@ -1212,9 +1259,22 @@ void guest_send_hashes() {
     if (g.driver == NetDriver::kHeroes) {
         // (M3: the guest brings its own player part, its game's weapons, ammo, bolts and health, after the hashes; the
         // host and the guest both give it to player 2, who is placed after the transfer: docs/multi-hero.md 14)
-        const std::vector<uint8_t> part = players_own_part();
-        players_set_part(my_player(), part);
-        body.insert(body.end(), part.begin(), part.end());
+        if (g.last_tick < 0) {
+            const size_t count = g.lockstep->local_slots().size();
+            body.push_back(static_cast<uint8_t>(count));
+            for (size_t i = 0; i < count; ++i) {
+                body.resize(body.size() + online::kBytes);
+                profile::encode(body.data() + body.size() - online::kBytes, i);
+            }
+            profile::published();
+            const auto part = players_own_part();
+            players_set_part(my_player(), part);
+            body.insert(body.end(), part.begin(), part.end());
+        } else {
+            // Repair checks confirmed state only. Never resend an owner's
+            // pending edit or import their inventory as a new player.
+            append_le(body, profiles_hash());
+        }
     }
     if (!block(lead_member(), kMsgHashes, body.data(), body.size())) fail("could not send the state's hashes");
     else {
@@ -1408,13 +1468,14 @@ std::vector<uint8_t> game_settings_of(const rac::net::Roster& r) {
 
 bool controls_state_set(const std::vector<uint8_t>& b);  // (below)
 
+void lead_locals(std::vector<uint8_t>& parts);
 void enter_playing() {
     g.phase = Phase::kPlaying;
     say(NetWord::kNone);  // (the waits are over)
     // (a level load while playing clears the spawned mobys' pvars: what was there before differs between machines that
     // drew different views, docs/multi-hero.md 48)
     g_level_load_clear_spawn_pvars = true;
-    if (g.card_mounted) g.joined_play = true;
+    if (g.card_mounted && !g.session->is_host()) g.joined_play = true;
     if (g.last_tick >= 0)
         std::printf("[net] game frame %llu: the host's state taken again after tick %lld\n", g.game_frame, static_cast<long long>(g.last_tick)), ++g.resyncs;
     else std::printf("[net] tick 0 is this machine's game frame %llu\n", g.game_frame + 1);
@@ -1431,14 +1492,21 @@ void enter_playing() {
             if (hero_of_slot(slot) <= kMaxHeroes) mine.push_back(hero_of_slot(slot));
         players_net_split(mine);
         // (a newcomer, drop-in: the extra players as the host had them at the join's tick, docs/multi-hero-n.md 14)
-        if (!g.heroes_state.empty()) {
+        const bool snapshot = !g.heroes_state.empty();
+        if (snapshot) {
             if (!players_set_net_state(g.heroes_state)) return fail("the host's players' state is not understood");
             g.heroes_state.clear();
         } else if (!g.controls_state.empty()) {  // (the first start: the host's controls state, as a newcomer's comes in kMsgHeroes)
             if (!controls_state_set(g.controls_state)) return fail("the host's controls state is not understood");
         }
         g.controls_state.clear();
-        profile::playing(my_player());
+        if (lead() && g.last_tick < 0 && g.drop_in) {
+            std::vector<uint8_t> unused{0};
+            lead_locals(unused);
+        }
+        profile::playing(my_player(), snapshot);
+        online::applied = online::read_rules();
+        if (!lead() && !g.free_mode) online::desired = online::applied;
     }
     progress_map_state_taken();  // (the levels' rows came with the state: no one's new facts here, docs/world.md)
     // (drop-in, a host that started alone: the console clock fixed from now too, for a machine joining later)
@@ -1496,17 +1564,51 @@ Serving serving_now() {
     s.parts.assign(1, 0);
     return s;
 }
-// a guest's player part (its request's tail) given to `player` here and added to `parts` (a kMsgParts body)
-void take_part(const std::vector<uint8_t>& req, uint32_t n, int player, std::vector<uint8_t>& parts) {
-    const size_t hashes_end = 8 + static_cast<size_t>(n) * 8;
-    if (req.size() <= hashes_end || player < 2 || player > kMaxHeroes) return;
-    const std::vector<uint8_t> part(req.begin() + static_cast<std::ptrdiff_t>(hashes_end), req.end());
-    players_set_part(player, part);
-    const uint32_t size = static_cast<uint32_t>(part.size());
-    parts.push_back(static_cast<uint8_t>(player));
-    append_le(parts, size);
+// Only the roster can assign a joining profile to a hero. Secondary local pads
+// have profiles too, but share the machine's single initial inventory part.
+void add_part(int hero, const uint8_t* data, const std::vector<uint8_t>& part, std::vector<uint8_t>& parts) {
+    if (!profile::apply(hero, data)) return fail("invalid profile on admission");
+    if (!part.empty()) players_set_part(hero, part);
+    parts.push_back(static_cast<uint8_t>(hero));
+    parts.insert(parts.end(), data, data + online::kBytes);
+    append_le(parts, static_cast<uint32_t>(part.size()));
     parts.insert(parts.end(), part.begin(), part.end());
     ++parts[0];
+}
+
+bool take_part(const std::vector<uint8_t>& req, uint32_t n, uint32_t member, std::vector<uint8_t>& parts) {
+    size_t at = 8 + static_cast<size_t>(n) * 8;
+    if (req.size() <= at) return false;
+    const unsigned count = req[at++];
+    const size_t end = at + count * online::kBytes;
+    if (!count || count > kMaxHeroes || req.size() < end) return false;
+    const auto& roster = g.session->roster().players;
+    unsigned expected = 0;
+    for (const auto& p : roster) {
+        if (p.member != member) continue;
+        online::Hero decoded;
+        if (p.local_index >= count || !profile::decode(req.data() + at + p.local_index * online::kBytes, decoded)) return false;
+        ++expected;
+    }
+    if (expected != count) return false;
+    for (const auto& p : roster) {
+        if (p.member != member) continue;
+        const int hero = hero_of_slot(p.slot);
+        if (hero < 2 || hero > kMaxHeroes) continue;
+        std::vector<uint8_t> part;
+        if (!p.local_index) part.assign(req.begin() + end, req.end());
+        add_part(hero, req.data() + at + p.local_index * online::kBytes, part, parts);
+    }
+    return true;
+}
+
+void lead_locals(std::vector<uint8_t>& parts) {
+    const auto& slots = g.lockstep->local_slots();
+    for (size_t i = 1; i < slots.size(); ++i) {
+        uint8_t bytes[online::kBytes];
+        profile::encode(bytes, i);
+        add_part(hero_of_slot(slots[i]), bytes, {}, parts);
+    }
 }
 enum class Served { kServed, kRetry, kRefused };
 // one guest's request answered: the pages it lacks, the card, the parts (heroes), the clock, kMsgDone. `retry`: another
@@ -1581,6 +1683,7 @@ Served serve_member(uint8_t member, const std::vector<uint8_t>& req, const Servi
     const uint32_t sent = static_cast<uint32_t>(differ.size());
     put_le(done.data(), sent);
     put_le(done.data() + 4, s.hash);
+    done.push_back(g.seq_applied);
     done.insert(done.end(), s.sound.begin(), s.sound.end());
     if (!block(member, kMsgDone, done.data(), done.size())) return refuse();
     g.pages_moved += sent;
@@ -1596,7 +1699,9 @@ void host_serve() {
     // (heroes: each guest's player part, from its request's tail, given to its player here and sent to every guest, so that
     // every machine starts each extra player from the same bytes: docs/multi-hero-n.md 10)
     if (g.driver == NetDriver::kHeroes) {
-        for (const auto& [member, req] : g.requests) take_part(req, s.n, member_player(member), s.parts);
+        lead_locals(s.parts);
+        for (auto& [member, req] : g.requests)
+            if (!take_part(req, s.n, member, s.parts)) req.clear();  // serve_member refuses this sender
         s.controls = controls_state_now();  // (the first start: the controls' globals as the host has them, 13.3)
     }
     std::vector<uint32_t> retry;  // (the guests asked to ask again: their requests dropped, the host waits for them)
@@ -1645,12 +1750,13 @@ bool joins_at(uint32_t tick) {
                 for (uint8_t slot : j.slots) {
                     if (hero_of_slot(slot) > kMaxHeroes) continue;
                     players_net_rejoin(hero_of_slot(slot));
-                    if (slot == j.slots.front()) take_part(req->second, s.n, hero_of_slot(slot), s.parts);
                 }
+                if (!take_part(req->second, s.n, j.member, s.parts)) req->second.clear();
                 s.heroes = players_net_state();
             }
             const uint64_t t0 = now_us();
             const Served r = serve_member(j.member, req->second, s, false);
+            if (r == Served::kServed) room_send_pending(j.member);
             g.requests.erase(req);
             std::printf("[net] tick %u: member %u %s (%llu pages, %llu ms; the stream goes on while it travels)\n", tick, static_cast<unsigned>(j.member),
                         r == Served::kServed ? "served its state" : "refused", static_cast<unsigned long long>(g.pages_moved),
@@ -1765,13 +1871,24 @@ bool resync_step() {
     for (const auto& f : g.at_resync) f();
     g.at_resync.clear();
     Serving s = serving_now();
-    if (g.driver == NetDriver::kHeroes) s.heroes = players_net_state();  // (the host's word on every player: their own copies may be what is wrong)
+    std::vector<uint8_t> with_profiles;
+    if (g.driver == NetDriver::kHeroes) s.heroes = players_net_state(false);
     const uint64_t before = g.pages_moved;
     size_t served = 0;
     for (uint8_t m : members) {
         auto req = g.requests.find(m);
         if (req == g.requests.end()) continue;  // (no answer in ten seconds: an older build; it plays on as it is)
+        const size_t end = 8 + static_cast<size_t>(s.n) * 8;
+        uint64_t checksum = 0;
+        if (req->second.size() == end + 8) get_le_into(checksum, req->second.data() + end);
+        const bool changed = g.driver == NetDriver::kHeroes && checksum != profiles_hash();
+        if (changed) {
+            if (with_profiles.empty()) with_profiles = players_net_state(true);
+            s.heroes.swap(with_profiles);
+        }
         if (serve_member(m, req->second, s, false) == Served::kServed) ++served;
+        if (changed) s.heroes.swap(with_profiles);
+        std::printf("[net] repair member=%u profile_bytes=%zu\n", m, changed ? 4 * online::kBytes : size_t{0});
         g.requests.erase(req);
     }
     if (const std::string why = snd989_iop_net_reset(s.sound); !why.empty()) {
@@ -1793,6 +1910,7 @@ bool resync_step() {
 
 // the guest, at a frame boundary: the host's pages written, the modules' state taken from them, checked
 void guest_apply() {
+    save_system::online_follow(true);
     projection_home();  // (a held frame drawn since the hashes widened it again)
     // (a chain walk still running on the renderer's worker reads EE memory: waited for before the pages change; a late
     // guest's hung in particles_vu1 over a half-written particle list, multi-hero-n.md 14.3)
@@ -1811,7 +1929,7 @@ void guest_apply() {
     if (!g.card.empty()) {  // (an older host sends none: this machine's card stays, and may answer otherwise)
         if (!mc_net_mount(g.card)) return fail("the host's memory card could not be read");
         g.card_mounted = true;
-        g.joined_play = true;
+        if (!g.session->is_host()) g.joined_play = true;
         std::printf("[net] the host's memory card held here while playing (%zu bytes)\n", g.card.size());
         g.card.clear();
     }
@@ -2044,7 +2162,12 @@ void net_play_start(Session& session, NetDriver driver, bool drop_in, bool indep
     }
     g.driver = driver;
     if (driver == NetDriver::kHeroes || (driver == NetDriver::kFree && !independent)) {
-        save_system::online_begin();
+        advanced_prefs_load();
+        online::session = true;
+        online::host = session.is_host();
+        online::original = online::desired = online::applied = g.queued = g.announced = online::read_rules();
+        save_system::online_begin(session.is_host());
+        if (session.is_host() && driver == NetDriver::kFree && !announce_rules()) g.announced = 0xff;
         g.card_mounted = true;
     }
     if (driver == NetDriver::kHeroes) profile::begin();
@@ -2334,7 +2457,6 @@ void room_end_now(unsigned long long game_frame) {
     g.boarded.clear();
     g.room_events.clear();
     g.seq_given = g.seq_applied = 0;
-    g.seq_known = false;
     g.held_all.clear();
     g.actions.clear();
     g.room_end_why.clear();
@@ -2359,6 +2481,9 @@ void room_end_now(unsigned long long game_frame) {
         g.advanced_taken = false;
     }
     profile::end();
+    save_system::online_follow(false);
+    online::write_rules(online::desired, true);
+    online::applied = g.queued = online::desired;
     g.room_level = -1;  // (the arrival rule looks again from scratch)
 }
 
@@ -2546,22 +2671,43 @@ void reload_step(unsigned long long game_frame, bool alone) {
 
 uint8_t seq_next(uint8_t s) { return static_cast<uint8_t>(s % 31 + 1); }
 
-void room_send_event(uint8_t member, uint8_t seq, const ProgressEvent& ev) {
-    uint8_t b[15];
+void room_send_event(uint8_t member, uint8_t seq, const RoomEvent& ev) {
+    uint8_t b[15 + online::kBytes];
     b[0] = seq;
     put_le(b + 1, ev.kind);
     put_le(b + 3, ev.id);
     put_le(b + 7, ev.value);
-    reliable(member, kMsgApply, b, sizeof b);
+    if (ev.kind == kProfileAction) std::copy(ev.profile.begin(), ev.profile.end(), b + 15);
+    if (!reliable(member, kMsgApply, b, ev.kind == kProfileAction ? sizeof b : 15)) fail("room event enqueue failed");
 }
 
 // the room's host, before a frame in play: the events other machines made (polled from Progress) numbered and sent to the
 // room's members; its next records carry the last number, and every machine applies them at the tick those records make
 // (room_seq_take). At most 24 in flight (the number is 5 bits); the rest wait in Progress
 void room_give_events() {
+    if (online::session) {
+        // Only the session host can author rules. A Shared room has its
+        // own clock, so its leader schedules the authenticated host value.
+        if (g.free_mode && !g.room && online::host) online::desired = online::read_rules();
+        if (g.free_mode && online::host && online::desired != g.announced && announce_rules()) g.announced = online::desired;
+        if (g.free_mode && !g.room) {
+            online::write_rules(online::desired, true);
+            online::applied = g.queued = online::desired;
+        } else if (lead() && g.phase == Phase::kPlaying && g.queued != online::desired) {
+            g.queued = online::desired;
+            g.actions.push_back(ProgressEvent{kRulesAction, g.queued, 0});
+        }
+    }
+    if (events_on() && g.phase == Phase::kPlaying && profile::changed()) {
+        RoomEvent ev(ProgressEvent{kProfileAction, static_cast<uint32_t>(my_player()), 0});
+        profile::encode(ev.profile.data(), 0);
+        if (lead()) g.actions.push_back(ev);
+        else if (!reliable(lead_member(), kMsgProfile, ev.profile.data(), ev.profile.size())) return;
+        profile::published();
+    }
     if (!events_on() || !lead() || (g.room != 0 && !g.progress) || g.phase != Phase::kPlaying) return;
-    ProgressEvent ev;
-    auto take = [&](ProgressEvent& out) {  // (the members' actions first, then the progress from elsewhere)
+    RoomEvent ev;
+    auto take = [&](RoomEvent& out) {  // (the members' actions first, then the progress from elsewhere)
         if (!g.actions.empty()) {
             out = g.actions.front();
             g.actions.erase(g.actions.begin());
@@ -2573,7 +2719,8 @@ void room_give_events() {
         g.seq_given = seq_next(g.seq_given);
         g.room_events[g.seq_given] = ev;
         if (g.room == 0) {  // (Co-op: the session is the room)
-            room_send_event(kAllMembers, g.seq_given, ev);
+            for (const auto& p : g.session->roster().players)
+                if (!p.local_index && p.member != kHostMember) room_send_event(p.member, g.seq_given, ev);
             continue;
         }
         for (uint8_t m : g.room_members)
@@ -2588,25 +2735,28 @@ void room_send_pending(uint8_t member) {
 
 // after a tick's records, on every machine of a room: the numbers the room host's record carries. `apply` false: only
 // whether every event up to it is known here (false: hold the tick until it arrives); true: applied, in order
-bool room_seq_take(const std::vector<uint8_t>& all, unsigned long long game_frame, bool apply) {
+bool room_seq_take(const std::vector<uint8_t>& all, unsigned long long game_frame, uint32_t tick, bool apply) {
     if (g.driver != NetDriver::kHeroes || (g.room != 0 ? !g.free_mode : !coop_events())) return true;
     const size_t at = static_cast<size_t>(slot_of_hero(1)) * kRecord + 6;
     if (at >= all.size()) return true;
     const uint8_t seq = static_cast<uint8_t>((all[at] >> 2) & 31);
-    if (!g.seq_known) {  // (the room's first records here: what they carry is in the state already)
-        if (!apply) return true;
-        g.seq_known = true;
-        g.seq_applied = seq;
-        g.room_events.clear();
-        return true;
-    }
+    // The snapshot includes the last applied sequence. The first record
+    // can already reference newer changes, including on a late admission.
+    if (!seq && g.seq_applied) return false;
     for (uint8_t s = g.seq_applied; s != seq;) {
         s = seq_next(s);
         auto it = g.room_events.find(s);
         if (it == g.room_events.end()) return false;
         if (!apply) continue;
-        const ProgressEvent& x = it->second;
-        if (x.kind == kEndingAction) {
+        const RoomEvent& x = it->second;
+        if (x.kind == kRulesAction && x.id < 32) {
+            online::applied = static_cast<uint8_t>(x.id);
+            online::write_rules(online::applied, true);
+            std::printf("[net] rules tick=%u mask=%u\n", tick, x.id);
+        } else if (x.kind == kProfileAction) {
+            profile::apply(x.id, x.profile.data());
+            std::printf("[net] profile tick=%u hero=%u bytes=%zu\n", tick, x.id, x.profile.size());
+        } else if (x.kind == kEndingAction) {
             // (F8: every machine of the room at this tick; a room in the finale itself is in its credits already)
             if (ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u)) == 0) {
                 std::printf("[free] game frame %llu: member %u's game ended: the credits, at the room's tick\n", game_frame,
@@ -2861,7 +3011,7 @@ bool net_game_frame(unsigned long long game_frame) {
     if (g.phase == Phase::kFree) {  // (free, alone: never held)
         commands_alone(game_frame);  // (the chat's commands asked here, and a reload they or a room's tick asked)
         reload_step(game_frame, true);
-        if (!g.independent && net_play_quiet()) g.joined_play = true;
+        if (!g.independent && !g.session->is_host() && net_play_quiet()) g.joined_play = true;
         if (travel_there()) g_travel = Travel{};  // (there: his own game goes on from here)
         room_step(game_frame);
         return true;
@@ -3014,8 +3164,6 @@ bool net_game_frame(unsigned long long game_frame) {
             players_local_packet(static_cast<int>(i), pk);
             make_record_of_packet(mine.data() + i * kRecord, pk);
         }
-        if (g.driver == NetDriver::kHeroes)
-            for (size_t i = 0; i < mine.size(); i += kRecord) profile::encode(mine.data() + i + kPadRecordSize, i / kRecord);
         ls.submit(mine.data());
         // (the lead grew: one more record, the same buttons and sticks; what is done once, the PC's next / previous item and
         // the mouse's movement, is not done again)
@@ -3045,20 +3193,21 @@ bool net_game_frame(unsigned long long game_frame) {
         std::this_thread::sleep_for(std::chrono::microseconds(500));  // (a headless run waits here for the others' records)
         return false;
     }
-    if (!room_seq_take(all, game_frame, false)) {  // (F4d: an event the tick applies has not arrived: held until it has)
+    if (!room_seq_take(all, game_frame, tick, false)) {  // (F4d: an event the tick applies has not arrived: held until it has)
         g.held_all.swap(all);
         g.held_tick = tick;
         ++g.stalls;
         std::this_thread::sleep_for(std::chrono::microseconds(500));
         return false;
     }
-    if (g.driver == NetDriver::kHeroes) online::advance_camera_input();
-    if (!apply_records(all, ls.slot_count(), g.driver)) {
-        fail("invalid hero preferences");
-        return false;
+    room_seq_take(all, game_frame, tick, true);
+    if (g.driver == NetDriver::kHeroes) {
+        online::write_rules(online::applied, true);
+        online::advance_camera_input();
     }
+    apply_records(all, ls.slot_count(), g.driver);
     if (g.driver == NetDriver::kHeroes) profile::trace(tick);
-    room_seq_take(all, game_frame, true);  // (F4d: the room's events at this tick, on every machine)
+
     commands_take(all, ls.slot_count(), game_frame);  // (Co-op: the chat commands this tick's records carry)
     ring_at_start(tick);  // (testing: RAC1_NET_RING)
     vsyncs_check(tick);   // (testing: the game's IOP steps of each game frame, multi-hero-n.md 14.18)

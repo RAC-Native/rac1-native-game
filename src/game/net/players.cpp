@@ -1,5 +1,6 @@
 // src/game/net/players.cpp - see players.h. Host code, no game function.
 #include "players.h"
+#include <game/enhance/online_options.hpp>
 #ifdef RAC1_NET_LOBBY
 #include "profile.h"
 #endif
@@ -2769,7 +2770,8 @@ void extra_heroes() {
         swap_player(p);
         g_frame_player = p.number;  // (also whose jets a spawn makes; testing: the queries' callers, 14.15)
         pad_read_packet(kPad, p.packet, 6);  // (the player's pad state, from its packet)
-        advanced_other_hero_frame();
+        // Keep polling each wheel and HUD during a shared quick-select pause.
+        if (!online::wheel_pause) advanced_other_hero_frame();
         render_view_setup();  // (its view block, as its drawing leaves player 1's: the next frame's weapons read it)
         if (lw(OV(0x0015f5c4)) == 0) {  // (its HUD's frame, the quick select in it: as gameplay_frame's for player 1)
             hud_button();
@@ -4866,6 +4868,22 @@ void players_frame_begin() {
 }
 
 bool players_on() { return g.on == 1; }
+
+bool players_quick_open() {
+    // At this point the extra heroes have their current network packets
+    // but pad_read_packet has only run for hero one. Read Triangle directly.
+    constexpr auto offset = 0x17dc50 - 0x17dac0 + 3 * 0x90 + 0x14;
+    for (const Player& p : g.ex) {
+        if (!p.placed_now() || p.gone || (p.packet[1] & 0x10)) continue;
+        for (size_t i = 0; i < kCount; ++i) {
+            if (kList[i].lo != 0x17dac0 || p.ctx[i].size() < offset + 4) continue;
+            uint32_t update;
+            std::memcpy(&update, p.ctx[i].data() + offset, 4);
+            if (update == OVF(0x00237ba0) || update == OVF(0x00238b80)) return true;
+        }
+    }
+    return false;
+}
 // orig: (none) — enhancement (players.h)
 int players_in_place() { return g.on == 1 ? g.upd_player : 1; }
 int players_hero_number(uint32_t moby) {
@@ -5850,7 +5868,7 @@ struct Take {
 constexpr uint64_t kNetStateVersion = 8;  // (8: confirmed hero profiles. 7: Shared mode's counters of bolts and ammo, progress_map_state. 6: a room's movie shown, 15.19. 5: the controls state of the heroes and of the quick rings, the host statics the simulation reads, 13.3. 4: the holds (a moby that put a hero in state 0x72, whose it is) and the scripted camera's kept pvars, 27. 3: who is down and since when, player 1 as it lay: a resync comes at any time, 25. 2: the cameras' records, work blocks and look counters, the worn items and the HUD in the contexts)
 }  // namespace
 
-std::vector<uint8_t> players_net_state() {
+std::vector<uint8_t> players_net_state([[maybe_unused]] bool include_profiles) {
     std::vector<uint8_t> b;
     const uint64_t loads = lvd::registry_loads();
     put_u64(b, kNetStateVersion);
@@ -5904,7 +5922,7 @@ std::vector<uint8_t> players_net_state() {
     quick_rings_heroes_state(controls);
     put_bytes(b, controls);
 #ifdef RAC1_NET_LOBBY
-    put_bytes(b, profile::confirmed());
+    put_bytes(b, include_profiles ? profile::confirmed() : std::vector<uint8_t>{});
 #endif
     // (6: a room's movie shown, 15.19: who joins mid-movie holds its object and its owner as the others do, and sees it from there)
     const State::RoomMovie& r = g.rm;
@@ -6046,7 +6064,7 @@ bool players_set_net_state(const std::vector<uint8_t>& b) {
         return false;
     }
 #ifdef RAC1_NET_LOBBY
-    if (!profile::restore(profiles)) return false;
+    if (!profiles.empty() && !profile::restore(profiles)) return false;
 #endif
     std::fprintf(stderr, "[multihero] the extra players' state taken from the host (%zu bytes, %llu players)\n", b.size(),
                  static_cast<unsigned long long>(n));

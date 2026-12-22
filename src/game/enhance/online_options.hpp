@@ -6,7 +6,7 @@
 
 namespace rac1::online {
 
-// The tick carries only the choices that affect this hero's simulation. The first
+// Join and numbered edits carry only the choices that affect this hero's simulation. The first
 // quick-select ring is already in the hero's inventory context and player part.
 using Style = std::array<uint8_t, 14>;
 using Rings = std::array<uint8_t, 16>;
@@ -37,10 +37,18 @@ void save_preferences(const Style& style, const Device& device);
 bool save_value(uint16_t id, uint8_t& value);
 bool follows(int hero);
 void advance_camera_input();
+// Session host owns the five world rules, even in a guest-led Shared room.
+// desired is used by private menus. Only the numbered event edits live EE.
+inline bool session = false, host = false, wheel_pause = false;
+inline uint8_t original = 0, desired = 0, applied = 0;
+uint8_t read_rules();
+void write_rules(uint8_t rules, bool sound);
+bool locked(uint32_t address);
 inline int in_place = 1;
 inline Hero owner;
 inline bool coupled = false;
 inline Device device;
 inline int local_hero = 1;
+inline int64_t tick = -1;  // common time for the session save fixture
 
 }  // namespace rac1::online

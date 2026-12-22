@@ -11,6 +11,7 @@
 #include <host/menu_pointer.h>  // (enhancement: the mouse in the menus)
 #include <game/hero/inventory.h>
 #include <game/ovl/save_menus.h>
+#include <game/save/save_system.h>
 
 #include <game/lib/libc.h>
 #include <game/lib/libcdvd.h>
@@ -161,6 +162,7 @@ int32_t load_slots_update(uint32_t w) {
     const int32_t before = lw(w + 0x40);
     if (lw(MS + 0x128) != 0) {
         if (!card_ready()) return 0;
+        const bool recovered = save_system::recovery_end();
         sw(MS + 0x128, 0);
         if (lw(S + 0xe4) != 0) {
             sw(FLAGS, lwu(FLAGS) | 0x100);
@@ -168,7 +170,7 @@ int32_t load_slots_update(uint32_t w) {
             return 0;
         }
         const int32_t fx = lw(0x0015edf0);
-        sw(S + 0xf4, 1);
+        sw(S + 0xf4, recovered ? 0 : 1);
         sound_view().group_volume[1] = lwu(0x0015edec);
         const int32_t fx8 = fx * 8 / 10;
         sound_view().group_volume[0] = static_cast<uint32_t>(fx8);
@@ -186,6 +188,11 @@ int32_t load_slots_update(uint32_t w) {
         return out;
     }
     const uint32_t keys = slot_keys(w, 0x1c4);
+    if ((keys & 0x80) && save_system::recovery_begin(lw(w + 0x40))) {
+        sw(MS + 0x128, 1);
+        sw(MS + 0x12c, 0x4fb6);
+        return 0;
+    }
     const bool go = game_start_go(2);
     if ((go || (keys & 0x40) != 0) && lw(S + 8) == 2 && lw(summary(lw(w + 0x40)) + 0x20) >= 0) {
         if (!go && game_start_ask(2)) {  // enhancement: Single player / Multiplayer first
@@ -345,6 +352,11 @@ int32_t save_slots_draw(uint32_t w) {
             hud_sprite(hud_frame(0xe99e, 2), 4, y, 0x10, 0x10, 0x80);
             text_med(0x16, y, colour, sp, -1);
             y += 0x10;
+        }
+        if (lw(w + 0x40) == i && ovl_code_to_veldin(lwu(w)) == 0x00280f20 && save_system::has_recovery(i)) {
+            constexpr char label[] = "Square - Load multiplayer recovery";
+            for (size_t j = 0; j < sizeof label; ++j) sb(sp + j, label[j]);
+            text_centered_small(width / 2, y + 3, 0x8020ffffu, sp, -1);
         }
         y += lw(0x0015ed80) == 0 ? 0x1b : 0x24;
     }

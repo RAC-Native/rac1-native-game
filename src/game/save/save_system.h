@@ -39,7 +39,11 @@
 
 namespace rac1::save_system {
 
-void online_begin();
+void online_begin(bool host);
+void online_follow(bool following);
+bool has_recovery(int slot);
+bool recovery_begin(int slot);
+bool recovery_end();
 void online_end();
 
 enum class Format : uint8_t {

@@ -19,6 +19,7 @@
 #include <game/enhance/options_ui.hpp>
 #include <game/enhance/advanced.h>
 #include "online_options.hpp"
+#include <game/lib/snd989.h>
 #include <game/net/players.h>
 #include <game/render/mrp_scene.h>
 #include <host/level_slots.h>
@@ -434,6 +435,13 @@ void settings_load() {
     settings_mark_saved();
 }
 
+constexpr uint32_t world_bytes[] = {SKIP_SCENES, VENDOR_ALL, FADES, QS_PAUSE};
+constexpr uint32_t stereo = 0x15ede8;
+int rule_bit(uint32_t byte) {
+    for (int i = 0; i < 4; ++i) if (world_bytes[i] == byte) return i;
+    return byte == stereo ? 4 : -1;
+}
+
 bool g_net = false;            // online as a guest: the host's settings, this machine's file left alone (advanced_net_begin)
 bool g_net_disabled_before = false;
 uint8_t g_net_rows[std::size(SETTINGS_ROWS)];
@@ -445,7 +453,10 @@ void settings_save() {
     std::error_code ec;
     if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path(), ec);
     std::string text;
-    for (const Row& r : SETTINGS_ROWS) text += std::string(r.key) + " " + std::to_string(row_value_p1(r)) + "\n";
+    for (const Row& r : SETTINGS_ROWS) {
+        const int value = online::locked(r.byte) ? (online::original >> rule_bit(r.byte)) & 1 : row_value_p1(r);
+        text += std::string(r.key) + " " + std::to_string(value) + "\n";
+    }
     text += language_prefs_text();  // (the Language page's)
     text += bug_fixes_prefs_text();  // (the Bug Fixes page's)
     text += "update_check_off " + std::to_string(lbu(UPDATE_OFF)) + "\n";
@@ -546,7 +557,7 @@ int options_ui::setting(int id, int delta) {
     for (const Row& row : SETTINGS_ROWS) {
         if (row.id != id || !row_shown(row)) continue;
         const int n = static_cast<int>(row_values(row));
-        if (delta && n) {
+        if (delta && n && !online::locked(row.byte)) {
             // (a number stops at its ends, the others go round; Modern's view too, as the engine's rows)
             const int v = lbu(row.byte) + delta;
             sb(row.byte, static_cast<uint32_t>(row.count > 4 && row.byte < AIM_HEIGHT ? std::clamp(v, 0, n - 1) : (v + n) % n));
@@ -966,11 +977,9 @@ bool g_world_pause_off = false;  // (free mode, F5)
 void advanced_world_pause_off(bool off) { g_world_pause_off = off; }
 
 bool advanced_world_paused() {
-    if (g_world_pause_off) return false;
-    // (more than one hero: the pause reads pad 1 and holds player 1's frame alone, the other heroes would go on: it never
-    // pauses, as in free mode; players_on() is the simulation's state on every machine, docs/multiplayer-modes.md 6, 8)
-    if (mp::players_on()) return false;
+    if (!online::session && (g_world_pause_off || mp::players_on())) return false;
     if (lbu(QS_PAUSE) == 0) return false;
+    if (online::coupled && mp::players_quick_open()) return true;
     if ((lwu(0x0013c940 + 0x1c0) & 0x10) == 0) return false;  // triangle held
     // the quick select (slot 3 of the HUD's elements, its update +0x14: 0x237ba0, or 0x238b80
     // for the one the hero opens in his other mode)
@@ -2935,6 +2944,7 @@ extern bool (*g_menu_guest_hook)();  // pause_menu.cpp
 // orig: (none) — enhancement: a settings row (its byte) refused to a split screen's players other than the first: one of
 // the game's, not his own. The Camera's and the Controls page's rows are not among these bytes
 bool advanced_row_refused(uint32_t byte) {
+    if (online::locked(byte)) return true;
     if (g_menu_guest_hook == nullptr || !g_menu_guest_hook()) return false;
     for (const uint32_t b : OWN_BYTES)
         if (b == byte) return false;
@@ -2953,6 +2963,23 @@ void advanced_hero_reset(int slot) {
 }  // namespace rac1
 
 namespace rac1::online {
+bool locked(uint32_t address) { return session && !host && rule_bit(address) >= 0; }
+
+uint8_t read_rules() {
+    uint8_t mask = lw(stereo) ? 16 : 0;
+    for (int i = 0; i < 4; ++i) if (lbu(world_bytes[i])) mask |= 1u << i;
+    return mask;
+}
+
+void write_rules(uint8_t rules, bool sound) {
+    for (int i = 0; i < 4; ++i) sb(world_bytes[i], (rules >> i) & 1);
+    const uint32_t out = (rules >> 4) & 1;
+    if (out != lwu(stereo)) {
+        sw(stereo, out);
+        if (sound) snd_cmd_0b(out ? 0 : 1);
+    }
+}
+
 Style read_style() {
     Style s{};
     static_assert(std::size(OWN_BYTES) + std::size(OWN_WORDS) == s.size());
@@ -3037,13 +3064,18 @@ void save_preferences(const Style& style, const Device& d) {
     prefs_lines(path, [&](const char* key, const char* value) {
         for (const Row& row : SETTINGS_ROWS) {
             if (std::strcmp(key, row.key) != 0) continue;
-            if (row.byte == VIBRATION || row.byte == TRIGGERS) return;
+            if (row.byte == VIBRATION || row.byte == TRIGGERS || (host && rule_bit(row.byte) >= 0)) return;
             for (auto byte : OWN_BYTES) if (row.byte == byte) return;
         }
         text += std::string(key) + " " + value + "\n";
     });
     for (size_t i = 0; i < std::size(OWN_BYTES); ++i)
         text += std::string(own_row(i)->key) + " " + std::to_string(style[i]) + "\n";
+    if (host) {
+        for (const Row& row : SETTINGS_ROWS)
+            if (int bit = rule_bit(row.byte); bit >= 0)
+                text += std::string(row.key) + " " + std::to_string((desired >> bit) & 1) + "\n";
+    }
     text += "vibration " + std::to_string(d.vibration) + "\nadaptive_triggers " + std::to_string(d.triggers) + "\n";
     std::error_code ec;
     if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path(), ec);
