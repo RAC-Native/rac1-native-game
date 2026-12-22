@@ -71,8 +71,9 @@ struct Menus {
 };
 Menus g_m;
 std::optional<Menus> offline, normal;
-bool writer = false, following = false;
+bool session_host = false, following = false;
 std::string own_dir;
+constexpr int undecided = -2;
 int own_slot = -1;
 // A pending online command must never resume on a guest's physical card.
 std::array<uint32_t, 0x100 / 4> before_join;
@@ -115,26 +116,24 @@ bool personalize(SlotFiles& f) {
     return save_r1s::encode_bin(save, f.bin_bytes) && save_r1s::encode_pc(save, f.pc_bytes);
 }
 
-void recover(int slot, SlotFiles f) {
-    if (!offline || !f.bin || slot < 0 || slot >= kSlots) return;
+bool recover(int slot, SlotFiles f) {
+    if (!offline || own_slot < 0 || !f.bin || slot < 0 || slot >= kSlots) return false;
     // Only completed saves reach here. slot_store validates the game records,
     // stages a replacement and keeps a backup. Never mirror deletes or imports.
     if (own_dir.empty() || !personalize(f)) {
         std::fprintf(stderr, "[saves] invalid online save %d\n", slot);
-        return;
+        return false;
     }
-    // A Shared room can be led by a guest. Its slot number never selects
-    // the session host's destination. Without an active slot keep only recovery.
-    const int dest = following ? own_slot : slot;
-    if (writer && dest >= 0 && dest < kSlots) {
-        const bool ok = format() == Format::R1s ? slot_store(saves_dir(), own_dir, dest, f)
-                                               : mc_net_store(own_dir, dest, f.bin_bytes, f.pc_bytes);
-        if (!ok) std::fprintf(stderr, "[saves] cannot update host slot %d\n", dest);
-        else offline->slots[dest] = f;
-    }
-    const int copy = writer && dest >= 0 && dest < kSlots ? dest : slot;
-    if (!slot_store(saves_dir() / "multiplayer-recovery", own_dir, copy, f))
-        std::fprintf(stderr, "[saves] cannot update multiplayer recovery slot %d\n", copy);
+    // A synchronized save only tells us when and what to save. Its virtual
+    // slot (including one in a guest-led room) is never a disk destination.
+    const int dest = own_slot;
+    const bool copy = slot_store(saves_dir() / "multiplayer-recovery", own_dir, dest, f);
+    if (!copy) std::fprintf(stderr, "[saves] cannot update multiplayer recovery slot %d\n", dest);
+    const bool ok = format() == Format::R1s ? slot_store(saves_dir(), own_dir, dest, f)
+                                           : mc_net_store(own_dir, dest, f.bin_bytes, f.pc_bytes);
+    if (!ok) std::fprintf(stderr, "[saves] cannot update local slot %d\n", dest);
+    else offline->slots[dest] = std::move(f);
+    return ok;
 }
 
 uint32_t rec(uint32_t field) { return S + static_cast<uint32_t>(lw(S + 0xc4) * 0xb8) + field; }  // orig: (host) the port's record
@@ -666,7 +665,8 @@ void step(uint32_t st, uint32_t sp) {
 // orig: (host) see save_system.h
 void online_begin(bool host) {
     if (offline) return;
-    writer = host;
+    session_host = host;
+    own_slot = undecided;
     following = false;
     own_dir = ee_text(DIR);
     if (!own_dir.empty() && own_dir.front() == '/') own_dir.erase(0, 1);
@@ -675,12 +675,20 @@ void online_begin(bool host) {
     mc_net_isolate();
 }
 
+bool choosing_slot() { return offline && own_slot == undecided; }
+int session_slot() { return offline && own_slot >= 0 ? own_slot : -1; }
+bool choose_slot(int slot) {
+    if (!choosing_slot() || slot < -1 || slot >= kSlots) return false;
+    own_slot = slot;
+    std::printf("[saves] local session destination %d\n", slot);
+    return true;
+}
+
 void online_follow(bool value) {
-    if (!writer || !offline || following == value) return;
+    if (!session_host || !offline || following == value) return;
     following = value;
     if (following) {
         for (size_t i = 0; i < before_join.size(); ++i) before_join[i] = lwu(S + i * 4);
-        own_slot = lw(S + 0xc0) == 0 && lw(S + 0xf4) ? lw(S + 0x14) : -1;
     } else {
         // Resume the host's card and controller after a guest-led room.
         for (size_t i = 0; i < before_join.size(); ++i) sw(S + i * 4, before_join[i]);
@@ -693,11 +701,12 @@ void online_follow(bool value) {
 void online_end() {
     if (!offline) return;
     online_follow(false);
-    if (!writer) {
-        for (size_t i = 0; i < before_join.size(); ++i) sw(S + i * 4, before_join[i]);
-        sw(S + 0xc0, 0xffffffffu);  // no active port, even for a forced checkpoint
-        sw(S + 0xf4, 0);
-    }
+    // Drop any queued virtual commands and disarm the autosave destination
+    // for both roles. Resuming solo cannot overwrite the pre-session slot.
+    for (size_t i = 0; i < before_join.size(); ++i) sw(S + i * 4, before_join[i]);
+    sw(S + 0xc0, 0xffffffffu);
+    sw(S + 0xf4, 0);
+    own_slot = -1;
     g_m = std::move(*offline);
     offline.reset();
     mc_net_unmount();

@@ -1,5 +1,6 @@
 // src/game/net/mp_page.cpp - see mp_page.h.
 #include "mp_page.h"
+#include <game/save/save_system.h>
 #include "mp_painter.h"
 #include <game/enhance/options_ui.hpp>
 #include <host/menu_pointer.h>
@@ -1116,6 +1117,7 @@ uint32_t room_keys(const uint8_t packet[6]) {
     if ((packet[0] & 0x10) == 0 || packet[5] < 0x40) held |= 1;
     if ((packet[0] & 0x40) == 0 || packet[5] > 0xc0) held |= 2;
     if ((packet[1] & 0x40) == 0) held |= 4;
+    if ((packet[1] & 0x20) == 0) held |= 8;
     uint32_t pressed = held & ~g_room_held;
     if ((held & 3) != 0 && (held & 3) == (g_room_held & 3)) {
         if (++g_room_repeat >= 24 && (g_room_repeat - 24) % 6 == 0) pressed |= held & 3;
@@ -1139,6 +1141,52 @@ void over_wrapped(Overlay& o, int32_t& y, const std::string& text, size_t width)
         while (at < text.size() && text[at] == ' ') ++at;
     }
 }
+// Host-side, before packet submission. Neither the cursor nor the chosen
+// slot travels with the simulation or a repair snapshot.
+bool destination_page(Overlay& o, uint8_t packet[6], int mode) {
+    static bool open = false, confirm = false;
+    static int cursor = 0;
+    if (!save_system::choosing_slot()) {
+        open = false;
+        return false;
+    }
+    if (std::getenv("RAC1_MP_PAGE_SCRIPT")) {
+        const char* slot = std::getenv("RAC1_TEST_SESSION_SLOT");
+        if (slot && save_system::choose_slot(std::atoi(slot))) return false;
+    }
+    if (mode != 0) return false;
+    const uint32_t pressed = room_keys(packet);
+    if (!open) {
+        open = true;
+        confirm = false;
+        cursor = 0;
+    } else if (pressed & 8) {
+        save_system::choose_slot(-1);
+        open = false;
+    } else if (pressed & 3) {
+        cursor = (cursor + ((pressed & 1) ? 4 : 1)) % save_system::kSlots;
+        confirm = false;
+    } else if (pressed & 4) {
+        if (confirm) {
+            save_system::choose_slot(cursor);
+            open = false;
+        } else confirm = true;
+    }
+    packet[0] = packet[1] = 0xff;
+    std::fill(packet + 2, packet + 6, 0x7f);
+    if (open) {
+        over_line(o, 256, 84, 0, menu_ascii(txt(Txt::kDestination)), kOverPlain, true);
+        for (int i = 0; i < save_system::kSlots; ++i) {
+            char label[80];
+            std::snprintf(label, sizeof label, txt(Txt::kSaveSlot), i + 1);
+            over_line(o, 256, 120 + 24 * i, 0, menu_ascii(label), cursor == i ? kOverChosen : kOverPlain, true);
+        }
+        if (confirm) over_line(o, 256, 252, 0, menu_ascii(txt(Txt::kConfirmSlot)), kOverChosen);
+        over_line(o, 256, 276, 0, menu_ascii(txt(Txt::kDecline)), kOverPlain);
+    }
+    return true;
+}
+
 void room_pause_page(Overlay& o, const NetPlayStatus& ps, uint32_t pressed) {
     if ((pressed & 3) != 0) g_room_sel ^= 1;
     const bool host = lobby().lobby->is_host();
@@ -1417,6 +1465,8 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
     prefs_read();
     script_step(game_frame);
     if (escape_network(packet)) return;
+    Overlay choice;
+    const bool choosing = destination_page(choice, packet, game_mode);
     hd_frame(game_frame, packet, game_mode);
     {  // (this machine's own pad's Cross, before the network's records: a shared pause menu's choice is this machine's then)
         g_page_frame = game_frame;
@@ -1429,7 +1479,7 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
        // on its question: keep the progress? Not when the host only changes the mode (joined again in a moment)
         if (net_play_left()) {
             sw(0x0013d384, 0);
-            if (g_rejoin_at == 0) mp_menu_left(true);
+            mp_menu_left(false);  // Destination already decided, including no saving.
             if (const int r = net_play_end_reason(); r >= 0 && g_rejoin_at == 0) {  // (not by this machine's Leave: why, and the lobby let go,
                 // whose ended session would be played again)
                 const Reason why = static_cast<Reason>(r);
@@ -1591,7 +1641,8 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
         const bool page = (g_room_pause || g_vendor_open) && !g_open;
         const bool idle = g_room_pause || g_vendor_open;
         const uint32_t pressed = page ? room_keys(packet) : 0;
-        if (page && g_vendor_open) room_vendor_page(o, pressed);
+        if (choosing) o = std::move(choice);
+        else if (page && g_vendor_open) room_vendor_page(o, pressed);
         else if (page) room_pause_page(o, ps, pressed);
         else over_messages(o, ps), over_labels(o);
         if ((packet[1] & 0x40) != 0) g_room_eat = false;

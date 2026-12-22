@@ -150,12 +150,15 @@ int32_t used_clusters() {
 fs::path host_path(const std::string& p) { return fs::path(g_card.host) / p; }
 
 // orig: (host) the file as the card has it
-void host_write(const std::string& p) {
-    if (g_card.host.empty()) return;
+bool host_write(const std::string& p) {
+    if (g_card.host.empty()) return true;
     const Entry& e = g_card.entries[p];
     // (through a temporary file renamed over the old one: a crash or a full disk during a save never leaves half a file)
-    if (!platform::write_file_replace(host_path(p), e.data.data(), e.data.size()))
+    if (!platform::write_file_replace(host_path(p), e.data.data(), e.data.size())) {
         std::fprintf(stderr, "[memcard] cannot write %s\n", host_path(p).string().c_str());
+        return false;
+    }
+    return true;
 }
 
 // orig: (host)
@@ -580,8 +583,7 @@ bool mc_card_file_write(const std::string& path, const std::vector<uint8_t>& dat
     }
     e.modified = card_now();
     e.data = data;
-    host_write(p);
-    return true;
+    return host_write(p);
 }
 
 // orig: (host)
@@ -681,7 +683,7 @@ void mc_net_isolate() {
     g_net_mounted = true;
 }
 
-// Commit only the local host's completed pair. Never flush a mounted
+// Commit only the local player's completed pair. Never flush a mounted
 // room image, including its filenames, deletes or other slots, to disk.
 bool mc_net_store(const std::string& dir, int slot, const std::vector<uint8_t>& bin, const std::vector<uint8_t>& pc) {
     if (!g_net_mounted || dir.empty() || dir == "." || dir == ".." ||

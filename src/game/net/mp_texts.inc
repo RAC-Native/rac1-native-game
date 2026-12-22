@@ -239,3 +239,6 @@ RAC1_MP_TXT(kHdTimedOut, "The server took too long to reply.", "Le serveur a mis
 RAC1_MP_TXT(kHdCannotConnect, "Cannot connect to this server.", "Connexion au serveur impossible.", "Keine Verbindung zum Server.", "No se puede conectar al servidor.", "Impossibile connettersi al server.")
 RAC1_MP_TXT(kHdCertificate, "Check the server certificate.", "Vérifie le certificat du serveur.", "Serverzertifikat prüfen.", "Revisa el certificado del servidor.", "Controlla il certificato del server.")
 RAC1_MP_TXT(kHdHostOnly, "Only the host can change this.", "Seul l'hôte peut changer ce réglage.", "Nur der Host kann das ändern.", "Solo el anfitrión puede cambiarlo.", "Solo l'host può modificarlo.")
+RAC1_MP_TXT(kDestination, "Your session saves", "Vos sauvegardes", "Deine Spielstaende", "Tus partidas", "I tuoi salvataggi")
+RAC1_MP_TXT(kDecline, "Circle - Play without saving", "Rond - Jouer sans sauvegarder", "Kreis - Ohne Speichern spielen", "Circulo - Jugar sin guardar", "Cerchio - Gioca senza salvare")
+RAC1_MP_TXT(kConfirmSlot, "Cross again to allow overwriting", "Croix pour confirmer le remplacement", "Kreuz zum Ueberschreiben", "Cruz para sobrescribir", "Croce per confermare la sovrascrittura")

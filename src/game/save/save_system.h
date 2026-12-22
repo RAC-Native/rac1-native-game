@@ -40,6 +40,10 @@
 namespace rac1::save_system {
 
 void online_begin(bool host);
+// Only the local session prompt can choose a physical destination. -1 declines.
+bool choosing_slot();
+bool choose_slot(int slot);
+int session_slot();
 void online_follow(bool following);
 bool has_recovery(int slot);
 bool recovery_begin(int slot);
