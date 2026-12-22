@@ -68,6 +68,20 @@ def port():
         return sock.getsockname()[1]
 
 
+def check_decisions(root, peers, expected):
+    decisions = []
+    for i in range(peers):
+        log = (root / str(i) / "log").read_text(errors="replace")
+        commits = re.findall(r"committed transfer (\d+) before tick (\d+)", log)
+        check("reverting transfer" not in log and len(commits) == (1 if i == 2 else expected),
+              f"unexpected commit history {commits}", log)
+        check(len(set(commits)) == len(commits), "duplicate decision", log)
+        decisions.append(commits)
+    assert decisions[0] == decisions[1], decisions
+    if peers == 3:
+        assert decisions[2] == decisions[0][-1:], decisions
+
+
 def pair(root, shared):
     host = "host-free" if shared else "host"
     udp = [port(), port()]
@@ -136,6 +150,7 @@ def pair(root, shared):
             check(f"lock_speed {62 if i else 16}\n" in prefs, "lost preferences", log)
         assert events[0] == events[1]
         assert diagnostics[0] == diagnostics[1]
+        check_decisions(root, 2, 3)
     finally:
         for p, _, _ in procs:
             if p.poll() is None:
@@ -187,6 +202,7 @@ def travel_or_three(root, travel):
                 check("player 3 placed:" in log and len(ticks) == 1, "third edit missing", log)
                 edits.update(ticks)
                 check("applied hero=3 style=0201010021000000000000000001" in log, "third profile lost", log)
+        check_decisions(root, len(procs), 1 if travel else 2)
         if not travel:
             assert len(edits) == 1, edits
     finally:

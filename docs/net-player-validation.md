@@ -1,3 +1,100 @@
+# Membership and repair, phase 2
+
+RAC1 requires `rac1.atomic` and enables engine stream generations. The engine
+gitlink is `1793c0c`. With generations off the previous enrollment and wire
+formats remain the defaults.
+
+## Protocol
+
+* The session transport scopes the connection. Only the session host allocates
+  stream epochs, including for guest-led Shared rooms. Each room leader uses
+  the low 16 bits for fresh bindings and refuses to wrap. A probe carries
+  a nonce and planet. An offer echoes the nonce, returns a binding and pins
+  the roster revision. The leader records the load counter and expiry. Each
+  end enforces ten seconds on its own monotonic clock. The returned hashes
+  accept the offer before explicit running-slot admission. Guest-to-guest
+  rooms require block relay on both connections.
+* The leader holds tick T for initial enrollment, a drop-in or a repair.
+  It pins the roster, clock, card image, sound table, page hash, native
+  player state and last applied action. Incumbents receive a join notice at
+  the same fence. The leader keeps each encoded payload immutable. The
+  per-recipient limit is 128 MiB with four outstanding 48 KiB chunks.
+  Control messages travel outside the bulk window. An attempt expires
+  after ten seconds without progress or a hard budget of 15 seconds plus
+  one second per MiB.
+* Participants check the sender, binding, transaction, schema, lengths,
+  digest, level, revision, game tick, card structure, player bindings and
+  page indices. The frame thread waits on graphics before swapping a page
+  journal. It keeps the old pages and native snapshots until a decision.
+  The game checks the canonical EE and scratchpad hash after import and
+  after installing the native components. The manifest digest identifies
+  the exact bytes acknowledged. These are consistency checks, not proof
+  against a malicious participant.
+* Ready is retried every half second. A leader can answer repeated ready
+  messages for the last committed transaction on each binding. A refusal,
+  departure, roster change, corrupt payload, timeout or lost session can
+  abort the attempt. The game restores the journal and prior state before
+  it exits. A failed room dissolves into solo play. A coupled failure uses
+  the existing local exit path. Recovery remains an explicit player action.
+* The full 64-bit event cursor travels in the snapshot and reliable actions.
+  The input record carries its five-bit projection with at most 24 pending
+  events. The receiver waits for every action in the range before applying
+  any of them. A baseline includes its applied prefix and replays the
+  pending suffix. Closing and rejoining clear room-local repair bookkeeping.
+
+## Reproduction and limits
+
+Use the candidate build and pinned dev baseline described below. Keep the
+same private directories, memory and time limits and heavy-flock lanes.
+
+```bash
+ninja -C "$T/game" -j2 rac1-native membership_test save_system_test save_r1s_test
+ctest --test-dir "$T/game" -V -R 'membership_test|save_(system|r1s)_test'
+ctest --test-dir "$T/net" --output-on-failure
+"$T/control/control_test"
+python3 tests/net/online_profiles.py "$T/game/rac1-native" assets --case cancel
+```
+
+* Engine networking passed 31/31 and control passed. The rooms test includes
+  1,000 randomized cycles with the same four loopback sessions, same numeric
+  slot and room, old admission packets, loss, duplication, variable delay,
+  join, an agreed repair fence and departure. The toy simulation checks input
+  history against a one-machine reference.
+* RAC1 passed all three CTests. The membership test uses seed `0x5eed1234`
+  and synthetic page images with the production manifest, flow control,
+  journal, barrier and cursor. It completed 1,000 cycles, 2,000 commits,
+  1,807 aborts with a reason and 24,871 actions. It checks stale decisions,
+  missing actions, truncation, duplicate pages, malformed offsets, corruption,
+  leader loss, departure and roster changes. The two stress tests run in
+  process. They do not launch 1,000 full games or simulate a public WAN.
+
+The process run used the game sources in `1f35475e` and the tests in
+`4af91263`. The built-in Git stamp points to `eed245a0`, the parent at
+build time. The executable was copied once for the group. The test driver
+kept the per-process temporary directories to compare the logs afterwards.
+The new cross-process assertions were also run directly on those logs.
+
+* The cancellation case injected an abort on the guest after install.
+  Both sides recorded the same fence at tick 463. Both restored the
+  previous canonical RAM hash and byte-identical virtual card. Neither
+  executed the pending tick.
+* Co-op and Shared reported the injected divergence at tick 780. The
+  commits were before ticks 785 and 790 respectively. The two sides
+  agreed on each transfer ID and tick through the role exchange. All
+  three peers recorded the same commit at tick 641 for the second
+  drop-in. The planet transition preserved both profiles.
+* The three paired save cases recorded successful pause saves to the
+  host's slot 2 and guest's slot 3. The guest's recovery loads and
+  normal R1S load all reported language 5. The overlap limitation in the
+  pre-phase-2 results below still applies.
+
+The twelve original process cases passed again after phase 2, as did
+`cancel`. The two independent offline files matched byte for byte against
+`a20e4de4` (185,557,440 bytes of hashes and 33,570,816 bytes of RAM).
+Headless menus used scripted pad input. No physical pad or public Internet
+test was performed. An earlier queued build was terminated with status
+143 and rerun successfully under a dedicated systemd unit.
+
 # Player protection after the dev merges
 
 The RAC1 baseline is an archive of `a20e4de4` with its exact engine gitlink
