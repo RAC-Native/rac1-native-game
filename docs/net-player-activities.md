@@ -1,0 +1,96 @@
+# Player activities in RAC1
+
+For the common contracts see [Player activities in a running world](../engine/docs/player-activities.md).
+RAC1 opts in on the multiplayer branch. The engine has no knowledge of
+planets, save formats, controller combinations, script addresses or object
+classes. Keep those in the game when adapting another chapter.
+
+## Who owns a change?
+
+| Data | Authority | How it reaches other machines |
+| --- | --- | --- |
+| Output mode and mix, volumes, subtitles, language, vibration, adaptive triggers, menu layout and physical bindings | Local device | Apply presentation locally. Use reference values for shared computation. Preserve personal values when writing a save. |
+| Movement, aiming, camera settings and Quick Select configuration | Player | Apply edits to that hero through numbered events. Every machine can then run that hero with the same inputs. |
+| Buy all ammo, fast fades, skip policy and Quick Select pause | Session host | Apply four rule bits at a common tick. Only Co-op can pause for Quick Select. Shared continues running. |
+| Equipment requests | Player | Submit the changes from the private menu as ordered actions for that hero. |
+| Personal slot and recovery copy | Local device | Private Save Game screen at entry, including Shared before a meeting. An occupied slot requires confirmation. Circle opts out. |
+
+The same machine can have a local language and simulate the host's language
+word. The listening mixer likewise applies mono or stereo separately from
+sound commands that drive the simulation. A guest changing a preference
+must neither transmit an audio command to the world nor persist host settings.
+
+## Private screens and shared time
+
+`room_menu.cpp` uses the real game widgets against private EE memory and a
+GS snapshot, including the state of an unfinished upload. Finish the world
+picture before entering the private copy and restore world memory after the
+menu draws. Reuse the completed picture if lockstep is holding the same tick.
+Split screen retains its still background. The slot picker reads local
+summaries before card isolation. Selecting a slot only chooses the destination.
+In Load Game, Square loads the separate online recovery copy when present.
+
+In Co-op, boarding opens the galaxy map for that player. Confirming another
+unlocked planet proposes a trip. Select + Cross accepts, Select + Circle
+vetoes. The author already agrees. Use a fresh press so that firing or
+jumping cannot accidentally consent. The leader authenticates the sender,
+builds the electorate from admitted slots including local pads, and numbers
+the proposal. A refusal, 1,800 ticks without unanimity, changed membership
+or a committed transfer cancels the question. Recheck availability before
+the shared departure. Shared mode keeps independent travel.
+
+## Script and object integration
+
+* Convert one-based hero numbers with `rac::net::coop_player_id`. An actor
+  receives script effects. A viewer only receives the camera, relevant HUD
+  and input capture. An object already claimed by a hero keeps that hero
+  instead of following the nearest player on the next tick.
+* In `players.cpp`, the fighter classes are 1242, 69 and 1379. Run the
+  cockpit callback on every peer in the pilot's context because it also
+  updates targets. Discard its draw packet for another view. For transports
+  318 and 1135, transfer the claim to the receiving object. Set visibility
+  during the traveller's update so a draw callback cannot hide another hero.
+  For Visibomb, read each hero's missile and count its own out-of-range time.
+  Preserve the number of random draws across views.
+* `scene_audience()` covers in-engine shots and FMVs. Direct scripts,
+  automatic conversations, the prologue and finale are shared. Manual
+  conversations elsewhere are treated as personal. This is a script flag
+  heuristic. Check story conversations and individual boss triggers in a
+  campaign before relying on it for new levels.
+* During a shared shot all players watch. The other heroes receive neutral
+  input and keep updating. A personal conversation leaves the other players
+  in control. Run one world pass per scene tick. Only the triggering actor
+  gets script movement. Disable regrouping in online rooms. When an extra
+  hero occupies the canonical slot, its saved record temporarily holds
+  player one.
+* Movie duration and the actor's skip request advance with the simulation.
+  Keep the waiting script until completion. Decoder throughput is local.
+  The native join image includes the movie clock, audience and continuation,
+  activity handles and per-player range timers. Rebuild all peers together.
+  The lobby checks the source-derived simulation ID.
+
+## Regression
+
+Build with `RAC1_DEVTOOLS=ON`, `RAC1_NET_LOBBY=ON` and `RAC1_UNIT_TESTS=ON`.
+Run with isolated XDG directories and the project's resource limits.
+
+```sh
+ninja -C "$BUILD" -j2 rac1-native membership_test libmc_test save_system_test save_r1s_test
+ctest --test-dir "$BUILD" -R 'libmc_test|membership_test|save_(system|r1s)_test' --output-on-failure
+python3 tests/net/online_profiles.py "$BUILD/rac1-native" "$ASSETS" --baseline "$DEV_BINARY"
+```
+
+Use `--case NAME` for one scenario. The two-process activities use controlled
+entry points. `flight-host` and `flight-guest` place the pilot and traveller
+at Pokitaru's real objects. `scene` and `kerwan` start script 0 as player
+two and compare scene length, world ticks and other hero frames. `movie`
+decodes the video to its simulation deadline. `ship-map` checks private
+boarding and continued ticks. `consent` sends a veto followed by a new
+proposal and unanimity. `shared-slot` chooses a destination before meeting
+a peer. The profile tests deliberately inject one mismatch at tick 780 to
+exercise repair. Outside that injection a divergence is a failure.
+
+Also test an ordinary playthrough with separate paths, a player leaving
+during an interaction, real pads, audible mixer changes and each supported
+renderer. Scripted entry tests cannot validate every route into a cutscene
+or how a controller feels.
