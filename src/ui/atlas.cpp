@@ -94,7 +94,7 @@ std::vector<uint32_t> render_font(const std::vector<uint32_t>& pixels, int scale
             if (x1 <= x0 || y1 <= y0) continue;
             auto dest = out.data() + ((v + y0) * stride + u + x0) * scale;
             const int w = (x1 - x0) * scale, h = (y1 - y0) * scale;
-            const bool narrow = code == 'i' || code == 'l' || code == 'I' || code == 'ı';
+            const bool narrow = code == 'i' || code == 'l' || code == 'I' || code == U'ı';
             face.glyph(code, dest, stride, w, h, .42f * scale, (narrow ? .12f : .5f) * scale);
             // Retain a gentle fade in the shaded faces without the stepped
             // palette or the baked low-resolution edges of the original.
