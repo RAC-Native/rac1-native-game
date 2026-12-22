@@ -524,6 +524,12 @@ if(RAC1_UNIT_TESTS)
     target_link_libraries(save_system_test PRIVATE rac1_formats)
     set_target_properties(save_system_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tests)
     add_test(NAME save_system_test COMMAND save_system_test)
+    if(RAC1_NET_LOBBY AND TARGET rac::net)
+        add_executable(membership_test tests/net/membership.cpp)
+        target_include_directories(membership_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+        target_link_libraries(membership_test PRIVATE rac::net)
+        add_test(NAME membership_test COMMAND membership_test)
+    endif()
 endif()
 
 # ---- tests/host/ : the Controls page's rebinding (host code only, no window: not built by default) ----

@@ -17,7 +17,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("game", type=Path)
 parser.add_argument("assets", type=Path)
 parser.add_argument("--baseline", type=Path)
-parser.add_argument("--case", choices=["coop", "shared", "saves", "offline", "gaspar", "stall", "kill", "planet", "three", "coop-save", "shared-save", "shared-r1s"])
+parser.add_argument("--case", choices=["coop", "shared", "saves", "offline", "gaspar", "stall", "kill", "planet", "three", "coop-save", "shared-save", "shared-r1s", "cancel"])
 args = parser.parse_args()
 game = args.game.resolve(strict=True)
 assets = args.assets.resolve(strict=True)
@@ -351,6 +351,33 @@ def paired_save(root, shared, r1s=False):
                 p.wait()
 
 
+def cancel(root):
+    udp = port()
+    procs = []
+    try:
+        for i, script in enumerate(("2550:host", f"2750:join:127.0.0.1:{udp}")):
+            d = root / str(i)
+            options = dict(NET_TEST_ABORT=1) if i else {}
+            procs.append((launch(d, 3700, NET_TEST_PORT=udp if not i else port(), NET_EXEC_TRACE=1,
+                                 SESSION_MEM=1, MP_PAGE_SCRIPT=script, **options), d))
+            if not i:
+                time.sleep(0.6)
+        ticks = []
+        for proc, d in procs:
+            log = finish(proc, d)
+            match = re.search(r"reverting transfer before tick (\d+) \((.+)\)", log)
+            check(match and "committed transfer" not in log, "partial transaction", log)
+            ticks.append(int(match[1]))
+            check(all(int(t) < ticks[-1] for t in re.findall(r"executed=(\d+)", log)), "ran uncommitted tick", log)
+            check("prior RAM and virtual card restored=1" in log and "cannot restore" not in log, "failed to restore", log)
+        assert ticks[0] == ticks[1] and "injected abort after install" in log
+    finally:
+        for proc, _ in procs:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+
+
 def offline(d):
     assert args.baseline, "--baseline required"
     for name, binary in (("dev", args.baseline.resolve(strict=True)), ("new", game)):
@@ -372,6 +399,8 @@ with tempfile.TemporaryDirectory(prefix="rac1-profiles-") as tmp:
             travel_or_three(root, case == "planet")
         elif case in ("coop-save", "shared-save", "shared-r1s"):
             paired_save(root, case != "coop-save", case == "shared-r1s")
+        elif case == "cancel":
+            cancel(root)
         elif case == "offline":
             offline(root)
         elif case in ("saves", "kill"):
