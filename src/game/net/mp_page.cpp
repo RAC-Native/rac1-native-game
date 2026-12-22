@@ -3,6 +3,7 @@
 #include <game/save/save_system.h>
 #include "mp_painter.h"
 #include <game/enhance/options_ui.hpp>
+#include <game/enhance/online_labels.h>
 #include <host/menu_pointer.h>
 #include <game/enhance/ee_text.h>  // (the menus' strings as the PS2's bytes)
 #include "net_lobby.h"
@@ -322,6 +323,13 @@ void script_step(unsigned long long frames) {
             }
         }
         else if (pr.action == "room-menu") room_menu_open(net_play_status().my_player);
+        else if (pr.action.rfind("trip:", 0) == 0) {
+            const auto ps = net_play_status();
+            const auto action = pr.action.substr(5);
+            const uint32_t id = uint32_t(ps.my_player) << 16;
+            if (action == "yes" || action == "no") net_play_room_action(kTripVote, id | (action == "yes"), ps.trip);
+            else net_play_room_action(kTripOffer, id | std::atoi(action.c_str()), lwu(0x15ed84));
+        }
         else if (pr.action == "room-map") room_menu_open(net_play_status().my_player, 0xa);
         else if (pr.action == "room-resume") room_pause_set(false, "script");
         else if (pr.action == "vendor-open") vendor_set(true, "script");
@@ -1585,13 +1593,13 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
             g_triangle_was = triangle;
             // (Select or R3, the game's map: this player's own, as its pause menu, while the world goes on. Daino, 20/12: R3
             // reached the room's world, whose map stopped everyone; and Select's map is the player's too, not only nothing)
-            const bool map = (packet[0] & 0x05) != 0x05;
+            const bool map = !ps.trip && (packet[0] & 0x05) != 0x05;
             if (map && !g_map_was && !g_vendor_open && !g_room_pause && ps.my_player != 0) {
                 g_room_held = ~0u;
                 room_menu_open(ps.my_player, 0xa);
             }
             g_map_was = map;
-            packet[0] |= 0x0d;  // (Start, Select and R3 never reach the room's world)
+            packet[0] |= ps.trip ? 0x0c : 0x0d;  // (Start, Select and R3 never reach the room's world)
         } else if (!in_room) {
             room_pause_set(false, "not in a room");
             vendor_set(false, "not in a room");
@@ -1644,6 +1652,13 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
         else if (page && g_vendor_open) room_vendor_page(o, pressed);
         else if (page) room_pause_page(o, ps, pressed);
         else over_messages(o, ps), over_labels(o);
+        if (ps.trip && !choosing && !page && !room_menu_on()) {
+            const std::string destination = menu_ascii(txt_level(ps.destination));
+            over_say(o, 56, destination + "  " + std::to_string(ps.accepted) + "/" + std::to_string(ps.voters), kOverChosen);
+            over_say(o, 76, online::local_text("Select + X  Travel   /   Select + O  Stay",
+                "Select + X  Partir   /   Select + O  Rester", "Select + X  Reisen   /   Select + O  Bleiben",
+                "Select + X  Viajar   /   Select + O  Quedarse", "Select + X  Parti   /   Select + O  Resta"));
+        }
         if ((packet[1] & 0x40) != 0) g_room_eat = false;
         if (g_room_eat) packet[1] |= 0x40;
         if (idle && !g_room_pause && !g_vendor_open) packet[0] = packet[1] = 0xff;  // (closed by this frame's button)

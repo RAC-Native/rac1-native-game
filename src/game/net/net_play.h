@@ -127,6 +127,8 @@ struct NetPlayStatus {
     bool free_mode = false;    // free mode (docs/multiplayer-modes.md 12)
     bool independent = false;  // its independent form (16): nothing shared, no rooms
     uint8_t room = 0;          // free: this machine's room (14), 0 alone
+    uint64_t trip = 0;
+    int destination = 0, accepted = 0, voters = 0;
     bool coop_own = false;     // Co-op over the network: each player's pause menu and Vendor its own (the session as a room)
     uint64_t pages_moved = 0;  // the state transfer's pages
     bool playing = false;      // the lockstep made (tick valid)

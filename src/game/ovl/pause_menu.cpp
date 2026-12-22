@@ -779,7 +779,10 @@ void menu_update() {
         };
         if (kind == 2) {
             debug_printf_stub();
-            planet_travel(lw(OV(0x00184414)));
+            // The private ship page only returns a selection. The world
+            // changes level at a numbered tick after unanimous consent.
+            if (g_menu_room) sw(OV(0x0015f5c4), 0);
+            else planet_travel(lw(OV(0x00184414)));
         } else if (kind == 3) {
             to_screen(2);
             movie_play(lw(MS + 0xe4));

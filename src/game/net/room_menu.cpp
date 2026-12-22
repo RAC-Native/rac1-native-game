@@ -123,7 +123,7 @@ bool start() {
     g.runs = runs_make();
     for (Run& r : g.runs) words_read(r.at, r.size, r.before);
     g.open = true;
-    std::printf("[menu] player %d's own %s opened: the world goes on\n", g.player, g.screen == 0xa ? "map" : "pause menu");
+    std::printf("[menu] player %d's own %s opened: the world goes on\n", g.player, g.screen == kShipMap ? "ship map" : g.screen == 0xa ? "map" : "pause menu");
     std::fflush(stdout);
     return true;
 }
@@ -201,7 +201,11 @@ void room_menu_frame_end() {
     const bool quit = lw(OV(0x0015f570)) != 0, over = quit || lw(OV(0x0015f5c4)) != 3;
     if (over) {
         g.quit = quit;
-        changes_send();
+        if (g.screen == kShipMap) {
+            const int to = lw(OV(0x00184414));
+            if (!quit && lw(OV(0x001b9cf0) + 0xc) == 2 && to != lw(0x15ed84) && to > 0 && to < 19)
+                net_play_room_action(kTripOffer, (uint32_t(g.player) << 16) | uint32_t(to), lwu(0x15ed84));
+        } else changes_send();
     }
     sounds_send();
     states(false);

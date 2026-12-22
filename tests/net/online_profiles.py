@@ -17,7 +17,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("game", type=Path)
 parser.add_argument("assets", type=Path)
 parser.add_argument("--baseline", type=Path)
-parser.add_argument("--case", choices=["coop", "shared", "saves", "offline", "gaspar", "stall", "kill", "planet", "three", "coop-save", "shared-save", "shared-r1s", "cancel", "write-failure", "resume"])
+parser.add_argument("--case", choices=["consent", "coop", "shared", "saves", "offline", "gaspar", "stall", "kill", "planet", "three", "coop-save", "shared-save", "shared-r1s", "cancel", "write-failure", "resume"])
 args = parser.parse_args()
 game = args.game.resolve(strict=True)
 assets = args.assets.resolve(strict=True)
@@ -445,6 +445,35 @@ def cancel(root):
                 proc.wait()
 
 
+def consent(root):
+    udp = port()
+    procs = []
+    try:
+        # A guest proposes the first trip. The host vetoes, then proposes
+        # again. The old votes must not carry over to the second journey.
+        for i, script in enumerate(("2550:host,3550:trip:no,3770:trip:2,5810:leave",
+                                    f"2850:join:127.0.0.1:{udp},3220:trip:2,3990:trip:yes,5640:leave")):
+            d = root / str(i)
+            procs.append((launch(d, 5990, SESSION_MEM=1, NET_TEST_PORT=udp, NET_NAME=f"peer{i}",
+                                 NET_PROFILE_TRACE=1, UNLOCK_PLANETS="1,2", MP_PAGE_SCRIPT=script), d))
+            time.sleep(0.65)
+        decisions = []
+        for proc, d in procs:
+            log = finish(proc, d)
+            check("out of sync" not in log and "failed:" not in log, "trip divergence", log)
+            events = re.findall(r"^\[trip\].*", log, re.M)
+            check(len(events) == 6 and "player=2 proposed=2 electorate=3" in events[0] and
+                  "cancelled" in events[2] and "player=1 proposed=2 electorate=3" in events[3] and
+                  "unanimous" in events[5] and " level=2 rules=" in log, f"trip events {events}", log)
+            decisions.append(events)
+        assert decisions[0] == decisions[1]
+    finally:
+        for proc, _ in procs:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+
+
 def offline(d):
     assert args.baseline, "--baseline required"
     for name, binary in (("dev", args.baseline.resolve(strict=True)), ("new", game)):
@@ -456,12 +485,14 @@ def offline(d):
 
 
 with tempfile.TemporaryDirectory(prefix="rac1-profiles-") as tmp:
-    cases = ["coop", "shared", "saves", "kill", "stall", "gaspar", "planet", "three", "coop-save", "shared-save", "shared-r1s", "cancel"] + (["offline"] if args.baseline else [])
+    cases = ["consent", "coop", "shared", "saves", "kill", "stall", "gaspar", "planet", "three", "coop-save", "shared-save", "shared-r1s", "cancel"] + (["offline"] if args.baseline else [])
     for case in [args.case] if args.case else cases:
         root = Path(tmp) / case
         root.mkdir()
         if case in ("coop", "shared"):
             pair(root, case == "shared")
+        elif case == "consent":
+            consent(root)
         elif case in ("planet", "three"):
             travel_or_three(root, case == "planet")
         elif case in ("coop-save", "shared-save", "shared-r1s"):

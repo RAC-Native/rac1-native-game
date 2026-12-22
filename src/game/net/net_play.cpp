@@ -50,6 +50,8 @@
 #define RAC1_CHAT_ARCHIVE 1
 #endif
 #include <rac/net/coop.h>
+#include <rac/net/consent.h>
+#include <bit>
 #include <rac/net/lockstep.h>
 #include <rac/net/pad_record.h>
 #include <rac/net/presence.h>
@@ -334,6 +336,9 @@ struct Play {
     // the chat's commands (chat_commands.h)
     std::deque<uint8_t> cmd_out;         // Co-op: commands asked here, one in each tick's record (flags bits 2..6, nothing else uses them there)
     std::deque<uint8_t> cmd_alone;       // alone (free mode outside a room): commands asked here, run at the next frame boundary
+    Consent trip;
+    uint8_t held_votes[kMaxHeroes + 1]{};
+    int destination = 0, departing = 0;
     bool reload_pending = false;         // a /reload applied at a tick: the level change is made at the next frame boundary (reload_step)
     uint32_t presence_logged = 0;        // (the directory's version last logged)
     bool advanced_taken = false;         // a guest: the host's Advanced settings taken (advanced_net_begin) until the end
@@ -666,6 +671,8 @@ void reset_locked() {
     g.room_host = kNoMember;
     g.room_members.clear();
     g.boarded.clear();
+    g.trip = {};
+    g.departing = 0;
     g.room_events.clear();
     g.seq_given = g.seq_applied = 0;
     g.held_all.clear();
@@ -1264,6 +1271,9 @@ bool decision_step() {
     }
     const bool start = tx.start;
     g.wait_since = 0;
+    // A transfer can replace the person behind a reused player number.
+    // All participants pass this commit fence before the next record.
+    g.trip = {};
     links.last = b.id;
     std::printf("[net] committed transfer %llu before tick %u\n", static_cast<unsigned long long>(b.id), b.tick);
     tx = {};
@@ -1530,7 +1540,11 @@ void on_event(SessionEvent e) {
                 get_le_into(ev.value, e.data.data() + 6);
                 const int own = member_player(e.member);
                 const int of = static_cast<int>(ev.kind == kMenuAction ? ev.value >> 32 : ev.id >> 16);
-                if (ev.kind >= 0x100 && ev.kind <= kCommandAction && of == own) g.actions.push_back(ev);  // (its own player's only)
+                if (coop_events() && (ev.kind == kTripOffer || ev.kind == kTripVote)) {
+                    // A remote machine may speak for any of its local pads, never another member.
+                    if (of >= 1 && of <= kMaxHeroes && links.active.count(e.member) &&
+                        (binding(e.member) & (15u << (4 * slot_of_hero(of))))) g.actions.push_back(ev);
+                } else if (ev.kind >= 0x100 && ev.kind <= kCommandAction && of == own) g.actions.push_back(ev);  // (its own player's only)
             } else if (e.type == kMsgResyncOff && !lead() && from_lead(e)) {
                 if (e.data.size() != 4 || tx.barrier.id || !g.lockstep) break;
                 Reader cancel(e.data.data(), e.data.size());
@@ -3244,6 +3258,8 @@ void room_end_now(unsigned long long game_frame) {
     g.room_host = kNoMember;
     g.room_members.clear();
     g.boarded.clear();
+    g.trip = {};
+    g.departing = 0;
     g.room_events.clear();
     g.seq_given = g.seq_applied = 0;
     g.held_all.clear();
@@ -3520,6 +3536,15 @@ void room_give_events() {
         return g.progress != nullptr && g.room != 0 && g.progress->poll(out);
     };
     while (g.seq_given - g.seq_applied < 24 && take(ev)) {
+        if (ev.kind == kTripOffer) {
+            // Derive the electorate here, never from a guest's request. Include
+            // every local pad of every admitted member, even before its first input.
+            uint32_t mask = 0;
+            for (const auto& p : g.session->roster().players)
+                if (p.slot < kMaxHeroes && (p.member == lead_member() || links.active.count(p.member)))
+                    mask |= Consent::bit(coop_player_id(hero_of_slot(p.slot)));
+            ev.value = (ev.value & UINT32_MAX) | (uint64_t(mask) << 32);
+        }
         g.room_events[++g.seq_given] = ev;
         for (const auto& [member, generation] : links.active) room_send_event(member, g.seq_given, ev);
     }
@@ -3531,6 +3556,50 @@ void room_send_pending(uint8_t member) {
 
 // after a tick's records, on every machine of a room: the numbers the room host's record carries. `apply` false: only
 // whether every event up to it is known here (false: hold the tick until it arrives); true: applied, in order
+bool can_fly_to(int level) {
+    if (level <= 0 || level >= 19 || planet() == uint32_t(level) || boot_active() ||
+        ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u)) != 0 || reload_world_check() != Say::kNone) return false;
+    for (uint32_t i = 0; i < 20; ++i) {
+        const int unlocked = ee_read<int32_t>(0x0013d510 + i * 4);
+        if (!unlocked) break;
+        if (unlocked == level) return true;
+    }
+    return false;
+}
+
+namespace {
+bool room_action_locked(uint16_t kind, uint32_t id, uint64_t value);
+
+// Select is normally the private map. While voting it is a modifier so
+// jumping or firing on its own cannot answer a travel request.
+void trip_pad(int hero, uint8_t* pad) {
+    if (hero < 1 || hero > kMaxHeroes) return;
+    const uint8_t buttons = ~pad[1] & 0x60;
+    const uint8_t pressed = buttons & ~g.held_votes[hero];
+    g.held_votes[hero] = buttons;
+    if (!g.trip.serial() || (pad[0] & 1)) return;
+    pad[0] |= 1;
+    pad[1] |= 0x60;
+    if (pressed)
+        room_action_locked(kTripVote, (uint32_t(hero) << 16) | ((pressed & 0x20) ? 0u : 1u), g.trip.serial());
+}
+}  // namespace
+
+void trip_step(uint32_t tick, const std::vector<uint8_t>& records) {
+    if (!g.trip.serial()) return;
+    uint32_t present = 0;
+    for (int hero = 1; hero <= kMaxHeroes; ++hero) {
+        const size_t at = slot_of_hero(hero) * kRecord;
+        if (at + kRecord <= records.size() && pad_record_present(records.data() + at))
+            present |= Consent::bit(coop_player_id(hero));
+    }
+    const auto result = g.trip.advance(tick, present);
+    if (result == Consent::Result::waiting) return;
+    if (result == Consent::Result::unanimous && can_fly_to(g.destination)) g.departing = g.destination;
+    std::printf("[trip] tick %u planet=%d %s (result %d)\n", tick, g.destination,
+                g.departing ? "unanimous" : "cancelled", int(result));
+}
+
 bool room_seq_take(const std::vector<uint8_t>& all, unsigned long long game_frame, uint32_t tick, bool apply) {
     if (g.driver != NetDriver::kHeroes || (g.room != 0 ? !g.free_mode : !coop_events())) return true;
     const size_t at = static_cast<size_t>(slot_of_hero(1)) * kRecord + 6;
@@ -3545,7 +3614,17 @@ bool room_seq_take(const std::vector<uint8_t>& all, unsigned long long game_fram
         auto it = g.room_events.find(s);
 
         const RoomEvent& x = it->second;
-        if (x.kind == kRulesAction && x.id < 16) {
+        if (coop_events() && (x.kind == kTripOffer || x.kind == kTripVote)) {
+            const int hero = int(x.id >> 16), action = int(x.id & 0xffff);
+            if (hero >= 1 && hero <= kMaxHeroes) {
+                if (x.kind == kTripOffer && uint32_t(x.value) == planet() && can_fly_to(action) &&
+                    g.trip.propose(s, tick, 1800, coop_player_id(hero), uint32_t(x.value >> 32))) {
+                    g.destination = action;
+                    std::printf("[trip] tick %u player=%d proposed=%d electorate=%x\n", tick, hero, action, g.trip.required());
+                } else if (x.kind == kTripVote && action <= 1 && g.trip.answer(x.value, coop_player_id(hero), action == 1))
+                    std::printf("[trip] tick %u player=%d vote=%d\n", tick, hero, action);
+            }
+        } else if (x.kind == kRulesAction && x.id < 16) {
             online::applied = static_cast<uint8_t>(x.id);
             online::write_rules(online::applied);
             std::printf("[net] rules tick=%u mask=%u\n", tick, x.id);
@@ -3928,7 +4007,15 @@ bool net_game_frame(unsigned long long game_frame) {
     }
     // F4c: the ship's boarding asked in a room (docs/multiplayer-modes.md 14.5), seen after the tick's hash on every
     // machine alike: nobody's world boards; the boarder's machine leaves and boards alone
-    if (g.room != 0 && g.driver == NetDriver::kHeroes) {
+    if (coop_events() && g.departing) {
+        const int to = std::exchange(g.departing, 0);
+        if (can_fly_to(to)) {
+            room_menu_drop("leaving together");
+            level_change_request(0, to);
+            level_exit_to(to);
+        }
+    }
+    if (events_on() && g.driver == NetDriver::kHeroes) {
         int who = players_boarder();
         // (testing: RAC1_FREE_BOARD_AT=<hero>@<tick> on every machine of the room: that hero boards at that tick, as if it
         // had asked at the ship)
@@ -3937,7 +4024,9 @@ bool net_game_frame(unsigned long long game_frame) {
             who = std::atoi(b);
         if (who != 0) {
             ee_write<int32_t>(ovl_xlate_data(0x0015f630u), 0);
-            if (room_board(who, game_frame)) return true;
+            if (coop_events()) {
+                if (who == my_player() && !g.trip.serial()) room_menu_open(who, kShipMap);
+            } else if (room_board(who, game_frame)) return true;
         }
     }
     {  // testing: RAC1_NET_PART_AT=<tick>: this machine alone moves player 1 at that tick, so the worlds part (25)
@@ -3958,6 +4047,7 @@ bool net_game_frame(unsigned long long game_frame) {
     }
     if (ls.needs_input()) {
         std::vector<uint8_t> mine(ls.local_count() * kRecord, 0);
+        if (!mine.empty() && coop_events()) trip_pad(my_player(), g_host_pad_packet);
         if (!mine.empty()) make_record(mine.data(), g.driver == NetDriver::kHeroes);
         if (!mine.empty() && events_on() && lead()) mine[6] |= static_cast<uint8_t>(membership::sequence(g.seq_given) << 2);  // (F4d: the events' number; Co-op online too)
         if (!mine.empty() && g.room == 0 && !coop_events() && g.driver == NetDriver::kHeroes && !g.free_mode && !g.cmd_out.empty()) {  // (a chat command in a record: only where no events' number uses the bits, never now that Co-op over the network has them)
@@ -3969,6 +4059,7 @@ bool net_game_frame(unsigned long long game_frame) {
         for (size_t i = 1; i < mine.size() / kRecord && g.driver == NetDriver::kHeroes; ++i) {
             uint8_t pk[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
             players_local_packet(static_cast<int>(i), pk);
+            if (coop_events()) trip_pad(hero_of_slot(ls.local_slots()[i]), pk);
             make_record_of_packet(mine.data() + i * kRecord, pk);
         }
         ls.submit(mine.data());
@@ -4008,6 +4099,7 @@ bool net_game_frame(unsigned long long game_frame) {
         return false;
     }
     room_seq_take(all, game_frame, tick, true);
+    if (coop_events()) trip_step(tick, all);
     if (g.driver == NetDriver::kHeroes) {
         online::write_rules(online::applied);
         online::advance_camera_input();
@@ -4042,9 +4134,7 @@ bool net_play_mode_notice(bool free_mode) {
     return reliable(kAllMembers, kMsgMode, &b, 1);
 }
 
-namespace {
-bool room_action_locked(uint16_t kind, uint32_t id, uint64_t value);
-}
+
 bool net_play_room_action(uint16_t kind, uint32_t id, uint64_t value) {
     std::lock_guard<std::mutex> lock(g.mutex);
     return room_action_locked(kind, id, value);
@@ -4360,6 +4450,12 @@ NetPlayStatus net_play_status() {
     st.independent = g.independent;
     st.room = g.room;
     st.coop_own = coop_events();
+    if (st.coop_own && g.trip.serial()) {
+        st.trip = g.trip.serial();
+        st.destination = g.destination;
+        st.accepted = std::popcount(g.trip.agreed());
+        st.voters = std::popcount(g.trip.required());
+    }
     st.pages_moved = g.pages_moved;
     st.playing = g.lockstep != nullptr;
     if (g.lockstep) st.tick = g.lockstep->tick();
