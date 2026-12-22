@@ -14,7 +14,7 @@
 //
 // Player 2 starts as a copy of player 1 (hero block, inventory), 1.5 units aside, when gameplay first runs on a level; at
 // each level load (lvd::registry_loads) the second moby and the place are made again, the inventory kept.
-// Only in game mode 0 (play): in a cutscene, the Vendor or the ship player 2 waits.
+// Online activity ownership and the live world pass are described in docs/net-player-activities.md.
 //
 // RAC1_MULTIHERO_P2 says where player 2's pad comes from:
 //   idle (the default)  no input: player 2 stands
@@ -62,8 +62,8 @@ void players_net(int local_player, int players = 2, bool own = false);
 // Shared mode (20 December 2026): one inventory and bolts for every player of a room, the countdown not
 void players_items_shared(bool on, const char* why);
 void players_synced_rules(bool on, const char* why);
-// free mode's rooms (docs/multiplayer-modes.md 7, F7): a scene is its starter's, the other players' heroes and cameras go
-// on in it (not Veldin's start nor the finale). Every machine of a room alike; off by default
+// Run the world during online scenes. A story shot is shared, a manual
+// conversation is personal. Only the script actor receives scripted movement.
 void players_scene_play(bool on);
 // F7, fifth part (docs/multiplayer-modes.md 15.17): false while a movie (game mode 1) in a room belongs to another player than
 // this machine's: the host then does not show the movie's picture (the last world picture stays) nor mix its sound in. True

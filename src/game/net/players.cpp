@@ -2,6 +2,7 @@
 #include <game/boot/front_end.h>
 #include "players.h"
 #include <rac/core/player_activity.h>
+#include <rac/net/coop.h>
 #include <game/hero/inventory.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/ammo_pickup.h>
@@ -314,7 +315,7 @@ struct State {
     int menu_frames = 0;           // frames the extra player's menu has been open (the host's take-over: players_pad)
     bool p1_start_was = false;     // player 1's Start held at the last frame (its packet: the record, the same everywhere)
     bool scene_objects = false;
-    bool scene_play = false;       // F7: free mode's room: a scene is its starter's, the others play on (players_scene_play)
+    bool scene_play = false;       // Run world updates under scenes in Co-op and Shared.
     // after a scene every player stays where it was (Daino, 19/12: "ok le cutscene condivise, ma poi uno deve rimanere dov'è"):
     // nobody put beside the scene's hero (after_scene, vendor_end_check). RAC1_MULTIHERO_SCENE_GATHER=1 (testing, the same on
     // every machine: it changes the simulation) the old way. A player stuck after a scene has /respawn in the chat
@@ -330,13 +331,13 @@ struct State {
     bool movie_seen = false;   // game mode 1 seen since the movie began: its owner decided (0 or not)
     bool movie_ctx = false;    // (label only) the owner's context was put in place for the movie (vendor_end_check puts it back)
     int movie_origin = 0;      // the context in place when game mode 1 began (noted by the moby pass and the hero frames), 0 none
-    int scene_now = 0;         // the player of the scene in play in the world (game mode 2, scene_live), 0 none
+    int scene_now = 0;         // the player of the scene in play in the world (game mode 2, private_scene), 0 none
     int scene_last = 0;        // the player of the last scene in the world that ended
     uint32_t scene_age = 0xffff;  // game frames since it ended (saturating)
     unsigned long long movie_from = 0, movie_frames = 0, movie_hero_frames = 0;  // (log only: this machine's counts)
     int vendor_player = 0;         // the extra player whose context is in place for the Vendor or scene it started (0: none; 12.22, 12.24)
     bool moment_scene = false;     // that moment a scene (game mode 2 or 6), not the Vendor (5)
-    bool moment_live = false;      // (F7: that scene played in the world, scene_live: nobody put beside its hero at its end)
+    bool moment_live = false;      // (F7: that scene played in the world, private_scene: nobody put beside its hero at its end)
     std::vector<int> split_list;   // the split views' players, view v's at v - 1 (empty: view v is player v; N6, 13.2)
     unsigned long long vendor_at = 0;  // testing: RAC1_MULTIHERO_VENDOR_AT=<n>, the PDA's Vendor opened at player 2's n-th frame
     bool vendor_at_on = false;
@@ -414,7 +415,7 @@ struct State {
     // (g_moby_held), its owner's machine shows it whole, the others on the object. All but the host's part from the packets
     struct RoomMovie : rac::SceneClock {
         rac::PlayerFocus focus() const {
-            return {static_cast<rac::PlayerId>(owner - 1), shared ? rac::Audience::everyone : rac::Audience::owner};
+            return {rac::net::coop_player_id(owner), shared ? rac::Audience::everyone : rac::Audience::owner};
         }
         bool on = false;
         int owner = 0;
@@ -1691,7 +1692,7 @@ bool hold_bindable(uint32_t m) {
 // the holds of player `number` dropped (he left, was placed again, rejoined)
 void holds_drop_player(int number, const char* why) {
     g.outside_zone[number - 1] = 0;
-    g.activities.release(static_cast<rac::PlayerId>(number - 1));
+    g.activities.release(rac::net::coop_player_id(number));
     for (size_t i = 0; i < g.holds.size();) {
         if (g.holds[i].player != number) {
             ++i;
@@ -1769,7 +1770,7 @@ void visibomb_zones(uint32_t m) {
 }
 
 bool transfer_actor(uint32_t from, uint32_t to) {
-    const auto actor = static_cast<rac::PlayerId>(g.upd_player - 1);
+    const auto actor = rac::net::coop_player_id(g.upd_player);
     if (!g.activities.retarget(actor, from, to)) return false;
     std::printf("[actor] player=%d class=%d arrived\n", g.upd_player, int(lh(from + 0xa6)));
     return true;
@@ -1778,7 +1779,7 @@ bool transfer_actor(uint32_t from, uint32_t to) {
 void interaction_end() {
     const uint32_t m = std::exchange(g.interaction, 0u);
     if (!m) return;
-    const auto actor = static_cast<rac::PlayerId>(g.upd_player - 1);
+    const auto actor = rac::net::coop_player_id(g.upd_player);
     const int state = lbu(m + 0x20);
     const bool flight = fighter(lh(m + 0xa6));
     if (flight) sw(OV(0x0015f3fc), g.fade_before);
@@ -1806,7 +1807,7 @@ int nearest_player(uint32_t m) {
         if (m == p.moby) return 1;
     const int cls = lh(m + 0xa6);
     if (fighter(cls) || transporter(cls)) {
-        if (auto owner = g.activities.owner(m)) return int(rac::index(*owner)) + 1;
+        if (auto owner = g.activities.owner(m)) return rac::net::coop_player_of(*owner);
         if (transporter(cls)) {
             // A nearby passenger may be closer to the centre than the hero
             // actually standing on the pad.
@@ -1900,13 +1901,13 @@ void scripted_put_back() {
     }
     g.uid5_kept.clear();
 }
-bool scene_live();  // (below)
+bool private_scene();  // (below)
 void movie_origin_note(int who);  // (F7 part 5, below)
 void vendor_begin(int number) {
     const int32_t mode = lw(OV(0x0015f5c4));
     g.vendor_player = number;
     g.moment_scene = mode != 5;
-    g.moment_live = g.moment_scene && scene_live();
+    g.moment_live = g.moment_scene && private_scene();
     scripted_keep();
     g.upd_player = number;
     g.menu_player = number;  // (pad 1 its packet until play again, players_pad)
@@ -2047,12 +2048,19 @@ void board_note() {
     g.board_was = f;
 }
 
-// Shared story and boss scenes own a camera and a single actor. A player
-// initiating an optional conversation can keep that camera private. Only
-// a player who sees the world can interact with it during the scene.
-bool personal_conversation() {
-    const auto t = lwu(OV(0x00179100) + 0xc);
-    return t && lwu(OV(0x00179100) + 8) && !lbu(t + 8);
+// RAC1's camera scripts and movies share the same audience rule. Only
+// a manually requested conversation outside the prologue and finale is
+// private. An automatic event or direct script is visible to the room.
+rac::Audience scene_audience() {
+    const auto level = lw(0x15ed84);
+    if (level == 0 || level == 18) return rac::Audience::everyone;
+    const auto talk = OV(0x00179100);
+    const auto script = lwu(talk + 0xc);
+    if (script && lwu(talk + 8) && !lbu(script + 8)) return rac::Audience::owner;
+    return rac::Audience::everyone;
+}
+rac::PlayerFocus scene_focus() {
+    return {rac::net::coop_player_id(g.vendor_player ? g.vendor_player : 1), scene_audience()};
 }
 void expire_view_requests() {
     // These are one-frame requests. The renderer clears only the view
@@ -2122,23 +2130,14 @@ void moby_update_hook(uint32_t m) {
 }
 void jet_spawn_hook(uint32_t m) { jet_own(m, g_frame_player != 0 ? g_frame_player : 1); }
 
-// M4's scenes (docs/multi-hero.md 37). In the in-engine cutscenes (game mode 2) and the planets' arrival and departure
-// scenes (mode 6) player 2 is not updated (extra_heroes runs in play only), and it stood in the scene where it was. Now it
-// is parked: its moby and its item copies are not drawn (+0x34 bit 0, as cutscene_start hides the talking moby; the
-// moby draw skips a moby with +0x34 & 0x81), the bit set only around the drawing and put back after it, so the
-// simulation never sees it. A scene usually moves player 1: at the first play frame after one, player 2 more than 8
-// units away is put beside player 1 (as the put-back, section 32, keeping its own health). The scene is seen from the
-// game mode, the simulation's: every machine the same.
-// F7 (docs/multiplayer-modes.md 7, 15.9): in free mode's room a scene (game mode 2) is its starter's; the other heroes
-// play on in it (scene_heroes). Not the two shared scenes: Veldin's start (level 0) and the finale (Veldin 2, level 18)
-bool scene_live() {
-    if (!g.scene_play || lw(OV(0x0015f5c4)) != 2) return false;
-    const int32_t level = lw(0x0015ed84);
-    return level != 0 && level != 0x12 && personal_conversation();
+// Hide extra models in a shared shot only for the draw. Each hero keeps
+// its position and runs its own frame even when watching the same shot.
+bool private_scene() {
+    return g.scene_play && lw(OV(0x0015f5c4)) == 2 && scene_audience() == rac::Audience::owner;
 }
 bool scene_mode() {
     const int32_t mode = lw(OV(0x0015f5c4));
-    return (mode == 2 || mode == 6) && !scene_live();
+    return (mode == 2 || mode == 6) && !private_scene();
 }
 struct Parked {
     std::vector<std::pair<uint32_t, uint16_t>> words;  // (EE address of +0x34, the halfword before)
@@ -2335,7 +2334,7 @@ void fx_shadow_end() {
 // Release using the departing pilot's context. Running the normal return
 // handler in the nearest survivor's context would teleport that survivor.
 void leave_activity(int number) {
-    const auto actor = static_cast<rac::PlayerId>(number - 1);
+    const auto actor = rac::net::coop_player_id(number);
     const auto* active = g.activities.current(actor);
     if (!active) return;
     const auto m = active->entity;
@@ -2397,13 +2396,13 @@ std::string players_at() {
 }
 void scene_heroes() {
     if (g_inside || !g.scene_play || !any_placed()) return;
-    const bool interactive = scene_live();
+    const auto focus = scene_focus();
     if (g.scene_from == 0) {
         g.scene_from = g.game_frame;
         g.scene_frames = 0;
         g.scene_world_from = lwu(OV(0x0015f5cc));
         std::fprintf(stderr, "[multihero] game frame %llu: scene actor=%d audience=%s; %s\n", g.game_frame,
-                     g.vendor_player ? g.vendor_player : 1, interactive ? "owner" : "everyone", players_at().c_str());
+                     rac::net::coop_player_of(focus.actor), focus.audience == rac::Audience::owner ? "owner" : "everyone", players_at().c_str());
     }
     const CostScope cost(g_cost.p2);
     g_inside = true;
@@ -2411,7 +2410,10 @@ void scene_heroes() {
     for (Player& p : g.ex) {
         if (p.moby == 0 || p.gone || p.ctx[1].size() != kHeroSize) continue;
         uint8_t packet[6];
-        if (!interactive) {
+        // The script's actor occupies the canonical slot. Its extra record
+        // now represents player one until the script returns.
+        const int number = p.number == g.vendor_player ? 1 : p.number;
+        if (focus.watches(rac::net::coop_player_id(number))) {
             const uint8_t idle[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
             std::memcpy(packet, idle, 6);
         } else if (p.number == g.vendor_player) {
@@ -2422,7 +2424,7 @@ void scene_heroes() {
         }
         const int32_t queued[2] = {lw(OV(0x0015f424u)), lw(OV(0x0015f428u))};
         swap_player(p);
-        g_frame_player = p.number == g.vendor_player ? 1 : p.number;
+        g_frame_player = number;
         pad_read_packet(kPad, packet, 6);
         // (in game mode 0 for its frame: the hero's code reads the scene's mode 2 as "hold": no jump nor any move but the walk
         // (its transitions), its items (Clank, the weapon) left where the scene began, so a player in another's scene walked
@@ -2717,7 +2719,7 @@ bool room_movie_play(uint32_t sector, uint32_t size, uint32_t track, int32_t n) 
     g.rm.on = true;
     g.rm.owner = owner;
     g.rm.moby = moby;
-    g.rm.shared = !personal_conversation() || lw(0x15ed84) == 0 || lw(0x15ed84) == 18;
+    g.rm.shared = scene_audience() == rac::Audience::everyone;
     if (talker) {
         g.rm.continuation = lwu(TK + 0xc);
         sw(TK + 8, 0);
@@ -2813,7 +2815,7 @@ void room_movie_step() {
 }
 // a player's packet for its frame: the owner's idle while its movie is shown, its Start (pressed again) noted for the skip
 void room_movie_input(int number, uint8_t packet[6]) {
-    const auto id = static_cast<rac::PlayerId>(number - 1);
+    const auto id = rac::net::coop_player_id(number);
     if (!g.rm.on || !g.rm.focus().watches(id)) return;
     if (g.rm.focus().controls(id) && g.rm.checked != g.game_frame) {
         g.rm.checked = g.game_frame;
@@ -3314,7 +3316,7 @@ void view_block_take() {  // (player 2's block, as its drawing left it)
 // an extra player started (vendor_begin: that player in the hero slot, player 1's context in that player's record) the
 // scene's own machine shows the slot (none) and player 1's machine that record
 Player* shown() {
-    if (scene_live() && g.vendor_player != 0) {
+    if (private_scene() && g.vendor_player != 0) {
         if (g.view == g.vendor_player) return nullptr;
         if (g.view <= 1) {
             Player* p = player(g.vendor_player);
@@ -3355,7 +3357,7 @@ void cameras_keep(bool restore) { cameras_keep_in(g.cam_kept, restore); }
 void scene_dialog_gain() {
     static float last = 1.0f;
     float gain = 1.0f;
-    if (one_view_in && scene_live()) {
+    if (one_view_in && private_scene()) {
         if (const Player* p = g_one_view_p; p != nullptr && p->ctx[1].size() == kHeroSize) {
             float d2 = 0.0f;  // (the shown context's hero, as its record holds it, against the slot's)
             for (uint32_t k = 0; k < 3; ++k) {
@@ -3664,7 +3666,7 @@ void hud_draw_hook(bool begin) {
 Player* g_callback_p = nullptr;
 std::vector<std::vector<uint8_t>> g_callback_kept;
 float vehicle_fade() {
-    const auto* active = g.activities.current(static_cast<rac::PlayerId>(g.view - 1));
+    const auto* active = g.activities.current(rac::net::coop_player_id(g.view));
     if (!active || !fighter(lh(active->entity + 0xa6))) return 0.f;
     return std::clamp(lwc1(activity_fade(active->entity)), 0.f, 1.f);
 }
@@ -3675,7 +3677,7 @@ float vehicle_fade() {
 bool ship_draw_hook(uint32_t ship, bool begin) {
     const auto owner = g.activities.owner(ship);
     if (!owner) return true;
-    const int pilot = int(rac::index(*owner)) + 1;
+    const int pilot = rac::net::coop_player_of(*owner);
     const bool visible = g.activities.visible(ship, static_cast<rac::ViewId>(g.view - 1));
     if (begin && !g.ex.empty() && g.ex.front().since_place == 180 && std::getenv("RAC1_MULTIHERO_POKITARU"))
         std::printf("[actor] ship view=%d pilot=%d hud=%d\n", g.view, pilot, visible);
@@ -4606,8 +4608,8 @@ void stage_hook_body(FrameStage stage, bool after) {
         // (player 2's cameras in, on a machine showing its view; then every machine keeps the bytes. Only in play, game mode
         // 0: in a scene (2, 6), a menu or the Vendor every machine draws player 1's view, the scene's camera or the one
         // behind the menu: player 2's cameras hold no scene, docs/multi-hero.md 42 and 46)
-        if (lw(OV(0x0015f5c4)) == 0 || scene_live()) one_view(true);  // (F7: own view in another's scene; shown() picks the record)
-        g_draw_as_play = one_view_in && scene_live();  // (F7 part 2: its HUD as in play, no bars nor subtitles, 15.10)
+        if (lw(OV(0x0015f5c4)) == 0 || private_scene()) one_view(true);  // (F7: own view in another's scene; shown() picks the record)
+        g_draw_as_play = one_view_in && private_scene();  // (F7 part 2: its HUD as in play, no bars nor subtitles, 15.10)
         if (lw(OV(0x0015f5c4)) == 0) {  // (in play: the bars a world's sequence put up are its held player's only)
             const int32_t s = hero_state_of(g.view);
             g_bars_not_mine = s != kHeroHeld && s != 0x64;
@@ -6070,7 +6072,7 @@ bool players_placed(int number) {
 
 bool players_private_menu_allowed(int number, int mode) {
     if (mode == 0) return true;
-    return mode == 2 && scene_live() && number != (g.vendor_player ? g.vendor_player : 1);
+    return mode == 2 && g.scene_play && !scene_focus().watches(rac::net::coop_player_id(number));
 }
 
 void players_context_copy(int number) {
@@ -6213,7 +6215,8 @@ struct Take {
         return v;
     }
 };
-constexpr uint64_t kNetStateVersion = 10;  // 10: personal missile timers. 9: vehicle and teleporter owners, per-view prompts and visibility.  // (8: confirmed hero profiles. 7: Shared mode's counters of bolts and ammo, progress_map_state. 6: a room's movie shown, 15.19. 5: the controls state of the heroes and of the quick rings, the host statics the simulation reads, 13.3. 4: the holds (a moby that put a hero in state 0x72, whose it is) and the scripted camera's kept pvars, 27. 3: who is down and since when, player 1 as it lay: a resync comes at any time, 25. 2: the cameras' records, work blocks and look counters, the worn items and the HUD in the contexts)
+// v8 added profiles, v9 vehicle and teleporter owners, v10 missile timers.
+constexpr uint64_t kNetStateVersion = 10;
 }  // namespace
 
 std::vector<uint8_t> players_net_state([[maybe_unused]] bool include_profiles) {
