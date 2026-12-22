@@ -69,6 +69,26 @@ the shared departure. Shared mode keeps independent travel.
   activity handles and per-player range timers. Rebuild all peers together.
   The lobby checks the source-derived simulation ID.
 
+## Contacts in Clank sections
+
+For an object that can affect several heroes, keep its update in the
+world pass. Use the engine's `rac::for_each_contact` to sample candidates
+in player order before applying any response. RAC1's `g_player_contacts`
+switches to each candidate and restores the original context and game
+mode afterwards. During a scene the script owns its actor. The other
+heroes remain eligible. The single-player path stays in the level code.
+
+* G34's electric barrier (1035) reads the wall each hero hit during
+  collision resolution. Give each contact its own hit record even when
+  the scene camera is far away. The bolts, sound, help counter and grace
+  timer stay on the barrier.
+* Orxon's source pads (1301) carry Clank to their assigned receiver (351).
+  Keep the original radius and form check. Each traveller has a camera
+  transition timer, advanced at the original cadence, including on receiver
+  updates. Keep the glow and idle particles shared. A new player starts
+  with no pending transition. The extra context word changes the native
+  join and repair snapshot to version 11. Rebuild all peers together.
+
 ## Regression
 
 Build with `RAC1_DEVTOOLS=ON`, `RAC1_NET_LOBBY=ON` and `RAC1_UNIT_TESTS=ON`.
@@ -108,12 +128,13 @@ platform ID on both processes. Check both players at the same tick.
   enabling displacement compensation. Applying displacement twice to a
   running hero would introduce another error. The initial scene tests
   did not place a hero on a moving lift.
-* **Clank boundaries.** Test the exit of a Clank section while another
-  player enters a personal conversation. Repeat with Ratchet closer to
-  the barrier. A volume can affect multiple players in one tick. Give
-  it a per-player contact check, independent of the nearest player used
-  for ordinary objects. Advance shared object timers once. The suspected
-  boundary leak is unconfirmed.
+* **Clank boundaries.** Run `g34-guest` and `orxon-guest` in Shared,
+  then `g34-host` and `orxon-host` in Co-op with the players reversed.
+  `RAC1_MULTIHERO_CONTACT=1|2` places both heroes at the real objects
+  before and during script 0. Check the collision record on G34 and
+  the destination and camera timer on Orxon. This controlled scene
+  covers contact dispatch. Walking the full section while the other
+  player enters a personal conversation remains a separate manual test.
 * **Progress.** Distinguish travel, a local checkpoint and a shared
   objective in traces. Test a vote initiated by either role in Co-op.
   Shared room discovery and catch-up on joining are separate from

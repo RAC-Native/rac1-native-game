@@ -17,7 +17,8 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("game", type=Path)
 parser.add_argument("assets", type=Path)
 parser.add_argument("--baseline", type=Path)
-ACTIVITIES = ["shared-slot", "flight-guest", "flight-host", "ship-map", "scene", "kerwan", "movie"]
+CONTACTS = ["g34-guest", "g34-host", "orxon-guest", "orxon-host"]
+ACTIVITIES = CONTACTS + ["shared-slot", "flight-guest", "flight-host", "ship-map", "scene", "kerwan", "movie"]
 CASES = ACTIVITIES + [
     "consent", "coop", "shared", "saves", "kill", "stall", "gaspar", "planet", "three",
     "coop-save", "shared-save", "shared-r1s", "cancel", "write-failure", "resume",
@@ -464,12 +465,18 @@ def activity(root, case):
     procs = []
     end = {"scene": 6200, "kerwan": 6900, "movie": 7500}.get(case, 3970)
     pilot = 2 if case == "flight-guest" else 1
+    visitor = 1 if case.endswith("-host") else 2
     try:
         for i in range(2):
             d = root / str(i)
             script = "2550:host" if i == 0 else f"2760:join:127.0.0.1:{udp}"
             options = {}
-            if case.startswith("flight-"):
+            if case in CONTACTS:
+                if i == 0 and visitor == 2:
+                    script = "2550:host-free"
+                options.update(GOTO="6@100" if case.startswith("g34-") else "10@100",
+                               MULTIHERO_CONTACT=visitor, MULTIHERO_SCENE_AT="0@100:2" if visitor == 1 else "0@100")
+            elif case.startswith("flight-"):
                 options.update(GOTO="11@100", MULTIHERO_POKITARU=pilot, GIVE_FRAME=2190, GIVE_ITEMS="7")
             elif case == "movie":
                 options.update(MULTIHERO_MOVIE_DECODE=1, MULTIHERO_MOVIE_AT="1@100:2")
@@ -484,7 +491,26 @@ def activity(root, case):
             log = finish(proc, d)
             check("out of sync" not in log and "failed:" not in log and "player 2 placed:" in log,
                   "activity diverged or player missing", log)
-            if case.startswith("flight-"):
+            if case in CONTACTS:
+                actor = 3 - visitor
+                check(f"scene actor={actor} audience=everyone" in log and "applied=0" not in log,
+                      "wrong scene actor or missing contact effect", log)
+                if case.startswith("g34-"):
+                    response = rf"response player=(\d) class=1035 form=1 scene=(\d) original={actor} applied=1"
+                    check(re.findall(response, log) == [(str(visitor), "0"), (str(visitor), "1")] and
+                          re.search(rf"hero={visitor} form=1 moby=\w+ health=3", log),
+                          "the farther Clank missed a wall contact", log)
+                else:
+                    # On the first normal tick after the script the actor
+                    # can still be standing on the source pad.
+                    start, _, scene = log.partition("[boundary] scene=1 level=10")
+                    transfer = r"response player=(\d) class=1301 form=1 scene={} original=(\d) applied=1 ease=[1-9]\d*"
+                    first = list(re.finditer(transfer.format(0), start))
+                    check([m.groups() for m in first] == [("1", str(actor)), ("2", str(actor))] and
+                          "[net] executed=" not in start[first[0].end():first[1].start()] and
+                          re.findall(transfer.format(1), scene) == [(str(visitor), str(actor))],
+                          "expected both at first, then just the hero outside the script", log)
+            elif case.startswith("flight-"):
                 check(f"[actor] player={pilot} class=1242 started" in log and
                       f"[actor] ship view={i+1} pilot={pilot} hud={int(pilot == i+1)}" in log,
                       "wrong cockpit owner", log)
