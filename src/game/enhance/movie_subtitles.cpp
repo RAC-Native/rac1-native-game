@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ui/atlas.h>
 #include <fstream>
 #include <map>
 #include <sstream>
@@ -33,6 +34,7 @@ bool g_env_read = false;
 // The font, as read at a movie's open (kept for a movie whose open finds none: the last good one)
 using Font = HostFont;
 Font g_font;
+int g_density = 1;
 
 // The open movie's cues (the text already in the game's characters)
 struct Cue {
@@ -244,8 +246,8 @@ struct Overlay {
                 float r = 0, g = 0, b = 0, a = 0;
                 for (int sj = 0; sj < 3; ++sj)
                     for (int si = 0; si < 3; ++si) {
-                        const int tu = u + std::min(static_cast<int>((static_cast<float>(i) + (static_cast<float>(si) + 0.5f) / 3.0f) / scale), 15);
-                        const int tv = v + std::min(static_cast<int>((static_cast<float>(j) + (static_cast<float>(sj) + 0.5f) / 3.0f) / scale), 15);
+                        const int tu = u * g_density + std::min(static_cast<int>(g_density * (static_cast<float>(i) + (static_cast<float>(si) + 0.5f) / 3.0f) / scale), 16 * g_density - 1);
+                        const int tv = v * g_density + std::min(static_cast<int>(g_density * (static_cast<float>(j) + (static_cast<float>(sj) + 0.5f) / 3.0f) / scale), 16 * g_density - 1);
                         if (tu >= f.tw || tv >= f.th) continue;
                         const uint32_t t = f.rgba[static_cast<size_t>(tv) * f.tw + tu];
                         const float ta = std::min(static_cast<float>(t >> 24), 128.0f) / 128.0f;
@@ -474,7 +476,16 @@ void movie_subtitles_open(uint32_t lsn) {
     g_last_cue = -2;
     if (!movie_subtitles_on()) return;
     Font f;
-    if (font_read(f)) g_font = std::move(f);
+    if (font_read(f)) {
+        g_density = 1;
+        if (ui_atlas::enabled() && f.tw == 256 && f.th == 128 && ui_atlas::font_sheet(f.rgba)) {
+            g_density = 4;
+            f.rgba = ui_atlas::render_font(f.rgba, g_density);
+            f.tw *= g_density;
+            f.th *= g_density;
+        }
+        g_font = std::move(f);
+    }
     else if (!g_font.ok) std::printf("[movie subtitles] the game's font is not loaded yet: none shown in this movie\n");
     const std::string name = movie_name(lsn);
     const uint32_t lang = lwu(LANGUAGE);

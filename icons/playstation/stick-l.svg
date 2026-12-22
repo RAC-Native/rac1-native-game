@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120">
+  <title>Stick L</title>
+  <defs>
+    <linearGradient id="rim" x2="0" y2="1"><stop offset="0%" stop-color="#f1fcff"/><stop offset="26%" stop-color="#acbfd3"/><stop offset="57%" stop-color="#516780"/><stop offset="83%" stop-color="#788ba0"/><stop offset="100%" stop-color="#c8e1ef"/></linearGradient>
+    <linearGradient id="cap" x2="0" y2="1"><stop offset="0%" stop-color="#536275"/><stop offset="32%" stop-color="#2e3b4e"/><stop offset="60%" stop-color="#192232"/><stop offset="100%" stop-color="#0a101d"/></linearGradient>
+    <linearGradient id="glass" x2="0" y2="1"><stop offset="0%" stop-color="#ffffff"/><stop offset="100%" stop-color="#a3c4eb"/></linearGradient>
+  </defs>
+  <circle cx="60" cy="60" r="50" fill="none" stroke="#030812" stroke-width="15" stroke-linejoin="round"/>
+  <circle cx="60" cy="60" r="50" fill="none" stroke="url(#rim)" stroke-width="11" stroke-linejoin="round"/>
+  <circle cx="60" cy="60" r="50" fill="url(#cap)" stroke="#0b1422" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M16 53a45 45 0 0 1 88 0Q72 39 16 53" fill="url(#glass)" opacity=".16"/>
+  <path d="M25 35a43 43 0 0 1 60-10" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity=".45"/>
+  <path d="M27 88q33 28 66 0" fill="none" stroke="#a9d8f8" stroke-width="2" opacity=".26"/>
+  <circle cx="60" cy="60" r="39" fill="none" stroke="#142131" stroke-width="5"/>
+  <circle cx="60" cy="60" r="37" fill="none" stroke="#c4e6ff" stroke-width="2.5" stroke-dasharray="3 4" opacity=".72"/>
+  <g transform="translate(60 60) scale(0.9300 0.93) translate(-17.0 -23)" fill="none" stroke-linejoin="round" stroke-linecap="square" stroke-width="10" stroke="#f4fbff"><path transform="translate(0)" d="M2 0V46H34"/></g>
+</svg>

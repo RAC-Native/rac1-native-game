@@ -1,5 +1,6 @@
 // See mrp_2d.h.
 #include <game/render/mrp_2d.h>
+#include <ui/atlas.h>
 #include <game/render/texture_mods.h>
 
 #include <profiler/host_profiler.h>
@@ -295,10 +296,71 @@ int rt_scale_for(const Viewport& v, float fb_h) {
     return std::clamp(static_cast<int>(std::ceil(static_cast<float>(v.h) / std::max(fb_h, 1.0f) - 1.0f / 64.0f)), 1, 8);
 }
 
+std::shared_ptr<const texture_mods::Image> mod_texture(const TexImage* img);
+
+struct FontPage {
+    std::shared_ptr<const TexImage> source, atlas;
+};
+std::vector<std::unique_ptr<FontPage>> font_pages;
+const std::shared_ptr<const TexImage>* font_page(const std::shared_ptr<const TexImage>& source, int scale) {
+    if (!source || source->w != 256 || source->h != 128 || !ui_atlas::enabled()) return nullptr;
+    for (auto& f : font_pages)
+        if (f->source == source) return f->atlas ? &f->atlas : nullptr;
+    if (!ui_atlas::font_sheet(source->px)) return nullptr;
+    for (auto& f : font_pages)
+        if (f->source->px == source->px) {
+            f->source = source;
+            return f->atlas ? &f->atlas : nullptr;
+        }
+    if (font_pages.size() >= 8) return nullptr;
+    auto& page = font_pages.emplace_back(std::make_unique<FontPage>());
+    page->source = source;
+    if (mod_texture(source.get())) return nullptr; // explicit texture replacements win
+    auto image = std::make_shared<TexImage>();
+    static uint64_t id = ui_atlas::host_id + 2;
+    image->id = ++id;
+    image->w = 256 * scale;
+    image->h = 128 * scale;
+    image->px = ui_atlas::render_font(source->px, scale);
+    page->atlas = std::move(image);
+    return &page->atlas;
+}
+
+// Reconstruct the original tile bounds from the first horizontal run.
+// Colour, focus animation, scissor and transforms still belong to the game.
+void option_tile(Key& k, std::vector<V>& verts, uint32_t note, float pixels) {
+    const int cell = (note >> 8) & 255;
+    const float unit = verts[2].y - verts[0].y;
+    const auto& tex = ui_atlas::options(int(unit * 16 * pixels + .5f));
+    const float left = verts[0].x - (note & 15) * unit;
+    const float top = verts[0].y - ((note >> 4) & 15) * unit;
+    const float u = (cell % 8) / 8.f, v = (cell / 8) / 4.f;
+    for (int i = 0; i < 6; ++i) {
+        auto& q = verts[i];
+        const bool right = i == 1 || i == 3 || i == 4;
+        const bool bottom = i == 2 || i == 4 || i == 5;
+        q.x = left + (right ? 16 * unit : 0);
+        q.y = top + (bottom ? 16 * unit : 0);
+        q.s = u + (right ? .125f : 0);
+        q.t = v + (bottom ? .25f : 0);
+        q.q = 1;
+    }
+    k.tme = k.tcc = k.lin = 1;
+    k.tfx = 0;
+    k.tex.img = tex.get();
+    k.tex.own = &tex;
+}
+
 // orig: (host)
 void build(const MrpChainFrame& f, int win_w, int win_h, float FB_W, float FB_H, const DepthMap* depth, const Viewport& v, size_t from, size_t to, Built& out) {
     out.verts.clear();
     out.items.clear();
+    static int last_density = 0;
+    const int density = std::clamp((v.h + 359) / 360, 2, 8);
+    if (last_density != density) {
+        font_pages.clear();
+        last_density = density;
+    }
     const std::vector<Primitive>& prims = f.prims;
     // the frame pages drawn into and then sampled (TEX0's base = FRAME's page * 32): render targets
     std::set<uint32_t> sampled;
@@ -346,6 +408,9 @@ void build(const MrpChainFrame& f, int win_w, int win_h, float FB_W, float FB_H,
         host_run_fbp = -1;
         if (p.type != 1 && p.type != 3 && p.type != 6) continue;
         const DrawState& st = p.st;
+        const auto note = p.type == 6 && st.prim == 0x46 && !p.vu && ui_atlas::enabled()
+                            ? std::bit_cast<uint32_t>(p.v.front().q) : 0u;
+        if (note == ui_atlas::continuation) continue;
         const bool tme = field(st.prim, 4, 1) != 0, fst = field(st.prim, 8, 1) != 0;
         const uint32_t ztst = field(st.test, 17, 2);
         const uint32_t fbp = field(st.frame, 0, 9);
@@ -424,6 +489,7 @@ void build(const MrpChainFrame& f, int win_w, int win_h, float FB_W, float FB_H,
         } else {
             verts = {mk(p.v[0]), mk(p.v[1])};
         }
+        const std::shared_ptr<const TexImage>* letters = nullptr;
         // (the modern view, Viewport::sprite_clamp) a font glyph's bilinear sampling kept inside its own cell of the font's texture
         // (issue #76): a 16 x 16 or 24 x 16 texel cell at whole texels, drawn as a sprite or as a triangle whose texture coordinates
         // follow x and y apart; scaled up, its outer half texel no longer blends in the neighbouring glyphs' edges
@@ -456,8 +522,10 @@ void build(const MrpChainFrame& f, int win_w, int win_h, float FB_W, float FB_H,
             rect = rect && whole(s0) && whole(t0) && std::abs(ch - 16.0f) < 1.0f / 32.0f &&
                    (std::abs(cw - 16.0f) < 1.0f / 32.0f || std::abs(cw - 24.0f) < 1.0f / 32.0f);
             if (rect) {  // the clamp at the centres of the cell's outer texels
-                const float sl = (std::round(s0) + 0.5f) / sw, sr = (std::round(s1) - 0.5f) / sw;
-                const float tl = (std::round(t0) + 0.5f) / sh, tr = (std::round(t1) - 0.5f) / sh;
+                if (!from_rt) letters = font_page(p.tex, density);
+                const float inset = letters ? .5f * 256 / (*letters)->w : .5f;
+                const float sl = (std::round(s0) + inset) / sw, sr = (std::round(s1) - inset) / sw;
+                const float tl = (std::round(t0) + inset) / sh, tr = (std::round(t1) - inset) / sh;
                 for (V& q : verts) {
                     q.c0 = sl;
                     q.c1 = tl;
@@ -546,6 +614,12 @@ void build(const MrpChainFrame& f, int win_w, int win_h, float FB_W, float FB_H,
                 ts_tag(k.mip[m].img, p.mip_tex0[m]);
             }
         }
+        if (letters) {
+            k.tex.img = letters->get();
+            k.tex.own = letters;
+            k.lin = 1;
+        }
+        if ((note & 0xffff0000) == ui_atlas::tag && ((note >> 8) & 255) < 22) option_tile(k, verts, note, v.h / FB_H);
         k.mip_lo = p.mip_lo;
         k.lcm = static_cast<int>(field(st.tex1, 0, 1));
         k.mxl = static_cast<int>(std::min(field(st.tex1, 2, 3), 3u));
@@ -793,7 +867,7 @@ GLuint gl_sampler(bool lin, bool wrap_s, bool wrap_t) {
 // orig: (none) — enhancement: a mod's replacement of the image (texture_mods.h), null for none (no mod's textures: never looked
 // at). Up to 1024 x 1024 (the GS's largest texture), dumped up to 256 x 256 (larger ones: the frame's pictures)
 std::shared_ptr<const texture_mods::Image> mod_texture(const TexImage* img) {
-    if (!texture_mods::on() || img->w <= 0 || img->h <= 0 || img->w > 1024 || img->h > 1024) return nullptr;
+    if ((img->id >> 60) == 1 || !texture_mods::on() || img->w <= 0 || img->h <= 0 || img->w > 1024 || img->h > 1024) return nullptr;
     const auto w = static_cast<uint32_t>(img->w), h = static_cast<uint32_t>(img->h);
     return texture_mods::prefilter_2d(texture_mods::find(w, h, img->px.data(), w <= 256 && h <= 256 ? "2d" : nullptr), w, h, g_rt_s);
 }
@@ -1695,6 +1769,7 @@ void mrp_2d_draw(const MrpChainFrame& f, int win_w, int win_h, float fb_w, float
 
 // orig: (host) see mrp_2d.h
 size_t mrp_2d_clear_caches() {
+    font_pages.clear();
     const size_t n = g_gl_tex.size() + g_vk_tex.size() + pooled();
     for (auto& [id, t] : g_gl_tex) {
         ts_freed(t.w, t.h);

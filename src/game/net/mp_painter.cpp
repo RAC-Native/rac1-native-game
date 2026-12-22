@@ -1,6 +1,7 @@
 // The menu uses the same sprite renderer as the HUD. No GIF writes, game allocations or EE calls.
 #include "mp_painter.h"
 #include "profile.h"
+#include <ui/atlas.h>
 
 #include <algorithm>
 #include <cmath>
@@ -165,6 +166,21 @@ void HdPainter::title(Box b, std::string_view s) {
     label(b, s, Ink::kSystem, 1.34f);
 }
 void HdPainter::icon(Box b, int id, Ink ink) {
+    if (ui_atlas::enabled()) {
+        const int cell = id >= 100 ? 22 + (id - 100) % 8 : id % 22;
+        sprite(b, colour(ink));
+        auto& p = frame.prims.back();
+        p.tex = ui_atlas::options();
+        p.st.prim = 0x156;
+        p.st.tex0 = 1 | (10ull << 26) | (9ull << 30) | (1ull << 34);
+        p.st.tex1 = 0x60;
+        p.st.clamp = 5;
+        p.v[0].u = cell % 8 * 128;
+        p.v[0].v = cell / 8 * 128;
+        p.v[1].u = p.v[0].u + 128;
+        p.v[1].v = p.v[0].v + 128;
+        return;
+    }
     // Multiplayer pictograms on the same 16 x 16 grid as Options.
     static constexpr uint16_t symbols[][16] = {
         {0, 0x07e0, 0x1818, 0x2204, 0x4382, 0x47c3, 0x8fe5, 0x9ff9, 0x9fe1, 0xa781, 0xc102, 0x4002, 0x2004, 0x1818, 0x07e0, 0},
