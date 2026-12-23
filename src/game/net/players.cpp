@@ -5947,6 +5947,27 @@ std::vector<uint8_t> players_moby_bytes(uint32_t& first) {
     return std::vector<uint8_t>(b, b + (end - first));
 }
 
+// testing: RAC1_NET_RANGE_DUMP=<prefix>,<lo hex>,<from tick>,<to tick>: each player's bytes of the range at `lo` at each
+// checksum tick in [from, to], to <prefix><tick>.p<n> (player 1's from the RAM, the others' from their contexts)
+void players_range_dump(unsigned long long tick) {
+    static const char* e = std::getenv("RAC1_NET_RANGE_DUMP");
+    if (e == nullptr || g.on != 1) return;
+    char prefix[256] = {};
+    unsigned lo = 0, from = 0, to = 0;
+    if (std::sscanf(e, "%255[^,],%x,%u,%u", prefix, &lo, &from, &to) != 4 || tick < from || tick > to) return;
+    for (size_t i = 0; i < kCount; ++i) {
+        if (kList[i].lo != lo) continue;
+        auto out = [&](int n, const uint8_t* b, size_t size) {
+            const std::string path = std::string(prefix) + std::to_string(tick) + ".p" + std::to_string(n);
+            if (FILE* f = std::fopen(path.c_str(), "wb")) { std::fwrite(b, 1, size, f); std::fclose(f); }
+        };
+        std::vector<uint8_t> mine(kList[i].size);
+        for (uint32_t k = 0; k < kList[i].size; ++k) mine[k] = lbu(ovl_xlate_data(lo) + k);
+        out(g.upd_player, mine.data(), mine.size());
+        for (const Player& p : g.ex)
+            if (p.number != g.upd_player && p.ctx[i].size() == kList[i].size) out(p.number, p.ctx[i].data(), p.ctx[i].size());
+    }
+}
 uint64_t players_sim_hash(std::vector<uint64_t>* parts) {
     const Parts p = sim_parts(0);
     if (parts != nullptr) *parts = p.hash;
@@ -6781,7 +6802,7 @@ struct Take {
     }
 };
 // v8 added profiles, v9 vehicle and teleporter owners, v10 missile timers, v11 Orxon pad cameras.
-constexpr uint64_t kNetStateVersion = 13; // v12 personal checkpoints and safe ground, v13 races
+constexpr uint64_t kNetStateVersion = 14; // v12 personal checkpoints and safe ground, v13 races, v14 Shared's ammo bases
 bool take_trails(Take& t, Trails& trails) {
     auto read = [&](SpawnPose& p) {
         for (auto& f : p) {
@@ -6880,6 +6901,13 @@ std::vector<uint8_t> players_net_state([[maybe_unused]] bool include_profiles) {
                        uint64_t(r.shared), uint64_t(r.continuation)})
         put_u64(b, v);
     put_bytes(b, progress_map_state());  // (7: Shared mode's counters, alike on every machine of a room)
+    // (8: Shared's ammo maximums, ammo_caps_update: the bases and the values set travel with the table they multiplied. A
+    // newcomer that took the table it got as its base multiplied it again: player 2's HUD ammo maximum 160 on two machines and
+    // 320 on two, four players on the 23/12, tick 2040)
+    std::vector<uint8_t> caps;
+    for (int i = 0; i < kInventoryItems; ++i) { append_le(caps, g_cap_base[i]); append_le(caps, g_cap_set[i]); }
+    append_le(caps, static_cast<uint32_t>(g_cap_mult));
+    put_bytes(b, caps);
     return b;
 }
 
@@ -6925,6 +6953,7 @@ bool players_validate_net_state(const std::vector<uint8_t>& b) {
 #endif
     words(13);
     t.bytes();
+    if (t.bytes().size() != kInventoryItems * 4 + 4) return false;
     return t.ok && t.at == b.size();
 }
 
@@ -7044,6 +7073,15 @@ bool players_set_net_state(const std::vector<uint8_t>& b) {
     for (uint64_t& x : rv) x = t.u64();
     const std::vector<uint8_t> counters = t.bytes();
     if (!t.ok || !progress_map_set_state(counters)) return false;
+    if (const std::vector<uint8_t> caps = t.bytes(); caps.size() == kInventoryItems * 4 + 4) {
+        for (int i = 0; i < kInventoryItems; ++i) {
+            get_le_into(g_cap_base[i], caps.data() + i * 4);
+            get_le_into(g_cap_set[i], caps.data() + i * 4 + 2);
+        }
+        uint32_t m = 1;
+        get_le_into(m, caps.data() + kInventoryItems * 4);
+        g_cap_mult = static_cast<int>(m);
+    }
     room_movie_end("the host's state taken");
     if (rv[0] != 0) {  // (a room's movie in play at the host: held here as there, its picture and sound from where it is, 15.19)
         State::RoomMovie& r = g.rm;

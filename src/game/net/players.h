@@ -154,6 +154,7 @@ void players_frame_begin();
 // the desync check's hash while two heroes play over the network (net_play): the simulation's state only, without what
 // the drawing writes (each machine draws its own view): the swap list's fixed ranges, player 2's context, the random seed,
 // the moby records and the spawned mobys' pvars. Blind to the overlay's and the levels' other data (docs/multi-hero.md 12).
+void players_range_dump(unsigned long long tick);  // (testing: RAC1_NET_RANGE_DUMP)
 uint64_t players_sim_hash(std::vector<uint64_t>* parts = nullptr);  // (`parts`: each part's own hash too)
 std::vector<std::string> players_sim_part_names();
 // the moby records as they are now (`first` their EE address; empty: none), for RAC1_NET_DUMP_ON_DESYNC

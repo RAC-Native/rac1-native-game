@@ -3946,6 +3946,7 @@ bool net_game_frame(unsigned long long game_frame) {
         if (ls.checksum_due(static_cast<uint32_t>(g.last_tick))) {  // (two heroes: the simulation's hash, each machine draws its own view)
             if (g.driver == NetDriver::kHeroes && parts_due(static_cast<uint32_t>(g.last_tick)))  // (testing: RAC1_NET_PARTS)
                 players_log_parts("tick", static_cast<unsigned long long>(g.last_tick));
+            if (g.driver == NetDriver::kHeroes) players_range_dump(static_cast<unsigned long long>(g.last_tick));
             std::vector<uint64_t> parts;
             const uint64_t h = g.driver == NetDriver::kHeroes ? players_sim_hash(&parts) : state_hash();
             if (!parts.empty()) {  // (the last 16 checksums' parts: what differs is named when one does, kMsgParts2)
