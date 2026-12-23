@@ -253,7 +253,7 @@ void audio_out_set_channels(int channels);
 void audio_out_set_hp(bool hp);
 void audio_out_set_alone(bool ok);
 uint64_t audio_out_alone_total();
-void audio_out_step(bool in_step);
+void audio_out_step(bool in_step, bool scene = false);
 namespace rac1 {
 void gs_texture_cache_clear();  // runtime/gs/gs_renderer.cpp (its header clashes with gs_emu.h)
 void world_cull_check_report();  // src/game/ovl/world_cull_fast.cpp (testing: RAC1_WORLD_CULL_FAST=2's counts)
@@ -4193,7 +4193,10 @@ int main(int argc, char** argv) {
                 const auto t0 = std::chrono::steady_clock::now();
                 {
                     RAC1_PROF_ZONE(kAudioStep);
-                    audio_out_step(true);  // (the IOP's mirror plays alone only while the game's thread is stuck inside a step: a stall)
+                    // (the IOP's mirror plays alone only while the game's thread is stuck inside a step: a stall; not in a scene,
+                    // game mode 2 or 1, whose sound waits with its picture: audio_out.cpp g_step_scene)
+                    const int32_t mode = lw(OV(0x0015f5c4));
+                    audio_out_step(true, mode == 2 || mode == 1);
                 }
                 render_view_projection_undo();  // (the game's own projection back before its update: its state is a 4:3 run's)
                 {  // the MRP skips what only the GS / VU1 path needs: asked
@@ -4341,7 +4344,8 @@ int main(int argc, char** argv) {
                 }
                 {
                     RAC1_PROF_ZONE(kAudioStep);
-                    audio_out_step(false);
+                    const int32_t mode = lw(OV(0x0015f5c4));  // (the mode the step left: a stall after it, in the draw, is the scene's)
+                    audio_out_step(false, mode == 2 || mode == 1);
                 }
                 const double step_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
                 update_ms += step_ms;

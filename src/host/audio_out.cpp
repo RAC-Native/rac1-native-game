@@ -347,6 +347,11 @@ std::atomic<double> g_last_vsync_ms{0.0};  // (the game's last vsync recorded, a
 // (issues #4, #8, #22).
 constexpr double kAloneGapMs = 20.0, kAloneMaxGapMs = 100.0;
 std::atomic<double> g_step_t0_ms{0.0};  // (the game step the game's thread is in: its start, 0 between steps)
+// (the game step began in a scene, its picture and its sound kept together: game mode 2, a cutscene, or 1. A stall then is
+// not played through by the mirror alone: a scene's voice and music, streams started with the picture, ran on and stayed
+// that far ahead of it for the rest of the scene (Veldin's opening, ~0.2 s on Daino's laptop at the world's build, 23/12;
+// 1.5 s at a first run's shaders). The queue runs dry instead, the sound waits with the picture, both go on together)
+std::atomic<bool> g_step_scene{false};
 double g_gap_max_ms = 0.0;  // (the IOP thread's: the longest recent gap between the game's vsyncs, decaying)
 int g_alone_fill = 2 * kFrame;              // (the fill under which a stalled game's gap is filled: the device's period + half a frame)
 void ring_push(const int16_t* pcm, int frames);
@@ -407,7 +412,8 @@ void iop_loop() {
         const double step_t0 = g_step_t0_ms.load(std::memory_order_relaxed);
         const double gap_limit = std::clamp(g_gap_max_ms * 1.25 + 4.0, kAloneGapMs, kAloneMaxGapMs);
         const bool stalled = (step_t0 != 0.0 && t - step_t0 > kAloneGapMs && t - last > kAloneGapMs) || t - last > gap_limit;
-        if (g_alone_ok.load(std::memory_order_relaxed) && !g_iop_verify && last != 0.0 && stalled && fill < g_alone_fill) {
+        if (g_alone_ok.load(std::memory_order_relaxed) && !g_iop_verify && last != 0.0 && stalled && fill < g_alone_fill &&
+            !g_step_scene.load(std::memory_order_relaxed)) {
             if (run++ == 0) run_t0 = last;
             rac1::snd989_mirror_alone(buf, mp, ch, fp, fmp);
             push();
@@ -589,7 +595,10 @@ void audio_out_set_hp(bool hp) {
 void audio_out_set_alone(bool ok) { g_alone_ok.store(ok, std::memory_order_relaxed); }
 
 // orig: (host) the game's thread enters / leaves a game step (a game frame, or a blocking loop's frame up to its vsync)
-void audio_out_step(bool in_step) { g_step_t0_ms.store(in_step ? now_ms() : 0.0, std::memory_order_relaxed); }
+void audio_out_step(bool in_step, bool scene) {
+    g_step_scene.store(scene, std::memory_order_relaxed);  // (at its start, and the mode it left at its end)
+    g_step_t0_ms.store(in_step ? now_ms() : 0.0, std::memory_order_relaxed);
+}
 
 // orig: (host) the game frames the IOP's mirror played alone so far (the host does not run them again as owed game frames)
 uint64_t audio_out_alone_total() { return g_alone_total.load(std::memory_order_relaxed); }
