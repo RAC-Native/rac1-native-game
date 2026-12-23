@@ -3,7 +3,28 @@
 What changed in each release. Releases are source only: you build the game with `./setup.sh`
 (`setup.cmd` on Windows) from your own disc. Issue numbers refer to this repository's issues.
 
-## Unreleased
+## 0.9.0 (not released yet)
+
+The game now runs on [rac-engine](https://github.com/RAC-Native/rac-engine), the engine shared by the native ports of
+Ratchet & Clank 1, 2 and 3 (the git submodule `engine/`; a zip download fetches it at setup), and it can be played
+together, on one computer and online. Install and update it with the
+[RAC Native Launcher](https://github.com/RAC-Native/rac-native-launcher): from 0.9 the old `rac1-launcher` files are no
+longer attached to the releases. A 0.8 launcher still updates the game, but not itself.
+
+### Multiplayer (new)
+- **Play together, up to four players**: in split screen on one computer, on your local network, or over the internet.
+  Start a New Game or load a save, then choose **Multiplayer**: the save you pick is the hero you bring ([guide](docs/multiplayer.md)).
+- **Three modes.** **Co-op**: one world and one planet at a time, the same progress, weapons, ammo and bolts (each player
+  keeps their own health). **Shared**: the progress is shared (gold bolts, planets, gadgets, skill points) and each player
+  goes where they like, with their own pause menu and Vendor. **Separate**: each keeps their own game, and sees the others in
+  the player list.
+- **Finding a game**: games on your network and the open games online are listed (the host can keep a game to Friends only);
+  a code joins through a relay when two computers cannot reach each other directly. Every player needs the same version.
+- **Joining and leaving at any time**: a newcomer waits for the end of a scene, gets the world as it is and plays at once;
+  a player who leaves can keep their progress.
+- **A chat in the game** (T, or Select held for the large window), the same box everywhere online.
+- **The story in two**: Giant Clank is boarded by one player at a time, and so is each Co-op weapon; a player held by another's
+  scene rides its moving platform (#202); each player has their own camera and control options, and hears the sounds near them.
 
 ### Skins
 - **Skins for Ratchet**: Pseudo-Rivet, Toasty and Faded, by Anya-Thoughtmane, in the new Options > Skins page (title and pause, HD Menus
@@ -133,6 +154,13 @@ What changed in each release. Releases are source only: you build the game with 
   plain path such as `C:\Games\rac1-native`. The build tools live in the game's folder and CMake could not read their
   certificates from such a path: the build failed after the tools' download with "error adding trust anchors from
   file".
+
+### Known issues
+- **Leaving during a planet change** (multiplayer): the player who leaves plays on alone with the host's data, and a quick
+  rejoin can cause a brief desync that repairs itself.
+- The DualSense over Bluetooth fix on Windows (#191) and the Radeon RX 5700 XT fix (#210) wait for a confirmation on the
+  reporters' hardware. DirectX 12 is in testing. Everything else is in the
+  [issues](https://github.com/RAC-Native/rac1-native-game/issues).
 
 ## 0.8.3
 

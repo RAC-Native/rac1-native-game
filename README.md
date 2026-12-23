@@ -1,23 +1,18 @@
 # rac1-native
 
-> **Current state (0.8.3):** every planet of the game is ported, from Veldin to the final fight with
-> Drek, the credits and the end menu, and of the game's code the game runs, one function is left to
-> port. **The whole game has been played through to the end** on 0.4.0. 0.8.0 brings mods (a `mods/`
-> folder with texture and sound swaps, new levels, and a native plugin SDK, with Daino's Arena as the
-> complete example), Vulkan as the default renderer, Anya-Thoughtmane's lighting batch 4, a shorter
-> frame at the default 4:3 and in widescreen, Quick Select Rings, movie subtitles, a Bug Fixes page,
-> a high precision sound mix, and the fixes from the 0.7.0 reports: see the
-> [Changelog](CHANGELOG.md#080). Windows is no longer experimental: players have played through the
-> game on it. Expect some bugs and glitches. 1.0 will make the game fully native and change the mod
-> SDK (#145). 0.8.1 adds new music for Daino's Arena, "Awaiting Challenge" by Anya-Thoughtmane, and a
-> shorter frame in the widened view; 0.8.2 brings Windows and arena fixes (0.8.3: a Windows hotfix). See [Status](docs/status.md).
+> **Current state (0.9.0):** every planet of the game is ported, from Veldin to the final fight with Drek, the credits and
+> the end menu, and **the whole game has been played through to the end**. 0.9.0 moves the game onto
+> [rac-engine](https://github.com/RAC-Native/rac-engine), the engine shared by the native ports, and brings
+> **multiplayer** (Co-op, Shared and Separate, up to four players in split screen, on a local network or online), the HD
+> menus with the mouse, Per-Pixel Lighting, Ratchet's fur, skins by Anya-Thoughtmane, and many fixes: see the
+> [Changelog](CHANGELOG.md). 0.8.0 brought mods (a `mods/` folder with texture and sound swaps, new levels, and a native
+> plugin SDK, with Daino's Arena as the complete example). Expect some bugs and glitches. See [Status](docs/status.md).
 
-**The branch `dev`** is the work toward 1.0 (previews `v0.9.0-preview.N`): the game built on [rac-engine](https://github.com/RAC-Native/rac-engine),
-the engine the native ports share, as the git submodule `engine/` (clone with `--recurse-submodules`; for a zip download
-the setup fetches it). The platform, the profiler, the job pool, the Vulkan device, the pad and the whole PS2 runtime come from the
-engine now, and so does the multiplayer's online and split screen play (the engine's `net`, [Multiplayer](docs/multiplayer.md));
-the game, the renderer and the setup stay here. See [The shared engine](docs/engine.md) and [Branches](docs/branches.md).
-The releases (0.8.x) are built from `main`, without the engine.
+**Install it with the [RAC Native Launcher](https://github.com/RAC-Native/rac-native-launcher)**, or from source: the game
+uses the git submodule `engine/` (clone with `--recurse-submodules`; for a zip download the setup fetches it). The
+platform, the profiler, the job pool, the Vulkan device, the pad, the whole PS2 runtime and the online and split screen
+play come from the engine; the game, the renderer and the setup stay here. See [The shared engine](docs/engine.md) and
+[Branches](docs/branches.md): the releases are built from `main`, the work goes to `dev` first.
 
 A native PC port of **Ratchet & Clank** (PlayStation 2, 2002), for Linux and Windows, and macOS on
 Apple Silicon.
