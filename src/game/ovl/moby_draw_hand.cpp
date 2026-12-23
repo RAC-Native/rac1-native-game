@@ -7,6 +7,7 @@
 // were most of the loop's time. Switch and check mode: moby_draw_fast.cpp (RAC1_PERF_MOBY_DRAW).
 // orig: (host)
 #include <bit>
+#include <cstdio>
 #include <game/ovl/moby_draw_hand.h>
 
 #include <game/camera/cameras.h>
@@ -443,6 +444,15 @@ L_255fd0:
     }
     t5 = lhu(s8 + 0x34) & 0x10;
     v1 = (static_cast<uint32_t>(t2) >> 16) & 0xff;
+    if ((t2 & 0xff) >= 0x7f) {  // enhancement: a light set past the scratchpad's 127 (a moby's +0x38 never set): set 0, told once a moby
+        static int told = 0;  // (the first 16 told)
+        if (told < 16) {
+            ++told;
+            std::fprintf(stderr, "[draw] moby 0x%08x class %d: light set %u past the scratchpad (+0x38 %016llx): set 0\n", s8,
+                         lh(s8 + 0xa6), unsigned(t2 & 0xff), static_cast<unsigned long long>(t2));
+        }
+        t2 &= ~0xffull;
+    }
     at = ((t2 & 0xff) << 6) + SPR;
     if (v1 == 0) {  // one directional light set (+0x38)
         const uint32_t l = static_cast<uint32_t>(at);
