@@ -817,9 +817,9 @@ void upload_skins(Level& L) {
         if (t.width == 0 || t.height == 0 || t.mips.empty() || t.mips[0].size() < static_cast<size_t>(t.width) * t.height) continue;
         px.resize(static_cast<size_t>(t.width) * t.height);
         for (size_t k = 0; k < px.size(); ++k) px[k] = t.palette[csm1(t.mips[0][k])];
-        for (int slot = 0; slot < skins::count(); ++slot)
-            if (auto img = skins::texture(slot, t.width, t.height, px.data()))
-                made.push_back({static_cast<uint64_t>(slot) << 32 | static_cast<uint32_t>(i), static_cast<int>(i), std::move(img)});
+        auto looks = skins::textures(t.width, t.height, px.data());
+        for (size_t slot = 0; slot < looks.size(); ++slot)
+            if (looks[slot]) made.push_back({static_cast<uint64_t>(slot) << 32 | static_cast<uint32_t>(i), static_cast<int>(i), std::move(looks[slot])});
     }
     std::map<std::pair<uint32_t, uint32_t>, int> by_size;
     for (const Made& m : made) {
@@ -2543,7 +2543,8 @@ void build_frame() {
     for (uint32_t mi = 0; mi < f.mobys.size(); ++mi) {
         const MrpMoby& m = f.mobys[mi];
         const bool own_view = F.title_menu && m.other_view && !m.rt;
-        const int skin_slot = skins::on() ? skins::worn_slot(skins::hero_of(m.moby)) : -1;  // (a hero wearing a skin: skins.h)
+        // (a hero wearing a skin: skins.h; the Ratchet of the menus' panels, as the hero of the menu's player; a cutscene's, as this machine's)
+        const int skin_slot = !skins::on() ? -1 : skins::worn_slot(m.menu_hero != 0 ? m.menu_hero : skins::hero_of(m.moby, m.class_id));
         CachedMoby* cm = nullptr;
         size_t cm_used = 0;  // (the moby's cached parts kept as they are, each one's room reused: no allocations frame after frame)
         struct Trim {

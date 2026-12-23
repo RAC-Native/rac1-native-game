@@ -257,6 +257,22 @@ is Original, else the Lighting row + 1) for the versions before the switch, whic
 written again in the new form at the first frame. (The saves held the same as items 38, 55 and 56 until the graphics became
 the machine's, 2026-11-02: read and ignored now.)
 
+### Skins
+
+Which look each player's Ratchet wears. The page is in Options on the title screen (one row for each of the four local players) and in the
+pause menu (yours, with Ratchet beside it wearing the choice at once).
+
+| Value | What it does |
+|---|---|
+| Automatic (default) | Alone: the original Ratchet. With other players: player 1 wears the original and each of the others a skin nobody else has, while there are enough |
+| Original | The original Ratchet, always |
+| Pseudo-Rivet, Toasty, Faded | A skin by Anya-Thoughtmane, alone and with other players |
+| a mod's skin | The skins of the mods that are on ([Mods](mods.md)) follow in the same list |
+
+Online the others see your choice too, also when it changes during the session. A machine that does not have a skin (a mod's) shows
+the original Ratchet in its place. A skin changes only what is drawn: never the game's memory, the saves or the session's sync.
+The skins need the modern renderer (the default). The armours have textures of their own, which these skins do not change.
+
 ### Controls
 
 The controller and keyboard bindings (with the PC's Next / Previous Weapon and the mouse wheel), look inversion, the
@@ -490,6 +506,7 @@ To try the panel without a new release: `RAC1_UPDATE_FAKE=0.9.0` (or `dev:12`) w
 |---|---|
 | Display and Graphics pages | `~/.config/rac1-native/graphics_options.txt` |
 | Advanced and Bug Fixes pages, the Language page's Voice and Subtitles (and the update check's Skip Version, the Sound page's 5.1 / 7.1 and Mix) | `~/.config/rac1-native/advanced_options.txt` |
+| The Skins page (each local player's skin) | `~/.config/rac1-native/skins.txt` |
 | The Mods page (which mods are on) | `~/.config/rac1-native/mods.txt` (see [Mods](mods.md)) |
 | The update check's last answer | `~/.config/rac1-native/update_check.txt` |
 | Controls | `~/.config/rac1-native/controls.txt` (see [Input](input.md#the-bindings-file-controlstxt)) |

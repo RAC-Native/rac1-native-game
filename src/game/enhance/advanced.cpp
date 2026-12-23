@@ -32,6 +32,7 @@
 #include <game/enhance/graphics.h>
 #include <game/enhance/language.h>
 #include <game/enhance/mods_menu.h>
+#include <game/enhance/skins_menu.h>
 #include <game/enhance/update_notice.h>
 #include <game/enhance/vibration.h>
 
@@ -137,7 +138,7 @@ constexpr uint32_t STRINGS = 0x000fb000u;      // our texts, per language (0xfb0
 // Our menu pictures: a picture table entry (sector, count) whose sector is PICTURE_SECTOR + n is
 // made here instead of read from the disc (sectors that high are past the end of the disc)
 constexpr uint32_t PICTURE_SECTOR = 0xadf00000u;
-enum : uint32_t { PIC_PLACEHOLDER, PIC_GRAPHICS, PIC_ORIGINAL, PIC_MODERN, PIC_CONTROLS, PIC_EXPERIMENTAL, PIC_UPDATE, PIC_LANGUAGE, PIC_COUNT };  // (graphics.cpp: 2 / 3 / 5; update_notice.cpp: 6)
+enum : uint32_t { PIC_PLACEHOLDER, PIC_GRAPHICS, PIC_ORIGINAL, PIC_MODERN, PIC_CONTROLS, PIC_EXPERIMENTAL, PIC_UPDATE, PIC_LANGUAGE, PIC_SKINS, PIC_COUNT };  // (graphics.cpp: 2 / 3 / 5; update_notice.cpp: 6)
 
 // The game's data the page is made from (Veldin's addresses, relocated)
 constexpr OvConst<0x001b4950u> OPTIONS_PAGE{};
@@ -675,6 +676,7 @@ void advanced_menu_install() {
     const uint32_t language = language_page_install(front ? static_cast<uint32_t>(MAIN_OPTIONS_PAGE) : static_cast<uint32_t>(OPTIONS_PAGE), front);
     if (front) mods_page_install(MAIN_OPTIONS_PAGE);  // (the main menu's alone; none without mods: mods_menu.h)
     if (front) bug_fixes_page_install(MAIN_OPTIONS_PAGE);  // (the main menu's alone: global settings, bug_fixes.h)
+    const uint32_t skins_at = skins_page_install(front ? static_cast<uint32_t>(MAIN_OPTIONS_PAGE) : static_cast<uint32_t>(OPTIONS_PAGE), front);  // (0 without skins)
     // the pause menu's Multiplayer page (G4: built with the multiplayer code alone; 0 without it)
     const uint32_t multiplayer = front ? 0u : mp_menu_pause_install(OPTIONS_PAGE);
     sw(PAGE + 0x40, ROWS_WIDGET);
@@ -775,7 +777,20 @@ void advanced_menu_install() {
                 sw(pic, PICTURE_SECTOR + PIC_PLACEHOLDER);  // our picture
                 sw(pic + 4, 1);
                 pic += 8;
-                if (multiplayer != 0 && n + 6 <= 16) {  // (Multiplayer, G4; the pictures' table holds 16)
+                if (skins_at != 0 && n + 6 <= 16) {  // (Skins: skins_menu.h)
+                    sh(d, static_cast<uint32_t>(skins_title_text()));
+                    sh(d + 2, 3);
+                    sw(d + 4, skins_at);
+                    sh(d + 8, 0);
+                    sh(d + 0xa, 0);
+                    d += 0xc;
+                    sw(h, static_cast<uint32_t>(skins_help_text()));
+                    h += 4;
+                    sw(pic, PICTURE_SECTOR + PIC_SKINS);
+                    sw(pic + 4, 1);
+                    pic += 8;
+                }
+                if (multiplayer != 0 && n + 6 + (skins_at != 0) <= 16) {  // (Multiplayer, G4; the pictures' table holds 16)
                     sh(d, static_cast<uint32_t>(mp_menu_entry_text()));
                     sh(d + 2, 3);
                     sw(d + 4, multiplayer);
@@ -811,6 +826,7 @@ uint32_t advanced_text(int32_t id) {
     if (const uint32_t s = update_notice_text(id)) return s;
     if (const uint32_t s = language_text(id)) return s;
     if (const uint32_t s = mods_text(id)) return s;
+    if (const uint32_t s = skins_text(id)) return s;
     if (const uint32_t s = bug_fixes_text(id)) return s;
     if (const uint32_t s = exit_menu_text(id)) return s;
     if (const uint32_t s = mp_menu_text(id)) return s;
@@ -853,14 +869,31 @@ void picture_placeholder(uint32_t buf, uint32_t which) {
         for (int x = 0; x < VW; ++x)
             if (x < 3 || y < 3 || x >= VW - 3 || y >= VH - 3) px[y * W + x] = FRAME;
     // the letters (5 x 7, rows from the top, bit 4 the left column), 7 texels a dot: "PC+" (the
-    // Advanced page), "GFX" (Graphics), "PS2" / "PC+" (the new game's Original / Modern modes), "NEW" (the update notice), "ABC" (Language)
+    // Advanced page), "GFX" (Graphics), "PS2" / "PC+" (the new game's Original / Modern modes), "NEW" (the update notice), "ABC" (Language); Skins has its icon instead
     static constexpr uint8_t P[7] = {0x1e, 0x11, 0x11, 0x1e, 0x10, 0x10, 0x10}, C[7] = {0x0e, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0e},
                              PLUS[7] = {0x00, 0x04, 0x04, 0x1f, 0x04, 0x04, 0x00}, G[7] = {0x0e, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0f},
                              F[7] = {0x1f, 0x10, 0x10, 0x1e, 0x10, 0x10, 0x10}, X[7] = {0x11, 0x11, 0x0a, 0x04, 0x0a, 0x11, 0x11},
                              S_[7] = {0x0f, 0x10, 0x10, 0x0e, 0x01, 0x01, 0x1e}, TWO[7] = {0x0e, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1f},
                              A[7] = {0x0e, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11}, B[7] = {0x1e, 0x11, 0x11, 0x1e, 0x11, 0x11, 0x1e}, E[7] = {0x1f, 0x10, 0x10, 0x1e, 0x10, 0x10, 0x1f}, D[7] = {0x1e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1e},
                              N[7] = {0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11}, W_[7] = {0x11, 0x11, 0x11, 0x15, 0x15, 0x15, 0x0a};
-    const uint8_t* const WORDS[PIC_COUNT][3] = {{P, C, PLUS}, {G, F, X}, {P, S_, TWO}, {P, C, PLUS}, {P, A, D}, {E, X, P}, {N, E, W_}, {A, B, C}};
+    if (which == PIC_SKINS) {  // the T-shirt of icons/options.svg (its 32 units at 3 texels each), the shadow, then the lines
+        constexpr float PTS[][2] = {{11, 4}, {3, 9}, {6, 16}, {10, 14}, {10, 28}, {22, 28}, {22, 14}, {26, 16}, {29, 9}, {21, 4}, {20.3f, 6.5f}, {18.5f, 8.3f}, {16, 9}, {13.5f, 8.3f}, {11.7f, 6.5f}, {11, 4}};
+        constexpr float K = 3.0f, HALF = 3.0f;
+        for (int pass = 0; pass < 2; ++pass)
+            for (int y = 6; y < VH - 6; ++y)
+                for (int x = 6; x < VW - 6; ++x) {
+                    const float off = pass == 0 ? 3.0f : 0.0f;
+                    const float u = static_cast<float>(x) + 0.5f - off - (VW - 32 * K) / 2, v = static_cast<float>(y) + 0.5f - off - (VH - 32 * K) / 2;
+                    for (size_t i = 0; i + 1 < std::size(PTS); ++i) {
+                        const float ax = PTS[i][0] * K, ay = PTS[i][1] * K, dx = PTS[i + 1][0] * K - ax, dy = PTS[i + 1][1] * K - ay;
+                        const float t = std::clamp(((u - ax) * dx + (v - ay) * dy) / (dx * dx + dy * dy), 0.0f, 1.0f);
+                        const float ex = u - ax - t * dx, ey = v - ay - t * dy;
+                        if (ex * ex + ey * ey <= HALF * HALF) px[y * W + x] = pass == 0 ? SHADOW : TEXT;
+                    }
+                }
+        return;
+    }
+    const uint8_t* const WORDS[PIC_COUNT][3] = {{P, C, PLUS}, {G, F, X}, {P, S_, TWO}, {P, C, PLUS}, {P, A, D}, {E, X, P}, {N, E, W_}, {A, B, C}, {P, C, PLUS}};
     const uint8_t* const* GLYPHS = WORDS[which < PIC_COUNT ? which : 0];
     constexpr int S = 7, GW = 5 * S, GAP = S, TW = 3 * GW + 2 * GAP;
     constexpr int X0 = (VW - TW) / 2, Y0 = (VH - 7 * S) / 2;
@@ -2366,6 +2399,7 @@ void advanced_setting_changed(uint32_t byte) {
         return;
     }
     if (language_setting_changed(byte)) return;  // (a Language row: saved there)
+    if (skins_setting_changed(byte)) return;     // (a Skins row: saved there, skins.txt)
     if (mods_setting_changed(byte)) return;      // (a Mods row: saved there, mods.txt)
     if (bug_fixes_setting_changed(byte)) {       // (a Bug Fixes row: saved with ours)
         if (!g_advanced_disabled && g_loaded) settings_save();
@@ -2534,6 +2568,7 @@ bool advanced_settings_dpad(uint32_t w, uint32_t e) {
     if (update_menu_settings_dpad(w, e, pressed)) return true;
     if (language_settings_dpad(w, e, pressed)) return true;
     if (mods_settings_dpad(w, e, pressed)) return true;
+    if (skins_settings_dpad(w, e, pressed)) return true;
     if (bug_fixes_settings_dpad(w, e, pressed)) return true;
     if ((w != ROWS_WIDGET && w != options_ui::gameplay_widget) || (pressed & 0xa000u) == 0) return false;
     // our Advanced rows: left / right step the value back / forward (the widget's cross steps it forward)
