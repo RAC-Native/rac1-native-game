@@ -153,7 +153,7 @@ every addition. None of them changes the game's state.
 | Water Reflections | Low, Medium, Medium (RT), High (RT): what Surface Detail's water mirrors. Low cube maps of the sky and the far scenery from fixed probes (one per zone of the level and body of water; nothing near, nothing that moves, never moving on its own); Medium the scene drawn again mirrored about the water at half resolution each frame (unlit, only where the water is), Ratchet and every moving object in it, the cube maps where it has nothing; Medium (RT) the reflection ray traced through the level's static world (ties, shrubs, terrain) and shaded from what it hits, at half resolution: no planar view's hole or cut and the least flicker, but no characters or objects, about 1 ms more than Medium at 5120 x 1440 on a Radeon 890M; High (RT) the same with Ratchet, the ships and every moving object traced too (see [Materials](materials.md#water-reflections), [Rendering](rendering.md#ray-tracing-phase-3-the-mobys); `water_reflections` in the preferences: 0 Low, 1 Medium, 2 Medium (RT), 3 High (RT)). The RT values are shown only with the Vulkan renderer on a GPU with ray queries and non-uniform sampled-image indexing; saved and played elsewhere (OpenGL, another GPU) they play as Medium, said once in the log | Medium |
 | Grass | Off, Low, High: the ground a level's light file tags as grass gets a fine relief of blades (Low, no geometry), and on High also a few very low layers of blades near the camera (`grass` in the preferences) | High |
 | Ambient Particles | Off, Low, High: our own dust, embers, fireflies, rain and snow on some levels, not in the original (see [Ambient particles](particles.md); `ambient_particles` in the preferences) | High |
-| Ratchet's Fur | Off, On: short fur over Ratchet's skin, on his ears, head, body and tail (`ratchet_fur` in the preferences). It shows close to the camera and fades out with the distance. No preset sets it | Off |
+| Ratchet's Fur | Off, On: short fur over Ratchet's skin, on his ears, head, body and tail (`ratchet_fur` in the preferences). It shows close to the camera and fades out with the distance. Greyed and not drawn on DirectX 12 and Metal, where it is untested (`RAC1_FUR=1` draws it there) | On |
 
 - **Graphics: Original** draws the original's picture, byte for byte the same as with every addition off, whatever the rows
   under it hold: they are hidden (the page shows the switch alone) and ignored, not reset. **Enhanced** shows them and they
@@ -233,6 +233,7 @@ Chosen for their cost at 5120 x 1440 (the GPU times in [Lighting](lighting.md): 
 | Ambient Particles | Low | High | High |
 | Water Reflections | Low | Medium | Medium |
 | Per-Pixel Lighting | Off | On | On |
+| Ratchet's Fur | Off | On | On |
 
 High: Lighting High, Dynamic Shadows, all the lights, Shadow Distance Maximum, MXAO, Sun Rays
 Low, Surface Detail, Grass and Ambient Particles High, Water Reflections Medium. Until 2026-11-02 it had GTAO and Sun Rays High (Daino: the rays too strong;
@@ -240,6 +241,9 @@ stronger ones are picked by hand); rows set to that old High now show Custom.
 
 Per-Pixel Lighting joined the presets on 2026-12-23. Preferences saved before it with Graphics: Enhanced keep it off, so their
 picture does not change and the Preset row shows Custom until a preset is chosen again.
+
+Ratchet's Fur joined the presets on 2026-12-22. Preferences saved before it with Graphics: Enhanced keep it off, so their picture
+does not change and the Preset row shows Custom until a preset is chosen again.
 
 #### Before the switch: the preferences
 
