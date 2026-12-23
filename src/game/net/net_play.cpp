@@ -1817,8 +1817,14 @@ void pump_locked() {
     // the transfer's sound reset had stopped: its cutscene waited for it, in mode 2 while the others played on, and the room
     // parted at the scene's end, 4 players on the 23/12, ticks 1380 / 1740 / 1920. It waits out the scene; the host's repair
     // stays. Not transfer_quiet's whole wait: a dialog stream in play held a newcomer out until it gave up)
+    // The state served is the join tick's, a few ticks behind this frame: a scene that ended here still ran there, so the
+    // last scene or movie frame must be 2 s past (the world's frame counter, 0x15f5cc)
     const int32_t game_mode = ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u));
-    if (lead() && g.phase == Phase::kPlaying && g.drop_in && !tx.barrier.id && game_mode != 2 && game_mode != 1 &&
+    const uint32_t world_frame = ee_read<uint32_t>(ovl_xlate_data(0x0015f5ccu));
+    static uint32_t s_scene_frame = 0;
+    if (game_mode == 2 || game_mode == 1) s_scene_frame = world_frame;
+    const bool scene_past = world_frame - s_scene_frame > 120u;
+    if (lead() && g.phase == Phase::kPlaying && g.drop_in && !tx.barrier.id && scene_past &&
         g.resync_tick < 0 && !g.lockstep->holding() && g.room_end_why.empty() &&
         std::none_of(g.joins.begin(), g.joins.end(), [](const auto& j) { return !j.done; })) {
         for (const auto& [key, request] : g.requests) {
