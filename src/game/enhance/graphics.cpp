@@ -81,6 +81,8 @@ constexpr uint32_t GFX = 0x000f2000u;
 constexpr uint32_t VALUES = GFX;              // the settings' real values, one byte each (by Setting)
 constexpr uint32_t STEPS = GFX + 0x20;        // the Graphics page's shown rows' step bytes (the settings widget writes them)
 constexpr uint32_t DSTEPS = GFX + 0x30;       // the Display page's
+constexpr uint32_t PIXEL_NAME = GFX + 0x40;   // the Per-Pixel Lighting row's name and help (made at each lookup, as STRINGS': those are full)
+constexpr uint32_t PIXEL_HELP = GFX + 0x80;   // (..0xf0)
 constexpr uint32_t POP_ENTRIES = GFX + 0x100;  // the popup's list entries (0xc each)
 constexpr uint32_t POP_HELP = GFX + 0x140;    // its help label's texts
 constexpr uint32_t POP_PICTURES = GFX + 0x160;  // its picture's images (sector, count)
@@ -161,7 +163,7 @@ enum : uint32_t { PIC_GFX = 1, PIC_ORIGINAL = 2, PIC_MODERN = 3 };  // (advanced
 // S_GPU: the GPU row, the choice kept by name and UUID (State::gpu_name), never in the EE bytes (after S_PRESET: the RAM hashes);
 // 1 Medium, 2 High, 3 Original (LIGHTING_ORIGINAL, #138: the original's lighting under the effects) - until the switch, 0 was
 // Original and 1..3 Low..High)
-enum Setting : uint32_t { S_DISPLAY, S_MONITOR, S_WINDOW, S_SCALE, S_ASPECT, S_FIT, S_LOD, S_FOV, S_VSYNC, S_CAP, S_LIGHTING, S_DYN_SHADOWS, S_SEC_LIGHTS, S_SHADOW_DIST, S_AO, S_MIPS, S_SHADOW_STR, S_SUN_RAYS, S_AO_STR, S_HUD, S_RENDERER, S_SURFACE, S_PARTICLES, S_GRASS, S_WREFL, S_GFX, S_PRESET, S_GPU, S_DETAIL_LAYERS, S_GRID_MENUS, S_FUR, S_COUNT };
+enum Setting : uint32_t { S_DISPLAY, S_MONITOR, S_WINDOW, S_SCALE, S_ASPECT, S_FIT, S_LOD, S_FOV, S_VSYNC, S_CAP, S_LIGHTING, S_DYN_SHADOWS, S_SEC_LIGHTS, S_SHADOW_DIST, S_AO, S_MIPS, S_SHADOW_STR, S_SUN_RAYS, S_AO_STR, S_HUD, S_RENDERER, S_SURFACE, S_PARTICLES, S_GRASS, S_WREFL, S_GFX, S_PRESET, S_GPU, S_DETAIL_LAYERS, S_GRID_MENUS, S_FUR, S_PIXEL_LIGHT, S_COUNT };
 static_assert(S_COUNT <= 0x20, "the settings' values end where the step bytes begin");
 constexpr int LIGHTING_ORIGINAL = 3;  // the Lighting row's Original: the modern lighting's sun off (mrp_lighting.cpp g_lighting_original)
 constexpr float SHADOW_DISTS[] = {40.0f, 80.0f, 140.0f, 0.0f};  // Low, Medium, High, Maximum (0: as far as the cascades reach)
@@ -187,13 +189,13 @@ constexpr uint32_t SIZE_COUNT = sizeof(SIZES) / sizeof(Size);
 // at 2048, all the lights, GTAO at half resolution, Low rays; High the maps at 4096, dynamic shadows, MXAO, Low rays (High's were
 // too strong: Daino, 2026-11-02 - stronger by hand), High materials, grass and particles. Water Reflections: Low the cube map, Medium
 // and High the planar view (its cost: docs/materials.md#water-reflections)
-constexpr Setting PRESET_ROWS[] = {S_LIGHTING, S_SHADOW_STR, S_SHADOW_DIST, S_DYN_SHADOWS, S_SEC_LIGHTS, S_AO, S_AO_STR, S_SUN_RAYS, S_SURFACE, S_GRASS, S_PARTICLES, S_WREFL};
+constexpr Setting PRESET_ROWS[] = {S_LIGHTING, S_SHADOW_STR, S_SHADOW_DIST, S_DYN_SHADOWS, S_SEC_LIGHTS, S_AO, S_AO_STR, S_SUN_RAYS, S_SURFACE, S_GRASS, S_PARTICLES, S_WREFL, S_PIXEL_LIGHT};
 constexpr int PRESET_COUNT = 3;  // (and Custom, 3: the rows match none)
 constexpr int PRESETS[PRESET_COUNT][sizeof(PRESET_ROWS) / sizeof(Setting)] = {
-    // light  strength  distance       dynamic  secondary   AO           AO int.  rays     surface  grass  particles  reflections
-    {0,       2,        1,  /* 80 */   0,       1,          0,           2,       0,       1,       0,     1,         0},  // Low
-    {1,       2,        2,  /* 140 */  0,       2,          5,  /* GTAO 1/2 */ 2, 1,     1,       1,     2,         1},  // Medium
-    {2,       2,        3,  /* max */  1,       2,          9,  /* MXAO */     2, 1,     2,       2,     2,         1},  // High
+    // light  strength  distance       dynamic  secondary   AO           AO int.  rays     surface  grass  particles  reflections  per pixel
+    {0,       2,        1,  /* 80 */   0,       1,          0,           2,       0,       1,       0,     1,         0,           0},  // Low
+    {1,       2,        2,  /* 140 */  0,       2,          5,  /* GTAO 1/2 */ 2, 1,     1,       1,     2,         1,           1},  // Medium
+    {2,       2,        3,  /* max */  1,       2,          9,  /* MXAO */     2, 1,     2,       2,     2,         1,           1},  // High
 };
 constexpr int PRESET_DEFAULT = 2;  // (the rows' values before any choice: High, what Graphics: Enhanced first shows)
 
@@ -474,12 +476,14 @@ enum : int { P_DISPLAY, P_GRAPHICS, PAGE_COUNT };
 // Two ids after the visible value strings. All 96 Graphics text ids are taken.
 constexpr int32_t DETAIL_FIRST = VALUE_FIRST + PAGE_COUNT * VISIBLE;
 constexpr int32_t T_DETAIL = DETAIL_FIRST - TEXT_FIRST, H_DETAIL = T_DETAIL + 1, T_GRID_MENUS = T_DETAIL + 2, H_GRID_MENUS = T_DETAIL + 3, T_FUR = T_DETAIL + 4, H_FUR = T_DETAIL + 5;
+constexpr int32_t T_PIXEL = T_DETAIL + 6, H_PIXEL = T_DETAIL + 7;
 constexpr int32_t EXTRA_TEXTS = 3;  // (Detail layers' two and HD Menus' help in the page's strings; its name: GRID_NAME)
 // (the HD Menus row's name: the restart popup's block's spare end, the page's strings being full)
 constexpr uint32_t GRID_NAME = R_STRINGS + R_OFFSETS[RT_COUNT];
 static_assert(R_OFFSETS[RT_COUNT] + 0x40 <= 0x300);
-static_assert(DETAIL_FIRST + 6 <= RT_FIRST);
+static_assert(DETAIL_FIRST + 8 <= RT_FIRST);
 static_assert(FUR_NAME + 0x60 <= STRINGS && FUR_HELP + STRING_SIZE <= R_STRINGS);
+static_assert(PIXEL_HELP + STRING_SIZE <= POP_ENTRIES);
 constexpr const char* DETAIL_TEXTS[][2] = {
     {"Detail layers", "Show locally generated texture details after restart."},
     {"Detail layers", "Show locally generated texture details after restart."},
@@ -518,6 +522,20 @@ static_assert([] {
         if (std::char_traits<char>::length(t[0]) >= 0x60 || std::char_traits<char>::length(t[1]) >= STRING_SIZE) return false;
     return true;
 }(), "a Ratchet's Fur text is longer than its string");
+// The Per-Pixel Lighting row (mrp_lighting.h g_pixel_light)
+constexpr const char* PIXEL_TEXTS[][2] = {
+    {"Per-Pixel Lighting", "Light turns smoothly over models, without showing their triangles. Costs more."},
+    {"Per-Pixel Lighting", "Light turns smoothly over models, without showing their triangles. Costs more."},
+    {"Lumiere par pixel", "Une lumiere plus douce sur les modeles, sans montrer leurs triangles. Plus couteux."},
+    {"Licht pro Pixel", "Weicheres Licht auf den Modellen, ohne sichtbare Dreiecke. Kostet mehr."},
+    {"Luz por pixel", "Luz m\x84s suave en los modelos, sin mostrar sus triangulos. Cuesta m\x84s."},
+    {"Luce per pixel", "Luce morbida sui modelli, senza mostrarne i triangoli. Costa di pi\xa5."},
+};
+static_assert([] {
+    for (auto& t : PIXEL_TEXTS)
+        if (std::char_traits<char>::length(t[0]) >= 0x40 || std::char_traits<char>::length(t[1]) >= STRING_SIZE) return false;
+    return true;
+}(), "a Per-Pixel Lighting text is longer than its string");
 // The Display page (0): the renderer, the window, the picture, the view, the detail
 constexpr Row DISPLAY_ROWS[] = {
     {S_RENDERER, T_RENDERER, H_RENDERER},    {S_GPU, T_GPU, H_GPU},
@@ -532,7 +550,7 @@ constexpr Row GRAPHICS_ROWS[] = {
     {S_GFX, T_GRAPHICS, H_GFX},              {S_PRESET, T_PRESET, H_PRESET},
     {S_LIGHTING, T_LIGHTING, H_LIGHTING},    {S_SHADOW_STR, T_SHADOW_STR, H_SHADOW_STR},       {S_SHADOW_DIST, T_SHADOW_DIST, H_SHADOW_DIST},     {S_DYN_SHADOWS, T_DYN_SHADOWS, H_DYN_SHADOWS},
     {S_SEC_LIGHTS, T_SEC_LIGHTS, H_SEC_LIGHTS},   {S_AO, T_AO, H_AO},   {S_AO_STR, T_AO_STR, H_AO_STR},   {S_SUN_RAYS, T_SUN_RAYS, H_SUN_RAYS},
-    {S_SURFACE, T_SURFACE, H_SURFACE},
+    {S_SURFACE, T_SURFACE, H_SURFACE},       {S_PIXEL_LIGHT, T_PIXEL, H_PIXEL},
     {S_WREFL, T_WREFL, H_WREFL},
     {S_GRASS, T_GRASS, H_GRASS},
     {S_PARTICLES, T_PARTICLES, H_PARTICLES},
@@ -635,7 +653,7 @@ struct State : PageState {
 // orig: (none) — enhancement: the number of values of a setting
 uint32_t value_count(Setting s) {
     switch (s) {
-        case S_FUR: case S_GRID_MENUS: case S_DETAIL_LAYERS: case S_DISPLAY: case S_FIT: case S_VSYNC: case S_DYN_SHADOWS: case S_MIPS: case S_GFX: return 2;
+        case S_FUR: case S_PIXEL_LIGHT: case S_GRID_MENUS: case S_DETAIL_LAYERS: case S_DISPLAY: case S_FIT: case S_VSYNC: case S_DYN_SHADOWS: case S_MIPS: case S_GFX: return 2;
         case S_RENDERER:  // OpenGL, Vulkan, DirectX 12 (Windows)
 #if defined(RAC1_HAVE_D3D12)
             return 3;
@@ -755,6 +773,7 @@ void additions_apply(const int* v, bool on, bool env) {
     if (ours("RAC1_GRASS")) g_grass = on ? v[S_GRASS] : 0;
     if (ours("RAC1_FUR")) g_fur = on ? v[S_FUR] : 0;
     if (ours("RAC1_WATER_REFLECTIONS")) g_water_reflections = on ? v[S_WREFL] + 1 : 0;
+    if (ours("RAC1_PIXEL_LIGHT")) g_pixel_light = v[S_PIXEL_LIGHT];  // (acts only with the modern lighting on)
     if (ours("RAC1_SHADOW_STRENGTH")) g_shadow_strength = SHADOW_STRS[v[S_SHADOW_STR]];
     if (ours("RAC1_AO_INTENSITY")) g_ao_intensity = AO_STRS[v[S_AO_STR]];
     gs_.live_enh = on;
@@ -771,6 +790,7 @@ void rows_from_live(int* v, const Additions& a) {
     v[S_AO] = std::clamp(a.ao, 0, static_cast<int>(value_count(S_AO)) - 1);
     v[S_SUN_RAYS] = std::clamp(a.rays, 0, 3);
     v[S_SURFACE] = std::clamp(a.surface, 0, 2);
+    v[S_PIXEL_LIGHT] = g_pixel_light != 0 ? 1 : 0;
     v[S_PARTICLES] = std::clamp(a.particles, 0, 2);
     v[S_GRASS] = std::clamp(a.grass, 0, 2);
     v[S_FUR] = a.fur != 0 ? 1 : 0;
@@ -847,7 +867,7 @@ bool prefs_read(const std::filesystem::path& path) {
     if (f == nullptr) return false;
     char key[64];
     int old_lighting = -1;
-    bool seen_graphics = false, seen_quality = false;
+    bool seen_graphics = false, seen_quality = false, seen_pixel = false;
     char renderer[32] = {};  // ("" when there is no `renderer` line: a file from before 0.5.0)
     while (std::fscanf(f, "%63s", key) == 1) {
         int a = 0, b = 0;
@@ -930,6 +950,7 @@ bool prefs_read(const std::filesystem::path& path) {
         else if (std::strcmp(key, "sun_rays") == 0 && a >= 0 && a < 3) gs_.value[S_SUN_RAYS] = a == 0 ? 0 : a + 1;  // (until 0.4.x: Off, Low, High - Low is Medium now)
         else if (std::strcmp(key, "sun_rays_quality") == 0 && a >= 0 && a < 4) gs_.value[S_SUN_RAYS] = a;
         else if (std::strcmp(key, "surface_detail") == 0 && a >= 0 && a < 3) gs_.value[S_SURFACE] = a;
+        else if (std::strcmp(key, "pixel_lighting") == 0) gs_.value[S_PIXEL_LIGHT] = a == 1, seen_pixel = true;
         else if (std::strcmp(key, "shadow_strength") == 0) gs_.value[S_SHADOW_STR] = nearest(SHADOW_STRS, a);
         else if (std::strcmp(key, "ao_intensity") == 0) gs_.value[S_AO_STR] = nearest(AO_STRS, a);
         else if (std::strcmp(key, "ambient_particles") == 0 && a >= 0 && a < 3) gs_.value[S_PARTICLES] = a;
@@ -958,6 +979,12 @@ bool prefs_read(const std::filesystem::path& path) {
             if (old_lighting != 0 && !seen_quality) gs_.value[S_LIGHTING] = old_lighting - 1;
         }
         gs_.dirty = true;  // (written again in the new form at the first frame)
+    }
+    // a file from before Per-Pixel Lighting: Graphics: Enhanced keeps the picture it had (off: the preset then shows Custom until one
+    // is chosen again); Original, which does not use it, keeps the preset its rows are at
+    if (!seen_pixel) {
+        gs_.value[S_PIXEL_LIGHT] = 1;
+        if (gs_.value[S_GFX] != 0 || preset_of(gs_.value) == PRESET_COUNT) gs_.value[S_PIXEL_LIGHT] = 0;
     }
     return true;
 }
@@ -1001,13 +1028,13 @@ void prefs_write() {
     {
         const int* v = gs_.value;
         static constexpr const char* kFormat =
-            "display %d\nmonitor %s\nwindow %d %d\nrender_scale %d\naspect %d\nfit %d\nlod %d\nfov %d\nvsync %d\nfps_cap %d\nlighting %d\ndynamic_shadows %d\nsecondary_lights %d\nshadow_distance %d\nambient_occlusion %d\ntexture_detail %d\nshadow_strength %d\nsun_rays_quality %d\nao_intensity %d\nambient_particles %d\nhud %d\nrenderer %s\nrenderer_set %d\nsurface_detail %d\ngrass %d\nwater_reflections %d\ngraphics %d\nlighting_quality %d\ndetail_layers %d\ngrid_menus %d\nratchet_fur %d\n";
+            "display %d\nmonitor %s\nwindow %d %d\nrender_scale %d\naspect %d\nfit %d\nlod %d\nfov %d\nvsync %d\nfps_cap %d\nlighting %d\ndynamic_shadows %d\nsecondary_lights %d\nshadow_distance %d\nambient_occlusion %d\ntexture_detail %d\nshadow_strength %d\nsun_rays_quality %d\nao_intensity %d\nambient_particles %d\nhud %d\nrenderer %s\nrenderer_set %d\nsurface_detail %d\ngrass %d\nwater_reflections %d\ngraphics %d\nlighting_quality %d\ndetail_layers %d\ngrid_menus %d\nratchet_fur %d\npixel_lighting %d\n";
         // (`lighting` as the versions before the switch read it: 0 Original, 1..3 Low..High; Lighting: Original their Original)
         const int old_lighting = v[S_GFX] != 0 && v[S_LIGHTING] != LIGHTING_ORIGINAL ? v[S_LIGHTING] + 1 : 0;
         auto format = [&](char* out, size_t n) {
             return std::snprintf(out, n, kFormat, v[S_DISPLAY], gs_.monitor_name.c_str(), gs_.win_w, gs_.win_h, SCALES[v[S_SCALE]], v[S_ASPECT], v[S_FIT], v[S_LOD], FOVS[v[S_FOV]], v[S_VSYNC], CAPS[v[S_CAP]], old_lighting, v[S_DYN_SHADOWS],
                      v[S_SEC_LIGHTS], v[S_SHADOW_DIST], v[S_AO], v[S_MIPS], SHADOW_STRS[v[S_SHADOW_STR]], v[S_SUN_RAYS], AO_STRS[v[S_AO_STR]], v[S_PARTICLES], v[S_HUD], gs_.renderer_auto ? "auto" : v[S_RENDERER] == 2 ? "d3d12" : v[S_RENDERER] != 0 ? "vulkan" : "opengl", gs_.renderer_set ? 1 : 0, v[S_SURFACE], v[S_GRASS], v[S_WREFL],
-                     v[S_GFX], v[S_LIGHTING], v[S_DETAIL_LAYERS], v[S_GRID_MENUS], v[S_FUR]);
+                     v[S_GFX], v[S_LIGHTING], v[S_DETAIL_LAYERS], v[S_GRID_MENUS], v[S_FUR], v[S_PIXEL_LIGHT]);
         };
         // (through a temporary file: a crash or a full disk never leaves the preferences half written)
         const int len = format(nullptr, 0);
@@ -1170,7 +1197,7 @@ std::string value_text(Setting s) {
             const int p = preset_of(gs_.value);
             return t[p >= PRESET_COUNT ? T_CUSTOM : T_LOW + p];
         }
-        case S_FUR: case S_GRID_MENUS: case S_DETAIL_LAYERS: case S_DYN_SHADOWS: return t[v != 0 ? T_ON : T_OFF];
+        case S_FUR: case S_PIXEL_LIGHT: case S_GRID_MENUS: case S_DETAIL_LAYERS: case S_DYN_SHADOWS: return t[v != 0 ? T_ON : T_OFF];
         case S_SEC_LIGHTS: return t[v == 0 ? T_OFF : v == 1 ? T_SEC_GAME : T_SEC_ALL];
         case S_SHADOW_DIST: return t[T_LOW + v];
         case S_SUN_RAYS: return t[v == 0 ? T_OFF : T_LOW + v - 1];
@@ -1507,6 +1534,7 @@ static std::string graphics_label(int32_t key) {
     const auto lang = std::min(lwu(0x0015ed88), 5u);
     if (key == T_GRID_MENUS || key == H_GRID_MENUS) return GRID_TEXTS[lang][key == H_GRID_MENUS];
     if (key == T_FUR || key == H_FUR) return FUR_TEXTS[lang][key == H_FUR];
+    if (key == T_PIXEL || key == H_PIXEL) return PIXEL_TEXTS[lang][key == H_PIXEL];
     if (key == T_DETAIL || key == H_DETAIL) return DETAIL_TEXTS[lang][key == H_DETAIL];
     if (key == H_RENDERER) return renderer_help();
     if (key == H_GPU) return gpu_help();
@@ -1574,6 +1602,11 @@ uint32_t graphics_text(int32_t id) {
         const bool help = id == TEXT_FIRST + H_FUR;
         ee_put_text(help ? FUR_HELP : FUR_NAME, graphics_label(id - TEXT_FIRST), help ? STRING_SIZE : 0x60);
         return help ? FUR_HELP : FUR_NAME;
+    }
+    if (id == TEXT_FIRST + T_PIXEL || id == TEXT_FIRST + H_PIXEL) {  // (their own place, PIXEL_NAME)
+        const bool help = id == TEXT_FIRST + H_PIXEL;
+        ee_put_text(help ? PIXEL_HELP : PIXEL_NAME, graphics_label(id - TEXT_FIRST), help ? STRING_SIZE : 0x40);
+        return help ? PIXEL_HELP : PIXEL_NAME;
     }
     if (id >= DETAIL_FIRST && id < DETAIL_FIRST + 4) {
         s = graphics_label(id - TEXT_FIRST);

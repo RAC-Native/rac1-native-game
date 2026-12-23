@@ -1216,6 +1216,11 @@ smooth out float vFurLen;
 smooth out vec3 vFurFlow;
 FUR_VERTEX
 #endif
+#ifdef SH_PIXEL  // (the lighting per pixel, docs/lighting.md: the normal in the record's space and in the world, the vertex's own colour)
+smooth out vec3 vNormal;
+smooth out vec3 vShNormal;
+noperspective out vec3 vTint;
+#endif
 
 vec4 joint_row(uint j, int r, int first, int count) {
     return int(j) < count ? J[(first + int(j)) * 4 + r] : vec4(0.0);
@@ -1309,6 +1314,12 @@ void main() {
         vColorNoKey = vec4(cn) / 255.0;
     }
 #endif
+#ifdef SH_PIXEL
+    vNormal = len2 > 0.0 ? n.xyz * qn : vec3(0.0);
+    vec4 nc = mat4(P.clip[0], P.clip[1], P.clip[2], P.clip[3]) * vec4(vNormal, 0.0);
+    vShNormal = uShOn != 0 ? (uShInvView * vec4(nc.x / uShProj.x, nc.y / uShProj.y, -nc.w, 0.0)).xyz : vec3(0.0);  // (as sh_clip's point, a direction)
+    vTint = vec3(aRgba.rgb) / 128.0;
+#endif
 
     // the VU1 program (micro 0x22d, mrp::vu1_vertex / kick_triangles)
     precise vec4 p = P.rows[3];
@@ -1371,6 +1382,8 @@ void main() {
 }
 )";
 
+#include "mrp_pixel_light_glsl.inc"
+
 // the GS's texture functions and alpha test (as runtime/gs/gs_draw.cpp's), the texture level by the
 // GS's rule from Q (TEX1 LCM / L / K, MXL) or the GPU's trilinear choice over every mip
 const char* kFs = R"(#version 460 core
@@ -1390,6 +1403,13 @@ uniform sampler3D uFurVol;  // the hairs (rac::fur::hair_volume)
 uniform vec4 uFurLook;  // the colour at the root, at the tip, its variation; w how much of the fur is there (far away: less)
 FUR_FRAGMENT
 #endif
+#ifdef SH_PIXEL
+smooth in vec3 vNormal;
+smooth in vec3 vShNormal;
+noperspective in vec3 vTint;
+struct Part { vec4 clip[4]; vec4 rows[4]; vec4 light[8]; vec4 sub; ivec4 info; };  // (the vertex shader's)
+layout(std430, binding = 1) readonly buffer Parts { Part parts[]; };
+#endif
 uniform sampler2DArray uTex;
 uniform int uTme, uAte, uAtst, uAref, uAfail, uMipMode, uShade, uFge;
 // a batch with Z writes whose alpha test's fail mode writes one of colour / Z only (AFAIL FB_ONLY / RGB_ONLY / ZB_ONLY) is
@@ -1397,6 +1417,13 @@ uniform int uTme, uAte, uAtst, uAref, uAfail, uMipMode, uShade, uFge;
 uniform int uPass;
 uniform vec3 uFogCol;    // FOGCOL (the GS register), 0..1
 )" RAC1_SHADOW_FS R"(
+#ifdef SH_PIXEL
+)"
+// (the lights per pixel, Options > Graphics > Per-Pixel Lighting: the engine's src/rac/scene/shaders/model_light.glsl, made a string by
+// CMakeLists.txt, then the record's; gen_vk_shaders.py takes the same two texts for Vulkan)
+#include <model_light_glsl.inc>
+RAC1_MOBY_PIXEL_FS R"(
+#endif
 out vec4 FragColor;
 void main() {
 #ifdef SH_FUR
@@ -1406,8 +1433,15 @@ void main() {
     sh_prepare();
     vec4 c = vColor;
 #ifdef SH_SPLIT
+#ifdef SH_PIXEL
+    vec3 c_nokey = vColorNoKey.rgb;
+    px_light(c.rgb, c_nokey);
+    vec3 c_game = c.rgb;
+    c.rgb = sh_apply_split(c.rgb, c_nokey);
+#else
     vec3 c_game = c.rgb;  // (the game's colour: an emissive texel's, sh_emissive)
     c.rgb = sh_apply_split(c.rgb, vColorNoKey.rgb);  // the key light's term where the sun is hidden
+#endif
     // (the mobys keep the game's point lights - the record's third direction, per vertex: small meshes, and the effects'
     // shells - explosions - are coloured by them; the world takes them per pixel, sh_points). Ours (placed by hand, per
     // class, the emitters) per pixel as the world's: sh_points_moby leaves the game's out (#110)
@@ -1488,12 +1522,15 @@ GLuint g_prog = 0, g_tf_prog = 0;
 // the modern lighting's variant (SH_SPLIT: the colour without the key light too, a varying more): only while the lighting is
 // on, so that the original's program - its interpolation - stays as it was
 GLuint g_prog_split = 0;
+// the same with the lights per pixel (SH_PIXEL, Per-Pixel Lighting): made when first asked for
+GLuint g_prog_pixel = 0;
+bool g_prog_pixel_tried = false;
 GLuint g_ssbo[4] = {}, g_indirect = 0, g_tf_buf = 0;
 GLuint g_samplers[2][16] = {};  // [mip mode][sampler bits]
 struct Loc {
     GLint mode, proj, offset, frame, xyoff, tex, tme, ate, atst, aref, afail, mip, shade, fogmin, fge, fogcol, pass;
     ShadowLocs sh;  // (the modern lighting, mrp_lighting.h)
-} g_loc{}, g_tf_loc{}, g_loc_split{};
+} g_loc{}, g_tf_loc{}, g_loc_split{}, g_loc_pixel{};
 // orig: (none) — enhancement: the fur's shells' programs (fur.h; [1] with the modern lighting's variant), made at the first
 // furred draw; 0 when one did not build
 struct FurProg {
@@ -1506,7 +1543,8 @@ constexpr GLint kFurUnit = 17;  // the hairs' volume's texture unit (the world's
 GLuint g_fur_volume = 0;
 // orig: (host) the draw's program and locations swapped for the lighting's variant while it is on (restored at the scope's end)
 struct SplitScope {
-    bool on = false;
+    GLuint* prog = nullptr;  // (the variant's, null: the original's program)
+    Loc* loc = nullptr;
     SplitScope();
     ~SplitScope();
 };
@@ -1598,6 +1636,34 @@ FurProg& fur_prog(bool split) {
     return p;
 }
 
+// orig: (host) a variant of the mobys' program: the same shaders after `defines` (0: it did not link, the mobys drawn without it)
+GLuint variant_prog(const char* defines, const char* what) {
+    auto with = [defines](const char* src) {
+        std::string t = src;
+        const std::string v = "#version 460 core\n";
+        if (t.compare(0, v.size(), v) == 0) t.insert(v.size(), defines);
+        return t;
+    };
+    const std::string vss = with(kVs), fss = with(kFs);
+    const GLuint v3 = compile(GL_VERTEX_SHADER, vss.c_str()), f3 = compile(GL_FRAGMENT_SHADER, fss.c_str());
+    GLuint p = glCreateProgram();
+    glAttachShader(p, v3);
+    glAttachShader(p, f3);
+    glLinkProgram(p);
+    GLint ok = 0;
+    glGetProgramiv(p, GL_LINK_STATUS, &ok);
+    if (!ok) {
+        char log[8192];
+        glGetProgramInfoLog(p, sizeof log, nullptr, log);
+        std::fprintf(stderr, "[mrp] the mobys' %s program did not link, the mobys drawn without it: %s\n", what, log);
+        glDeleteProgram(p);
+        p = 0;
+    }
+    glDeleteShader(v3);
+    glDeleteShader(f3);
+    return p;
+}
+
 bool init_gl() {
     if (g_prog != 0) return true;
     p_multi_draw_elements_indirect = reinterpret_cast<PfnMultiDrawElementsIndirect>(glfwGetProcAddress("glMultiDrawElementsIndirect"));
@@ -1623,30 +1689,8 @@ bool init_gl() {
         return false;
     }
     g_loc = locs(g_prog);
-    {  // the lighting's variant
-        auto split = [](const char* src) {
-            std::string t = src;
-            const std::string v = "#version 460 core\n";
-            if (t.compare(0, v.size(), v) == 0) t.insert(v.size(), "#define SH_SPLIT 1\n#define SH_MOBY 1\n");  // (SH_MOBY: no reflections of the last frame on a moby, sh_material)
-            return t;
-        };
-        const std::string vss = split(kVs), fss = split(kFs);
-        const GLuint v3 = compile(GL_VERTEX_SHADER, vss.c_str()), f3 = compile(GL_FRAGMENT_SHADER, fss.c_str());
-        g_prog_split = glCreateProgram();
-        glAttachShader(g_prog_split, v3);
-        glAttachShader(g_prog_split, f3);
-        glLinkProgram(g_prog_split);
-        GLint ok3 = 0;
-        glGetProgramiv(g_prog_split, GL_LINK_STATUS, &ok3);
-        if (!ok3) {
-            char log[8192];
-            glGetProgramInfoLog(g_prog_split, sizeof log, nullptr, log);
-            std::fprintf(stderr, "[mrp] the mobys' modern lighting program did not link, the mobys drawn without it: %s\n", log);
-            g_prog_split = 0;
-        } else {
-            g_loc_split = locs(g_prog_split);
-        }
-    }
+    g_prog_split = variant_prog("#define SH_SPLIT 1\n#define SH_MOBY 1\n", "modern lighting");  // (SH_MOBY: no reflections of the last frame on a moby, sh_material)
+    if (g_prog_split != 0) g_loc_split = locs(g_prog_split);
     // the shader check's program: the same vertex shader, its outputs captured
     const GLuint vs2 = compile(GL_VERTEX_SHADER, kVs);
     g_tf_prog = glCreateProgram();
@@ -1704,7 +1748,7 @@ struct MobyVkPush {
 static_assert(sizeof(MobyVkPush) == 112);
 
 struct MobyVkPipeKey {
-    bool split_prog = false;
+    uint8_t split_prog = 0;  // (0 the original's shaders, 1 the modern lighting's, 2 those with the lights per pixel)
     bool fur = false;  // (the fur's shells, fur.h)
     bool caster = false;
     bool depth_clamp = false;
@@ -1732,6 +1776,8 @@ struct MobyVkState {
     VkShaderModule split_fs = VK_NULL_HANDLE;
     std::array<VkShaderModule, 4> fur{};  // the fur's shells' (fur.h): vs, fs, the lighting's variant's; made at the first furred draw
     vk::GpuImage fur_volume{};            // rac::fur::hair_volume, an array of its slices
+    VkShaderModule pixel_vs = VK_NULL_HANDLE;
+    VkShaderModule pixel_fs = VK_NULL_HANDLE;
     std::vector<std::pair<MobyVkPipeKey, VkPipeline>> pipes;
     vk::RingAlloc joints_alloc{};
     vk::RingAlloc parts_alloc{};
@@ -1762,6 +1808,8 @@ void moby_vk_shutdown() {
     if (g_vk_moby.split_fs != VK_NULL_HANDLE) vkDestroyShaderModule(dev, g_vk_moby.split_fs, nullptr);
     for (VkShaderModule m : g_vk_moby.fur)
         if (m != VK_NULL_HANDLE) vkDestroyShaderModule(dev, m, nullptr);
+    if (g_vk_moby.pixel_vs != VK_NULL_HANDLE) vkDestroyShaderModule(dev, g_vk_moby.pixel_vs, nullptr);
+    if (g_vk_moby.pixel_fs != VK_NULL_HANDLE) vkDestroyShaderModule(dev, g_vk_moby.pixel_fs, nullptr);
     if (g_vk_moby.pipe_layout != VK_NULL_HANDLE) vkDestroyPipelineLayout(dev, g_vk_moby.pipe_layout, nullptr);
     if (g_vk_moby.set_layout != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(dev, g_vk_moby.set_layout, nullptr);
     const bool reg = g_vk_moby.shutdown_reg;
@@ -1819,6 +1867,8 @@ bool init_vk() {
     g_vk_moby.fs = vk::create_shader_module(vk::shaders::kMrpMobyFs, sizeof(vk::shaders::kMrpMobyFs));
     g_vk_moby.split_vs = vk::create_shader_module(vk::shaders::kMrpMobySplitVs, sizeof(vk::shaders::kMrpMobySplitVs));
     g_vk_moby.split_fs = vk::create_shader_module(vk::shaders::kMrpMobySplitFs, sizeof(vk::shaders::kMrpMobySplitFs));
+    g_vk_moby.pixel_vs = vk::create_shader_module(vk::shaders::kMrpMobyPixelVs, sizeof(vk::shaders::kMrpMobyPixelVs));
+    g_vk_moby.pixel_fs = vk::create_shader_module(vk::shaders::kMrpMobyPixelFs, sizeof(vk::shaders::kMrpMobyPixelFs));
     g_vk_moby.inited = true;
     return true;
 }
@@ -1829,8 +1879,8 @@ VkPipeline get_moby_vk_pipeline(const MobyVkPipeKey& key) {
     }
     vk::GraphicsPipelineDesc desc{};
     desc.layout = g_vk_moby.pipe_layout;
-    desc.vs = key.split_prog ? g_vk_moby.split_vs : g_vk_moby.vs;
-    desc.fs = key.split_prog ? g_vk_moby.split_fs : g_vk_moby.fs;
+    desc.vs = key.split_prog == 2 ? g_vk_moby.pixel_vs : key.split_prog != 0 ? g_vk_moby.split_vs : g_vk_moby.vs;
+    desc.fs = key.split_prog == 2 ? g_vk_moby.pixel_fs : key.split_prog != 0 ? g_vk_moby.split_fs : g_vk_moby.fs;
     if (key.fur) {
         desc.vs = g_vk_moby.fur[key.split_prog ? 2 : 0];
         desc.fs = g_vk_moby.fur[key.split_prog ? 3 : 1];
@@ -2963,17 +3013,22 @@ void fill_common_vk_push(MobyVkPush& push, const gs::Viewport* vp) {
 }
 
 SplitScope::SplitScope() {
-    if (!vk::is_active() && mrp_lighting_active() && g_prog_split != 0) {
-        on = true;
-        std::swap(g_prog, g_prog_split);
-        std::swap(g_loc, g_loc_split);
+    if (vk::is_active() || !mrp_lighting_active()) return;
+    if (g_pixel_light != 0 && !g_prog_pixel_tried) {
+        g_prog_pixel_tried = true;
+        g_prog_pixel = variant_prog("#define SH_SPLIT 1\n#define SH_MOBY 1\n#define SH_PIXEL 1\n", "per-pixel lighting");
+        if (g_prog_pixel != 0) g_loc_pixel = locs(g_prog_pixel);
     }
+    if (g_pixel_light != 0 && g_prog_pixel != 0) prog = &g_prog_pixel, loc = &g_loc_pixel;
+    else if (g_prog_split != 0) prog = &g_prog_split, loc = &g_loc_split;
+    if (prog == nullptr) return;
+    std::swap(g_prog, *prog);
+    std::swap(g_loc, *loc);
 }
 SplitScope::~SplitScope() {
-    if (on) {
-        std::swap(g_prog, g_prog_split);
-        std::swap(g_loc, g_loc_split);
-    }
+    if (prog == nullptr) return;
+    std::swap(g_prog, *prog);
+    std::swap(g_loc, *loc);
 }
 
 void set_batch_push(MobyVkPush& push, const Key& k) {
@@ -3118,12 +3173,12 @@ void draw_batches(int win_w, int win_h, const gs::Viewport* vp, bool shadows = f
         if (!g_mrp_moby_keep_scissor) vk::set_scissor(false);
         bool cur_depth_clamp = (F.mode == 1 || rt != 0);
         const int mm = g_mrp_moby_mip != 0 ? 1 : 0;
-        const bool split_prog = mrp_lighting_active();
+        const uint8_t split_prog = !mrp_lighting_active() ? 0 : g_pixel_light != 0 ? 2 : 1;
         const uint64_t pl = reinterpret_cast<uint64_t>(g_vk_moby.pipe_layout);
         bool light_off = !(F.mode == 0 && g_rt_draw == nullptr);
         auto bind_light = [&] {
             if (light_off) mrp_lighting_vk_bind_off(pl);
-            else mrp_lighting_vk_bind_receiver(pl, false, split_prog);
+            else mrp_lighting_vk_bind_receiver(pl, false, split_prog != 0);
         };
 
         vk::ensure_rendering();
@@ -3342,7 +3397,7 @@ void draw_batches(int win_w, int win_h, const gs::Viewport* vp, bool shadows = f
     furred.clear();
     auto draw_furred = [&] {
         if (furred.empty()) return;
-        draw_fur(furred, split_scope.on, win_w, win_h, vp);
+        draw_fur(furred, split_scope.prog != nullptr, win_w, win_h, vp);
         furred.clear();
         glUseProgram(g_prog);
         have = false;  // (the state of the batches is set again)
@@ -3549,7 +3604,7 @@ void draw_casters(const float* light_vp, const float* sphere, const float* withi
         push.uFge = 0;
 
         MobyVkPipeKey pk{};
-        pk.split_prog = false;
+        pk.split_prog = 0;
         pk.caster = true;
         pk.depth_clamp = false;
         pk.depth_test = true;

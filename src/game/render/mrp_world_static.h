@@ -21,6 +21,7 @@
 namespace rac1::mrpw {
 
 // Where the level's lit colours are (EE addresses read on the game's thread: the tables' pointers and counts).
+struct StaticLevel;
 struct ColourSource {
     uint32_t tie_data = 0, tie_count = 0;      // *(0x160fc8): 0x1c0-byte instance data, *(0x160fcc) of them (colours at +0x40)
     uint32_t shrub_cols = 0, shrub_count = 0;  // *(0x1604a0): 0x60 bytes of colours per instance, *(0x160490) of them
@@ -148,6 +149,17 @@ struct StaticFrame {
 // orig: (host) after the update (its state frozen; any thread): the frame's instances from the snapshot (`check`: made at the
 // game's own distances and frustum whatever the switches, for RAC1_MRPW_STATIC_CHECK)
 void static_frame_build(const StaticLevel& L, const ResidentColours& rc, StaticFrame& f, bool check);
+
+// ---- Per-Pixel Lighting: the vertices' normals ----------------------------------------------------------------------------------
+//
+// The normals the world's lighting routines light the vertices with, in the world, for the shaders to interpolate: the tables they
+// read stay in the level's data. Fixed as the level is: made once, when the option first asks for them in a level.
+
+// A normal as a word: x, y, z in 10 signed bits each; 0: none.
+uint32_t pack_normal(float x, float y, float z);
+// orig: (host) a word per resident colour, in ResidentColours' order (the ties' 64 each, the shrubs' 24): the class's normals through
+// the instance's rows (0x297728, 0x288908)
+void resident_normals_build(std::vector<uint32_t>& out, const ColourSource& src, const StaticLevel& L);
 
 // ---- the modern lighting's casters: the ties / shrubs whose shadow can fall into the view ----------------------------
 //

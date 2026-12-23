@@ -99,8 +99,8 @@ set(RAC_GAME_APP_NAME rac1-native)  # (the settings' and data's folders: ~/.conf
 set(RAC_GAME_ENV_PREFIX RAC1_)      # (every variable the engine reads keeps its RAC1_ name: RAC_ENV("DUALSENSE_OUT"))
 set(RAC_GAME_NAMESPACE rac1)
 set(RAC_GAME_ENGINE_API 0)
-# the engine release engine/ is pinned to (the tag v0.1.22, engine/CHANGELOG.md): the configure stops when they differ
-set(RAC_GAME_ENGINE_VERSION 0.1.22)
+# the engine release engine/ is pinned to (the tag v0.1.24, engine/CHANGELOG.md): the configure stops when they differ
+set(RAC_GAME_ENGINE_VERSION 0.1.24)
 set(RAC_GAME_TRACE_ID 0)            # (the behaviour trace's header word: the goldens hold 0)
 set(RAC_GAME_REQUIRED_OPTIONS -frounding-math -ffp-contract=off -fno-strict-aliasing)  # (checked by the engine)
 # (the modules taken from the engine so far; the rest of the description comes with each later module)
@@ -230,6 +230,15 @@ elseif(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/engine/CMakeLists.txt)
 else()
     message(FATAL_ERROR "engine/ (the submodule rac-engine) is empty: git submodule update --init (./setup.sh does it)")
 endif()
+# (the engine's shader text RAC1's renderer splices into its own, OpenGL's and Vulkan's: a C++ string made of the file)
+set(RAC1_ENGINE_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/engine)
+if(RAC_ENGINE_DIR)
+    set(RAC1_ENGINE_ROOT ${RAC_ENGINE_DIR})
+endif()
+set(RAC1_MODEL_LIGHT_GLSL ${RAC1_ENGINE_ROOT}/src/rac/scene/shaders/model_light.glsl)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${RAC1_MODEL_LIGHT_GLSL})
+file(READ ${RAC1_MODEL_LIGHT_GLSL} _rac1_model_light)
+file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/generated_glsl/model_light_glsl.inc CONTENT "R\"GLSL(@_rac1_model_light@)GLSL\"\n" @ONLY)
 if(RAC1_NET_LOBBY AND NOT TARGET rac::net)
     message(FATAL_ERROR "RAC1_NET_LOBBY needs an engine with the module net: -DRAC_ENGINE_DIR=<rac-engine checkout of branch net>")
 endif()
@@ -336,7 +345,7 @@ if(Python3_Interpreter_FOUND)
     add_custom_command(
         OUTPUT ${RAC1_VK_SHADERS_CPP} ${RAC1_VK_SHADERS_DIR}/runtime/vk/vk_shaders.h
         COMMAND ${CMAKE_COMMAND} -E env RAC_ENGINE_DIR=${_rac1_engine_root} ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/gen_vk_shaders.py ${RAC1_VK_SHADERS_DIR} "${_rac1_vk_compiler}"
-        DEPENDS ${CMAKE_SOURCE_DIR}/tools/gen_vk_shaders.py ${CMAKE_SOURCE_DIR}/src/game/render/mrp_materials_glsl.inc ${_rac1_engine_root}/src/rac/fur/shells.h
+        DEPENDS ${CMAKE_SOURCE_DIR}/tools/gen_vk_shaders.py ${CMAKE_SOURCE_DIR}/src/game/render/mrp_materials_glsl.inc ${_rac1_engine_root}/src/rac/fur/shells.h ${CMAKE_SOURCE_DIR}/src/game/render/mrp_pixel_light_glsl.inc ${RAC1_MODEL_LIGHT_GLSL}
                 ${RAC1_VK_COMPILER_STAMP}
         COMMENT "Vulkan shaders (tools/gen_vk_shaders.py)"
         VERBATIM)
@@ -396,7 +405,7 @@ if(APPLE)
         OUTPUT ${RAC1_MTL_SHADERS_INC} ${RAC1_MTL_SHADERS_DIR}/mtl_shader_table.inc
         COMMAND ${CMAKE_COMMAND} -E env RAC_ENGINE_DIR=${_rac1_engine_root} ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/gen_metal_shaders.py ${RAC1_MTL_SHADERS_DIR} ${RAC1_GLSLC_ONLY} ${RAC1_SPIRV_CROSS}
         DEPENDS ${CMAKE_SOURCE_DIR}/tools/gen_metal_shaders.py ${CMAKE_SOURCE_DIR}/tools/gen_vk_shaders.py
-                ${CMAKE_SOURCE_DIR}/src/game/render/mrp_materials_glsl.inc ${_rac1_engine_root}/src/rac/fur/shells.h
+                ${CMAKE_SOURCE_DIR}/src/game/render/mrp_materials_glsl.inc ${_rac1_engine_root}/src/rac/fur/shells.h ${CMAKE_SOURCE_DIR}/src/game/render/mrp_pixel_light_glsl.inc ${RAC1_MODEL_LIGHT_GLSL}
         COMMENT "Metal shaders (tools/gen_metal_shaders.py)"
         VERBATIM)
     # (on macOS the Vulkan renderer's code runs on Metal: runtime/mtl/vk_on_metal.mm, compiled in the engine's rac_vk in place
@@ -427,7 +436,7 @@ if(RAC_KNOB_VK_D3D12)
     endif()
     rac_vk_d3d12_shaders(rac1_runtime SCRIPT ${CMAKE_SOURCE_DIR}/tools/gen_d3d12_shaders.py
         DEPENDS ${CMAKE_SOURCE_DIR}/tools/gen_vk_shaders.py ${CMAKE_SOURCE_DIR}/tools/gen_metal_shaders.py
-                ${CMAKE_SOURCE_DIR}/src/game/render/mrp_materials_glsl.inc ${_rac1_engine_root}/src/rac/fur/shells.h
+                ${CMAKE_SOURCE_DIR}/src/game/render/mrp_materials_glsl.inc ${_rac1_engine_root}/src/rac/fur/shells.h ${CMAKE_SOURCE_DIR}/src/game/render/mrp_pixel_light_glsl.inc ${RAC1_MODEL_LIGHT_GLSL}
         DXC_HINTS ${CMAKE_SOURCE_DIR}/.toolchain/dxc/bin/x64
         ${_rac1_d3d12_required})
     target_compile_definitions(rac1_runtime PUBLIC RAC1_HAVE_D3D12=1)
