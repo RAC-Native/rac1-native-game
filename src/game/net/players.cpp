@@ -6920,6 +6920,13 @@ std::vector<uint8_t> players_net_state([[maybe_unused]] bool include_profiles) {
     for (int i = 0; i < kInventoryItems; ++i) { append_le(caps, g_cap_base[i]); append_le(caps, g_cap_set[i]); }
     append_le(caps, static_cast<uint32_t>(g_cap_mult));
     put_bytes(b, caps);
+    // (9: testing, the one-shot switches still armed (RAC1_MULTIHERO_SCENE_AT, _VENDOR_AT, _GOTO): a newcomer's own stayed armed
+    // and fired on its machine alone at its own count, a rejoiner's scene on Kerwan, four players on the 23/12, tick 4740)
+    std::vector<uint8_t> armed;
+    append_le(armed, static_cast<uint32_t>(g.scene_at_id >= 0));
+    append_le(armed, static_cast<uint32_t>(g.vendor_at_on));
+    append_le(armed, static_cast<uint32_t>(g.goto_level >= 0));
+    put_bytes(b, armed);
     return b;
 }
 
@@ -6966,6 +6973,7 @@ bool players_validate_net_state(const std::vector<uint8_t>& b) {
     words(13);
     t.bytes();
     if (t.bytes().size() != kInventoryItems * 4 + 4) return false;
+    if (t.bytes().size() != 12) return false;
     return t.ok && t.at == b.size();
 }
 
@@ -7093,6 +7101,13 @@ bool players_set_net_state(const std::vector<uint8_t>& b) {
         uint32_t m = 1;
         get_le_into(m, caps.data() + kInventoryItems * 4);
         g_cap_mult = static_cast<int>(m);
+    }
+    if (const std::vector<uint8_t> armed = t.bytes(); armed.size() == 12) {  // (testing: what fired at the host fires no more here)
+        uint32_t w[3] = {};
+        for (int i = 0; i < 3; ++i) get_le_into(w[i], armed.data() + i * 4);
+        if (!w[0]) g.scene_at_id = -1;
+        if (!w[1]) g.vendor_at_on = false;
+        if (!w[2]) g.goto_level = -1;
     }
     room_movie_end("the host's state taken");
     if (rv[0] != 0) {  // (a room's movie in play at the host: held here as there, its picture and sound from where it is, 15.19)
