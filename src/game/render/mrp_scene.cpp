@@ -9,6 +9,7 @@
 #include <game/render/mrp_scene.h>
 #include <game/camera/cameras.h>
 #include <game/render/mrp_pose_memo.h>
+#include <game/render/skins.h>
 
 #include <game/ovl/moby_draw.h>
 #include <game/ovl/moby_skin.h>
@@ -150,6 +151,7 @@ void on_draw(uint32_t moby, uint32_t chain_begin, uint32_t chain_end, uint32_t r
     m.alpha_base = lbu(moby + 0x23);
     if (rt) {
         m.rt = true;
+        if (m.class_id == 0) m.menu_hero = static_cast<uint8_t>(skins::menu_hero());
         for (uint32_t i = 0; i < 6; ++i) m.rt_proj[i] = vec4_at(OV(0x0016ca40) + 16 * i);
         m.rt_w = view_w;
         m.rt_h = view_h;

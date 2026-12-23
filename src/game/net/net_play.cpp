@@ -3707,6 +3707,9 @@ namespace {
 void skins_frame() {
     if (!skins::on()) return;
     if (g.session == nullptr || g.phase == Phase::kOff || g.phase == Phase::kEnded || g.phase == Phase::kFailed) return skins::session_frame(nullptr);
+    // a choice made in the menu during the session: sent again (the engine's session: the host's table, a guest's message)
+    static uint32_t s_sent = skins::own_look_changes();
+    if (const uint32_t now = skins::own_look_changes(); now != s_sent && g.session->set_local_looks({skins::own_look()})) s_sent = now;
     skins::SessionView v;
     v.seed = g.session->seed();
     for (const SessionPlayer& p : g.session->roster().players) {

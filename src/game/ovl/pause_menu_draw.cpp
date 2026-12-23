@@ -483,6 +483,33 @@ void options_ui::surface(int x, int y, int w, int h, uint32_t d, int pulse) {
     glyph_sprite(x + 1, y + 1, w + dw, h + dh, 1, 1, 0x3e, 0x3e, 0x80808080ull, effect_tex0(0x19));
 }
 
+// orig: (none) — enhancement: widget `w` with a model (the Skins page's Ratchet) drawn in the box (x, y, bw, bh) of a page
+// the grid menus draw: menu_draw's first pass for that one alone, its texture's middle in the box's shape (the draw's 4)
+void menu_model_box(uint32_t w, int32_t x, int32_t y, int32_t bw, int32_t bh) {
+    sub_002a0ba8(0x47, 0x5360b);
+    moby_pass_start();
+    spr_moby_fill();
+    spr_moby_save();
+    const int32_t sx = log2_from_128(bw);
+    int32_t sy = log2_from_128(bh);
+    while (!(sx + sy < 0x12)) --sy;
+    render_to_texture_begin(sx, sy, 0, 1.0f);
+    const int32_t tw = 1 << sx, th = 1 << sy;
+    gs_flat_rect_z(0, 0, tw, th, 0x801a1212ull, 0, 0);
+    menu_widget_call(lwu(w + 4), w, 0);
+    render_to_texture_end();
+    sub_002a0ba8(0x42, 0x8000000064ull);
+    sub_002a0ba8(0x47, 0x43);
+    int32_t u0 = 0, v0 = 0;
+    if (bw < bh) u0 = tw / 2 - bw * tw / (bh * 2);
+    else v0 = th / 2 - bh * th / (bw * 2);
+    glyph_sprite(x, y, bw, bh, u0, v0, tw - 2 * u0, th - 2 * v0, 0x80808080ull, ld(0x0015eed0));
+    spr_moby_load();
+    moby_pass_end();
+    dma_wait(0x10);
+    moby_texture_slots();
+}
+
 // The menu's frame drawing: the captured frame back to the GS (0x2a0fc8), then (not skipped,
 // not closing) the menu mobys (3D), each widget's box from its moby, the widgets drawn into
 // textures and copied (flag 2 before the mobys' flush, the others after), the panels.

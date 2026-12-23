@@ -39,6 +39,7 @@
 #include <game/enhance/controls.h>
 #include <game/enhance/language.h>
 #include <game/enhance/mods_menu.h>
+#include <game/enhance/skins_menu.h>
 #include <game/enhance/update_notice.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
@@ -100,7 +101,7 @@ constexpr uint32_t POP_TITLE = GFX + 0x690;
 constexpr uint32_t POP_LIST = GFX + 0x6e0;
 constexpr uint32_t POP_LABEL = GFX + 0x730;
 constexpr uint32_t POP_PICTURE = GFX + 0x780;
-constexpr uint32_t MAIN_ENTRIES = GFX + 0x800;  // the main menu's Options entries, ours added (..0x8b4: six of the game's, eight of ours, the end)
+constexpr uint32_t MAIN_ENTRIES = GFX + 0x800;  // the main menu's Options entries, ours added (..0x8b4: five of the game's at most, nine of ours, the end)
 constexpr uint32_t DPAGE = GFX + 0x900;       // the Display page (a copy of Camera's), as the Graphics page's above
 constexpr uint32_t DTITLE = GFX + 0x990;
 constexpr uint32_t DROWS_WIDGET = GFX + 0x9e0;
@@ -1566,11 +1567,12 @@ static std::string graphics_label(int32_t key) {
     return texts()[key];
 }
 
-bool graphics_values_page(uint32_t page) { return page == DPAGE || page == PAGE; }
+bool graphics_values_page(uint32_t page) { return page == DPAGE || page == PAGE || (page != 0 && page == skins_page()); }
 
 GraphicsRows graphics_rows(uint32_t page) {
     GraphicsRows out;
     if (!graphics_values_page(page)) return out;
+    if (page == skins_page()) return skins_rows();
     const int p = page == DPAGE ? P_DISPLAY : P_GRAPHICS;
     const auto& def = PAGES[p];
     out.widget = def.rows_widget;
@@ -1811,7 +1813,7 @@ void graphics_menu_back(uint32_t cur, uint32_t to, uint32_t mobys) {
         moby_set_anim(mx, exit_menu_set(), static_cast<int32_t>(lbu(seqx + 0x10)) - 1);
         swc1(mx + 0x58, -1.0f);
     }
-    if (cur != PAGE && cur != DPAGE && cur != RPAGE && cur != POP_PAGE && cur != POP2_PAGE && cur != advanced_page() && cur != options_ui::gameplay_page && cur != controls_page() && cur != language_page() && cur != mods_page() && cur != bug_fixes_page() && cur != update_notice_page() && cur != updates_page() &&
+    if (cur != PAGE && cur != DPAGE && cur != RPAGE && cur != POP_PAGE && cur != POP2_PAGE && cur != advanced_page() && cur != options_ui::gameplay_page && cur != controls_page() && cur != language_page() && cur != mods_page() && cur != skins_page() && cur != bug_fixes_page() && cur != update_notice_page() && cur != updates_page() &&
         cur != exit_menu_page() && !mp_menu_is_page(cur) && !(mp_menu_slot_page(cur) && mp_menu_is_page(to))) return;
     boxes_hold(to, mobys);
 }
@@ -2067,12 +2069,12 @@ void graphics_main_options_entries(uint32_t w) {
     const uint32_t src = lwu(w + 0x34);
     if (src == 0 || src == MAIN_ENTRIES) return;
     uint32_t n = 0;
-    while (n < 6 && lh(src + n * 0xc) != 0) ++n;
+    while (n < 5 && lh(src + n * 0xc) != 0) ++n;  // (it has two)
     ee_copy(MAIN_ENTRIES, src, n * 0xc);
     language_main_entries(MAIN_ENTRIES, n);  // (the game's Language entry: our Language page)
     uint32_t d = MAIN_ENTRIES + n * 0xc;
     const uint32_t gp = PAGE, ap = advanced_main_page();  // (Advanced: the global rows, when there are any)
-    const struct { int32_t text; uint32_t page; } ours[] = {{TEXT_FIRST + T_DISPLAY_PAGE, DPAGE}, {TEXT_FIRST + T_GRAPHICS, gp}, {controls_title_text(), controls_page()}, {options_ui::gameplay_text(), options_ui::gameplay_page}, {advanced_title_text(), ap}, {options_ui::updates_text(), updates_page()}, {bug_fixes_title_text(), bug_fixes_page()}, {mods_title_text(), mods_page()}};
+    const struct { int32_t text; uint32_t page; } ours[] = {{TEXT_FIRST + T_DISPLAY_PAGE, DPAGE}, {TEXT_FIRST + T_GRAPHICS, gp}, {controls_title_text(), controls_page()}, {options_ui::gameplay_text(), options_ui::gameplay_page}, {skins_title_text(), skins_page()}, {advanced_title_text(), ap}, {options_ui::updates_text(), updates_page()}, {bug_fixes_title_text(), bug_fixes_page()}, {mods_title_text(), mods_page()}};
     for (const auto& o : ours) {
         if (!options_ui::enabled() && (o.page == options_ui::gameplay_page || o.text == options_ui::updates_text())) continue;
         if (o.page == 0) continue;
