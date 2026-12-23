@@ -20,3 +20,10 @@ GitHub contributors page and in its git history.
 Third-party code and its licences are listed in each repository's THIRD_PARTY_NOTICES.md (or README, where there is
 none). Ratchet & Clank and its games belong to their owners; these repositories contain none of the games' assets or
 code.
+
+## Fonts and button icons
+
+The menus' typeface (`fonts/*.ttf`) and the controller button icons (`icons/`) were drawn for RAC Native: the font from
+the outlines in `fonts/*.py` (rebuilt with fontTools), the icons from the SVGs in `icons/` (packed by `icons/pack.py`).
+Neither is taken from a game; both are under this repository's MIT licence. The PlayStation button symbols and the
+names of the games and their planets belong to their owners.
