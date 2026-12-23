@@ -58,6 +58,7 @@ jobs:
           "rac1-launcher.exe SHA-256: ``$h``" >> $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: 5
           name: rac1-launcher-windows
           path: |
             out/rac1-launcher.exe
@@ -109,6 +110,7 @@ jobs:
           echo "rac1-launcher-linux-x64 SHA-256: \`$(cut -d' ' -f1 out/rac1-launcher-linux-x64.sha256)\`" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: 5
           name: rac1-launcher-linux
           path: |
             out/rac1-launcher-linux-x64
@@ -117,6 +119,7 @@ jobs:
         if: always()
         with:
           name: rac1-launcher-linux-screenshot
+          retention-days: 5
           path: launcher-linux.png
           if-no-files-found: ignore
       - name: Attach to the release
