@@ -5187,6 +5187,7 @@ static void hold_line(unsigned long long game_frame) {
 // game's own value again with one hero or out of Shared. The table is the overlay's: a level load writes it again, seen
 // here as a value other than the one set (then the level's value is the new base). Saves never keep more than the base:
 // players_ammo_save_clamp. Single player: nothing written
+int g_alone_pending = -1;  // (players_go_alone asked during a level exit: done at the next play frame)
 uint16_t g_cap_base[kInventoryItems] = {}, g_cap_set[kInventoryItems] = {};
 int g_cap_mult = 1;
 void ammo_caps_update() {
@@ -5207,6 +5208,7 @@ void ammo_caps_update() {
 }
 
 void players_frame(unsigned long long game_frame) {
+    if (g_alone_pending >= 0 && !level_exit_busy()) players_go_alone(g_alone_pending);
     ammo_caps_update();
     if (g.on < 0) {
         // (the switches the network's two heroes use too, read whether or not RAC1_MULTIHERO turns player 2 on here)
@@ -6530,6 +6532,16 @@ void players_set_own_part(const std::vector<uint8_t>& part) { g_own_part = part;
 
 void players_go_alone(int keep) {
     if (g.on != 1) return;
+    // (not in a level exit: its cards and loading screen run over many host frames, the session's end comes between two of
+    // them, and the swap and the retirements under the exit's own drawing crashed the machine that left, four players on the
+    // 23/12: the leaver's ship_sequence_draw on a bad pointer. Done at the next level's first play frame)
+    if (level_exit_busy()) {
+        if (g_alone_pending < 0)
+            std::fprintf(stderr, "[multihero] game frame %llu: alone again after the level exit (player %d kept)\n", g.game_frame, keep);
+        g_alone_pending = keep;
+        return;
+    }
+    g_alone_pending = -1;
     if (g.upd_player != 1) upd_switch(1);
     race::close();
     race::attach(false);

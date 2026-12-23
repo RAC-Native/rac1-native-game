@@ -1,5 +1,6 @@
 // src/game/net/mp_page.cpp - see mp_page.h.
 #include "mp_page.h"
+#include <game/ovl/level_change.h>  // (testing: level_exit_busy, RAC1_MP_PAGE_SCRIPT leave-in-load)
 #include <game/save/save_system.h>
 #include "mp_painter.h"
 #include <game/enhance/options_ui.hpp>
@@ -306,8 +307,21 @@ void script_step(unsigned long long frames) {
             }
         }
     }
+    // ("leave-in-load": from its frame, the leave at the first frame of a level exit, its loading screen up: the session's
+    // end in the middle of a planet change, 23/12)
+    static bool leave_in_load = false;
+    if (leave_in_load && level_exit_busy()) {
+        leave_in_load = false;
+        std::printf("[mp] game frame %llu: RAC1_MP_PAGE_SCRIPT leave (in the level exit)\n", frames);
+        std::fflush(stdout);
+        do_close_or_leave();
+    }
     for (const Press& pr : presses) {
         if (pr.frame != frames) continue;
+        if (pr.action == "leave-in-load") {
+            leave_in_load = true;
+            continue;
+        }
         std::printf("[mp] game frame %llu: RAC1_MP_PAGE_SCRIPT %s\n", frames, pr.action.c_str());
         std::fflush(stdout);
         if (pr.action == "open") g_open = true;
