@@ -90,6 +90,15 @@ _MATERIALS_INC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", 
 MATERIALS_GLSL = read_c_glsl(_MATERIALS_INC, "RAC1_MATERIALS_FS")
 NATURE_VS_GLSL = read_c_glsl(_MATERIALS_INC, "RAC1_NATURE_VS")
 
+# the mobys' lights per pixel: the engine's model_light.glsl (RAC_ENGINE_DIR: the checkout CMakeLists.txt builds; engine/ without it), then ours
+_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+_ENGINE = os.environ.get("RAC_ENGINE_DIR") or os.path.join(_ROOT, "engine")
+with open(os.path.join(_ENGINE, "src", "rac", "scene", "shaders", "model_light.glsl"), encoding="utf-8") as _f:
+    _MODEL_LIGHT = _f.read()
+_PIXEL_INC = os.path.join(_ROOT, "src", "game", "render", "mrp_pixel_light_glsl.inc")
+PIXEL_LIGHT_GLSL = _MODEL_LIGHT + read_c_glsl(_PIXEL_INC, "RAC1_MOBY_PIXEL_FS")
+WORLD_PIXEL_GLSL = _MODEL_LIGHT + read_c_glsl(_PIXEL_INC, "RAC1_WORLD_PIXEL_FS")
+
 RAC1_VK_SHADOW_FS = SHADOW_UBO_GLSL + """
 layout(set = 1, binding = 1) uniform sampler2DArrayShadow uShMap;
 layout(set = 1, binding = 3) uniform samplerCubeArrayShadow uPtMap;
@@ -115,6 +124,9 @@ bool sh_inside(int k, vec3 p, float m) {
 }
 vec4 sh_state;
 vec3 sh_n = vec3(0.0, 0.0, 1.0);
+#ifdef SH_PIXEL
+vec3 sh_ng = vec3(0.0, 0.0, 1.0), sh_nk = vec3(0.0, 0.0, 1.0);
+#endif
 void sh_prepare() {
     sh_state = vec4(1.0, 0.0, -1.0, 0.0);
     if (uShPass == 1 || uShOn == 0) return;
@@ -226,7 +238,11 @@ vec3 sh_apply(vec3 c) {
     vec3 o = c * k;
 #ifdef SH_POINTS
     if (uShKey.w >= 0.0) {
+#ifdef SH_PIXEL
+        float ndg = dot(sh_ng, uShKeyDir), nds = dot(sh_nk, uShSun);
+#else
         float ndg = dot(sh_n, uShKeyDir), nds = dot(sh_n, uShSun);
+#endif
         vec3 kg = uShKey.rgb * max(ndg, uShKey.w * ndg), ks = uShKey.rgb * max(nds, uShKey.w * nds);
         o = max(c + uShSunK * (ks * sh_vis - kg), vec3(0.0));
     }
@@ -693,10 +709,18 @@ layout(std430, set = 0, binding = 7) readonly buffer Runs { uvec4 runs[]; };
 struct V { float wp0, wp1, wp2, wp3, vu0, vu1, vu2, vu3, s, t, q, lodq; uint rgba; float fog; uint word, layer, st0, st1; };
 layout(std430, set = 0, binding = 8) writeonly buffer OutV { V outv[]; };
 layout(std430, set = 0, binding = 9) writeonly buffer OutI { uint outi[]; };
+#ifdef TF_NORMALS
+layout(std430, set = 0, binding = 10) readonly buffer Norms { uint norms[]; };  // the vertices' normals, a word where Cols has their colour (Per-Pixel Lighting)
+#endif
 
 shared uvec4 vu[0x148];
 shared uvec4 kc[14];
 shared uint fl[2048];
+#ifdef TF_NORMALS
+shared vec3 nv[0xa4];  // the records' normals: a record's colour lies at col_addr + 2 k, k its normal's index here
+uint nv_at(uint rec) { return min((rec + 1u - draws[gl_WorkGroupID.x].col_addr) >> 1, 0xa4u); }
+vec3 nv_get(uint rec) { uint k = nv_at(rec); return k < 0xa4u ? nv[k] : vec3(0.0); }
+#endif
 
 float ftz(float x) {
     uint u = floatBitsToUint(x);
@@ -854,6 +878,10 @@ void step_iter(uint kind, uint band, uint a, uint b, uint k) {
         }
         st(rec, po);
         st(rec + 1u, co);
+#ifdef TF_NORMALS  // (the normal goes toward the parents' as the colour does)
+        uint nk = nv_at(rec);
+        if (nk < 0xa4u) nv[nk] = (nv_get(r1) + nv_get(r2)) * fx + nv[nk] * fy;
+#endif
     } else {
         float thr = kf(band, 3u);
         uint la = a + k;
@@ -877,6 +905,12 @@ void main() {
     for (uint k = tid; k < min(d.col_count, 0x148u); k += 64u) {
         uint w = d.colour != 0xffffffffu ? cols[d.colour + k] : 0u;
         if (d.col_addr + 2u * k < 0x148u) vu[d.col_addr + 2u * k] = uvec4(w & 0xffu, (w >> 8) & 0xffu, (w >> 16) & 0xffu, w >> 24);
+#ifdef TF_NORMALS
+        if (k < 0xa4u) {
+            int np = d.colour != 0xffffffffu && d.colour + k < uint(norms.length()) ? int(norms[d.colour + k]) : 0;
+            nv[k] = vec3((ivec3(np) << ivec3(22, 12, 2)) >> 22) * (1.0 / 511.0);
+        }
+#endif
     }
     barrier();
     uint P = d.plan;
@@ -969,6 +1003,10 @@ void main() {
         V o;
         o.wp0 = d2fz(x0); o.wp1 = d2fz(x1); o.wp2 = d2fz(x2); o.wp3 = d2fz(x3);
         o.vu0 = 0.0; o.vu1 = 0.0; o.vu2 = 0.0; o.vu3 = 0.0;
+#ifdef TF_NORMALS  // (the GS's frame, which a compute vertex never has: its normal there, w 0)
+        vec3 nn = nv_get(rec);
+        o.vu0 = nn.x; o.vu1 = nn.y; o.vu2 = nn.z;
+#endif
         o.s = mulz(ss, ws); o.t = mulz(tt, ws); o.q = mulz(qq, ws);
         o.lodq = qq;
         o.rgba = (rgba.x & 0xffu) | (rgba.y & 0xffu) << 8 | (rgba.z & 0xffu) << 16 | (rgba.w & 0xffu) << 24;
@@ -1630,6 +1668,11 @@ layout(location = 8) smooth out vec4 vFurPosLen;
 layout(location = 9) smooth out vec3 vFurFlow;
 FUR_VERTEX
 #endif
+#ifdef SH_PIXEL
+layout(location = 5) smooth out vec3 vNormal;
+layout(location = 6) noperspective out vec3 vTint;
+layout(location = 8) smooth out vec3 vShNormal;
+#endif
 
 vec4 joint_row(uint j, int r, int first, int count) {
     return int(j) < count ? J[(first + int(j)) * 4 + r] : vec4(0.0);
@@ -1718,6 +1761,12 @@ void main() {
         vColorNoKey = vec4(cn) / 255.0;
     }
 #endif
+#ifdef SH_PIXEL
+    vNormal = len2 > 0.0 ? n.xyz * qn : vec3(0.0);
+    vec4 nc = mat4(P.clip[0], P.clip[1], P.clip[2], P.clip[3]) * vec4(vNormal, 0.0);
+    vShNormal = uShOn != 0 ? (uShInvView * vec4(nc.x / uShProj.x, nc.y / uShProj.y, -nc.w, 0.0)).xyz : vec3(0.0);  // (as sh_clip's point, a direction)
+    vTint = vec3(aRgba.rgb) / 128.0;
+#endif
 
     precise vec4 p = P.rows[3];
     p = p + P.rows[0] * float(q.x);
@@ -1787,6 +1836,20 @@ layout(set = 0, binding = 5) uniform sampler2DArray uFurVol;  // (the hairs, rac
 #define FUR_ARRAY 1
 FUR_FRAGMENT
 #endif
+#ifdef SH_PIXEL
+layout(location = 5) smooth in vec3 vNormal;
+layout(location = 6) noperspective in vec3 vTint;
+layout(location = 8) smooth in vec3 vShNormal;
+struct Part {
+    vec4 clip[4];
+    vec4 rows[4];
+    vec4 light[8];
+    vec4 sub;
+    ivec4 info;
+};
+layout(std430, set = 0, binding = 1) readonly buffer Parts { Part parts[]; };
+""" + PIXEL_LIGHT_GLSL + """
+#endif
 layout(location = 0) out vec4 FragColor;
 void main() {
 #ifdef SH_FUR
@@ -1796,8 +1859,15 @@ void main() {
     sh_prepare();
     vec4 c = vColor;
 #ifdef SH_SPLIT
+#ifdef SH_PIXEL
+    vec3 c_nokey = vColorNoKey.rgb;
+    px_light(c.rgb, c_nokey);
+    vec3 c_game = c.rgb;
+    c.rgb = sh_apply_split(c.rgb, c_nokey);
+#else
     vec3 c_game = c.rgb;
     c.rgb = sh_apply_split(c.rgb, vColorNoKey.rgb);
+#endif
     c.rgb = sh_points_moby(c.rgb);  // (ours per pixel, the game's left to the record: #110)
 #else
     c.rgb = sh_apply(c.rgb);
@@ -1880,6 +1950,8 @@ MRP_MOBY_VS = "#version 450\n" + MRP_MOBY_VS_BODY
 MRP_MOBY_FS = "#version 450\n" + MRP_MOBY_FS_BODY
 MRP_MOBY_SPLIT_VS = "#version 450\n#define SH_SPLIT 1\n" + MRP_MOBY_VS_BODY
 MRP_MOBY_SPLIT_FS = "#version 450\n#define SH_SPLIT 1\n#define SH_MOBY 1\n" + MRP_MOBY_FS_BODY
+MRP_MOBY_PIXEL_VS = "#version 450\n#define SH_SPLIT 1\n#define SH_PIXEL 1\n" + MRP_MOBY_VS_BODY
+MRP_MOBY_PIXEL_FS = "#version 450\n#define SH_SPLIT 1\n#define SH_MOBY 1\n#define SH_PIXEL 1\n" + MRP_MOBY_FS_BODY
 
 
 def fur_glsl(name):
@@ -1936,9 +2008,17 @@ layout(location = 3) flat out vec4 vFlat;
 layout(location = 4) noperspective out float vFog;
 layout(location = 5) flat out uvec2 vTex;
 layout(location = 6) flat out uvec2 vState;
+#ifdef SH_PIXEL
+layout(location = 9) smooth out vec3 vShNormal;  // the vertex's normal in the world, 0: none known (Per-Pixel Lighting)
+layout(location = 10) noperspective out vec3 vShNormalG;  // the same as the game's colour goes between the vertices: for its own light in that colour
+#endif
 void main() {
     vTex = aTex;
     vState = aState;
+#ifdef SH_PIXEL
+    vShNormal = aVu.w == 0.0 ? aVu.xyz : vec3(0.0);  // (the tfrag compute program's; a CPU vertex has the GS's frame there)
+    vShNormalG = vShNormal;
+#endif
 #ifdef SH_POINTS
     if (uShell != 0) {
         vec4 wp = aWorld;
@@ -1987,6 +2067,10 @@ layout(std430, set = 0, binding = 0) readonly buffer Insts { Inst insts[]; };
 layout(std430, set = 0, binding = 1) readonly buffer Cols { uvec4 cols[]; };
 layout(std430, set = 0, binding = 2) readonly buffer Cmds { uvec4 cmds[]; };
 layout(std430, set = 0, binding = 3) readonly buffer RCols { uint rcols[]; };
+#ifdef SH_PIXEL
+layout(std430, set = 0, binding = 5) readonly buffer RNorms { uint rnorms[]; };  // the resident colours' normals, in the world
+vec3 rnorm(uint i) { return i < uint(rnorms.length()) ? vec3((ivec3(int(rnorms[i])) << ivec3(22, 12, 2)) >> 22) * (1.0 / 511.0) : vec3(0.0); }
+#endif
 """ + MRP_WORLD_PUSH + RAC1_VK_SHADOW_VS + NATURE_VS_GLSL + """
 layout(location = 0) smooth out vec3 vStq;
 layout(location = 1) noperspective out float vLodQ;
@@ -1995,6 +2079,10 @@ layout(location = 3) flat out vec4 vFlat;
 layout(location = 4) noperspective out float vFog;
 layout(location = 5) flat out uvec2 vTex;
 layout(location = 6) flat out uvec2 vState;
+#ifdef SH_PIXEL
+layout(location = 9) smooth out vec3 vShNormal;  // the vertex's normal in the world, 0: none known (Per-Pixel Lighting)
+layout(location = 10) noperspective out vec3 vShNormalG;  // the same as the game's colour goes between the vertices: for its own light in that colour
+#endif
 
 int ftoi4(float f) { return int(clamp(f * 16.0, -2147483648.0, 2147483520.0)); }
 
@@ -2039,6 +2127,14 @@ void main() {
     } else {
         c = uvec4(cols[first + aCol.x].xyz & 0xffu, I.info.z);
     }
+#ifdef SH_PIXEL
+    vShNormal = vec3(0.0);
+    if (resident) {
+        vShNormal = rnorm(first + aCol.x);
+        if (kind == 0u && (aPos.w & 2) != 0) vShNormal = ((rnorm(first + aCol.y) + rnorm(first + aCol.z)) * (0.5 * I.morph.w) + vShNormal * I.morph.z) / 256.0;  // (the weights: of 256)
+    }
+    vShNormalG = vShNormal;
+#endif
     vColor = vec4(c) / 255.0;
     vFlat = vColor;
     vFog = float(I.info.y);
@@ -2074,9 +2170,17 @@ layout(location = 3) flat in vec4 vFlat;
 layout(location = 4) noperspective in float vFog;
 layout(location = 5) flat in uvec2 vTex;
 layout(location = 6) flat in uvec2 vState;
+#ifdef SH_PIXEL
+layout(location = 9) smooth in vec3 vShNormal;
+layout(location = 10) noperspective in vec3 vShNormalG;
+""" + WORLD_PIXEL_GLSL + """
+#endif
 layout(location = 0) out vec4 FragColor;
 void main() {
     sh_prepare();
+#ifdef SH_PIXEL
+    px_world();
+#endif
     uint fl = vState.x;
     int uTme = int(fl & 1u), uIip = int((fl >> 1) & 1u), uAte = int((fl >> 3) & 1u), uAtst = int((fl >> 4) & 7u), uAref = int((fl >> 8) & 0xffu);
     uint unit = (fl >> 16) & 15u;
@@ -2398,6 +2502,13 @@ MRP_WORLD_LIT_FS = "#version 460\n#define SH_POINTS 1\n" + MRP_WORLD_FS_HEADER +
 MRP_WORLD_EARLY_FS = "#version 460\n#define SH_POINTS 1\n" + MRP_WORLD_FS_HEADER + "\nlayout(early_fragment_tests) in;\n" + MRP_WORLD_FS_BODY
 # the base program's first pass of the draws no pixel of which fails the alpha test (RAC1_PERF_OPAQUE, mrp_world_renderer.cpp)
 MRP_WORLD_EARLY_BASE_FS = "#version 460\n" + MRP_WORLD_FS_HEADER + "\nlayout(early_fragment_tests) in;\n" + MRP_WORLD_FS_BODY
+# (the modern lighting's with the lights per pixel, SH_PIXEL: Per-Pixel Lighting)
+_LIT, _LIT_PX = "#define SH_POINTS 1\n", "#define SH_POINTS 1\n#define SH_PIXEL 1\n"
+MRP_WORLD_PIXEL_VS = MRP_WORLD_LIT_VS.replace(_LIT, _LIT_PX, 1)
+MRP_WORLD_GPU_PIXEL_VS = MRP_WORLD_GPU_LIT_VS.replace(_LIT, _LIT_PX, 1)
+MRP_WORLD_PIXEL_FS = MRP_WORLD_LIT_FS.replace(_LIT, _LIT_PX, 1)
+MRP_WORLD_PIXEL_EARLY_FS = MRP_WORLD_EARLY_FS.replace(_LIT, _LIT_PX, 1)
+MRP_TFRAG_NORMALS_CS = MRP_TFRAG_CS.replace("#version 460\n", "#version 460\n#define TF_NORMALS 1\n", 1)
 
 # the MRP's 2D (src/game/render/mrp_2d.cpp): the same pixel arithmetic as the GS replica's drawing (the GS's texture functions,
 # alpha test, fogging, the render targets' alpha), the same push block
@@ -2560,6 +2671,7 @@ SHADERS = [
     ("kMrpShadowsDarkVs", "vert", MRP_SHADOWS_DARK_VS),
     ("kMrpShadowsDarkFs", "frag", MRP_SHADOWS_DARK_FS),
     ("kMrpTfragCs", "comp", MRP_TFRAG_CS),
+    ("kMrpTfragNormalsCs", "comp", MRP_TFRAG_NORMALS_CS),
     ("kMrpRtMobyCs", "comp", MRP_RT_MOBY_CS),
     ("kMrpAoVs", "vert", MRP_AO_VS),
     ("kMrpAoFs", "frag", MRP_AO_FS),
@@ -2584,6 +2696,8 @@ SHADERS = [
     ("kMrpMobyFurFs", "frag", MRP_MOBY_FUR_FS),
     ("kMrpMobyFurSplitVs", "vert", MRP_MOBY_FUR_SPLIT_VS),
     ("kMrpMobyFurSplitFs", "frag", MRP_MOBY_FUR_SPLIT_FS),
+    ("kMrpMobyPixelVs", "vert", MRP_MOBY_PIXEL_VS),
+    ("kMrpMobyPixelFs", "frag", MRP_MOBY_PIXEL_FS),
     ("kMrpWorldVs", "vert", MRP_WORLD_VS),
     ("kMrpWorldGpuVs", "vert", MRP_WORLD_GPU_VS),
     ("kMrpWorldFs", "frag", MRP_WORLD_FS),
@@ -2592,6 +2706,10 @@ SHADERS = [
     ("kMrpWorldLitFs", "frag", MRP_WORLD_LIT_FS),
     ("kMrpWorldEarlyFs", "frag", MRP_WORLD_EARLY_FS),
     ("kMrpWorldEarlyBaseFs", "frag", MRP_WORLD_EARLY_BASE_FS),
+    ("kMrpWorldPixelVs", "vert", MRP_WORLD_PIXEL_VS),
+    ("kMrpWorldGpuPixelVs", "vert", MRP_WORLD_GPU_PIXEL_VS),
+    ("kMrpWorldPixelFs", "frag", MRP_WORLD_PIXEL_FS),
+    ("kMrpWorldPixelEarlyFs", "frag", MRP_WORLD_PIXEL_EARLY_FS),
 ]
 
 
