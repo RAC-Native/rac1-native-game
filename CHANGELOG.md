@@ -13,7 +13,7 @@ longer attached to the releases. A 0.8 launcher still updates the game, but not 
 
 ### Multiplayer (new)
 - **Play together, up to four players**: in split screen on one computer, on your local network, or over the internet.
-  Start a New Game or load a save, then choose **Multiplayer**: the save you pick is the hero you bring ([guide](docs/multiplayer.md)).
+  **Multiplayer** on the main menu: **Online** (Host, then a New Game or a save; or Join) or **Local** ([guide](docs/multiplayer.md)).
 - **Three modes.** **Co-op**: one world and one planet at a time, the same progress, weapons, ammo and bolts (each player
   keeps their own health). **Shared**: the progress is shared (gold bolts, planets, gadgets, skill points) and each player
   goes where they like, with their own pause menu and Vendor. **Separate**: each keeps their own game, and sees the others in
