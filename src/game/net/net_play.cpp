@@ -5,6 +5,7 @@
 #include "profile.h"
 #include "rac1_sim_id.h"
 #include <rac1_version.h>
+#include <game/enhance/session_fix.h>
 #include <game/save/save_system.h>
 
 #include <runtime/gs/gs_memory.h>
@@ -2942,6 +2943,12 @@ void net_play_at_exit() {
 }
 
 void net_play_start(Session& session, NetDriver driver, bool drop_in, bool independent, bool synced) {
+    // (session_fix.h: a session that shares the game's frames runs the behaviour of the release its base names; Separate
+    // shares none, each machine its own campaign)
+    g_sim_base = RAC1_SIM_BASE;
+    g_net_session = !independent;
+    for (const SessionFixInfo& f : kSessionFixes)
+        std::printf("[net] session fix %s: %s\n", f.id, session_fix(static_cast<SessionFix>(&f - kSessionFixes)) ? "on" : "off (the released behaviour)");
     keepalive_start();
     std::lock_guard<std::mutex> lock(g.mutex);
     reset_locked();
@@ -3026,6 +3033,7 @@ void net_play_start(Session& session, NetDriver driver, bool drop_in, bool indep
 }
 
 void net_play_stop() {
+    g_net_session = false;
     std::lock_guard<std::mutex> lock(g.mutex);
     discard_transfer();
     if (g.driver == NetDriver::kHeroes && g.phase != Phase::kOff) players_save_part();  // (what the guest takes home)

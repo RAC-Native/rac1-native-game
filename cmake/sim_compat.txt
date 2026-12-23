@@ -1,0 +1,5 @@
+# The builds proved to compute every frame as an earlier release does: "<this build's sim id> <the release's sim id>"
+# (cmake/sim_id.cmake: the build then asks the release's id at the handshake and plays with its players). A line is
+# written at a release, after the proof of docs/multiplayer-versions.md; any later change to the sources gives the build
+# a new id, which no line names, so it is again a version of its own until it is proved. The releases' ids:
+#   0.9.0  89ff9d9b263e3795

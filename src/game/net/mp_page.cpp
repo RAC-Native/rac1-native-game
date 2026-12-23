@@ -147,6 +147,7 @@ void do_close_or_leave() {
     std::fflush(stdout);
 }
 void do_join(const char* address) {
+    g_joined_build.clear();
     Lobby& p = lobby();
     std::snprintf(p.address, sizeof p.address, "%s", address);
     p.join_address();
@@ -218,6 +219,7 @@ void recent_add(bool code, const std::string& what) {
     prefs_write();
 }
 void do_join_code(const char* code) {
+    g_joined_build.clear();  // (no row: the refusal says what the handshake tells)
     Lobby& p = lobby();
     std::snprintf(p.code, sizeof p.code, "%s", code);
     p.join_code();
@@ -227,6 +229,7 @@ void do_join_code(const char* code) {
 }
 // the n-th game the LAN list shows (joined by its address: a refusal for the level joins it again the same way, U2)
 void do_join_lan(size_t n) {
+    g_joined_build.clear();  // (no row: the refusal says what the handshake tells)
     Lobby& p = lobby();
     const std::vector<LanServer>& lan = p.lobby->lan();
     if (n >= lan.size() || !lan[n].compatible || lan[n].full()) {
@@ -422,6 +425,7 @@ struct JoinGame {
     bool code;
     bool net = false;
     std::string name = {};
+    std::string build = {};  // (the row's build string: what a refusal says of the host, net_lobby.h g_joined_build)
 };
 std::vector<JoinGame> g_join_games;  // (the last list given to the page)
 // (a text of ours in the game's letters: the accents off, then plain ASCII)
@@ -471,7 +475,7 @@ int32_t join_games(char (*names)[64], int32_t* kinds, int32_t max) {
     }
     for (const DirectoryGame& g : lobby().look().games) {  // (the online list's)
         if (static_cast<int32_t>(g_join_games.size()) >= max) break;
-        if (!g.joinable()) continue;
+        if (!g.joinable() || row_other_disc(g.mode, g.build)) continue;
         bool lan = false;  // (a game of the local network, already on the list)
         for (const auto& [key, value] : g.extra) lan = lan || (key == "tag" && std::find(lan_tags.begin(), lan_tags.end(), value) != lan_tags.end());
         if (lan) continue;
@@ -479,7 +483,7 @@ int32_t join_games(char (*names)[64], int32_t* kinds, int32_t max) {
         std::snprintf(line, sizeof line, "%.8s %d/%d", g.name.c_str(), g.players, g.max_players);
         ascii_copy(names[g_join_games.size()], 64, line);
         kinds[g_join_games.size()] = 2;
-        g_join_games.push_back({false, g.id, false, true, g.name});
+        g_join_games.push_back({false, g.id, false, true, g.name, g.build});
     }
     for (const Recent& r : g_recent) {
         if (static_cast<int32_t>(g_join_games.size()) >= max) break;
@@ -502,7 +506,7 @@ int32_t join_games(char (*names)[64], int32_t* kinds, int32_t max) {
 void join_pick(int32_t i) {
     if (i < 0 || static_cast<size_t>(i) >= g_join_games.size()) return;
     const JoinGame j = g_join_games[static_cast<size_t>(i)];
-    if (j.net) do_join_network(j.what, j.name);
+    if (j.net) g_joined_build = j.build, do_join_network(j.what, j.name);
     else if (j.code) do_join_code(j.what.c_str());
     else {
         do_join(j.what.c_str());
@@ -956,9 +960,12 @@ void menu_choice_apply() {
     const bool free_mode = c == 2;
     if (st != MpMenuState::kOff) {
         if ((st == MpMenuState::kFree) == free_mode && !lobby().open_independent) return;  // (already so; independent -> free: a change)
+        const bool was_separate = lobby().open_independent;
         lobby().open_free = free_mode;
         lobby().open_independent = false;  // (the pause menu offers co-op and free: independent from the Online page)
-        if (net_play_mode_notice(free_mode)) {  // (guests told: they join again)
+        // (from Separate the game opens again, never told: its handshake took any region's disc, net_lobby.cpp, and the
+        // guests of another region must be asked again)
+        if (!was_separate && net_play_mode_notice(free_mode)) {  // (guests told: they join again)
             std::printf("[mp] the Multiplayer page: the guests told of the change to %s mode\n", free_mode ? "free" : "together");
             std::fflush(stdout);
             g_mode_close_in = 30;
@@ -1802,12 +1809,13 @@ void page_draw(bool tests) {
                 if (++shown > 8) break;
                 ImGui::PushID(g.id.c_str());
                 const char* mode = g.mode == "coop" ? txt(Txt::kTogether) : g.mode == "free" ? txt(Txt::kFreeShort) : g.mode == "independent" ? txt(Txt::kIndependentShort) : g.mode.c_str();
-                const char* why = !g.compatible ? txt(Txt::kAnotherVersion) : g.full() ? txt(Txt::kFull) : !g.joinable() ? txt(Txt::kPlaying) : nullptr;
-                if (why) ImGui::TextDisabled("%s  %s  %s  %d / %d  (%s)", g.name.c_str(), mode, g.map.c_str(), g.players, g.max_players, why);
-                else ImGui::Text("%s  %s  %s  %d / %d", g.name.c_str(), mode, g.map.c_str(), g.players, g.max_players);
+                const char* why = !g.compatible ? txt(Txt::kAnotherVersion) : row_other_disc(g.mode, g.build) ? txt(Txt::kOtherDisc) : g.full() ? txt(Txt::kFull) : !g.joinable() ? txt(Txt::kPlaying) : nullptr;
+                const std::string about = row_build_text(g.build);
+                if (why) ImGui::TextDisabled("%s  %s  %s  %d / %d  %s  (%s)", g.name.c_str(), mode, g.map.c_str(), g.players, g.max_players, about.c_str(), why);
+                else ImGui::Text("%s  %s  %s  %d / %d  %s", g.name.c_str(), mode, g.map.c_str(), g.players, g.max_players, about.c_str());
                 if (!why) {
                     ImGui::SameLine(w - 60);
-                    if (ImGui::SmallButton((std::string(txt(Txt::kJoin)) + "##net").c_str())) do_join_network(g.id, g.name);
+                    if (ImGui::SmallButton((std::string(txt(Txt::kJoin)) + "##net").c_str())) g_joined_build = g.build, do_join_network(g.id, g.name);
                 }
                 ImGui::PopID();
             }

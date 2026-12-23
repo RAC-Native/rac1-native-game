@@ -1,0 +1,47 @@
+#pragma once
+// src/game/enhance/session_fix.h - a fix to the game's behaviour made after a release whose players a session must still
+// play with (docs/multiplayer-versions.md). Two machines of one session compute every frame alike: a build that changes
+// what a frame computes plays only with its own kind, unless the change can be off. So each such fix asks here, at the
+// place it changes, and keeps the old behaviour when the answer is no:
+//
+//     if (session_fix(SessionFix::kCrateSettle)) { ...the fix... } else { ...the released behaviour... }
+//
+// The answer: yes outside a session over the network (offline play, single player, a local split screen); in a session,
+// yes only once no release this build still plays with lacks the fix: while cmake/sim_compat.txt names this build's base
+// (RAC1_SIM_BASE) as the fix's `since`, the session runs the released behaviour on every machine, so a 0.9.0 player and a
+// later one compute the same frames. A release that drops the old players (a new base) turns the fix on everywhere.
+// Every machine of a session gives the same answer: it depends only on being in a session and on the base, which the
+// handshake already made the same. A fix whose behaviour the save or the state sent to a joining machine depends on needs
+// the same answer when the state is taken: it is (the guest is in the session by then).
+// Registering a fix: one line in kSessionFixes below, with the base of the release it must stay compatible with.
+#include <cstdint>
+#include <cstring>
+
+namespace rac1 {
+
+enum class SessionFix : uint8_t {
+    kCrateSettle,  // (Codex, 24/12: the nanotech crates the level start no longer drops; both crate_settle_start and the
+                   // shared crate code's death-count table, read through RAC1's description, must ask)
+    kCount
+};
+struct SessionFixInfo {
+    const char* id;     // for the log and the docs
+    const char* since;  // the base (a release's sim id) whose players the fix must keep playing with
+};
+inline constexpr SessionFixInfo kSessionFixes[] = {
+    {"crate-settle", "89ff9d9b263e3795"},  // 0.9.0
+};
+static_assert(sizeof kSessionFixes / sizeof kSessionFixes[0] == static_cast<int>(SessionFix::kCount));
+
+// set by the play over the network as a session's play starts and stops (net_play.cpp); false in a build without it
+extern bool g_net_session;
+// RAC1_SIM_BASE of this build (src/game/net/net_lobby.cpp; "" in a build without the play over the network)
+extern const char* g_sim_base;
+
+inline bool session_fix(SessionFix f) {
+    if (!g_net_session) return true;
+    const SessionFixInfo& i = kSessionFixes[static_cast<int>(f)];
+    return g_sim_base == nullptr || std::strcmp(g_sim_base, i.since) != 0;
+}
+
+}  // namespace rac1
