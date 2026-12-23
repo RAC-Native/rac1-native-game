@@ -190,6 +190,7 @@ int32_t cutscene_camera() {
 void cutscene_update() {
     // A live room keeps one world pass even when the script holds its own actors.
     const bool live = g_scene_world_hook && g_scene_world_hook(true);
+    g_scene_mobys_moved = live || update_on(2, 0x200);  // (read by the multiplayer hook below only)
     if (live || update_on(2, 0x200)) draw_lists_reset();
     if ((lwu(C + 8) & 0x10) == 0 || (lwu(PAD + 0x1a4) & 0x220) != 0) cutscene_level_extras();
     if (live || update_on(2, 0x200)) {

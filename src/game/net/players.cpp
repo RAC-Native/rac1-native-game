@@ -2677,7 +2677,46 @@ std::string players_at() {
     }
     return out;
 }
+// #202 (Anya, 21/12: "lifts only carry the user in gameplay, if a cutscene disrupts it, they fall off"): a scene that holds
+// every other player (scene_play off: alone on a machine, or out of a room) leaves their heroes as they were while the world's
+// mobys go on: a hero riding a lift stayed in the air, and at its first play frame the ride (hero_platform_ride, 0x233f80) let
+// go of a platform more than 2 away: he fell. So on each scene frame whose mobys moved (the hook runs after them, before the
+// next frame's), each held hero on a moving platform gets that frame's ride as the ride's own first case does it
+// (sub_00260400: the platform's turn and move of this frame, pvar word 2): once a frame, only the frames he did not run. His
+// latched point on the platform (+0x310, the platform's own frame) needs nothing: it goes with the platform already
+void held_heroes_ride() {
+    for (int n = 1; n <= kMaxPlayers; ++n) {
+        if (n == g.upd_player) continue;  // (the one in place: the scene's actor, the scene's own)
+        Player* slot = player(n == 1 ? g.upd_player : n);  // (player 1's bytes are in the slot of the one in place)
+        if (slot == nullptr || !slot->placed_now() || slot->gone || slot->ctx[1].size() != kHeroSize) continue;
+        uint8_t* h = slot->ctx[1].data();
+        uint32_t plat;
+        std::memcpy(&plat, h + offsetof(Hero, platform_moby), 4);
+        if (plat == 0 || plat < lwu(OV(0x0015ffd8)) || plat >= lwu(OV(0x0015ffe0)) || moby_pvar_word2(plat) == 0) continue;
+        Vec4 pos, rot, out, ang;
+        std::memcpy(&pos, h + offsetof(Hero, pos), sizeof pos);
+        std::memcpy(&rot, h + offsetof(Hero, rot), sizeof rot);
+        if (sub_00260400_v(0, plat, pos, rot, out, ang) == 0) continue;
+        const float d[3] = {out.x - pos.x, out.y - pos.y, out.z - pos.z};
+        if (d[0] == 0.0f && d[1] == 0.0f && d[2] == 0.0f && ang.z == rot.z) continue;
+        rot.z = ang.z;
+        std::memcpy(h + offsetof(Hero, rot), &rot, sizeof rot);
+        for (uint32_t off : {uint32_t(offsetof(Hero, pos)), uint32_t(offsetof(Hero, centre)), uint32_t(offsetof(Hero, camera_focus)),
+                             uint32_t(offsetof(Hero, matrix) + 0x30), uint32_t(offsetof(Hero, vec_4d0))})
+            for (int k = 0; k < 3; ++k) {
+                float v;
+                std::memcpy(&v, h + off + 4u * k, 4);
+                v += d[k];
+                std::memcpy(h + off + 4u * k, &v, 4);
+            }
+        if (slot->moby != 0)
+            for (int k = 0; k < 3; ++k) swc1(slot->moby + 0x10 + 4u * k, lwc1(slot->moby + 0x10 + 4u * k) + d[k]);
+    }
+}
+void lift_replay();
 void scene_heroes() {
+    lift_replay();  // (testing: RAC1_MULTIHERO_LIFT, nothing unless set)
+    if (!g_inside && !g.scene_play && g.on != 0 && g_scene_mobys_moved) held_heroes_ride();
     if (g_inside || !g.scene_play || !any_placed()) return;
     const auto focus = scene_focus();
     if (g.scene_from == 0) {
@@ -3201,6 +3240,7 @@ void anim_trace() {
 }
 void items_check();  // (below)
 void extra_heroes() {
+    lift_replay();  // (testing: RAC1_MULTIHERO_LIFT, nothing unless set)
     if (g_item_class_hook != nullptr) items_check();
     items_shared_check();
     anim_trace();
@@ -4907,12 +4947,47 @@ void respawn_replay() {
     upd_switch(before);
 }
 
+// testing: RAC1_MULTIHERO_LIFT=<n> (Kerwan, #202): hero n put on the lift by the ship (class 726 at 336.9 240) at player 2's
+// frame 250, before player 2's scene (RAC1_MULTIHERO_SCENE_AT=0@300:2); every 10 game frames for 3600 the lift's height and
+// each hero's (does the rider ride it through the scene, once, and the other stay where it is?)
+void lift_replay() {
+    static const char* env = std::getenv("RAC1_MULTIHERO_LIFT");
+    if (env == nullptr || g.ex.empty() || lw(0x15ed84) != 3) return;
+    static unsigned long long from = 0;
+    uint32_t lift = 0;
+    for (auto m = lwu(OV(0x15ffd8)); m < lwu(OV(0x15ffdc)) && !lift; m += kMobySize)
+        if (lh(m + 0xa6) == 726 && std::fabs(lwc1(m + 0x10) - 336.9f) < 3.0f && std::fabs(lwc1(m + 0x14) - 240.0f) < 3.0f) lift = m;
+    if (lift == 0) return;
+    const Player& first = g.ex.front();
+    if (from == 0 && first.placed_now() && first.since_place == 250 && lw(OV(0x0015f5c4)) == 0) {
+        from = g.game_frame;
+        const int before = g.upd_player;
+        upd_switch(std::atoi(env));
+        hero_place(lift + 0x10, lift + 0x40, -1, 1);
+        upd_switch(before);
+        std::printf("[lift] game frame %llu: hero %d put on the lift 0x%x at %.2f\n", g.game_frame, std::atoi(env), lift, lwc1(lift + 0x18));
+        return;
+    }
+    static unsigned long long told = 0;  // (once a frame: called from the moby stage and extra_heroes, which runs in scenes too)
+    if (from == 0 || g.game_frame > from + 3600 || g.game_frame % 10 != 0 || told == g.game_frame) return;
+    told = g.game_frame;
+    float a[3] = {}, b[3] = {}, c[3] = {};
+    hero_alive_pos(1, a);
+    hero_alive_pos(2, b);
+    const bool third = hero_alive_pos(3, c);
+    std::printf("[lift] game frame %llu mode %d lift %.2f hero1 %.2f %.2f %.2f hero2 %.2f %.2f %.2f", g.game_frame, lw(OV(0x0015f5c4)),
+                lwc1(lift + 0x18), a[0], a[1], a[2], b[0], b[1], b[2]);
+    if (third) std::printf(" hero3 %.2f %.2f %.2f", c[0], c[1], c[2]);
+    std::printf("\n");
+}
+
 void stage_hook_body(FrameStage stage, bool after) {
     vendor_end_check();
     if (stage == FrameStage::Mobys && !after) {
         projection_of_player_1();
         pokitaru_replay();
         contact_replay(false);
+        lift_replay();
         if (static const char* sw_env = std::getenv("RAC1_MULTIHERO_SAME_WEAPON"); sw_env != nullptr && !g.ex.empty() &&
             g.ex.front().placed_now() && ((g.ex.front().since_place >= 120 && g.ex.front().since_place < 124) || g.ex.front().since_place % 60 == 0)) {
             // testing: at 120 both heroes ask for the same weapon on one tick (the same on every machine); then each one's hand
