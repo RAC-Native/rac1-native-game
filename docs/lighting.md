@@ -526,7 +526,7 @@ the cascade's matrix.
   of the camera, until it dies, moves or changes class. A moby never drawn does not cast.
 
 **Receivers** (`sh_prepare`). Each pixel takes the flat face normal from screen-space derivatives,
-applies a normal-offset bias (1.5 texels along the normal, 1 along the sun), finds the first cascade
+applies a normal-offset bias (1.5 texels along the normal, 1 along the sun; a texel counts as at least 0.018 units, `RAC1_SHADOW_BIAS_MIN`), finds the first cascade
 that contains it, and blends into the next over a narrow band at the edge. Filtering is 3x3 PCF with
 hardware depth comparison and bilinear taps.
 
