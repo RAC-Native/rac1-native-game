@@ -32,7 +32,7 @@ It works only with Graphics: Enhanced (Options > Graphics), like the rest of the
 In the level's light file (`data/lights/level<N>.txt`):
 
 ```
-material <tfrag|tie|shrub|moby|surface> <class> tex <n> <type> [a] [b] [c] [glow <strength> [threshold]]
+material <tfrag|tie|shrub|moby|surface> <class> tex <n> <type> [a] [b] [c] [pixel <roughness> <strength>] [glow <strength> [threshold]]
 rain on
 sky <r> <g> <b>
 ```
@@ -62,6 +62,13 @@ and `depth d` for it; a line that still has them is read, and they are ignored.
   the ambient particles' sky grid, [Under a roof](particles.md#under-a-roof)). Batalia's is on.
 - `sky r g b` (0..2; default 0.52 0.58 0.68): the colour a reflection shows where it finds nothing, and the
   metals' sheen. The ground's side of it is the same colour at 30 %.
+
+A moby's metal can have a second roughness and strength, `pixel <roughness> <strength>`, used in place of the first two while
+[Per-Pixel Lighting](lighting.md#per-pixel-lighting) is on; with it off the line is the metal it always was (strength 0: none).
+On the smooth normal a metal can be more polished without whole faces flashing, so this one mirrors a sharper picture of the
+level: the sky, brightest toward the horizon, over a ground darkest right under it. Its brightest part is eased, never a flat
+white, and a strongly coloured texel (paint) keeps its colour with a quarter of the effect. Clank and his three packs have it
+(moby 601, 607 to 609, `data/lights/classes.txt`).
 
 A texture is either emissive or one material: one line per texture. A material (not lava, emissive by itself) can **glow** besides:
 `glow <strength> [threshold]` at the end of its line is an [emissive](lighting.md#emissive-surfaces) strength and threshold on the same

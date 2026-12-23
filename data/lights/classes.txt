@@ -3,7 +3,7 @@
 # every level (a gold bolt, a vendor, a Versa-Target, Clank):
 #   emit moby <class> <ox oy oz> <r g b> <intensity> <radius> [flicker] [down] [joint <n>]
 #   emissive moby <class> tex <n> [strength] [threshold]
-#   material moby <class> tex <n> <type> [a] [b] [c]
+#   material moby <class> tex <n> <type> [a] [b] [c] [pixel <roughness> <strength>]
 # Applied on every level where the class appears, after the level's own lines; a level's own line for the same class (emit) or
 # class and texture (emissive, material) wins there.
 # Anya-Thoughtmane's lighting batch 1 (#102): the vendor, the bolts, the OmniWrench, the Magneboots and the pilot's helmet as metal
@@ -84,9 +84,10 @@ material moby 1885 tex 0 metal 0.35 1
 material moby 803 tex 0 metal 0.48 1.28  glow 1.25 0.92
 emit moby 1238  0.407 1.926 -0.965  1.000 0.737 0.137  1.427 1.503 0.000  0.00  joint 0
 material moby 69 tex 1 metal 0.35 1
-material moby 608 tex 0 metal 0.45 1.14
-material moby 607 tex 0 metal 0.43 1.08
-material moby 601 tex 0 metal 0.46 0.5
+material moby 608 tex 0 metal 0.45 1.14  pixel 0.22 1.2
+material moby 607 tex 0 metal 0.43 1.08  pixel 0.22 1.2
+material moby 609 tex 0 metal 0.45 0  pixel 0.22 1.2
+material moby 601 tex 0 metal 0.46 0.5  pixel 0.2 1
 material moby 408 tex 0 metal 0.49 1
 emissive moby 408 tex 1  2.02 0.00
 emissive moby 408 tex 2  2.06 0.00
