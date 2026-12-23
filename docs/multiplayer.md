@@ -6,13 +6,14 @@ behind it are in the technical documents listed at the end.
 > **New in 0.9.0.** Multiplayer is part of the game from 0.9.0 on. Some sections below were written while it was built
 > (their dates say so) and may name development branches; the menus are as described.
 
-**Where multiplayer starts.** There is no separate Multiplayer entry on the main menu. You start a game as usual, and
-the last choice is how to play:
-- **New Game**: pick a save slot, **Original** or **Modern**, the graphics preset, then **Multiplayer**.
-- **Load Game**: pick the save, then **Multiplayer**.
+**Where multiplayer starts.** The main menu has its own **Multiplayer** entry, between Load Game and Options (New Game
+and Load Game there are for one player). It opens **Online** or **Local**:
+- **Online > Host**: choose the mode, then **New Game** or **Load Game**: the game opens to friends once you play.
+- **Online > Join**: pick a game from the list, or type its code; you go straight to the host's lobby and choose no game.
+  When you leave, you choose whether to keep the progress in a slot of your own.
+- **Local**: 2, 3 or 4 players, then **New Game** or **Load Game**, which starts it.
 
-Then **Online** or **Local**, and the game starts at your last choice. When you **join** someone, the save you picked is
-the player you bring (your weapons, bolts, health); New Game brings a new player.
+A game already in play opens to friends from the pause menu too: **Options** > **Multiplayer**.
 
 ## The modes
 
@@ -60,8 +61,8 @@ version").
 
 ## Playing on one computer (split screen)
 
-1. New Game or Load Game (above) > **Multiplayer** > **Local** > 2, 3 or 4 players. With 2 players choose **Side by side**, **Top/bottom** or
-   **Grid**; 3 and 4 players always use the grid. The game starts.
+1. **Multiplayer** (main menu) > **Local** > 2, 3 or 4 players. With 2 players choose **Side by side**, **Top/bottom** or
+   **Grid**; 3 and 4 players always use the grid. Then New Game or Load Game: the game starts.
 
 Split screen works with both renderers, Vulkan and OpenGL.
 
@@ -114,11 +115,11 @@ dark.
 ## Playing on a local network (LAN)
 
 **Host**
-1. New Game or Load Game > **Multiplayer** > **Online** > **Host**, then **Co-op**, **Shared** or **Separate**.
+1. **Multiplayer** (main menu) > **Online** > **Host**, then **Co-op**, **Shared** or **Separate**, then New Game or Load Game.
 2. The game starts and is open to friends as soon as you are playing.
 
 **Join**
-1. New Game or Load Game (the save is the player you bring) > **Multiplayer** > **Online** > **Join**.
+1. **Multiplayer** (main menu) > **Online** > **Join**.
 2. Pick the host's game in the list (games on your network first, then your recent games).
 3. If you are on another planet, your game travels to the host's planet and joins by itself. In Co-op your hero
    appears beside the host's.
