@@ -12,4 +12,7 @@ int players_in_place() { return 1; }
 int players_menu_player() { return 1; }
 int players_pad_player() { return 1; }
 int players_hero_number(uint32_t moby) { return moby && moby == ee_read<uint32_t>(OV(0x0015ffd8)) ? 1 : 0; }
+int players_other_in_form(int) { return 0; }
+int players_weapon_holder(int, bool) { return 0; }
+void players_ammo_save_clamp(uint32_t, uint32_t, uint8_t*) {}
 }  // namespace rac1::mp
