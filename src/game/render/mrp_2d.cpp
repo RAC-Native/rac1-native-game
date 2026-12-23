@@ -329,7 +329,8 @@ const std::shared_ptr<const TexImage>* font_page(const std::shared_ptr<const Tex
 // Reconstruct the original tile bounds from the first horizontal run.
 // Colour, focus animation, scissor and transforms still belong to the game.
 void option_tile(Key& k, std::vector<V>& verts, uint32_t note, float pixels) {
-    const int cell = (note >> 8) & 255;
+    int cell = (note >> 8) & 255;
+    if (cell == 22) cell = 30;  // (Skins: the online pages' icons, 100..107, have the cells from 22 on)
     const float unit = verts[2].y - verts[0].y;
     const auto& tex = ui_atlas::options(int(unit * 16 * pixels + .5f));
     const float left = verts[0].x - (note & 15) * unit;
@@ -619,7 +620,7 @@ void build(const MrpChainFrame& f, int win_w, int win_h, float FB_W, float FB_H,
             k.tex.own = letters;
             k.lin = 1;
         }
-        if ((note & 0xffff0000) == ui_atlas::tag && ((note >> 8) & 255) < 22) option_tile(k, verts, note, v.h / FB_H);
+        if ((note & 0xffff0000) == ui_atlas::tag && ((note >> 8) & 255) < 23) option_tile(k, verts, note, v.h / FB_H);
         k.mip_lo = p.mip_lo;
         k.lcm = static_cast<int>(field(st.tex1, 0, 1));
         k.mxl = static_cast<int>(std::min(field(st.tex1, 2, 3), 3u));
