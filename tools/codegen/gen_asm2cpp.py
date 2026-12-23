@@ -20,6 +20,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 W = os.path.abspath(os.path.join(HERE, '..', '..'))
 sys.path.insert(0, HERE)
+import engine_tools  # noqa: E402,F401 (gen_common, from engine/tools/codegen)
 import asm2cpp  # noqa: E402
 import gen_common  # noqa: E402
 import ovlist  # noqa: E402
@@ -62,7 +63,7 @@ def cmd_gen(name, out_root, strip):
     missing = set(frags) - used
     if missing:
         sys.exit('%s: fragments the skeleton does not place: %s' % (name, ' '.join(sorted(missing))))
-    text = gen_common.region_proof('\n'.join(out))
+    text = '\n'.join(out)
     if strip:
         text = gen_common.strip_insn_comments(text)
     p = os.path.join(out_root, d['file'])

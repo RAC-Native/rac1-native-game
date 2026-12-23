@@ -9,7 +9,7 @@ and plays the result with miniaudio.
 flowchart LR
     subgraph GT["Game thread"]
         G["Game code: sounds, music,<br/>dialogue (ported)"] --> C["989snd EE client<br/>src/game/lib/snd989.cpp"]
-        C -->|"SIF RPC 0x123456 / 0x123457"| IOP["The game's IOP<br/>runtime/iop/snd989_iop.cpp<br/>800 samples per vsync"]
+        C -->|"SIF RPC 0x123456 / 0x123457"| IOP["The game's IOP<br/>engine/src/rac/ps2/forms/iop/rac1/snd989_iop.cpp<br/>800 samples per vsync"]
         IOP -->|"replies, state"| C
     end
     IOP -->|"record: commands, banks, vsyncs"| MIR
@@ -33,14 +33,14 @@ lines (`dialog_play`).
 
 ## The IOP side
 
-`runtime/sif/sif_rpc.cpp` runs the SIF calls synchronously against servers written on the host side.
-`runtime/iop/snd989_iop.cpp` registers the two sound servers and runs them on **OpenGOAL's 989snd**
+`engine/src/rac/ps2/sif_rpc.cpp` runs the SIF calls synchronously against servers written on the host side.
+`engine/src/rac/ps2/forms/iop/rac1/snd989_iop.cpp` registers the two sound servers and runs them on **OpenGOAL's 989snd**
 (`third_party/989snd`, from the [jak-project](https://github.com/open-goal/jak-project), ISC licence,
 adapted as listed in its README). It loads the level's sound banks into IOP memory, plays, stops and
 changes sounds, and answers the game's queries ("is this sound still playing?"). As in the PS2's
 driver, a sound id the bank does not have plays nothing (the game asks for some: on Quartu the
 hero's low-air beep is sound -1); the first time an id is refused it is reported on the console.
-`runtime/iop/snd989_stream.cpp` plays the streamed music and dialogue, read from the disc.
+`engine/src/rac/ps2/forms/iop/rac1/snd989_stream.cpp` plays the streamed music and dialogue, read from the disc.
 
 **Reverb.** Each level's light zones carry a reverb setting: when the hero enters one, the game's sound
 frame (`sound_frame`, 0x28cc08) sends command 0x50 (`snd_SetReverbEx`: core, type, depth, delay, feedback)
@@ -203,7 +203,7 @@ and the title's movie). The cost is the IOP thread's: about 1 % of a core more w
 The game's movies are PSS files: an MPEG-2 video stream with SPU2 ADPCM audio tracks, one per
 language (English, French, German, Spanish, Italian). The game's movie player is replaced by host
 code (`src/game/lib/movie_player.cpp`), which hands the file to the decoder in
-`runtime/ipu/movie_hw.cpp`:
+`engine/src/rac/ps2/forms/movie/rac1/movie_hw.cpp`:
 
 - it demuxes the PSS itself and decodes the ADPCM audio track of the game's language (falling back to
   the first track present), resampled to 48 kHz and mixed into the sound output;

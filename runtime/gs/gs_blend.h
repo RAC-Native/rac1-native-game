@@ -9,8 +9,12 @@
 
 #include <cstdint>
 
-namespace rac1::vk {
+// (the engine's Vulkan names, rac::vk, runtime/vk/vk_context.h: declared there, shown in rac1::vk)
+namespace rac::vk {
 struct GraphicsPipelineDesc;
+}
+namespace rac1::vk {
+using namespace ::rac::vk;
 }
 
 namespace rac1::gs {

@@ -1,19 +1,29 @@
 // Ported overlay code: the gameplay data loader of the level setup (0x241940).
+#include <cstdio>
+#include <game/ovl/mobys_state.h>
+#include <game/hero/hero.h>
+#include <game/hero/hero_state.h>
+#include <game/collision/collision.h>
 #include <game/enhance/corrected_texts.h>
+#include <game/bridge/guard.h>
 #include <game/enhance/fixes102.h>
 #include <game/ovl/world_lighting.h>
 #include <host/level_slots.h>
 #include <host/mod_code.h>
 #include <game/ovl/moby_pass.h>
+#include <game/ovl/frame_stages.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/ovl_common.h>
 #include <game/enhance/session.h>
+#include <game/level/level_registry.h>
 #include <game/enhance/sections.h>
 #include <array>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
 #include <game/port_stubs.h>
 #include <runtime/kernel/disc.h>
+#include <game/camera/cameras.h>
+#include <game/camera/cameras_state.h>
 
 namespace rac1 {
 
@@ -80,6 +90,8 @@ int32_t disc_read_wait(uint32_t dst, uint32_t lba, uint32_t n) {
 // and returns the end.
 // orig: 0x00241940
 uint32_t gameplay_load(int32_t level) {
+    const SprScope spr_scope(SprScopeId::GameplayLoad);  // (RAC1_BRIDGE_GUARD=spr: the scratchpad's data flow, src/game/bridge/guard.h)
+    mobys_state_close();  // (the load writes the mobys' memory from everywhere: their native words back in EE memory until its array stands, mobys_state.h)
     level_slots_level_start(lw(0x0015ed84));  // enhancement: a level mod's level records in or out (src/host/level_slots.h)
     mod_code_level_load();                     // enhancement: the mods' code: loaded, the level before ended (src/host/mod_code.h)
     const uint32_t H = lwu(OV(0x00173e04));
@@ -94,8 +106,14 @@ uint32_t gameplay_load(int32_t level) {
     }
     // 0x118a80 (sceGsSyncPath) before and after: the GS, no memory effect
     wad_decompress(lwu(0x0015ee50), H);
-    mem_fill32(0x0013f350, 0, 0x2310);
-    mem_fill32(OV(0x00166c80), 0, 0x3a0);
+    {
+        const HeroEeWrite w(hero_view().matrix.ee_addr(), 0x2310);  // (the clear covers the whole block, past the field the view lent: hero_state.h)
+        mem_fill32(hero_view().matrix.ee_addr(), 0, 0x2310);
+    }
+    {
+        const CamerasEeWrite w(camera_view().view_matrices[0].r0.ee_addr(), 0x3a0);  // (the clear covers the fixed words the storage owns: cameras_state.h)
+        mem_fill32(camera_view().view_matrices[0].r0.ee_addr(), 0, 0x3a0);
+    }
     mem_fill32(OV(0x0018eb40), 0, 0x180);
     libc_srand(0x4d2);
     const float sc = lwc1(0x0015ed60);
@@ -104,11 +122,11 @@ uint32_t gameplay_load(int32_t level) {
     } else if (!(sc == 1.0f)) {
         frame_rate_set(0);
     }
-    sw(OV(0x00173e48), OV(0x00173ec0));
-    sw(OV(0x00173e44), OV(0x00173f00));
-    sw(OV(0x00173e54), 0);
-    sw(OV(0x00173e4c), 0);
-    sw(OV(0x00173e50), 0);
+    coll_set_joint_cache_keys(OV(0x00173ec0));
+    coll_set_joint_cache_buffers(OV(0x00173f00));
+    coll_set_contact_next(0);
+    coll_set_joint_cache_next(0);
+    coll_set_query_counter(0);
     mem_clear128(OV(0x0019b7e0), 0x10000);
     mem_clear128(OV(0x001ab7e0), 0x60);
     // the level's settings
@@ -209,6 +227,7 @@ uint32_t gameplay_load(int32_t level) {
             for (int32_t i = 0; i < lw(OV(0x0017943c)); ++i, e += 0x10) sw(e, lwu(e) + base - 8);
         }
         corrected_texts_patch(lwu(OV(0x0015f660)), lw(OV(0x0017943c)), lw(0x0015ed88));  // enhancement (off: nothing)
+        if (g_texts_loaded_hook != nullptr) g_texts_loaded_hook(H, lwu(OV(0x0015f660)), lw(OV(0x0017943c)));  // enhancement (null: nothing)
         s8 = align64(s8 + size);
     }
     fixes102_level_load();  // enhancement: 1.02 Fixes' Glove of Doom ring cleared (off: nothing)
@@ -522,8 +541,16 @@ uint32_t gameplay_load(int32_t level) {
         const uint32_t all = (spawned + static_cast<uint32_t>(n2)) << 8;
         s8 += all;
         sw(OV(0x0015ffe8), s8);
+        // (host: the network's play, frame_stages.h: the spawned pvars cleared, the same bytes on every machine)
+        if (g_level_load_clear_spawn_pvars && n2 > 0) {
+            mem_fill32(s8, 0, static_cast<uint32_t>(n2) << 7);
+            std::fprintf(stderr, "[level] load: mobys %08x..%08x (%u spawned, %d free), pvars %08x, cleared %08x..%08x\n",
+                         lwu(OV(0x0015ffd8)), lwu(OV(0x0015ffd8)) + all - 0x100, spawned, n2, s8, s8,
+                         s8 + (static_cast<uint32_t>(n2) << 7));
+        }
         s8 = align64(s8 + (static_cast<uint32_t>(n2) << 7));
         sw(OV(0x0015ffe0), lwu(OV(0x0015ffd8)) + all - 0x100);
+        mobys_state_import();  // (the array stands: RAC1_MOBYS=native only, mobys_state.h)
     }
     // the pvars: each owner's block moved out of the file data
     if (lw(H + 0x58) != 0) {
@@ -816,6 +843,9 @@ uint32_t gameplay_load(int32_t level) {
         for (int32_t k = lw(OV(0x00160f50)); k > 0; --k, a += 0x40) sh(a, 0x7f80);
         sw(OV(0x0016c074), 0);
     }
+    // (stage 5) the native level registry from the file just laid out (src/game/level/level_registry.h): built here, once the
+    // level data is in place and before the level start's first readers (the hero's and the camera's set-up and first update)
+    lvd::registry_level_loaded(H);
     sub_001f83d0();
     hero_init();
     hero_level_reset();
@@ -829,7 +859,7 @@ uint32_t gameplay_load(int32_t level) {
     sh(OV(0x001b0830), 0);
     sw(OV(0x0015f5cc), 0);
     sw(OV(0x0015f63c), 0);
-    if (shipm != 0) sd(shipm + 0x38, ld(lwu(0x0013f350 + 0x2080) + 0x38));
+    if (shipm != 0) sd(shipm + 0x38, ld(hero_view().moby + 0x38));
     const int32_t lv = lw(0x0015ed84);
     const bool alt = (lv < 9) ? (!(lv < 5) || lv == 2) : lv == 10;
     sw(OV(0x0015f318), alt ? OV(0x0016c7b0u) : OV(0x0016c780u));

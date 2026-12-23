@@ -178,7 +178,7 @@ is a denormal or has exponent 255). Divisions, square roots, conversions, `VOPMU
 - `RAC1_RAMHASH` identical to the build before on the 19 levels at 4:3 and widened with LOD High on the game thread (there
   `RAC1_MRP_SCENE_HASH` identical and `RAC1_MRP_LOD_VERIFY=1` without a difference too); the check modes of the routines
   written by hand, which compare their local-copy ops with the transliterations' (`RAC1_WORLD_CULL_FAST=2`,
-  `RAC1_PERF_MOBY_DRAW=2`, `RAC1_DROP_SHADOWS_FAST=2`, `RAC1_SKY_FAST=2`, `RAC1_WORLD_LIGHTING_FAST=2`,
+  `RAC1_PERF_MOBY_DRAW=2`, `RAC1_DROP_SHADOWS_FAST=2`, `RAC1_SKY_FAST=2` (until stage 2b), `RAC1_WORLD_LIGHTING_FAST=2`,
   `RAC1_PERF_POSE_MEMO=2`): 0 differing on the 19 levels widened (the culls 19,879 calls, the drop shadows 471,635, the sky
   253,481, the lighting 6,673, the pose memo 694,563; every call on five levels, one in ten on the others; the moby draw
   loop 7,793 calls on nine levels); the oracle's batches as above; the reference images.
@@ -503,7 +503,7 @@ sources, each behind a `RAC1_PERF_*` switch whose `=2` runs both ways and compar
   decisions (the resident colours, `static_frame_build`, the casters, `tfrag_decide`), its capture, its walk (or the direct world's
   build) and `build_triangles`. `src/profiler/perf_switch.h` holds what the switches share: the value, and a dual mode's account
   (comparisons, differences, the first few described, the line at the end of a run).
-- **The upload memo** (`RAC1_PERF_UPLOAD_MEMO`, `runtime/gs/gs_memory.cpp`). Every frame the chain reader wrote every texture upload
+- **The upload memo** (`RAC1_PERF_UPLOAD_MEMO`, `engine/src/rac/ps2/forms/gs_emu/rac1/gs_memory.cpp`). Every frame the chain reader wrote every texture upload
   into the 4 MB model pixel by pixel, swizzled, comparing each pixel only after computing its address: 40-55 % of the chain worker.
   Most uploads write the same bytes as the frame before. Each piece of a transfer (its BITBLTBUF / TRXPOS / TRXREG, where in the
   transfer it starts, its size) now keeps the bytes it wrote last, the range of the memory its pixels cover and the write log's number
@@ -795,13 +795,16 @@ Found the same way, each with a `RAC1_PERF_*=0` switch: the game's own code wher
 `RAC1_RAMHASH` on the levels that run it and by the oracle batches of the hand-ported functions), and the sky drawn after the
 terrain.
 
-- **The palette blend** (`RAC1_PERF_PALETTE_BLEND`, `src/game/ovl/palette_blend.cpp`, hooked by `tools/codegen/hooks.glue` into the
-  six overlays' copies of the routine: Kerwan 0x23c428, Rilgar 0x277b20, Umbris 0x2762e0, Batalia 0x257d40, Gaspar 0x26d240, Oltanis
-  0x255ce0, NTSC-U): its texel loop weighted both palettes' entries (VMULbc) for each of 4096 texels; each entry's product is now
-  made once (256 per palette) and the texels add the two they index, leaving the VU0 registers as the loop does (not its ops' flags,
-  which nothing reads after). `RAC1_RAMHASH` identical on and off on levels 3, 5, 7, 8, 9 and 14 (3000 frames each, the routine
-  running on all six). Kerwan, the routine's call (the palettes' DMA and conversion included): 0.124 to 0.035 ms, about one call a
-  frame. The PAL build runs the loop as transliterated. No oracle batch: the routine's scratchpad DMA is not in the interpreter.
+- **The palette blend** (`RAC1_PERF_PALETTE_BLEND`, `src/game/ovl/palette_blend.cpp`, called by the shared port
+  `ari_ocean_tex_upload_l2` (`aridia_ocean.cpp`), which runs the routine on Aridia 0x24fca0, Kerwan 0x23c428, Rilgar 0x277b20,
+  Umbris 0x2762e0, Batalia 0x257d40, Gaspar 0x26d240 and Oltanis 0x255ce0 on every disc): its texel loop weighted both palettes'
+  entries (VMULbc) for each of 4096 texels; each entry's product is now made once (256 per palette) and the texels add the two they
+  index, leaving the VU0 registers as the loop does (not its ops' flags, which nothing reads after). `RAC1_RAMHASH` identical on
+  and off on levels 3, 5, 7, 8, 9 and 14 (3000 frames each, the routine running on all six). Kerwan, the routine's call (the
+  palettes' DMA and conversion included): 0.124 to 0.035 ms, about one call a frame. The PAL discs run it too (before the levels'
+  seas ran the shared port, their generated copies were hooked at NTSC-U addresses, so a PAL player ran the loop as transliterated;
+  Oltanis's was the last, until task Y5). Oracle: batch 513's `ocean_tex_upload` / `ocean_tex_upload_vu` on every level's copy, run
+  with the loop on and with `RAC1_PERF_PALETTE_BLEND=0`.
 - **The VU clamp once per operand** (`RAC1_PERF_VU_CLAMP`, `ovl_1e_1f.cpp` `segment_collide_v`'s triangle test, `ovl_24_25.cpp`
   `moby_transform_core`): the hand ports' `q*` / `vmul` / `vmadd` helpers clamp both operands and the result of every op by the VU
   rules; where every operand is already a VU result, a small integer's float or a value clamped as it is read, `vuc(x)` is `x`, so
@@ -826,7 +829,7 @@ terrain.
   a `vu0_regs.h` op builds the MAC and status flags of every result (the larger part of its work). The pass gives `vu0nf`'s ops -
   the same lanes, clamps and ACC, no flags - to every generated file whose CFC2 reads of the status / MAC flags all follow, in
   straight-line code, an op into vf0 (those ops keep their flags: `vu0nf` sends a vf0 destination to `vu0m`): 176 of the generated
-  files (the world's lighting, the levels' program-7 surfaces, `sky_ee`, `world_cull`, the transliterated classes). A build
+  files at the time (the world's lighting, the levels' program-7 surfaces, `sky_ee`, `world_cull`, the transliterated classes; 3 files since stage 4, `generate_all.py`'s log). A build
   defining `RAC1_VU0_EXACT` keeps `vu0m`'s ops. `RAC1_RAMHASH` identical on and off on every level 0-18 (2000 frames each) and the
   chain; the oracle batches 79, 101, 102, 110, 113, 126 (L1), 112, 138, 190, 192 (L3), 140 (L5), 180 pass. The game code a frame
   (main thread, the last 600 of 1860 frames, three runs each): Veldin 1.25-1.26 to 1.17-1.19 ms, Kerwan 1.82-1.83 to 1.72-1.83,
@@ -862,8 +865,8 @@ thread, `RAC1_PIPELINE=1`, the last 1500 of 2400 frames of a forward walk) on Ke
 - **`vu0::running()` inline in every build** (`runtime/vu/vu0.h`; it was inline only with `RAC1_INLINE_HELPERS`): `vmacro()`,
   which the transliterated code calls before a VU0 macro op (a running micro program ends first), asked it through a call
   into another library: 1,000 times a frame on Veldin, 3,500 on Kerwan, 8,200 on Rilgar, 16,400 on Blarg Station. It is a
-  load and a test. No switch: the same expression. Not done: `vmacro()` once per run of macro ops in `mips2cpp.py` and
-  `asm2fn.py`, as `asm2cpp.py` emits it - the calls are in 34 of the generated files (1,953 sites), not in all of them, and
+  load and a test. No switch: the same expression. Not done: `vmacro()` once per run of macro ops in `mips2cpp.py`, as
+  `asm2cpp.py` emits it - the calls are in 34 of the generated files (1,953 sites), not in all of them, and
   with the test inline a call left out saves about a nanosecond: at most some microseconds a frame, for a change of the
   generated code to prove on every level.
 - **The tfrags' opacity table** (`RAC1_PERF_OPAQUE_KEEP_TFRAG`, `mrp_world_renderer.cpp` `tfrag_entry_opaque`): the table of
@@ -889,7 +892,7 @@ thread, `RAC1_PIPELINE=1`, the last 1500 of 2400 frames of a forward walk) on Ke
   the one before freed. The shadow's scene, the real pass's and the one put aside now take turns in three frames that keep
   their vectors' storage. `RAC1_MRP_SCENE_HASH` identical on the 19 levels. `Host: LOD / wide view moby re-run`: Kerwan 0.63
   to 0.57 ms a frame, Rilgar 0.57 to 0.53; the game thread busy 3.05 to 2.97 and 2.44 to 2.38.
-- **The upload memo's pieces keep up with the write log** (`RAC1_PERF_UPLOAD_MEMO_KEEP`, `runtime/gs/gs_memory.cpp`): a piece of
+- **The upload memo's pieces keep up with the write log** (`RAC1_PERF_UPLOAD_MEMO_KEEP`, `engine/src/rac/ps2/forms/gs_emu/rac1/gs_memory.cpp`): a piece of
   a texture upload the memo skips kept the write log's number of its one write. Every later check of it then walked the
   log back to that number - through up to 8192 entries, for every piece that never changes, every frame - and once the log
   had forgotten that number the piece was written again. A skipped piece now takes the log's number at the skip (the
@@ -1001,6 +1004,40 @@ Looked at and left, or tried and taken out again:
   all the accessors' calls over the 19 levels (Kerwan 8.7 %: 34,000 of 390,000 a frame). And a call to an accessor,
   well predicted, costs next to nothing on this processor: Kerwan's 34,000 a frame are worth some microseconds at most.
   A target with a weaker core may differ.
+- **Kerwan's traffic and troopers** (classes 75 and 574, Kerwan's two costliest moby updates, about 7.5 % and 5 % of the
+  game's step there; found with a sampling profiler, December 2026, for the Wii U's step). No switch: exact forms of the same
+  operations. (1) The collision's VU0 lane ops (`collide_common.h`: `qadd` ... `qmsub`, the `L3` and clamped `c*` forms, the
+  cell walk's helpers) forced inline (`RAC1_COLL_OP`), with their own copy of the clamp (`cvuc`, `vuc`'s body): GCC kept them
+  out of line, a call per lane op in `segment_collide_v`'s triangle and cell loops, where the troopers' `floor_probe_v` spends
+  two thirds of their update. Forcing the ops alone made it slower: GCC then stopped inlining `vuc` in them, a call per
+  operand. (2) `vec_clear`, `vec3_add`, `vec3_add_inplace`, `vec3_sub`, `vec3_scale` and the clamps they use defined in
+  `vecmath.h`, forced inline (`RAC1_VEC_INLINE`): the traffic's hermite and spline tangent called them in their inner steps.
+  (3) `traffic_attitude_l3`, `jet_banking`, `path_spline_tangent_l1` and `hermite_l1` keep their scratch vectors in host
+  locals, zero as the allocated stack is, not in an EE stack frame (an allocation, a `memset` at its free, every element
+  through the accessors); the original clears those bytes at its free, so EE memory ends the same. The tangent reads each of
+  its three path rows once (it took six lookups).
+  Proved: `RAC1_RAMHASH` identical to the build before on the 19 levels (an explore pattern of 2,400 frames from frame 600)
+  and on the three reference runs of Kerwan, Veldin and Novalis (2,280 to 3,060 frames).
+  Measured (Kerwan's explore, game frames 780 to 2280, a 10 kHz sampler on the game thread, on the fast cores, the runs
+  taken in turn): class 574 0.068 to 0.053 ms a game frame, `segment_collide_v` 26 % fewer samples; class 75 0.093 to
+  0.087 ms. The game's profiler, three unsampled runs of each (the step: the game code less the host side of its frames):
+  median 0.857 to 0.848 ms a game frame, each window at its least disturbed run 0.848 to 0.824 (-2.8 %), `Game: moby
+  updates` 0.314 to 0.303. Small on this PC; on a weaker core (the Wii U's) calls and the EE stack's clearing cost more.
+- **The Euler rows without the identity clamps** (`RAC1_EULER_FAST`, on by default; `vecmath.cpp` `vu_sin_kernel`, `rot_row`;
+  from the Wii U port, 2026-11-04, now on every platform): `euler_to_mat3_vu` (VU0 micro 0x1a3) was about 5.6 % of Kerwan's
+  game step, its sine 4 % and `rot_row` 2 %, every product and sum through `vuclamp`. `vuclamp` only changes a denormal, an
+  infinity or a NaN. The sine for 2^-11 <= |x| <= 4 after its fold (x^9 * c9 >= 2^-118; a partial sum near a zero crossing
+  has operands of order 1), and `rot_row` when every operand is 0 or within 2^-40..2^40 (a product >= 2^-80, so a multiple
+  of 2^-103, as every sum of them), can make none: there the clamps are left out, the same operations on the same numbers.
+  Proved: `rac1-scratch/wiiu-60fps/euler/exact_test.cpp` on this PC, rounding toward zero and to nearest, FTZ / DAZ on and
+  off: the sine on all 2^32 inputs, `rot_row` on 200 million cases (75 million on its fast form), 0 differing;
+  `RAC1_RAMHASH` identical to the build before on the 19 levels and on the three reference runs. The Euler cache
+  (`RAC1_PERF_EULER_CACHE`) stays off here: its rows are keyed on the angles alone, and a `NearestScope` changes the
+  rounding mode inside a thread.
+  Measured (Kerwan's explore, against the build with the entry above; fast cores, runs in turn): the sampler, the sine 0.049
+  to 0.025 ms a game frame, `euler_to_mat3_vu` 5.6 % to 4.3 % of the step; the profiler, three runs of each, the step's
+  median 0.846 to 0.817 ms (-3.4 %), each window at its least disturbed run 0.827 to 0.795, `Game: moby updates` 0.311 to
+  0.288.
 - **The frame loop's `getenv` calls** (about forty testing variables read every frame in `orig_main.cpp`,
   `mrp_lighting.cpp` and `mrp_world_renderer.cpp`): microseconds on Linux, nothing a run here can show; a change of some
   hundred call sites. Not done.
@@ -1026,7 +1063,7 @@ These are testing variables: they are honoured in a headless run, or in a window
 | `RAC1_PERF_TFRAG_FIND=0` | the world walker's lookup of every tfrag draw's entry, also where the host makes the tfrags |
 | `RAC1_PERF_GS_MEM=0`, `RAC1_PERF_VU1_LOOKUP=0`, `RAC1_PERF_XGKICK=0` | the chain reader's GS memory, VU1 port lookups (and the world walker's program lookup) and kicks as before |
 | `RAC1_PERF_TEXTABLE=0`, `RAC1_PERF_TFRAG_ALLOC=0`, `RAC1_PERF_VU7=0`, `RAC1_PERF_PKT_MEMO=0` | the scene's and the effects' preparation as before |
-| `RAC1_PERF_PALETTE_BLEND=0` | the six levels' palette blend as the game's loop |
+| `RAC1_PERF_PALETTE_BLEND=0` | the seven levels' palette blend as the game's loop |
 | `RAC1_PERF_VU_CLAMP=0` | the collision triangle test and the moby transform clamping every operand at each op |
 | `RAC1_PERF_COLL_MESH=1` | the collision segment test's moby meshes kept between calls (off by default) |
 | `RAC1_PERF_COPIES=0` | the EE journal's pages zero-filled then copied, the moby observer's record built aside and copied |
@@ -1034,11 +1071,12 @@ These are testing variables: they are honoured in a headless run, or in a window
 | `RAC1_PERF_POSE_MEMO=0` | the second moby pass poses every moby (`=2`: the memo's hits checked against the pose) |
 | `RAC1_PERF_SCENE_READS=0` | the MRP moby scene's observers read a word at a time (`=2`: both ways, compared) |
 | `RAC1_PERF_LOD_PATCH=0` | the second moby pass's distances written through the journal, every moby (`=2`: the scale-1 identity checked) |
+| `RAC1_EULER_FAST=0` | the Euler rows' sine and rot_row with every VU clamp (the same values, slower) |
 | `RAC1_PERF_EULER_CACHE=1` | the Euler conversion's rows kept per angles (off by default) |
 | `RAC1_PERF_VU0_NF=0` | the generated code's VU0 ops with their flags |
 | `RAC1_WORLD_CULL_FAST=0` | the world passes' three culls as transliterated (`=2`: both, compared at every call) |
 | `RAC1_PERF_MOBY_DRAW=0` | the moby draw loop as transliterated (`=2`: both, compared at every call of the real pass) |
-| `RAC1_DROP_SHADOWS_FAST=0`, `RAC1_SKY_FAST=0` | the drop shadows' and the sky's routines as transliterated (`=2`: both, compared; `RAC1_HAND_CHECK_EVERY` to check one call in n) |
+| `RAC1_DROP_SHADOWS_FAST=0` | the drop shadows' routines as transliterated (`=2`: both, compared; `RAC1_HAND_CHECK_EVERY` to check one call in n; the sky's `RAC1_SKY_FAST` went with its transliteration in stage 2b: the sky runs `sky_hand.cpp` only) |
 | `RAC1_PERF_UPLOAD_MEMO=0` | every texture upload's piece written into the GS memory model, as before (`=2`: both, checked) |
 | `RAC1_PERF_DIRECT_WORLD=0` | the world passes' chain ranges copied and walked when the host makes the world (`=2`: both, compared; `=3`: the direct world at 4:3 Original too) |
 | `RAC1_PERF_WORLD_CHAINED=0` | at 4:3 Original the world passes' whole ranges unpacked and run on the scene worker's private VU1, the passes taking no notes (`=2`: both scenes, compared) |
@@ -1118,7 +1156,7 @@ TSAN_OPTIONS=log_path=tsan RAC1_GAME_THREAD=2 RAC1_PIPELINE=1 RAC1_HEADLESS=1 RA
       ./build-tsan/rac1-native --debug-tools --level 5
 ```
 
-The coroutine's stack switches are told to ThreadSanitizer as fibers (`src/platform/platform_posix.cpp`). Its reports from the
+The coroutine's stack switches are told to ThreadSanitizer as fibers (`engine/src/rac/platform/platform_posix.cpp`). Its reports from the
 GL driver's and GLib's own threads are not ours. `RAC1_DRAW_MEM_CHECK=1` names any read of the game's memory a pipelined
 frame's drawing makes outside the copy taken at its preparation.
 

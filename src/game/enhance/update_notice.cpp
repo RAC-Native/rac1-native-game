@@ -1,3 +1,5 @@
+#include <game/enhance/options_ui.hpp>
+#include <game/enhance/ee_text.h>  // (the menus' strings as the PS2's bytes)
 // The update notice and the main menu's "Updates" ("Aggiornamenti") page (see update_notice.h).
 // Not a port: everything here is new, written on top of the original's menu data so that the panels look
 // and behave like the game's own pages.
@@ -325,6 +327,7 @@ void update_menu_main_install() {
 
 // orig: (none) — enhancement: the Updates page's address (graphics_menu_back)
 uint32_t updates_page() { return U_PAGE; }
+int32_t options_ui::updates_text() { return U_TEXT_FIRST + I_U_TITLE; }
 
 // orig: (none) — enhancement: the root page's Updates button, its widget in slot 5 once installed (graphics_menu_back)
 uint32_t updates_root_widget() { return U_ROOT_WIDGET; }
@@ -460,9 +463,7 @@ uint32_t update_notice_text(int32_t id) {
                 break;
             default: break;
         }
-        char* p = static_cast<char*>(ee_ram_ptr(U_STRINGS + static_cast<uint32_t>(k) * U_STRING_SIZE));
-        std::strncpy(p, s.c_str(), U_STRING_SIZE - 1);
-        p[U_STRING_SIZE - 1] = 0;
+        ee_put_text(U_STRINGS + static_cast<uint32_t>(k) * U_STRING_SIZE, s, U_STRING_SIZE);
         return U_STRINGS + static_cast<uint32_t>(k) * U_STRING_SIZE;
     }
     if (id < TEXT_FIRST || id >= TEXT_FIRST + I_COUNT || !st_.offered) return 0;
@@ -488,9 +489,7 @@ uint32_t update_notice_text(int32_t id) {
         case I_HELP_SKIP: s = fill(t[o.development ? T_SKIP_COMMITS : T_SKIP_RELEASE]) + " " + how + "."; break;
         default: break;
     }
-    char* p = static_cast<char*>(ee_ram_ptr(STRINGS + static_cast<uint32_t>(k) * STRING_SIZE));
-    std::strncpy(p, s.c_str(), STRING_SIZE - 1);
-    p[STRING_SIZE - 1] = 0;
+    ee_put_text(STRINGS + static_cast<uint32_t>(k) * STRING_SIZE, s, STRING_SIZE);
     return STRINGS + static_cast<uint32_t>(k) * STRING_SIZE;
 }
 

@@ -18,6 +18,20 @@ inline constexpr std::uint32_t DEV_BOARD_SEQS = 0x02300000;
 // Cut Content's Kerwan citizens (src/game/enhance/cut_content.cpp): the idle of another level's class, one sequence for
 // each of the three Fred classes, 64 KB each
 inline constexpr std::uint32_t CUT_CONTENT_SEQS = 0x02340000;
+// a network game in another language than this machine's own (src/game/net/net_play.cpp own_text): this machine's own texts
+// written for its drawing, a ring of 64 KB after Cut Content's three
+inline constexpr std::uint32_t OWN_TEXTS = 0x02370000;
+inline constexpr std::uint32_t OWN_TEXTS_SIZE = 0x00010000;
+// the extra heroes' testing tools (src/_devtools/dev_multi_hero.cpp): each extra player's context (its hero block, bone
+// nodes, cameras, animation layers...) laid here for the drawing, its mobys' links pointed at it (docs/multi-hero.md
+// 33-35), 64 KB each: player 2 at MULTIHERO_FX, players 3 and 4 after it (docs/multi-hero-n.md 3), up to 0x023b0000
+inline constexpr std::uint32_t MULTIHERO_FX = 0x02380000;
+inline constexpr std::uint32_t MULTIHERO_FX_SIZE = 0x00010000;
+inline constexpr std::uint32_t MULTIHERO_FX_PLAYERS = 3;
+// each extra player's two buffers for the class of the item in hand (the game's own pair, *0x173e10, player 1's:
+// item_class_load), 2 x 0x18000 each: player 2's first, up to 0x02440000 (docs/multi-hero-n.md 12)
+inline constexpr std::uint32_t MULTIHERO_ITEMS = 0x023b0000;
+inline constexpr std::uint32_t MULTIHERO_ITEMS_SIZE = 0x00030000;
 inline constexpr std::uint32_t CORE = 0x024d4000;           // the level core (index + decompressed data)
 inline constexpr std::uint32_t LOADER_ANCHOR = 0x02440000;  // written to 0x1940cc by the host loader
 inline constexpr std::uint32_t CORE_TEMP = 0x024a4000;      // written to 0x1940d0 by the host loader

@@ -1,0 +1,222 @@
+// src/game/net/net_lobby.cpp - see net_lobby.h.
+#include "net_lobby.h"
+#include "net_play.h"
+#include "mp_texts.h"
+#include "rac1_sim_id.h"  // (made at each build: cmake/sim_id.cmake)
+
+#include <game/boot/front_end.h>  // (boot_active)
+#include <game/enhance/advanced.h>
+#include <game/ovl/ovl_common.h>
+#include <game/render/skins.h>
+
+#include <runtime/kernel/disc.h>
+#include <runtime/kernel/mods.h>
+
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+namespace rac1::mp {
+
+using namespace rac::net;
+
+namespace {
+std::string env_or(const char* name, const std::string& fallback) {
+    const char* v = std::getenv(name);
+    return v && *v ? v : fallback;
+}
+bool env_on(const char* name, bool unset) {
+    const char* v = std::getenv(name);
+    return v == nullptr ? unset : std::strcmp(v, "0") != 0;
+}
+}  // namespace
+
+uint64_t now_us() {
+    using namespace std::chrono;
+    return static_cast<uint64_t>(duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count());
+}
+
+bool drop_in_env() { return env_on("RAC1_NET_DROP_IN", false); }
+
+std::vector<uint8_t> settings_of(int driver, bool drop_in) {
+    GameSettings s;
+    s.independent = driver == kIndependentDriver;
+    s.driver = static_cast<uint8_t>(s.independent ? 3 : driver);
+    s.drop_in = drop_in;
+    s.enhancements_off = g_advanced_disabled;
+    s.synced = env_on("RAC1_NET_SYNCED", false);
+    return s.bytes();
+}
+// testing: RAC1_NET_DROP_IN=1 on every machine: the sessions offer engine.drop_in, and a host's lobby sets its game
+// setting byte 1, so a machine may join the game once it runs (docs/multi-hero-n.md 14)
+std::vector<uint8_t> settings_of(int driver) { return settings_of(driver, drop_in_env()); }
+
+// What else must be the same on every machine of a game, beside the build (sim:): each a required capability, so a
+// machine that differs is refused at the handshake with the id, before the host's state is sent (a game of two
+// simulations froze the guest: IT against EN, 19/12). The ids start with "x." so they sort after "sim:" (negotiate
+// names the smallest missing id: a different build is still called a different build, txt_end in mp_texts.cpp names the rest).
+//   x.lang:<n>  the game's language (0x15ed88): the texts, subtitles and the HUD's tables live in EE memory
+//   x.disc:<r>  the disc's region (the PAL disc's overlays run through the region's maps: another memory)
+//   x.mods:<h>  the mods on in this run, in their load order (folder and version), "none" without mods
+static std::vector<Capability> join_check_capabilities() {
+    char lang[24], mods[32];
+    std::snprintf(lang, sizeof lang, "x.lang:%d", static_cast<int>(lw(0x0015ed88)));
+    const std::vector<const ModInfo*> on = mods_active();
+    if (on.empty()) {
+        std::snprintf(mods, sizeof mods, "x.mods:none");
+    } else {
+        uint64_t h = 1469598103934665603ull;  // (FNV-1a)
+        auto eat = [&h](const std::string& t) {
+            for (unsigned char ch : t) h = (h ^ ch) * 1099511628211ull;
+            h = (h ^ 0xffu) * 1099511628211ull;
+        };
+        for (const ModInfo* m : on) {
+            eat(m->folder);
+            eat(m->version);
+        }
+        std::snprintf(mods, sizeof mods, "x.mods:%016llx", static_cast<unsigned long long>(h));
+    }
+    const char* disc = disc_other_region() ? "x.disc:other" : "x.disc:ntsc-u";
+    (void)lang;  // (the language no more since 22/12: a game runs in its host's, net_play.cpp lang_take)
+    return {{disc, 1, true}, {mods, 1, true}};
+}
+
+LobbyConfig lobby_config(const char* relay, bool drop_in) {
+    LobbyConfig c;
+    if (const char* value = std::getenv("RAC1_NET_TEST_PORT"); value && std::getenv("RAC1_HEADLESS")) {
+        const int port = std::atoi(value);
+        if (port > 0 && port <= 65535) c.host_port = static_cast<uint16_t>(port);
+    }
+    c.hello.game_id = 1;
+    c.hello.build = "rac1-devtools-lobby";
+    // (only this page's peers join each other; the game's frames go through Lockstep: net_play.h; free mode's progress
+    // through Progress and where everyone is through Presence, docs/multiplayer-modes.md 12)
+    c.hello.capabilities = {{"rac1.devplay", 3, true}, {"rac1.atomic2", 1, true}, {kCapabilityLockstep, 1, true}, {kCapabilityProgress, 1, true},
+                            {"progress:rac1-1", 1, true}, {kCapabilityPresence, 1, true}, {kCapabilityChat, 1, false},
+                            {"sim:" RAC1_SIM_ID, 1, true}};  // (the kinds of progress_map.h; a change of them: a new version)
+    for (const Capability& x : join_check_capabilities()) c.hello.capabilities.push_back(x);
+    std::printf("[net] manifest port=%u punching=%d relay=%d", c.host_port, env_on("RAC1_NET_PUNCH", true), *relay != 0);
+    for (const auto& cap : c.hello.capabilities) if (cap.required) std::printf(" %s/%u", cap.id.c_str(), cap.version);
+    std::printf("\n");
+    c.default_relay = relay;
+    c.drop_in = drop_in;
+    c.local_looks = {skins::own_look()};  // (this player's skin: skins.h)
+    // (RAC1_NET_PUNCH=0: through a relay, no hole punching, every datagram relayed: rac-engine online.md 9.24; for a
+    // relay-only run on one PC, where punching finds the direct path at once. Default on: direct when the NATs allow)
+    c.punching = env_on("RAC1_NET_PUNCH", true);
+    return c;
+}
+LobbyConfig lobby_config(const char* relay) { return lobby_config(relay, drop_in_env()); }
+
+namespace {
+GameLobbyHooks hooks() {
+    GameLobbyHooks h;
+    h.config = [](const std::string& relay, bool drop_in) { return lobby_config(relay.c_str(), drop_in); };
+    h.settings = [](GameSettings& s) { s.enhancements_off = g_advanced_disabled; };
+    h.on_title = [] { return boot_active(); };
+    h.level = [] { return lw(0x0015ed84); };
+    h.level_name = [](int32_t level) { return level >= 0 && level < 19 ? std::string(txt_level(level)) : std::string(); };
+    h.server_override = []() -> std::optional<std::string> {
+        if (const char* v = std::getenv("RAC1_NET_SERVER")) return v;
+        if (std::getenv("RAC1_HEADLESS") != nullptr) return "";  // (a test run reaches no server unless told)
+        return std::nullopt;
+    };
+    h.log = [](const std::string& line) {
+        std::printf("[mp] %s\n", line.c_str());
+        std::fflush(stdout);
+    };
+    h.play_start = [](Session& session, const GameSettings& s) {
+        net_play_start(session, net_driver_of(s.driver), s.drop_in, s.independent, s.synced);
+    };
+    h.play_stop = net_play_stop;
+    h.play_active = net_play_active;
+    h.play_pump = net_play_pump;
+    h.hold_host = net_play_hold_host;
+    h.hold = net_play_hold;
+    h.quiet = net_play_quiet;
+    h.quiet_frames = net_play_quiet_frames;
+    h.go = net_play_go;
+    h.there = net_play_there;
+    h.travelling = net_play_travelling;
+    h.travel_done = net_play_travel_done;
+    h.host_level = net_play_host_level;
+    return h;
+}
+}  // namespace
+
+Lobby& lobby() {
+    static Lobby p(hooks());
+    static bool once = false;
+    if (!once) {
+        once = true;
+        const std::string name = env_or("RAC1_NET_NAME", env_or("USER", env_or("USERNAME", computer_name("Ratchet"))));
+        std::snprintf(p.name, sizeof p.name, "%s", name.c_str());
+        std::snprintf(p.relay, sizeof p.relay, "%s", env_or("RAC1_NET_RELAY", "").c_str());
+        p.drop_in = env_on("RAC1_NET_DROP_IN", true);  // (the tab: on unless RAC1_NET_DROP_IN=0)
+        p.reset();
+    }
+    return p;
+}
+
+bool g_lobby_pumped = false;  // (lobby_frame ran since the last game frame: page_pad's check, mp_page.cpp)
+
+// ---- the chat before the play (19 December 2026) ----
+// The chat lives as long as the lobby's session (net_play_chat_session). Until the play starts nobody else reads the session's
+// events but LobbyModel::update, which keeps the ones it does not consume in a list that GameLobby::frame drains and drops, so
+// a line said in the lobby was lost and a guest's request for the earlier lines never went out. Here, before frame(), the lobby's
+// own update runs and its events are taken: the chat's go to it, the others are handled as frame() would have (last_event). Once
+// the play runs (or the lobby says running, the play about to start) the play's pump polls the session: never both.
+namespace {
+Session* chat_probe() {
+    LobbyModel* m = lobby().lobby.get();
+    return m != nullptr ? m->session() : nullptr;
+}
+// the lobby's session when it is alive: hosting, in the lobby, connecting or running
+Session* chat_session_of(LobbyModel* m) {
+    if (m == nullptr) return nullptr;
+    const LobbyState st = m->state();
+    if (st == LobbyState::kIdle || st == LobbyState::kEnded || st == LobbyState::kFinding) return nullptr;
+    Session* s = m->session();
+    return s != nullptr && !s->ended() ? s : nullptr;
+}
+void lobby_chat_frame(Lobby& l, bool poll) {
+    LobbyModel* m = l.lobby.get();
+    const bool feed = net_play_chat_session(chat_session_of(m), m, chat_probe);
+    if (!poll || !feed || m->state() == LobbyState::kRunning) return;
+    m->update(now_us());
+    SessionEvent e;
+    while (m->poll(e)) {
+        if (net_play_chat_event(e)) continue;
+        switch (e.kind) {  // (what GameLobby::frame does with the others)
+            case SessionEvent::Kind::kMemberLeft: l.last_event = "member " + std::to_string(e.member) + " left"; break;
+            case SessionEvent::Kind::kStarted: l.last_event = "started, seed " + std::to_string(e.seed); break;
+            default: break;
+        }
+    }
+    // (the update may have ended the session: the chat is dropped by the sync below, its update only while it lives)
+    if (chat_session_of(m) != nullptr) net_play_chat_update(now_us());
+}
+}  // namespace
+
+void lobby_frame() {
+    g_lobby_pumped = true;
+    Lobby& l = lobby();
+    lobby_chat_frame(l, true);
+    l.frame();
+    {  // (the end's reason logged once, with the words the player reads: the join check's test reads it)
+        static bool told = false;
+        LobbyModel* m = l.lobby.get();
+        const bool ended = m != nullptr && m->state() == LobbyState::kEnded;
+        if (ended && !told) {
+            const char* why = txt_end(m->end());
+            std::printf("[mp] the lobby ended (%s%s%s): %s\n", reason_name(m->end().reason), m->end().detail.empty() ? "" : ": ",
+                        m->end().detail.c_str(), why != nullptr ? why : "-");
+            std::fflush(stdout);
+        }
+        told = ended;
+    }
+    lobby_chat_frame(l, false);  // (the session may be another now: a join again, a stopped play)
+}
+
+}  // namespace rac1::mp

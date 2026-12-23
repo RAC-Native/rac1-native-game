@@ -1,6 +1,8 @@
 // orig: (host) The MRP world's static data (see mrp_world_static.h).
+#include <bit>
 #include <game/render/mrp_world_static.h>
 
+#include <game/camera/cameras.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/vu0_regs.h>
@@ -132,7 +134,7 @@ void static_note_pass(int kind, bool handle, float scale, float widen, float wid
     S.widen_y = widen_y;
     for (uint32_t r = 0; r < 3; ++r) S.rot[r] = rq(OV(0x00166c80u) + 0x10 * r);
     for (uint32_t r = 0; r < 4; ++r) S.a[r] = rq(OV(0x00166d00u) + 0x10 * r);
-    S.cam = rq(OV(0x00166dc0u));
+    S.cam = std::bit_cast<std::array<float, 4>>(camera_view().position.value());
     S.fog = rq(OV(0x0016cc60u));
     S.near = rq(OV(0x0016cae0u));
     S.tan = rq(OV(0x0016caf0u));
@@ -181,6 +183,41 @@ bool tie_matches(uint32_t rec, const TieClass& c) {
     return true;
 }
 }  // namespace
+
+// orig: (host) see mrp_world_static.h
+uint32_t pack_normal(float x, float y, float z) {
+    const float l = std::sqrt(x * x + y * y + z * z);
+    if (!(l > 1e-6f) || !std::isfinite(l)) return 0;
+    auto s10 = [l](float v) { return static_cast<uint32_t>(static_cast<int32_t>(std::lround(v / l * 511.0f))) & 0x3ffu; };
+    return s10(x) | s10(y) << 10 | s10(z) << 20;
+}
+
+// orig: (host) see mrp_world_static.h. The instance's bounds (0x20 bytes, the class's index at +0x1a) name its class's record, the
+// record its normals (tie +0xc, shrub +0x2c: 8 bytes each, three signed 16-bit parts); the instance's data its rows (+0, +0x10, +0x20)
+void resident_normals_build(std::vector<uint32_t>& out, const ColourSource& src, const StaticLevel& L) {
+    out.assign(static_cast<size_t>(src.tie_count) * kTieColours + static_cast<size_t>(src.shrub_count) * kShrubColours, 0);
+    auto table = [&](size_t first, uint32_t count, uint32_t each, uint32_t bounds, uint32_t data, uint32_t stride, const auto& classes, uint32_t at) {
+        if (bounds == 0 || data == 0) return;
+        for (uint32_t i = 0; i < count; ++i) {
+            const uint32_t cls = rb(bounds + 0x20 * i + 0x1a);
+            const uint32_t rec = cls < classes.size() ? classes[cls].rec : 0;
+            const uint32_t norms = rec != 0 ? ru(rec + at) : 0;
+            if (norms == 0 || norms >= ee_game_ram_end()) continue;
+            float r[3][3];
+            for (uint32_t k = 0; k < 3; ++k)
+                for (uint32_t l = 0; l < 3; ++l) r[k][l] = rf(data + stride * i + 0x10 * k + 4 * l);
+            for (uint32_t k = 0; k < each; ++k) {
+                float n[3];
+                for (uint32_t l = 0; l < 3; ++l) n[l] = static_cast<float>(static_cast<int16_t>(rh(norms + 8 * k + 2 * l)));
+                out[first + static_cast<size_t>(i) * each + k] = pack_normal(n[0] * r[0][0] + n[1] * r[1][0] + n[2] * r[2][0], n[0] * r[0][1] + n[1] * r[1][1] + n[2] * r[2][1],
+                                                                            n[0] * r[0][2] + n[1] * r[1][2] + n[2] * r[2][2]);
+            }
+        }
+    };
+    // (the classes as static_level_build took them: none on the loading screen's flight, whose tables are the level being left)
+    table(0, src.tie_count, kTieColours, ru(OV(0x00160fc0u)), src.tie_data, kTieDataStride, L.ties, 0xc);
+    table(static_cast<size_t>(src.tie_count) * kTieColours, src.shrub_count, kShrubColours, ru(OV(0x00160494u)), ru(OV(0x0016049cu)), 0x40, L.shrubs, 0x2c);
+}
 
 // orig: (host) see mrp_world_static.h
 bool static_level_build(StaticLevel& L, const World& w) {
@@ -771,7 +808,9 @@ void static_shadow_build(const StaticLevel& L, const ResidentColours& rc, Static
                 bool clipf = false;
                 // (only the clipping-free draws: an instance across the frustum's edge is drawn by tie B, its triangles clipped to the view -
                 // its shadow cut at the screen's edge; the renderer keeps those out of the shadow maps and this whole one casts instead)
-                drawn = tie_cu.visible(S, sph, dist, zv, clipf) && !clipf;
+                // (one whose zone is not seen is not drawn, wherever it stands in the view: it casts here)
+                const bool zone_seen = cell < 0x80 && (mask & S.zone[cell]) != 0;
+                drawn = zone_seen && tie_cu.visible(S, sph, dist, zv, clipf) && !clipf;
             }
             if (drawn) views &= static_cast<uint16_t>(~7u);  // (the point lights' cubes take every instance near them: the frame's
                                                              // draws are not drawn there)

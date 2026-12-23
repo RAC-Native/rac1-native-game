@@ -325,7 +325,8 @@ What the code does today (`texture_mods.cpp`, `mods.cpp` and the renderers that 
 - **A headless run is the original.** The tests and the reference checks never look at the mods unless `RAC1_MODS=1`.
 - **`RAC1_MODS=0`** turns every mod off, and the Mods page is not there in that run.
 - **`RAC1_TEX_DUMP` and `RAC1_MODS_DIR` need the debug tools** (or a headless run): without them the game removes
-  them from its environment. `RAC1_MODS` and `RAC1_MODS_FILE` always work.
+  them from its environment. `RAC1_MODS` and `RAC1_MODS_FILE` always work, and so does `RAC1_MODS_DIR` for the setup
+  (`--setup --level-mod <folder>` composes the mod from that folder: what a level editor's cook does).
 - **The mods folder is relative** to the folder the game is started from.
 - **The font** has the plain ASCII letters only: a mod's name, author or description in other characters shows `?`.
 
@@ -411,7 +412,7 @@ for its objects) comes from **code**: a plugin in the mod, built from its source
 
 The code: `src/setup/level_compose.cpp` (the composer), `src/host/level_slots.h` and `src/game/enhance/level_slots.cpp`
 (the level's slot, its row, its saves), `src/formats/host_meshes.h` (the meshes the host draws),
-`runtime/kernel/disc.cpp` (the level's files read as a disc's).
+`engine/src/rac/ps2/forms/disc/rac1/disc.cpp` (the level's files read as a disc's).
 
 ### Try Daino's Arena
 
@@ -1140,6 +1141,24 @@ does), to choose a row with a `RAC1_SIM_INPUT=seq:` script; with `RAC1_LEVEL_TRA
 selected are printed. With a level mod in `mods/` and its build present but no `RAC1_MODS=1`, a headless
 run is the original, byte for byte.
 
+## The level editor (`native/1.0`)
+
+On `native/1.0`, the shared engine has an editor for RAC1's levels: `tools/editor/rac_editor.py` in rac-engine (Python 3
+with Tk). It shows a level from above with its objects (mobys, ties, shrubs), lets you move, copy, remove and change
+them, and cooks the result into a mod folder. With `--game <your rac1 checkout>` the game opens beside it, **held on the
+level in edit mode** (the engine's `rac::edit`; RAC1's side is `src/host/edit_mode.cpp`): objects are picked under the
+mouse and dragged with a gizmo in the game's window, a move shows at once as a live preview, Revert puts it back, Reload
+loads the level as it now is.
+
+```bash
+python3 <rac-engine>/tools/editor/rac_editor.py --rac1 <rac1>/assets 0 --game <rac1>     # 0: Veldin
+```
+
+The steps, the keys and what each one writes: rac-engine's [`docs/editor.md`](https://github.com/RAC-Native/rac-engine/blob/design/modding/docs/editor.md)
+(branch `design/modding`, where the editor grows first). Newer editor features there (the editor and the game driving each other, undo and redo, a level mod's rails
+and checkpoints, the whole level and its sky in the held view) need RAC1's side too, and reach `native/1.0` with a later
+engine pin.
+
 ## Reference
 
 ### The mods folder
@@ -1273,3 +1292,35 @@ Ideas for later phases, not done now:
 - **The launcher**: no Mods list there yet (the in-game menu and `mods.txt` are the way).
 - **Mods while the game runs**: a change applies at the next start; textures are not reloaded during a level.
 - **A texture's own mips**, or a replacement for one use of a shared texture.
+
+## Optional local detail layers
+
+The standalone generator needs the engine with S2b and the two stb headers already used by the game.
+Point STB_DIR at the tinygltf source directory from a configured game build. The game pin stays unchanged.
+
+```sh
+cmake -S tools/detail_layers -B build-details -DRAC_ENGINE_DIR="$ENGINE" -DSTB_DIR="$STB_DIR"
+cmake --build build-details -j2
+ctest --test-dir build-details --output-on-failure
+build-details/rac1-details "$RECIPE" "$MODS/_dump/textures" "$MODS/LocalDetails"
+```
+
+RECIPE is a folder with skin.json and original layer art made with the engine's tools/skin/make_layers.py.
+Use your own dump. The generator verifies each original hash, limits inputs and outputs to 1024 per axis
+and requires a new output directory. Game textures with alpha outside the dump's reversible range may fail
+verification. Keep all dumps and generated files outside the repository. No original textures are modified.
+
+Enable the generated mod in Mods and **Detail layers** under Display next to Texture detail, then restart.
+The graphics preference is `detail_layers 1` (default 0). The generated mod uses
+`detail/textures/<hash>.png`, so its images stay outside the normal texture index until enabled.
+Ordinary texture packs have priority. For a headless check enable RAC1_MODS and RAC1_ADVANCED as well.
+
+Use static textures only. For 2D start with the original dimensions. Large icons need minification testing
+before distribution. Each animation frame and palette has a different hash. Test atlas boundaries before
+enabling bilinear filtering on a font.
+
+The combined review branch filters generated 2D layers at upload to the current
+integer render-target scale. Each output sample covers an exact area of its own
+source cell and weights colour by alpha. Ordinary mods and the 3D mip chain
+keep their existing path. A resident sprite keeps the scale from its upload
+until reloaded. This filter cannot track the zoom of individual sprites.

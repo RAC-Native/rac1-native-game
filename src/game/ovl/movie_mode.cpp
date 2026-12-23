@@ -1,4 +1,5 @@
 // Game mode 1: a movie playing, see movie_mode.h.
+#include <game/ovl/frame_stages.h>
 #include <game/ovl/movie_mode.h>
 
 #include <game/lib/libcdvd.h>
@@ -16,6 +17,7 @@
 #include <game/ovl/veldin_mobys.h>
 #include <game/port_stubs.h>
 #include <runtime/kernel/bootstrap.h>
+#include <game/sound/sound_slots.h>
 
 namespace rac1 {
 
@@ -115,7 +117,7 @@ void movie_mode_end() {
         sw(TK + 8, 0);
         talk_step(m, t, 1);
     }
-    sb(0x0013e550 + 0x6b, lbu(0x0013e550 + 0x6b) | 0x10u);
+    sound_view().reverb_changes = sound_view().reverb_changes | 0x10u;
 }
 
 // orig: 0x00299560
@@ -130,6 +132,7 @@ void movie_story_play(int32_t n) {
         size = lwu(e + 0x193c);
         sector = lwu(e + 0x1938);
     }
+    if (g_movie_play_hook && g_movie_play_hook(sector, size, lwu(0x0015ed88), n)) return;
     movie_start(sector, size, lwu(0x0015ed88));
 }
 

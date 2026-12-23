@@ -66,8 +66,8 @@ code reading these fields.
 ## How the host builds the packet
 
 `host_input_poll` and `pad_packet` in `src/host/orig_main.cpp` read the devices through GLFW;
-`src/host/host_input.cpp` holds the bindings and turns the inputs into the packet
-(`host_input::compute`, `to_packet`).
+the engine's `engine/src/rac/input/host_input.cpp` (`src/host/host_input.h` forwards to it) holds the bindings and
+turns the inputs into the packet (`host_input::compute`, `to_packet`).
 
 - **Gamepads.** Every joystick GLFW recognises as a gamepad is read, and their inputs are merged: the
   buttons of all of them, each stick from the pad that deflects it furthest, each trigger from the
@@ -110,8 +110,9 @@ code reading these fields.
   deflection) or to mouse movement.
 - **Mouse look.** When the right stick is bound to the mouse and mouse look is on, a left click in the
   window captures the cursor (raw motion when the system supports it, `glfwRawMouseMotionSupported`:
-  no pointer acceleration); that click is not passed to the game. Losing focus or opening the debug
-  menu releases it. The mouse has two modes (`mouse_mode`, Options > Controls > Mouse Mode, #117):
+  no pointer acceleration); that click is not passed to the game. Losing focus, opening the debug
+  menu or one of the game's own menus releases it: in those the mouse is a pointer
+  ([The mouse in the menus](menu-mouse.md)), and the game takes it back when they close. The mouse has two modes (`mouse_mode`, Options > Controls > Mouse Mode, #117):
   - **Direct** (the default): the mouse's movement turns the camera by an angle proportional to it,
     with no acceleration, no speed cap and no stick in between, so it does not depend on the frame
     rate (the movement of each game frame is applied whole). At sensitivity 1.0 a pixel is 0.0025
@@ -177,7 +178,7 @@ Vibration, and on a DualSense its adaptive triggers and light bar for Advanced >
 row shown only when that pad is a DualSense). Both are an experiment, our own, and may still change. What makes the pulses, and how each system's pad is
 reached, is in [Advanced options](advanced.md#vibration-10). In short:
 
-- A DualSense is written its own output report (`src/host/dualsense.cpp`): on Linux through its
+- A DualSense is written its own output report (`engine/src/rac/pad/dualsense.cpp`): on Linux through its
   `/dev/hidraw*` node, on Windows through the HID device. Its two actuators are a true left and right, so
   explosions, hits and moving things are felt from their side. On Linux the node needs a udev rule that
   gives the seated user access (Steam's `60-steam-input.rules`, or the system's); without one the log
@@ -197,7 +198,9 @@ reached, is in [Advanced options](advanced.md#vibration-10). In short:
   ```
 
   In that mode the pad has the standard layout (a mapping of your own for it is not used). With two DualSenses connected
-  at once from the start, neither is read this way and nothing is sent over Bluetooth. `RAC1_DUALSENSE_BT=0` turns it
+  at once from the start, neither is read this way and nothing is sent over Bluetooth. In local multiplayer the
+  pad read this way can be any player's. A DualShock 4 over Bluetooth gets nothing from the game (the same limit of
+  DirectInput; its input is not read here): no vibration and no player colour, over USB both. `RAC1_DUALSENSE_BT=0` turns it
   all off: no vibration over Bluetooth.
 
 - Other pads: the kernel's force feedback on Linux (`FF_RUMBLE` on the pad's event device), XInput on
@@ -227,7 +230,7 @@ right_stick_left = pad:-rightx, mouse:-x, key:j
   `mouse:+x` / `-x` / `+y` / `-y`, `mouse:wheelup` / `mouse:wheeldown`, `pad:<SDL button name>`,
   `pad:+<axis>` / `-<axis>`.
 - Settings: `mouse_sensitivity`, `aim_sensitivity` (Direct, while aiming: a factor of the mouse's),
-  `mouse_mode` (`direct` or `stick`), `mouse_look`, `invert_look_y`.
+  `mouse_mode` (`direct` or `stick`), `mouse_look`, `menu_mouse` (the pointer in the menus, [menu-mouse.md](menu-mouse.md)), `invert_look_y`.
 - The two PC actions: `next_item`, `prev_item`.
 - `#` starts a comment. Unknown lines are reported and ignored.
 
@@ -236,8 +239,18 @@ right_stick_left = pad:-rightx, mouse:-x, key:j
 Options > Controls (`src/game/enhance/controls.cpp`), in the pause menu and the main menu:
 
 - **Device**: Gamepad or Keyboard / Mouse, the set of bindings shown and edited.
+- **Controller** (2026-12-15): which gamepad plays, through the engine's chooser (rac-engine
+  `rac/pad/choose.h`, docs/pad-choose.md). **Auto** (the default) is the behaviour described under
+  Gamepads above (every pad used, merged; the value names the one that leads: "Auto (DualSense)").
+  Left / right pick one pad instead (each connected pad, by its GUID and its place among pads of the
+  same model, so two DualSenses are told apart): only that pad plays, and a pad left on by mistake (an
+  Xbox pad beside the DualSense) does nothing. **Cross**: "Press a button", and the next pad pressed is
+  chosen (that press does not reach the game). A chosen pad that is not connected shows "(not
+  connected)" and the game reads the other pads until it comes back. Kept in `pads.txt` beside
+  controls.txt (`player 1 pad <guid> <n> <name>` or `player 1 auto`). Needs an engine with the chooser
+  (`__has_include`): with an older one the row stays at Auto.
 - One row per control: Cross, Circle, Square, Triangle, L1, R1, L2, R2, L3, R3, Start, Select,
-  D-pad, Left Stick, Right Stick, Next Weapon, Previous Weapon.
+  D-pad, Left Stick, Right Stick, Next Weapon, Previous Weapon, Chat (T: the online chat, multiplayer.md).
 - **Invert Look**, **Mouse Mode** (Direct, Stick), **Mouse Sensitivity** (0.25 to 4), **Aim
   Sensitivity** (0.25 to 4, of the mouse's), and **Reset to Defaults** (the keyboard and mouse's also
   puts back the mouse's mode and sensitivities).

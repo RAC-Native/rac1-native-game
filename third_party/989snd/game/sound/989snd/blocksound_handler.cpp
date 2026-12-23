@@ -8,7 +8,6 @@
 #include "common/log/log.h"
 
 namespace snd {
-std::array<s8, 32> g_block_reg{};
 
 BlockSoundHandler::BlockSoundHandler(SoundBank& bank,
                                      SFXBlock::SFX& sfx,

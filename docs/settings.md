@@ -58,7 +58,7 @@ row changes only what the host draws, never the game's state.
 
 | Row | Values | Default |
 |---|---|---|
-| Renderer | Vulkan, OpenGL (from the next start, see [Vulkan](vulkan.md)); on macOS Metal only ([Metal](metal.md)). Never chosen (`renderer auto` in the preferences, also a file of 0.5.0..0.7.x whose `renderer opengl` was the default then: those move to Vulkan once): Vulkan, OpenGL when Vulkan cannot start, the row showing the one running; a headless run stays OpenGL. When the renderer running is not the one chosen, the row says which (`Vulkan (OpenGL)`) and its help why ([When Vulkan cannot start](vulkan.md#when-vulkan-cannot-start)) | Vulkan (macOS: Metal) |
+| Renderer | OpenGL, Vulkan and, on Windows, DirectX 12 (in testing; Vulkan takes over when it cannot start: [the plan](d3d12-plan.md)) (from the next start, see [Vulkan](vulkan.md)); on macOS Metal only ([Metal](metal.md)). Never chosen (`renderer auto` in the preferences, also a file of 0.5.0..0.7.x whose `renderer opengl` was the default then: those move to Vulkan once): Vulkan, OpenGL when Vulkan cannot start, the row showing the one running; a headless run stays OpenGL. When the renderer running is not the one chosen, the row says which (`Vulkan (OpenGL)`) and its help why ([When Vulkan cannot start](vulkan.md#when-vulkan-cannot-start)) | Vulkan (macOS: Metal) |
 | GPU | Automatic, then each graphics card Vulkan finds, by a short name ("RTX 4070 Ti", "Radeon 890M": the driver's tags and the vendor's name taken off, cut with "..." when long, " #2" for two the same; the full name is in the help line and in the saved file) (from the next start; a laptop's integrated and discrete GPU, an external one). Automatic is the best one that can run the renderer. The choice is kept by name and UUID, so it survives an external GPU showing up at another place; when that GPU is not there at the start Automatic is used, and the row marks it `(not connected)`. Greyed with the Renderer row on OpenGL. While you step the GPU or Renderer row the help says it applies after a restart; leaving the Display page (Back, Start, Select) then opens a popup, "Restart the game?" (Restart Now / Later, Later selected first), when one of the two differs from what the game started with (set back, nothing is asked): Restart Now saves the options, closes the game as a normal quit does and starts it again with the same arguments; in the pause menu the popup says that progress since the last save is lost. The debug menu's Rendering tab has the same setting (the list of GPUs, the one in use marked, a Restart now button). [Choosing the GPU](vulkan.md#choosing-the-gpu) | Automatic |
 | Display Mode | Window, Fullscreen | Window |
 | Monitor | the connected monitors by name (DP-1, HDMI-A-1, ...) | the first one |
@@ -72,6 +72,8 @@ row changes only what the host draws, never the game's state.
 | Field of View | x0.75 to x1.50 of the original's | x1.00 |
 | Level of Detail | Original, Low, Medium, High, Maximum | Original |
 | Texture Detail | Full, Original (PS2) | Full |
+| Detail layers | Off, On after restart with a [local pack](mods.md#optional-local-detail-layers) | Off |
+| HD Menus | On, Off: the [new menus](options-ui.md), or the original lists after a restart. This machine's choice, `grid_menus` in graphics_options.txt | On |
 
 - **The frame-rate cap** only paces the picture. The game itself always runs at 60 frames a second,
   and the port draws one picture per game frame (there is no interpolation between them): a host
@@ -147,9 +149,11 @@ every addition. None of them changes the game's state.
 | AO Intensity | 25, 50, 75, 100, 125 (%) | 75 |
 | Sun Rays | Off, Low, Medium, High (more quality, strength and cost each step; Low has the strength of 0.4.x's Low, High of its High) | Low |
 | Surface Detail | Off, Low, High (materials: shiny metal, wet ground and puddles, water - held still, without the game's rise and fall -, lava, mud; High adds the puddles' and polished metals' reflections and the lava's heat shimmer; see [Materials](materials.md)) | High |
+| Per-Pixel Lighting | Off, On: the light worked out on each pixel, so it turns smoothly over the models instead of showing their triangles; same lights and colours ([Per-pixel lighting](lighting.md#per-pixel-lighting)) | On |
 | Water Reflections | Low, Medium, Medium (RT), High (RT): what Surface Detail's water mirrors. Low cube maps of the sky and the far scenery from fixed probes (one per zone of the level and body of water; nothing near, nothing that moves, never moving on its own); Medium the scene drawn again mirrored about the water at half resolution each frame (unlit, only where the water is), Ratchet and every moving object in it, the cube maps where it has nothing; Medium (RT) the reflection ray traced through the level's static world (ties, shrubs, terrain) and shaded from what it hits, at half resolution: no planar view's hole or cut and the least flicker, but no characters or objects, about 1 ms more than Medium at 5120 x 1440 on a Radeon 890M; High (RT) the same with Ratchet, the ships and every moving object traced too (see [Materials](materials.md#water-reflections), [Rendering](rendering.md#ray-tracing-phase-3-the-mobys); `water_reflections` in the preferences: 0 Low, 1 Medium, 2 Medium (RT), 3 High (RT)). The RT values are shown only with the Vulkan renderer on a GPU with ray queries and non-uniform sampled-image indexing; saved and played elsewhere (OpenGL, another GPU) they play as Medium, said once in the log | Medium |
 | Grass | Off, Low, High: the ground a level's light file tags as grass gets a fine relief of blades (Low, no geometry), and on High also a few very low layers of blades near the camera (`grass` in the preferences) | High |
 | Ambient Particles | Off, Low, High: our own dust, embers, fireflies, rain and snow on some levels, not in the original (see [Ambient particles](particles.md); `ambient_particles` in the preferences) | High |
+| Ratchet's Fur | Off, On: short fur over Ratchet's skin, on his ears, head, body and tail (`ratchet_fur` in the preferences). It shows close to the camera and fades out with the distance. Greyed and not drawn on DirectX 12 and Metal, where it is untested (`RAC1_FUR=1` draws it there) | On |
 
 - **Graphics: Original** draws the original's picture, byte for byte the same as with every addition off, whatever the rows
   under it hold: they are hidden (the page shows the switch alone) and ignored, not reset. **Enhanced** shows them and they
@@ -185,6 +189,7 @@ of it:
 | Surface Detail | works (metal, wet ground, puddles, water, lava); the sun's own highlights on metal and its light on the grass's relief are gone with the sun, the point lights' highlights and the reflections stay |
 | Water Reflections | works (Low, Medium and the RT values) |
 | Grass | works (Low's relief, High's shells) |
+| Ratchet's Fur | works, lit as Ratchet is |
 | Ambient Particles | works |
 | Shadow Strength, Shadow Distance, Dynamic Shadows, Sun Rays | greyed: they need the sun. Their help says so, their values are kept and they cannot be stepped until Lighting is Low, Medium or High again |
 
@@ -204,7 +209,7 @@ What every Enhanced row's own Off is:
 | Lighting | Original (the sun off) |
 | Shadow Strength | none: a strength (50 to 100 %); Lighting: Original is the sun's shadows off |
 | Shadow Distance | none: Low (40 units) is the shortest; an Off would leave the mobys out of the sun's shadows, the world still casting (not added) |
-| Dynamic Shadows, Secondary Lights, Ambient Occlusion, Sun Rays, Surface Detail, Grass, Ambient Particles | Off |
+| Dynamic Shadows, Secondary Lights, Ambient Occlusion, Sun Rays, Surface Detail, Grass, Ambient Particles, Ratchet's Fur | Off |
 | AO Intensity | none: a strength; Ambient Occlusion: Off |
 | Water Reflections | none on the page (the debug menu has Off, saved as Low): Surface Detail's water without reflections (not added: a new value for `water_reflections`) |
 
@@ -227,10 +232,18 @@ Chosen for their cost at 5120 x 1440 (the GPU times in [Lighting](lighting.md): 
 | Grass | Off | Low | High |
 | Ambient Particles | Low | High | High |
 | Water Reflections | Low | Medium | Medium |
+| Per-Pixel Lighting | Off | On | On |
+| Ratchet's Fur | Off | On | On |
 
 High: Lighting High, Dynamic Shadows, all the lights, Shadow Distance Maximum, MXAO, Sun Rays
 Low, Surface Detail, Grass and Ambient Particles High, Water Reflections Medium. Until 2026-11-02 it had GTAO and Sun Rays High (Daino: the rays too strong;
 stronger ones are picked by hand); rows set to that old High now show Custom.
+
+Per-Pixel Lighting joined the presets on 2026-12-23. Preferences saved before it with Graphics: Enhanced keep it off, so their
+picture does not change and the Preset row shows Custom until a preset is chosen again.
+
+Ratchet's Fur joined the presets on 2026-12-22. Preferences saved before it with Graphics: Enhanced keep it off, so their picture
+does not change and the Preset row shows Custom until a preset is chosen again.
 
 #### Before the switch: the preferences
 
@@ -248,6 +261,22 @@ is Original, else the Lighting row + 1) for the versions before the switch, whic
 written again in the new form at the first frame. (The saves held the same as items 38, 55 and 56 until the graphics became
 the machine's, 2026-11-02: read and ignored now.)
 
+### Skins
+
+Which look each player's Ratchet wears. The page is in Options on the title screen (one row for each of the four local players) and in the
+pause menu (yours, with Ratchet beside it wearing the choice at once).
+
+| Value | What it does |
+|---|---|
+| Automatic (default) | Alone: the original Ratchet. With other players: player 1 wears the original and each of the others a skin nobody else has, while there are enough |
+| Original | The original Ratchet, always |
+| Pseudo-Rivet, Toasty, Faded | A skin by Anya-Thoughtmane, alone and with other players |
+| a mod's skin | The skins of the mods that are on ([Mods](mods.md)) follow in the same list |
+
+Online the others see your choice too, also when it changes during the session. A machine that does not have a skin (a mod's) shows
+the original Ratchet in its place. A skin changes only what is drawn: never the game's memory, the saves or the session's sync.
+The skins need the modern renderer (the default). The armours have textures of their own, which these skins do not change.
+
 ### Controls
 
 The controller and keyboard bindings (with the PC's Next / Previous Weapon and the mouse wheel), look inversion, the
@@ -258,13 +287,17 @@ the machine's, kept in `controls.txt`, not with the saves, and no New Game mode 
 
 ### Advanced
 
-Two pages of the same name. **The pause menu's** holds a playthrough's settings, the gameplay rows:
+With the original lists (Options > Display > HD Menus: Off), **Advanced** in pause holds the gameplay rows. With
+[HD Menus](options-ui.md) on (the default), **Gameplay** appears in pause and on the title screen.
+Aiming and Movement move to Controls → Style. Vibration and Adaptive Triggers move to
+Controls → Feedback. Global preferences are under Game Version.
 
 | Row | Values (default first) | Kept |
 |---|---|---|
 | Quick Select | Normal, Pause | with the save |
 | Quick Select Rings | 1, 3 | with the save (rings 2 and 3 too) |
-| Aiming | Original, Modern, Modern, No Zoom | with the save |
+| Aiming | Original, Modern, Modern Centred, Lock-Strafe | with the save |
+| Lock-Strafe's Buttons, Rotation speed, Up/Down, Left/Right, Aim assist | RAC 3 / Deadlocked, 0 to 64 (50), Normal / Reversed twice, Off / On (On) | with the save |
 | Movement | Original, Strafing, RAC 3 | with the save |
 | Fades | Fast, Original | with the save |
 | Buy All Ammo | Off, On | with the save |
@@ -277,13 +310,13 @@ preferences only:
 
 | Row | Values (default first) | Kept |
 |---|---|---|
+| Tap Triangle | Off, 2, 3. Tap to cycle through recent equipment and hold for the wheel | the preferences |
 | Cut Content | Off, On: things the game has on the disc but never shows, brought back (Kerwan's citizens so far); read at a level's load | the preferences |
 | Corrected Texts | Off, On: the texts as the later discs correct them (shown only with a data disc that gives them: the PAL or the Japanese disc, beside the North American one); at once on the main menu | the preferences |
 | 1.02 Fixes | Off, On: fixes of the game's later build (1.02, the Japanese and Platinum discs) on the North American code: New Game keeping the sound settings, explosions sparing moby slots, at most 20 Glove of Doom agents, the Thruster-Pack's jump sound, Ratchet's colour pulse in cutscenes, the talk prompt, the pause menu's goals, the cutscenes' underwater view, circle skipping the ship's scenes, Aridia's sand sharks' burst, the hoverbike races' texts, Blarg's far debris, Rilgar's race music and skill point message | the preferences |
 | 1.02 Gameplay | Off, On: the later build's fixes that change how the game plays (exploits stay possible with it off): the RYNO's targets, the Visibomb's steering, deadly ground for the Hologuise, the hoverboard and quicksand, the characters' talk guards, Ratchet's tilt to the ground, the Hologuise's use, the decoy pushed by a swimming Ratchet, Rilgar's rising water carrying him | the preferences |
 
-All of the pause menu's rows are changed in the pause menu (New Game's Original / Modern sets them first); the main
-menu's Options has an Advanced entry only while there is a global row.
+New Game's Original and Modern choices leave these global preferences unchanged.
 
 See [Advanced options](advanced.md) for what each one does and how it is built.
 
@@ -296,6 +329,9 @@ all off by default (the original's behaviour), kept in the preferences only, lik
 |---|---|---|
 | Race Music After Quitting | Off, On: quitting Rilgar's hoverboard race from its results brings the planet's music back (the original keeps the race's music playing) | the preferences |
 | Hydrodisplacer Faucets | Off, On: Ratchet no longer slips off a Hydrodisplacer faucet he steps onto from some sides (the original leaves the water as it was, #131) | the preferences |
+| Hologuise at the Race | Off, On: starting Rilgar's hoverboard race in the Hologuise keeps Ratchet on the board (the original takes him off it, #193) | the preferences |
+| Final Boss Music | Off, On: the last fight's own music starts, as on the PAL discs (with the North American disc's data Veldin's music goes on) | the preferences |
+| Distant Enemies | Off, On: enemies seen far away in widescreen or with a higher Level of Detail keep moving, instead of standing still until the camera comes near (#192) | the preferences |
 
 See [Advanced options](advanced.md#bug-fixes) for each fix and for what belongs on the page.
 
@@ -391,7 +427,8 @@ It is not there with the enhancements off (the headless tests), so the original'
 
 ## New Game: Original or Modern, then the graphics
 
-New Game opens two windows before the game starts, in the game's own style (copies of its Options page).
+Once a save slot is chosen, New Game opens two windows before the game starts, in the game's own style (copies of its
+Options page); then Single player or Multiplayer ([Multiplayer menus](multiplayer-menus.md) G7).
 
 **The first: Original or Modern.** Only the gameplay rows (the pause menu's Advanced page) are set:
 
@@ -418,7 +455,7 @@ Fades is left as it is. The mode is kept with the save (item 37 of `save<N>.pc`)
 
 The Display page (aspect ratio, level of detail, texture detail, the window) is never touched by New Game. Triangle on the
 second window goes back to the first. Both are built in `graphics_main_menu_install` and applied by
-`graphics_new_game_choice` (`src/game/enhance/graphics.cpp`).
+`new_game_apply`, as the game starts (`src/game/enhance/graphics.cpp`).
 
 Until 2026-11-02 there was one window with three modes: Original and Modern also set the Display page (Original: 4:3,
 original detail and textures; Modern: Fill Screen, LOD High, full textures) and a third, Experimental, was Modern plus
@@ -473,6 +510,7 @@ To try the panel without a new release: `RAC1_UPDATE_FAKE=0.9.0` (or `dev:12`) w
 |---|---|
 | Display and Graphics pages | `~/.config/rac1-native/graphics_options.txt` |
 | Advanced and Bug Fixes pages, the Language page's Voice and Subtitles (and the update check's Skip Version, the Sound page's 5.1 / 7.1 and Mix) | `~/.config/rac1-native/advanced_options.txt` |
+| The Skins page (each local player's skin) | `~/.config/rac1-native/skins.txt` |
 | The Mods page (which mods are on) | `~/.config/rac1-native/mods.txt` (see [Mods](mods.md)) |
 | The update check's last answer | `~/.config/rac1-native/update_check.txt` |
 | Controls | `~/.config/rac1-native/controls.txt` (see [Input](input.md#the-bindings-file-controlstxt)) |

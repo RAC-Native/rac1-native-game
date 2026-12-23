@@ -24,10 +24,15 @@
 #include <string>
 #include <vector>
 
+// (the engine's Vulkan names, rac::vk, runtime/vk/vk_context.h: declared there, shown in rac1::vk)
+namespace rac::vk {
+struct GpuImage;
+}
+
 namespace rac1 {
 
 namespace vk {
-struct GpuImage;
+using namespace ::rac::vk;
 }
 
 // A triangle's shading (phase 2: the hit shaded from it), 12 words in the shader's order (RtTri, sm_water_rt): its three vertices'

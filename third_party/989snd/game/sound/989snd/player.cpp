@@ -1,5 +1,6 @@
 // Copyright: 2021 - 2024, Ziemas
 // SPDX-License-Identifier: ISC
+#include <cstdio>
 #include "player.h"
 
 #include <fstream>
@@ -32,6 +33,7 @@ void Player::Tick(s16Output* stream, int samples, s16* multi, int channels, floa
         bool done = it->second->Tick();
         if (done) {
           // fmt::print("erasing handler\n");
+          if (mNetDone != nullptr) mNetDone->push_back(it->first);  // rac1: SetNetDoneLog
           mHandleAllocator.FreeId(it->first);
           it = mHandlers.erase(it);
         } else {
@@ -341,6 +343,37 @@ void Player::StopAllSounds() {
     mHandleAllocator.FreeId(it->first);
     it = mHandlers.erase(it);
   }
+}
+
+std::string Player::NetDescribe() {
+  std::scoped_lock lock(mTickLock);
+  std::string s = "tick " + std::to_string(mTick) + " h" + std::to_string(mHTick) + " handlers";
+  for (auto& [h, hd] : mHandlers) {
+    char b[48];
+    std::snprintf(b, sizeof b, " %x:%x", static_cast<unsigned>(h), static_cast<unsigned>(hd->SoundID()));
+    s += b;
+  }
+  u32 voices = 0, alloc = 0;
+  std::vector<s32> slots;
+  mSynth.NetDescribe(voices, alloc, slots);
+  s += " voices " + std::to_string(voices) + " alloc " + std::to_string(alloc) + " slots";
+  for (s32 v : slots) s += " " + std::to_string(v);
+  return s;
+}
+
+void Player::NetReset() {
+  std::scoped_lock lock(mTickLock);
+  mHandlers.clear();
+  mSynth.DropVoices();
+  // rac1: also the state the sounds leave behind them, each machine's own history until the reset: the block registers,
+  // the RAND_PLAY grains' last picks, the global excite (rac1 docs/multi-hero-n.md 14.25)
+  mVmanager.mBlockReg.fill(0);
+  mLoader.NetReset();
+  GlobalExcite = 0;
+  mHandleAllocator = IdAllocator{};
+  mTick = 0;
+  mHTick = 200;
+  mSTick = 48000;
 }
 
 s32 Player::GetSoundUserData(BankHandle block_handle,

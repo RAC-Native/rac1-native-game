@@ -38,7 +38,10 @@ void frame_count() { sw(OV(0x00166c00u - 0x7808), static_cast<uint32_t>(lw(OV(0x
 // last DMA wait, vsync and counter, the buffers reset, the display environment and 0x152040's
 // packet started in the fresh buffer.
 // orig: 0x001f9838
+unsigned long long g_screen_fades = 0;
+
 void screen_fade(int32_t n) {
+    ++g_screen_fades;  // (host only, testing)
     int32_t s = static_cast<int32_t>(static_cast<uint32_t>(n) - 1u);
     dma_wait(1);
     fade_vsync(false);

@@ -171,6 +171,8 @@ struct Context {
     dispatch_semaphore_t frame_sem = nullptr;
     VkFormat depth_format = VK_FORMAT_D32_SFLOAT_S8_UINT;
 
+    GpuImage other_color{}, other_depth{};  // the targets not in use: the window's during a view's frame, the views' after it
+    bool view_frame = false;                // the frame (or the last one) is a split screen's view: not shown
     GpuImage main_color{}, main_depth{}, scaled_color{}, scaled_depth{}, imgui_color{};
     bool scaled_active = false;
 
@@ -1065,7 +1067,7 @@ void shutdown() {
     for (auto fn : g.shutdown_callbacks)
         if (fn != nullptr) fn();
     g.shutdown_callbacks.clear();
-    for (GpuImage* im : {&g.white_tex, &g.white_tex_array, &g.black_uint_tex, &g.dummy_d2d, &g.dummy_darray, &g.dummy_dcube, &g.main_color,
+    for (GpuImage* im : {&g.white_tex, &g.white_tex_array, &g.black_uint_tex, &g.dummy_d2d, &g.dummy_darray, &g.dummy_dcube, &g.other_color, &g.other_depth, &g.main_color,
                          &g.main_depth, &g.scaled_color, &g.scaled_depth, &g.imgui_color})
         destroy_image_now(*im);
     for (FrameData& f : g.frames) {
@@ -1099,9 +1101,14 @@ void set_vsync(bool vsync) {
     if (g.layer != nil) g.layer.displaySyncEnabled = vsync;
 }
 
-void begin_frame(int win_w, int win_h, float r, float gr, float b, float a) {
+static void begin_frame_on(bool view, int win_w, int win_h, float r, float gr, float b, float a) {
     if (!g.active) return;
     if (g.in_frame) end_frame();
+    if (view != g.view_frame) {  // (each keeps its images: no new ones at every change of size)
+        std::swap(g.main_color, g.other_color);
+        std::swap(g.main_depth, g.other_depth);
+        g.view_frame = view;
+    }
     g.frame_pool = objc_autoreleasePoolPush();
     win_w = std::max(1, win_w);
     win_h = std::max(1, win_h);
@@ -1129,6 +1136,9 @@ void begin_frame(int win_w, int win_h, float r, float gr, float b, float a) {
     const float rgba[4] = {r, gr, b, a};
     begin_rendering_internal(g.target_stack.back(), true, rgba, true, 1.0f, true, 0);
 }
+
+void begin_frame(int win_w, int win_h, float r, float gr, float b, float a) { begin_frame_on(false, win_w, win_h, r, gr, b, a); }
+void begin_view_frame(int w, int h, float r, float gr, float b, float a) { begin_frame_on(true, w, h, r, gr, b, a); }
 
 void imgui_init() {
     if (!g.active) return;
@@ -1172,7 +1182,7 @@ void end_frame() {
     end_encoder();
     FrameData& f = g.frames[g.frame_idx];
     id<CAMetalDrawable> drawable = nil;
-    if (g.layer != nil) {
+    if (g.layer != nil && !g.view_frame) {
         int fw = 0, fh = 0;
         glfwGetFramebufferSize(g.window, &fw, &fh);
         if (fw > 0 && fh > 0) {
@@ -1258,6 +1268,7 @@ VkFormat color_format() { return VK_FORMAT_R8G8B8A8_UNORM; }
 VkFormat depth_stencil_format() { return g.depth_format; }
 uint32_t frame_index() { return g.frame_idx; }
 uint64_t frame_number() { return g.frame_num; }
+std::string device_name() { return g.dev != nil ? g.dev.name.UTF8String : ""; }
 int main_width() { return static_cast<int>(g.main_color.width); }
 int main_height() { return static_cast<int>(g.main_color.height); }
 int current_target_width() { return g.target_stack.empty() ? main_width() : static_cast<int>(g.target_stack.back().width); }
@@ -1286,7 +1297,7 @@ void scaled_scene_begin(int, int, int bw, int bh) {
     }
     end_encoder();
     g.scaled_active = true;
-    const float clear_col[4] = {0.02f, 0.02f, 0.04f, 1.0f};
+    const float clear_col[4] = {0.0f, 0.0f, 0.0f, 1.0f};  // (true black: the frame's edges and gaps nothing draws)
     set_viewport(0, 0, bw, bh);
     push_target(image_target(g.scaled_color, &g.scaled_depth), true, clear_col, true, 1.0f, true, 0);
 }

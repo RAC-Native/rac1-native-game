@@ -18,6 +18,7 @@
 // EE RAM block XM (0xfa800..0xfb000): past the Language page's (language.cpp, up to 0xfa800), before the Advanced
 // block's texts (0xfb000), in the PS2 kernel's first megabyte: nothing of the game or the runtime lives there.
 #include <game/enhance/advanced.h>
+#include <game/enhance/ee_text.h>  // (the menus' strings as the PS2's bytes)
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
@@ -27,7 +28,7 @@
 
 namespace rac1 {
 
-// (update_notice.cpp's, declared here: the headers of src/game are the generated code's fingerprint)
+// (update_notice.cpp's, declared here)
 uint32_t updates_root_widget();
 
 namespace {
@@ -52,7 +53,6 @@ constexpr uint32_t HIDDEN = 7;   // the slot's animation on the main menu's page
 constexpr OvConst<0x001b5be0u> QUIT_PAGE{};
 constexpr OvConst<0x001b5c68u> QUIT_QUESTION{};
 constexpr OvConst<0x001b86c8u> ROOT_PAGE{};
-constexpr uint32_t PAD = 0x0013c940;  // pad 1
 
 // The texts: ids 0x7c00.. (below the Mods page's 0x7d00..)
 constexpr int32_t TEXT_FIRST = 0x7c00;
@@ -140,11 +140,9 @@ uint32_t exit_menu_slot() { return SLOT; }
 // orig: (none) — enhancement: the button's animation on the root page (graphics_menu_back)
 uint32_t exit_menu_set() { return SET; }
 
-// orig: (none) — enhancement: the question widget `w`'s update (menu_quit_update, before its circle): ours, circle
-// pressed: the game closed (the host's window closed at its next frame); true when it was ours and circle was pressed
+// orig: (none) The quit widget calls this only after a positive answer.
 bool exit_menu_confirm(uint32_t w) {
     if (!g_installed || w != QUESTION) return false;
-    if ((lwu(PAD + 0x1c4) & 0x20) == 0) return false;
     if (!g_requested) std::printf("[exit] Exit confirmed in the main menu: the game closes\n");
     g_requested = true;
     return true;
@@ -175,9 +173,7 @@ uint32_t exit_menu_text(int32_t id) {
         default: break;
     }
     const uint32_t k = static_cast<uint32_t>(id - TEXT_FIRST);
-    char* p = static_cast<char*>(ee_ram_ptr(STRINGS + k * STRING_SIZE));
-    std::strncpy(p, t[k], STRING_SIZE - 1);
-    p[STRING_SIZE - 1] = 0;
+    ee_put_text(STRINGS + k * STRING_SIZE, t[k], STRING_SIZE);
     return STRINGS + k * STRING_SIZE;
 }
 

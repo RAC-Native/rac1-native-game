@@ -1,7 +1,8 @@
 // Oracle batch 140 (task 0387, Rilgar part 2): what a play-through of Rilgar still reached unported, and the race's code on the race's
 // own state. Run with ORACLE_LEVEL=5 build/tests/ovl_oracle --batch 140 (Rilgar's own original against the relocated port; needs the
 // ISO); the shared functions also on level 0.
-//  - Rilgar's seven class draw callbacks (rilgar_part2_tr.cpp): 79 (two), 823, 838, 879, 1511, 1818;
+//  - Rilgar's seven class draw callbacks (hand-written since P5.4 / Y3; 823, 1511 and 1818's the shared ports since the re-glue R5): 79 (two),
+//    823, 838, 879, 1511, 1818;
 //  - class 775's update 0x2d7f38, particle type 0x43's update 0x274518 (veldin_extras.cpp, particle_types_tr.cpp);
 //  - the screens' drawing 0x2018c8 transliterated whole (screen_draw_tr.cpp) and screen_draw (screens.cpp: the hand-ported kinds and the
 //    hand-over to the transliteration), every kind;
@@ -11,7 +12,10 @@
 
 #include "ovl_oracle.h"
 
+#include <game/level/level_data.h>
 #include <game/lib/libcdvd.h>
+#include <game/math/vecmath.h>
+#include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/particle_types_tr.h>
@@ -19,8 +23,19 @@
 #include <game/ovl/rilgar_mobys.h>
 #include <game/ovl/rilgar_part2.h>
 #include <game/ovl/screen_draw_tr.h>
+#include <game/ovl/shared_class1511.h>
+#include <game/ovl/shared_class344.h>
+#include <game/ovl/shared_class823.h>
+#include <game/ovl/shared_hoverboard.h>
+#include <game/ovl/shared_particle_kinds.h>
+#include <game/ovl/shared_particles.h>
+#include <game/ovl/shared_race_hud.h>
+#include <game/ovl/shared_sandmouse.h>
+#include <game/ovl/shared_seas.h>
 #include <game/ovl/veldin_extras.h>
 
+#include <optional>
+#include <cmath>
 #include <cstring>
 #include <map>
 #include <string>
@@ -32,6 +47,16 @@ void screen_draw();  // (screens.cpp, orig 0x2018c8)
 namespace rac1::oracle {
 
 namespace {
+// The checks named here reach sphere_collide or capsule_collide, whose chunk buffers, unpacked vertices and cell
+// walk the port keeps on the host stack (the original: 0x70000000 .. 0x70002000, 0x70002000, 0x70003800): A2's
+// collision scratch ranges are left out of these checks, and only of them (stage 5, task C2b).
+bool c2b_spr_check(const char* name) {
+    static const char* const kNames[] = {"spawned980", "race_racer717", "race_racer717_end"};
+    for (const char* n : kNames)
+        if (std::strcmp(n, name) == 0) return true;
+    return false;
+}
+
 // A check whose original is Rilgar's own function at `l5addr`.
 void r2check(const char* name, uint32_t l5addr, int n, Ret ret, const std::function<Args()>& gen, const std::function<uint64_t(const Args&)>& port) {
     if (g_only_batch != 0 && g_only_batch != g_batch) return;
@@ -42,6 +67,8 @@ void r2check(const char* name, uint32_t l5addr, int n, Ret ret, const std::funct
         return;
     }
     std::printf("%-26s L5:0x%08x\n", name, l5addr);
+    std::optional<CollisionScratchIgnored> spr_ignored;
+    if (c2b_spr_check(name)) spr_ignored.emplace();
     if (!check_fn(name, l5addr, n, ret, gen, port, Scope::FullRam, 0, 0)) ++g_fail;
 }
 // the point at `p` put about the camera, until the port's screen test (0x2002e0) sees it with radius r (as batch 136's); w = 1
@@ -133,9 +160,9 @@ void batch_140() {
         int cls;
     };
     const Cb cbs[] = {{"ril_class79_draw_a", 0x002d6f48, ril_class79_draw_a_l5, 79},   {"ril_class79_draw_b", 0x002d7920, ril_class79_draw_b_l5, 79},
-                      {"ril_class823_draw", 0x0030c220, ril_class823_draw_l5, 823},    {"ril_class838_draw", 0x0030de90, ril_class838_draw_l5, 838},
-                      {"ril_class879_draw", 0x00316070, ril_class879_draw_l5, 879},    {"ril_class1511_draw", 0x0031cf58, ril_class1511_draw_l5, 1511},
-                      {"ril_class1818_draw", 0x0031e730, ril_class1818_draw_l5, 1818}};
+                      {"ril_class823_draw", 0x0030c220, class823_draw, 823},    {"ril_class838_draw", 0x0030de90, ril_class838_draw_l5, 838},
+                      {"ril_class879_draw", 0x00316070, ril_class879_draw_l5, 879},    {"ril_class1511_draw", 0x0031cf58, class1511_draw, 1511},
+                      {"ril_class1818_draw", 0x0031e730, sandmouse_glow, 1818}};
     for (const Cb& cb : cbs) {
         if (g_oracle_level != 5) {
             r2check(cb.name, cb.addr, 0, Ret::None, nullptr, nullptr);
@@ -152,6 +179,10 @@ void batch_140() {
             if (coin()) w8(m + 0x20, u(ri(0, 4)));
             if (coin()) w8(m + 0x30, u(ri(0, 0xff)));
             if (cb.addr == 0x002d7920 && coin()) w32(0x001613f0, 0);  // (class 79's draw_b returns at once while its flag gp-0x5810 is set)
+            if (cb.addr == 0x002d6f48 && ee_read<uint32_t>(m + 0x78) != 0 && coin()) {  // (P5.3: 79's lights: drawn, its three light points in view)
+                w8(m + 0x31, 1);
+                for (uint32_t o = 0x330; o < 0x360; o += 0x10) into_view(ee_read<uint32_t>(m + 0x78) + o, 0.0f, 30.0f);
+            }
             if (cb.addr == 0x0031e730 && ee_read<uint32_t>(m + 0x78) != 0)  // (1818's glows: the points at its pvars +0x70, +0x80, +0x90...)
                 for (uint32_t o = 0x70; o < 0xb0; o += 0x10)
                     if (coin()) into_view(ee_read<uint32_t>(m + 0x78) + o, 0.0f, 30.0f);
@@ -159,6 +190,170 @@ void batch_140() {
             seed_rand();
             return Args{{m}, {}};
         }, [cb](A a) { cb.fn(a.i[0]); return uint64_t{0}; });
+    }
+
+    // ---- P5.4: class 79's second draw (0x2d7920) and class 838's (0x30de90) hand-written (rilgar_draws.cpp), checked on their
+    // packets as batch 270's P18.4 / P18.5 sections: the screen and projection set up, the camera seeing the subject (from behind
+    // it, then about it) or away, the packet cursor on a buffer of the test area (0x800000 + up to 8 quadwords, its end
+    // 0x8f0000) so quad_draw's packets are written there and compared. VU0: no instruction of their own; the last VU0 writers
+    // in the original's run are their callees (quad_draw, point_on_screen, sin_vu, rgba_lerp, mat3_copy_affine, vec3_add),
+    // whose host ports the generated code called before: no lane compared.
+    if (g_oracle_level == 5) {
+        constexpr uint32_t SCR = 0x00880000;
+        auto screen_ready = [] {
+            if (ee_read<uint16_t>(0x001518d0) == 0) { w16(0x001518d0, 640); w16(0x001518d2, 448); }
+            screen_setup();
+            projection_setup();
+        };
+        auto camera_sees = [=](const Vec4& at, float r, float spread) {
+            screen_ready();
+            for (int k = 0; k < 60; ++k) {
+                const Vec4 fwd = VV(OV(0x00166fd0));
+                const float back = rf(4.0f, 30.0f);
+                VV(OV(0x00166dc0)) = k < 30 ? Vec4{at.x - fwd.x * back + rf(-2, 2), at.y - fwd.y * back + rf(-2, 2), at.z - fwd.z * back + rf(-1, 1), 1.0f}
+                                            : Vec4{at.x + rf(-spread, spread), at.y + rf(-spread, spread), at.z + rf(-spread / 4, spread / 4), 1.0f};
+                render_view_setup();
+                VV(SCR + 0x40) = at;
+                if (point_on_screen(SCR + 0x40, r) != -1) return true;
+            }
+            return false;
+        };
+        auto view_on = [=](const Vec4& at) {
+            if (ri(0, 4) != 0) {
+                camera_sees(at, coin() ? 0.5f : 3.0f, coin() ? 3.0f : 12.0f);
+            } else {
+                screen_ready();
+                VV(OV(0x00166dc0)) = Vec4{at.x + 400.0f, at.y + 400.0f, at.z + 300.0f, 1.0f};
+                render_view_setup();
+            }
+            w32(OV(0x001611c0), 0x00800000u + u(ri(0, 8)) * 0x10u);
+            w32(OV(0x0015f5f8), 0x008f0000u);
+        };
+        // the group's mobys of class `cls` (its list at lvd::group(+0x21))
+        auto group_of = [](uint32_t m, int16_t cls) {
+            std::vector<uint32_t> v;
+            uint32_t e = lvd::group(ee_read<uint8_t>(m + 0x21));
+            if (e == 0) return v;
+            for (;; e += 2) {
+                const uint32_t o = ee_read<uint32_t>(OV(0x0015ffd8)) + ((ee_read<uint16_t>(e) & 0x7fffu) << 8);
+                if (ee_read<int16_t>(o + 0xa6) == cls) v.push_back(o);
+                if (ee_read<int16_t>(e) < 0) break;
+            }
+            return v;
+        };
+        level();
+        std::vector<uint32_t> s79, s838;
+        for (uint32_t m : live(79)) if (lvd::group(ee_read<uint8_t>(m + 0x21)) != 0) s79.push_back(m);
+        for (uint32_t m : live(838)) if (lvd::group(ee_read<uint8_t>(m + 0x21)) != 0) s838.push_back(m);
+        // the contrails: the group's air traffic in state 1 (some not), each with 0 .. 16 segments of its three trails laid near
+        // the subject, the trails' head anywhere; the two switch words 0x1613f0 / 0x1613f4 and the option byte 0x15edb2 dealt
+        if (!s79.empty())
+            r2check("ril_class79_draw_b_pk", 0x002d7920, 200, Ret::None, [level, s79, pick, group_of, view_on] {
+                level();
+                const uint32_t m = pick(s79);
+                const Vec4 at = VV(m + 0x10);
+                for (const uint32_t o : group_of(m, 0x4f)) {
+                    w8(o + 0x20, ri(0, 4) != 0 ? 1u : u(ri(0, 3)));
+                    const uint32_t pv = ee_read<uint32_t>(o + 0x78);
+                    if (pv == 0) continue;
+                    VV(o + 0x10) = Vec4{at.x + rf(-4, 4), at.y + rf(-4, 4), at.z + rf(-2, 2), ee_read<float>(o + 0x1c)};
+                    w16(pv + 0x320, u(ri(0, 6) == 0 ? ri(0, 2) : ri(3, 16)));
+                    w16(pv + 0x322, u(ri(0, 15)));
+                    for (uint32_t k = 0; k < 48; ++k) VV(pv + 0x20 + k * 0x10) = Vec4{at.x + rf(-6, 6), at.y + rf(-6, 6), at.z + rf(-2, 2), rf(0, 1)};
+                }
+                w32(0x001613f0, ri(0, 12) == 0 ? 1u : 0u);
+                w32(0x001613f4, ri(0, 12) == 0 ? 1u : 0u);
+                w8(0x0015edb2, u(ri(0, 1)));
+                if (ri(0, 3) == 0) { w32(0x00161408, R()); w32(0x0016140c, R()); }
+                w32(OV(0x0015f5cc), R() & 0xffffu);
+                view_on(at);
+                return Args{{m}, {}};
+            }, [](A a) { ril_class79_draw_b_l5(a.i[0]); return uint64_t{0}; });
+        // the five-sided glow: the group's class-838 mobys in state 1 (some not), turned or as placed; the frame counter, the
+        // level's colours and blend words dealt in part
+        if (!s838.empty())
+            r2check("ril_class838_draw_pk", 0x0030de90, 200, Ret::None, [level, s838, pick, group_of, view_on] {
+                level();
+                const uint32_t m = pick(s838);
+                for (const uint32_t o : group_of(m, 0x346)) {
+                    w8(o + 0x20, ri(0, 4) != 0 ? 1u : u(ri(0, 3)));
+                    if (ri(0, 3) == 0) { wf(o + 0x40, rf(-3.1f, 3.1f)); wf(o + 0x48, rf(-3.1f, 3.1f)); euler_to_mat3_vu(MM(o + 0xc0), VV(o + 0x40)); }
+                }
+                if (ri(0, 3) == 0) for (uint32_t a = 0x00161d3c; a < 0x00161d4c; a += 4) w32(a, R());
+                w32(OV(0x0015f5cc), R() & 0xffffu);
+                Vec4 at = VV(m + 0x10);
+                at.z += rf(0, 4);
+                view_on(at);
+                return Args{{m}, {}};
+            }, [](A a) { ril_class838_draw_l5(a.i[0]); return uint64_t{0}; });
+
+        // ---- task Y3: class 879's draw callback (0x316070, rilgar_ocean.cpp), run through the level's registration as the draw
+        // list calls it: the sea's wave record (0x211b20) drawn by the shared ocean_draw_one (aridia_ocean.cpp: the set-up, the
+        // texture blend with the host's texel loop, the cells' test and draw, the end) unless the camera (0x1671c0, Veldin's
+        // 0x166dc0) is inside one of the up to eight boxes the moby's pvars name (-1: an empty slot). The level's class-879 moby,
+        // its eight slots as placed or dealt (-1, one of the level's boxes), the camera at the centre of one of its boxes, over
+        // the record (near or high), or away; the frame counter (the texture's frames) and the fog mode dealt in part; the packet
+        // cursor on the test area's buffer. VU0: the sea's set-up, blend, cells and end are the shared ports batch 513 checks
+        // lane by lane; this check compares memory (packets, the texture buffer, the view's saved words, the VRAM cursor).
+        const std::mt19937 rng_before = rng;  // (the batch's later checks dealt the cases they had before this one was added)
+        const std::vector<uint32_t> s879 = live(879);
+        if (s879.empty()) {
+            std::printf("%-26s no moby of class 879\n", "ril_class879_draw_pk");
+        } else {
+            const uint32_t m879 = s879[0];
+            {
+                const uint32_t pv = ee_read<uint32_t>(m879 + 0x78);
+                const Vec4 q = VV(m879 + 0x10);
+                std::printf("INFO Y3 class 879 moby %u uid %d at (%.1f, %.1f, %.1f) boxes", (m879 - ee_read<uint32_t>(OV(0x0015ffd8))) >> 8,
+                            ee_read<int16_t>(m879 + 0xb2), q.x, q.y, q.z);
+                for (uint32_t k = 0; k < 8; ++k) std::printf(" %d", ee_read<int32_t>(pv + k * 4));
+                std::printf("; camera word L5:0x%08x (Veldin's 0x166dc0 here: 0x%08x)\n", 0x001671c0u, OV(0x00166dc0));
+            }
+            r2check("ril_class879_draw_pk", 0x00316070, 240, Ret::None, [level, m879, screen_ready] {
+                level();
+                const uint32_t pv = ee_read<uint32_t>(m879 + 0x78);
+                const int nbox = lvd::box_count(lvd::BOXES);
+                if (coin() && nbox > 0)
+                    for (uint32_t k = 0; k < 8; ++k) {
+                        const int c = ri(0, 2);
+                        if (c == 0) w32(pv + k * 4, 0xffffffffu);
+                        else if (c == 1) w32(pv + k * 4, u(ri(0, nbox - 1)));
+                    }
+                std::vector<int32_t> mine;
+                for (uint32_t k = 0; k < 8; ++k)
+                    if (ee_read<int32_t>(pv + k * 4) != -1) mine.push_back(ee_read<int32_t>(pv + k * 4));
+                screen_ready();
+                Vec4& cam = VV(OV(0x00166dc0));
+                const uint32_t rec = 0x00211b20;
+                const int where = ri(0, 4);
+                if (where <= 1 && !mine.empty()) {
+                    const Vec4 c = VV(lvd::box(lvd::BOXES, mine[static_cast<size_t>(ri(0, static_cast<int>(mine.size()) - 1))]) + 0x30);
+                    cam = Vec4{c.x + rf(-0.2f, 0.2f), c.y + rf(-0.2f, 0.2f), c.z + rf(-0.2f, 0.2f), 1.0f};
+                } else {
+                    const float ox = ee_read<float>(rec), oy = ee_read<float>(rec + 4), oz = ee_read<float>(rec + 8);
+                    const float st = ee_read<float>(rec + 0x10);
+                    const float spread = where == 4 ? 600.0f : (where == 3 ? 120.0f : 15.0f);
+                    cam = Vec4{ox + rf(0.0f, st * ee_read<uint16_t>(rec + 0x18)) + rf(-spread, spread),
+                               oy + rf(0.0f, st * ee_read<uint16_t>(rec + 0x1a)) + rf(-spread, spread), oz + 2.0f + rf(0.5f, spread / 3), 1.0f};
+                }
+                if (coin()) {  // (the view turned about z, as batch 513's)
+                    const float a = rf(-3.14f, 3.14f), cs = std::cos(a), sn = std::sin(a);
+                    for (uint32_t r = OV(0x00166fd0); r < OV(0x00166fd0) + 0x30; r += 0x10) {
+                        Vec4& v = VV(r);
+                        const float px = v.x, py = v.y;
+                        v.x = cs * px - sn * py;
+                        v.y = sn * px + cs * py;
+                    }
+                }
+                render_view_setup();
+                w32(OV(0x001611c0), 0x00800000u + u(ri(0, 8)) * 0x10u);
+                w32(OV(0x0015f5f8), 0x008f0000u);
+                if (ri(0, 3) == 0) w32(OV(0x0015f5cc), R() & 0xffffu);  // (the frame counter: the texture's frames)
+                if (ri(0, 2) == 0) w32(OV(0x0015f458), u(ri(0, 2)));    // (the fog's mode the set-up tests)
+                return Args{{m879}, {}};
+            }, [](A a) { ovl_call_moby_fn(0x00316070, a.i[0]); return uint64_t{0}; });
+        }
+        rng = rng_before;
     }
 
     // ---- class 775's update: a moby of the class as spawn_moby_307 (0x2d7e90) puts one out at a live moby, its byte +0x23 near the end
@@ -303,13 +498,13 @@ void batch_140() {
                     saved.assign(ee_get_ram_base(), ee_get_ram_base() + 0x02000000);
                     bool ok = true;
                     const uint32_t stack_top = ee_stack_ptr();
-                    try { ril_class980_update_l5(m); } catch (const std::exception&) { ok = false; }
+                    try { class344_update(m); } catch (const std::exception&) { ok = false; }
                     ee_stack_ptr() = stack_top;
                     std::memcpy(ee_get_ram_base(), saved.data(), saved.size());
                     if (ok) break;
                 }
                 return Args{{m}, {}};
-            }, [](A a) { ril_class980_update_l5(a.i[0]); return uint64_t{0}; });
+            }, [](A a) { class344_update(a.i[0]); return uint64_t{0}; });
         }
     }
 
@@ -319,13 +514,13 @@ void batch_140() {
         uint32_t fn;  // (the class update, L5)
         void (*port)(uint32_t);
     };
-    const Dumped racers[] = {{"race_racer717", 0x00307910, ril_class717_update_l5}, {"race_board439", 0x002f87a8, ril_class439_update_l5},
-                             {"race_ring1139", 0x0031abe0, ril_class1139_update_l5}, {"race_girl918", 0x00316ab8, ril_class918_update_l5}};
-    const Dumped huds[] = {{"race_hud_262ae8", 0x00262ae8, ril_cb_262ae8_l5}, {"race_hud_262b58", 0x00262b58, ril_cb_262b58_l5},
-                           {"race_hud_262f50", 0x00262f50, ril_cb_262f50_l5}, {"race_hud_2661a0", 0x002661a0, ril_cb_2661a0_l5},
-                           {"race_hud_2661e8", 0x002661e8, ril_cb_2661e8_l5}, {"race_hud_266320", 0x00266320, ril_cb_266320_l5},
-                           {"race_hud_266710", 0x00266710, ril_cb_266710_l5}, {"race_hud_29bda0", 0x0029bda0, ril_cb_29bda0_l5},
-                           {"race_hud_2a00f0", 0x002a00f0, ril_cb_2a00f0_l5}};
+    const Dumped racers[] = {{"race_racer717", 0x00307910, ril_class717_update_l5}, {"race_board439", 0x002f87a8, class439_update},
+                             {"race_ring1139", 0x0031abe0, class1139_update}, {"race_girl918", 0x00316ab8, ril_class918_update_l5}};
+    const Dumped huds[] = {{"race_hud_262ae8", 0x00262ae8, race_hud_start}, {"race_hud_262b58", 0x00262b58, race_meter_update},
+                           {"race_hud_262f50", 0x00262f50, race_meter_draw}, {"race_hud_2661a0", 0x002661a0, race_hud_reset},
+                           {"race_hud_2661e8", 0x002661e8, race_hud_update}, {"race_hud_266320", 0x00266320, race_bar_draw},
+                           {"race_hud_266710", 0x00266710, race_hud_draw}, {"race_hud_29bda0", 0x0029bda0, bullet_particle_update},
+                           {"race_hud_2a00f0", 0x002a00f0, beam_particle_update}};
     // the collision's contact vectors' w lanes (vf25..vf29's, caller leftovers the port stores as 0, -0.0 in the original after the racers'
     // floor probe 0x2839d0 -> segment_collide 0x21e8d8: segment_collide 0x1efc70's note) and their copies in the floor lights' normals (as
     // batch 138's)

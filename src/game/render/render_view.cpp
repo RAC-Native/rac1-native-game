@@ -1,5 +1,7 @@
 // The host renderer's view (see render_view.h). Host code: the PS2 draws with the VU from the
 // matrices of 0x1f6e48; the host builds the equivalent GL view from the same data.
+#include <game/camera/cameras.h>
+#include <game/hero/hero.h>
 #include <game/render/render_view.h>
 #include <game/render/frame_extrap.inc>
 #include <game/ovl/ovl_reloc.h>
@@ -255,6 +257,7 @@ namespace {
 std::vector<std::pair<uint32_t, uint32_t>> g_layers;  // render_view_layer_note's ranges (the tags' addresses, inclusive)
 std::vector<HudNote> g_hud_notes;                      // render_view_hud_note's ranges (inclusive)
 std::vector<ProjNote> g_proj_notes;                    // render_view_proj_note's ranges (inclusive)
+std::vector<KeepNote> g_keep_notes;                    // render_view_keep_note's ranges (inclusive)
 struct HudOpen {
     bool on = false;
     uint32_t at = 0;
@@ -286,8 +289,11 @@ float render_view_hud_shift(float fb_w) {
 void render_view_hud_note(uint32_t first, uint32_t end, uint8_t side) { hud_note_add(first, end, side, -1); }
 std::vector<HudNote> render_view_hud_notes() { return g_hud_notes; }
 
+void (*g_hud_hook_trace)(bool begin, uint8_t side) = nullptr;
+
 // orig: (host) see render_view.h (the packet cursor 0x1611c0)
 void render_view_hud_begin(uint8_t side) {
+    if (g_hud_hook_trace != nullptr) g_hud_hook_trace(true, side);
     g_hud_open.on = false;
     if (!render_view_hud_wide() || ee_read<int32_t>(OV(0x0015f5c4u)) == 5) return;
     g_hud_open.on = true;
@@ -296,6 +302,7 @@ void render_view_hud_begin(uint8_t side) {
     g_hud_open.slot = static_cast<int8_t>(mrp_lod_shadow_slot());
 }
 void render_view_hud_end() {
+    if (g_hud_hook_trace != nullptr) g_hud_hook_trace(false, 0);
     if (!g_hud_open.on) return;
     g_hud_open.on = false;
     if (static_cast<int8_t>(mrp_lod_shadow_slot()) != g_hud_open.slot) return;  // (a begin of another run: never seen)
@@ -309,10 +316,18 @@ void render_view_proj_note(uint32_t first, uint32_t end) {
 }
 std::vector<ProjNote> render_view_proj_notes() { return g_proj_notes; }
 
+// orig: (host) see render_view.h
+void render_view_keep_note(uint32_t first, uint32_t end) {
+    if (end <= first) return;
+    g_keep_notes.push_back({first, end - 1, static_cast<int8_t>(mrp_lod_shadow_slot())});
+}
+std::vector<KeepNote> render_view_keep_notes() { return g_keep_notes; }
+
 void render_view_layers_begin() {
     g_layers.clear();
     g_hud_notes.clear();
     g_proj_notes.clear();
+    g_keep_notes.clear();
     g_hud_open.on = false;
 }
 void render_view_layer_note(uint32_t first, uint32_t end) {
@@ -480,8 +495,8 @@ namespace {
 // orig: (host) render_camera_position from the game's state now
 glm::vec3 camera_live() {
     if (g_view_debug) return g_view_debug_eye;
-    if (g_view_from_game) return {ee_read<float>(OV(0x166dc0)), ee_read<float>(OV(0x166dc4)), ee_read<float>(OV(0x166dc8))};
-    const uint32_t active_cam = ee_read<uint32_t>(0x13f350 + 0x2080);
+    if (g_view_from_game) return {static_cast<float>(camera_view().position.x), static_cast<float>(camera_view().position.y), static_cast<float>(camera_view().position.z)};
+    const uint32_t active_cam = ee_read<uint32_t>(hero_view().moby.ee_addr());
     const uint32_t a = active_cam != 0 ? active_cam + 0x10 : 0x01c00010u;
     return {ee_read<float>(a), ee_read<float>(a + 4), ee_read<float>(a + 8)};
 }

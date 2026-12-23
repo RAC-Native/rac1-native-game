@@ -230,6 +230,7 @@ struct EmissiveSurface {
     float threshold = 0.0f;  // the texels' brightest channel from which they glow (0..1; 0: the whole texture)
     int type = MAT_EMISSIVE;
     float p[3] = {0.0f, 0.0f, 0.0f};  // a material's parameters (as in its line; MatParam names them)
+    float px_rough = -1.0f, px_strength = 0.0f;  // a moby's metal with Per-Pixel Lighting on: its own roughness and strength (< 0: none, p as ever)
     float glow = 0.0f, glow_threshold = 0.0f;  // a material's glow: as an emissive line's strength and threshold (0: none)
     bool global = false;  // (a moby's line of data/lights/classes.txt, every level's: as ClassLight::global)
     int gidx = -1;
@@ -250,6 +251,9 @@ extern int g_emissive;
 // (lit and animated: specular, wet, ripples, flow), 2 High (also the reflections from the last frame's picture and the lava's heat
 // shimmer). Only with Lighting not Original (RAC1_SURFACE_DETAIL overrides it, testing)
 extern int g_surface_detail;
+// orig: (host) Options > Graphics > Per-Pixel Lighting: 1 the lights worked out on each pixel from the interpolated normal, not on the
+// vertices (0, default: as the PS2; docs/lighting.md). Only with the modern lighting on (RAC1_PIXEL_LIGHT overrides it, testing)
+extern int g_pixel_light;
 // orig: (host) Options > Graphics > Grass: 0 Off (default), 1 Low (the blades as a detail relief of the ground, no geometry), 2 High
 // (also 4 very low shells) over the tfrags with the `grass` material (RAC1_GRASS); g_grass_shells > 0 the shells' count instead
 // (RAC1_GRASS_SHELLS, the debug menu), g_grass_distance how far they are drawn (units; RAC1_GRASS_DIST)
@@ -431,8 +435,8 @@ float mrp_moby_nearest_part(const float p[3]);
 
 }  // namespace rac1
 
-// the surface materials' GLSL (RAC1_MATERIALS_FS, the end of RAC1_SHADOW_FS): in a file of its own, not a header - the game's
-// generated code is fingerprinted with every header of src/game, and a shader's change must not ask for ./setup.sh again
+// the surface materials' GLSL (RAC1_MATERIALS_FS, the end of RAC1_SHADOW_FS): in a file of its own, not a header (written when the game's
+// generated code was fingerprinted with every header of src/game: a shader's change was not to ask for ./setup.sh again)
 #include "mrp_materials_glsl.inc"
 
 // The GLSL snippets (spliced into the MRP's shaders after their #version line and declarations).
@@ -511,6 +515,7 @@ float mrp_moby_nearest_part(const float p[3]);
     "}\n"                                                                                               \
     "vec4 sh_state;\n" /* the visibility, the facing, the cascade, 1 when computed */                  \
     "vec3 sh_n = vec3(0.0, 0.0, 1.0);\n"                                                                \
+    "#ifdef SH_PIXEL\nvec3 sh_ng = vec3(0.0, 0.0, 1.0), sh_nk = vec3(0.0, 0.0, 1.0);\n#endif\n" /* the normal between the vertices, as the colour goes; the same made a unit */ \
     "void sh_prepare() {\n" /* (in uniform control flow: the derivatives) */                           \
     "    sh_state = vec4(1.0, 0.0, -1.0, 0.0);\n"                                                       \
     "    if (uShPass == 1 || uShOn == 0) return;\n"                                                     \
@@ -628,7 +633,11 @@ float mrp_moby_nearest_part(const float p[3]);
     "    vec3 o = c * k;\n"                                                                             \
     "#ifdef SH_POINTS\n" /* the world relit by our sun: the game's key light term (base + colour max(n.l, k n.l)) taken off, */ \
     "    if (uShKey.w >= 0.0) {\n" /* the same light's term from the sun's direction, times its visibility, put back */ \
+    "#ifdef SH_PIXEL\n" /* (the game's term made on the vertices and interpolated: taken off as it is in the colour) */ \
+    "        float ndg = dot(sh_ng, uShKeyDir), nds = dot(sh_nk, uShSun);\n"                            \
+    "#else\n"                                                                                         \
     "        float ndg = dot(sh_n, uShKeyDir), nds = dot(sh_n, uShSun);\n"                             \
+    "#endif\n"                                                                                        \
     "        vec3 kg = uShKey.rgb * max(ndg, uShKey.w * ndg), ks = uShKey.rgb * max(nds, uShKey.w * nds);\n" \
     "        o = max(c + uShSunK * (ks * sh_vis - kg), vec3(0.0));\n"                                  \
     "    }\n"                                                                                          \

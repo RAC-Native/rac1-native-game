@@ -6,6 +6,7 @@
 
 #include <game/boot/boot_start.h>
 #include <game/boot/title.h>
+#include <game/camera/cameras.h>
 #include <game/lib/movie_player.h>
 #include <game/lib/snd989.h>
 #include <game/math/vecmath.h>
@@ -22,6 +23,7 @@
 #include <cstdlib>
 
 #include <game/ovl/ovl_reloc.h>
+#include <game/sound/sound_slots.h>
 namespace rac1 {
 
 namespace {
@@ -139,7 +141,7 @@ void attract_start(int32_t k) {
     const uint32_t row = TOC + static_cast<uint32_t>(k) * 8 + (pal ? 0x1a98u : 0x1a78u);
     const uint32_t size = lwu(row + 4), lsn = lwu(row);
     sw(0x0015eed8, 2);
-    sb(0x0013e550 + 0x6b, lbu(0x0013e550 + 0x6b) | 8);
+    sound_view().reverb_changes = sound_view().reverb_changes | 8;
     // (FlushCache)
     sound_stop_all();
     music_stop_all();
@@ -166,7 +168,7 @@ void attract_end() {
     sw(0x0015eed8, 0);
     screen_fade(4);
     sw(MODE, 0);
-    sb(0x0013e550 + 0x6b, lbu(0x0013e550 + 0x6b) | 0x10);
+    sound_view().reverb_changes = sound_view().reverb_changes | 0x10;
 }
 
 // The main after its title loop (0x1e99c0): the video mode switched if the options asked it,
@@ -297,7 +299,8 @@ bool boot_frame() {
                     const uint32_t m = lwu(S + 0x178 + static_cast<uint32_t>(i) * 4);
                     std::printf("[title]  moby %08x class %d state %d fn %08x pos %.2f %.2f %.2f flags %04x scale %.3f\n", m, lh(m + 0xa6), lbu(m + 0x20), lwu(m + 0x74), lwc1(m + 0x10), lwc1(m + 0x14), lwc1(m + 0x18), lhu(m + 0x34), lwc1(m + 0x2c));
                 }
-                std::printf("[title] camera %.2f %.2f %.2f\n", lwc1(FR(0x00187080)), lwc1(FR(0x00187084)), lwc1(FR(0x00187088)));
+                std::printf("[title] camera %.2f %.2f %.2f\n", static_cast<float>(camera_view().position.x), static_cast<float>(camera_view().position.y),
+                            static_cast<float>(camera_view().position.z));
             }
             const int32_t r = title_loop_frame();
             if (r == 1) {

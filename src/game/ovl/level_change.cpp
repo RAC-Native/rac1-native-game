@@ -4,12 +4,17 @@
 // the memory card save asked for) and its callees; the level exit 0x292e08 (the overlay's main
 // loop left: the next level made current, its header and files read, back to the base ELF's
 // overlay load).
+#include <game/net/players.h>
+#include <vector>
+#include <game/hero/inventory_state.h>
+#include <game/save/save_system.h>
 #include <game/enhance/sections.h>
 #include <game/enhance/setpieces.h>
 #include <game/lib/libcdvd.h>
 #include <host/level_slots.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/math/vecmath.h>
+#include <game/ovl/cached_tables.h>
 #include <game/ovl/level_change.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
@@ -57,8 +62,18 @@ int32_t save_block_write(uint32_t dst, int32_t index, uint32_t list) {
             sw(out, lwu(e + 8));
             sw(out + 4, lwu(e + 4));
             out += 8;
-            if (!level_slots_save_record(list, index, e, out))  // enhancement: the base level's records while a level mod's are in memory
+            if (!level_slots_save_record(list, index, e, out)) {  // enhancement: the base level's records while a level mod's are in memory
+                const InventoryEeRead inv(src + static_cast<uint32_t>(index * size), static_cast<uint32_t>(size));  // (an item of the inventory: its EE image made current first, inventory_state.h)
                 mem_copy(out, src + static_cast<uint32_t>(index * size), lw(e + 4));
+                // enhancement: Shared mode's raised ammo maximum never saved (players_ammo_save_clamp: nothing otherwise)
+                const uint32_t from = src + static_cast<uint32_t>(index * size), n4 = lwu(e + 4);
+                if (from <= 0x0013d4bcu && from + n4 > 0x0013d428u) {
+                    std::vector<uint8_t> b(n4);
+                    for (uint32_t k = 0; k < n4; ++k) b[k] = static_cast<uint8_t>(lbu(out + k));
+                    mp::players_ammo_save_clamp(from, n4, b.data());
+                    for (uint32_t k = 0; k < n4; ++k) sb(out + k, b[k]);
+                }
+            }
             const uint32_t n = lwu(e + 4);
             e += 0x10;
             out += n;
@@ -82,8 +97,17 @@ int32_t save_block_write(uint32_t dst, int32_t index, uint32_t list) {
 void talkers_save() {
     const uint32_t lv = lwu(0x0015ed84);
     if (!(lv < 0x13)) return;
-    const int32_t last = lw(OV(0x001c44b8) + (lv + 1) * 4);
-    int32_t first = lw(OV(0x001c44b8) + lv * 4);
+    // the level's range: the level cache's table (cached_tables.h); else the game's memory
+    int32_t last = 0, first = 0;
+    if (tables::talker_first(lv + 1, last, tables::Reader::TalkersSave) && tables::talker_first(lv, first, tables::Reader::TalkersSave)) {
+        if (tables::check_on()) {
+            tables::compare(tables::Reader::TalkersSave, "level's talkers' end", lv, static_cast<uint32_t>(last), lwu(OV(0x001c44b8) + (lv + 1) * 4));
+            tables::compare(tables::Reader::TalkersSave, "level's first talker", lv, static_cast<uint32_t>(first), lwu(OV(0x001c44b8) + lv * 4));
+        }
+    } else {
+        last = lw(OV(0x001c44b8) + (lv + 1) * 4);
+        first = lw(OV(0x001c44b8) + lv * 4);
+    }
     if (!(first < last)) return;
     uint32_t out = static_cast<uint32_t>(first) * 16 + 0x0013d5b0;
     uint32_t m = static_cast<uint32_t>(first) * 4 + OV(0x001791b8);
@@ -236,6 +260,7 @@ bool level_change_request(int32_t force, int32_t level) {
     sw(SAVE + lwu(SAVE + 0x14) * 0x1c + 0x28, lwu(0x0015ee20));
     setpieces_save_begin();                        // enhancement: the items given for a level mod's visit are not saved (setpieces.h)
     const int world_rows = sections_save_begin();  // enhancement: a world section's level state is the session's (sections.h)
+    const bool prepared = save_system::resume_baseline(lw(SAVE + 0x14));
     save_block_write(0x0014eed0, 0, OV(0x001845c0));
     save_block_write(0x001506d0, lw(SAVE + 0xc8), OV(0x001848c0));
     if (level >= 0) {
@@ -244,6 +269,7 @@ bool level_change_request(int32_t force, int32_t level) {
     }
     sections_save_end(world_rows);
     setpieces_save_end();
+    if (!prepared) return force == 0;
     if (lw(SAVE + 0xdc) < 0) {
         sw(SAVE + 0xdc, 0xf);
         sw(SAVE + 0xe0, lwu(SAVE + 0xc0));

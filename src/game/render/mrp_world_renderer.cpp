@@ -2,6 +2,7 @@
 #include <game/render/mrp_world_renderer.h>
 #include <game/render/frame_extrap.inc>
 #include <game/render/texture_mods.h>
+#include <io/asset_paths.h>
 #include <game/render/gl_draws.h>
 #include <game/render/mrp_chain.h>
 
@@ -17,6 +18,7 @@
 #include <game/render/mrp_lighting.h>
 #include <game/render/mrp_lod.h>
 #include <game/render/mrp_moby_renderer.h>
+#include <game/render/mrp_pixel_light_glsl.inc>
 #include <game/render/mrp_reflect.h>
 #include <game/render/mrp_rt.h>
 #include <game/render/mrp_tfrag_gpu.h>
@@ -87,7 +89,7 @@ double now_ms() { return std::chrono::duration<double, std::milli>(std::chrono::
 
 std::string asset_root() {
     const char* r = std::getenv("RAC1_MRPW_DIR");
-    return r != nullptr ? r : "assets/generated/mrp/world";
+    return r != nullptr ? r : io::asset_path("generated/mrp/world");
 }
 
 // the assets' level: the level 0x15ed84 names, or the boot module's title level while the boot runs (the title loop
@@ -924,9 +926,17 @@ flat out vec4 vFlat;
 noperspective out float vFog;
 flat out uvec2 vTex;
 flat out uvec2 vState;
+#ifdef SH_PIXEL
+smooth out vec3 vShNormal;  // the vertex's normal in the world, 0: none known (Per-Pixel Lighting)
+noperspective out vec3 vShNormalG;  // the same as the game's colour goes between the vertices: for its own light in that colour
+#endif
 void main() {
     vTex = aTex;
     vState = aState;
+#ifdef SH_PIXEL
+    vShNormal = aVu.w == 0.0 ? aVu.xyz : vec3(0.0);  // (the tfrag compute program's; a CPU vertex has the GS's frame there)
+    vShNormalG = vShNormal;
+#endif
 #ifdef SH_POINTS
     if (uShell != 0) {  // (a grass shell: the tfrags' grass alone, lifted, the rest behind the near plane; a probe: the tfrags near)
         vec4 wp = aWorld;
@@ -976,6 +986,10 @@ layout(std430, binding = 0) readonly buffer Insts { Inst insts[]; };
 layout(std430, binding = 1) readonly buffer Cols { uvec4 cols[]; };
 layout(std430, binding = 2) readonly buffer Cmds { uvec4 cmds[]; };  // instance, texture word, layer, 0
 layout(std430, binding = 3) readonly buffer RCols { uint rcols[]; };  // the resident lit colours: RGBA8 as the level's data holds them
+#ifdef SH_PIXEL
+layout(std430, binding = 5) readonly buffer RNorms { uint rnorms[]; };  // the resident colours' normals, in the world
+vec3 rnorm(uint i) { return i < uint(rnorms.length()) ? vec3((ivec3(int(rnorms[i])) << ivec3(22, 12, 2)) >> 22) * (1.0 / 511.0) : vec3(0.0); }
+#endif
 uniform int uMode;
 uniform vec4 uFrame;
 uniform vec4 uXyOff;
@@ -987,6 +1001,10 @@ flat out vec4 vFlat;
 noperspective out float vFog;
 flat out uvec2 vTex;
 flat out uvec2 vState;
+#ifdef SH_PIXEL
+smooth out vec3 vShNormal;  // the vertex's normal in the world, 0: none known (Per-Pixel Lighting)
+noperspective out vec3 vShNormalG;  // the same as the game's colour goes between the vertices: for its own light in that colour
+#endif
 int ftoi4(float f) { return int(clamp(f * 16.0, -2147483648.0, 2147483520.0)); }
 void main() {
     uvec4 cmd = cmds[2u * aDraw];
@@ -1032,6 +1050,14 @@ void main() {
     } else {
         c = uvec4(cols[first + aCol.x].xyz & 0xffu, I.info.z);
     }
+#ifdef SH_PIXEL
+    vShNormal = vec3(0.0);
+    if (resident) {
+        vShNormal = rnorm(first + aCol.x);
+        if (kind == 0u && (aPos.w & 2) != 0) vShNormal = ((rnorm(first + aCol.y) + rnorm(first + aCol.z)) * (0.5 * I.morph.w) + vShNormal * I.morph.z) / 256.0;  // (the weights: of 256)
+    }
+    vShNormalG = vShNormal;
+#endif
     vColor = vec4(c) / 255.0;
     vFlat = vColor;
     vFog = float(I.info.y);
@@ -1069,9 +1095,19 @@ uniform int uAtPass, uMipMode, uShade, uFge;
 uniform int uShell;  // (a grass shell: k + 256 n)
 uniform vec3 uFogCol;  // (FOGCOL: per batch, RKey; as a uniform the fog's arithmetic compiles as before bit for bit)
 )" RAC1_SHADOW_FS R"(
+#ifdef SH_PIXEL
+smooth in vec3 vShNormal;
+noperspective in vec3 vShNormalG;
+)"
+#include <model_light_glsl.inc>
+    RAC1_WORLD_PIXEL_FS R"(
+#endif
 out vec4 FragColor;
 void main() {
     sh_prepare();
+#ifdef SH_PIXEL
+    px_world();
+#endif
     uint fl = vState.x;
     int uTme = int(fl & 1u), uIip = int((fl >> 1) & 1u), uAte = int((fl >> 3) & 1u), uAtst = int((fl >> 4) & 7u), uAref = int((fl >> 8) & 0xffu);
     uint unit = (fl >> 16) & 15u;  // (the CPU path's 0, the GPU path's from its draw command: one per primitive, not per wave)
@@ -1201,17 +1237,45 @@ struct Loc {
     GLint mode, vp, frame, xyoff, tex, word, layer, tme, iip, ate, atst, aref, atpass, mip, shade, fge, fogcol, u8, shell;
     ShadowLocs sh;  // (the modern lighting, mrp_lighting.h)
 } g_loc{}, g_loc_gpu{}, g_loc_l{}, g_loc_gpu_l{}, g_loc_e{}, g_loc_gpu_e{}, g_loc_o{}, g_loc_gpu_o{}, g_loc_o_l{}, g_loc_gpu_o_l{};
+// the lighting's variants with the lights per pixel (Per-Pixel Lighting), made when first asked for
+struct PixelProgs {
+    bool tried = false;
+    GLuint prog = 0, prog_gpu = 0, prog_o = 0, prog_gpu_o = 0;
+    Loc loc{}, loc_gpu{}, loc_o{}, loc_gpu_o{};
+} g_px;
+bool pixel_programs();
+// (the resident colours' normals: the level and tables they were made for, the GL buffer)
+struct ResidentNormals {
+    uint32_t gen = 0;  // (StaticLevel::gen; 0: none)
+    ColourSource src{};
+    GLuint buf = 0;
+    vk::GpuBuffer vk_buf{};
+} g_rnorm;
 // orig: (host) the draw's programs swapped for the lighting's variants while it is on (restored at the scope's end)
+// (`pixel`, Per-Pixel Lighting: the variants with the lights per pixel, put in the lighting's variants' place meanwhile)
 struct VariantScope {
-    bool on = false;
-    explicit VariantScope(bool want) {
+    bool on = false, px = false;
+    explicit VariantScope(bool want, bool pixel = false) {
         if (want && g_prog_l != 0 && g_prog_gpu_l != 0) {
             on = true;
+            px = pixel && pixel_programs();
+            if (px) swap_pixel();
             swap_all();
         }
     }
     ~VariantScope() {
         if (on) swap_all();
+        if (px) swap_pixel();
+    }
+    static void swap_pixel() {
+        std::swap(g_prog_l, g_px.prog);
+        std::swap(g_prog_gpu_l, g_px.prog_gpu);
+        std::swap(g_loc_l, g_px.loc);
+        std::swap(g_loc_gpu_l, g_px.loc_gpu);
+        std::swap(g_prog_o_l, g_px.prog_o);
+        std::swap(g_prog_gpu_o_l, g_px.prog_gpu_o);
+        std::swap(g_loc_o_l, g_px.loc_o);
+        std::swap(g_loc_gpu_o_l, g_px.loc_gpu_o);
     }
     static void swap_all() {
         std::swap(g_prog, g_prog_l);
@@ -1224,6 +1288,22 @@ struct VariantScope {
         std::swap(g_loc_gpu_o, g_loc_gpu_o_l);
     }
 };
+
+// Whether the driver runs subgroupBroadcastFirst in a fragment shader (GL_KHR_shader_subgroup: its stages and its features; a
+// driver may have it in compute shaders only). Without it kFs compares its unit with each of the 16 instead: the same picture,
+// up to 16 turns a fragment. RAC1_GL_BALLOT=0: as without it (testing)
+bool gl_ballot() {
+    static const bool on = [] {
+        if (const char* e = std::getenv("RAC1_GL_BALLOT"); e != nullptr && e[0] == '0') return false;
+        if (glfwExtensionSupported("GL_KHR_shader_subgroup") != GLFW_TRUE) return false;
+        constexpr GLenum kStages = 0x9533, kFeatures = 0x9534;  // GL_SUBGROUP_SUPPORTED_STAGES_KHR, GL_SUBGROUP_SUPPORTED_FEATURES_KHR
+        GLint stages = 0, features = 0;
+        glGetIntegerv(kStages, &stages);
+        glGetIntegerv(kFeatures, &features);
+        return (stages & 0x2) != 0 && (features & 0x8) != 0;  // GL_FRAGMENT_SHADER_BIT, GL_SUBGROUP_FEATURE_BALLOT_BIT_KHR
+    }();
+    return on;
+}
 
 GLuint compile(GLenum type, const char* src) {
     const GLuint s = glCreateShader(type);
@@ -1241,14 +1321,20 @@ GLuint compile(GLenum type, const char* src) {
 
 // (`variant` the modern lighting's program, SH_POINTS defined: its point lights; the original program's code - its
 // rounding - left as it was)
-GLuint link(const char* vsrc, bool variant = false, bool early = false) {
-    auto src = [variant, early](const char* s) {
+// (`pixel`: the modern lighting's with the lights per pixel, SH_PIXEL)
+GLuint link(const char* vsrc, bool variant = false, bool early = false, bool pixel = false) {
+    auto src = [variant, early, pixel](const char* s) {
         std::string t = s;
         const std::string v = "#version 460 core\n";
-        if (variant && t.compare(0, v.size(), v) == 0) t.insert(v.size(), "#define SH_POINTS 1\n");
+        if (variant && t.compare(0, v.size(), v) == 0) t.insert(v.size(), pixel ? "#define SH_POINTS 1\n#define SH_PIXEL 1\n" : "#define SH_POINTS 1\n");
         // (the shadow pass's depth-only variant: the depth test and write before the fragment shader - an opaque caster's fragments
         // hidden by nearer ones not run; its draws have no alpha test, the shader leaves at once)
         if (early && s == kFs) t.insert(t.find("smooth in vec3 vStq"), "layout(early_fragment_tests) in;\n");
+        if (s == kFs && !gl_ballot()) {
+            for (const auto& [from, to] : {std::pair<std::string, std::string>{"#extension GL_KHR_shader_subgroup_ballot : require\n", ""},
+                                           {"subgroupBroadcastFirst(unit)", "wl"}})
+                if (const size_t at = t.find(from); at != std::string::npos) t.replace(at, from.size(), to);
+        }
         return t;
     };
     const std::string vss = src(vsrc), fss = src(kFs);
@@ -1271,6 +1357,25 @@ GLuint link(const char* vsrc, bool variant = false, bool early = false) {
         return 0;
     }
     return prog;
+}
+Loc locs(GLuint prog);
+// orig: (host) see g_px
+bool pixel_programs() {
+    if (!g_px.tried) {
+        g_px.tried = true;
+        const GLuint p[4] = {link(kVs, true, false, true), link(kVsGpu, true, false, true), g_prog_o_l != 0 ? link(kVs, true, false, true) : 0,
+                             g_prog_gpu_o_l != 0 ? link(kVsGpu, true, false, true) : 0};
+        if (p[0] == 0 || p[1] == 0 || (g_prog_o_l != 0 && (p[2] == 0 || p[3] == 0))) return false;
+        g_px.prog = p[0];
+        g_px.prog_gpu = p[1];
+        g_px.prog_o = p[2];
+        g_px.prog_gpu_o = p[3];
+        g_px.loc = locs(p[0]);
+        g_px.loc_gpu = locs(p[1]);
+        if (p[2] != 0) g_px.loc_o = locs(p[2]);
+        if (p[3] != 0) g_px.loc_gpu_o = locs(p[3]);
+    }
+    return g_px.prog != 0;
 }
 Loc locs(GLuint prog) {
     Loc l;
@@ -1318,6 +1423,7 @@ struct WorldVkPipeKey {
     bool lit = false;
     bool early = false;
     bool caster = false;
+    bool pixel = false;  // (Per-Pixel Lighting: the lit programs' variants)
     bool depth_clamp = false;
     bool depth_test = false;
     bool depth_write = false;
@@ -1330,7 +1436,7 @@ struct WorldVkPipeKey {
     bool has_stencil = true;
     uint8_t grass = 0;  // (Options > Graphics > Grass: 1 / 2 a probe setting / clearing the stencil, 3 the shells tested on it)
     bool operator==(const WorldVkPipeKey& o) const {
-        return gpu == o.gpu && lit == o.lit && early == o.early && caster == o.caster &&
+        return gpu == o.gpu && lit == o.lit && early == o.early && caster == o.caster && pixel == o.pixel &&
                depth_clamp == o.depth_clamp && depth_test == o.depth_test && depth_write == o.depth_write &&
                depth_compare == o.depth_compare && color_mask == o.color_mask &&
                prim == o.prim && alpha == o.alpha && color_fmt == o.color_fmt &&
@@ -1350,7 +1456,7 @@ struct WorldVkPipeKeyHash {
                          (static_cast<uint32_t>(k.depth_fmt) << 23) |
                          (k.has_stencil ? (1u << 31) : 0u);
         h ^= std::hash<uint32_t>{}(flags) + 0x9e3779b9 + (h << 6) + (h >> 2);
-        return h ^ (static_cast<size_t>(k.grass) << 40);
+        return h ^ (static_cast<size_t>(k.grass) << 40) ^ (static_cast<size_t>(k.pixel) << 43);
     }
 };
 
@@ -1365,6 +1471,7 @@ struct VkWorldState {
     VkShaderModule vs_gpu_lit = VK_NULL_HANDLE;
     VkShaderModule fs_lit = VK_NULL_HANDLE;
     VkShaderModule fs_early = VK_NULL_HANDLE;
+    VkShaderModule px_vs = VK_NULL_HANDLE, px_vs_gpu = VK_NULL_HANDLE, px_fs = VK_NULL_HANDLE, px_fs_early = VK_NULL_HANDLE;  // (Per-Pixel Lighting)
     VkShaderModule fs_early_base = VK_NULL_HANDLE;  // (RAC1_PERF_OPAQUE: the base program's early fragment tests)
     VkSampler samplers[2][16]{};
     std::unordered_map<WorldVkPipeKey, VkPipeline, WorldVkPipeKeyHash> pipelines;
@@ -1407,6 +1514,7 @@ void shutdown_vk_world() {
         destroy_mod(g_vk_world.vs_gpu_lit);
         destroy_mod(g_vk_world.fs_lit);
         destroy_mod(g_vk_world.fs_early);
+        for (VkShaderModule* m : {&g_vk_world.px_vs, &g_vk_world.px_vs_gpu, &g_vk_world.px_fs, &g_vk_world.px_fs_early}) destroy_mod(*m);
         destroy_mod(g_vk_world.fs_early_base);
         if (g_vk_world.pipe_layout != VK_NULL_HANDLE) {
             vkDestroyPipelineLayout(dev, g_vk_world.pipe_layout, nullptr);
@@ -1418,6 +1526,8 @@ void shutdown_vk_world() {
         }
     }
     for (vk::GpuBuffer& b : g_vk_world.rcol_buf) vk::destroy_buffer_now(b);
+    vk::destroy_buffer_now(g_rnorm.vk_buf);
+    g_rnorm.gen = 0;
     free_level(g_level);
     g_vk_world = VkWorldState{};
 }
@@ -1427,7 +1537,7 @@ bool init_vk_world() {
     VkDevice dev = vk::device();
     if (dev == VK_NULL_HANDLE) return false;
 
-    VkDescriptorSetLayoutBinding b[5]{};
+    VkDescriptorSetLayoutBinding b[6]{};
     for (uint32_t i = 0; i < 4; ++i) {
         b[i].binding = i;
         b[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
@@ -1438,10 +1548,14 @@ bool init_vk_world() {
     b[4].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     b[4].descriptorCount = 16;
     b[4].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    b[5].binding = 5;  // (Per-Pixel Lighting: the resident colours' normals)
+    b[5].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    b[5].descriptorCount = 1;
+    b[5].stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
 
     VkDescriptorSetLayoutCreateInfo slci{};
     slci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    slci.bindingCount = 5;
+    slci.bindingCount = 6;
     slci.pBindings = b;
     if (vkCreateDescriptorSetLayout(dev, &slci, nullptr, &g_vk_world.set0_layout) != VK_SUCCESS) return false;
 
@@ -1469,6 +1583,10 @@ bool init_vk_world() {
     g_vk_world.vs_gpu_lit = vk::create_shader_module(vk::shaders::kMrpWorldGpuLitVs, sizeof(vk::shaders::kMrpWorldGpuLitVs));
     g_vk_world.fs_lit = vk::create_shader_module(vk::shaders::kMrpWorldLitFs, sizeof(vk::shaders::kMrpWorldLitFs));
     g_vk_world.fs_early = vk::create_shader_module(vk::shaders::kMrpWorldEarlyFs, sizeof(vk::shaders::kMrpWorldEarlyFs));
+    g_vk_world.px_vs = vk::create_shader_module(vk::shaders::kMrpWorldPixelVs, sizeof(vk::shaders::kMrpWorldPixelVs));
+    g_vk_world.px_vs_gpu = vk::create_shader_module(vk::shaders::kMrpWorldGpuPixelVs, sizeof(vk::shaders::kMrpWorldGpuPixelVs));
+    g_vk_world.px_fs = vk::create_shader_module(vk::shaders::kMrpWorldPixelFs, sizeof(vk::shaders::kMrpWorldPixelFs));
+    g_vk_world.px_fs_early = vk::create_shader_module(vk::shaders::kMrpWorldPixelEarlyFs, sizeof(vk::shaders::kMrpWorldPixelEarlyFs));
     g_vk_world.fs_early_base = vk::create_shader_module(vk::shaders::kMrpWorldEarlyBaseFs, sizeof(vk::shaders::kMrpWorldEarlyBaseFs));
 
     for (int mm = 0; mm < 2; ++mm) {
@@ -1504,6 +1622,11 @@ VkPipeline get_world_vk_pipeline(const WorldVkPipeKey& k) {
     } else {
         ci.vs = k.gpu ? g_vk_world.vs_gpu : g_vk_world.vs;
         ci.fs = g_vk_world.fs;
+    }
+
+    if (k.pixel && k.lit && !k.caster) {
+        ci.vs = k.gpu ? g_vk_world.px_vs_gpu : g_vk_world.px_vs;
+        ci.fs = k.early ? g_vk_world.px_fs_early : g_vk_world.px_fs;
     }
 
     if (k.gpu) {
@@ -1585,12 +1708,16 @@ VkPipeline get_world_vk_pipeline(const WorldVkPipeKey& k) {
 bool init_gl() {
     if (vk::is_active()) return init_vk_world();
     if (g_prog != 0) return true;
+    static bool failed = false;  // (said once, not compiled again every frame)
+    if (failed) return false;
+    if (!gl_ballot()) std::printf("[mrpw] OpenGL without subgroup operations in the fragment shader: the texture units compared one by one\n");
     p_multi_draw_elements_indirect = reinterpret_cast<PfnMultiDrawElementsIndirect>(glfwGetProcAddress("glMultiDrawElementsIndirect"));
     if (p_multi_draw_elements_indirect == nullptr) return false;
     g_prog = link(kVs);
     g_prog_gpu = link(kVsGpu);
     if (g_prog == 0 || g_prog_gpu == 0) {
         g_prog = 0;
+        failed = true;
         return false;
     }
     g_loc = locs(g_prog);
@@ -3465,6 +3592,29 @@ void upload_resident_colours() {
     glBindBufferBase(kGlShaderStorageBuffer, 3, g_rcol_buf);
 }
 
+// orig: (host) Per-Pixel Lighting: the resident colours' normals (resident_normals_build) made and uploaded at a new level, bound
+void resident_normals_upload() {
+    if (g_rnorm.gen != g_slevel.gen || g_rnorm.gen == 0 || !(g_rnorm.src == g_rcols.src)) {
+        std::vector<uint32_t> n;
+        resident_normals_build(n, g_rcols.src, g_slevel);
+        n.resize(std::max<size_t>(n.size(), 4), 0);
+        if (vk::is_active()) {
+            vk::upload_buffer(g_rnorm.vk_buf, n.data(), n.size() * 4, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+        } else {
+            if (g_rnorm.buf == 0) {
+                glGenBuffers(1, &g_rnorm.buf);
+                rac1::prof::gl_track_n(rac1::prof::kGlBuffer, 1, &g_rnorm.buf, "MRP world: frame buffers");
+            }
+            glBindBuffer(kGlShaderStorageBuffer, g_rnorm.buf);
+            glBufferData(kGlShaderStorageBuffer, static_cast<GLsizeiptr>(n.size() * 4), n.data(), GL_STATIC_DRAW);
+            glBindBuffer(kGlShaderStorageBuffer, 0);
+        }
+        g_rnorm.gen = g_slevel.gen;
+        g_rnorm.src = g_rcols.src;
+    }
+    if (!vk::is_active()) glBindBufferBase(kGlShaderStorageBuffer, 5, g_rnorm.buf);
+}
+
 // orig: (host), RAC1_MRPW_TFRAG_VERIFY: the compute program's vertices / triangles read back and compared with the CPU
 // reference's (tfrag_expect): every field the world projection's vertex shader reads (the world point, STQ, the GS's Q, RGBA, F) bit
 // for bit, the drawn triangles in order and their closing vertex's texture / GS state
@@ -3696,6 +3846,8 @@ void draw_frame(const gs::Viewport* vp, bool with_sky = true, const float* caste
     F.uploaded = true;
 
     if (vk::is_active()) {
+        const bool pixel = g_pixel_light != 0 && mrp_lighting_active();  // (Per-Pixel Lighting: the view's draws)
+        if (pixel) resident_normals_upload();
         if (upload) {
             const size_t v_bytes = std::max<size_t>(F.v.size() * sizeof(GpuV), sizeof(GpuV));
             g_vk_world.cpu_vbo_alloc = vk::alloc_ring(v_bytes, 16);
@@ -3708,7 +3860,7 @@ void draw_frame(const gs::Viewport* vp, bool with_sky = true, const float* caste
             if (!F.tf.draws.empty()) {
                 tfrag_gpu_level(g_tlevel);
                 tfrag_gpu_colours(g_tcols);
-                tfrag_gpu_dispatch(F.tf, sizeof(GpuV));
+                tfrag_gpu_dispatch(F.tf, sizeof(GpuV), pixel ? &g_tlevel : nullptr);
                 if (g_tfrag_verify) tfrag_verify(F);
             }
             upload_resident_colours();
@@ -3791,8 +3943,8 @@ void draw_frame(const gs::Viewport* vp, bool with_sky = true, const float* caste
                 &g_vk_world.cmds_alloc,
                 &g_vk_world.rcols_alloc,
             };
-            VkDescriptorBufferInfo bi[4]{};
-            VkWriteDescriptorSet writes[5]{};
+            VkDescriptorBufferInfo bi[5]{};
+            VkWriteDescriptorSet writes[6]{};
             for (uint32_t i = 0; i < 4; ++i) {
                 bi[i].buffer = bufs[i]->buffer;
                 bi[i].offset = bufs[i]->offset;
@@ -3810,7 +3962,11 @@ void draw_frame(const gs::Viewport* vp, bool with_sky = true, const float* caste
             writes[4].descriptorCount = 16;
             writes[4].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             writes[4].pImageInfo = tex_infos;
-            vkUpdateDescriptorSets(vk::device(), 5, writes, 0, nullptr);
+            bi[4] = {pixel ? g_rnorm.vk_buf.buffer : bufs[3]->buffer, pixel ? 0 : bufs[3]->offset, VK_WHOLE_SIZE};  // (unread without Per-Pixel Lighting)
+            writes[5] = writes[3];
+            writes[5].dstBinding = 5;
+            writes[5].pBufferInfo = &bi[4];
+            vkUpdateDescriptorSets(vk::device(), 6, writes, 0, nullptr);
             vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_vk_world.pipe_layout, 0, 1, &ds, 0, nullptr);
         };
 
@@ -3955,6 +4111,7 @@ void draw_frame(const gs::Viewport* vp, bool with_sky = true, const float* caste
             WorldVkPipeKey pk{};
             pk.gpu = b.gpu;
             pk.lit = lit_prog;
+            pk.pixel = pixel;
             pk.early = early;
             pk.caster = caster;
             pk.depth_clamp = caster ? false : (mode == 1 || b.sky);
@@ -4080,6 +4237,7 @@ void draw_frame(const gs::Viewport* vp, bool with_sky = true, const float* caste
             auto pipe = [&](uint8_t grass) {
                 WorldVkPipeKey pk{};
                 pk.lit = true;
+                pk.pixel = pixel;
                 pk.depth_test = true;
                 pk.depth_write = grass == 0 || grass == 3;
                 pk.depth_compare = VK_COMPARE_OP_LESS_OR_EQUAL;
@@ -4121,7 +4279,8 @@ void draw_frame(const gs::Viewport* vp, bool with_sky = true, const float* caste
         return;
     }
 
-    const VariantScope variant(caster || mrp_lighting_active());  // (the shadow pass too: its early exit)
+    const bool pixel = g_pixel_light != 0 && mrp_lighting_active();  // (Per-Pixel Lighting: the view's draws)
+    const VariantScope variant(caster || mrp_lighting_active(), pixel && !caster);  // (the shadow pass too: its early exit)
     // (the modern lighting draws the frame several times: its data uploaded once, by the first)
     if (upload && !F.idx.empty()) {
         glBindVertexArray(L.vao);
@@ -4139,7 +4298,7 @@ void draw_frame(const gs::Viewport* vp, bool with_sky = true, const float* caste
     if (upload && !F.tf.draws.empty()) {  // the compute program writes the frame's tfrag vertices / triangles (first: it binds the storage buffers of its own)
         tfrag_gpu_level(g_tlevel);
         tfrag_gpu_colours(g_tcols);
-        tfrag_gpu_dispatch(F.tf, sizeof(GpuV));
+        tfrag_gpu_dispatch(F.tf, sizeof(GpuV), pixel ? &g_tlevel : nullptr);
         if (g_tfrag_vao == 0) {
             glGenVertexArrays(1, &g_tfrag_vao);
             glBindVertexArray(g_tfrag_vao);
@@ -4175,6 +4334,7 @@ void draw_frame(const gs::Viewport* vp, bool with_sky = true, const float* caste
         glBindBufferBase(kGlShaderStorageBuffer, 3, g_rcol_buf);
         glBindBuffer(kGlDrawIndirectBuffer, g_indirect);
     }
+    if (pixel) resident_normals_upload();
     const int mode = g_mrp_world_projection != 0 ? 1 : 0;
     glDisable(GL_CULL_FACE);
     glDisable(GL_SCISSOR_TEST);
@@ -5135,6 +5295,7 @@ struct SceneWorker {
                         const rac1::prof::PartTimer part(rac1::prof::kPartSceneDecide);
                         // (the game's point lights per pixel instead; never before the level's colours were taken once)
                         const bool freeze = mrp_lighting_points_freeze() && g_colours_level == g_level.id;
+                        g_input.colours_frozen = freeze;
                         if (g_static_on) {  // (the colours alone kept while a light is in use: the instances are this frame's)
                             if (!freeze) resident_colours_update(g_rcols, colours);
                             static_frame_build(g_slevel, g_rcols, g_sframe, g_static_check);
@@ -5340,6 +5501,7 @@ void mrp_world_begin_frame_async(bool active, uint32_t chain_start, uint32_t cha
         g_worker.start(chain_start, chain_end, g_level.reset_walker, kicks, true, scene_addrs(), colour_source(), build_threaded());
     } else {
         const bool freeze = mrp_lighting_points_freeze() && g_colours_level == g_level.id;
+        g_input.colours_frozen = freeze;
         if (g_static_on) {  // (the colours alone kept while a light is in use: the instances are this frame's)
             if (!freeze) resident_colours_update(g_rcols, colour_source());
             static_frame_build(g_slevel, g_rcols, g_sframe, g_static_check);

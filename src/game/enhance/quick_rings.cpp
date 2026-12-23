@@ -1,8 +1,11 @@
 // Three quick select rings (see src/host/quick_rings.h). Not a port: everything here is new, on top of the game's quick
 // select (quick_select.cpp: its slots 0x17dac0, 0x1c bytes each, +0 the icon's animation, +0x18 the item) and the pause
 // menu's Quick Select page (pause_menu_quick.cpp: its items at w+0x30).
+#include <game/hero/hero.h>
+#include <game/hero/inventory.h>
 #include <host/quick_rings.h>
 #include <game/enhance/advanced.h>
+#include "online_options.hpp"
 #include <host/mod_code.h>
 
 #include <game/math/vecmath.h>
@@ -11,16 +14,17 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/pause_menu.h>
 #include <game/ovl/pause_menu_pages.h>
+#include <game/save/save_system.h>
 
 #include <cstdio>
 #include <cstring>
+#include <utility>
+#include <utility>
 
 namespace rac1 {
 
 namespace {
 constexpr uint32_t PAD = 0x0013c940;    // pad 1's state (pad_build)
-constexpr uint32_t RING1 = 0x00141ea0;  // the game's quick select items (ring 1), in its save
-constexpr uint32_t OWNED = 0x0013d4c0;  // the items owned (a byte each)
 constexpr uint32_t ITEMS = 0x25;        // the item ids
 constexpr uint32_t PC_ITEM = 0x400;     // our item in save<N>.pc (advanced.cpp's ids are below 0x100, the level mods' 0x200,
                                         // the mods' code's 0x300)
@@ -89,7 +93,7 @@ void ring_dots(int32_t cx, int32_t y, int lit, uint64_t col, int32_t alpha) {
 void ring_write(int r, uint32_t src) {
     for (uint32_t i = 0; i < 8; ++i) {
         const uint32_t item = lwu(src + i * 4);
-        if (r == 0) sw(RING1 + i * 4, item);
+        if (r == 0) inventory_view().ring[i] = item;
         else g_rings[r - 1][i] = static_cast<uint8_t>(item < ITEMS ? item : 0);
     }
 }
@@ -110,10 +114,10 @@ bool quick_rings_equip_ok(uint32_t item) { return g_advanced_disabled || quick_r
 // orig: (none) — robustness (#178, quick_rings.h)
 void quick_rings_sanitize() {
     for (uint32_t i = 0; i < 8; ++i) {
-        const uint32_t item = lwu(RING1 + i * 4);
+        const uint32_t item = inventory_view().ring[i];
         if (quick_rings_item_valid(item)) continue;
         std::printf("[quick rings] ring 1 place %u held item 0x%x, which is not a held item: emptied\n", i + 1, item);
-        sw(RING1 + i * 4, 0);
+        inventory_view().ring[i] = 0;
     }
     for (int r = 0; r < 2; ++r)
         for (uint32_t i = 0; i < 8; ++i) {
@@ -127,13 +131,13 @@ void quick_rings_sanitize() {
 // orig: (none) — enhancement (quick_rings.h)
 uint32_t quick_rings_item(int ring, int place) {
     if (place < 0 || place >= 8) return 0;
-    const uint32_t item = ring <= 0 || ring > 2 ? lwu(RING1 + static_cast<uint32_t>(place) * 4) : g_rings[ring - 1][place];
+    const uint32_t item = ring <= 0 || ring > 2 ? static_cast<uint32_t>(inventory_view().ring[static_cast<uint32_t>(place)]) : g_rings[ring - 1][place];
     return g_advanced_disabled || quick_rings_item_valid(item) ? item : 0;  // (enhancements on: an item that cannot be held, the place shown empty)
 }
 
 // orig: (none) — enhancement (quick_rings.h)
 uint32_t quick_rings_shown_item(int32_t place) {
-    if (quick_rings_shown() == 0) return lwu(RING1 + static_cast<uint32_t>(place) * 4);  // (the game's read, as it was)
+    if (quick_rings_shown() == 0) return inventory_view().ring[static_cast<uint32_t>(place)];  // (the game's read, as it was)
     return quick_rings_item(g_current, place);
 }
 
@@ -165,7 +169,7 @@ void quick_rings_start(uint32_t) {
     g_closed = false;
     g_fade = fade_frames();
     if (quick_rings_count() < 3) return;
-    std::printf("[quick rings] opened on ring %d (in hand 0x%x)\n", g_current + 1, lwu(0x0013f350 + 0x10b8));
+    std::printf("[quick rings] opened on ring %d (in hand 0x%x)\n", g_current + 1, hero_view().slots[0].item.as<uint32_t>());
     if (g_current != 0) slots_fill();
 }
 
@@ -269,25 +273,37 @@ void quick_rings_give(uint32_t id) {
         for (uint8_t& place : ring)
             if (place == 0) {
                 place = static_cast<uint8_t>(id);
+                // Only the owner can publish this new assignment. Other machines
+                // see it with the next confirmed profile from that player.
+                if (online::coupled && online::local_hero == online::in_place) {
+                    for (auto& item : online::owner.rings)
+                        if (item == 0) {
+                            item = place;
+                            break;
+                        }
+                }
                 return;
             }
 }
 
-// orig: (none) — enhancement (quick_rings.h)
-uint32_t quick_rings_pc_items(std::vector<uint8_t>& d) {
+namespace {
+// orig: (none) — enhancement: rings 2 and 3 and the ring last used put into a save's item list, when there is something to keep
+void rings_items_put(save_system::ItemList& out) {
     bool any = g_current != 0;
     for (const auto& ring : g_rings)
         for (uint8_t place : ring) any = any || place != 0;
-    if (!any) return 0;
-    constexpr uint32_t SIZE = 2 + 16;
-    d.push_back(static_cast<uint8_t>(PC_ITEM));
-    d.push_back(static_cast<uint8_t>(PC_ITEM >> 8));
-    d.push_back(static_cast<uint8_t>(SIZE));
-    d.push_back(0);
-    d.push_back(PC_VERSION);
-    d.push_back(static_cast<uint8_t>(g_current));
-    for (const auto& ring : g_rings) d.insert(d.end(), ring, ring + 8);
-    return 1;
+    if (!any) return;
+    std::vector<uint8_t> item = {PC_VERSION, static_cast<uint8_t>(g_current)};
+    for (const auto& ring : g_rings) item.insert(item.end(), ring, ring + 8);
+    out.put(save_system::ItemChunk::QuickRings, static_cast<uint16_t>(PC_ITEM), item);
+}
+}  // namespace
+
+// orig: (none) — enhancement (quick_rings.h)
+uint32_t quick_rings_pc_items(std::vector<uint8_t>& d) {
+    save_system::ItemList l;
+    rings_items_put(l);
+    return l.append_items(d);
 }
 
 // orig: (none) — enhancement (quick_rings.h)
@@ -324,7 +340,7 @@ void quick_rings_challenge_restore() {
     for (uint32_t r = 0; r < 2; ++r)
         for (uint32_t i = 0; i < 8; ++i) {
             const uint8_t item = g_kept[r][i];
-            g_rings[r][i] = item != 0 && lbu(OWNED + item) != 0 ? item : 0;
+            g_rings[r][i] = item != 0 && inventory_view().owned[item] != 0 ? item : 0;
         }
     g_current = g_kept_current;
 }
@@ -342,4 +358,132 @@ uint32_t quick_rings_text(int32_t id) {
     return LABEL;
 }
 
+// orig: (none) — enhancement (src/host/quick_rings.h): this owner added to the save system's list
+void quick_rings_items_owner_add() {
+    save_system::ItemOwner o;
+    o.name = "quick rings";
+    o.order = 30;
+    o.write = rings_items_put;
+    o.reset = [](bool) { quick_rings_pc_reset(); };
+    o.read = quick_rings_pc_item;
+    save_system::item_owner_add(o);
+}
+
+namespace {
+// each player's own, by its number (quick_rings_hero_swap exchanges them with the globals; file scope so that the state over the
+// network can write them, quick_rings_heroes_state)
+uint32_t g_slot_prev_raw[8] = {}, g_slot_taken[8] = {};
+// (the wheel's own: each player opens, switches and closes its own)
+int g_slot_current[8] = {}, g_slot_switch[8] = {}, g_slot_fade[8] = {};
+bool g_slot_closed[8] = {};
+}  // namespace
+
+// orig: (none) — enhancement (quick_rings.h)
+void quick_rings_hero_swap(int slot) {
+    if (slot < 0 || slot >= 8) return;
+    std::swap(g_prev_raw, g_slot_prev_raw[slot]);
+    std::swap(g_taken, g_slot_taken[slot]);
+    std::swap(g_current, g_slot_current[slot]);
+    std::swap(g_switch, g_slot_switch[slot]);
+    std::swap(g_fade, g_slot_fade[slot]);
+    std::swap(g_closed, g_slot_closed[slot]);
+}
+
+// The rings' state over the network (docs/multiplayer-modes.md 13.3, 18 December 2026): the words the simulation reads, little
+// endian 32-bit, a version word and the counts first (as advanced_heroes_state). Per player (the one in place, then slots 0..7 as they
+// lie: with another player in place, his slot holds player 1's): the last held buttons, the shoulder buttons kept, the ring
+// shown, the switch asked for. Not in it: g_fade (the icons' alpha) and g_closed (a log's guard): drawing only. Then the globals
+// no slot holds: rings 2 and 3 (16 words), the ring the pause menu's page edits, the rings kept over a challenge new game
+// (16 words) and the ring kept with them. All of these are set from the pad records or the pause menu's widgets, which the records drive
+namespace {
+constexpr uint32_t kRingsVersion = 1;
+constexpr uint32_t kRingsPlayerWords = 4;
+constexpr uint32_t kRingsGlobalWords = 16 + 1 + 16 + 1;
+constexpr uint32_t kRingsSlots = 8;
+void ring_word(std::vector<uint8_t>& out, uint32_t v) {
+    for (int k = 0; k < 4; ++k) out.push_back(static_cast<uint8_t>(v >> (8 * k)));
+}
+uint32_t ring_take(const uint8_t* p, size_t& at) {
+    const uint32_t v = static_cast<uint32_t>(p[at]) | static_cast<uint32_t>(p[at + 1]) << 8 | static_cast<uint32_t>(p[at + 2]) << 16 |
+                       static_cast<uint32_t>(p[at + 3]) << 24;
+    at += 4;
+    return v;
+}
+}  // namespace
+
+// orig: (none) — enhancement (quick_rings.h)
+void quick_rings_heroes_state(std::vector<uint8_t>& out) {
+    ring_word(out, kRingsVersion);
+    ring_word(out, kRingsPlayerWords);
+    ring_word(out, kRingsSlots);
+    ring_word(out, kRingsGlobalWords);
+    ring_word(out, g_prev_raw);
+    ring_word(out, g_taken);
+    ring_word(out, static_cast<uint32_t>(g_current));
+    ring_word(out, static_cast<uint32_t>(g_switch));
+    for (uint32_t k = 0; k < kRingsSlots; ++k) {
+        ring_word(out, g_slot_prev_raw[k]);
+        ring_word(out, g_slot_taken[k]);
+        ring_word(out, static_cast<uint32_t>(g_slot_current[k]));
+        ring_word(out, static_cast<uint32_t>(g_slot_switch[k]));
+    }
+    for (const auto& ring : g_rings)
+        for (uint8_t item : ring) ring_word(out, item);
+    ring_word(out, static_cast<uint32_t>(g_menu_ring));
+    for (const auto& ring : g_kept)
+        for (uint8_t item : ring) ring_word(out, item);
+    ring_word(out, static_cast<uint32_t>(g_kept_current));
+}
+
+// orig: (none) — enhancement (quick_rings.h)
+bool quick_rings_heroes_set_state(const uint8_t* p, size_t n) {
+    if (n != 4 * (4 + kRingsPlayerWords * (1 + kRingsSlots) + kRingsGlobalWords)) return false;
+    size_t at = 0;
+    if (ring_take(p, at) != kRingsVersion || ring_take(p, at) != kRingsPlayerWords || ring_take(p, at) != kRingsSlots ||
+        ring_take(p, at) != kRingsGlobalWords)
+        return false;
+    uint32_t cur[kRingsPlayerWords], slots[kRingsSlots][kRingsPlayerWords];
+    for (uint32_t& v : cur) v = ring_take(p, at);
+    for (auto& s : slots)
+        for (uint32_t& v : s) v = ring_take(p, at);
+    uint32_t rings[2][8], kept[2][8];
+    for (auto& ring : rings)
+        for (uint32_t& v : ring) v = ring_take(p, at);
+    const uint32_t menu_ring = ring_take(p, at);
+    for (auto& ring : kept)
+        for (uint32_t& v : ring) v = ring_take(p, at);
+    const uint32_t kept_current = ring_take(p, at);
+    // (a ring number outside 0..2, an item outside the ids: refused, as a form this build does not write)
+    auto ring_ok = [](uint32_t r) { return r <= 2; };
+    bool ok = ring_ok(cur[2]) && ring_ok(menu_ring) && ring_ok(kept_current);
+    for (const auto& s : slots) ok = ok && ring_ok(s[2]);
+    for (int r = 0; r < 2; ++r)
+        for (int i = 0; i < 8; ++i) ok = ok && rings[r][i] < ITEMS && kept[r][i] < ITEMS;
+    if (!ok) return false;
+    g_prev_raw = cur[0], g_taken = cur[1], g_current = static_cast<int>(cur[2]), g_switch = static_cast<int>(cur[3]);
+    for (uint32_t k = 0; k < kRingsSlots; ++k) {
+        g_slot_prev_raw[k] = slots[k][0], g_slot_taken[k] = slots[k][1];
+        g_slot_current[k] = static_cast<int>(slots[k][2]), g_slot_switch[k] = static_cast<int>(slots[k][3]);
+    }
+    for (int r = 0; r < 2; ++r)
+        for (int i = 0; i < 8; ++i) {
+            g_rings[r][i] = static_cast<uint8_t>(rings[r][i]);
+            g_kept[r][i] = static_cast<uint8_t>(kept[r][i]);
+        }
+    g_menu_ring = static_cast<int>(menu_ring);
+    g_kept_current = static_cast<int>(kept_current);
+    return true;
+}
+
 }  // namespace rac1
+
+namespace rac1::online {
+Rings read_rings() {
+    Rings r;
+    static_assert(sizeof g_rings == r.size());
+    std::memcpy(r.data(), g_rings, r.size());
+    return r;
+}
+void write_rings(const Rings& r) { std::memcpy(g_rings, r.data(), r.size()); }
+int menu_ring(int ring) { return std::exchange(g_menu_ring, ring); }
+}  // namespace rac1::online

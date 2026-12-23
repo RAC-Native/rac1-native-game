@@ -4,8 +4,13 @@
 // its memory, 0x2010b0) then copied to the screen as a sprite; the menu mobys' panels (2D) over
 // them. The menu mobys themselves are 3D (the VU moby draw 0x24ff08 / 0x24ff88: TODO_PORT,
 // the host draws mobys). See pause_menu.h
+#include <game/enhance/mp_menu.h>
+#include <host/menu_pointer.h>  // (enhancement: the mouse in the menus)
+#include <game/camera/cameras.h>
 #include <game/lib/libgraph.h>
+#include <game/enhance/options_ui.hpp>
 #include <game/enhance/mods_menu.h>
+#include <game/ovl/frame_stages.h>
 #include <game/ovl/ovl_reloc.h>
 #include <host/level_slots.h>
 #include <game/ovl/ovl_common.h>
@@ -14,6 +19,10 @@
 #include <game/port_stubs.h>
 
 namespace rac1 {
+// (pause_menu.cpp's, declared here: the headers of src/game are the generated code's fingerprint)
+bool menu_entry_refused(uint32_t e);
+bool session_slot_legend(uint32_t w);
+bool mp_menu_keys_draw(uint32_t w);  // (mp_menu.cpp's)
 
 namespace {
 constexpr OvConst<0x001b9cf0u> MS{};      // the menu's state
@@ -173,8 +182,8 @@ void spr_moby_load() { mem_copy128(0x70003a00, OV(0x00196f80), 0x380); }
 // orig: 0x00299f40
 void menu_box_project(uint32_t p0, uint32_t p1, uint32_t w, uint32_t h, uint32_t x, uint32_t y) {
     Vec4 a = V(p0), b = V(p1);
-    vec3_sub(a, a, V(OV(0x00166dc0)));
-    vec3_sub(b, b, V(OV(0x00166dc0)));
+    vec3_sub(a, a, camera_view().position.ref());
+    vec3_sub(b, b, camera_view().position.ref());
     vec3_scale(a, a, 1024.0f);
     vec3_scale(b, b, 1024.0f);
     b.w = 1.0f;
@@ -325,6 +334,8 @@ uint32_t menu_highlight_colour(int32_t t, int32_t c0, int32_t c1) {
 // (action 0) dark; each text with its shadow. 2 (1 when the box is too narrow: flag 8 set).
 // orig: 0x00278e10
 int32_t menu_button_draw(uint32_t w) {
+    if (session_slot_legend(w)) return 2;
+    if (mp_menu_keys_draw(w)) return 2;  // enhancement: the on-screen keyboard in the list's place
     const bool focused = lwu(lwu(MS + 4) + 0x40) == w;
     const uint32_t fl0 = lwu(w + 0x30);
     uint32_t font = OV(0x001c3150);
@@ -374,7 +385,7 @@ int32_t menu_button_draw(uint32_t w) {
             const bool sel = focused && lw(w + 0x40) == idx;
             const uint32_t e = lwu(w + 0x34) + off;
             if (hidden(e)) continue;
-            const bool active = lh(e + 2) != 0;
+            const bool active = lh(e + 2) != 0 && !menu_entry_refused(e);  // (host: or a split screen's player 1's alone)
             uint64_t colour;
             if ((lwu(w + 0x30) & 2) != 0) colour = 0xffffffff80ffa888ull;
             else if (sel && active) colour = static_cast<uint64_t>(menu_highlight_colour(lh(e + 0xa), -1, -1));
@@ -387,6 +398,16 @@ int32_t menu_button_draw(uint32_t w) {
             const uint32_t f2 = lwu(w + 0x30);
             if ((f2 & 0x40) != 0) x = 4;
             else if ((f2 & 0x4000) != 0) x = cx - (widest >> 1);
+            if (active && (flags & 2) == 0) {  // enhancement: the mouse's item: the entry's whole row, with its second text
+                const int32_t lines = lh(e + 8) != 0 ? 2 : 1;
+                const float top = static_cast<float>(y + lh0 / 2 - step / 2), tall = static_cast<float>(step * lines);
+                if (off == 0 && lh(lwu(w + 0x34) + 0xc) == 0)  // (an only entry, as the main menu's: its whole panel, frame included)
+                    menu_pointer::item_at(w, idx, static_cast<float>(lw(w + 0x18) - 4), static_cast<float>(lw(w + 0x1c)) + top - 12.0f, static_cast<float>(bw + 8), tall + 24.0f);
+                else
+                    menu_pointer::item(w, idx, 0.0f, top, static_cast<float>(bw), tall);
+            } else if ((flags & 2) != 0) {  // (a page's buttons, "X Select file": each a button of the mouse's)
+                menu_pointer::legend(w, s, 0.0f, static_cast<float>(y + lh0 / 2 - step / 2), static_cast<float>(bw), static_cast<float>(step));
+            }
             text_colour_codes_off();
             text_draw(x + lw(OV(0x00160278)), y + lw(OV(0x0016027c)), 0x80000000ull, s, -1, effect_tex0(tex), font);
             sub_001fb028();
@@ -423,10 +444,21 @@ void menu_panel_draw(uint32_t m) {
     const bool in = lw(0x0015ed80) != 0 ? y < 0x1c1 : y < 0x1a1;
     if (!in) return;
     if (y + h < 0) return;
+    options_ui::surface(x, y, w, h, d, -1);
+}
+
+// The game's scanlines and glints, also on the responsive panels. The latter
+// have no moby state, so use a short focus pulse without consuming game RNG.
+void options_ui::surface(int x, int y, int w, int h, uint32_t d, int pulse) {
     sub_002a0ba8(8, 0);
     sub_002a0ba8(0x42, 0x8000000044ull);
     hud_sprite_xyz(hud_frame(0xe99e, 7), x << 4, y << 4, w << 4, h << 4, 0x80);
-    if (lw(d + 0x48) != 0) {
+    if (!d) {
+        if (pulse >= 0 && pulse < 3) {
+            sub_002a0ba8(0x42, (static_cast<uint64_t>(64 - pulse * 18) << 32) | 0x68);
+            glyph_sprite(x, y, w, h, 47 * pulse, 73 * pulse, w, h, 0x808080, effect_tex0(0x1a));
+        }
+    } else if (lw(d + 0x48) != 0) {
         sw(d + 0x4c, static_cast<uint32_t>(lw(d + 0x4c) + 2));
         const int32_t u = rand_mod(0xc8);
         const int32_t v = rand_mod(0xc8);
@@ -451,6 +483,33 @@ void menu_panel_draw(uint32_t m) {
     glyph_sprite(x + 1, y + 1, w + dw, h + dh, 1, 1, 0x3e, 0x3e, 0x80808080ull, effect_tex0(0x19));
 }
 
+// orig: (none) — enhancement: widget `w` with a model (the Skins page's Ratchet) drawn in the box (x, y, bw, bh) of a page
+// the grid menus draw: menu_draw's first pass for that one alone, its texture's middle in the box's shape (the draw's 4)
+void menu_model_box(uint32_t w, int32_t x, int32_t y, int32_t bw, int32_t bh) {
+    sub_002a0ba8(0x47, 0x5360b);
+    moby_pass_start();
+    spr_moby_fill();
+    spr_moby_save();
+    const int32_t sx = log2_from_128(bw);
+    int32_t sy = log2_from_128(bh);
+    while (!(sx + sy < 0x12)) --sy;
+    render_to_texture_begin(sx, sy, 0, 1.0f);
+    const int32_t tw = 1 << sx, th = 1 << sy;
+    gs_flat_rect_z(0, 0, tw, th, 0x801a1212ull, 0, 0);
+    menu_widget_call(lwu(w + 4), w, 0);
+    render_to_texture_end();
+    sub_002a0ba8(0x42, 0x8000000064ull);
+    sub_002a0ba8(0x47, 0x43);
+    int32_t u0 = 0, v0 = 0;
+    if (bw < bh) u0 = tw / 2 - bw * tw / (bh * 2);
+    else v0 = th / 2 - bh * th / (bw * 2);
+    glyph_sprite(x, y, bw, bh, u0, v0, tw - 2 * u0, th - 2 * v0, 0x80808080ull, ld(0x0015eed0));
+    spr_moby_load();
+    moby_pass_end();
+    dma_wait(0x10);
+    moby_texture_slots();
+}
+
 // The menu's frame drawing: the captured frame back to the GS (0x2a0fc8), then (not skipped,
 // not closing) the menu mobys (3D), each widget's box from its moby, the widgets drawn into
 // textures and copied (flag 2 before the mobys' flush, the others after), the panels.
@@ -459,9 +518,16 @@ void menu_draw(int32_t skip) {
     sub_00200fd8();
     gs_upload_rows(lwu(MS + 0x10), lw(0x0015ee84), lw(0x0013e504) << 11);
     if (skip != 0) return;
+    menu_pointer::begin();  // enhancement: the mouse's items, registered by what is drawn below
     render_static_packets();
     sub_001fa050(0, 0, 0, 0x30);
     if (lw(MS) == 0x14) return;
+    if (mp_menu_surface(MS) || options_ui::draw(MS)) {
+        texture_block_begin(0);
+        mods_notice_draw();
+        texture_block_end();
+        return;
+    }
     sub_002a0ba8(0x47, 0x5360b);
     moby_pass_start();  // (the menu mobys, the panels' frames, through the moby pass)
     spr_moby_fill();
@@ -485,6 +551,7 @@ void menu_draw(int32_t skip) {
         lq_sq(box + 0x10, d + 0x30);
         menu_box_project(box, box + 0x10, box + 0x20, box + 0x24, box + 0x28, box + 0x2c);
         const int32_t x = lw(box + 0x28) + 1, y = lw(box + 0x2c) + 1, bw = lw(box + 0x20), bh = lw(box + 0x24);
+        options_ui::remember(MS, x, y, bw, bh);
         if (ws != 0) {
             const uint32_t w = lwu(ws + i * 4);
             if (w != 0) {
@@ -574,6 +641,7 @@ void menu_draw(int32_t skip) {
         menu_panel_draw(lwu(MOBYS + i * 4));
     }
     mods_notice_draw();  // (enhancement: "Mods on" while mods are on, mods_menu.h)
+    if (g_frame_overlay_hook != nullptr) g_frame_overlay_hook();  // (host: the multiplayer code's messages)
     texture_block_end();
 }
 

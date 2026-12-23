@@ -1,9 +1,13 @@
 // Ported overlay code: quad-drawing callbacks (see effect_quads.h).
+#include <game/camera/cameras.h>
+#include <game/hero/hero.h>
 #include <game/ovl/effect_quads.h>
 
 #include <game/ovl/ovl_reloc.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl.h>
+#include <game/level/level_data.h>
+#include <game/level/level_read.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/quad_draw.h>
 
@@ -61,7 +65,7 @@ void wrench_trail_draw(uint32_t m) {
     if (pv == 0) return;
     const float t0 = lwc1(pv + 0x70);
     if (t0 == 0.0f) return;
-    const uint32_t hero = lwu(0x001413d0);
+    const uint32_t hero = hero_view().moby;
     if (t0 == 1.0f) {
         const uint32_t a = lbu(hero + 0x52);
         if (a != lbu(hero + 0x53) || a == 0xff) {
@@ -163,14 +167,14 @@ void mirror_mesh_draw(uint32_t m) {
     sd(sp + 0x70, 0);
     for (uint32_t k = 0; k < 4; ++k) sw(sp + 0x40 + 4 * k, rgba);
     bool near = false;
-    if (abs_f(fpu_sub(lwc1(OV(0x00166dc0)), lwc1(m + 0x10))) < 16.0f && abs_f(fpu_sub(lwc1(OV(0x00166dc4)), lwc1(m + 0x14))) < 16.0f) near = true;
+    if (abs_f(fpu_sub(camera_view().position.x, lwc1(m + 0x10))) < 16.0f && abs_f(fpu_sub(camera_view().position.y, lwc1(m + 0x14))) < 16.0f) near = true;
     if (near || lbu(m + 0x20) == 1) {
         sb(m + 0xbc, 1);
         timer_tick_i32(*static_cast<int32_t*>(ee_ram_ptr(pv + 0x40)));
         const float ease = fpu_div(int_to_float(lw(pv + 0x40)), int_to_float(frame_scale_i(0x3c)));
         for (uint32_t i = 0; i < 0x66; ++i) {
             mat4_transform(V(OUTV + 0x10 * i), V(VTX + 0x10 * i), M(pv));
-            vec3_sub(V(view), V(OUTV + 0x10 * i), V(OV(0x00166dc0)));
+            vec3_sub(V(view), V(OUTV + 0x10 * i), camera_view().position.ref());
             vec3_set_length(V(view), V(view), 1.0f);
             mat4_transform(V(nrm), V(NRM + 0x10 * i), M(pv));
             vec3_set_length(V(nrm), V(nrm), u2f(0x3dcccccdu));
@@ -235,14 +239,14 @@ void smoke_wisps_draw(uint32_t m) {
     const uint32_t q = sp + 0xa0;
     const uint32_t alpha24 = static_cast<uint32_t>(lbu(pv + 0x5c)) << 24;
     const uint32_t rgb = (static_cast<uint32_t>(lbu(pv + 0x5f)) << 16) | (static_cast<uint32_t>(lbu(pv + 0x5e)) << 8) | lbu(pv + 0x5d);
-    const uint32_t vent = lwu(OV(0x001600ec)) + (lwu(pv + 4) << 7);
+    const uint32_t vent = lvd::box(lvd::BOXES, lw(pv + 4));
     const int32_t end = lh(pv) + lh(pv + 2) + lh(pv + 0x40);
     lq_sq(sp, m + 0x10);
     sd(sp + 0x10, 0);
     sd(sp + 0x18, 0);
     swc1(sp + 0xc, 1.0f);
     swc1(sp + 0x18, 1.0f);
-    vec3_sub(V(sp + 0x20), V(OV(0x00166dc0)), V(sp));
+    vec3_sub(V(sp + 0x20), camera_view().position.ref(), V(sp));
     vec3_set_length(V(sp + 0x20), V(sp + 0x20), 1.0f);
     vec3_cross_ba(V(sp + 0x30), V(sp + 0x20), V(sp + 0x10));
     vec3_set_length(V(sp + 0x30), V(sp + 0x30), 1.0f);
@@ -279,7 +283,7 @@ void smoke_wisps_draw(uint32_t m) {
         const uint32_t basis = lbu(OV(0x001d2860) + u) == 0 ? sp + 0x20 : sp + 0x60;
         swc1(hp, h);
         if (h <= -8.0f) swc1(hp, fpu_add(h, 8.0f));
-        mat4_transform(V(basis + 0x30), V(OV(0x001cb7e0) + (u << 4)), M(vent));
+        mat4_transform(V(basis + 0x30), V(OV(0x001cb7e0) + (u << 4)), lvd::shape_mat(vent));
         const float fy = lwc1(OV(0x001d02e0) + 4 * u), fz = lwc1(OV(0x001d15a0) + 4 * u);
         if (lbu(OV(0x001d2d10) + u) != 0) {  // rising: two quads
             sd(q + 0x88, 0x8000000044ull);
@@ -325,7 +329,7 @@ void smoke_wisps_draw(uint32_t m) {
     const uint64_t tex1 = effect_tex0(lw(pv + 0x58) + 0x28);
     sd(q + 0x78, tex1);
     sd(q + 0x88, 0x8000000044ull);
-    lq_sq(sp + 0x50, vent + 0x30);
+    lvd::shape_copy_row(sp + 0x50, vent + 0x30);
     swc1(sp + 0x58, fpu_sub(lwc1(sp + 0x58), lwc1(pv + 0x50)));
     if (lh(pv + 0x42) == 0) {
         for (uint32_t j = 0; j < 6; ++j) {

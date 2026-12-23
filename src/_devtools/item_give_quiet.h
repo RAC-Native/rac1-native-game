@@ -9,6 +9,7 @@
 // HUD message is left as it was when the level's table lacks the item's text. The item, its ammo and its slots are the
 // game's own give.
 
+#include <game/hero/inventory.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/ovl_common.h>
@@ -20,8 +21,7 @@ namespace rac1::devtools {
 // orig: (none) — debug / testing: item_give(id, equip) without a message the level's text table lacks
 inline void item_give_quiet(int32_t id, int32_t equip) {
     const uint32_t text = OV(0x00179118), timer = OV(0x0015f640);
-    const uint32_t owned = 0x0013d4c0 + static_cast<uint32_t>(id);
-    const int32_t msg = lw(OV(0x001b0340) + static_cast<uint32_t>(lbu(owned) == 0 ? id : id + 0x25) * 4);
+    const int32_t msg = lw(OV(0x001b0340) + static_cast<uint32_t>(inventory_view().owned[id] == 0 ? id : id + 0x25) * 4);
     uint8_t saved[0x50];
     for (uint32_t i = 0; i < 0x50; ++i) saved[i] = static_cast<uint8_t>(lbu(text + i));
     const uint32_t saved_timer = lwu(timer);

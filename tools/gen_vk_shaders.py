@@ -90,6 +90,15 @@ _MATERIALS_INC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", 
 MATERIALS_GLSL = read_c_glsl(_MATERIALS_INC, "RAC1_MATERIALS_FS")
 NATURE_VS_GLSL = read_c_glsl(_MATERIALS_INC, "RAC1_NATURE_VS")
 
+# the mobys' lights per pixel: the engine's model_light.glsl (RAC_ENGINE_DIR: the checkout CMakeLists.txt builds; engine/ without it), then ours
+_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+_ENGINE = os.environ.get("RAC_ENGINE_DIR") or os.path.join(_ROOT, "engine")
+with open(os.path.join(_ENGINE, "src", "rac", "scene", "shaders", "model_light.glsl"), encoding="utf-8") as _f:
+    _MODEL_LIGHT = _f.read()
+_PIXEL_INC = os.path.join(_ROOT, "src", "game", "render", "mrp_pixel_light_glsl.inc")
+PIXEL_LIGHT_GLSL = _MODEL_LIGHT + read_c_glsl(_PIXEL_INC, "RAC1_MOBY_PIXEL_FS")
+WORLD_PIXEL_GLSL = _MODEL_LIGHT + read_c_glsl(_PIXEL_INC, "RAC1_WORLD_PIXEL_FS")
+
 RAC1_VK_SHADOW_FS = SHADOW_UBO_GLSL + """
 layout(set = 1, binding = 1) uniform sampler2DArrayShadow uShMap;
 layout(set = 1, binding = 3) uniform samplerCubeArrayShadow uPtMap;
@@ -115,6 +124,9 @@ bool sh_inside(int k, vec3 p, float m) {
 }
 vec4 sh_state;
 vec3 sh_n = vec3(0.0, 0.0, 1.0);
+#ifdef SH_PIXEL
+vec3 sh_ng = vec3(0.0, 0.0, 1.0), sh_nk = vec3(0.0, 0.0, 1.0);
+#endif
 void sh_prepare() {
     sh_state = vec4(1.0, 0.0, -1.0, 0.0);
     if (uShPass == 1 || uShOn == 0) return;
@@ -226,7 +238,11 @@ vec3 sh_apply(vec3 c) {
     vec3 o = c * k;
 #ifdef SH_POINTS
     if (uShKey.w >= 0.0) {
+#ifdef SH_PIXEL
+        float ndg = dot(sh_ng, uShKeyDir), nds = dot(sh_nk, uShSun);
+#else
         float ndg = dot(sh_n, uShKeyDir), nds = dot(sh_n, uShSun);
+#endif
         vec3 kg = uShKey.rgb * max(ndg, uShKey.w * ndg), ks = uShKey.rgb * max(nds, uShKey.w * nds);
         o = max(c + uShSunK * (ks * sh_vis - kg), vec3(0.0));
     }
@@ -676,7 +692,8 @@ void main() { oCol = uColor; }
 """
 
 # ---------------------------------------------------------------------------
-# 4. mrp_tfrag_gpu.cpp compute shader
+# 4. mrp_tfrag_gpu.cpp compute shader (a copy without its comments: a change there goes here too; no fma, which a Vulkan
+# device may make a multiply and an add: RADV does)
 # ---------------------------------------------------------------------------
 MRP_TFRAG_CS = """#version 460
 layout(local_size_x = 64) in;
@@ -692,10 +709,18 @@ layout(std430, set = 0, binding = 7) readonly buffer Runs { uvec4 runs[]; };
 struct V { float wp0, wp1, wp2, wp3, vu0, vu1, vu2, vu3, s, t, q, lodq; uint rgba; float fog; uint word, layer, st0, st1; };
 layout(std430, set = 0, binding = 8) writeonly buffer OutV { V outv[]; };
 layout(std430, set = 0, binding = 9) writeonly buffer OutI { uint outi[]; };
+#ifdef TF_NORMALS
+layout(std430, set = 0, binding = 10) readonly buffer Norms { uint norms[]; };  // the vertices' normals, a word where Cols has their colour (Per-Pixel Lighting)
+#endif
 
 shared uvec4 vu[0x148];
 shared uvec4 kc[14];
 shared uint fl[2048];
+#ifdef TF_NORMALS
+shared vec3 nv[0xa4];  // the records' normals: a record's colour lies at col_addr + 2 k, k its normal's index here
+uint nv_at(uint rec) { return min((rec + 1u - draws[gl_WorkGroupID.x].col_addr) >> 1, 0xa4u); }
+vec3 nv_get(uint rec) { uint k = nv_at(rec); return k < 0xa4u ? nv[k] : vec3(0.0); }
+#endif
 
 float ftz(float x) {
     uint u = floatBitsToUint(x);
@@ -716,11 +741,32 @@ float addz(float a, float b) {
 }
 float subz(float a, float b) { return addz(a, -b); }
 float mulz(float a, float b) {
-    precise float x = ftz(a);
-    precise float y = ftz(b);
-    precise float p = x * y;
-    precise float e = fma(x, y, -p);
-    return chop(p, e);
+    uint ua = floatBitsToUint(a), ub = floatBitsToUint(b), sg = (ua ^ ub) & 0x80000000u;
+    int ea = int((ua >> 23) & 0xffu), eb = int((ub >> 23) & 0xffu);
+    if (ea == 255 || eb == 255) return ftz(a) * ftz(b);
+    if (ea == 0 || eb == 0) return uintBitsToFloat(sg);
+    uint hi, lo;
+    umulExtended((ua & 0x7fffffu) | 0x800000u, (ub & 0x7fffffu) | 0x800000u, hi, lo);
+    int e = ea + eb - 127;
+    uint m;
+    if ((hi & 0x8000u) != 0u) {
+        m = (hi << 8) | (lo >> 24);
+        ++e;
+    } else {
+        m = (hi << 9) | (lo >> 23);
+    }
+    if (e >= 255) return uintBitsToFloat(sg | 0x7f7fffffu);
+    if (e <= 0) return uintBitsToFloat(sg);
+    return uintBitsToFloat(sg | (uint(e) << 23) | (m & 0x7fffffu));
+}
+bool prod_le(float q, float d, float n) {
+    uint uq = floatBitsToUint(q), ud = floatBitsToUint(d), un = floatBitsToUint(n);
+    uint hi, lo;
+    umulExtended((uq & 0x7fffffu) | 0x800000u, (ud & 0x7fffffu) | 0x800000u, hi, lo);
+    int k = int(un >> 23) - int(uq >> 23) - int(ud >> 23) + 150;
+    uint mn = (un & 0x7fffffu) | 0x800000u;
+    uint nhi = mn >> (32 - k), nlo = mn << k;
+    return hi < nhi || (hi == nhi && lo <= nlo);
 }
 vec4 add4(vec4 a, vec4 b) { return vec4(addz(a.x, b.x), addz(a.y, b.y), addz(a.z, b.z), addz(a.w, b.w)); }
 vec4 mul4(vec4 a, vec4 b) { return vec4(mulz(a.x, b.x), mulz(a.y, b.y), mulz(a.z, b.z), mulz(a.w, b.w)); }
@@ -728,20 +774,21 @@ vec4 mul4s(vec4 a, float b) { return vec4(mulz(a.x, b), mulz(a.y, b), mulz(a.z, 
 float divz(float a, float b) {
     a = ftz(a);
     b = ftz(b);
-    precise float q = a / b;
-    if (isinf(q) || isnan(q) || q == 0.0) return ftz(q);
-    precise float r = fma(-q, b, a);
-    precise float q2 = fma(r, 1.0 / b, q);
-    float best = q2;
-    precise float br = abs(fma(-q2, b, a));
-    float qn = uintBitsToFloat(floatBitsToUint(q2) + 1u), qp = uintBitsToFloat(floatBitsToUint(q2) - 1u);
-    precise float rn = abs(fma(-qn, b, a));
-    precise float rp = abs(fma(-qp, b, a));
-    if (rn < br) { best = qn; br = rn; }
-    if (rp < br) best = qp;
-    precise float res = fma(-best, b, a);
-    if (res != 0.0 && ((res < 0.0) != (a < 0.0))) best = uintBitsToFloat(floatBitsToUint(best) - 1u);
-    return ftz(best);
+    precise float q0 = a / b;
+    if (isinf(q0) || isnan(q0) || q0 == 0.0) return ftz(q0);
+    uint sg = floatBitsToUint(q0) & 0x80000000u;
+    float n = abs(a), d = abs(b), q = abs(q0);
+    for (int i = 0; i < 4; ++i) {
+        if ((floatBitsToUint(q) & 0x7f800000u) == 0u) return uintBitsToFloat(sg);
+        if (prod_le(q, d, n)) break;
+        q = uintBitsToFloat(floatBitsToUint(q) - 1u);
+    }
+    for (int i = 0; i < 4; ++i) {
+        float q1 = uintBitsToFloat(floatBitsToUint(q) + 1u);
+        if (isinf(q1) || !prod_le(q1, d, n)) break;
+        q = q1;
+    }
+    return uintBitsToFloat(floatBitsToUint(q) | sg);
 }
 double dstep(double s) {
     uvec2 u = unpackDouble2x32(s);
@@ -761,7 +808,10 @@ double daddz(double a, double b) {
 }
 double dmulz(double a, double b) {
     precise double p = a * b;
-    precise double e = fma(a, b, -p);
+    precise double ca = a * 134217729.0LF, cb = b * 134217729.0LF;
+    precise double ah = ca - (ca - a), bh = cb - (cb - b);
+    precise double al = a - ah, bl = b - bh;
+    precise double e = ((ah * bh - p) + ah * bl + al * bh) + al * bl;
     return dchop(p, e);
 }
 float d2fz(double d) {
@@ -828,6 +878,10 @@ void step_iter(uint kind, uint band, uint a, uint b, uint k) {
         }
         st(rec, po);
         st(rec + 1u, co);
+#ifdef TF_NORMALS  // (the normal goes toward the parents' as the colour does)
+        uint nk = nv_at(rec);
+        if (nk < 0xa4u) nv[nk] = (nv_get(r1) + nv_get(r2)) * fx + nv[nk] * fy;
+#endif
     } else {
         float thr = kf(band, 3u);
         uint la = a + k;
@@ -851,6 +905,12 @@ void main() {
     for (uint k = tid; k < min(d.col_count, 0x148u); k += 64u) {
         uint w = d.colour != 0xffffffffu ? cols[d.colour + k] : 0u;
         if (d.col_addr + 2u * k < 0x148u) vu[d.col_addr + 2u * k] = uvec4(w & 0xffu, (w >> 8) & 0xffu, (w >> 16) & 0xffu, w >> 24);
+#ifdef TF_NORMALS
+        if (k < 0xa4u) {
+            int np = d.colour != 0xffffffffu && d.colour + k < uint(norms.length()) ? int(norms[d.colour + k]) : 0;
+            nv[k] = vec3((ivec3(np) << ivec3(22, 12, 2)) >> 22) * (1.0 / 511.0);
+        }
+#endif
     }
     barrier();
     uint P = d.plan;
@@ -943,6 +1003,10 @@ void main() {
         V o;
         o.wp0 = d2fz(x0); o.wp1 = d2fz(x1); o.wp2 = d2fz(x2); o.wp3 = d2fz(x3);
         o.vu0 = 0.0; o.vu1 = 0.0; o.vu2 = 0.0; o.vu3 = 0.0;
+#ifdef TF_NORMALS  // (the GS's frame, which a compute vertex never has: its normal there, w 0)
+        vec3 nn = nv_get(rec);
+        o.vu0 = nn.x; o.vu1 = nn.y; o.vu2 = nn.z;
+#endif
         o.s = mulz(ss, ws); o.t = mulz(tt, ws); o.q = mulz(qq, ws);
         o.lodq = qq;
         o.rgba = (rgba.x & 0xffu) | (rgba.y & 0xffu) << 8 | (rgba.z & 0xffu) << 16 | (rgba.w & 0xffu) << 24;
@@ -961,7 +1025,12 @@ void main() {
 """
 
 # ---------------------------------------------------------------------------
-# 5. mrp_lighting.cpp post-process shaders
+# 5. mrp_lighting.cpp post-process shaders: their bodies are the engine's (engine/src/rac/look/glsl.h, docs/graphics.md G1), the
+# declarations here
+_ENGINE = os.environ.get("RAC_ENGINE_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "engine")
+sys.path.insert(0, os.path.join(_ENGINE, "src", "rac", "look"))
+import look_glsl  # noqa: E402
+LOOK = look_glsl.bodies(os.path.join(_ENGINE, "src"))
 # ---------------------------------------------------------------------------
 MRP_AO_VS = """#version 450
 layout(location = 0) out vec2 vUv;
@@ -984,160 +1053,7 @@ layout(std140, set = 0, binding = 1) uniform AoUbo {
     vec4 uDMap;  // the view's place in uDepth: uv * zw + xy (the 3D's own depth sampled where it is, mrp_lighting.cpp)
 };
 #define uCam (uCam_Pad.xyz)
-vec3 world(vec2 uv, float d) {
-    vec4 p = uInvVP * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
-    return p.xyz / p.w;
-}
-void main() {
-    float d = texture(uDepth, vUv).r;
-    vec3 P = world(vUv, d);
-    vec3 dPdx = dFdx(P), dPdy = dFdy(P);
-    if (d >= 1.0) { FragAo = 1.0; return; }
-    int mode = int(uParam.w + 0.5);
-    vec3 N;
-    if (mode <= 1) {
-        N = cross(dPdx, dPdy);
-    } else {
-        vec2 texel = 1.0 / vec2(textureSize(uDepth, 0));
-        float dr = texture(uDepth, vUv + vec2(texel.x, 0.0)).r;
-        float dl = texture(uDepth, vUv - vec2(texel.x, 0.0)).r;
-        float du = texture(uDepth, vUv + vec2(0.0, texel.y)).r;
-        float dd = texture(uDepth, vUv - vec2(0.0, texel.y)).r;
-        vec3 dPx = (abs(dr - d) < abs(d - dl) && dr < 1.0) ? (world(vUv + vec2(texel.x, 0.0), dr) - P)
-                                                            : (dl < 1.0 ? (P - world(vUv - vec2(texel.x, 0.0), dl)) : dPdx);
-        vec3 dPy = (abs(du - d) < abs(d - dd) && du < 1.0) ? (world(vUv + vec2(0.0, texel.y), du) - P)
-                                                            : (dd < 1.0 ? (P - world(vUv - vec2(0.0, texel.y), dd)) : dPdy);
-        N = cross(dPx, dPy);
-    }
-    if (dot(N, N) < 1e-12) { FragAo = 1.0; return; }
-    N = normalize(N);
-    vec3 V = uCam - P;
-    float vlen = length(V);
-    V /= max(vlen, 1e-5);
-    if (dot(N, V) < 0.0) N = -N;
-    float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-    float noise2 = fract(52.9829189 * fract(dot(gl_FragCoord.xy + vec2(17.0, 31.0), vec2(0.06711056, 0.00583715))));
-    vec3 t = normalize(abs(N.z) < 0.9 ? cross(N, vec3(0.0, 0.0, 1.0)) : cross(N, vec3(1.0, 0.0, 0.0)));
-    vec3 b = cross(N, t);
-    float R = uParam.x;
-    {
-        vec4 c0 = uVP * vec4(P, 1.0), c1 = uVP * vec4(P + b * R, 1.0);
-        if (c0.w > 0.0 && c1.w > 0.0) {
-            float px = length(c1.xy / c1.w - c0.xy / c0.w) * 0.5;
-            if (px > 0.04) R *= 0.04 / px;
-        }
-    }
-    float invR2 = 1.0 / max(R * R, 1e-4);
-
-    if (mode <= 2) {
-        float a = 6.2831853 * noise;
-        vec3 T = t * cos(a) + b * sin(a), B = cross(N, T);
-        float occ = 0.0;
-        const int K = 12;
-        for (int i = 0; i < K; ++i) {
-            float fi = (float(i) + 0.5) / float(K);
-            float z = sqrt(1.0 - fi);
-            float r = sqrt(fi), ph = float(i) * 2.3999632;
-            vec3 h = T * (r * cos(ph)) + B * (r * sin(ph)) + N * z;
-            float s = mix(0.15, 1.0, fi * fi) * R;
-            vec3 S = P + N * uParam.z + h * s;
-            vec4 c = uVP * vec4(S, 1.0);
-            if (c.w <= 0.0) continue;
-            vec2 suv = c.xy / c.w * 0.5 + 0.5;
-            if (any(lessThan(suv, vec2(0.0))) || any(greaterThan(suv, vec2(1.0)))) continue;
-            float sd = texture(uDepth, suv).r;
-            float zs = c.z / c.w * 0.5 + 0.5;
-            if (sd < zs - 0.00002) {
-                float dist = length(world(suv, sd) - S);
-                occ += smoothstep(0.0, 1.0, R * 1.5 / max(dist, 1e-3) - 0.5);
-            }
-        }
-        FragAo = 1.0 - uParam.y * occ / float(K);
-        return;
-    }
-
-    if (mode == 3) {
-        const int D = 4, S = 3;
-        float occ = 0.0;
-        for (int d_i = 0; d_i < D; ++d_i) {
-            float phi = (float(d_i) + noise) * (6.2831853 / float(D));
-            vec3 dir = t * cos(phi) + b * sin(phi);
-            float max_sin_h = 0.12;
-            float best_att = 0.0;
-            for (int s_i = 1; s_i <= S; ++s_i) {
-                float frac_r = (float(s_i) - 0.5 + 0.5 * noise2) / float(S);
-                vec3 Q = P + N * uParam.z + dir * (frac_r * R);
-                vec4 c = uVP * vec4(Q, 1.0);
-                if (c.w <= 0.0) continue;
-                vec2 suv = c.xy / c.w * 0.5 + 0.5;
-                if (any(lessThan(suv, vec2(0.0))) || any(greaterThan(suv, vec2(1.0)))) continue;
-                float sd = texture(uDepth, suv).r;
-                if (sd >= 1.0) continue;
-                vec3 H = world(suv, sd) - P;
-                float d2 = dot(H, H);
-                if (d2 < 1e-5 || d2 > R * R * 1.44) continue;
-                float sin_h = dot(H, N) * inversesqrt(d2);
-                if (sin_h > max_sin_h) {
-                    float att = clamp(1.0 - d2 * invR2, 0.0, 1.0);
-                    best_att += (sin_h - max_sin_h) * att;
-                    max_sin_h = sin_h;
-                }
-            }
-            occ += clamp(best_att, 0.0, 1.0);
-        }
-        FragAo = clamp(1.0 - uParam.y * 1.25 * (occ / float(D)), 0.0, 1.0);
-        return;
-    }
-
-    const int D = 3, S = 3;
-    float vis = 0.0;
-    for (int d_i = 0; d_i < D; ++d_i) {
-        float phi = (float(d_i) + noise) * (3.14159265 / float(D));
-        vec3 dir = t * cos(phi) + b * sin(phi);
-        float h1 = -1.0, h2 = -1.0;
-        for (int s_i = 1; s_i <= S; ++s_i) {
-            float step_r = ((float(s_i) - 0.5 + 0.5 * noise2) / float(S)) * R;
-            vec4 cp = uVP * vec4(P + N * uParam.z + dir * step_r, 1.0);
-            if (cp.w > 0.0) {
-                vec2 uvp = cp.xy / cp.w * 0.5 + 0.5;
-                if (all(greaterThanEqual(uvp, vec2(0.0))) && all(lessThanEqual(uvp, vec2(1.0)))) {
-                    float sdp = texture(uDepth, uvp).r;
-                    if (sdp < 1.0) {
-                        vec3 Hp = world(uvp, sdp) - P;
-                        float d2 = dot(Hp, Hp);
-                        if (d2 > 1e-5) {
-                            float c_h = dot(Hp, N) * inversesqrt(d2);
-                            float falloff = clamp(1.0 - d2 * invR2, 0.0, 1.0);
-                            h1 = max(h1, mix(-1.0, c_h, falloff));
-                        }
-                    }
-                }
-            }
-            vec4 cn = uVP * vec4(P + N * uParam.z - dir * step_r, 1.0);
-            if (cn.w > 0.0) {
-                vec2 uvn = cn.xy / cn.w * 0.5 + 0.5;
-                if (all(greaterThanEqual(uvn, vec2(0.0))) && all(lessThanEqual(uvn, vec2(1.0)))) {
-                    float sdn = texture(uDepth, uvn).r;
-                    if (sdn < 1.0) {
-                        vec3 Hn = world(uvn, sdn) - P;
-                        float d2 = dot(Hn, Hn);
-                        if (d2 > 1e-5) {
-                            float c_h = dot(Hn, N) * inversesqrt(d2);
-                            float falloff = clamp(1.0 - d2 * invR2, 0.0, 1.0);
-                            h2 = max(h2, mix(-1.0, c_h, falloff));
-                        }
-                    }
-                }
-            }
-        }
-        float slice_vis = 0.5 * ((1.0 - max(h1, 0.0)) + (1.0 - max(h2, 0.0)));
-        vis += clamp(slice_vis, 0.0, 1.0);
-    }
-    vis /= float(D);
-    float mb = vis / (vis * 0.6 + 0.4);
-    FragAo = clamp(mix(1.0, mix(vis, mb, 0.35), uParam.y * 1.15), 0.0, 1.0);
-}
-"""
+""" + LOOK["kAoBody"]
 
 MRP_AO_BLUR_FS = """#version 450
 layout(location = 0) in vec2 vUv;
@@ -1152,24 +1068,8 @@ layout(push_constant) uniform Push {
     vec4 uDMap;   // the view's place in uDepth: uv * zw + xy (mrp_lighting.cpp)
     vec4 uSMap;   // the same in uStencil
 };
-void main() {
-    float d0 = texture(uDepth, vUv).r;
-    if (d0 >= 1.0) discard;
-    float sum = 0.0, w = 0.0;
-    for (int y = -2; y <= 2; ++y)
-        for (int x = -2; x <= 2; ++x) {
-            vec2 uv = vUv + vec2(x, y) * uTexel;
-            float d = texture(uDepth, uv).r;
-            float k = abs(d - d0) < 0.0005 ? 1.0 : 0.0;
-            sum += texture(uAo, uv).r * k;
-            w += k;
-        }
-    float ao = w > 0.0 ? sum / w : 1.0;
-    float k = 1.0;
-    if (uMoby < 1.0 && (texture(uStencil, vUv * uSMap.zw + uSMap.xy).r & 1u) != 0u) k = uMoby;
-    FragColor = vec4(vec3(mix(1.0, ao, k)), 1.0);
-}
-"""
+#define RAC_LOOK_STENCIL_UV (vUv * uSMap.zw + uSMap.xy)
+""" + LOOK["kAoBlurBody"]
 
 MRP_AO_BLUR_SEP_FS = """#version 450
 layout(location = 0) in vec2 vUv;
@@ -1184,26 +1084,8 @@ layout(push_constant) uniform Push {
     vec4 uDMap;   // the view's place in uDepth: uv * zw + xy (mrp_lighting.cpp)
     vec4 uSMap;   // the same in uStencil
 };
-void main() {
-    float d0 = texture(uDepth, vUv).r;
-    if (d0 >= 1.0) { FragColor = vec4(1.0); return; }
-    const float gw[5] = float[5](0.227027, 0.1945946, 0.1216216, 0.054054, 0.016216);
-    float sum = texture(uAo, vUv).r * gw[0], w = gw[0];
-    for (int i = 1; i <= 4; ++i) {
-        vec2 off = uTexel * float(i);
-        vec2 uv1 = vUv + off, uv2 = vUv - off;
-        float d1 = texture(uDepth, uv1).r, d2 = texture(uDepth, uv2).r;
-        float k1 = gw[i] * exp(-abs(d1 - d0) * 3500.0);
-        float k2 = gw[i] * exp(-abs(d2 - d0) * 3500.0);
-        sum += texture(uAo, uv1).r * k1 + texture(uAo, uv2).r * k2;
-        w += k1 + k2;
-    }
-    float ao = w > 1e-5 ? sum / w : 1.0;
-    float k = 1.0;
-    if (uMoby < 1.0 && (texture(uStencil, vUv * uSMap.zw + uSMap.xy).r & 1u) != 0u) k = uMoby;
-    FragColor = vec4(vec3(mix(1.0, ao, k)), 1.0);
-}
-"""
+#define RAC_LOOK_STENCIL_UV (vUv * uSMap.zw + uSMap.xy)
+""" + LOOK["kAoBlurSepBody"]
 
 def map_depth_taps(src, key="texture(uDepth, "):
     """the AO shaders' depth taps through uDMap (the view's place in the sampled depth): texture(uDepth, X) -> at X * zw + xy
@@ -1243,177 +1125,12 @@ layout(std140, set = 0, binding = 1) uniform MxaoUbo {
     vec4 uLin;     // a ray's length to a depth d: 1 / (y + x * (d - 1)); zw level 0's size (width, height)
 };
 """
-MRP_MXAO_COMMON = """
-// the camera's rays: the ray through a point of the view affine on the screen, scaled so that the view's centre has length 1 - a
-// point is the eye + ray * t, t its depth along the view's axis in those units (mxao_rays: from the inverted view-projection)
-vec3 ray(vec2 uv) { return uR0.xyz + uv.x * uRx.xyz + uv.y * uRy.xyz; }
-// t from the depth: its inverse is affine in the depth (a perspective), taken from the far plane's (no cancellation near it)
-float ray_t(float d) { return 1.0 / max(uLin.y + uLin.x * (d - 1.0), 1e-7); }
-// the depth's view in texels (Vulkan: its place in a bigger image, uDMap), its texel, and its texels per pixel of level 0
-vec2 g_dsz, g_dtx, g_dpp;
-void depth_init() {
-    g_dsz = vec2(textureSize(uDepth, 0));
-    g_dtx = 1.0 / g_dsz;
-    g_dpp = g_dsz / uLin.zw;
-}
-// level 0's pixel p: the depth's texel under its centre (at half resolution the pixel's centre is a corner of four: the first of
-// them, as the rasterizer's interpolated coordinate mostly gave the earlier passes) - its depth,
-// its four neighbours' (two gathers: the texel and the ones after it, the ones before it and the texel), its uv and its point P
-// from the eye
-struct L0 { vec2 uv; float d, dr, dl, du, dd; vec3 P; };
-L0 l0_read(vec2 p) {
-    L0 s;
-    vec2 c = floor((p + 0.5) * g_dpp - 0.25);
-    vec4 g1 = textureGather(uDepth, (c + 1.0) * g_dtx), g0 = textureGather(uDepth, c * g_dtx);
-    s.d = g1.w;
-    s.dr = g1.z;
-    s.du = g1.x;
-    s.dl = g0.x;
-    s.dd = g0.z;
-    s.uv = (c + 0.5) * g_dtx;
-    s.P = ray(s.uv) * ray_t(s.d);
-    return s;
-}
-// (level 0 as RGBA16F kept it: the averages and the occlusion see the same values as from a texture)
-vec4 q16(vec4 v) { return vec4(unpackHalf2x16(packHalf2x16(v.xy)), unpackHalf2x16(packHalf2x16(v.zw))); }
-float q16(float x) { return unpackHalf2x16(packHalf2x16(vec2(x, 0.0))).x; }
-// level 0's normal and distance: the face's normal from the depth, per axis the neighbour with the smaller depth step (as SSAO+: no
-// false ridges at silhouettes; fdx / fdy the step to the pixel beside when both neighbours are sky), toward the camera. The sky and
-// a degenerate face: no normal, far away
-vec4 face(L0 s, vec3 fdx, vec3 fdy) {
-    if (s.d >= 1.0) return vec4(0.0, 0.0, 0.0, 60000.0);
-    vec2 tx = g_dtx, uv = s.uv;
-    float d = s.d;
-    // (per axis the side taken first, then its one point: the step toward it, turned to point along the axis)
-    bool r = abs(s.dr - d) < abs(d - s.dl) && s.dr < 1.0, u = abs(s.du - d) < abs(d - s.dd) && s.du < 1.0;
-    float sx = r ? 1.0 : -1.0, sy = u ? 1.0 : -1.0, nx = r ? s.dr : s.dl, ny = u ? s.du : s.dd;
-    vec3 dPx = nx < 1.0 ? (ray(uv + vec2(sx * tx.x, 0.0)) * ray_t(nx) - s.P) * sx : fdx;
-    vec3 dPy = ny < 1.0 ? (ray(uv + vec2(0.0, sy * tx.y)) * ray_t(ny) - s.P) * sy : fdy;
-    vec3 N = cross(dPx, dPy);
-    if (dot(N, N) < 1e-12) return vec4(0.0, 0.0, 0.0, 60000.0);
-    N = normalize(N);
-    if (dot(N, ray(uv)) > 0.0) N = -N;  // (toward the camera)
-    return vec4(N, ray_t(d));
-}
-"""
+MRP_MXAO_COMMON = LOOK["kMxaoCommon"]
 MRP_MXAO_PYR_FS = MRP_MXAO_HEAD + MRP_MXAO_COMMON + """
-layout(location = 0) out vec4 FragPyr;
-void main() {
-    depth_init();
-    vec2 p = floor(vUv * floor(uLin.zw * 0.5)) * 2.0;  // (level 0's first pixel of the four)
-    L0 s[4];
-    for (int i = 0; i < 4; ++i) s[i] = l0_read(p + vec2(i & 1, i >> 1));
-    // (the steps to the pixel beside, as a fragment's derivatives within its 2 x 2: the four are one)
-    vec3 fdx0 = s[1].P - s[0].P, fdx1 = s[3].P - s[2].P, fdy0 = s[2].P - s[0].P, fdy1 = s[3].P - s[1].P;
-    FragPyr = (q16(face(s[0], fdx0, fdy0)) + q16(face(s[1], fdx0, fdy1)) + q16(face(s[2], fdx1, fdy0)) + q16(face(s[3], fdx1, fdy1))) * 0.25;
-}
-"""
+layout(location = 0) out vec4 FragPyr;""" + LOOK["kMxaoPyrBody"]
 MRP_MXAO_FS = MRP_MXAO_HEAD + """layout(set = 0, binding = 2) uniform sampler2D uPyr;  // (levels 1 to 4: rgb the normals' average, a the distances')
 """ + MRP_MXAO_COMMON + """
-layout(location = 0) out float FragAo;
-// level 0's distance from a depth (as its texture held it), and bilinear at uv (as a texture's tap): at full resolution the four
-// depths one gather, at half resolution four texels apart
-float l0_dist(float d) { return d >= 1.0 ? 60000.0 : q16(ray_t(d)); }
-float l0_dist_at(vec2 uv) {
-    vec2 f = uv * uLin.zw - 0.5, i0 = floor(f), fr = f - i0;
-    vec4 g;
-    if (g_dpp.x == 1.0 && g_dpp.y == 1.0) {
-        g = textureGather(uDepth, (i0 + 1.0) * g_dtx);
-    } else {
-        vec2 hi = uLin.zw - 1.0, a = clamp(i0, vec2(0.0), hi), b = clamp(i0 + 1.0, vec2(0.0), hi);
-        a = (floor((a + 0.5) * g_dpp - 0.25) + 0.5) * g_dtx;
-        b = (floor((b + 0.5) * g_dpp - 0.25) + 0.5) * g_dtx;
-        g = vec4(texture(uDepth, vec2(a.x, b.y)).r, texture(uDepth, b).r, texture(uDepth, vec2(b.x, a.y)).r, texture(uDepth, a).r);
-    }
-    return mix(mix(l0_dist(g.w), l0_dist(g.z), fr.x), mix(l0_dist(g.x), l0_dist(g.y), fr.x), fr.y);
-}
-#define uBias (uParam.z)
-void main() {
-    depth_init();
-    // this pixel's level 0: the face's normal and its distance
-    L0 s0 = l0_read(floor(vUv * uLin.zw));
-    vec3 fdx = dFdx(s0.P), fdy = dFdy(s0.P);  // (before any return: derivatives in non-uniform control flow are undefined)
-    vec4 c0 = q16(face(s0, fdx, fdy));
-    float dist = c0.a;
-    if (dist > 50000.0 || dot(c0.rgb, c0.rgb) < 0.25) { FragAo = 1.0; return; }
-    vec3 Nf = normalize(c0.rgb);  // (the face's own normal)
-    vec3 dir0 = ray(vUv);
-    vec3 P = dir0 * dist;  // (from the eye)
-    dir0 = normalize(dir0);
-    float R = uParam.x * mix(1.0, 2.0, clamp(dist / 120.0, 0.0, 1.0));  // (the reach in world units, wider far away)
-    vec2 tx = uParam2.zw;  // (one texel of level 0)
-
-    // the reach on the screen, in pixels of level 0 (capped: 12 % of the view's height)
-    vec3 side = normalize(cross(dir0, abs(dir0.z) < 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0)));
-    vec3 Pw = uEye.xyz + P;
-    vec4 a0 = uVP * vec4(Pw, 1.0), a1 = a0 + uVP * vec4(side * R, 0.0);
-    float rpx = a1.w > 0.0 ? length((a1.xy / a1.w - a0.xy / a0.w) * 0.5 / tx) : 0.0;
-    rpx = min(rpx, 0.12 / tx.y);
-    if (rpx < 1.5) { FragAo = 1.0; return; }
-    // The smooth normal: the face's normal averaged with the pyramid's coarser levels around the point (4 diagonal taps at a
-    // quarter of the reach on the screen, 4 straight ones at half of it, each from a level whose texel is about half that distance:
-    // a wider footprint up close, where a low-poly surface's facets are large), each weighted by how well it continues this
-    // surface - its normal within about 60 degrees of the face's, its point near the face's plane and within the reach - so a
-    // low-poly shrub's or terrain's facets blend into one curved surface while a box's corner or an object in front stays apart.
-    float s1 = clamp(rpx * 0.25, 4.0, 64.0);
-    float lod1 = clamp(floor(log2(s1)) - 1.0, 1.0, max(uParam2.y - 1.0, 1.0));  // (level 1 at least: s1 is 4 pixels or more)
-    vec3 Ns = Nf;
-    float R2 = R * R;
-    for (int i = 0; i < 8; ++i) {
-        float lod = i < 4 ? lod1 : lod1 + 1.0;
-        float o1 = i < 4 ? s1 * 0.7071 : s1 * 2.0;
-        vec2 o = i < 4 ? vec2((i & 1) != 0 ? o1 : -o1, (i & 2) != 0 ? o1 : -o1)
-                       : vec2(i == 4 ? o1 : i == 5 ? -o1 : 0.0, i == 6 ? o1 : i == 7 ? -o1 : 0.0);
-        vec2 uv = vUv + o * tx;
-        // (the weight times the average's length, as the normal's: its share where the level mixed sky or other faces in; the
-        // lengths' square roots and divisions folded away)
-        vec4 s = textureLod(uPyr, uv, lod - 1.0);  // (uPyr's level 0 is level 1)
-        float ls2 = dot(s.rgb, s.rgb);
-        if (ls2 < 0.09 || s.a > 50000.0) continue;
-        vec3 v = ray(uv) * s.a - P;
-        float lv2 = dot(v, v);
-        float off_plane = abs(dot(v, Nf)) * inversesqrt(max(lv2, 1e-8));
-        float w = smoothstep(0.45, 0.85, dot(s.rgb, Nf) * inversesqrt(ls2)) * (1.0 - smoothstep(0.35, 0.6, off_plane)) * step(lv2, R2);
-        Ns += s.rgb * w;
-    }
-    Ns = normalize(Ns);
-
-    // more taps for a reach that covers more of the view (near), fewer far: 4 to 12 (by its share of the view's height, so a higher
-    // resolution does not take more taps)
-    int K = clamp(int(rpx * tx.y * 135.0), 4, 12);
-    float rot = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-    float inv_r2 = 1.0 / (R * R);
-    // a surface seen edge-on (a far ceiling or floor) carries the depth buffer's steps, which would read as rows of small ridges: a
-    // higher bias there
-    float bias = mix(uBias, 0.65, smoothstep(0.3, 0.05, abs(dot(Ns, dir0))));
-    float occ = 0.0, wsum = 0.0, ib = 1.0 / (1.0 - bias);
-    for (int i = 0; i < 12; ++i) {
-        if (i >= K) break;
-        // a Vogel disc: the i-th tap at the golden angle from the last, its distance the square root of its share (even over the
-        // disc's area), the whole disc turned per pixel
-        float r = sqrt((float(i) + 0.5) / float(K)) * rpx;
-        float a = float(i) * 2.3999632 + rot;
-        vec2 uv = vUv + vec2(cos(a), sin(a)) * r * tx;
-        if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) continue;
-        // the pyramid's level by the tap's distance on the screen: one level per doubling past 4 pixels (far taps read averages),
-        // the nearest level as a texture's nearest mip would take it (level 0 from the depth)
-        float lod = clamp(log2(r) - 2.0, 0.0, uParam2.y);
-        float sd = lod <= 0.5 ? l0_dist_at(uv) : textureLod(uPyr, uv, ceil(lod + 0.5) - 2.0).a;
-        wsum += 1.0;
-        if (sd > 50000.0) continue;
-        vec3 v = ray(uv) * sd - P;
-        float l2 = dot(v, v);
-        float il = inversesqrt(max(l2, 1e-6));
-        // occluded by the cosine of the tap's direction to the smooth normal past a bias (the smooth surface's own gentle bends,
-        // its facets and its depth noise occlude nothing), fading out to the reach
-        occ += clamp((dot(v, Ns) * il - bias) * ib, 0.0, 1.0) * clamp(1.0 - l2 * inv_r2, 0.0, 1.0);
-    }
-    float vis = clamp(1.0 - uParam.y * occ / max(wsum, 1.0), 0.0, 1.0);
-    // the optional bounce: the light the surroundings send back (a grey approximation, as GTAO's), off unless RAC1_AO_BOUNCE
-    vis = mix(vis, vis / (vis * 0.6 + 0.4), uParam2.x);
-    FragAo = vis;
-}
-"""
+layout(location = 0) out float FragAo;""" + LOOK["kMxaoBody"]
 # (the depth's view: its rectangle in the sampled image, in whole texels)
 MRP_MXAO_PYR_FS = map_depth_taps(map_depth_taps(MRP_MXAO_PYR_FS), "textureGather(uDepth, ").replace("g_dsz = vec2(textureSize(uDepth, 0));",
                                                           "g_dsz = floor(vec2(textureSize(uDepth, 0)) * uDMap.zw + 0.5);")
@@ -1432,17 +1149,8 @@ layout(push_constant) uniform Push {
     vec4 uSrc;  // (the view in the 3D's full buffers: offset xy, size zw, 0..1)
 };
 #define uTint (uTint_Pad.xyz)
-void main() {
-    vec2 suv = uSrc.xy + vUv * uSrc.zw;
-    float d = texture(uDepth, suv).r;
-    if (d < 1.0) { FragColor = vec4(0.0); return; }
-    vec3 c = texture(uColor, suv).rgb;
-    vec2 v = (vUv - uSun) * uAspect;
-    float k = exp(-dot(v, v) * 6.0);
-    float lum = dot(c, vec3(0.299, 0.587, 0.114));
-    FragColor = vec4(mix(c, uTint * lum, 0.5) * k, 1.0);
-}
-"""
+#define RAC_LOOK_SRC_UV (uSrc.xy + vUv * uSrc.zw)
+""" + LOOK["kRaysMaskBody"]
 
 MRP_RAYS_BLUR_FS = """#version 450
 layout(location = 0) in vec2 vUv;
@@ -1453,35 +1161,9 @@ layout(push_constant) uniform Push {
     vec2 uTaps_pad;  // (x: the taps, the step's; y: the view's width / height)
     vec4 uParam;
 };
-void main() {
-    int N = int(uTaps_pad.x + 0.5);
-    float uAspect = uTaps_pad.y;
-    vec2 delta = (vUv - uSun) * (uParam.x / float(N));
-    float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-    vec2 uv = vUv - delta * noise;
-    vec3 sum = vec3(0.0);
-    float decay = 1.0;
-    for (int i = 0; i < N; ++i) {
-        uv -= delta;
-        sum += texture(uMask, uv).rgb * decay * uParam.z;
-        decay *= uParam.y;
-    }
-    // how open the sky around the sun is (as the OpenGL kRaysBlurFs)
-    float os = 0.0, ow = 1e-6;
-    if (gl_FragCoord.x < 1.0 && gl_FragCoord.y < 1.0) {
-        for (int j = 0; j < 6; ++j) {
-            for (int i = 0; i < 6; ++i) {
-                vec2 o = (vec2(float(i), float(j)) - 2.5) * 0.12;
-                vec2 q = clamp(uSun + vec2(o.x / uAspect, o.y), 0.0, 1.0);  // (a sun off the view: the sky at the view's edge)
-                float w = exp(-dot(o, o) * 6.0);
-                os += texture(uMask, q).a * w;
-                ow += w;
-            }
-        }
-    }
-    FragColor = vec4(sum * uParam.w, os / ow);
-}
-"""
+#define uTaps int(uTaps_pad.x + 0.5)
+#define RAC_LOOK_ASPECT uTaps_pad.y
+""" + LOOK["kRaysBlurBody"]
 
 MRP_RAYS_SPLIT_FS = """#version 450
 layout(location = 0) in vec2 vUv;
@@ -1491,23 +1173,7 @@ layout(push_constant) uniform Push {
     vec4 uA;  // xy the sun's place
     vec4 uB;  // x the view's width / height; the open sky's glare: y near the sun, z far from it, w its fall-off
 };
-void main() {
-    // the rays here and across them (to the sides, square to the way toward the sun): what they share is the broad light of the
-    // sky, what this texel has above it a shaft
-    vec2 asp = vec2(uB.x, 1.0);
-    vec2 v = (vUv - uA.xy) * asp;
-    vec2 side = normalize(vec2(-v.y, v.x) + vec2(1e-6, 0.0)) / asp;
-    vec3 r = texture(uRays, vUv).rgb;
-    vec3 across = 0.25 * (texture(uRays, vUv + side * 0.05).rgb + texture(uRays, vUv - side * 0.05).rgb +
-                          texture(uRays, vUv + side * 0.11).rgb + texture(uRays, vUv - side * 0.11).rgb);
-    vec3 broad = min(r, across), shaft = r - broad;
-    // an open sky around the sun (the blur's texel (0, 0)'s alpha toward 1): its broad light is a glare, kept mostly near the sun; in
-    // a covered view (toward 0: a tunnel's mouth, the gaps in a roof of leaves) all of it stays
-    float glare = uB.y * mix(uB.z, 1.0, exp(-dot(v, v) * uB.w));
-    float open = smoothstep(0.2, 0.6, texelFetch(uRays, ivec2(0), 0).a);
-    FragColor = vec4(shaft + broad * mix(1.0, glare, open), 1.0);
-}
-"""
+""" + LOOK["kRaysSplitBody"]
 
 MRP_RAYS_ADD_FS = """#version 450
 layout(location = 0) in vec2 vUv;
@@ -1517,10 +1183,7 @@ layout(push_constant) uniform Push {
     float uK;
     float uCap;
 };
-void main() {
-    FragColor = vec4(uCap * (1.0 - exp(-texture(uRays, vUv).rgb * uK / uCap)), 0.0);  // (blended as a screen)
-}
-"""
+""" + LOOK["kRaysAddBody"]
 
 MRP_PROBE_FS = """#version 450
 layout(location = 0) in vec2 vUv;
@@ -1563,6 +1226,10 @@ layout(push_constant) uniform Push {
 };
 #define uFogCol (uFogCol_Min.xyz)
 #define uFogMin (uFogCol_Min.w)
+#ifdef SH_FUR  // (the fur's shells: uMode is 0, which leaves these two free)
+#define uFur uFrame     /* the shell's height 0..1, the longest hair, the lean, the hairs' spacing */
+#define uFurLook uXyOff /* the colour at the root, at the tip, its variation; how much of the fur is there */
+#endif
 """
 
 MRP_MOBY_VS_BODY = """
@@ -1593,6 +1260,17 @@ layout(location = 2) noperspective out float vFog;
 layout(location = 3) flat out uvec4 vCmd;
 #ifdef SH_SPLIT
 layout(location = 4) noperspective out vec4 vColorNoKey;
+#endif
+#ifdef SH_FUR
+layout(location = 9) in uvec4 aFurBytes;  // the hair's direction, its length / the groom's longest (signed bytes)
+layout(location = 8) smooth out vec4 vFurPosLen;
+layout(location = 9) smooth out vec3 vFurFlow;
+FUR_VERTEX
+#endif
+#ifdef SH_PIXEL
+layout(location = 5) smooth out vec3 vNormal;
+layout(location = 6) noperspective out vec3 vTint;
+layout(location = 8) smooth out vec3 vShNormal;
 #endif
 
 vec4 joint_row(uint j, int r, int first, int count) {
@@ -1682,6 +1360,12 @@ void main() {
         vColorNoKey = vec4(cn) / 255.0;
     }
 #endif
+#ifdef SH_PIXEL
+    vNormal = len2 > 0.0 ? n.xyz * qn : vec3(0.0);
+    vec4 nc = mat4(P.clip[0], P.clip[1], P.clip[2], P.clip[3]) * vec4(vNormal, 0.0);
+    vShNormal = uShOn != 0 ? (uShInvView * vec4(nc.x / uShProj.x, nc.y / uShProj.y, -nc.w, 0.0)).xyz : vec3(0.0);  // (as sh_clip's point, a direction)
+    vTint = vec3(aRgba.rgb) / 128.0;
+#endif
 
     precise vec4 p = P.rows[3];
     p = p + P.rows[0] * float(q.x);
@@ -1707,6 +1391,15 @@ void main() {
 
     if (uMode == 0) {
         gl_Position = sh_clip(mat4(P.clip[0], P.clip[1], P.clip[2], P.clip[3]) * vec4(vec3(q), 1.0));
+#ifdef SH_FUR
+        vec4 fur = max(vec4((ivec4(aFurBytes) << 24) >> 24) / 127.0, vec4(-1.0));
+        vec3 fd = m[0].xyz * fur.x + m[1].xyz * fur.y + m[2].xyz * fur.z;
+        float fl = length(fd);
+        vec3 fo = fur_offset(n.xyz * qn, fl > 1e-6 ? fd / fl : vec3(0.0), max(fur.w, 0.0) * uFur.y, uFur.x, uFur.z);
+        gl_Position = sh_clip(mat4(P.clip[0], P.clip[1], P.clip[2], P.clip[3]) * vec4(vec3(q) + fo, 1.0));
+        vFurPosLen = vec4(vec3(aPosN.xyz), max(fur.w, 0.0) * uFur.y);
+        vFurFlow = fur.xyz;
+#endif
     } else {
         vShWorld = vec3(0.0);
         gl_ClipDistance[0] = 1.0;
@@ -1735,13 +1428,45 @@ layout(location = 3) flat in uvec4 vCmd;
 #ifdef SH_SPLIT
 layout(location = 4) noperspective in vec4 vColorNoKey;
 #endif
+#ifdef SH_FUR
+layout(location = 8) smooth in vec4 vFurPosLen;
+layout(location = 9) smooth in vec3 vFurFlow;
+layout(set = 0, binding = 5) uniform sampler2DArray uFurVol;  // (the hairs, rac::fur::hair_volume: a layer a slice)
+#define FUR_ARRAY 1
+FUR_FRAGMENT
+#endif
+#ifdef SH_PIXEL
+layout(location = 5) smooth in vec3 vNormal;
+layout(location = 6) noperspective in vec3 vTint;
+layout(location = 8) smooth in vec3 vShNormal;
+struct Part {
+    vec4 clip[4];
+    vec4 rows[4];
+    vec4 light[8];
+    vec4 sub;
+    ivec4 info;
+};
+layout(std430, set = 0, binding = 1) readonly buffer Parts { Part parts[]; };
+""" + PIXEL_LIGHT_GLSL + """
+#endif
 layout(location = 0) out vec4 FragColor;
 void main() {
+#ifdef SH_FUR
+    vec2 hair = fur_coverage(uFurVol, vFurPosLen.xyz, vFurFlow, vFurPosLen.w, uFur.w, uFur.x);
+    if (hair.x < 0.04) discard;  // (a demote: the derivatives below stand)
+#endif
     sh_prepare();
     vec4 c = vColor;
 #ifdef SH_SPLIT
+#ifdef SH_PIXEL
+    vec3 c_nokey = vColorNoKey.rgb;
+    px_light(c.rgb, c_nokey);
+    vec3 c_game = c.rgb;
+    c.rgb = sh_apply_split(c.rgb, c_nokey);
+#else
     vec3 c_game = c.rgb;
     c.rgb = sh_apply_split(c.rgb, vColorNoKey.rgb);
+#endif
     c.rgb = sh_points_moby(c.rgb);  // (ours per pixel, the game's left to the record: #110)
 #else
     c.rgb = sh_apply(c.rgb);
@@ -1791,6 +1516,9 @@ void main() {
     }
     if (uShade == 1) o.rgb = c.rgb;
     else if (uShade == 3) o.rgb = vec3(0.8);
+#ifdef SH_FUR
+    o.rgb = fur_tint(o.rgb, uFur.x, hair.y, uFurLook);
+#endif
     o = clamp(o, 0.0, 1.0);
     if (uFge != 0) {
         float f = vFog / 255.0;
@@ -1811,6 +1539,9 @@ void main() {
         if (!pass && uPass == 1 && uAfail != 2) discard;
     }
     FragColor = vec4(o.rgb, min(o.a * (255.0 / 128.0), 1.0));
+#ifdef SH_FUR
+    FragColor.a *= hair.x * uFurLook.w;
+#endif
 }
 """
 
@@ -1818,6 +1549,26 @@ MRP_MOBY_VS = "#version 450\n" + MRP_MOBY_VS_BODY
 MRP_MOBY_FS = "#version 450\n" + MRP_MOBY_FS_BODY
 MRP_MOBY_SPLIT_VS = "#version 450\n#define SH_SPLIT 1\n" + MRP_MOBY_VS_BODY
 MRP_MOBY_SPLIT_FS = "#version 450\n#define SH_SPLIT 1\n#define SH_MOBY 1\n" + MRP_MOBY_FS_BODY
+MRP_MOBY_PIXEL_VS = "#version 450\n#define SH_SPLIT 1\n#define SH_PIXEL 1\n" + MRP_MOBY_VS_BODY
+MRP_MOBY_PIXEL_FS = "#version 450\n#define SH_SPLIT 1\n#define SH_MOBY 1\n#define SH_PIXEL 1\n" + MRP_MOBY_FS_BODY
+
+
+def fur_glsl(name):
+    """The GLSL of the engine's src/rac/fur/shells.h (its raw string `name`), the same text as the OpenGL shaders'. RAC_ENGINE_DIR:
+    another checkout of the engine than the submodule (the build's option of that name)."""
+    root = os.environ.get("RAC_ENGINE_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "engine")
+    text = open(os.path.join(root, "src", "rac", "fur", "shells.h"), encoding="utf-8").read()
+    start = text.index('R"(', text.index(name)) + 3
+    return text[start:text.index(')";', start)]
+
+
+# the fur's shells (docs/env-vars.md RAC1_FUR, the engine's docs/fur.md): the mobys' shaders with a shell's offset and its hairs
+MRP_MOBY_FUR_VS, MRP_MOBY_FUR_SPLIT_VS = (
+    s.replace("#version 450\n", "#version 450\n#define SH_FUR 1\n").replace("FUR_VERTEX\n", fur_glsl("kVertexGlsl"))
+    for s in (MRP_MOBY_VS, MRP_MOBY_SPLIT_VS))
+MRP_MOBY_FUR_FS, MRP_MOBY_FUR_SPLIT_FS = (
+    s.replace("#version 450\n", "#version 450\n#define SH_FUR 1\n").replace("FUR_FRAGMENT\n", fur_glsl("kFragmentGlsl"))
+    for s in (MRP_MOBY_FS, MRP_MOBY_SPLIT_FS))
 
 # ---------------------------------------------------------------------------
 # 7. mrp_world_renderer.cpp shaders
@@ -1856,9 +1607,17 @@ layout(location = 3) flat out vec4 vFlat;
 layout(location = 4) noperspective out float vFog;
 layout(location = 5) flat out uvec2 vTex;
 layout(location = 6) flat out uvec2 vState;
+#ifdef SH_PIXEL
+layout(location = 9) smooth out vec3 vShNormal;  // the vertex's normal in the world, 0: none known (Per-Pixel Lighting)
+layout(location = 10) noperspective out vec3 vShNormalG;  // the same as the game's colour goes between the vertices: for its own light in that colour
+#endif
 void main() {
     vTex = aTex;
     vState = aState;
+#ifdef SH_PIXEL
+    vShNormal = aVu.w == 0.0 ? aVu.xyz : vec3(0.0);  // (the tfrag compute program's; a CPU vertex has the GS's frame there)
+    vShNormalG = vShNormal;
+#endif
 #ifdef SH_POINTS
     if (uShell != 0) {
         vec4 wp = aWorld;
@@ -1907,6 +1666,10 @@ layout(std430, set = 0, binding = 0) readonly buffer Insts { Inst insts[]; };
 layout(std430, set = 0, binding = 1) readonly buffer Cols { uvec4 cols[]; };
 layout(std430, set = 0, binding = 2) readonly buffer Cmds { uvec4 cmds[]; };
 layout(std430, set = 0, binding = 3) readonly buffer RCols { uint rcols[]; };
+#ifdef SH_PIXEL
+layout(std430, set = 0, binding = 5) readonly buffer RNorms { uint rnorms[]; };  // the resident colours' normals, in the world
+vec3 rnorm(uint i) { return i < uint(rnorms.length()) ? vec3((ivec3(int(rnorms[i])) << ivec3(22, 12, 2)) >> 22) * (1.0 / 511.0) : vec3(0.0); }
+#endif
 """ + MRP_WORLD_PUSH + RAC1_VK_SHADOW_VS + NATURE_VS_GLSL + """
 layout(location = 0) smooth out vec3 vStq;
 layout(location = 1) noperspective out float vLodQ;
@@ -1915,6 +1678,10 @@ layout(location = 3) flat out vec4 vFlat;
 layout(location = 4) noperspective out float vFog;
 layout(location = 5) flat out uvec2 vTex;
 layout(location = 6) flat out uvec2 vState;
+#ifdef SH_PIXEL
+layout(location = 9) smooth out vec3 vShNormal;  // the vertex's normal in the world, 0: none known (Per-Pixel Lighting)
+layout(location = 10) noperspective out vec3 vShNormalG;  // the same as the game's colour goes between the vertices: for its own light in that colour
+#endif
 
 int ftoi4(float f) { return int(clamp(f * 16.0, -2147483648.0, 2147483520.0)); }
 
@@ -1959,6 +1726,14 @@ void main() {
     } else {
         c = uvec4(cols[first + aCol.x].xyz & 0xffu, I.info.z);
     }
+#ifdef SH_PIXEL
+    vShNormal = vec3(0.0);
+    if (resident) {
+        vShNormal = rnorm(first + aCol.x);
+        if (kind == 0u && (aPos.w & 2) != 0) vShNormal = ((rnorm(first + aCol.y) + rnorm(first + aCol.z)) * (0.5 * I.morph.w) + vShNormal * I.morph.z) / 256.0;  // (the weights: of 256)
+    }
+    vShNormalG = vShNormal;
+#endif
     vColor = vec4(c) / 255.0;
     vFlat = vColor;
     vFog = float(I.info.y);
@@ -1994,9 +1769,17 @@ layout(location = 3) flat in vec4 vFlat;
 layout(location = 4) noperspective in float vFog;
 layout(location = 5) flat in uvec2 vTex;
 layout(location = 6) flat in uvec2 vState;
+#ifdef SH_PIXEL
+layout(location = 9) smooth in vec3 vShNormal;
+layout(location = 10) noperspective in vec3 vShNormalG;
+""" + WORLD_PIXEL_GLSL + """
+#endif
 layout(location = 0) out vec4 FragColor;
 void main() {
     sh_prepare();
+#ifdef SH_PIXEL
+    px_world();
+#endif
     uint fl = vState.x;
     int uTme = int(fl & 1u), uIip = int((fl >> 1) & 1u), uAte = int((fl >> 3) & 1u), uAtst = int((fl >> 4) & 7u), uAref = int((fl >> 8) & 0xffu);
     uint unit = (fl >> 16) & 15u;
@@ -2318,6 +2101,13 @@ MRP_WORLD_LIT_FS = "#version 460\n#define SH_POINTS 1\n" + MRP_WORLD_FS_HEADER +
 MRP_WORLD_EARLY_FS = "#version 460\n#define SH_POINTS 1\n" + MRP_WORLD_FS_HEADER + "\nlayout(early_fragment_tests) in;\n" + MRP_WORLD_FS_BODY
 # the base program's first pass of the draws no pixel of which fails the alpha test (RAC1_PERF_OPAQUE, mrp_world_renderer.cpp)
 MRP_WORLD_EARLY_BASE_FS = "#version 460\n" + MRP_WORLD_FS_HEADER + "\nlayout(early_fragment_tests) in;\n" + MRP_WORLD_FS_BODY
+# (the modern lighting's with the lights per pixel, SH_PIXEL: Per-Pixel Lighting)
+_LIT, _LIT_PX = "#define SH_POINTS 1\n", "#define SH_POINTS 1\n#define SH_PIXEL 1\n"
+MRP_WORLD_PIXEL_VS = MRP_WORLD_LIT_VS.replace(_LIT, _LIT_PX, 1)
+MRP_WORLD_GPU_PIXEL_VS = MRP_WORLD_GPU_LIT_VS.replace(_LIT, _LIT_PX, 1)
+MRP_WORLD_PIXEL_FS = MRP_WORLD_LIT_FS.replace(_LIT, _LIT_PX, 1)
+MRP_WORLD_PIXEL_EARLY_FS = MRP_WORLD_EARLY_FS.replace(_LIT, _LIT_PX, 1)
+MRP_TFRAG_NORMALS_CS = MRP_TFRAG_CS.replace("#version 460\n", "#version 460\n#define TF_NORMALS 1\n", 1)
 
 # the MRP's 2D (src/game/render/mrp_2d.cpp): the same pixel arithmetic as the GS replica's drawing (the GS's texture functions,
 # alpha test, fogging, the render targets' alpha), the same push block
@@ -2480,6 +2270,7 @@ SHADERS = [
     ("kMrpShadowsDarkVs", "vert", MRP_SHADOWS_DARK_VS),
     ("kMrpShadowsDarkFs", "frag", MRP_SHADOWS_DARK_FS),
     ("kMrpTfragCs", "comp", MRP_TFRAG_CS),
+    ("kMrpTfragNormalsCs", "comp", MRP_TFRAG_NORMALS_CS),
     ("kMrpRtMobyCs", "comp", MRP_RT_MOBY_CS),
     ("kMrpAoVs", "vert", MRP_AO_VS),
     ("kMrpAoFs", "frag", MRP_AO_FS),
@@ -2500,6 +2291,12 @@ SHADERS = [
     ("kMrpMobyFs", "frag", MRP_MOBY_FS),
     ("kMrpMobySplitVs", "vert", MRP_MOBY_SPLIT_VS),
     ("kMrpMobySplitFs", "frag", MRP_MOBY_SPLIT_FS),
+    ("kMrpMobyFurVs", "vert", MRP_MOBY_FUR_VS),
+    ("kMrpMobyFurFs", "frag", MRP_MOBY_FUR_FS),
+    ("kMrpMobyFurSplitVs", "vert", MRP_MOBY_FUR_SPLIT_VS),
+    ("kMrpMobyFurSplitFs", "frag", MRP_MOBY_FUR_SPLIT_FS),
+    ("kMrpMobyPixelVs", "vert", MRP_MOBY_PIXEL_VS),
+    ("kMrpMobyPixelFs", "frag", MRP_MOBY_PIXEL_FS),
     ("kMrpWorldVs", "vert", MRP_WORLD_VS),
     ("kMrpWorldGpuVs", "vert", MRP_WORLD_GPU_VS),
     ("kMrpWorldFs", "frag", MRP_WORLD_FS),
@@ -2508,6 +2305,10 @@ SHADERS = [
     ("kMrpWorldLitFs", "frag", MRP_WORLD_LIT_FS),
     ("kMrpWorldEarlyFs", "frag", MRP_WORLD_EARLY_FS),
     ("kMrpWorldEarlyBaseFs", "frag", MRP_WORLD_EARLY_BASE_FS),
+    ("kMrpWorldPixelVs", "vert", MRP_WORLD_PIXEL_VS),
+    ("kMrpWorldGpuPixelVs", "vert", MRP_WORLD_GPU_PIXEL_VS),
+    ("kMrpWorldPixelFs", "frag", MRP_WORLD_PIXEL_FS),
+    ("kMrpWorldPixelEarlyFs", "frag", MRP_WORLD_PIXEL_EARLY_FS),
 ]
 
 

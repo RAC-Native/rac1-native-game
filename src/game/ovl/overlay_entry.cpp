@@ -2,8 +2,17 @@
 // loop), the per-frame helpers it calls and the render view setup 0x1f6e48.
 // Callees not ported (or not yet proven with the oracle) are TODO_PORT. The hardware the loop
 // waits on (the RCNT1 counter, vsync, DMA kicks) is the host's: see host_rcnt1().
+// The zone grid *(0x15f600) (zone_grid_cell, zones_from_camera) is read from its host copy with RAC1_LD_GRIDS=native
+// (src/game/level/level_grids.h); the masks' EE addresses and the visible masks 0x173d00 .. are as before.
+#include <game/enhance/online_options.hpp>
+#include <host/menu_pointer.h>  // (enhancement: the mouse in the menus)
+#include <game/hero/hero.h>
+#include <game/ovl/frame_stages.h>
+#include <game/bridge/guard.h>
 #include <host/mod_code.h>
 #include <game/enhance/session_runtime.h>
+#include <game/level/level_cache_load.h>
+#include <game/level/level_grids.h>
 #include <game/ovl/credits_tr.h>
 #include <game/ovl/screen_flash.h>
 #include <game/ovl/memory_card.h>
@@ -45,10 +54,14 @@
 #include <runtime/ee/ee_thread.h>
 #include <runtime/ee/ee_timer.h>
 #include <profiler/host_profiler.h>
+#include <game/camera/cameras.h>
 
 namespace rac1 {
 
 uint8_t g_host_pad_packet[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
+MovieHeroesHook g_movie_heroes_hook = nullptr;  // (frame_stages.h: free mode's movie, the other players play on; null alone)
+MoviePlayHook g_movie_play_hook = nullptr;  // (frame_stages.h: a room's movie shown, the game goes on; null alone)
+uint32_t g_moby_held = 0;                  // (frame_stages.h: the object waiting for a room's movie)
 
 // The EE timer T1 the loop reads (BUSCLK / 256 since the frame's start: 0x2580 an NTSC frame): the host's
 // model of an ideal PS2 whose EE takes no time (runtime/ee/ee_timer.h): it moves 0x2580 at each
@@ -160,11 +173,11 @@ void render_view_setup() {
     const MrpLodSetupScope shadow_patch(true);  // (host: inside a widened shadow run, the game's own rows A, mrp_lod.h)
     Vec4 r0{}, r1{}, r2{};
     if (lw(OV(0x0016c06c)) == 0) {
-        r0 = V(OV(0x00166fd0));
-        r1 = V(OV(0x00166fe0));
-        r2 = V(OV(0x00166ff0));
+        r0 = camera_view().rows.r0.ref();
+        r1 = camera_view().rows.r1.ref();
+        r2 = camera_view().rows.r2.ref();
     } else {
-        TODO_PORT(0x00125218, "debug view rows (libvu0 unit / rotate x y z)")(lwc1(OV(0x00166dd0)), lwc1(OV(0x00166dd4)), lwc1(OV(0x00166dd8)));
+        TODO_PORT(0x00125218, "debug view rows (libvu0 unit / rotate x y z)")(camera_view().angles.x, camera_view().angles.y, camera_view().angles.z);
     }
     const uint32_t m = OV(0x00166c80);
     swc1(m, -r1.x);
@@ -202,7 +215,7 @@ void render_view_setup() {
     lq_sq(OV(0x0016ccc0), m);
     lq_sq(OV(0x0016ccd0), m + 0x10);
     lq_sq(OV(0x0016cce0), m + 0x20);
-    vec3_scale(V(OV(0x0016ccf0)), V(OV(0x00166dc0)), 1024.0f);
+    vec3_scale(V(OV(0x0016ccf0)), camera_view().position.ref(), 1024.0f);
     swc1(OV(0x0016ccfc), 1024.0f);
 }
 
@@ -210,8 +223,10 @@ void render_view_setup() {
 // *(0x15f600): z rows, then y rows, then x cells (each row: first index, count, then halfword
 // offsets / 4); the cell's entry 0xffff is none, else the 0x80-byte zone mask at +*(grid) +
 // entry * 0x80. 0 when the cell is outside the grid.
-// orig: 0x001f7278
-uint32_t zone_grid_cell(int32_t x, int32_t y, int32_t z) {
+// With RAC1_LD_GRIDS=native the walk reads the grid's host copy (src/game/level/level_grids.h), the same values; the
+// mask's EE address is returned either way.
+// orig: (host) 0x1f7278's walk on EE memory
+static uint32_t zone_grid_cell_ee(int32_t x, int32_t y, int32_t z) {
     const uint32_t g = lwu(OV(0x0015f600));
     const uint32_t masks = g + lwu(g);
     z -= static_cast<int32_t>(lhu(g + 4));
@@ -228,6 +243,36 @@ uint32_t zone_grid_cell(int32_t x, int32_t y, int32_t z) {
     if (x < 0 || !(x < static_cast<int32_t>(lhu(xr + 2)))) return 0;
     const uint32_t e = lhu(xr + 4 + static_cast<uint32_t>(x) * 2);
     return e == 0xffff ? 0u : masks + e * 0x80;
+}
+
+// orig: 0x001f7278
+uint32_t zone_grid_cell(int32_t x, int32_t y, int32_t z) {
+    if (!ld_grids_native()) return zone_grid_cell_ee(x, y, z);
+    const uint32_t g = lwu(OV(0x0015f600));
+    std::shared_ptr<const ZoneGridCopy> c = ld_grids_zone(g);
+    if (c == nullptr) return zone_grid_cell_ee(x, y, z);
+    if (!ld_grids_check()) return c->cell<false>(x, y, z, nullptr);
+    bool bad = false;
+    uint32_t r = c->cell<true>(x, y, z, &bad);
+    if (bad) {  // (a copy that differs from EE memory: parsed again and walked again; a second difference is the parse's error)
+        c = ld_grids_zone_stale(g, false);
+        if (c == nullptr) return zone_grid_cell_ee(x, y, z);
+        bad = false;
+        r = c->cell<true>(x, y, z, &bad);
+        if (bad) ld_grids_zone_stale(g, true);
+    }
+    return r;
+}
+
+// zones_from_camera's copies of a mask: from the zone grid's host copy with RAC1_LD_GRIDS=native when the mask is one of
+// its masks, else EE memory (mem_copy128 / mem_or128, as before)
+static void zone_mask_copy(uint32_t dst, uint32_t src) {
+    if (ld_grids_native()) ld_grids_mask_copy(lwu(OV(0x0015f600)), dst, src);
+    else mem_copy128(dst, src, 0x80);
+}
+static void zone_mask_or(uint32_t dst, uint32_t a, uint32_t b) {
+    if (ld_grids_native()) ld_grids_mask_or(lwu(OV(0x0015f600)), dst, a, b);
+    else mem_or128(dst, a, b, 0x80);
 }
 
 // The nearer of two neighbour cells first (the fraction of the camera in its cell, under 0.5:
@@ -253,27 +298,27 @@ uint32_t zone_grid_neighbour(float frac, int32_t x0, int32_t y0, int32_t z0, int
 // set.
 // orig: 0x001f7408
 void zones_from_camera() {
-    const float cx = lwc1(OV(0x00166dc0)) * 0.25f, cy = lwc1(OV(0x00166dc4)) * 0.25f, cz = lwc1(OV(0x00166dc8)) * 0.25f;
+    const float cx = camera_view().position.x * 0.25f, cy = camera_view().position.y * 0.25f, cz = camera_view().position.z * 0.25f;
     const int32_t x = float_to_int(cx), y = float_to_int(cy), z = float_to_int(cz);
     uint32_t list = zone_grid_cell(x, y, z);
     if (list != 0) {
         sw(OV(0x0015f60c), 0);
-        mem_copy128(OV(0x00173d00), list, 0x80);
+        zone_mask_copy(OV(0x00173d00), list);
         sw(OV(0x0015f610), list);
     } else {
         sw(OV(0x0015f60c), 1);
         if (lw(OV(0x0015f608)) == 0) {
-            const uint32_t nx = zone_grid_neighbour(lwc1(OV(0x00166dc0)) * 0.25f - int_to_float(x), x - 1, y, z, x + 1, y, z);
-            const uint32_t ny = zone_grid_neighbour(lwc1(OV(0x00166dc4)) * 0.25f - int_to_float(y), x, y - 1, z, x, y + 1, z);
-            const uint32_t nz = zone_grid_neighbour(lwc1(OV(0x00166dc8)) * 0.25f - int_to_float(z), x, y, z - 1, x, y, z + 1);
+            const uint32_t nx = zone_grid_neighbour(camera_view().position.x * 0.25f - int_to_float(x), x - 1, y, z, x + 1, y, z);
+            const uint32_t ny = zone_grid_neighbour(camera_view().position.y * 0.25f - int_to_float(y), x, y - 1, z, x, y + 1, z);
+            const uint32_t nz = zone_grid_neighbour(camera_view().position.z * 0.25f - int_to_float(z), x, y, z - 1, x, y, z + 1);
             if (nx != 0 || ny != 0 || nz != 0) {
                 mem_clear128(OV(0x00173d80), 0x80);
-                if (nx != 0) mem_or128(OV(0x00173d80), OV(0x00173d80), nx, 0x80);
-                if (ny != 0) mem_or128(OV(0x00173d80), OV(0x00173d80), ny, 0x80);
-                if (nz != 0) mem_or128(OV(0x00173d80), OV(0x00173d80), nz, 0x80);
+                if (nx != 0) zone_mask_or(OV(0x00173d80), OV(0x00173d80), nx);
+                if (ny != 0) zone_mask_or(OV(0x00173d80), OV(0x00173d80), ny);
+                if (nz != 0) zone_mask_or(OV(0x00173d80), OV(0x00173d80), nz);
                 list = OV(0x00173d80);
                 sw(OV(0x0015f610), list);
-                mem_copy128(OV(0x00173d00), list, 0x80);
+                zone_mask_copy(OV(0x00173d00), list);
             }
         }
         if (list == 0) {
@@ -281,7 +326,7 @@ void zones_from_camera() {
             auto last_or_all = [] {
                 const uint32_t last = lwu(OV(0x0015f610));
                 if (lw(OV(0x0016c06c)) == 0 && last != 0) {
-                    mem_copy128(OV(0x00173d00), last, 0x80);
+                    zone_mask_copy(OV(0x00173d00), last);
                 } else {
                     mem_fill32(OV(0x00173d00), 0xffffffffu, 0x80);
                 }
@@ -293,8 +338,8 @@ void zones_from_camera() {
             } else if (mode == 2) {
                 const uint32_t box = lwu(OV(0x0015f604));
                 if (box != 0) {
-                    const uint32_t i = (0.0f < lwc1(OV(0x00166dc0)) - lwc1(box) ? 4u : 0u) + (0.0f < lwc1(OV(0x00166dc4)) - lwc1(box + 4) ? 2u : 0u) +
-                                       (0.0f < lwc1(OV(0x00166dc8)) - lwc1(box + 8) ? 1u : 0u);
+                    const uint32_t i = (0.0f < camera_view().position.x - lwc1(box) ? 4u : 0u) + (0.0f < camera_view().position.y - lwc1(box + 4) ? 2u : 0u) +
+                                       (0.0f < camera_view().position.z - lwc1(box + 8) ? 1u : 0u);
                     mem_copy128(OV(0x00173d00), box + 0x10 + i * 0x80, 0x80);
                 } else {
                     last_or_all();
@@ -412,12 +457,31 @@ static void render_frame_overlay() {
     prof_mark_end(OV(0x0015f3b0), 0xf);
     packet_ref_1c24f0();
     if ((flags() & 0x10000) != 0) render_pass_297e28();
+    const uint32_t hud_at = lwu(OV(0x001611c0u));  // (host: the HUD part's chain range, render_view_keep_note)
     if ((flags() & 0x80) != 0 && lw(EN + 0x40) != 0) {
-        hud_draw();
+        if (g_draw_as_play) {  // (host, F7: a player at play in another's scene: its HUD as in play, no bars)
+            // (the HUD's elements 0x17dc50.. and its state 0x17e4d8..: put back after, so the simulation sees the bytes the
+            // scene's drawing leaves on the other machines, where the HUD is not drawn)
+            constexpr uint32_t kFrom = 0x0017dc50u, kTo = 0x0017e510u;
+            uint32_t kept[(kTo - kFrom) / 4];
+            for (uint32_t a = kFrom, i = 0; a < kTo; a += 4, ++i) kept[i] = lwu(ovl_xlate_data(a));
+            const uint32_t scene = lwu(OV(0x0015f404));
+            sw(OV(0x0015f404), 0);
+            hud_draw();
+            sw(OV(0x0015f404), scene);
+            for (uint32_t a = kFrom, i = 0; a < kTo; a += 4, ++i) sw(ovl_xlate_data(a), kept[i]);
+        } else {
+            hud_draw();
+        }
         help_draw();
-        screen_bars();
+        // (host: the bars kept from the drawing when the frame is wider than 4:3, where the picture has no edge to cut; and
+        // over the network or in split screen when the view's player is not the one the sequence holds: Daino, 20/12. The
+        // counter moves as the original's either way: the simulation's)
+        screen_bars(!g_draw_as_play && !g_bars_not_mine && !(g_view_widen > 1.01f));
     }
-    if (lw(OV(0x0015f5c4)) == 2 && lbu(0x0015ee40) != 0) cutscene_subtitle_draw();
+    if (lw(OV(0x0015f5c4)) == 2 && (online::coupled ? online::device.subtitles : lbu(0x0015ee40)) && !g_draw_as_play) cutscene_subtitle_draw();
+    if (g_frame_overlay_hook != nullptr && lw(OV(0x0015f5c4)) != 3) g_frame_overlay_hook();  // (host: the multiplayer code's messages)
+    render_view_keep_note(hud_at, lwu(OV(0x001611c0u)));  // (host)
     prof_mark_end(OV(0x0015f3b8), 0xe);
     prof_mark(OV(0x0015f3b8), 0xe);
     texture_block_end();
@@ -452,6 +516,10 @@ static void draw_list_block_run(int list) {
 // here), then the profiler marks of the DMA waits and the fog for the next frame.
 // orig: 0x001f85b8
 void render_frame() {
+    // (host: the testing hook, frame_stages.h; nothing unless set. Here, not in render_frame_gate: the scenes' drawings
+    // (mode2_draw, ship_sequence_draw), the arrival's, the screens' and the Vendor's call render_frame directly, and the two
+    // heroes' isolation of the drawing has to cover them too, docs/multi-hero.md 46)
+    const FrameStageScope stage_scope(FrameStage::Render);
     RAC1_PROF_ZONE(kGameRender);  // (host: the profiler's sub-stages of the game code, nothing of the game's)
     auto flags = [] { return lwu(OV(0x0015f3f4)); };
     constexpr OvConst<0x00169ff0u> EN{};  // the render enables (render_enables_init)
@@ -528,8 +596,11 @@ void render_frame() {
     if ((flags() & 0x40) != 0) {
         if (lw(EN + 0x44) != 0) {
             sub_002a0ba8(0x42, 0x8000000044ull);
-            if (lw(OV(0x00167014)) != 0) sub_001fa050(lbu(OV(0x00161200)), lbu(OV(0x00161201)), lbu(OV(0x00161202)), lbu(OV(0x00161203)));
-            if (0.0f < lwc1(OV(0x0015f3fc))) {
+            if (camera_view().underwater != 0) sub_001fa050(lbu(OV(0x00161200)), lbu(OV(0x00161201)), lbu(OV(0x00161202)), lbu(OV(0x00161203)));
+            const float flight = g_vehicle_fade_hook ? g_vehicle_fade_hook() : 0.f;
+            if (flight > lwc1(OV(0x0015f3fc)) && flight > 0.f) {
+                sub_001fa050(0, 0, 0, float_to_int(flight * 128.f));
+            } else if (0.0f < lwc1(OV(0x0015f3fc))) {
                 if (1.0f < lwc1(OV(0x0015f3fc))) swc1(OV(0x0015f3fc), 1.0f);
                 sub_001fa050(0, 0, 0, float_to_int(lwc1(OV(0x0015f3fc)) * 128.0f));
             }
@@ -605,10 +676,12 @@ void dma_wait(uint32_t mask) {
 
 // orig: 0x001f8e30
 void render_frame_gate() {
-    if (lw(OV(0x0015f5d8)) != 0 || lbu(0x00141401) != 0) return;
+    if (lw(OV(0x0015f5d8)) != 0 || hero_view().respawn != 0) return;
     sw(OV(0x0015f3f4), 0x100ff);
     if (lw(OV(0x0015f5c4)) == 3) sw(OV(0x0015f3f4), 0x7f);
+    if (__builtin_expect(g_bridge_taint, false)) bridge_taint_drawing(true);  // (host: RAC1_BRIDGE_TAINT, bridge/guard.h)
     render_frame();
+    if (__builtin_expect(g_bridge_taint, false)) bridge_taint_drawing(false);
 }
 
 // The game's start on the level: the overlay's globals cleared, the start-up tables, the level
@@ -622,7 +695,9 @@ void overlay_entry_start() {
     sw(OV(0x0015f5c4), 6);
     overlay_init_tables();
     sh(0x00151708, 0);
+    ld_grids_level_started();  // (host: the grids' copies dropped; a level may load its grids where the last level's were)
     level_setup(1, 0);
+    ld_grids_level_started();  // (and again once the level's setup has written them)
     sw(OV(0x0016c060), 0xf);
     sw(OV(0x0016c088), lwu(0x0015ed80));
     sw(OV(0x0016c090), 0xffffffffu);
@@ -645,6 +720,7 @@ void overlay_entry_start() {
     }
     if (!level_slots_keep_base_progress()) level_visit_stats();  // (enhancement: not the base level's on a level mod's level)
     snd_hold();
+    level_cache_level_started();  // enhancement: the level cache's tables made when missing, checked (src/game/level/level_cache_load.h)
 }
 
 // The level's visit stats: visited flag 0x13dd58[level], visit count 0x141680[level * 4] (up to
@@ -670,6 +746,7 @@ void level_time_stat() {
 }
 
 static bool overlay_frame_end(int32_t mode);
+extern void (*g_menu_updated_hook)();  // game_frame.cpp
 namespace {
 // Game mode 1's movie still playing. The PS2 runs the whole movie inside the mode's update 0x2999a8 (the player's own
 // loop waits for its vsyncs), in one pass of the main loop; the host runs one picture of it a host frame. The host
@@ -691,6 +768,7 @@ bool movie_update_over() { return lw(OV(0x0015f5d8)) != 0; }
 // (overlay_frame_end) and `done` set. False when the game quits (0x15f570).
 // orig: (host) a part of 0x00245c28's pass in game mode 1 (0x245fc0 .. its end)
 bool overlay_movie_pass(bool& done) {
+    if (g_movie_heroes_hook != nullptr) g_movie_heroes_hook();  // (free mode: a movie is its player's, the others play on, F7 part 5; null alone)
     movie_mode_update();
     done = movie_update_over();
     g_movie_pass = !done;
@@ -718,6 +796,7 @@ bool overlay_frame() {
     packet_call_151b60();
     packet_call_display();
     snd_flush();
+    frame_after_display();  // (host: testing, two heroes' views, frame_stages.h; nothing unless set)
     const int32_t mode = lw(OV(0x0015f5c4));
     switch (mode) {
         case 0:
@@ -727,10 +806,14 @@ bool overlay_frame() {
             break;
         case 1: return overlay_movie_pass(movie_done);  // (the movie goes on in the next host frames: g_movie_pass)
         case 2: pad_read_packet(0x0013c940, g_host_pad_packet, 6); cutscene_update(); mode2_draw(); break;
-        case 3: pad_read_packet(0x0013c940, g_host_pad_packet, 6); menu_update(); menu_draw_mode3(); break;
+        case 3: pad_read_packet(0x0013c940, g_host_pad_packet, 6); menu_update();
+            if (g_menu_updated_hook != nullptr) g_menu_updated_hook();  // (host: a split screen's menus)
+            menu_draw_mode3();
+            break;
         case 4: pad_read_packet(0x0013c940, g_host_pad_packet, 6); screen_update(); screen_draw_mode4(); break;
         case 5:  // (the vendor screens; enhancement: the Vendor's "All Ammo" entry's input, vendor_buy_all.h)
             pad_read_packet(0x0013c940, g_host_pad_packet, 6);
+            menu_pointer::vendor_frame();  // enhancement: the mouse (src/host/menu_pointer.h)
             vendor_buy_all_input();
             vendor_mode_update_tr(0);
             vendor_mode_draw_tr(0);
@@ -767,7 +850,7 @@ static bool overlay_frame_end(int32_t mode) {
     dma_wait(1);
     swc1(OV(0x0015f5d0), fpu_div(int_to_float(static_cast<int32_t>(host_rcnt1())), lw(0x0015ed80) != 0 ? 11520.0f : 9600.0f));
     if (lw(OV(0x0015f5c4)) == 0 && lw(OV(0x0016c070)) != 0) debug_hook_1f6d90();
-    if (lbu(0x00141401) == 0) {
+    if (hero_view().respawn == 0) {
         const int32_t m = lw(OV(0x0015f5c4));
         if (m == 0 || m == 2) {
             const int32_t budget = lw(0x0015ed80) != 0 ? 0x2d00 : 0x2580;
@@ -792,7 +875,7 @@ static bool overlay_frame_end(int32_t mode) {
         }
     }
     // 0x1f8540: the GS display registers (the host's window)
-    if (lw(OV(0x0015f5c4)) == 0 && lbu(0x00141401) != 0) {  // the hero died: the level restarts
+    if (lw(OV(0x0015f5c4)) == 0 && hero_view().respawn != 0) {  // the hero died: the level restarts
         sub_002a07f8();
         snd_release();
         snd_flush();

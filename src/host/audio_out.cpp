@@ -50,6 +50,9 @@
 #include "host_priority.h"
 
 #include <runtime/iop/snd989_iop.h>
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+#include <game/net/mp_page.h>
+#endif
 
 #include <platform/platform.h>
 #include <profiler/host_profiler.h>
@@ -365,6 +368,9 @@ void iop_loop() {
     float* const fqueued = ch > 2 ? fmulti : fbuf;
     g_iop_limiter.reset(ch);
     auto push = [&] {
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+        rac1::mp::mix_menu_audio(queued, f32 ? fqueued : nullptr, ch, kFrame);
+#endif
         if (f32) {
             g_iop_limiter.process(fqueued, kFrame, ch);
             ring_push_f(fqueued, kFrame);

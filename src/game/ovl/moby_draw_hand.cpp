@@ -6,10 +6,14 @@
 // reached the VU0 registers through the shared register file and every byte through an out-of-line accessor call: those calls
 // were most of the loop's time. Switch and check mode: moby_draw_fast.cpp (RAC1_PERF_MOBY_DRAW).
 // orig: (host)
+#include <bit>
+#include <cstdio>
+#include <set>
 #include <game/ovl/moby_draw_hand.h>
 
-#include <game/ovl/moby_draw.h>
+#include <game/camera/cameras.h>
 #include <game/enhance/packet_rings.h>
+#include <game/ovl/moby_draw.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/vu0_local.h>
@@ -151,7 +155,7 @@ uint32_t draw_loop(uint32_t a0_in, uint32_t a1_in, int32_t a2_in, uint32_t a3_in
     U.vf[1].v[2] = u2f(static_cast<uint32_t>(tmpl.hi));
     U.vf[1].v[3] = u2f(static_cast<uint32_t>(tmpl.hi >> 32));
     uint32_t s5_hi = SPR + 0x3000;  // the deferred mobys' end
-    U.vf[24] = lqc2(OV(0x00166dc0));
+    U.vf[24] = std::bit_cast<Vf>(camera_view().position.value());
     U.vf[25] = lqc2(OV(0x00166c80));
     U.vf[26] = lqc2(OV(0x00166c90));
     U.vf[27] = lqc2(OV(0x00166ca0));
@@ -441,6 +445,15 @@ L_255fd0:
     }
     t5 = lhu(s8 + 0x34) & 0x10;
     v1 = (static_cast<uint32_t>(t2) >> 16) & 0xff;
+    if ((t2 & 0xff) >= 0x7f) {  // enhancement: a light set past the scratchpad's 127: set 0, told once a class. Seen in multiplayer on Quartu: a moby slot
+        // reused whose +0x38 still holds moby_retire's mark (frame counter + 2, 0x11xx), drawn before its lighting is set
+        static std::set<int> told;  // (once a class: Anya's logs show it)
+        if (told.insert(lh(s8 + 0xa6)).second) {
+            std::fprintf(stderr, "[draw] moby 0x%08x class %d: light set %u past the scratchpad (+0x38 %016llx): set 0\n", s8,
+                         lh(s8 + 0xa6), unsigned(t2 & 0xff), static_cast<unsigned long long>(t2));
+        }
+        t2 &= ~0xffull;
+    }
     at = ((t2 & 0xff) << 6) + SPR;
     if (v1 == 0) {  // one directional light set (+0x38)
         const uint32_t l = static_cast<uint32_t>(at);

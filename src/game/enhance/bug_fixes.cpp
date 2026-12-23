@@ -5,12 +5,15 @@
 //
 // To add a fix: a number in bug_fixes.h, a row in FIXES (its preferences key, its name and help texts), its test
 // bug_fix_on(n) where the game should change, and its section in docs/advanced.md "Bug Fixes".
+#include <game/hero/hero.h>
+#include <game/enhance/ee_text.h>  // (the menus' strings as the PS2's bytes)
+#include <game/hero/hero_state.h>
 #include <game/enhance/bug_fixes.h>
 
 #include <game/enhance/advanced.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
-#include <game/ovl/rilgar_mobys.h>
+#include <game/ovl/sound_emitter.h>
 
 #include <cmath>
 #include <cstdio>
@@ -42,7 +45,7 @@ constexpr uint32_t LANGUAGE = 0x0015ed88u;   // the game's language
 
 // The texts (ids TEXT_FIRST + T_*): the page's own, then a name and a help per fix
 constexpr int32_t TEXT_FIRST = 0x7b00;
-enum : int32_t { T_TITLE, T_OFF, T_ON, T_RACE_MUSIC, H_RACE_MUSIC, T_FAUCET_RIDE, H_FAUCET_RIDE, T_COUNT };
+enum : int32_t { T_TITLE, T_OFF, T_ON, T_RACE_MUSIC, H_RACE_MUSIC, T_FAUCET_RIDE, H_FAUCET_RIDE, T_HOLOGUISE, H_HOLOGUISE, T_BOSS_MUSIC, H_BOSS_MUSIC, T_FAR_MOBYS, H_FAR_MOBYS, T_COUNT };
 constexpr uint32_t STRING_SIZE = 0xa0;
 static_assert(TEXT_FIRST + T_COUNT <= 0x7c00, "the Bug Fixes texts end where the Exit page's begin");
 static_assert(STRINGS + T_COUNT * STRING_SIZE <= 0x000f2000u, "the Bug Fixes texts end at the Graphics block");
@@ -51,22 +54,46 @@ constexpr const char* TEXTS[4][T_COUNT] = {
     {"Bug Fixes", "Off", "On", "Race Music After Quitting",
      "Quitting the hoverboard race from its results brings the planet's music back (the original keeps the race's).",
      "Hydrodisplacer Faucets",
-     "Ratchet no longer slips off a Hydrodisplacer faucet when he steps onto it from some sides (the water then stayed)."},
+     "Ratchet no longer slips off a Hydrodisplacer faucet when he steps onto it from some sides (the water then stayed).",
+     "Hologuise at the Race",
+     "Starting Rilgar's hoverboard race in the Hologuise keeps Ratchet on the board (the original takes him off it).",
+     "Final Boss Music",
+     "The final boss's own music starts in the fight, as on the PAL discs (on the American one Veldin's music goes on).",
+     "Distant Enemies",
+     "Enemies seen far away (widescreen, level of detail) keep moving, instead of freezing until you come near."},
     {"Fehlerkorrekturen", "Aus", "An", "Rennmusik nach Abbruch",
      "Wer das Hoverboard-Rennen bei den Ergebnissen beendet, hoert wieder die Musik des Planeten (im Original laeuft die "
      "Rennmusik weiter).",
      "Hydrobeamer-Haehne",
      "Ratchet rutscht nicht mehr von einem Hahn des Hydrobeamers, wenn er ihn von manchen Seiten betritt (das "
-     "Wasser blieb dann)."},
+     "Wasser blieb dann).",
+     "Holo-Tarnung beim Rennen",
+     "Wer Rilgars Hoverboard-Rennen in der Holo-Tarnung startet, bleibt auf dem Board (im Original verliert Ratchet es).",
+     "Musik beim Endgegner",
+     "Im Endkampf beginnt dessen eigene Musik, wie auf den PAL-Discs (auf der US-Disc laeuft Veldins Musik weiter).",
+     "Ferne Gegner",
+     "Weit entfernt sichtbare Gegner (Breitbild, Detailstufe) bewegen sich weiter, statt stillzustehen."},
     {"Correcciones", "No", "Si", "Musica tras abandonar la carrera",
      "Abandonar la carrera de aerotabla desde sus resultados devuelve la musica del planeta (el original deja la de la "
      "carrera).",
      "Grifos del Hidrodesplazador",
-     "Ratchet ya no se cae de un grifo del Hidrodesplazador al subir desde algunos lados (el agua se quedaba)."},
+     "Ratchet ya no se cae de un grifo del Hidrodesplazador al subir desde algunos lados (el agua se quedaba).",
+     "Holodisfraz en la carrera",
+     "Empezar la carrera de Rilgar con el holodisfraz mantiene a Ratchet en la aerotabla (el original lo baja).",
+     "Musica del jefe final",
+     "En el combate final suena su propia musica, como en los discos PAL (en el americano sigue la de Veldin).",
+     "Enemigos lejanos",
+     "Los enemigos que se ven a lo lejos (panoramico, nivel de detalle) siguen moviendose, sin quedarse quietos."},
     {"Correzioni", "No", "Si", "Musica dopo l'abbandono",
      "Abbandonando la gara di hoverboard dai risultati torna la musica del pianeta (l'originale lascia quella della gara).",
      "Rubinetti dell'Idrosostitutore",
-     "Ratchet non scivola piu' da un rubinetto dell'Idrosostitutore salendoci da certi lati (l'acqua allora restava)."},
+     "Ratchet non scivola piu' da un rubinetto dell'Idrosostitutore salendoci da certi lati (l'acqua allora restava).",
+     "Olomaschera in gara",
+     "Iniziando la gara di Rilgar con l'Olomaschera Ratchet resta sull'hoverboard (l'originale lo fa scendere).",
+     "Musica del boss finale",
+     "Nello scontro finale parte la sua musica, come nei dischi PAL (in quello americano resta quella di Veldin).",
+     "Nemici lontani",
+     "I nemici visibili da lontano (schermo largo, livello di dettaglio) si muovono, invece di restare fermi."},
 };
 
 // The fixes, one row each (in their numbers' order): its number, its preferences key, its name and help texts
@@ -79,6 +106,9 @@ struct Fix {
 constexpr Fix FIXES[] = {
     {BUG_FIX_RACE_MUSIC, "bugfix_race_music", T_RACE_MUSIC, H_RACE_MUSIC},
     {BUG_FIX_FAUCET_RIDE, "bugfix_faucet_ride", T_FAUCET_RIDE, H_FAUCET_RIDE},
+    {BUG_FIX_HOLOGUISE_STATE, "bugfix_hologuise_state", T_HOLOGUISE, H_HOLOGUISE},
+    {BUG_FIX_BOSS_MUSIC, "bugfix_boss_music", T_BOSS_MUSIC, H_BOSS_MUSIC},
+    {BUG_FIX_FAR_MOBYS, "bugfix_far_mobys", T_FAR_MOBYS, H_FAR_MOBYS},
 };
 constexpr uint32_t FIX_COUNT = sizeof(FIXES) / sizeof(Fix);
 static_assert(FIX_COUNT <= 10 && ROW_HELP + FIX_COUNT * 4 <= ROWS && ROWS + (FIX_COUNT + 1) * 0x18 <= STRINGS,
@@ -219,9 +249,7 @@ uint32_t bug_fixes_text(int32_t id) {
     const int32_t i = id - TEXT_FIRST;
     if (i < 0 || i >= T_COUNT || g_advanced_disabled) return 0;
     const uint32_t at = STRINGS + static_cast<uint32_t>(i) * STRING_SIZE;
-    char* p = static_cast<char*>(ee_ram_ptr(at));
-    std::strncpy(p, texts()[i], STRING_SIZE - 1);
-    p[STRING_SIZE - 1] = 0;
+    ee_put_text(at, texts()[i], STRING_SIZE);
     return at;
 }
 
@@ -243,25 +271,36 @@ bool bug_fixes_settings_dpad(uint32_t w, uint32_t e, uint32_t pressed) {
 // orig: (none) — enhancement (bug_fixes.h)
 void bug_fixes_race_quit() {
     if (lw(0x0015ed84) != 5 || !bug_fix_on(BUG_FIX_RACE_MUSIC)) return;  // (Rilgar's race alone changes the music)
-    ril_28f5c8_l5(0, 8, 0, 0, 0, 0, 0, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    music_track_request(0, 8);  // (Rilgar's L5:0x0028f5c8)
     std::printf("[bug-fixes] race quit: the level's music back (track 0 over 8)\n");
 }
 
 // orig: (none) — enhancement (bug_fixes.h)
 void bug_fixes_faucet_ride() {
-    constexpr uint32_t P = 0x0013f350u;  // the hero (g::PLAYER)
-    const int32_t st = lw(P + 0x2084);
+    const int32_t st = hero_view().state;
     if (st < 0x38 || st > 0x3a) return;
-    const uint32_t m = lwu(P + 0x2fc);  // the moby he stands on: the faucet while he rides it
+    const uint32_t m = hero_view().word_2fc.as<uint32_t>();  // the moby he stands on: the faucet while he rides it
     if (m == 0 || lh(m + 0xa6) != 0x155 || !bug_fix_on(BUG_FIX_FAUCET_RIDE)) return;
     // on each axis: on the origin, or close to it on the side away from zero, the hero is put one step short of it on
     // the side toward zero (the ride's pull, rounded toward zero, stops there)
     for (uint32_t k = 0; k < 2; ++k) {
-        const float o = lwc1(m + 0x10 + k * 4), p = lwc1(P + 0x80 + k * 4);
+        const float o = lwc1(m + 0x10 + k * 4), p = hero_view().pos[k];
         if (o == 0.0f || !(std::fabs(p) >= std::fabs(o)) || std::signbit(p) != std::signbit(o) || std::fabs(p - o) > 0.01f)
             continue;
-        swc1(P + 0x80 + k * 4, std::nextafter(o, 0.0f));
+        hero_view().pos[k] = std::nextafter(o, 0.0f);
     }
+}
+
+// orig: (none) — enhancement (bug_fixes.h)
+bool bug_fixes_boss_music_zone(const Vec4& at, const Vec4& hero, Vec4& local) {
+    // the zone's place in the North American data (emitter 62's +0x40), and the PAL discs' place and inverse matrix (+0x50)
+    if (lw(0x0015ed84) != 18 || at.x != u2f(0x440563a2u) || at.y != u2f(0x441da657u) || !bug_fix_on(BUG_FIX_BOSS_MUSIC)) return false;
+    const float x = hero.x - u2f(0x43f916b8u), y = hero.y - u2f(0x4417f658u), z = hero.z - u2f(0x42db513du);
+    local.x = x * u2f(0xbef9dbd6u) + y * u2f(0xbf5f727cu);
+    local.y = x * u2f(0x3dae6f51u) + y * u2f(0xbd430d97u);
+    local.z = z * u2f(0x3de95e52u);
+    local.w = 0.0f;
+    return true;
 }
 
 }  // namespace rac1

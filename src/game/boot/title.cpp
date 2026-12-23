@@ -2,6 +2,8 @@
 // image, see front_image.h) ported at its own addresses (`// orig: front:0x...`); the engine code
 // it shares with the levels is the ports' (src/game/ovl) relocated onto the boot module. The
 // addresses below are the boot module's.
+#include <host/menu_pointer.h>  // (enhancement: the mouse in the menus)
+#include <game/camera/cameras.h>
 #include <game/enhance/mods_menu.h>
 #include <game/boot/title.h>
 
@@ -27,6 +29,7 @@
 #include <game/render/render_toggles.h>
 
 #include <game/ovl/ovl_reloc.h>
+#include <game/sound/sound_slots.h>
 namespace rac1 {
 
 int32_t g_title_attract = 0;
@@ -36,7 +39,6 @@ namespace {
 constexpr uint32_t TOC = 0x00137b80;
 constexpr FrConst<0x0018cb20u> SCENE{};   // the scene (cutscene) state (the overlays' 0x16c860)
 constexpr FrConst<0x0015f604u> MODE{};    // the game mode (the overlays' 0x15f5c4)
-constexpr uint32_t SLOTS = 0x0013e550;   // the sound slots (0x70 each)
 }  // namespace
 
 // Whether the sound slot `handle` still plays the title's sound `snd` (its id +0x7e is the sound
@@ -44,9 +46,9 @@ constexpr uint32_t SLOTS = 0x0013e550;   // the sound slots (0x70 each)
 // orig: front:0x001eb740
 int32_t title_sound_alive(int32_t handle, int32_t snd) {
     if (handle < 0) return 0;
-    const uint32_t r = static_cast<uint32_t>(handle) * 0x70 + SLOTS;
-    if (lh(r + 0x7e) != snd + lw(FR(0x0015f5b4))) return 0;
-    if (static_cast<uint32_t>(lbu(r + 0x74) - 1) < 2) return 1;
+    const SoundSlotView& r = sound_view().slots[handle];
+    if (r.index != snd + lw(FR(0x0015f5b4))) return 0;
+    if (static_cast<uint32_t>(r.state - 1) < 2) return 1;
     return 0;
 }
 
@@ -58,9 +60,9 @@ int32_t title_sound_play(int32_t idx, uint32_t a1, uint32_t a2) {
     if (!(s0 < lw(FR(0x0015f630)))) return -1;
     const int32_t slot = sound_start(lwu(FR(0x0015f634)) + static_cast<uint32_t>(s0) * 32, a1, a2, 0, 0x400);
     if (slot >= 0) {
-        const uint32_t r = static_cast<uint32_t>(slot) * 0x70 + SLOTS;
-        sh(r + 0x7e, static_cast<uint32_t>(s0));
-        sw(r + 0x88, a2);
+        const SoundSlotView& r = sound_view().slots[slot];
+        r.index = static_cast<uint32_t>(s0);
+        r.moby = a2;
     }
     return slot;
 }
@@ -109,22 +111,21 @@ void title_camera() {
     const uint32_t k = lwu(SCENE + 0x54) + static_cast<uint32_t>(lw(SCENE + 0x38)) * 0x20;
     swc1(FR(0x0018cdb0), u2f(0x3f2147aeu));
     projection_setup();
-    lq_sq(FR(0x00187080), k);
+    camera_view().position.copy_from_ee(k);
     const uint32_t m = ee_stack_alloc(0x40);
     vu0_unit_matrix(M(m));
     vu0_rot_matrix_x(M(m), M(m), lwc1(k + 0x10));
     vu0_rot_matrix_y(M(m), M(m), lwc1(k + 0x14));
     vu0_rot_matrix_z(M(m), M(m), lwc1(k + 0x18));
-    const uint32_t C = FR(0x00186f40u);
-    swc1(C + 0x350, -lwc1(m + 0x20));
-    swc1(C + 0x378, lwc1(m + 0x18));
-    swc1(C + 0x360, -lwc1(m + 0x0));
-    swc1(C + 0x370, lwc1(m + 0x10));
-    swc1(C + 0x354, -lwc1(m + 0x24));
-    swc1(C + 0x364, -lwc1(m + 0x4));
-    swc1(C + 0x374, lwc1(m + 0x14));
-    swc1(C + 0x358, -lwc1(m + 0x28));
-    swc1(C + 0x368, -lwc1(m + 0x8));
+    camera_view().rows.r0.x = -lwc1(m + 0x20);
+    camera_view().rows.r2.z = lwc1(m + 0x18);
+    camera_view().rows.r1.x = -lwc1(m + 0x0);
+    camera_view().rows.r2.x = lwc1(m + 0x10);
+    camera_view().rows.r0.y = -lwc1(m + 0x24);
+    camera_view().rows.r1.y = -lwc1(m + 0x4);
+    camera_view().rows.r2.y = lwc1(m + 0x14);
+    camera_view().rows.r0.z = -lwc1(m + 0x28);
+    camera_view().rows.r1.z = -lwc1(m + 0x8);
     ee_stack_free(0x40);
 }
 
@@ -134,9 +135,9 @@ void title_camera() {
 // 0x47 / 0x4e of the next primitives. (The levels' 0x23d968 with the boot module's variant.)
 // orig: front:0x001e9ab8
 void title_sky() {
-    ovl_28b680_tr(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);       // (front: 0x22b4c8)
-    front_sky_shells_tr(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);  // (front: 0x22ae70)
-    ovl_28b710_tr(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);       // (front: 0x22b558)
+    ovl_28b680_tr();        // (front: 0x22b4c8)
+    front_sky_shells_tr();  // (front: 0x22ae70)
+    ovl_28b710_tr();        // (front: 0x22b558)
     sub_002a0ba8(0x47, 0x5360b);
     // (or a1, v0, a1: the sign-extended arithmetic shift of the word, ORed with 0x01000000)
     sub_002a0ba8(0x4e, 0x01000000ull | static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(lw(0x0015ee88)) >> 13)));
@@ -201,6 +202,7 @@ void title_update() {
             const float c = cos_vu(int_to_float(k) * u2f(0x3dd67750u) + u2f(0xc0490fdbu));
             sw(FR(0x0015ef54), static_cast<uint32_t>(float_to_int(c * 32.0f) + 0x60));
         }
+        menu_pointer::screen_frame(0x800);  // enhancement: a click is Start
         if ((lwu(0x0013c940 + 0x1a4) & 0x840) != 0) title_menu_open();
         sound_frame();
     } else if (mode == 3) {

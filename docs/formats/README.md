@@ -83,6 +83,264 @@ included. See [Rendering](../rendering.md).
 `world_mrp.cpp` also holds the CPU reference of the world programs' math, which the GPU's output is
 checked against.
 
+## The level cache
+
+The level cache is the project's own container for data the port reads out of a level's files once and
+then loads from the cache: tables, and later other structures. It is made from the player's own disc,
+never shipped and never in the repository. Library: [`level_cache`](../../src/formats/level_cache.h);
+test: `tests/unit/level_cache_test.cpp` (built with the developer's tests, `RAC1_UNIT_TESTS`, which is
+on when `RAC1_ORACLE` is). One chunk is defined so far, the tables chunk (below); the game makes and checks it,
+and the game reads the tables TALK, CLSR, CAMT and HNDL from it (`src/game/ovl/cached_tables.h`, `RAC1_CACHE_TABLES`);
+the save lists and GIFT are still read from the game's memory.
+
+**Files.** One file per planet, `<cache folder>/planetNN.r1lc` (`NN` the level, 00 to 18), and
+`boot.r1lc` for the boot module. The folder is given by the caller (`level_cache::file_path`); the game's
+is `generated/level_cache/` in the data folder (`RAC1_ASSETS`, [Setup](../setup.md#where-the-data-goes)).
+
+**Layout.** Little-endian throughout. Every field is written and read one byte at a time, so the same
+file is read the same way on little-endian and big-endian hosts.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0x00 | 4 | magic, the characters `R1LC` |
+| 0x04 | u16 | format version: 1 |
+| 0x06 | u16 | flags: none are defined in version 1, so 0 |
+| 0x08 | 16 | the disc's serial (`SCUS-97199`), ASCII, padded with zeros |
+| 0x18 | u8 | the disc's region: 0 unknown, 1 NTSC-U, 2 PAL, 3 NTSC-J |
+| 0x19 | 3 | zero |
+| 0x1c | 20 | the sources' fingerprint (below) |
+| 0x30 | u32 | the number of chunks (at most 1024) |
+| 0x34 | u32 | the file's size in bytes |
+| 0x38 | u32 | zero |
+| 0x3c | u32 | CRC-32 of bytes 0x00 to 0x3b, then of the whole chunk table |
+
+The chunk table follows at 0x40, 20 bytes per chunk:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0x00 | u32 | the chunk's id: four characters, the first in the low byte, so a hex dump shows `TABL` |
+| 0x04 | u16 | the chunk's own version, set by the code that makes it |
+| 0x06 | u16 | zero |
+| 0x08 | u32 | the offset in the file, a multiple of 16 |
+| 0x0c | u32 | the size in bytes |
+| 0x10 | u32 | CRC-32 of the chunk's bytes |
+
+After the table come zeros up to the next multiple of 16, then the chunks themselves: in table
+order, each starting at a multiple of 16, with zeros between them. The file ends with the last byte
+of the last chunk. Version 1 is not compressed. The CRC is the common CRC-32: polynomial 0xedb88320,
+reflected, the same as zlib's `crc32`.
+
+**The fingerprint** is SHA-1 over the files the chunks were made from, read through the disc reader
+(so a mod that replaces one of those files also changes the fingerprint). For each source, in a fixed
+order, the hash takes: the length of its name (u32), its name, its size (u64), then its bytes. In
+Python:
+
+```python
+h = hashlib.sha1()
+for name, data in sources:
+    h.update(struct.pack("<I", len(name)) + name + struct.pack("<Q", len(data)) + data)
+```
+
+The code that makes a chunk decides which sources go in: the boot executable and the level's files.
+SHA-1 is used because the setup already uses it for every disc file (`layout.txt`). It is a check
+that the inputs are the same, not a security measure.
+
+**Rebuild, never patch.** A cache file is never changed in place or upgraded. The reader rejects a
+file if anything does not match, and the file is then made again from the disc. The reasons are: the
+file is missing or cannot be read; it is shorter or longer than its header says; it has the wrong
+magic; it has an older or newer format version, or a flag this build does not know; the table is out
+of order or misaligned, has duplicate ids or nonzero reserved bytes, or has a chunk that runs past
+the end; a CRC does not match; the file was made from another disc (serial or region) or from other
+sources (fingerprint); or a chunk the caller needs is missing or has another version. The reader
+always gives the reason in plain words. Writing is atomic: the file is written to `<name>.tmp` in the
+same folder and then renamed over the old one, the same way the saves are written, so a crash never
+leaves half a file.
+
+**Reading.** `open` reads only the header and the chunk table, which is at most 20 KB. Each chunk is
+then read separately into the caller's buffer, and its CRC is checked. The reads are in file order,
+and the whole file is never held in memory, which suits low-memory consoles. A file that is already
+in memory (a buffer, or a mapping through `io/mapped_file.h`) can be opened from there, and its
+chunks can be used in place. The bytes between chunks are not covered by any CRC and are not
+checked.
+
+### The tables chunk
+
+The tables chunk (`TABL`, version 1) holds the static tables of a planet's overlay: the level's own build
+of the engine, which every level carries inside its data file, linked at its own addresses. The ports
+name its objects by Veldin's addresses (level 0, North American disc) and translate them onto the
+level's with the overlay maps (`OV()`, `src/game/ovl/ovl_reloc.h`). A table belongs here when the game
+reads it and never writes it after the overlay is loaded, except for words the table lists as run-time
+state. Library: [`overlay_tables`](../../src/formats/overlay_tables.h) (the layout);
+`src/game/level/level_cache_load.cpp` (the disc reads, the translation, the files, the checks).
+
+The tables in version 1, by Veldin's address:
+
+| Id | Veldin | Extent on a level | Row | Run-time words | Read by |
+|---|---|---|---|---|---|
+| `SAVG` | 0x1845c0 | 16-byte rows up to and with the one whose first word is 0 | 16 | +0xc of each row | the save's game list: the memory card code, the level slots |
+| `SAVL` | 0x1848c0 | the same | 16 | +0xc of each row | the save's level list |
+| `TALK` | 0x1c44b8 | 0x50 bytes (one word per level, 0 to 0x13) | | | the talkers' ranges: talk, level change, level setup |
+| `GIFT` | 0x1609a0 | 0x10 bytes | | | the GIF tag of the sparkles' and screen quads' packets |
+| `CLSR` | 0x1ea300 | the whole overlay section that starts there (rows up to a -1 key) | 12 | | the classes' update functions |
+| `CAMT` | 0x1ea880 | the same | 0x14 | | the camera types |
+| `HNDL` | 0x1ea980 | the same | 8 | | the records' handlers |
+
+The item table (0x179ac0) is not here: the game writes its +0x20 words while it is played.
+
+A table's place on a level is the overlay maps' translation of its Veldin address (on another region's
+disc, that disc's maps). A table of fixed size, or of rows, is kept only when its last word translates
+to its first word's place plus its size (the maps place it as one piece) and it lies inside one section
+of the overlay; a section table only when the translation gives that section's first address. A table
+that cannot be placed is left out (the maker prints why). The bytes are the overlay's, little-endian as on
+the disc, after the overlay load's own changes: on a disc whose boot executable moved (the PAL disc
+2.00), the words that point into it are taken back to the North American addresses, as the load does
+(the region table's `ptr` lines).
+
+| Offset | Size | Field |
+|---|---|---|
+| 0x00 | u32 | the level whose overlay the tables come from (0 to 18) |
+| 0x04 | u32 | the number of tables, n |
+| 0x08 | u32 | the tables' bytes in all |
+| 0x0c | u32 | zero |
+| 0x10 | 32 × n | per table: u32 id (four characters, as chunk ids), u32 Veldin's address, u32 the level's address, u32 size, u32 offset of its bytes from the chunk's start (a multiple of 16), u32 row size (0: not rows), u32 run-time words (bit k: word k of each row), u32 zero |
+
+The bytes follow, each table at a multiple of 16, with zeros between.
+
+**Its sources.** The file's fingerprint is made from two sources, in this order:
+
+1. `files/<boot executable>` (`files/SCUS_971.99`, `files/SCES_509.16`): the boot executable, which tells
+   one build of a region from another (PAL 1.00 from 2.00);
+2. `levels/levelNN/data.wad`: the level's data file, which holds its overlay.
+
+Each source's name is its path in the disc folder's `layout.txt`, and its bytes are its layout lines:
+for each piece of the file, its offset in the file (u64), its size (u64) and its SHA-1 (20 bytes), as
+`layout.txt` gives them. No file is read again to make the fingerprint. When a mod gives that file in
+place of the disc's, the source is `mod:` and the path, and its bytes are the file's size (u64) and the
+mod file's last write time (u64). Without `layout.txt` (the disc read from its image), no cache is made.
+
+**When it is made and checked.** The setup's `--step cache` makes every planet's file (`--force`: also
+those that load fine); and at each level's start (after its setup), the game loads the planet's file and
+makes it again from the disc when it is missing or does not match: its stamp (the serial, the region,
+the fingerprint, from the cheap inputs above), its chunk version, its CRCs, or the place of a table
+(the overlay maps made again). Making one planet's file reads its overlay once (about 1.5 MB) and takes 1 to 4
+milliseconds (about 12 for the first, which reads `layout.txt`); the file is 2.9 to 4 KB. `RAC1_LEVEL_CACHE=0` turns all of it off;
+`RAC1_CACHE_VERIFY=1` compares every table with the game's memory at each level's start
+([Environment variables](../env-vars.md)). Oracle batch 542 checks the chunk against the game's memory
+on every level.
+
+## The saves (`.r1s`)
+
+The `.r1s` file is the port's own save: one file per save slot, holding everything the game's save on a
+memory card holds (the game block and the 20 level blocks) and everything the port keeps beside it in
+`save<N>.pc` (the settings, the level mods', the sessions', the plugins' and the quick rings' items).
+Library: [`save_r1s`](../../src/formats/save_r1s.h), which also reads and writes the game's own
+`save<N>.bin` and the port's `save<N>.pc`, into and out of the same set of records; test:
+`tests/unit/save_r1s_test.cpp` (`RAC1_UNIT_TESTS`; given card folders, `save_r1s_test <folder>...` also
+round-trips every save there). The save-item registry ([`save_items`](../../src/game/save/save_items.h))
+gives, for each row of the game's two save lists (from the level cache's tables chunk, SAVG and SAVL, or
+the game's memory), the record's id, size and where its bytes are, and reads and writes them. Nothing in
+the game calls it, or writes or reads `.r1s` files, yet.
+
+**The records.** A record is the game's bytes as they are in its memory (little-endian images), with its
+id and size. The saves of both regions measured so far have the same ids and sizes; the registry still
+takes the lists from the running disc. A big-endian host would swap
+a record's words where the registry gives them a native field, never in the file.
+
+**Layout.** Little-endian throughout, every field written and read one byte at a time; the container is
+the level cache's with a longer header.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0x00 | 4 | magic, the characters `R1SV` |
+| 0x04 | u16 | format version: 1 |
+| 0x06 | u16 | flags: none are defined in version 1, so 0 |
+| 0x08 | 16 | the serial of the disc the save was made with (`SCUS-97199`), ASCII, padded with zeros |
+| 0x18 | u8 | the disc's region: 0 unknown, 1 NTSC-U, 2 PAL, 3 NTSC-J |
+| 0x19 | 3 | zero |
+| 0x1c | 36 | the summary (below) |
+| 0x40 | u32 | the number of chunks (at most 1024) |
+| 0x44 | u32 | the file's size in bytes |
+| 0x48 | u32 | zero |
+| 0x4c | u32 | CRC-32 of bytes 0x00 to 0x4b, then of the whole chunk table |
+| 0x50 | 20 each | the chunk table: u32 id (four characters, the first in the low byte), u16 the chunk's version, u16 zero, u32 offset (a multiple of 16), u32 size, u32 CRC-32 of the chunk's bytes |
+
+The chunks follow in table order, each at a multiple of 16 with zeros between them; the file ends with
+the last chunk's last byte.
+
+**The summary** is what a list of saves shows without reading further, taken from the game block's
+records:
+
+| Offset | Size | Field |
+|---|---|---|
+| +0x00 | i32 | the level (record 0; -1 none) |
+| +0x04 | u32 | the bolts (record 1) |
+| +0x08 | u32 | the time played in frames (record 3) |
+| +0x0c | u32 | the challenge mode (record 2) |
+| +0x10 | 8 | the clock when saved (record 4, as the game keeps it) |
+| +0x18 | u32 | the level mod's id hash (CRC-32 of its `level.id`; 0 none) |
+| +0x1c | u32 | flags: 1 made on a level mod's level, 2 imported from an older save |
+| +0x20 | u32 | zero |
+
+**The chunks** (each of version 1):
+
+| Chunk | Contents |
+|---|---|
+| `CARR` | the game block's records in its order: u32 id, u32 size, the bytes, then the block's own bytes up to the next multiple of 4 |
+| `PLNT` | the 20 level blocks: u32 the level (0 to 19, in order), u32 the record count, the records as in `CARR` |
+| `SETT` | the settings' items (ids below 0x100), and any item whose id no other chunk takes |
+| `LMOD` | the level mods' items (0x200) |
+| `PLUG` | the plugins' items (0x300), each after u32 the plugin's folder name's length and the name, zeros up to a multiple of 4 |
+| `SESS` | the sessions' items (0x201) |
+| `QRNG` | the quick rings' items (0x400) |
+
+An item is u32 id, u32 size, the bytes as `save<N>.pc` has them, zeros up to a multiple of 4. `CARR` and
+`PLNT` are always there, the others only when they hold an item. The game does not clear the bytes that
+pad a record to a multiple of 4 in its blocks, and the block's checksum covers them: `CARR` and `PLNT` keep
+them, so that a `save<N>.bin` written back from a `.r1s` is the same file byte for byte.
+
+**Versions.** A reader refuses, with the reason in plain words, a file of another format version, an
+unknown flag, a bad CRC, an inconsistent table, a `CARR` or `PLNT` chunk of another version or none. A chunk
+it does not know, or a known item chunk of another version, is kept as it is and written again (after the
+known ones) when the save is rewritten. A new item in a chunk needs no new version: items carry their ids.
+The file is written to `<name>.tmp`, the file before it renamed to `<name>.bak` (replacing the older
+`.bak`), then `<name>.tmp` renamed to `<name>`.
+
+**The game's save, `save<N>.bin`.** u32 the game block's size, u32 a level block's size, the game block,
+then the 20 level blocks. A block is u32 its length from +8, u32 its checksum, the records (u32 id, u32
+size, the bytes up to a multiple of 4), and the record (-1, 0). The checksum is the game's 16-bit CRC
+(polynomial 0x1f45, the register starting at 0xedb88320, each byte shifted in from bit 8, over the
+block's bytes from +8). The library refuses a file whose sizes do not match its header, whose checksum is
+0 or wrong (the game refuses the slot), or whose records run past their block.
+
+**Importing an older save** (the rule an importer follows with the library's checks; the game has none
+yet). A slot's `save<N>.bin` (with its `save<N>.pc` when there is one) becomes a `.r1s` only when every block is right: the two sizes, each checksum, each block's records and end record;
+a single bad block imports nothing and says why. The records go to `CARR` and `PLNT` as they are, the
+`.pc` items to their chunks, the summary's imported flag is set, and the older files are left as they are.
+Written back, the `.bin` is the same file byte for byte, and the `.pc` has the same items (the level mods'
+and the sessions' items may come in another order).
+
+## PS2 memory cards
+
+`src/formats/ps2_card/` (namespace `ps2_card`; it names no game and never looks inside a file) moves files on three
+kinds of card through one interface (`card.h`: list, stat, read, write whole, make a directory, remove):
+
+- **a raw card image** (`card_image.h`): the 8 MB card's 16,384 pages, each 512 bytes and 16 spare bytes holding the
+  error-correcting code of its four 128-byte chunks (`ecc.h`); the superblock, the indirect FAT clusters, the FAT, the
+  directories' 512-byte entries. Opening checks the superblock, the size, the FAT's place, every chain it follows; a
+  write checks the room first (nothing changes when it does not fit) and gives every page it writes its code. The
+  image is held in memory and **never written in place**: `save` writes `<image>.tmp`, renames the old image to
+  `<image>.bak`, then the new one over it. An image without spare bytes (512 bytes a page) is read and written alike.
+- **an emulator's folder card** (`folder_card.h`): a host folder standing for a whole card, each directory a
+  sub-folder and each file a host file, with the emulator's metadata beside them: `_pcsx2_superblock` (the card's
+  first 8 KB erase block, present when the card is formatted), and in each directory `_pcsx2_index` (YAML: per file its
+  `order` and its creation and modification times as seconds since 1970, the card's dates read as UTC; the
+  directory's own times under `$ROOT`). The library writes the default modes only, refuses names the emulator would
+  change on the host and files in the card's root (the emulator ignores them), and counts the room as an image does.
+- **a product directory** (`product_dir.h`): a plain host folder laid out as a card's root, the port's own card folder.
+
+Host files are written to `<name>.tmp` and renamed over the old ones. The library's tests (`tests/unit/ps2_card_test`)
+check its image code against a real card image when one is given, and its folder card against a card image.
+
 ## Decoders kept but not used
 
 [`level_collision`](../../src/formats/level_collision.h) (the collision tree),

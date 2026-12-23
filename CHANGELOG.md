@@ -3,9 +3,81 @@
 What changed in each release. Releases are source only: you build the game with `./setup.sh`
 (`setup.cmd` on Windows) from your own disc. Issue numbers refer to this repository's issues.
 
-## Unreleased
+## 0.9.0 (not released yet)
+
+The game now runs on [rac-engine](https://github.com/RAC-Native/rac-engine), the engine shared by the native ports of
+Ratchet & Clank 1, 2 and 3 (the git submodule `engine/`; a zip download fetches it at setup), and it can be played
+together, on one computer and online. Install and update it with the
+[RAC Native Launcher](https://github.com/RAC-Native/rac-native-launcher): from 0.9 the old `rac1-launcher` files are no
+longer attached to the releases. A 0.8 launcher still updates the game, but not itself.
+
+### Multiplayer (new)
+- **Play together, up to four players**: in split screen on one computer, on your local network, or over the internet.
+  **Multiplayer** on the main menu: **Online** (Host, then a New Game or a save; or Join) or **Local** ([guide](docs/multiplayer.md)).
+- **Three modes.** **Co-op**: one world and one planet at a time, the same progress, weapons, ammo and bolts (each player
+  keeps their own health). **Shared**: the progress is shared (gold bolts, planets, gadgets, skill points) and each player
+  goes where they like, with their own pause menu and Vendor. **Separate**: each keeps their own game, and sees the others in
+  the player list.
+- **Finding a game**: games on your network and the open games online are listed (the host can keep a game to Friends only);
+  a code joins through a relay when two computers cannot reach each other directly. Every player needs the same version.
+- **Joining and leaving at any time**: a newcomer waits for the end of a scene, gets the world as it is and plays at once;
+  a player who leaves can keep their progress.
+- **A chat in the game** (T, or Select held for the large window), the same box everywhere online.
+- **The story in two**: Giant Clank is boarded by one player at a time, and so is each Co-op weapon; a player held by another's
+  scene rides its moving platform (#202); each player has their own camera and control options, and hears the sounds near them.
+
+### Skins
+- **Skins for Ratchet**: Pseudo-Rivet, Toasty and Faded, by Anya-Thoughtmane, in the new Options > Skins page (title and pause, HD Menus
+  and original lists). Ratchet stands beside the choice in the pause menu and wears it at once. Each local player has a choice of their
+  own; in split screen and online the players without one get different skins, and the others see yours. The original look stays the
+  default when playing alone. The skins are recipes over the textures of your own disc: no texture of the game is in the repository
+  ([details](docs/settings.md#skins)).
+
+### Menus
+- **Grid Menu** (Options > Display) only chooses the Options page as a grid or as the original list. The new pages (Controls,
+  Display, Graphics, Gameplay) are always used, and the list reaches all of them.
+- **HD Menus** matches the name in RAC2 and RAC3. The switch covers Display and Graphics. Both layouts keep the original equipment icons. Existing `grid_menus` preferences are preserved.
+- **The new grid menus are on by default** in Options > Display > HD Menus (On, Off for
+  the original lists; after a restart). It was a row of Advanced on the title screen, off by default: that old setting is
+  ignored, so everyone starts on the grids ([details](docs/options-ui.md)).
+- **The grid menus in multiplayer too**: the pause menu of a split screen's players, of Shared rooms and of Co-op online now has
+  the grids instead of the original lists. Online every machine follows the host's choice, taken when the session starts.
+
+- **One chat everywhere online**: the HD box at the window's resolution in the play, the loads, the lobby and the movies, whatever
+  menus you or the host use. The older chat in the HUD and the low resolution one in the movies are gone.
+- **The large chat window stays open** after a message is sent: Esc or Triangle closes it. Older messages scroll with the mouse
+  wheel and the right stick too.
+- **The chat in the play**: a tap on T writes under the small box at the bottom left; T (or Select) held opens the large window, now
+  without the darker area behind it. "+ Chat" shows only with the small box. Esc or Enter in the chat no longer opens the pause menu.
+
+### Controls
+- **The mouse works in the menus.** The main menu, the pause menu and its pages, Options, the save slots and the Vendor: the
+  item under the pointer is chosen, the left button confirms, the right one goes back, the wheel moves along the list, a
+  volume's bar can be dragged, and the lines that name a button ("X Select", "Exit") can be clicked. The pointer, in the
+  menus' colours, shows when the mouse moves and hides when a key or a pad is used. The mouse is no longer captured while a
+  menu is open; the game takes it back when the menu closes ([details](docs/menu-mouse.md)).
+- **Options > Controls > Controller: choose which gamepad plays.** With two pads connected (an Xbox pad left on beside a
+  DualSense) the game merged them and could not be told to use one. Auto (the default) works as before; left / right pick one
+  connected pad, Cross waits for a press on the pad you want. Two pads of the same model are told apart. The choice is kept
+  (`pads.txt` beside controls.txt); a chosen pad that is unplugged shows "not connected" and the others play until it is back.
 
 ### Graphics
+- **Per-Pixel Lighting** (Options > Graphics, with Graphics: Enhanced): the light turns smoothly over characters,
+  enemies, weapons, vehicles and the world instead of showing their triangles. The game's own lights and colours, worked out on
+  each pixel. On in the presets Medium and High; settings already saved keep it off until you choose a preset or turn it on
+  ([details](docs/lighting.md#per-pixel-lighting)).
+- **Clank and his packs in polished metal**, with Per-Pixel Lighting and Surface Detail on: they mirror the sky and the ground of
+  the level; painted parts keep their colour ([details](docs/materials.md)).
+- **Ratchet's Fur** (Options > Graphics, with Graphics: Enhanced): short, fine fur on Ratchet's ears, head, body and tail, seen
+  when the camera is close. His textures and his look stay the same. On in the presets Medium and High; settings already saved
+  keep it off until you choose a preset. OpenGL and Vulkan only for now ([details](docs/enhancements.md)).
+- **True black where the game draws nothing.** The frame was cleared to a dark navy (5, 5, 10 of 255), a leftover of the
+  first host renderer: the bars around a picture narrower than the window, the frames between two screens and any gap showed it,
+  lit on an OLED where RAC2, RAC3 and the movies are off. It is black (0, 0, 0) now, in OpenGL, Vulkan and Metal, and behind a
+  level with no sky yet; the render scale's
+  target comes from the engine (rac-engine's same fix).
+- **Options > Display > Renderer: DirectX 12, on Windows (in testing).** Beside OpenGL and Vulkan, which stays the default; from the
+  next start. The same picture as Vulkan, slower in heavy levels for now. When it cannot start the game uses Vulkan and the row says so.
 - **Options > Display > GPU: choose the graphics card Vulkan runs on**, for a laptop's integrated and discrete GPU or an
   external one. Automatic (the default) is the best one that works, as before. The choice is kept by name and UUID and takes
   effect at the next start; if that GPU is not there (an unplugged external one) the game starts on Automatic and the log says
@@ -17,6 +89,29 @@ What changed in each release. Releases are source only: you build the game with 
   menu's Rendering tab has the GPU choice too, with "In use: <GPU>" and a Restart now button.
 
 ### Fixes
+- **Thin stripes on the ground in close-ups with Lighting: High** (seen in Novalis' opening scene) are gone: the shadows of
+  low shrubs were striping it.
+- **Modern shadows no longer draw from outside their buffer** (#210; the likely cause of the GPU resets on a Radeon RX 5700 XT, not
+  yet confirmed by the reporter). The objects out of view that still cast a shadow kept their place in a list that is made anew
+  when a weapon is taken in hand or a vendor opens. Radeon RX 5000 cards can hang on such a draw. They are now forgotten with the
+  list, and the shadow pass refuses a draw outside it.
+- **The Hologuise trick at Rilgar's race works again** (#193). Starting the hoverboard race in the Hologuise took
+  Ratchet off the board in the original game; the 1.02 Gameplay option (on by default) kept him on it, which closed the
+  trick. That change is now its own row, **main menu > Options > Bug Fixes > Hologuise at the Race**, off by default:
+  the original behaviour unless you turn it on.
+- **New row: Options > Bug Fixes > Final Boss Music** (off by default). With the North American disc's data the last fight's own
+  song never starts and Veldin's music goes on (the zone that starts it sits on the wrong edge of the first arena; both
+  PAL discs moved it). With the row on, the PAL zone is used.
+- **The credits show their pictures again** (#156): they were drawn as text on black, in OpenGL and Vulkan.
+- **Options > Bug Fixes: Distant Enemies** (#192; off by default). In widescreen, or with a higher Level of Detail, enemies can be
+  seen further away than the game updates them: they stood still, and one hit from afar stayed half way through its death until
+  the camera came near. With the row on, what is seen keeps moving.
+- **Modern lighting: scenery at the edge of the screen is no longer lit twice** by an explosion's or a shot's light while the point
+  lights are drawn per pixel, and scenery that stands in view but that the game does not draw there (its area is not seen) casts
+  its shadow again.
+- **Vulkan: the terrain's points are placed exactly as the game's on AMD's Mesa driver (RADV).** The terrain's compute shader took
+  its rounding from a fused multiply-add, which that driver makes a multiply and an add: nearly every vertex came out slightly
+  off (hundredths of a unit at most in the ones looked at). It is now done with integers, the same on every GPU. OpenGL was right.
 - **Water Reflections Medium: no more bright, flickering patches on the far sea** (#176), Pokitaru's most of all. The planar
   view's sky keeps the last sky layer's alpha (0 over the haze above the horizon, partial between the clouds), so the water took
   the reflected sky there as nothing and added it over the cube map: an over-bright band with a hard edge that changed with the
@@ -59,6 +154,13 @@ What changed in each release. Releases are source only: you build the game with 
   plain path such as `C:\Games\rac1-native`. The build tools live in the game's folder and CMake could not read their
   certificates from such a path: the build failed after the tools' download with "error adding trust anchors from
   file".
+
+### Known issues
+- **Leaving during a planet change** (multiplayer): the player who leaves plays on alone with the host's data, and a quick
+  rejoin can cause a brief desync that repairs itself.
+- The DualSense over Bluetooth fix on Windows (#191) and the Radeon RX 5700 XT fix (#210) wait for a confirmation on the
+  reporters' hardware. DirectX 12 is in testing. Everything else is in the
+  [issues](https://github.com/RAC-Native/rac1-native-game/issues).
 
 ## 0.8.3
 

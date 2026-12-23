@@ -8,7 +8,9 @@
 //
 // EE RAM block LNG (0xfa200..0xfa800): past the Vendor's 0xfa000..0xfa100 (vendor_buy_all.cpp), before the Advanced
 // page's texts at 0xfb000, in the PS2 kernel's first megabyte: nothing of the game or the runtime lives there.
+#include <game/enhance/online_options.hpp>
 #include <game/enhance/language.h>
+#include <game/enhance/ee_text.h>  // (the menus' strings as the PS2's bytes)
 
 #include <game/enhance/advanced.h>
 #include <game/enhance/movie_subtitles.h>
@@ -118,9 +120,7 @@ const char* value_text(uint32_t row) {
 // orig: (none) — enhancement: the string of text `i` (I_...) written and its address returned
 uint32_t string_put(int32_t i, const char* s) {
     const uint32_t at = STRINGS + static_cast<uint32_t>(i) * STRING_SIZE;
-    char* p = static_cast<char*>(ee_ram_ptr(at));
-    std::strncpy(p, s, STRING_SIZE - 1);
-    p[STRING_SIZE - 1] = 0;
+    ee_put_text(at, s, STRING_SIZE);
     return at;
 }
 
@@ -275,7 +275,7 @@ std::string language_prefs_text() {
 
 // orig: (none) — enhancement (language.h)
 void language_game_state_read() {
-    if (g_advanced_disabled) return;
+    if (g_advanced_disabled || online::coupled) return;
     advanced_prefs_load();
     if (g_subtitles >= 0) sb(SUBTITLES, static_cast<uint32_t>(g_subtitles));
 }

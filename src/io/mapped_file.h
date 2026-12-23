@@ -1,42 +1,18 @@
 #pragma once
-// Read-only memory-mapped file. Used by tools that previously read the whole
-// 4 GB ISO into a std::vector (needed > 4 GB RAM).
-
-#include <cstddef>
-#include <filesystem>
-#include <span>
+// src/io/mapped_file.h — forwarding header: MappedFile, a read-only memory-mapped file (the setup's tools, which once read
+// the whole 4 GB ISO into a std::vector), lives in the shared engine now, engine/src/rac/io/mapped_file.h (rac::io,
+// header-only, on rac::platform's map_file; its docs/DESIGN.md section 7), this file's code apart from names. RAC1's code
+// keeps the name rac1::MappedFile through the using-declaration below.
+// (The setup's library, which includes it, has no engine include path: it reaches the header by its place in the submodule,
+// so its flags stay as they were. platform.h as before: rac1::platform.)
+#if __has_include(<rac/io/mapped_file.h>)
+#include <rac/io/mapped_file.h>
+#else
+#include "../../engine/src/rac/io/mapped_file.h"
+#endif
 
 #include <platform/platform.h>
 
 namespace rac1 {
-
-class MappedFile {
-public:
-    MappedFile() = default;
-    explicit MappedFile(const std::filesystem::path& path) { open(path); }
-    MappedFile(const MappedFile&) = delete;
-    MappedFile& operator=(const MappedFile&) = delete;
-    ~MappedFile() { close(); }
-
-    bool open(const std::filesystem::path& path) {
-        close();
-        return platform::map_file(path, &data_, &size_);  // (mmap; MapViewOfFile on Windows)
-    }
-
-    void close() {
-        if (data_) platform::unmap_file(data_, size_);
-        data_ = nullptr;
-        size_ = 0;
-    }
-
-    const std::byte* data() const { return data_; }
-    std::size_t size() const { return size_; }
-    std::span<const std::byte> span() const { return {data_, size_}; }
-    explicit operator bool() const { return data_ != nullptr; }
-
-private:
-    const std::byte* data_ = nullptr;
-    std::size_t size_ = 0;
-};
-
+using ::rac::io::MappedFile;
 }  // namespace rac1

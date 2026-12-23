@@ -13,6 +13,8 @@ namespace rac1 {
 
 int32_t walker_probe(float up, float down, uint32_t pos, uint32_t self, uint32_t no_moby);  // orig: 0x002583f0
 uint32_t walker_record_step(float scale, uint32_t m, uint32_t rec, uint32_t target, uint32_t out);  // orig: 0x00258b50
+// the same with the target by value (a path's point read through the level data's read API)
+uint32_t walker_record_step_v(float scale, uint32_t m, uint32_t rec, const Vec4& target, uint32_t out);  // orig: 0x00258b50
 
 }  // namespace rac1
 

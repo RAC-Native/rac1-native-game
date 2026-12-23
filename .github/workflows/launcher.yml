@@ -1,12 +1,13 @@
-# The launchers (tools/launcher/, docs/launcher.md): built at each push that changes them, and attached to each release, the one file
-# players download (and which updates itself from the latest release's):
+# The old launchers (tools/launcher/, docs/launcher.md): built at each push that changes them. From 0.9 they are no longer
+# attached to the releases: players get the RAC Native Launcher (https://github.com/RAC-Native/rac-native-launcher). A 0.8
+# launcher keeps updating the game (the release's source zip), not itself. The two files:
 #   rac1-launcher.exe         Windows (.NET Framework 4.8, tools/launcher/windows/)
 #   rac1-launcher-linux-x64   Linux (.NET 8 and Avalonia in the file, tools/launcher/linux/)
 # Their version is the release's (project(... VERSION) in CMakeLists.txt). Each is started once (a smoke test: a
 # launcher that cannot open its window, e.g. a library missing from the Linux file, fails here, not on a player's PC).
 name: launcher
 
-# (only main's pushes, the pull requests into main and the releases)
+# (only main's pushes and the pull requests into main)
 on:
   push:
     branches: [main]
@@ -17,8 +18,6 @@ on:
     branches: [main]
     paths:
       - "tools/launcher/**"
-  release:
-    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -59,6 +58,7 @@ jobs:
           "rac1-launcher.exe SHA-256: ``$h``" >> $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: 5
           name: rac1-launcher-windows
           path: |
             out/rac1-launcher.exe
@@ -110,6 +110,7 @@ jobs:
           echo "rac1-launcher-linux-x64 SHA-256: \`$(cut -d' ' -f1 out/rac1-launcher-linux-x64.sha256)\`" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: 5
           name: rac1-launcher-linux
           path: |
             out/rac1-launcher-linux-x64
@@ -118,6 +119,7 @@ jobs:
         if: always()
         with:
           name: rac1-launcher-linux-screenshot
+          retention-days: 5
           path: launcher-linux.png
           if-no-files-found: ignore
       - name: Attach to the release

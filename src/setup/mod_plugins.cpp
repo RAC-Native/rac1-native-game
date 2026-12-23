@@ -1,6 +1,9 @@
 // See mod_plugins.h. Not a port: our own tool.
 #include "mod_plugins.h"
+#include "mod_cookers.h"
 
+#include <io/asset_paths.h>
+#include <platform/platform.h>
 #include <runtime/kernel/mods.h>
 
 #include <algorithm>
@@ -65,10 +68,98 @@ std::string stamp_hex(uint64_t v) {
     return b;
 }
 
+// the plugins the player allowed: "<folder> <stamp of its sources>" a line (outside mods/: a mod cannot ship its own consent)
+fs::path allowed_list() { return fs::path(io::asset_path("generated/mods")) / "plugins-allowed.txt"; }
+
+std::vector<std::pair<std::string, std::string>> read_allowed() {
+    std::vector<std::pair<std::string, std::string>> out;
+    std::ifstream f(allowed_list());
+    std::string folder, stamp;
+    while (f >> folder >> stamp) out.emplace_back(folder, stamp);
+    return out;
+}
+
+// the folders of mods/ with a plugin/ folder, sorted
+std::vector<std::string> plugin_folders() {
+    std::error_code ec;
+    std::vector<std::string> folders;
+    const fs::path root = mods_dir();
+    if (!fs::is_directory(root, ec)) return folders;
+    for (const auto& e : fs::directory_iterator(root, ec)) {
+        if (!e.is_directory(ec)) continue;
+        const std::string f = e.path().filename().string();
+        if (f.empty() || f[0] == '.' || f[0] == '_' || f.find_first_of(" \t\r\n") != std::string::npos) continue;
+        if (fs::is_directory(e.path() / "plugin", ec)) folders.push_back(f);
+    }
+    std::sort(folders.begin(), folders.end());
+    return folders;
+}
+
 }  // namespace
 
 // orig: (host) see mod_plugins.h
+bool plugin_allowed(const std::string& folder) {
+    const std::string stamp = stamp_hex(mods_plugin_inputs_stamp(mods_dir() / folder));
+    for (const auto& [f, s] : read_allowed())
+        if (f == folder && s == stamp) return true;
+    return false;
+}
+
+// orig: (host) see mod_plugins.h
+bool allow_plugin(const std::string& folder) {
+    std::error_code ec;
+    if (folder.empty() || folder.find_first_of("/\\ \t\r\n") != std::string::npos || !fs::is_directory(mods_dir() / folder / "plugin", ec)) {
+        std::cerr << "[plugin] " << folder << ": no plugin/ folder in mods/" << folder << "\n";
+        return false;
+    }
+    auto list = read_allowed();
+    list.erase(std::remove_if(list.begin(), list.end(), [&](const auto& e) { return e.first == folder; }), list.end());
+    list.emplace_back(folder, stamp_hex(mods_plugin_inputs_stamp(mods_dir() / folder)));
+    fs::create_directories(allowed_list().parent_path(), ec);
+    std::string text;
+    for (const auto& [f, s] : list) text += f + " " + s + "\n";
+    if (!platform::write_file_replace(allowed_list(), text)) {
+        std::cerr << "[plugin] cannot write " << allowed_list().generic_string() << "\n";
+        return false;
+    }
+    std::cout << "[plugin] " << folder << ": its code allowed\n";
+    return true;
+}
+
+// orig: (host) see mod_plugins.h
+std::vector<std::string> plugins_waiting() {
+    std::vector<std::string> out;
+    for (const std::string& f : plugin_folders())
+        if (!plugin_allowed(f)) out.push_back(f);
+    return out;
+}
+
+// orig: (host) see mod_plugins.h: the setup's entry, through the engine's cooker interface (mod_cookers.h)
 bool build_mod_plugin(const std::string& folder, bool force) {
+    std::error_code ec;
+    if (fs::is_directory(mods_dir() / folder / "plugin", ec) && !plugin_allowed(folder)) {
+        std::cout << "[plugin] " << folder << ": its code is not built: you have not allowed it (the setup asks; or rac1-native "
+                     "--setup --allow-plugin " << folder << ")\n";
+        return true;
+    }
+    if (!force && fs::is_directory(mods_dir() / folder / "plugin", ec)) {
+        ModInfo m;
+        m.folder = folder;
+        m.dir = mods_dir() / folder;
+        if (mods_plugin_build_check(m).empty()) {
+            std::cout << "[plugin] " << folder << ": up to date\n";
+            return true;
+        }
+    }
+    rac::content::CookRequest r;
+    r.mod_dir = mods_dir() / folder;
+    r.build_dir = mods_level_build_dir(folder) / "plugin";
+    r.data_root = io::asset_path("");
+    return plugin_cooker().cook(r).ok;
+}
+
+// orig: (host) see mod_plugins.h
+bool build_plugin_now(const std::string& folder) {
     ModInfo m;
     m.folder = folder;
     m.dir = mods_dir() / folder;
@@ -79,10 +170,6 @@ bool build_mod_plugin(const std::string& folder, bool force) {
     std::error_code ec;
     const fs::path src = m.dir / "plugin";
     if (!fs::is_directory(src, ec)) return fail("no plugin/ folder");
-    if (!force && mods_plugin_build_check(m).empty()) {
-        std::cout << "[plugin] " << folder << ": up to date\n";
-        return true;
-    }
     const fs::path out = fs::absolute(mods_level_build_dir(folder) / "plugin", ec);
     const fs::path work = fs::absolute(mods_level_build_dir(folder) / "plugin-build", ec);
     fs::remove_all(out, ec);
@@ -120,19 +207,8 @@ bool build_mod_plugin(const std::string& folder, bool force) {
 
 // orig: (host) see mod_plugins.h
 bool build_mod_plugins(bool force) {
-    std::error_code ec;
-    const fs::path root = mods_dir();
-    if (!fs::is_directory(root, ec)) return true;
-    std::vector<std::string> folders;
-    for (const auto& e : fs::directory_iterator(root, ec)) {
-        if (!e.is_directory(ec)) continue;
-        const std::string f = e.path().filename().string();
-        if (f.empty() || f[0] == '.' || f[0] == '_') continue;
-        if (fs::is_directory(e.path() / "plugin", ec)) folders.push_back(f);
-    }
-    std::sort(folders.begin(), folders.end());
     bool ok = true;
-    for (const std::string& f : folders) ok = build_mod_plugin(f, force) && ok;
+    for (const std::string& f : plugin_folders()) ok = build_mod_plugin(f, force) && ok;
     return ok;
 }
 

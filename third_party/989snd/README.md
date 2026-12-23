@@ -43,6 +43,16 @@ Changes from upstream:
   and `Player::Tick`'s `hp` / `hpMulti` give the same output in float (the voice's products exact, nothing clamped, the
   reverb a second time in float on its own effect area: `StepReverb`'s `hpIn`); the voices' state and the s16 output
   are the same with or without them.
+- `common/synth.*`, `989snd/player.*`, (rac1, testing) net play's view of the game's IOP: `Synth::NetDescribe` (the live
+  voices, the allocator's clock, the voices' slots) and `Player::NetDescribe` (the handlers' clock, each handle with its
+  sound id, the synth's), as text two machines compare (rac1 docs/multi-hero-n.md 14.20) and `Player::SetNetDoneLog` (each handler
+  that ends, 14.23), `Synth::SetNetLogs` / `Player::SetNetVoiceLogs` (each allocation and dead voice) and
+  `RandGameDraws` / `RandGameThreads` (util.*: the game generator's draws and threads, 14.24); nothing they play changes.
+- `989snd/vagvoice.h`, `sfxgrain.*`, `blocksound_handler.*`, (rac1) the block registers (`g_block_reg`, the grains'
+  negative registers) are each player's own (`VoiceManager::mBlockReg`): one global was shared by the game's 989snd and
+  the host's mirror on the audio thread, each writing the other's. (rac1, net play) `Player::NetReset` also clears them,
+  puts every RAND_PLAY grain's last pick back to the bank's (`SFXBlock::NetRemember` / `NetReset`, `Loader::NetReset`)
+  and the global excite to 0 (rac1 docs/multi-hero-n.md 14.25).
 - Not taken: `fakeplayer`, `sndplay` (a command-line player), `common/flava.h` (Jak 3).
 - Shims for what the code used from the rest of OpenGOAL: `common/util/Assert.h`,
   `common/log/log.h`, `fmt/format.h` (the few `fmt::format` / `fmt::print` calls),

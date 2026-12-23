@@ -57,6 +57,7 @@ import argparse
 import bisect
 import collections
 import hashlib
+import itertools
 import re
 import struct
 import subprocess
@@ -68,6 +69,9 @@ import overlay_match as om  # noqa: E402
 import front_match as fm  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.append(str(ROOT / "tools"))
+from asset_root import asset_root  # noqa: E402
+ASSETS = asset_root()  # the game's run-time data: RAC1_ASSETS, build/assets.txt, else assets/ (tools/asset_root.py)
 SECTOR = 2048
 CORE_END = 0x15EF00  # the base ELF below the boot module / overlays (NTSC-U): the same at the same addresses, unless
 #                     the table has a `core` unit (the 1.02 core: Core below)
@@ -429,9 +433,10 @@ def gap_window_entries(V, L, cr, ent, named, k=8):
 
 
 def literal_points(V, L, pts, lits, window=0x40):
-    """{a: b}: the ports' data literals `lits` (FR / L<n>_ADDR) that the runs of `pts` leave untranslated, placed by
-    their bytes: of the displacements of the runs below and above, the one under which the NTSC-U words a..a+window
-    equal the disc's (all of them there, not all zero, one displacement only). The objects only the ports name (the
+    """{a: b}: the ports' data literals `lits` (FR / L<n>_ADDR) that the runs of `pts` leave untranslated, or translate
+    to other bytes, placed by their bytes: of the displacements of the runs below and above (within `window` of the
+    run's own for one inside a run), the one under which the NTSC-U words a..a+window equal the disc's (all of them
+    there, not all zero, one displacement only); one with no bytes to compare just below a run, that run's. The objects only the ports name (the
     title's sound lists 0x186100 / 0x1861e0 / 0x1862b0 in the boot module of the 1.02 build, whose own title code
     changed: no matched code names them) get a point, and the run they sit in then covers them."""
     R = Region()
@@ -449,11 +454,49 @@ def literal_points(V, L, pts, lits, window=0x40):
             if R.data_fwd(x) != L.secs[k][0]:
                 out[x] = L.secs[k][0]
             continue
-        if R.data_fwd(x) is not None:
-            continue
         i = bisect.bisect_right(R.data, (x, 0xFFFFFFFF, 0))
         cands = {R.data[k][2] for k in (i - 1, i) if 0 <= k < len(R.data)}
+        cur = R.data_fwd(x)
+        if cur is not None:
+            # (translated by the runs, but into a gap between two of them: kept where its bytes are there; else, of the
+            # displacements from the run below's to the run above's, the one under which its bytes are the disc's. The
+            # 1.02 build put 8 bytes before the screens' box templates 0x1e7a50 / 0x1e7a68, which only screen_draw names
+            # (a changed function): the run below's displacement read them 8 bytes early, #165)
+            if len(cands) < 2 or not (0 < i < len(R.data)) or x <= R.data[i - 1][1]:
+                # (inside a run, or past the last: the same, among the displacements within `window` of the run's. Only a
+                # port names some objects of a run, and the build moved them inside it: the 1.02 build put a 16-byte
+                # terminator before the credits' page times 0x173bf0, which only the credits' update names (a changed
+                # function), and two strings before the memory card's "%s/%s" 0x15ff30, which only the port names)
+                lo, hi = cur - x - window, cur - x + window
+                # (the object's own first 16 bytes must say it: two words not zero at least. Movies' two pointers 0x161348
+                # / 0x16134c, zero, then a word 0x1b7 that the 1.02 build moved 8 bytes further: the window alone put them
+                # 8 bytes off, where the disc's own movie code does not read them)
+                if sum(1 for k in range(0, 0x10, 4) if V.data_word(x + k)) < 2:
+                    continue
+            else:
+                lo, hi = min(cands), max(cands)
+            for w in (window, window // 2, window // 4):
+                nw = [V.data_word(x + k) for k in range(0, w, 4)]
+                if None in nw or sum(1 for v in nw if v) < 4:
+                    break
+                if [L.data_word(cur + k) for k in range(0, w, 4)] == nw:
+                    break
+                hits = [d for d in range(lo, hi + 1, 4) if [L.data_word(x + d + k) for k in range(0, w, 4)] == nw]
+                if len(hits) == 1:
+                    out[x] = x + hits[0]
+                    break
+                if hits:
+                    break
+            continue
         nw = [V.data_word(x + k) for k in range(0, window, 4)]
+        own = list(itertools.takewhile(lambda v: v != 0xCDCDCDCD, nw))  # (its bytes up to the build's fill)
+        if not any(own) and 0 <= i < len(R.data) and R.data[i][0] - x < window:
+            # (no bytes to compare, zero up to the fill or bss, just below a run (less than `window`): the run's
+            # displacement, as an object whose later field the matched code names. The screens' state 0x173040, which
+            # only the screens' code names (changed functions in the 1.02 build): its field +0x14 0x173054 starts the run
+            # above, +0x100; kept, the port's state lay 0x100 bytes short of the disc's)
+            out[x] = x + R.data[i][2]
+            continue
         if None in nw or not any(nw):
             continue
         hits = [d for d in sorted(cands) if [L.data_word(x + d + k) for k in range(0, window, 4)] == nw]
@@ -499,7 +542,7 @@ def level_literal_places(lv, lits, N, L, R, maps=None, window=0x40):
     rule on that disc) through the level's runs `R`, kept where the bytes say so: the same 8 bytes (not all zero) on the
     disc's level `L` as on NTSC-U's `N`, else the one place within `window` of the runs' where a window of 0x40 /
     0x20 / 0x10 bytes matches (the literal's own first 16 bytes not zero; literal_points' rule)."""
-    maps = Path(maps or ROOT / "assets/generated/overlay_map")
+    maps = Path(maps or ASSETS / "generated/overlay_map")
     mp, ext = maps / f"level{lv}.txt", maps / f"level{lv}.ext"
     if not mp.is_file() or not ext.is_file():
         return {}
@@ -1190,9 +1233,9 @@ def cmd_check_literals(a):
     ni, pi = open(a.ntsc, "rb"), open(a.pal, "rb")
     failed = 0
     for lv in [int(x) for x in a.levels.split(",")]:
-        _nf, nd = read_map(ROOT / f"assets/generated/overlay_map/level{lv}.txt")
+        _nf, nd = read_map(ASSETS / f"generated/overlay_map/level{lv}.txt")
         ext = sorted((int(t[1], 16), int(t[2], 16), int(t[3], 16)) for t in
-                     (s.split() for s in (ROOT / f"assets/generated/overlay_map/level{lv}.ext").read_text().splitlines())
+                     (s.split() for s in (ASSETS / f"generated/overlay_map/level{lv}.ext").read_text().splitlines())
                      if t and t[0] == "ext")
         _pf, pd = read_map(Path(a.maps) / f"level{lv}.txt")
         pk = sorted(pd)
@@ -1358,8 +1401,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     t = sub.add_parser("table")
-    t.add_argument("--pal", default=str(ROOT / "assets/iso/Ratchet Clank.iso"))
-    t.add_argument("--ntsc", default=str(ROOT / "assets/iso/rac1-ntsc-u.iso"))
+    t.add_argument("--pal", default=str(ASSETS / "iso/Ratchet Clank.iso"))
+    t.add_argument("--ntsc", default=str(ASSETS / "iso/rac1-ntsc-u.iso"))
     t.add_argument("-o", required=True)
     p = sub.add_parser("apply")
     p.add_argument("--iso", required=True)
@@ -1368,28 +1411,28 @@ def main():
     p.add_argument("-o", required=True)
     c = sub.add_parser("check")
     c.add_argument("--maps", required=True, help="apply's output")
-    c.add_argument("--pal", default=str(ROOT / "assets/iso/Ratchet Clank.iso"))
-    c.add_argument("--ntsc", default=str(ROOT / "assets/iso/rac1-ntsc-u.iso"))
+    c.add_argument("--pal", default=str(ASSETS / "iso/Ratchet Clank.iso"))
+    c.add_argument("--ntsc", default=str(ASSETS / "iso/rac1-ntsc-u.iso"))
     c.add_argument("--levels", default=",".join(str(i) for i in range(19)) + ",front")
     c.add_argument("--show", type=int, default=8)
     k = sub.add_parser("check-levels")
     k.add_argument("--table", required=True)
-    k.add_argument("--pal", default=str(ROOT / "assets/iso/Ratchet Clank.iso"))
-    k.add_argument("--ntsc", default=str(ROOT / "assets/iso/rac1-ntsc-u.iso"))
+    k.add_argument("--pal", default=str(ASSETS / "iso/Ratchet Clank.iso"))
+    k.add_argument("--ntsc", default=str(ASSETS / "iso/rac1-ntsc-u.iso"))
     k.add_argument("--levels", default="", help="e.g. 3,5,boot (default: every level with literals)")
     k.add_argument("--show", type=int, default=8)
     q = sub.add_parser("check-literals")
     q.add_argument("--table", required=True)
     q.add_argument("--maps", required=True, help="apply's output for that disc")
-    q.add_argument("--pal", default=str(ROOT / "assets/iso/Ratchet Clank.iso"))
-    q.add_argument("--ntsc", default=str(ROOT / "assets/iso/rac1-ntsc-u.iso"))
+    q.add_argument("--pal", default=str(ASSETS / "iso/Ratchet Clank.iso"))
+    q.add_argument("--ntsc", default=str(ASSETS / "iso/rac1-ntsc-u.iso"))
     q.add_argument("--allow", default=str(ROOT / "data/regions/literals-allowed.txt"))
     q.add_argument("--levels", default=",".join(str(i) for i in range(1, 19)))
     q.add_argument("--show", type=int, default=20)
     o = sub.add_parser("check-core")
     o.add_argument("--table", required=True)
-    o.add_argument("--pal", default=str(ROOT / "assets/iso/Ratchet Clank.iso"))
-    o.add_argument("--ntsc", default=str(ROOT / "assets/iso/rac1-ntsc-u.iso"))
+    o.add_argument("--pal", default=str(ASSETS / "iso/Ratchet Clank.iso"))
+    o.add_argument("--ntsc", default=str(ASSETS / "iso/rac1-ntsc-u.iso"))
     o.add_argument("--show", type=int, default=8)
     a = ap.parse_args()
     {"table": cmd_table, "apply": cmd_apply, "check": cmd_check, "check-levels": cmd_check_levels,
