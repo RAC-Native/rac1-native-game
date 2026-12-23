@@ -955,7 +955,10 @@ void fit_cascades() {
         C.tex = bias * C.vp;
         C.part = part;
         C.res = cres;
-        C.texel = texel;
+        // (what the receivers are moved by, sh_prepare: a texel, but never less than the near cascade's at 2048 px. At 4096 the move was
+        // too short for the shrubs casting close to the ground: stripes on it)
+        static const float bias_min = std::getenv("RAC1_SHADOW_BIAS_MIN") != nullptr ? static_cast<float>(std::atof(std::getenv("RAC1_SHADOW_BIAS_MIN"))) : 0.018f;  // (testing: the least, in units)
+        C.texel = std::max(texel, bias_min);
         C.range = back + R;
         near_d = far_d * 0.9f;  // (the slices overlap a little: the blend band)
     }
