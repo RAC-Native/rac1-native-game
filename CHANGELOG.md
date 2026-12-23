@@ -45,6 +45,8 @@ What changed in each release. Releases are source only: you build the game with 
   enemies, weapons, vehicles and the world instead of showing their triangles. The game's own lights and colours, worked out on
   each pixel. On in the presets Medium and High; settings already saved keep it off until you choose a preset or turn it on
   ([details](docs/lighting.md#per-pixel-lighting)).
+- **Clank and his packs in polished metal**, with Per-Pixel Lighting and Surface Detail on: they mirror the sky and the ground of
+  the level; painted parts keep their colour ([details](docs/materials.md)).
 - **Ratchet's Fur** (Options > Graphics, with Graphics: Enhanced): short, fine fur on Ratchet's ears, head, body and tail, seen
   when the camera is close. His textures and his look stay the same. On in the presets Medium and High; settings already saved
   keep it off until you choose a preset. OpenGL and Vulkan only for now ([details](docs/enhancements.md)).
