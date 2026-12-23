@@ -96,6 +96,8 @@ extern bool g_draw_as_play;
 extern bool g_bars_not_mine;
 using SceneHeroesHook = void (*)();
 extern SceneHeroesHook g_scene_heroes_hook;
+// (the scene's frame updated the mobys before the hook: a held hero on a moving platform goes with it, players.cpp)
+extern bool g_scene_mobys_moved;
 // Called around the existing visible-object pass, never a second world pass.
 // A second conversation cannot overwrite the active script's continuation.
 inline bool (*g_scene_world_hook)(bool begin) = nullptr;

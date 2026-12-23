@@ -388,6 +388,7 @@ L_255fd0:
     }
     t5 = lhu(s8 + 0x34) & 0x10;
     v1 = (static_cast<uint32_t>(t2) >> 16) & 0xff;
+    if ((t2 & 0xff) >= 0x7f) t2 &= ~0xffull;  // enhancement: a light set past the scratchpad's 127: set 0 (moby_draw_hand.cpp)
     at = ((t2 & 0xff) << 6) + SPR;
     if (v1 == 0) {  // one directional light set (+0x38)
         const uint32_t l = static_cast<uint32_t>(at);

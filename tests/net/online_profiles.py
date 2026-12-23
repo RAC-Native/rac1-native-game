@@ -19,9 +19,13 @@ parser.add_argument("game", type=Path)
 parser.add_argument("assets", type=Path)
 parser.add_argument("--baseline", type=Path)
 CONTACTS = ["g34-guest", "g34-host", "orxon-guest", "orxon-host"]
+GIANT = ["giant-guest", "giant-host"]
+WEAPON = ["same-weapon"]
+LIFT = ["lift-host", "lift-guest"]
+SOLO = ["lift-held"]
 RESPAWNS = ["respawn-host", "respawn-guest"]
 RACES = ["rilgar-pair", "rilgar-solo", "kalebo-pair", "kalebo-solo"]
-ACTIVITIES = RACES + RESPAWNS + CONTACTS + ["rilgar-late", "shared-slot", "flight-guest", "flight-host", "ship-map", "scene", "kerwan", "movie"]
+ACTIVITIES = RACES + RESPAWNS + CONTACTS + ["rilgar-late", "shared-slot", "flight-guest", "flight-host", "ship-map", "scene", "kerwan", "movie"] + GIANT + WEAPON + LIFT + SOLO
 TRAVEL = ["shared-flight-guest", "shared-flight-host", "shared-map-back", "guest-consent"]
 CASES = ACTIVITIES + TRAVEL + [
     "planet-order", "consent", "coop", "shared", "saves", "kill", "stall", "gaspar", "planet", "three",
@@ -482,6 +486,17 @@ def activity(root, case):
                     proc.kill()
                     proc.wait()
         return
+    if case == "lift-held":
+        # Kerwan (#202), one machine, three heroes: player 2's scene holds the others (no room); hero 1 on the lift rides it
+        # through the scene and after it, once a frame (its height the lift's), hero 3 on the ground stays where it is
+        log = finish(launch(root, 5300, GOTO="3@100", SESSION_MEM=1, MULTIHERO=3, MULTIHERO_P2="idle",
+                            MULTIHERO_SCENE_AT="0@300:2", MULTIHERO_LIFT=1), root)
+        rows = [tuple(map(float, r)) for r in re.findall(
+            r"\[lift\] game frame (\d+) mode (\d+) lift (\S+) hero1 \S+ \S+ (\S+) hero2 \S+ \S+ \S+ hero3 \S+ \S+ (\S+)", log)]
+        off = [r for r in rows if abs(r[3] - r[2]) > 0.3]
+        check(rows and any(r[1] == 2 for r in rows) and any(r[1] == 0 and r[0] > min(x[0] for x in rows if x[1] == 2) for r in rows)
+              and not off and len({r[4] for r in rows}) == 1, f"the held rider left the lift, or the other moved: {off[:3]}", log)
+        return
     if case == "shared-slot":
         # Shared starts before meeting anyone on this planet.
         log = finish(launch(root, 3310, NET_TEST_PORT=udp, SESSION_MEM=1, TEST_SESSION_SLOT="pad",
@@ -490,7 +505,7 @@ def activity(root, case):
               "solo autosave destination 1" in log, "missing pre-room destination", log)
         return
     procs = []
-    end = {"scene": 6200, "kerwan": 6900, "movie": 7500}.get(case, 3970)
+    end = {"scene": 6200, "kerwan": 6900, "movie": 7500, "giant-guest": 7800, "giant-host": 7800, "lift-host": 7000, "lift-guest": 7000}.get(case, 3970)
     pilot = 2 if case == "flight-guest" else 1
     visitor = 1 if case.endswith("-host") else 2
     if case in RESPAWNS:
@@ -519,12 +534,22 @@ def activity(root, case):
                     script = "2550:host-free"
                 options.update(GOTO="6@100" if case.startswith("g34-") else "10@100",
                                MULTIHERO_CONTACT=visitor, MULTIHERO_SCENE_AT="0@100:2" if visitor == 1 else "0@100")
+            elif case in WEAPON:
+                options.update(GIVE_FRAME=2190, GIVE_ITEMS="0xf", MULTIHERO_SAME_WEAPON=15)
+            elif case in GIANT:
+                if i == 0 and visitor == 2:
+                    script = "2550:host-free"
+                # the replay presses Triangle for the visitor on the pad, later for the other (refused: one Giant Clank)
+                options.update(GOTO="15@100", MULTIHERO_CONTACT=visitor)
             elif case.startswith("flight-"):
                 options.update(GOTO="11@100", MULTIHERO_POKITARU=pilot, GIVE_FRAME=2190, GIVE_ITEMS="7")
             elif case == "movie":
                 options.update(MULTIHERO_MOVIE_DECODE=1, MULTIHERO_MOVIE_AT="1@100:2")
             elif case in ("scene", "kerwan"):
                 options.update(MULTIHERO_SCENE_AT="0@100:2", GOTO="3@100" if case == "kerwan" else "1@100")
+            elif case in LIFT:
+                # Kerwan (#202): a hero on the lift by the ship, player 2's scene while it rides; the other off it
+                options.update(MULTIHERO_SCENE_AT="0@300:2", GOTO="3@100", MULTIHERO_LIFT=1 if case == "lift-host" else 2)
             else:
                 options.update(FREE_BOARD_AT="2@550", UNLOCK_PLANETS="1,2")
             procs.append((launch(d, end + 80, SESSION_MEM=1, NET_TEST_PORT=udp, NET_NAME=f"peer{i}",
@@ -580,6 +605,20 @@ def activity(root, case):
                           "[net] executed=" not in start[first[0].end():first[1].start()] and
                           re.findall(transfer.format(1), scene) == [(str(visitor), str(actor))],
                           "expected both at first, then just the hero outside the script", log)
+            elif case in WEAPON:
+                late = [(h, a) for t, h, a in re.findall(r"\[weapon\] since=(\d+) hero=(\d) hand=(\d+)", log) if int(t) >= 600]
+                check(late and all(a == ("15" if h == "1" else "8") for h, a in late),
+                      "one weapon held by two heroes, or the lower number lost it", log)
+            elif case in GIANT:
+                forms = re.findall(r"\[giant\] since=(\d+) hero=(\d) form=(\d)", log)
+                check("[fatal]" not in log and re.search(r"\[boundary\] scene=0 level=15 pad=[1-9a-f]", log) and
+                      any(h == str(visitor) and f == "2" for _, h, f in forms) and
+                      not any(h == str(3 - visitor) and f == "2" for _, h, f in forms),
+                      "the visitor did not become Giant Clank alone", log)
+                # then the visitor leaves Giant Clank (the crash Anya met: a light set past the scratchpad)
+                check(forms and forms[-1][1:] in [(str(visitor), "0"), (str(3 - visitor), "0")] and
+                      [f for _, h, f in forms if h == str(visitor)][-1] == "0",
+                      "the visitor did not leave Giant Clank", log)
             elif case.startswith("flight-"):
                 check(f"[actor] player={pilot} class=1242 started" in log and
                       f"[actor] ship view={i+1} pilot={pilot} hud={int(pilot == i+1)}" in log,
@@ -595,6 +634,13 @@ def activity(root, case):
                 # Exactly one other hero and one world update on each of the scene's ticks.
                 check(re.search(r"ended after ([1-9]\d+) frames: \1 other hero frames run; \1 world ticks;", log),
                       "the world or second hero stopped or ran twice during the scene", log)
+            elif case in LIFT:
+                rider = 1 if case == "lift-host" else 2
+                rows = [tuple(map(float, r)) for r in re.findall(
+                    r"\[lift\] game frame (\d+) mode (\d+) lift (\S+) hero1 \S+ \S+ (\S+) hero2 \S+ \S+ (\S+)", log)]
+                # the rider on the lift every row (its height the lift's), during the scene and after it
+                off = [r for r in rows if abs((r[3] if rider == 1 else r[4]) - r[2]) > 0.3]
+                check(rows and any(r[1] == 2 for r in rows) and not off, f"the rider left the lift: {off[:3]}", log)
             elif case == "movie":
                 check("movie 1 is player 2's" in log and "shown whole here" in log and
                       re.search(r"shown in the room\) ended after (\d+) of \1 frames: its length \([1-9]\d+ pictures", log),

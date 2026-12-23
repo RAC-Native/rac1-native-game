@@ -586,6 +586,7 @@ void moby_exchange(uint32_t a, uint32_t b) {  // two moby records exchanged
 // (S3: also set by players_synced_rules, from the menus' Co-op: local, or the session's setting byte 4; the variable
 // wins over it when set)
 constexpr unsigned long long kSyncedCountdown = 600;  // (10 s at 60 frames: S3's default, as S2's runs)
+bool g_synced_rules = false;  // (Co-op's rules on: players_synced_rules; players_weapon_holder, ammo_caps_update)
 int g_items_shared = -1;  // -1 not read yet
 bool items_shared() {
     if (g_items_shared < 0) {
@@ -1965,6 +1966,11 @@ int nearest_player(uint32_t m) {
             }
         }
     }
+    if (cls == 1451) {  // (Quartu's Giant Clank pad: the hero in Giant Clank first, so it can leave with another hero on the pad)
+        if (lbu(kHero + offsetof(Hero, form)) == 2) return g.upd_player;
+        for (const Player& p : g.ex)
+            if (p.placed_now() && !p.gone && p.ctx[1][offsetof(Hero, form)] == 2) return p.number == g.upd_player ? 1 : p.number;
+    }
     if (const State::Hold* h = hold_of(m)) return h->player;  // (his hold's: its begin, timer and release in one context; hold_note frees it)
     for (size_t i = 0; i < kItemWords; ++i)  // (an item: its hero's, by the hero blocks as they are now)
         if (lwu(kHero + item_word(i)) == m) return g.upd_player;
@@ -2287,7 +2293,37 @@ bool player_contacts(PlayerContact kind, uint32_t m, uint32_t scratch, ContactRe
 void contact_replay(bool scene) {
     const char* test = contact_test();
     if (!test || g.ex.empty() || !g.ex.front().placed_now()) return;
-    if (scene ? g.scene_from != 0 : g.ex.front().since_place != 80) return;
+    const auto since = g.ex.front().since_place;
+    static bool pressed[3] = {};  // (each press once: a scene holds since_place, the next frame would press again)
+    if (lw(0x15ed84) == 15 && !scene &&
+        ((since == 140 && !pressed[0]) || (since == 660 && !pressed[1]) || (since == 1100 && !pressed[2]))) {
+        pressed[since == 140 ? 0 : since == 660 ? 1 : 2] = true;  // (1100: the visitor leaves Giant Clank)
+        // (the press on the pad: Triangle in that hero's pad flags, its context in place, before the pad's update)
+        const int visitor = *test == '1' ? 1 : 2;
+        const int before = g.upd_player;
+        upd_switch(since < 600 || since >= 1100 ? visitor : 3 - visitor);
+        sw(kPad + 0x1a4, lwu(kPad + 0x1a4) | 0x10);
+        std::printf("[boundary] press hero=%d mode=%d prompt=%d\n", since < 600 || since >= 1100 ? visitor : 3 - visitor, int(hero_view().form), lw(OV(0x0015f594)));
+        upd_switch(before);
+        return;
+    }
+    if (lw(0x15ed84) == 15 && !scene && (since == 80 || since == 600)) {
+        // Quartu: Giant Clank's pad (class 1451): at 80 the visitor on it (its machine presses Triangle, the test's
+        // RAC1_SIM_EXTRA), at 600 the other (it presses too: refused while the visitor is Giant Clank)
+        const int visitor = *test == '1' ? 1 : 2;
+        const int who = since == 80 ? visitor : 3 - visitor;
+        uint32_t pad = 0;
+        for (auto m = lwu(OV(0x15ffd8)); m < lwu(OV(0x15ffdc)) && !pad; m += kMobySize)
+            if (lh(m + 0xa6) == 1451 && lwu(m + 0x78) != 0) pad = m;
+        std::printf("[boundary] scene=0 level=15 pad=%x state=%d hero=%d\n", pad, pad ? int(lbu(pad + 0x20)) : -1, who);
+        if (!pad) return;
+        const int before = g.upd_player;
+        upd_switch(who);
+        hero_place(pad + 0x10, pad + 0x40, -1, 1);
+        upd_switch(before);
+        return;
+    }
+    if (scene ? g.scene_from != 0 : since != 80) return;
     const int level = lw(0x15ed84);
     if (level != 6 && level != 10) return;
     const int target = level == 6 ? 1035 : 1301;
@@ -2641,7 +2677,46 @@ std::string players_at() {
     }
     return out;
 }
+// #202 (Anya, 21/12: "lifts only carry the user in gameplay, if a cutscene disrupts it, they fall off"): a scene that holds
+// every other player (scene_play off: alone on a machine, or out of a room) leaves their heroes as they were while the world's
+// mobys go on: a hero riding a lift stayed in the air, and at its first play frame the ride (hero_platform_ride, 0x233f80) let
+// go of a platform more than 2 away: he fell. So on each scene frame whose mobys moved (the hook runs after them, before the
+// next frame's), each held hero on a moving platform gets that frame's ride as the ride's own first case does it
+// (sub_00260400: the platform's turn and move of this frame, pvar word 2): once a frame, only the frames he did not run. His
+// latched point on the platform (+0x310, the platform's own frame) needs nothing: it goes with the platform already
+void held_heroes_ride() {
+    for (int n = 1; n <= kMaxPlayers; ++n) {
+        if (n == g.upd_player) continue;  // (the one in place: the scene's actor, the scene's own)
+        Player* slot = player(n == 1 ? g.upd_player : n);  // (player 1's bytes are in the slot of the one in place)
+        if (slot == nullptr || !slot->placed_now() || slot->gone || slot->ctx[1].size() != kHeroSize) continue;
+        uint8_t* h = slot->ctx[1].data();
+        uint32_t plat;
+        std::memcpy(&plat, h + offsetof(Hero, platform_moby), 4);
+        if (plat == 0 || plat < lwu(OV(0x0015ffd8)) || plat >= lwu(OV(0x0015ffe0)) || moby_pvar_word2(plat) == 0) continue;
+        Vec4 pos, rot, out, ang;
+        std::memcpy(&pos, h + offsetof(Hero, pos), sizeof pos);
+        std::memcpy(&rot, h + offsetof(Hero, rot), sizeof rot);
+        if (sub_00260400_v(0, plat, pos, rot, out, ang) == 0) continue;
+        const float d[3] = {out.x - pos.x, out.y - pos.y, out.z - pos.z};
+        if (d[0] == 0.0f && d[1] == 0.0f && d[2] == 0.0f && ang.z == rot.z) continue;
+        rot.z = ang.z;
+        std::memcpy(h + offsetof(Hero, rot), &rot, sizeof rot);
+        for (uint32_t off : {uint32_t(offsetof(Hero, pos)), uint32_t(offsetof(Hero, centre)), uint32_t(offsetof(Hero, camera_focus)),
+                             uint32_t(offsetof(Hero, matrix) + 0x30), uint32_t(offsetof(Hero, vec_4d0))})
+            for (int k = 0; k < 3; ++k) {
+                float v;
+                std::memcpy(&v, h + off + 4u * k, 4);
+                v += d[k];
+                std::memcpy(h + off + 4u * k, &v, 4);
+            }
+        if (slot->moby != 0)
+            for (int k = 0; k < 3; ++k) swc1(slot->moby + 0x10 + 4u * k, lwc1(slot->moby + 0x10 + 4u * k) + d[k]);
+    }
+}
+void lift_replay();
 void scene_heroes() {
+    lift_replay();  // (testing: RAC1_MULTIHERO_LIFT, nothing unless set)
+    if (!g_inside && !g.scene_play && g.on != 0 && g_scene_mobys_moved) held_heroes_ride();
     if (g_inside || !g.scene_play || !any_placed()) return;
     const auto focus = scene_focus();
     if (g.scene_from == 0) {
@@ -3165,6 +3240,7 @@ void anim_trace() {
 }
 void items_check();  // (below)
 void extra_heroes() {
+    lift_replay();  // (testing: RAC1_MULTIHERO_LIFT, nothing unless set)
     if (g_item_class_hook != nullptr) items_check();
     items_shared_check();
     anim_trace();
@@ -4871,12 +4947,76 @@ void respawn_replay() {
     upd_switch(before);
 }
 
+// testing: RAC1_MULTIHERO_LIFT=<n> (Kerwan, #202): hero n put on the lift by the ship (class 726 at 336.9 240) at player 2's
+// frame 250, before player 2's scene (RAC1_MULTIHERO_SCENE_AT=0@300:2); every 10 game frames for 3600 the lift's height and
+// each hero's (does the rider ride it through the scene, once, and the other stay where it is?)
+void lift_replay() {
+    static const char* env = std::getenv("RAC1_MULTIHERO_LIFT");
+    if (env == nullptr || g.ex.empty() || lw(0x15ed84) != 3) return;
+    static unsigned long long from = 0;
+    uint32_t lift = 0;
+    for (auto m = lwu(OV(0x15ffd8)); m < lwu(OV(0x15ffdc)) && !lift; m += kMobySize)
+        if (lh(m + 0xa6) == 726 && std::fabs(lwc1(m + 0x10) - 336.9f) < 3.0f && std::fabs(lwc1(m + 0x14) - 240.0f) < 3.0f) lift = m;
+    if (lift == 0) return;
+    const Player& first = g.ex.front();
+    if (from == 0 && first.placed_now() && first.since_place == 250 && lw(OV(0x0015f5c4)) == 0) {
+        from = g.game_frame;
+        const int before = g.upd_player;
+        upd_switch(std::atoi(env));
+        hero_place(lift + 0x10, lift + 0x40, -1, 1);
+        upd_switch(before);
+        std::printf("[lift] game frame %llu: hero %d put on the lift 0x%x at %.2f\n", g.game_frame, std::atoi(env), lift, lwc1(lift + 0x18));
+        return;
+    }
+    static unsigned long long told = 0;  // (once a frame: called from the moby stage and extra_heroes, which runs in scenes too)
+    if (from == 0 || g.game_frame > from + 3600 || g.game_frame % 10 != 0 || told == g.game_frame) return;
+    told = g.game_frame;
+    float a[3] = {}, b[3] = {}, c[3] = {};
+    hero_alive_pos(1, a);
+    hero_alive_pos(2, b);
+    const bool third = hero_alive_pos(3, c);
+    std::printf("[lift] game frame %llu mode %d lift %.2f hero1 %.2f %.2f %.2f hero2 %.2f %.2f %.2f", g.game_frame, lw(OV(0x0015f5c4)),
+                lwc1(lift + 0x18), a[0], a[1], a[2], b[0], b[1], b[2]);
+    if (third) std::printf(" hero3 %.2f %.2f %.2f", c[0], c[1], c[2]);
+    std::printf("\n");
+}
+
 void stage_hook_body(FrameStage stage, bool after) {
     vendor_end_check();
     if (stage == FrameStage::Mobys && !after) {
         projection_of_player_1();
         pokitaru_replay();
         contact_replay(false);
+        lift_replay();
+        if (static const char* sw_env = std::getenv("RAC1_MULTIHERO_SAME_WEAPON"); sw_env != nullptr && !g.ex.empty() &&
+            g.ex.front().placed_now() && ((g.ex.front().since_place >= 120 && g.ex.front().since_place < 124) || g.ex.front().since_place % 60 == 0)) {
+            // testing: at 120 both heroes ask for the same weapon on one tick (the same on every machine); then each one's hand
+            const int item = std::atoi(sw_env);
+            const int before = g.upd_player;
+            for (int n : {1, 2}) {
+                upd_switch(n);
+                if (g.ex.front().since_place >= 120 && g.ex.front().since_place < 124) {  // (the quick select's choice: its item and flag)
+                    sw(0x00141660, static_cast<uint32_t>(item));
+                    sw(0x0013c940 + 0x1a4, lwu(0x0013c940 + 0x1a4) | 0x20);
+                }
+                std::printf("[weapon] since=%llu hero=%d hand=%d asked=%d\n", g.ex.front().since_place, n,
+                            int(hero_view().slots[0].item), int(hero_view().slot_kinds[0]));
+            }
+            upd_switch(before);
+        }
+        if (contact_test() && lw(0x15ed84) == 15 && !g.ex.empty() && g.ex.front().placed_now() &&
+            g.game_frame % 120 == 0) {  // (the Quartu replay: each hero's form and place)
+            const int before = g.upd_player;
+            for (auto m = lwu(OV(0x15ffd8)); m < lwu(OV(0x15ffdc)); m += kMobySize)
+                if (lh(m + 0xa6) == 1451 && lwu(m + 0x78) != 0)
+                    std::printf("[giant] pad %x state=%d at=%.1f,%.1f,%.1f\n", m, int(lbu(m + 0x20)), lwc1(m + 0x10), lwc1(m + 0x14), lwc1(m + 0x18));
+            for (int n : {1, 2}) {
+                upd_switch(n);
+                std::printf("[giant] since=%d hero=%d form=%d at=%.1f,%.1f,%.1f health=%d\n", int(g.ex.front().since_place), n,
+                            int(hero_view().form), float(hero_view().pos.x), float(hero_view().pos.y), float(hero_view().pos.z), int(hero_view().health));
+            }
+            upd_switch(before);
+        }
         respawn_replay();
         race::attach(g.scene_play && (race::round.organiser || any_placed()));
         if (g.scene_play) {
@@ -5042,7 +5182,34 @@ static void hold_line(unsigned long long game_frame) {
     was = now;
 }
 
+// Shared mode's ammo (Anya's idea, Daino 22/12): each weapon's maximum (the weapon table 0x1c40b0, 0x18 a row, +0xe) times
+// the heroes in this world (this machine's and the placed others': the same on every machine of a room, in step), the
+// game's own value again with one hero or out of Shared. The table is the overlay's: a level load writes it again, seen
+// here as a value other than the one set (then the level's value is the new base). Saves never keep more than the base:
+// players_ammo_save_clamp. Single player: nothing written
+int g_alone_pending = -1;  // (players_go_alone asked during a level exit: done at the next play frame)
+uint16_t g_cap_base[kInventoryItems] = {}, g_cap_set[kInventoryItems] = {};
+int g_cap_mult = 1;
+void ammo_caps_update() {
+    int mult = 1;
+    if (g.on == 1 && !g_synced_rules && items_shared())
+        for (const Player& p : g.ex) mult += p.placed_now() && !p.gone ? 1 : 0;
+    for (int i = 1; i < kInventoryItems; ++i) {
+        const uint32_t row = OV(0x001c40b0) + static_cast<uint32_t>(i) * 0x18;
+        const uint16_t now = static_cast<uint16_t>(lhu(row + 0xe));
+        if (now != g_cap_set[i] || g_cap_set[i] == 0) g_cap_base[i] = now;  // (first seen, or the table written again)
+        const uint16_t want = static_cast<uint16_t>(std::min<uint32_t>(0xffffu, uint32_t(g_cap_base[i]) * uint32_t(mult)));
+        if (want != now) sh(row + 0xe, want);
+        g_cap_set[i] = want;
+    }
+    if (mult != g_cap_mult)
+        std::fprintf(stderr, "[multihero] game frame %llu: ammo maximum x%d (Shared: the heroes in this world)\n", g.game_frame, mult);
+    g_cap_mult = mult;
+}
+
 void players_frame(unsigned long long game_frame) {
+    if (g_alone_pending >= 0 && !level_exit_busy()) players_go_alone(g_alone_pending);
+    ammo_caps_update();
     if (g.on < 0) {
         // (the switches the network's two heroes use too, read whether or not RAC1_MULTIHERO turns player 2 on here)
         if (const char* v = std::getenv("RAC1_MULTIHERO_ISOLATE")) g.isolate = std::atoi(v) != 0;
@@ -5419,6 +5586,7 @@ void players_items_shared(bool on, const char* why) {  // (Shared mode: one inve
     std::fprintf(stderr, "[multihero] one inventory and bolts %s (%s)\n", on ? "on" : "off", why);
 }
 void players_synced_rules(bool on, const char* why) {
+    g_synced_rules = on;
     // (the variables, when set, win: a run's own choice; S3, docs/multiplayer-modes.md 11. Off: the variables' again, so
     // a session after a Co-op one does not keep its rules)
     if (std::getenv("RAC1_MULTIHERO_SHARED") == nullptr) g_items_shared = on ? 1 : 0;
@@ -5546,6 +5714,56 @@ bool players_quick_open() {
 }
 // orig: (none) — enhancement (players.h)
 int players_in_place() { return g.on == 1 ? g.upd_player : 1; }
+int players_weapon_holder(int item, bool lower_in_hand) {
+    if (g.on != 1 || !g_synced_rules || !items_shared() || item == 8 || item <= 0 || item >= 0x24) return 0;
+    static constexpr uint8_t kNotWeapons[] = {0x0c, 0x16, 0x1a, 0x1b, 0x1f, 0x20, 0x02, 0x03, 0x04, 0x05, 0x06,
+                                              0x07, 0x1c, 0x1d, 0x1e, 0x21, 0x22, 0x23};  // (progress_map.cpp's kItemIds)
+    for (uint8_t id : kNotWeapons)
+        if (item == id) return 0;
+    constexpr size_t kHand = offsetof(Hero, slots) + 0x48;  // (slot 0's item kind: the item in hand)
+    constexpr size_t kAsked = offsetof(Hero, slot_kinds);
+    for (int n = 1; n <= kMaxPlayers; ++n) {
+        if (n == g.upd_player) continue;
+        const Player* slot = player(n == 1 ? g.upd_player : n);
+        if (slot == nullptr || !slot->placed_now() || slot->gone) continue;
+        const std::vector<uint8_t>& h = slot->ctx[1];
+        int32_t hand, asked, health;
+        std::memcpy(&hand, h.data() + kHand, 4);
+        std::memcpy(&asked, h.data() + kAsked, 4);
+        std::memcpy(&health, h.data() + 0x22a8, 4);
+        if (h[offsetof(Hero, form)] != 0) continue;  // (as Clank or Giant Clank Ratchet's weapons are no one's)
+        if (lower_in_hand ? n < g.upd_player && hand == item : hand == item || asked == item)
+            if (health > 0 && h[0x20b1] == 0) return n;
+    }
+    return 0;
+}
+
+void players_ammo_save_clamp(uint32_t ee, uint32_t size, uint8_t* bytes) {
+    if (g_cap_mult <= 1) return;
+    constexpr uint32_t kAmmo = 0x0013d428;  // (inventory.h: ammo[item], int32 each)
+    for (int i = 1; i < kInventoryItems; ++i) {
+        const uint32_t at = kAmmo + 4u * static_cast<uint32_t>(i);
+        if (at < ee || at + 4 > ee + size || g_cap_base[i] == 0) continue;
+        int32_t v;
+        std::memcpy(&v, bytes + (at - ee), 4);
+        if (v > int32_t(g_cap_base[i])) {
+            v = g_cap_base[i];
+            std::memcpy(bytes + (at - ee), &v, 4);
+        }
+    }
+}
+
+int players_other_in_form(int form) {
+    if (g.on != 1) return 0;
+    // (as hero_alive_pos: player 1, when another is in place, in that player's context slot)
+    for (int n = 1; n <= kMaxPlayers; ++n) {
+        if (n == g.upd_player) continue;
+        const Player* slot = player(n == 1 ? g.upd_player : n);
+        if (slot == nullptr || !slot->placed_now() || slot->gone) continue;
+        if (slot->ctx[1][offsetof(Hero, form)] == form) return n;
+    }
+    return 0;
+}
 int players_hero_number(uint32_t moby) {
     if (moby == 0) return 0;
     if (moby == lwu(OV(0x0015ffd8))) return 1;
@@ -5731,6 +5949,27 @@ std::vector<uint8_t> players_moby_bytes(uint32_t& first) {
     return std::vector<uint8_t>(b, b + (end - first));
 }
 
+// testing: RAC1_NET_RANGE_DUMP=<prefix>,<lo hex>,<from tick>,<to tick>: each player's bytes of the range at `lo` at each
+// checksum tick in [from, to], to <prefix><tick>.p<n> (player 1's from the RAM, the others' from their contexts)
+void players_range_dump(unsigned long long tick) {
+    static const char* e = std::getenv("RAC1_NET_RANGE_DUMP");
+    if (e == nullptr || g.on != 1) return;
+    char prefix[256] = {};
+    unsigned lo = 0, from = 0, to = 0;
+    if (std::sscanf(e, "%255[^,],%x,%u,%u", prefix, &lo, &from, &to) != 4 || tick < from || tick > to) return;
+    for (size_t i = 0; i < kCount; ++i) {
+        if (kList[i].lo != lo) continue;
+        auto out = [&](int n, const uint8_t* b, size_t size) {
+            const std::string path = std::string(prefix) + std::to_string(tick) + ".p" + std::to_string(n);
+            if (FILE* f = std::fopen(path.c_str(), "wb")) { std::fwrite(b, 1, size, f); std::fclose(f); }
+        };
+        std::vector<uint8_t> mine(kList[i].size);
+        for (uint32_t k = 0; k < kList[i].size; ++k) mine[k] = lbu(ovl_xlate_data(lo) + k);
+        out(g.upd_player, mine.data(), mine.size());
+        for (const Player& p : g.ex)
+            if (p.number != g.upd_player && p.ctx[i].size() == kList[i].size) out(p.number, p.ctx[i].data(), p.ctx[i].size());
+    }
+}
 uint64_t players_sim_hash(std::vector<uint64_t>* parts) {
     const Parts p = sim_parts(0);
     if (parts != nullptr) *parts = p.hash;
@@ -6293,6 +6532,16 @@ void players_set_own_part(const std::vector<uint8_t>& part) { g_own_part = part;
 
 void players_go_alone(int keep) {
     if (g.on != 1) return;
+    // (not in a level exit: its cards and loading screen run over many host frames, the session's end comes between two of
+    // them, and the swap and the retirements under the exit's own drawing crashed the machine that left, four players on the
+    // 23/12: the leaver's ship_sequence_draw on a bad pointer. Done at the next level's first play frame)
+    if (level_exit_busy()) {
+        if (g_alone_pending < 0)
+            std::fprintf(stderr, "[multihero] game frame %llu: alone again after the level exit (player %d kept)\n", g.game_frame, keep);
+        g_alone_pending = keep;
+        return;
+    }
+    g_alone_pending = -1;
     if (g.upd_player != 1) upd_switch(1);
     race::close();
     race::attach(false);
@@ -6565,7 +6814,7 @@ struct Take {
     }
 };
 // v8 added profiles, v9 vehicle and teleporter owners, v10 missile timers, v11 Orxon pad cameras.
-constexpr uint64_t kNetStateVersion = 13; // v12 personal checkpoints and safe ground, v13 races
+constexpr uint64_t kNetStateVersion = 14; // v12 personal checkpoints and safe ground, v13 races, v14 Shared's ammo bases
 bool take_trails(Take& t, Trails& trails) {
     auto read = [&](SpawnPose& p) {
         for (auto& f : p) {
@@ -6664,6 +6913,20 @@ std::vector<uint8_t> players_net_state([[maybe_unused]] bool include_profiles) {
                        uint64_t(r.shared), uint64_t(r.continuation)})
         put_u64(b, v);
     put_bytes(b, progress_map_state());  // (7: Shared mode's counters, alike on every machine of a room)
+    // (8: Shared's ammo maximums, ammo_caps_update: the bases and the values set travel with the table they multiplied. A
+    // newcomer that took the table it got as its base multiplied it again: player 2's HUD ammo maximum 160 on two machines and
+    // 320 on two, four players on the 23/12, tick 2040)
+    std::vector<uint8_t> caps;
+    for (int i = 0; i < kInventoryItems; ++i) { append_le(caps, g_cap_base[i]); append_le(caps, g_cap_set[i]); }
+    append_le(caps, static_cast<uint32_t>(g_cap_mult));
+    put_bytes(b, caps);
+    // (9: testing, the one-shot switches still armed (RAC1_MULTIHERO_SCENE_AT, _VENDOR_AT, _GOTO): a newcomer's own stayed armed
+    // and fired on its machine alone at its own count, a rejoiner's scene on Kerwan, four players on the 23/12, tick 4740)
+    std::vector<uint8_t> armed;
+    append_le(armed, static_cast<uint32_t>(g.scene_at_id >= 0));
+    append_le(armed, static_cast<uint32_t>(g.vendor_at_on));
+    append_le(armed, static_cast<uint32_t>(g.goto_level >= 0));
+    put_bytes(b, armed);
     return b;
 }
 
@@ -6709,6 +6972,8 @@ bool players_validate_net_state(const std::vector<uint8_t>& b) {
 #endif
     words(13);
     t.bytes();
+    if (t.bytes().size() != kInventoryItems * 4 + 4) return false;
+    if (t.bytes().size() != 12) return false;
     return t.ok && t.at == b.size();
 }
 
@@ -6828,6 +7093,22 @@ bool players_set_net_state(const std::vector<uint8_t>& b) {
     for (uint64_t& x : rv) x = t.u64();
     const std::vector<uint8_t> counters = t.bytes();
     if (!t.ok || !progress_map_set_state(counters)) return false;
+    if (const std::vector<uint8_t> caps = t.bytes(); caps.size() == kInventoryItems * 4 + 4) {
+        for (int i = 0; i < kInventoryItems; ++i) {
+            get_le_into(g_cap_base[i], caps.data() + i * 4);
+            get_le_into(g_cap_set[i], caps.data() + i * 4 + 2);
+        }
+        uint32_t m = 1;
+        get_le_into(m, caps.data() + kInventoryItems * 4);
+        g_cap_mult = static_cast<int>(m);
+    }
+    if (const std::vector<uint8_t> armed = t.bytes(); armed.size() == 12) {  // (testing: what fired at the host fires no more here)
+        uint32_t w[3] = {};
+        for (int i = 0; i < 3; ++i) get_le_into(w[i], armed.data() + i * 4);
+        if (!w[0]) g.scene_at_id = -1;
+        if (!w[1]) g.vendor_at_on = false;
+        if (!w[2]) g.goto_level = -1;
+    }
     room_movie_end("the host's state taken");
     if (rv[0] != 0) {  // (a room's movie in play at the host: held here as there, its picture and sound from where it is, 15.19)
         State::RoomMovie& r = g.rm;

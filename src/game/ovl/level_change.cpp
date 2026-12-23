@@ -4,6 +4,8 @@
 // the memory card save asked for) and its callees; the level exit 0x292e08 (the overlay's main
 // loop left: the next level made current, its header and files read, back to the base ELF's
 // overlay load).
+#include <game/net/players.h>
+#include <vector>
 #include <game/hero/inventory_state.h>
 #include <game/save/save_system.h>
 #include <game/enhance/sections.h>
@@ -63,6 +65,14 @@ int32_t save_block_write(uint32_t dst, int32_t index, uint32_t list) {
             if (!level_slots_save_record(list, index, e, out)) {  // enhancement: the base level's records while a level mod's are in memory
                 const InventoryEeRead inv(src + static_cast<uint32_t>(index * size), static_cast<uint32_t>(size));  // (an item of the inventory: its EE image made current first, inventory_state.h)
                 mem_copy(out, src + static_cast<uint32_t>(index * size), lw(e + 4));
+                // enhancement: Shared mode's raised ammo maximum never saved (players_ammo_save_clamp: nothing otherwise)
+                const uint32_t from = src + static_cast<uint32_t>(index * size), n4 = lwu(e + 4);
+                if (from <= 0x0013d4bcu && from + n4 > 0x0013d428u) {
+                    std::vector<uint8_t> b(n4);
+                    for (uint32_t k = 0; k < n4; ++k) b[k] = static_cast<uint8_t>(lbu(out + k));
+                    mp::players_ammo_save_clamp(from, n4, b.data());
+                    for (uint32_t k = 0; k < n4; ++k) sb(out + k, b[k]);
+                }
             }
             const uint32_t n = lwu(e + 4);
             e += 0x10;

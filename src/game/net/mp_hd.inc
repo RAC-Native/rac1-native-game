@@ -580,17 +580,19 @@ void host_setup() {
     }
     paint.panel({30, 196, 452, 177});
     auto field = [&](int i, Txt label, std::string value, bool active = true) {
-        float y = 178 + i * 26.f;
-        if (hd.focus == i) paint.highlight({39, y, 434, 25});
-        paint.hit({39, y, 434, 25}, 20 + i);
-        paint.text({49, y, 252, 25}, txt(label), active ? Ink::kText : Ink::kMuted);
-        paint.label({305, y, 156, 25}, value, active ? Ink::kFocus : Ink::kMuted, .88f);
+        float y = 177 + i * 23.f;
+        if (hd.focus == i) paint.highlight({39, y, 434, 23});
+        paint.hit({39, y, 434, 23}, 20 + i);
+        paint.text({49, y, 252, 23}, txt(label), active ? Ink::kText : Ink::kMuted);
+        paint.label({305, y, 156, 23}, value, active ? Ink::kFocus : Ink::kMuted, .88f);
     };
     field(1, Txt::kHdAccess, txt(p.listed ? Txt::kPublic : Txt::kHdFriends));
     field(2, Txt::kHdMax, std::to_string(p.max_players));
     field(3, Txt::kHdPause, hd.mode ? "-" : yes(p.pause), !hd.mode);
     field(4, Txt::kHdRoomName, p.game_name[0] ? p.game_name : p.name);
     field(5, Txt::kHdArchive, yes(hd.archive), net_play_chat_archive_offered());
+    // (who can get in, said in full before the game is opened: Public is what a new player starts with)
+    paint.label({45, 315, 422, 19}, txt(p.listed ? Txt::kPublicHelp : Txt::kFriendsOnlyHelp), p.listed ? Ink::kFocus : Ink::kText, .82f);
     button({39, 335, 434, 29}, 26, txt(Txt::kHdNext), hd.focus == 6);
     hint(43, 120, 16, Cross, Txt::kHdSelect);
     hint(175, 174, Start, Start, Txt::kHdNext);

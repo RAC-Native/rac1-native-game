@@ -1813,7 +1813,18 @@ void pump_locked() {
     }
     // Only one new binding at a time. Queue accepted requests behind a
     // repair or another admission without exposing a second partial roster.
-    if (lead() && g.phase == Phase::kPlaying && g.drop_in && !tx.barrier.id &&
+    // (and not in a cutscene or a movie, game modes 2 and 1. A newcomer admitted in a scene got a state whose dialog stream
+    // the transfer's sound reset had stopped: its cutscene waited for it, in mode 2 while the others played on, and the room
+    // parted at the scene's end, 4 players on the 23/12, ticks 1380 / 1740 / 1920. It waits out the scene; the host's repair
+    // stays. Not transfer_quiet's whole wait: a dialog stream in play held a newcomer out until it gave up)
+    // The state served is the join tick's, a few ticks behind this frame: a scene that ended here still ran there, so the
+    // last scene or movie frame must be 2 s past (the world's frame counter, 0x15f5cc)
+    const int32_t game_mode = ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u));
+    const uint32_t world_frame = ee_read<uint32_t>(ovl_xlate_data(0x0015f5ccu));
+    static uint32_t s_scene_frame = 0;
+    if (game_mode == 2 || game_mode == 1) s_scene_frame = world_frame;
+    const bool scene_past = world_frame - s_scene_frame > 120u;
+    if (lead() && g.phase == Phase::kPlaying && g.drop_in && !tx.barrier.id && scene_past &&
         g.resync_tick < 0 && !g.lockstep->holding() && g.room_end_why.empty() &&
         std::none_of(g.joins.begin(), g.joins.end(), [](const auto& j) { return !j.done; })) {
         for (const auto& [key, request] : g.requests) {
@@ -3938,6 +3949,7 @@ bool net_game_frame(unsigned long long game_frame) {
         if (ls.checksum_due(static_cast<uint32_t>(g.last_tick))) {  // (two heroes: the simulation's hash, each machine draws its own view)
             if (g.driver == NetDriver::kHeroes && parts_due(static_cast<uint32_t>(g.last_tick)))  // (testing: RAC1_NET_PARTS)
                 players_log_parts("tick", static_cast<unsigned long long>(g.last_tick));
+            if (g.driver == NetDriver::kHeroes) players_range_dump(static_cast<unsigned long long>(g.last_tick));
             std::vector<uint64_t> parts;
             const uint64_t h = g.driver == NetDriver::kHeroes ? players_sim_hash(&parts) : state_hash();
             if (!parts.empty()) {  // (the last 16 checksums' parts: what differs is named when one does, kMsgParts2)

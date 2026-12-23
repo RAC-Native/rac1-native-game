@@ -136,11 +136,25 @@ int players_hero_number(uint32_t moby);
 // started, and in the moby pass); 1 when only one hero plays. With player N in place, moby 0 is N's hero (players_hero_number
 // names moby 0 player 1's)
 int players_in_place();
+// another placed player (1..4, not the one in place) whose hero is in that form (Hero::form: 1 Clank alone, 2 Giant Clank),
+// 0 for none; 0 when only one hero plays. Quartu's Giant Clank is one moby: a second hero must not board it
+int players_other_in_form(int form);
+// Co-op (one inventory, RAC1_MULTIHERO_SHARED / the synced rules): the weapon `item` (not the wrench, not a gadget or an
+// item: the Gadgets and Items pages' ids) in another placed player's hand or asked for by it: the player (1..4), else 0.
+// As in Deadlocked's co-op a weapon is one player's at a time; free again when that player changes weapon, dies or leaves.
+// 0 when only one hero plays (single player unchanged) and in Shared mode (everyone picks freely)
+// lower_in_hand: only a lower-numbered player with it in hand (two heroes holding one weapon, after a join, a respawn
+// or two asks on one tick: the lower number keeps it, the other goes back to the wrench)
+int players_weapon_holder(int item, bool lower_in_hand = false);
+// Shared mode's raised ammo maximum (players.cpp, ammo_caps_update) never reaches a save: in `bytes` (the copy of `size`
+// EE bytes from `ee`) each weapon's ammo above the game's own maximum is put back to it. Nothing with the game's maximum
+void players_ammo_save_clamp(uint32_t ee, uint32_t size, uint8_t* bytes);
 // before each game frame (net_game_frame): RAC1_MULTIHERO_DRAW_APART=check's pages opened again and its notes logged
 void players_frame_begin();
 // the desync check's hash while two heroes play over the network (net_play): the simulation's state only, without what
 // the drawing writes (each machine draws its own view): the swap list's fixed ranges, player 2's context, the random seed,
 // the moby records and the spawned mobys' pvars. Blind to the overlay's and the levels' other data (docs/multi-hero.md 12).
+void players_range_dump(unsigned long long tick);  // (testing: RAC1_NET_RANGE_DUMP)
 uint64_t players_sim_hash(std::vector<uint64_t>* parts = nullptr);  // (`parts`: each part's own hash too)
 std::vector<std::string> players_sim_part_names();
 // the moby records as they are now (`first` their EE address; empty: none), for RAC1_NET_DUMP_ON_DESYNC

@@ -483,7 +483,13 @@ bool counter_apply(uint16_t kind, uint32_t id, uint64_t value) {
     const int64_t d = static_cast<int64_t>(value - seen);
     seen = value;
     const uint32_t slot = id & 63;
-    slot_write(slot, slot_read(slot) + (kind == kGain ? d : -d));
+    int64_t v = slot_read(slot) + (kind == kGain ? d : -d);
+    if (kind == kGain && slot != 0) {  // (an ammo gain: not past the weapon's maximum, as the game's own pickups; a count
+                                      // already above it, Shared's raised maximum gone, kept)
+        const int64_t cap = lhu(OV(0x001c40b0) + slot * 0x18 + 0xe);
+        v = std::min(v, std::max(cap, slot_read(slot)));
+    }
+    slot_write(slot, v);
     if (g.expected_ok) g.expected[slot] = slot_read(slot);
     return true;
 }

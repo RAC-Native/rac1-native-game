@@ -716,7 +716,8 @@ only.
   (cmake/sim_id.cmake). Two builds that differ refuse each other with a message, and the list marks such games.
 - **When the server is asked**: only while the list is looked at (every few seconds), a game is opened or a code without its
   relay is joined. A game to open waits up to 5 seconds for the server's relay, then opens without it (the local network works).
-- Kept in `multiplayer.txt`: `server <address>`, `public 1`.
+- Kept in `multiplayer.txt`: `server <address>`, `public 1` or `public 0`. Without a `public` line a game is **Public** (before, the
+  line was written only when Public, and a game was Friends only until its host changed it: two players never saw each other's).
 - Code: net_lobby.cpp (`network_*`), mp_page.cpp, mp_menu.cpp (`online_entries`).
 - Testing on one PC: `rac-net-server --relay --port 47120`, the server with `-tls self-signed -listen 127.0.0.1:8471 -relay
   127.0.0.1:47120`, then `RAC1_NET_SERVER=https://127.0.0.1:8471#sha256=...` and `RAC1_MP_PAGE_SCRIPT` with `public`, `private`,

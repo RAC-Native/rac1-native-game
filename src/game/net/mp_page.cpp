@@ -1,5 +1,6 @@
 // src/game/net/mp_page.cpp - see mp_page.h.
 #include "mp_page.h"
+#include <game/ovl/level_change.h>  // (testing: level_exit_busy, RAC1_MP_PAGE_SCRIPT leave-in-load)
 #include <game/save/save_system.h>
 #include "mp_painter.h"
 #include <game/enhance/options_ui.hpp>
@@ -155,7 +156,8 @@ void do_join(const char* address) {
 }
 // ---- U5: this machine's multiplayer settings and its recent games (multiplayer-menus.md U5) ----
 // <config>/multiplayer.txt (RAC1_MP_FILE instead): "name <name>", "relay <@host[:port]>", "server <the online list's
-// address>" (none: the project's), "public 1" (a game opened is on that list), "recent code <code>",
+// address>" (none: the project's), "public 1" / "public 0" (a game opened is on that list, or for friends with its code; no line: public,
+// so that two players see each other's games without a code), "recent code <code>",
 // "recent address <address>" (the last five joined, newest first). RAC1_NET_NAME / RAC1_NET_RELAY still win.
 struct Recent {
     bool code = false;  // a code, else an address
@@ -180,13 +182,14 @@ void prefs_write() {
     o << "name " << p.name << "\n";
     if (p.relay[0] != 0) o << "relay " << p.relay << "\n";
     if (p.server[0] != 0) o << "server " << p.server << "\n";
-    if (p.listed) o << "public 1\n";
+    o << "public " << (p.listed ? 1 : 0) << "\n";
     for (const Recent& r : g_recent) o << "recent " << (r.code ? "code " : "address ") << r.what << "\n";
 }
 void prefs_read() {
     if (g_prefs_read) return;
     g_prefs_read = true;
     Lobby& p = lobby();
+    p.listed = true;
     std::ifstream in(prefs_file());
     std::string line;
     while (std::getline(in, line)) {
@@ -306,8 +309,21 @@ void script_step(unsigned long long frames) {
             }
         }
     }
+    // ("leave-in-load": from its frame, the leave at the first frame of a level exit, its loading screen up: the session's
+    // end in the middle of a planet change, 23/12)
+    static bool leave_in_load = false;
+    if (leave_in_load && level_exit_busy()) {
+        leave_in_load = false;
+        std::printf("[mp] game frame %llu: RAC1_MP_PAGE_SCRIPT leave (in the level exit)\n", frames);
+        std::fflush(stdout);
+        do_close_or_leave();
+    }
     for (const Press& pr : presses) {
         if (pr.frame != frames) continue;
+        if (pr.action == "leave-in-load") {
+            leave_in_load = true;
+            continue;
+        }
         std::printf("[mp] game frame %llu: RAC1_MP_PAGE_SCRIPT %s\n", frames, pr.action.c_str());
         std::fflush(stdout);
         if (pr.action == "open") g_open = true;

@@ -16,6 +16,7 @@
 
 #include <game/enhance/fixes102.h>
 #include <game/math/vecmath.h>
+#include <game/net/players.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/checkpoint.h>
 #include <game/ovl/cutscene.h>
@@ -72,6 +73,12 @@ void clank_pad_update(uint32_t m) {
         return;
     }
     const uint32_t mode = hero_view().form;
+    // enhancement: multiplayer: Giant Clank is one moby; while another player is in it, this Ratchet is not offered it
+    // (players_other_in_form: 0 with one hero, so single player is unchanged)
+    if (mode == 0 && mp::players_other_in_form(2) != 0) {
+        sw(pv + 0x68, 0xffffffffu);
+        return;
+    }
     if (mode == 0) hud_message_request(4, TXT(0x3aa4));
     else if (mode == 2 && game_level() != 0x12) hud_message_request(4, TXT(0x3aa5));
     if ((lwu(0x0013cae4) & 0x10) == 0 || lw(OV(0x0015f594)) != 4) return;  // (the press)

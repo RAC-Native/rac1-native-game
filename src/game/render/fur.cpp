@@ -2,6 +2,8 @@
 #include <game/render/fur.h>
 
 #include <platform/platform.h>
+#include <runtime/vk/vk_backend.h>
+#include <runtime/vk/vk_context.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -41,8 +43,19 @@ rac::fur::Groom load(const char* name) {
 }  // namespace
 
 // orig: (none) — enhancement (fur.h)
+bool available() {
+    static const char* const asked = std::getenv("RAC1_FUR");
+    if (asked != nullptr) return true;
+#if defined(__APPLE__)
+    return false;
+#else
+    return !(vk::is_active() && vk::backend() == vk::Backend::kD3D12);
+#endif
+}
+
+// orig: (none) — enhancement (fur.h)
 bool begin_frame() {
-    const bool on = g_fur != 0, changed = on != g_on;
+    const bool on = g_fur != 0 && available(), changed = on != g_on;
     g_on = on;
     return changed;
 }
