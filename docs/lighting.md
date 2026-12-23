@@ -594,7 +594,7 @@ The sky is never shadowed. With modern lighting on, the original drop shadows ar
 
 ### Per-pixel lighting
 
-Options > Graphics > **Per-Pixel Lighting** (Off by default; `RAC1_PIXEL_LIGHT`). The PS2 lights the vertices and interpolates the
+Options > Graphics > **Per-Pixel Lighting** (on in the presets Medium and High; `RAC1_PIXEL_LIGHT`). The PS2 lights the vertices and interpolates the
 colour, so on a mesh of few triangles the light shows them. With the row on, the normal is interpolated and the light worked
 out on each pixel. The lights, their colours and the formulas are the same: only where they are evaluated changes, and the
 outlines stay the model's. It acts with Graphics: Enhanced only, in shader variants of its own (`SH_PIXEL`), made when first
@@ -1194,7 +1194,7 @@ The defaults below are the rows' own (the preset High); with Graphics: Original 
 | AO Intensity | 25 to 125 % | 75 % | the occlusion's darkness: each mode's strength scaled (`ao_intensity` in the preferences, item 47 of a save's block); see [Ambient occlusion](#ambient-occlusion) |
 | Sun Rays | Off, Low, Medium, High | Low | light shafts from the sun through openings, each step more quality and strength (`sun_rays_quality`, item 49; `sun_rays` and item 46 until 0.4.x read with Low as Medium); see [Sun rays](#sun-rays) |
 | Surface Detail | Off, Low, High | High | the surfaces' materials (metal, wet, puddle, lava, water - held still -, mud, quicksand) tagged in the level's file; High adds the puddles' and metals' reflections and the lava's heat shimmer (`surface_detail`, item 51); see [Materials](materials.md) |
-| Per-Pixel Lighting | Off, On | Off | the lights worked out on each pixel from the interpolated normal, not on the vertices (`pixel_lighting` in the preferences); see [Per-pixel lighting](#per-pixel-lighting) |
+| Per-Pixel Lighting | Off, On | On | the lights worked out on each pixel from the interpolated normal, not on the vertices (`pixel_lighting` in the preferences); see [Per-pixel lighting](#per-pixel-lighting) |
 | Water Reflections | Low, Medium | Medium | what Surface Detail's water mirrors: Low cube maps from fixed probes, Medium the scene drawn mirrored about the water (`water_reflections` in the preferences); see [Materials](materials.md#water-reflections) |
 | Grass | Off, Low, High | High | the tagged ground's blades: a detail relief (Low), and a few very low shells near the camera (High) (`grass`, item 54) |
 
