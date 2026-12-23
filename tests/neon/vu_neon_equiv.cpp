@@ -4,7 +4,7 @@
 // For every SIMD function in the two headers, this compares the header's REAL
 // implementation against an independent plain-scalar reference over randomized
 // inputs (deterministic seed), bit-exact. The heavy dependency layers
-// (vu_native.h, vu0_macro.h) are stubbed by pre-defining their include guards;
+// (vu_native.h, vu0_macro.h) are stubbed (tests/neon/stub's vu_native.h, vu0_macro.h's include guard);
 // the SIMD function bodies under test are the real ones from the headers.
 //
 // Why bit-exact (no tolerance): every ported op is a lane-wise single IEEE-754
@@ -21,11 +21,7 @@
 // as the game does, not the host's default round-to-nearest environment. Both
 // paths compute under that mode, so the bit-exact comparison above still holds.
 //
-// Build and run (x86_64: validates the untouched SSE path against scalar):
-//   g++ -std=c++20 -O2 -ffp-contract=off -I<repo> -I<repo>/src tests/neon/vu_neon_equiv.cpp -o /tmp/vu_equiv_x86 && /tmp/vu_equiv_x86
-// Build and run (aarch64: validates the NEON path against scalar):
-//   aarch64-linux-gnu-g++ -std=c++20 -O2 -ffp-contract=off -I<repo> -I<repo>/src tests/neon/vu_neon_equiv.cpp -o /tmp/vu_equiv_neon && qemu-aarch64 -L /usr/aarch64-linux-gnu /tmp/vu_equiv_neon
-// Build and run (through CMake, either architecture):
+// Build and run (through CMake, for the engine's headers; x86_64 validates the SSE path against scalar, AArch64 the NEON one):
 //   cmake -S . -B build -DRAC1_NEON_TEST=ON -DRAC1_NO_GENERATED=ON -DRAC1_MOVIES=OFF -DRAC1_DEVTOOLS=OFF && cmake --build build --target vu_neon_equiv && ctest --test-dir build -R vu_neon_equiv
 //
 // Exit code 0: all functions bit-identical. Non-zero: count of failed checks.
@@ -48,7 +44,7 @@ struct alignas(16) VUVector {
 };
 }  // namespace rac1
 
-#define RAC1_RUNTIME_VU_VU_NATIVE_H  // stub out vu_native.h's heavy includes
+// (vu_native.h itself: tests/neon/stub/rac/ps2/vu_native.h, empty)
 namespace rac1::vun {
 #define VUN_INLINE inline __attribute__((always_inline))
 struct FlagRegs {
@@ -119,6 +115,7 @@ inline void clipw(uint32_t&, const Vf&, float) { std::abort(); }
 
 // The game's FP mode (round toward zero, denormals flushed), set in main below.
 #include <runtime/ee/ps2_fpu.h>
+#include <runtime/kernel/hot_inline.h>
 
 // The real SIMD function bodies under test.
 #include <runtime/vu/vu_native_fast.h>
