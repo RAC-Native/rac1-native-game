@@ -661,6 +661,19 @@
     "           the occlusion drawn after: the metals stayed as bright in the shadow as in the sun, #102 batch 1) */\n"                                  \
     "        float sun = sh_state.w > 0.0 ? sh_state.x : 1.0;\n"                                                                                         \
     "        sun *= mix(1.0, smoothstep(-0.2, 0.2, dot(N, uShSun)), uShKey.w >= 0.0 ? uShSunK : 0.0);  /* (and on the faces turned from the sun) */\n"   \
+    "#if defined(SH_MOBY) && defined(SH_PIXEL)\n"                                                                                                        \
+    "        /* (c 1: a line's pixel metal, on the smooth normal) what a polished metal mirrors: the sky, brightest toward the horizon, over\n"          \
+    "           the ground, darkest right under it - the edge that reads as metal; the brightest part eased, never a flat white */\n"                    \
+    "        if (m.z > 0.0) {\n"                                                                                                                         \
+    "            float g2 = gloss * gloss, w = mix(0.7, 0.16, g2);\n"                                                                                    \
+    "            vec3 above = uSsrSky.rgb * mix(1.45, 0.8, smoothstep(0.0, 0.9, R.z));\n"                                                                \
+    "            vec3 below = uSsrSky.rgb * mix(0.14, 0.5, smoothstep(0.05, 0.95, -R.z));\n"                                                             \
+    "            vec3 em = mix(below, above, smoothstep(-w, w, R.z)) * L * Fv * (mix(0.5, 1.5, g2) * mix(0.45, 1.0, sun));\n"                            \
+    "            vec3 c = lit * (1.0 - m.y * mix(0.3, 0.6, gloss)) + m.y * (sm_spec(N, V, r, F0) + em);\n"                                               \
+    "            float top = max(c.r, max(c.g, c.b)), ex = max(top - 0.8, 0.0);  /* (the colour kept: one factor) */\n"                                  \
+    "            return c * ((min(top, 0.8) + ex / (1.0 + 4.0 * ex)) / max(top, 0.001));\n"                                                              \
+    "        }\n"                                                                                                                                        \
+    "#endif\n"                                                                                                                                           \
     "        vec3 mirror = env * Fv * mix(0.35, 1.5, gloss * gloss) * mix(0.35, 1.0, sun);\n"                                                            \
     "        return lit * (1.0 - m.y * mix(0.25, 0.55, gloss)) + m.y * (sm_spec(N, V, r, F0) + mirror);\n"                                               \
     "    }\n"                                                                                                                                            \

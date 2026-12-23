@@ -3919,7 +3919,7 @@ std::string emit_line(const ClassLight& cl) {
     return out;
 }
 // orig: (host) an "emissive <tfrag|tie|shrub|moby|surface> <class> tex <n> [strength] [threshold]" or "material <kind> <class> tex <n>
-// <type> [a] [b] [c] [glow <strength> [threshold]]" line read (false: neither)
+// <type> [a] [b] [c] [pixel <roughness> <strength>] [glow <strength> [threshold]]" line read (false: neither)
 bool emis_parse(const char* line, EmissiveSurface& out) {
     {
         EmissiveSurface es;
@@ -3961,6 +3961,13 @@ bool emis_parse(const char* line, EmissiveSurface& out) {
             es.glow_threshold = n >= 2 ? std::clamp(gt, 0.0f, 1.0f) : 0.0f;
         }
     }
+    if (const char* g = at > 0 && ty == MAT_METAL && k == 3 ? std::strstr(line + at, " pixel ") : nullptr; g != nullptr) {  // (with Per-Pixel Lighting)
+        float r = 0.0f, st = 0.0f;
+        if (std::sscanf(g, " pixel %f %f", &r, &st) == 2) {
+            es.px_rough = std::clamp(r, mp[0].lo, mp[0].hi);
+            es.px_strength = std::clamp(st, mp[1].lo, mp[1].hi);
+        }
+    }
     out = es;
     return true;
 }
@@ -4000,6 +4007,10 @@ std::string emis_line(const EmissiveSurface& es) {
             std::snprintf(b, sizeof b, " %g", static_cast<double>(es.p[i]));
             out += b;
         }
+    if (es.px_rough >= 0.0f) {
+        std::snprintf(b, sizeof b, "  pixel %g %g", static_cast<double>(es.px_rough), static_cast<double>(es.px_strength));
+        out += b;
+    }
     if (es.glow > 0.0f && es.type != MAT_LAVA) {
         std::snprintf(b, sizeof b, "  glow %.2f %.2f", static_cast<double>(es.glow), static_cast<double>(es.glow_threshold));
         out += b;
@@ -4012,7 +4023,7 @@ bool same_emit(const ClassLight& a, const ClassLight& b) {
            a.cone == b.cone && (a.cone == 0.0f || std::memcmp(a.aim, b.aim, sizeof a.aim) == 0);
 }
 bool same_emis(const EmissiveSurface& a, const EmissiveSurface& b) {
-    return a.kind == b.kind && a.o_class == b.o_class && a.tex == b.tex && a.strength == b.strength && a.threshold == b.threshold && a.type == b.type &&
+    return a.kind == b.kind && a.o_class == b.o_class && a.tex == b.tex && a.strength == b.strength && a.threshold == b.threshold && a.type == b.type && a.px_rough == b.px_rough && a.px_strength == b.px_strength &&
            std::memcmp(a.p, b.p, sizeof a.p) == 0 && a.glow == b.glow && a.glow_threshold == b.glow_threshold;
 }
 
@@ -4550,6 +4561,7 @@ void material_uniforms(MatUniforms& u) {
         any = true;
         ssr = ssr || e.type == MAT_PUDDLE || e.type == MAT_WATER || e.type == MAT_LAVA || (e.type == MAT_METAL && e.p[0] < 0.45f);  // (a polished metal mirrors too: roughness under 0.45, sh_material)
         u.mat[i + 1] = glm::vec4(e.p[0], e.p[1], e.p[2], 0.0f);
+        if (e.px_rough >= 0.0f && g_pixel_light != 0) u.mat[i + 1] = glm::vec4(e.px_rough, e.px_strength, 1.0f, 0.0f);  // (c 1: the polished metal)
         water = water || e.type == MAT_WATER;
     }
     g_mat_ssr_wanted = ssr;
