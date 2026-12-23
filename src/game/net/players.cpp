@@ -5603,7 +5603,7 @@ bool players_quick_open() {
 }
 // orig: (none) — enhancement (players.h)
 int players_in_place() { return g.on == 1 ? g.upd_player : 1; }
-int players_weapon_holder(int item) {
+int players_weapon_holder(int item, bool lower_in_hand) {
     if (g.on != 1 || !g_synced_rules || !items_shared() || item == 8 || item <= 0 || item >= 0x24) return 0;
     static constexpr uint8_t kNotWeapons[] = {0x0c, 0x16, 0x1a, 0x1b, 0x1f, 0x20, 0x02, 0x03, 0x04, 0x05, 0x06,
                                               0x07, 0x1c, 0x1d, 0x1e, 0x21, 0x22, 0x23};  // (progress_map.cpp's kItemIds)
@@ -5620,7 +5620,9 @@ int players_weapon_holder(int item) {
         std::memcpy(&hand, h.data() + kHand, 4);
         std::memcpy(&asked, h.data() + kAsked, 4);
         std::memcpy(&health, h.data() + 0x22a8, 4);
-        if (health > 0 && h[0x20b1] == 0 && (hand == item || asked == item)) return n;
+        if (h[offsetof(Hero, form)] != 0) continue;  // (as Clank or Giant Clank Ratchet's weapons are no one's)
+        if (lower_in_hand ? n < g.upd_player && hand == item : hand == item || asked == item)
+            if (health > 0 && h[0x20b1] == 0) return n;
     }
     return 0;
 }

@@ -143,7 +143,9 @@ int players_other_in_form(int form);
 // item: the Gadgets and Items pages' ids) in another placed player's hand or asked for by it: the player (1..4), else 0.
 // As in Deadlocked's co-op a weapon is one player's at a time; free again when that player changes weapon, dies or leaves.
 // 0 when only one hero plays (single player unchanged) and in Shared mode (everyone picks freely)
-int players_weapon_holder(int item);
+// lower_in_hand: only a lower-numbered player with it in hand (two heroes holding one weapon, after a join, a respawn
+// or two asks on one tick: the lower number keeps it, the other goes back to the wrench)
+int players_weapon_holder(int item, bool lower_in_hand = false);
 // Shared mode's raised ammo maximum (players.cpp, ammo_caps_update) never reaches a save: in `bytes` (the copy of `size`
 // EE bytes from `ee`) each weapon's ammo above the game's own maximum is put back to it. Nothing with the game's maximum
 void players_ammo_save_clamp(uint32_t ee, uint32_t size, uint8_t* bytes);
