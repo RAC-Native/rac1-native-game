@@ -669,7 +669,9 @@
     "            vec3 above = uSsrSky.rgb * mix(1.45, 0.8, smoothstep(0.0, 0.9, R.z));\n"                                                                \
     "            vec3 below = uSsrSky.rgb * mix(0.14, 0.5, smoothstep(0.05, 0.95, -R.z));\n"                                                             \
     "            vec3 em = mix(below, above, smoothstep(-w, w, R.z)) * L * Fv * (mix(0.5, 1.5, g2) * mix(0.45, 1.0, sun));\n"                            \
-    "            vec3 c = lit * (1.0 - m.y * mix(0.3, 0.6, gloss)) + m.y * (sm_spec(N, V, r, F0) + em);\n"                                               \
+    "            /* (paint is no metal: a strong colour keeps itself, with a little of the shine) */\n"                                                  \
+    "            float ah = max(A.r, max(A.g, A.b)), al = min(A.r, min(A.g, A.b)), k = m.y * mix(1.0, 0.25, smoothstep(0.45, 0.75, (ah - al) / max(ah, 0.01)));\n"\
+    "            vec3 c = lit * (1.0 - k * mix(0.3, 0.6, gloss)) + k * (sm_spec(N, V, r, F0) + em);\n"                                                   \
     "            float top = max(c.r, max(c.g, c.b)), ex = max(top - 0.8, 0.0);  /* (the colour kept: one factor) */\n"                                  \
     "            return c * ((min(top, 0.8) + ex / (1.0 + 4.0 * ex)) / max(top, 0.001));\n"                                                              \
     "        }\n"                                                                                                                                        \
