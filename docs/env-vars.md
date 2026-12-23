@@ -370,6 +370,7 @@ The variables are read in `src/` and `runtime/` (search for `"RAC1_` to find the
 | `RAC1_SAMPLE_FROM` | frame number; default 0 (sample from the start) | Used with RAC1_SAMPLE_PROF: sampling starts at this frame. |
 | `RAC1_SAMPLE_PROF` | output file path; unset = off | Turns on a built-in sampling profiler of the main thread (every 0.5 ms) and writes the samples to the given file at exit. Use a build without `RAC1_NATIVE_ARCH`: with it, the unwinder (glibc's `backtrace` in the signal) can crash in an AVX function's realigned frame. |
 | `RAC1_SHADOWS` | 0 = off, 1 = on; default 0 (Options > Graphics > Graphics: Enhanced turns it on unless this is set) | Forces the modern shadows and lighting on or off, overriding the Graphics switch (like every variable of an addition: RAC1_SURFACE_DETAIL, RAC1_GRASS, RAC1_PARTICLES... act whatever the switch says). |
+| `RAC1_SHADOW_BIAS_MIN` | world units; default 0.018 | The least texel the shadows' bias is counted in; 0 = the cascade's own (stripes at Lighting: High). |
 | `RAC1_SHADOW_CACHE` | 0 = off, 1 = on; default 1 | Switches the static shadow cache off or on, to compare speed and look. |
 | `RAC1_SHADOW_CAST_KINDS` | bit mask: 1 ties, 2 shrubs, 4 tfrags; default 7 in the world renderer and 3 in the static caster code | Chooses which kinds of world geometry cast shadows, to find which one causes a problem. |
 | `RAC1_SHADOW_CAST_TRACE` | any value = on; default off | Prints which tie classes are chosen as shadow casters. |
