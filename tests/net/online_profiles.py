@@ -20,9 +20,10 @@ parser.add_argument("assets", type=Path)
 parser.add_argument("--baseline", type=Path)
 CONTACTS = ["g34-guest", "g34-host", "orxon-guest", "orxon-host"]
 GIANT = ["giant-guest", "giant-host"]
+WEAPON = ["same-weapon"]
 RESPAWNS = ["respawn-host", "respawn-guest"]
 RACES = ["rilgar-pair", "rilgar-solo", "kalebo-pair", "kalebo-solo"]
-ACTIVITIES = RACES + RESPAWNS + CONTACTS + ["rilgar-late", "shared-slot", "flight-guest", "flight-host", "ship-map", "scene", "kerwan", "movie"] + GIANT
+ACTIVITIES = RACES + RESPAWNS + CONTACTS + ["rilgar-late", "shared-slot", "flight-guest", "flight-host", "ship-map", "scene", "kerwan", "movie"] + GIANT + WEAPON
 TRAVEL = ["shared-flight-guest", "shared-flight-host", "shared-map-back", "guest-consent"]
 CASES = ACTIVITIES + TRAVEL + [
     "planet-order", "consent", "coop", "shared", "saves", "kill", "stall", "gaspar", "planet", "three",
@@ -491,7 +492,7 @@ def activity(root, case):
               "solo autosave destination 1" in log, "missing pre-room destination", log)
         return
     procs = []
-    end = {"scene": 6200, "kerwan": 6900, "movie": 7500, "giant-guest": 5600, "giant-host": 5600}.get(case, 3970)
+    end = {"scene": 6200, "kerwan": 6900, "movie": 7500, "giant-guest": 7800, "giant-host": 7800}.get(case, 3970)
     pilot = 2 if case == "flight-guest" else 1
     visitor = 1 if case.endswith("-host") else 2
     if case in RESPAWNS:
@@ -520,12 +521,13 @@ def activity(root, case):
                     script = "2550:host-free"
                 options.update(GOTO="6@100" if case.startswith("g34-") else "10@100",
                                MULTIHERO_CONTACT=visitor, MULTIHERO_SCENE_AT="0@100:2" if visitor == 1 else "0@100")
+            elif case in WEAPON:
+                options.update(GIVE_FRAME=2190, GIVE_ITEMS="0xf", MULTIHERO_SAME_WEAPON=15)
             elif case in GIANT:
                 if i == 0 and visitor == 2:
                     script = "2550:host-free"
-                # the visitor's machine presses Triangle on the pad, later the other's (refused: one Giant Clank)
-                presses = "2900+8:t" if i == visitor - 1 else "3420+8:t;3520+8:t"
-                options.update(GOTO="15@100", MULTIHERO_CONTACT=visitor, SIM_EXTRA=presses)
+                # the replay presses Triangle for the visitor on the pad, later for the other (refused: one Giant Clank)
+                options.update(GOTO="15@100", MULTIHERO_CONTACT=visitor)
             elif case.startswith("flight-"):
                 options.update(GOTO="11@100", MULTIHERO_POKITARU=pilot, GIVE_FRAME=2190, GIVE_ITEMS="7")
             elif case == "movie":
@@ -587,12 +589,20 @@ def activity(root, case):
                           "[net] executed=" not in start[first[0].end():first[1].start()] and
                           re.findall(transfer.format(1), scene) == [(str(visitor), str(actor))],
                           "expected both at first, then just the hero outside the script", log)
+            elif case in WEAPON:
+                late = [(h, a) for t, h, a in re.findall(r"\[weapon\] since=(\d+) hero=(\d) hand=(\d+)", log) if int(t) >= 600]
+                check(late and all(a == ("15" if h == "1" else "8") for h, a in late),
+                      "one weapon held by two heroes, or the lower number lost it", log)
             elif case in GIANT:
                 forms = re.findall(r"\[giant\] since=(\d+) hero=(\d) form=(\d)", log)
-                check(re.search(r"\[boundary\] scene=0 level=15 pad=[1-9a-f]", log) and
+                check("[fatal]" not in log and re.search(r"\[boundary\] scene=0 level=15 pad=[1-9a-f]", log) and
                       any(h == str(visitor) and f == "2" for _, h, f in forms) and
                       not any(h == str(3 - visitor) and f == "2" for _, h, f in forms),
                       "the visitor did not become Giant Clank alone", log)
+                # then the visitor leaves Giant Clank (the crash Anya met: a light set past the scratchpad)
+                check(forms and forms[-1][1:] in [(str(visitor), "0"), (str(3 - visitor), "0")] and
+                      [f for _, h, f in forms if h == str(visitor)][-1] == "0",
+                      "the visitor did not leave Giant Clank", log)
             elif case.startswith("flight-"):
                 check(f"[actor] player={pilot} class=1242 started" in log and
                       f"[actor] ship view={i+1} pilot={pilot} hud={int(pilot == i+1)}" in log,

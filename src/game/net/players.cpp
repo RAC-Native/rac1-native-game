@@ -1966,6 +1966,11 @@ int nearest_player(uint32_t m) {
             }
         }
     }
+    if (cls == 1451) {  // (Quartu's Giant Clank pad: the hero in Giant Clank first, so it can leave with another hero on the pad)
+        if (lbu(kHero + offsetof(Hero, form)) == 2) return g.upd_player;
+        for (const Player& p : g.ex)
+            if (p.placed_now() && !p.gone && p.ctx[1][offsetof(Hero, form)] == 2) return p.number == g.upd_player ? 1 : p.number;
+    }
     if (const State::Hold* h = hold_of(m)) return h->player;  // (his hold's: its begin, timer and release in one context; hold_note frees it)
     for (size_t i = 0; i < kItemWords; ++i)  // (an item: its hero's, by the hero blocks as they are now)
         if (lwu(kHero + item_word(i)) == m) return g.upd_player;
@@ -2289,6 +2294,19 @@ void contact_replay(bool scene) {
     const char* test = contact_test();
     if (!test || g.ex.empty() || !g.ex.front().placed_now()) return;
     const auto since = g.ex.front().since_place;
+    static bool pressed[3] = {};  // (each press once: a scene holds since_place, the next frame would press again)
+    if (lw(0x15ed84) == 15 && !scene &&
+        ((since == 140 && !pressed[0]) || (since == 660 && !pressed[1]) || (since == 1100 && !pressed[2]))) {
+        pressed[since == 140 ? 0 : since == 660 ? 1 : 2] = true;  // (1100: the visitor leaves Giant Clank)
+        // (the press on the pad: Triangle in that hero's pad flags, its context in place, before the pad's update)
+        const int visitor = *test == '1' ? 1 : 2;
+        const int before = g.upd_player;
+        upd_switch(since < 600 || since >= 1100 ? visitor : 3 - visitor);
+        sw(kPad + 0x1a4, lwu(kPad + 0x1a4) | 0x10);
+        std::printf("[boundary] press hero=%d mode=%d prompt=%d\n", since < 600 || since >= 1100 ? visitor : 3 - visitor, int(hero_view().form), lw(OV(0x0015f594)));
+        upd_switch(before);
+        return;
+    }
     if (lw(0x15ed84) == 15 && !scene && (since == 80 || since == 600)) {
         // Quartu: Giant Clank's pad (class 1451): at 80 the visitor on it (its machine presses Triangle, the test's
         // RAC1_SIM_EXTRA), at 600 the other (it presses too: refused while the visitor is Giant Clank)
@@ -4895,8 +4913,24 @@ void stage_hook_body(FrameStage stage, bool after) {
         projection_of_player_1();
         pokitaru_replay();
         contact_replay(false);
+        if (static const char* sw_env = std::getenv("RAC1_MULTIHERO_SAME_WEAPON"); sw_env != nullptr && !g.ex.empty() &&
+            g.ex.front().placed_now() && ((g.ex.front().since_place >= 120 && g.ex.front().since_place < 124) || g.ex.front().since_place % 60 == 0)) {
+            // testing: at 120 both heroes ask for the same weapon on one tick (the same on every machine); then each one's hand
+            const int item = std::atoi(sw_env);
+            const int before = g.upd_player;
+            for (int n : {1, 2}) {
+                upd_switch(n);
+                if (g.ex.front().since_place >= 120 && g.ex.front().since_place < 124) {  // (the quick select's choice: its item and flag)
+                    sw(0x00141660, static_cast<uint32_t>(item));
+                    sw(0x0013c940 + 0x1a4, lwu(0x0013c940 + 0x1a4) | 0x20);
+                }
+                std::printf("[weapon] since=%llu hero=%d hand=%d asked=%d\n", g.ex.front().since_place, n,
+                            int(hero_view().slots[0].item), int(hero_view().slot_kinds[0]));
+            }
+            upd_switch(before);
+        }
         if (contact_test() && lw(0x15ed84) == 15 && !g.ex.empty() && g.ex.front().placed_now() &&
-            g.ex.front().since_place % 120 == 0) {  // (the Quartu replay: each hero's form and place)
+            g.game_frame % 120 == 0) {  // (the Quartu replay: each hero's form and place)
             const int before = g.upd_player;
             for (auto m = lwu(OV(0x15ffd8)); m < lwu(OV(0x15ffdc)); m += kMobySize)
                 if (lh(m + 0xa6) == 1451 && lwu(m + 0x78) != 0)
