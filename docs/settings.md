@@ -149,6 +149,7 @@ every addition. None of them changes the game's state.
 | AO Intensity | 25, 50, 75, 100, 125 (%) | 75 |
 | Sun Rays | Off, Low, Medium, High (more quality, strength and cost each step; Low has the strength of 0.4.x's Low, High of its High) | Low |
 | Surface Detail | Off, Low, High (materials: shiny metal, wet ground and puddles, water - held still, without the game's rise and fall -, lava, mud; High adds the puddles' and polished metals' reflections and the lava's heat shimmer; see [Materials](materials.md)) | High |
+| Per-Pixel Lighting | Off, On: the light worked out on each pixel, so it turns smoothly over the models instead of showing their triangles; same lights and colours ([Per-pixel lighting](lighting.md#per-pixel-lighting)) | On |
 | Water Reflections | Low, Medium, Medium (RT), High (RT): what Surface Detail's water mirrors. Low cube maps of the sky and the far scenery from fixed probes (one per zone of the level and body of water; nothing near, nothing that moves, never moving on its own); Medium the scene drawn again mirrored about the water at half resolution each frame (unlit, only where the water is), Ratchet and every moving object in it, the cube maps where it has nothing; Medium (RT) the reflection ray traced through the level's static world (ties, shrubs, terrain) and shaded from what it hits, at half resolution: no planar view's hole or cut and the least flicker, but no characters or objects, about 1 ms more than Medium at 5120 x 1440 on a Radeon 890M; High (RT) the same with Ratchet, the ships and every moving object traced too (see [Materials](materials.md#water-reflections), [Rendering](rendering.md#ray-tracing-phase-3-the-mobys); `water_reflections` in the preferences: 0 Low, 1 Medium, 2 Medium (RT), 3 High (RT)). The RT values are shown only with the Vulkan renderer on a GPU with ray queries and non-uniform sampled-image indexing; saved and played elsewhere (OpenGL, another GPU) they play as Medium, said once in the log | Medium |
 | Grass | Off, Low, High: the ground a level's light file tags as grass gets a fine relief of blades (Low, no geometry), and on High also a few very low layers of blades near the camera (`grass` in the preferences) | High |
 | Ambient Particles | Off, Low, High: our own dust, embers, fireflies, rain and snow on some levels, not in the original (see [Ambient particles](particles.md); `ambient_particles` in the preferences) | High |
@@ -231,10 +232,14 @@ Chosen for their cost at 5120 x 1440 (the GPU times in [Lighting](lighting.md): 
 | Grass | Off | Low | High |
 | Ambient Particles | Low | High | High |
 | Water Reflections | Low | Medium | Medium |
+| Per-Pixel Lighting | Off | On | On |
 
 High: Lighting High, Dynamic Shadows, all the lights, Shadow Distance Maximum, MXAO, Sun Rays
 Low, Surface Detail, Grass and Ambient Particles High, Water Reflections Medium. Until 2026-11-02 it had GTAO and Sun Rays High (Daino: the rays too strong;
 stronger ones are picked by hand); rows set to that old High now show Custom.
+
+Per-Pixel Lighting joined the presets on 2026-12-23. Preferences saved before it with Graphics: Enhanced keep it off, so their
+picture does not change and the Preset row shows Custom until a preset is chosen again.
 
 #### Before the switch: the preferences
 

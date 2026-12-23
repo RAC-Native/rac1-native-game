@@ -34,6 +34,10 @@ What changed in each release. Releases are source only: you build the game with 
   (`pads.txt` beside controls.txt); a chosen pad that is unplugged shows "not connected" and the others play until it is back.
 
 ### Graphics
+- **Per-Pixel Lighting** (Options > Graphics, with Graphics: Enhanced): the light turns smoothly over characters,
+  enemies, weapons, vehicles and the world instead of showing their triangles. The game's own lights and colours, worked out on
+  each pixel. On in the presets Medium and High; settings already saved keep it off until you choose a preset or turn it on
+  ([details](docs/lighting.md#per-pixel-lighting)).
 - **Ratchet's Fur** (Options > Graphics, with Graphics: Enhanced; off by default): short, fine fur on Ratchet's ears, head, body
   and tail, seen when the camera is close. His textures and his look stay the same
   ([details](docs/enhancements.md)).
@@ -55,6 +59,8 @@ What changed in each release. Releases are source only: you build the game with 
   menu's Rendering tab has the GPU choice too, with "In use: <GPU>" and a Restart now button.
 
 ### Fixes
+- **Thin stripes on the ground in close-ups with Lighting: High** (seen in Novalis' opening scene) are gone: the shadows of
+  low shrubs were striping it.
 - **Modern shadows no longer draw from outside their buffer** (#210; the likely cause of the GPU resets on a Radeon RX 5700 XT, not
   yet confirmed by the reporter). The objects out of view that still cast a shadow kept their place in a list that is made anew
   when a weapon is taken in hand or a vendor opens. Radeon RX 5000 cards can hang on such a draw. They are now forgotten with the

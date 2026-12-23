@@ -71,6 +71,7 @@ int g_ao = env_int("RAC1_AO", 0);
 int g_sun_rays = env_int("RAC1_SUN_RAYS", 0);
 int g_emissive = env_int("RAC1_EMISSIVE", 1);
 int g_surface_detail = std::clamp(env_int("RAC1_SURFACE_DETAIL", 0), 0, 2);
+int g_pixel_light = std::clamp(env_int("RAC1_PIXEL_LIGHT", 0), 0, 1);
 int g_grass = std::clamp(env_int("RAC1_GRASS", 0), 0, 2);
 int g_grass_shells = std::clamp(env_int("RAC1_GRASS_SHELLS", 0), 0, 32);
 float g_grass_distance = [] {
@@ -954,7 +955,10 @@ void fit_cascades() {
         C.tex = bias * C.vp;
         C.part = part;
         C.res = cres;
-        C.texel = texel;
+        // (what the receivers are moved by, sh_prepare: a texel, but never less than the near cascade's at 2048 px. At 4096 the move was
+        // too short for the shrubs casting close to the ground: stripes on it)
+        static const float bias_min = std::getenv("RAC1_SHADOW_BIAS_MIN") != nullptr ? static_cast<float>(std::atof(std::getenv("RAC1_SHADOW_BIAS_MIN"))) : 0.018f;  // (testing: the least, in units)
+        C.texel = std::max(texel, bias_min);
         C.range = back + R;
         near_d = far_d * 0.9f;  // (the slices overlap a little: the blend band)
     }
