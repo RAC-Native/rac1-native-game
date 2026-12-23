@@ -139,7 +139,7 @@ By default (Options > Graphics > Graphics: Original) the MRP draws exactly this:
 - **Drop shadows** with a stencil counter in place of the alpha channel (`mrp_shadows.cpp`).
 
 The modern lighting's code lives only in separate shader variants (`SH_POINTS` for the world,
-`SH_SPLIT` for mobys). With the lighting off, the original programs are bound unchanged, because
+`SH_SPLIT` for mobys, each also with `SH_PIXEL`). With the lighting off, the original programs are bound unchanged, because
 adding even inactive code to them changed the rounding of a few pixels.
 
 ## What the modern lighting adds
@@ -156,6 +156,7 @@ adding even inactive code to them changed the rounding of a few pixels.
 | Light editor | Lights placed by hand, saved per level | the world |
 | Emissive surfaces | Textures marked in a level's file keep the original's brightness, not darkened by shadows | the world and mobys |
 | Materials | Textures tagged in a level's file shine, get wet, ripple, flow (Surface Detail; [Materials](materials.md)) | the world and mobys |
+| Per-pixel lighting | The lights turn smoothly over the triangles ([Per-pixel lighting](#per-pixel-lighting)); off by default | the world and mobys |
 
 The whole module is active only with Graphics: Enhanced, when the MRP draws both the world and the
 mobys, and the shared projection is in use: in practice during gameplay, not on the title screen, in
@@ -590,6 +591,28 @@ light. Where the key light's colour is not known (`RAC1_SUN_DIR` in a zone witho
 falls back to the share (`RAC1_SHADOW_STRENGTH`).
 
 The sky is never shadowed. With modern lighting on, the original drop shadows are not drawn.
+
+### Per-pixel lighting
+
+Options > Graphics > **Per-Pixel Lighting** (Off by default; `RAC1_PIXEL_LIGHT`). The PS2 lights the vertices and interpolates the
+colour, so on a mesh of few triangles the light shows them. With the row on, the normal is interpolated and the light worked
+out on each pixel. The lights, their colours and the formulas are the same: only where they are evaluated changes, and the
+outlines stay the model's. It acts with Graphics: Enhanced only, in shader variants of its own (`SH_PIXEL`), made when first
+asked for: with the row off the programs bound are the ones from before it.
+
+- **Mobys:** the light record goes to the fragment shader, which evaluates the vertex formula (`model_light`, the engine's
+  `rac/scene/shaders/model_light.glsl`) with and without the key light.
+- **Ties and shrubs:** a normal per resident colour (`resident_normals_build`, `mrp_world_static.cpp`): the class's own normals
+  (tie record +0xc, shrub +0x2c) through the instance's rows, once per level; a tie's near LOD blends them with its morph.
+- **Terrain:** the vertices' two angle bytes, blended by the tfrag compute program (its `TF_NORMALS` variant) as it blends the
+  colours, and handed over in the vertex's unused GS-frame field.
+- **In `sh_apply`:** the game's key light term is in the vertex colour already, so it is taken off with the normal interpolated as
+  that colour is (`sh_ng`, `noperspective`, not made a unit), and the sun's put back with the unit normal (`sh_nk`), neither turned
+  to the eye: the game lights a leaf the same on both sides. The point lights and the materials use the one turned to the eye
+  (`sh_n`). Without the row all of them use the face's normal.
+
+What stays per vertex: the painted base and the game's second (fill) light in the world's colours, which cannot be told apart
+there. A vertex with no normal of its own (the CPU path's) keeps the face's. The shadow maps' bias keeps the face normal.
 
 ### The level's own sun
 
@@ -1171,6 +1194,7 @@ The defaults below are the rows' own (the preset High); with Graphics: Original 
 | AO Intensity | 25 to 125 % | 75 % | the occlusion's darkness: each mode's strength scaled (`ao_intensity` in the preferences, item 47 of a save's block); see [Ambient occlusion](#ambient-occlusion) |
 | Sun Rays | Off, Low, Medium, High | Low | light shafts from the sun through openings, each step more quality and strength (`sun_rays_quality`, item 49; `sun_rays` and item 46 until 0.4.x read with Low as Medium); see [Sun rays](#sun-rays) |
 | Surface Detail | Off, Low, High | High | the surfaces' materials (metal, wet, puddle, lava, water - held still -, mud, quicksand) tagged in the level's file; High adds the puddles' and metals' reflections and the lava's heat shimmer (`surface_detail`, item 51); see [Materials](materials.md) |
+| Per-Pixel Lighting | Off, On | Off | the lights worked out on each pixel from the interpolated normal, not on the vertices (`pixel_lighting` in the preferences); see [Per-pixel lighting](#per-pixel-lighting) |
 | Water Reflections | Low, Medium | Medium | what Surface Detail's water mirrors: Low cube maps from fixed probes, Medium the scene drawn mirrored about the water (`water_reflections` in the preferences); see [Materials](materials.md#water-reflections) |
 | Grass | Off, Low, High | High | the tagged ground's blades: a detail relief (Low), and a few very low shells near the camera (High) (`grass`, item 54) |
 
