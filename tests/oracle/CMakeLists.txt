@@ -25,7 +25,7 @@ target_include_directories(oracle_env PUBLIC ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOU
 set(RAC1_ORACLE_BIN_DIR ${CMAKE_BINARY_DIR}/tests)
 
 # the vector math library alone (the first port proved this way)
-add_executable(vecmath_oracle vecmath_oracle.cpp)
+add_executable(vecmath_oracle players_stubs.cpp vecmath_oracle.cpp)
 target_link_libraries(vecmath_oracle PRIVATE oracle_env rac1_game)
 set_target_properties(vecmath_oracle PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${RAC1_ORACLE_BIN_DIR})
 
