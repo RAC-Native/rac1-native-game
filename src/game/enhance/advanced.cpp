@@ -70,6 +70,7 @@ bool g_advanced_disabled = false;
 // (session_fix.h: in a session that shares the game's frames; this build's simulation base, set with it by net_play.cpp)
 bool g_net_session = false;
 const char* g_sim_base = "";
+uint32_t g_session_fixes = 0;
 
 // (enhancement, advanced.cpp) Options > Sound's output row with 5.1 / 7.1. The game's row is Mono / Stereo, its byte
 // 0x15ede8 (the game's options, in its save; 0 mono); 5.1 and 7.1 come after Stereo: the host's choice (the audio

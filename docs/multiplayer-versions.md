@@ -24,6 +24,18 @@ with the released behaviour in the `else`: off in a session that shares frames (
 the release named in its `since`, on everywhere else (single player, Separate). It comes on in sessions at the release that
 stops playing with that base.
 
+**The session's rules (Co-op).** Before that release a fix is also on in a Co-op play whose machines all have it. Each
+guest offers its build's fixes to the host as its play starts (`kMsgFixOffer`, net_play.cpp); the host gives every guest
+that offered the set every machine has (`kMsgFixes`: the tick and the set), at the play's start and at each join, before
+the state goes; every machine takes it at that tick (`[net] tick N: session rules: <fix> agreed / not agreed`). A guest
+that offers nothing (0.9.0) counts as having none: from its join on the play runs the released behaviour, and a fix off
+stays off to the play's end (a later leave does not turn it on again). A host alone runs its own. 0.9.0 never sends or
+reads these messages, and a 0.9.0 host gives none, so its guests stay on the released behaviour. Shared keeps the released
+behaviour for now (its rooms are served by their own hosts). Testing: `RAC1_SESSION_FIXES=on` turns every fix on in any
+session.
+
+Fixes: `crate-settle` (Codex), `hud-sound` (the low air's beep, multi-hero-n.md 14.27).
+
 ## Discs
 
 The handshake's `x.disc:ntsc-u` / `x.disc:other` (as in 0.9.0): Co-op and Shared need the same class; Separate takes any

@@ -48,8 +48,14 @@ inline bool session_fixes_forced() {
     static const bool on = [] { const char* e = std::getenv("RAC1_SESSION_FIXES"); return e != nullptr && std::strcmp(e, "on") == 0; }();
     return on;
 }
+// the fixes the session's machines agreed (bit i: kSessionFixes[i]): every machine of a Co-op play has it, so it is on there
+// whatever the base (net_play.cpp, the session's rules: each guest offers its fixes, the host gives the play the ones every
+// member has, at the start and at each join's tick; a member without one, 0.9.0, turns it off from its join on). 0 outside
+extern uint32_t g_session_fixes;
+inline constexpr uint32_t kSessionFixesAll = (1u << static_cast<int>(SessionFix::kCount)) - 1u;
 inline bool session_fix(SessionFix f) {
     if (!g_net_session || session_fixes_forced()) return true;
+    if ((g_session_fixes >> static_cast<int>(f) & 1u) != 0) return true;
     const SessionFixInfo& i = kSessionFixes[static_cast<int>(f)];
     return g_sim_base == nullptr || std::strcmp(g_sim_base, i.since) != 0;
 }

@@ -5,3 +5,4 @@
 #   0.9.0  89ff9d9b263e3795
 586f6759920357b1 89ff9d9b263e3795  # feat/mp-cross-disc: lobby and menus only (single player byte for byte as 0.9.0, 24/12); online proof: net-tests 5-7
 2960bce2c5ce24d7 89ff9d9b263e3795  # feat/mp-cross-disc: engine v0.1.26 (vet), disc_vet, hud-sound session fix (off with this base): single player as 0.9.0, online proof below
+42b5f9095007338e 89ff9d9b263e3795  # feat/mp-cross-disc: the session's rules (Co-op: fixes on when every machine has them, 0.9.0 none): single player as 0.9.0, pairs with 0.9.0
