@@ -30,8 +30,10 @@ that offered the set every machine has (`kMsgFixes`: the tick and the set), at t
 the state goes; every machine takes it at that tick (`[net] tick N: session rules: <fix> agreed / not agreed`). A guest
 that offers nothing (0.9.0) counts as having none: from its join on the play runs the released behaviour, and a fix off
 stays off to the play's end (a later leave does not turn it on again). A host alone runs its own. 0.9.0 never sends or
-reads these messages, and a 0.9.0 host gives none, so its guests stay on the released behaviour. Shared keeps the released
-behaviour for now (its rooms are served by their own hosts). Testing: `RAC1_SESSION_FIXES=on` turns every fix on in any
+reads these messages, and a 0.9.0 host gives none, so its guests stay on the released behaviour. Shared: a room's host (a guest
+perhaps) gives its room's set at each join, from the offers the session's host passes on to every guest (`kMsgFixTable`);
+a machine alone runs its own, and a newcomer to a room runs none until the room's host gives it some (a 0.9.0 room host
+gives none). Testing: `RAC1_SESSION_FIXES=on` turns every fix on in any
 session.
 
 Fixes: `crate-settle` (Codex), `hud-sound` (the low air's beep, multi-hero-n.md 14.27).
