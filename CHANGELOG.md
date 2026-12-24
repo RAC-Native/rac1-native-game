@@ -18,6 +18,8 @@ What changed in each release. Releases are source only: you build the game with 
   no longer stops the next with "local changes".
 - Windows: a damaged or outdated DLL beside the program is replaced (#251); **Update** in the menu works in a folder with an
   `&` or parentheses in its path.
+- Windows: a setup stopped while it installed its tools (the window closed, the power gone) is finished by the next one, instead of
+  failing until `.toolchain` was deleted; an update that needs a new tool installs it.
 - Linux: the game's folder can be on an exFAT or FAT32 drive.
 - A mod whose `mod.json` had a mistake is on again once it is corrected.
 
