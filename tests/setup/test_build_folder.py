@@ -28,6 +28,7 @@ FetchContent_MakeAvailable(dep)
 file(STRINGS "${dep_SOURCE_DIR}/dep.txt" dep)
 add_executable(rac1-native main.cpp)
 target_compile_definitions(rac1-native PRIVATE DEP="${dep}")
+add_custom_target(rac1-runtime-dlls)  # (what the setup builds last on Windows)
 """
 
 
