@@ -17,6 +17,8 @@ A multiplayer update. 0.9.1 and 0.9.0 players can still play together: a game wi
   player's own screen and slowly pulled the machines apart.
 - **Leaving during a planet change**: the player who leaves keeps their own inventory, bolts and settings (before, they went
   on with the host's).
+- **Four players in Co-op**: a player who rejoined away from the others no longer makes the game resync once (a short hitch
+  for everyone): the part of the screen each computer draws was counted as game state.
 - The log says which of these fixes a game is using, on every player's computer (useful for bug reports).
 
 ### Gameplay
