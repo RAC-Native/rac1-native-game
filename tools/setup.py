@@ -2612,11 +2612,11 @@ def update_zip(channel, over_git=False):
             if rel not in old_set:
                 (ROOT / rel).unlink(missing_ok=True)
         for rel in old_files:
-            src = backup_dir / rel
-            if src.is_file():
-                dst = ROOT / rel
+            src, dst = backup_dir / rel, ROOT / rel
+            if src.is_file() and file_sha256(src) != file_sha256(dst):
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(src, dst)
+                os.utime(dst)  # (now, not its old time: the build may have compiled the new version's meanwhile)
         if old_ver is None:
             UPDATE_VERSION_FILE.unlink(missing_ok=True)
         else:
@@ -2665,6 +2665,7 @@ def run_update(args):
     exe_bak.unlink(missing_ok=True)
     state_bak.unlink(missing_ok=True)
     shutil.rmtree(gen_bak, ignore_errors=True)
+    exe_current = EXE.is_file() and newest_mtime(BUILD_INPUTS) <= EXE.stat().st_mtime
     if EXE.is_file():
         shutil.copy2(EXE, exe_bak)
     had_state = STATE_FILE.is_file()
@@ -2682,7 +2683,7 @@ def run_update(args):
         state_bak.unlink(missing_ok=True)
         shutil.rmtree(gen_bak, ignore_errors=True)
         raise
-    finish_update(args, restore_sources, exe_bak, state_bak, gen_bak, had_state)
+    finish_update(args, restore_sources, exe_bak, state_bak, gen_bak, had_state, exe_current)
 
 
 def fetch_update(channel):
@@ -2716,8 +2717,19 @@ def fetch_update(channel):
     return restore_sources
 
 
-def finish_update(args, restore_sources, exe_bak, state_bak, gen_bak, had_state):
-    """The updated setup, in a child process; on failure, the previous sources, program and generated code back."""
+def restore_generated(gen_bak):
+    """The generated sources of before the update put back. The files that differ get today's time, not their old one: the
+    build may have compiled the update's meanwhile, and would take those objects for newer than the sources."""
+    for p in gen_bak.rglob("*"):
+        if p.is_file() and file_sha256(p) != file_sha256(GEN_SRC / p.relative_to(gen_bak)):
+            os.utime(p)
+    shutil.rmtree(GEN_SRC, ignore_errors=True)
+    gen_bak.replace(GEN_SRC)
+
+
+def finish_update(args, restore_sources, exe_bak, state_bak, gen_bak, had_state, exe_current=False):
+    """The updated setup, in a child process; on failure, the previous sources, program and generated code back.
+    `exe_current`: the program was built from the sources there before."""
     step(2, 2, "Rebuilding and updating the game's data")
     child_cmd = [sys.executable, str(ROOT / "tools/setup.py"), "--no-play"]
     if args.iso:
@@ -2734,14 +2746,15 @@ def finish_update(args, restore_sources, exe_bak, state_bak, gen_bak, had_state)
         if restore_sources is not None:
             restore_sources()
         if gen_bak.is_dir():
-            shutil.rmtree(GEN_SRC, ignore_errors=True)
-            gen_bak.replace(GEN_SRC)
+            restore_generated(gen_bak)
         if state_bak.is_file():
             state_bak.replace(STATE_FILE)
         elif not had_state:  # (no record before: none after, not the one the source zip's unpacking wrote)
             STATE_FILE.unlink(missing_ok=True)
         if exe_bak.is_file():
             exe_bak.replace(EXE)
+            if exe_current:  # (still the one of the sources put back: not older than them for setup_due())
+                os.utime(EXE)
         fail("The update did not succeed; your previous build was kept as it was.")
 
     exe_bak.unlink(missing_ok=True)
