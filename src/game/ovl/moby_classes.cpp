@@ -1,5 +1,6 @@
 // Ported overlay code: the update functions of the moby classes (moby +0x74, called by the
 // update pass 0x264848 through ovl_call_moby_fn) and their helpers.
+#include <game/enhance/session_fix.h>
 #include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/hero/hero_state.h>
@@ -3508,16 +3509,20 @@ void debug_trap() {
 
 namespace {
 // Crates of kind 0x1f4 turn a quarter (one in two) when they stand level; crates of kind
-// 0x1f5 whose pickup slot 0x15ee90[+0xb0] was taken after this one (pvars +0xf8) are gone.
+// 0x1f5 whose pickup slot [+0xb0] was taken after this one (pvars +0xf8) are gone.
 // Returns false when the crate was retired.
 // orig: (helper) repeated in 0x002cfcb8
 bool crate_settle_start(uint32_t m, uint32_t p) {
     if (lh(m + 0xa6) == 0x1f4 && rand_mod(2) != 0 && lwc1(m + 0x40) == 0.0f && lwc1(m + 0x44) == 0.0f) {
         swc1(m + 0x48, angle_add(lwc1(m + 0x48), u2f(0x3fc90fdbu)));
     }
-    if (lh(m + 0xa6) == 0x1f5 && lbu(m + 0xb0) != 0xff && lw(0x0015ee90 + lbu(m + 0xb0) * 4) < lw(p + 0xf8)) {
-        moby_retire(m);
-        return false;
+    if (lh(m + 0xa6) == 0x1f5 && lbu(m + 0xb0) != 0xff) {
+        // The disc reads the death counts. A session compatible with 0.9.0 must keep its old table.
+        const uint32_t table = session_fix(SessionFix::kCrateSettle) ? 0x0014ee90u : 0x0015ee90u;
+        if (lw(table + lbu(m + 0xb0) * 4) < lw(p + 0xf8)) {
+            moby_retire(m);
+            return false;
+        }
     }
     sw(p + 0xac, lwu(p + 0xac) | 1u);
     sh(p + 0xc4, moby_pose_count(m));
