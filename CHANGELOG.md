@@ -156,8 +156,6 @@ longer attached to the releases. A 0.8 launcher still updates the game, but not 
   file".
 
 ### Known issues
-- **Leaving during a planet change** (multiplayer): the player who leaves plays on alone with the host's data, and a quick
-  rejoin can cause a brief desync that repairs itself.
 - The DualSense over Bluetooth fix on Windows (#191) and the Radeon RX 5700 XT fix (#210) wait for a confirmation on the
   reporters' hardware. DirectX 12 is in testing. Everything else is in the
   [issues](https://github.com/RAC-Native/rac1-native-game/issues).
