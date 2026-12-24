@@ -3,6 +3,13 @@
 What changed in each release. Releases are source only: you build the game with `./setup.sh`
 (`setup.cmd` on Windows) from your own disc. Issue numbers refer to this repository's issues.
 
+## Unreleased
+
+### Graphics
+- **Dynamic Shadows: Full**: with Per-Pixel Lighting, objects cast shadows from the lamps too, and characters receive them, so a
+  lamp's light no longer goes through walls and furniture. On in the preset High; settings saved before keep On until High is
+  chosen again. In split screen it acts as On (#238, #256).
+
 ## 0.9.1
 
 A multiplayer update. 0.9.1 and 0.9.0 players can still play together: a game with a 0.9.0 player in it simply keeps
