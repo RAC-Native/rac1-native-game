@@ -3131,7 +3131,16 @@ def print_code_inputs():
         print(p)
 
 
+def utf8_output():
+    """What the setup prints, in UTF-8 when it goes to a pipe or a file (the launcher's): Windows gives those its old code
+    page, which cannot hold every folder's name, and printing one stopped the setup."""
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None and not stream.isatty():
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
 def main():
+    utf8_output()
     if sys.argv[1:] == ["--code-inputs"]:
         print_code_inputs()
         return
