@@ -858,7 +858,7 @@ void fixes_table_send(uint8_t from) {
 void fixes_at(uint32_t tick) {
     if (!g_fixes_at.set || tick < g_fixes_at.tick) return;
     g_fixes_at.set = false;
-    if (g_session_fixes == g_fixes_at.mask) return;
+    // (said on every machine, the host's too, whether or not the set changes: a support log shows each machine's rules)
     g_session_fixes = g_fixes_at.mask;
     fixes_say(tick, g_session_fixes);
 }
@@ -4135,9 +4135,12 @@ bool net_game_frame(unsigned long long game_frame) {
         int who = players_boarder();
         // (testing: RAC1_FREE_BOARD_AT=<hero>@<tick> on every machine of the room: that hero boards at that tick, as if it
         // had asked at the ship)
-        if (static const char* b = std::getenv("RAC1_FREE_BOARD_AT"); b != nullptr && std::strchr(b, '@') != nullptr &&
-                                                                       ls.tick() == std::strtoul(std::strchr(b, '@') + 1, nullptr, 10))
-            who = std::atoi(b);
+        // (several, comma separated: <hero>@<tick>,<hero>@<tick>, each at its tick)
+        if (static const char* b = std::getenv("RAC1_FREE_BOARD_AT"); b != nullptr)
+            for (const char* e = b; e != nullptr && *e != 0; e = std::strchr(e, ',') ? std::strchr(e, ',') + 1 : nullptr)
+                if (const char* at = std::strchr(e, '@'); at != nullptr && (std::strchr(e, ',') == nullptr || at < std::strchr(e, ',')) &&
+                                                          ls.tick() == std::strtoul(at + 1, nullptr, 10))
+                    who = std::atoi(e);
         if (who != 0) {
             ee_write<int32_t>(ovl_xlate_data(0x0015f630u), 0);
             if (who == my_player() && !g.trip.serial()) room_menu_open(who, kShipMap);
