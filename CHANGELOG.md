@@ -10,6 +10,12 @@ What changed in each release. Releases are source only: you build the game with 
   lamp's light no longer goes through walls and furniture. On in the preset High; settings saved before keep On until High is
   chosen again. In split screen it acts as On (#238, #256).
 
+### Saves
+- **A save the game cannot read when it starts is never written over** (held by another program, no permission, or in a folder
+  that is a link): it is tried again when needed, and until then saving there fails with the game's own message.
+- **Creating save data keeps the saves that are there**: with the first slot's file missing, empty, cut short or unreadable, the
+  game says there is no save data and offers to create it, and saying yes used to reset all five slots.
+
 ### Setup and updates
 - **The disc image can be gone**: with the image moved or deleted after the first setup, the setup, an update and the launcher's
   Repair no longer stop with an error (the game does not need it).
