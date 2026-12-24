@@ -26,6 +26,10 @@ enum class SessionFix : uint8_t {
     kHudSound,     // (24/12: a sound the HUD's drawing starts, the low air's beep of hud_o2_draw, kept out of the game's sound
                    // state over the network: each machine draws its own player's HUD, so the beep started on one machine only
                    // and parted the sessions' sound and then their mobys; docs/multi-hero-n.md 14.27)
+    kZonesLocal,   // (24/12: the visible zones 0x173d00 left out of the extra players' parts of the session's hash: the frame's
+                   // drawing writes them from the camera it draws, this machine's own player's, and no update reads them; a
+                   // player away from the others, a rejoin on the next planet, parted the hash, and the host gave its state
+                   // again: four-player Co-op, 0.9.0 too)
     kCount
 };
 struct SessionFixInfo {
@@ -35,6 +39,7 @@ struct SessionFixInfo {
 inline constexpr SessionFixInfo kSessionFixes[] = {
     {"crate-settle", "89ff9d9b263e3795"},  // 0.9.0
     {"hud-sound", "89ff9d9b263e3795"},     // 0.9.0
+    {"zones-local", "89ff9d9b263e3795"},   // 0.9.0
 };
 static_assert(sizeof kSessionFixes / sizeof kSessionFixes[0] == static_cast<int>(SessionFix::kCount));
 

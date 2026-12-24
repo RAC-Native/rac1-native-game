@@ -10,3 +10,4 @@ f0e47d837aa66830 89ff9d9b263e3795  # feat/mp-cross-disc: the session's rules sai
 438042b0f10f26eb 89ff9d9b263e3795  # fix/leave-in-load: the leaver's own part and settings after a level exit (alone, no session): single player as 0.9.0
 8e5443b3b8641307 89ff9d9b263e3795  # feat/crate-settle-session: Codex's crate fix behind crate-settle (single player changed by it; off in sessions with 0.9.0): pairs with 0.9.0
 dfe51cb729e3cd7a 89ff9d9b263e3795  # rc/0.9.1: feat/mp-cross-disc + fix/leave-in-load + feat/crate-settle-session + PR 252 + PR 253 (single player as 0.9.0)
+8a9dd5691bda8d87 89ff9d9b263e3795  # fix/zones-local: the visible zones out of the extra players' parts of the hash (session rule zones-local)
