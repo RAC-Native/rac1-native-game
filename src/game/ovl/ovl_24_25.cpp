@@ -1,4 +1,5 @@
 // Ported overlay code 0x00240000..0x0025ffff.
+#include <rac/math/motion.h>
 #include <game/ovl/random_motion.h>
 #include <game/ovl/race_hooks.h>
 #include <game/ovl/moby_fields.h>
@@ -124,7 +125,9 @@ uint32_t sub_0025a420(uint32_t moby, uint32_t mask, int32_t clear) {
 
 // orig: 0x0025b6a8 (EE FPU: an overflowing product or sum clamps to +-FLT_MAX, as for a
 // degenerate segment's t = +-FLT_MAX)
-float lerp_f(float a, float b, float t) { return vuc(a + vuc(vuc(b - a) * t)); }
+float lerp_f(float a, float b, float t) {
+    return math::lerp_f(a, b, t);
+}
 
 // orig: 0x0025c338 — first word of the moby's pvars (flag 0x20 at +0x34).
 uint32_t moby_pvar_word0(uint32_t moby) {
@@ -341,11 +344,7 @@ void quat_from_euler(uint32_t dst, uint32_t angles) { quat_from_euler_v(V(dst), 
 
 // orig: 0x0025b6b8 — per-lane lerp of two quadwords.
 void vec4_lerp_v(Vec4& dst, const Vec4& a, const Vec4& b, float t) {
-    const Vec4 va = a, vb = b;
-    dst.x = lerp_f(va.x, vb.x, t);
-    dst.y = lerp_f(va.y, vb.y, t);
-    dst.z = lerp_f(va.z, vb.z, t);
-    dst.w = lerp_f(va.w, vb.w, t);
+    math::vec4_lerp(as_math(dst), as_math(a), as_math(b), t);
 }
 // orig: 0x0025b6b8 (EE-address form)
 void vec4_lerp(uint32_t dst, uint32_t a, uint32_t b, float t) { vec4_lerp_v(V(dst), V(a), V(b), t); }
@@ -3421,10 +3420,7 @@ void moby_chain_point(uint32_t m, uint32_t id, uint32_t out) { moby_chain_point_
 
 // orig: 0x00257e58 — cosine ease from a (t = 0) to b (t = 1).
 float cos_ease(float a, float b, float t) {
-    if (t == 0.0f) return a;
-    if (t == 1.0f) return b;
-    const float c = cos_vu(t * u2f(0x40490fdbu));
-    return a + (b - a) * ((1.0f - c) * 0.5f);
+    return math::Motion<1>::cos_ease(a, b, t);
 }
 
 // orig: 0x0025cef0 — rotation rows 0..2 of m to a quaternion.

@@ -8,6 +8,7 @@
 //
 // The camera-volume grid *(0x15ef80) (cam_volume_find, cam0_volume_pass) is read from its host copy with RAC1_LD_GRIDS=native
 // (src/game/level/level_grids.h); the records' EE addresses are returned as before.
+#include <rac/math/motion.h>
 #include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/enhance/advanced.h>
@@ -406,13 +407,7 @@ float cam0_hero_angle(uint32_t cam, float h) {
 
 // orig: 0x00257e20 — cubic through p1..p2 (Catmull-Rom style weights) at t.
 float cubic_interp(float p0, float p1, float p2, float p3, float t) {
-    float a = p0 - p1;
-    float b = p3 - p2;
-    const float t2 = t * t;
-    const float c = (p2 - p0) * t;
-    b = b - a;
-    a = a - b;
-    return ((b * (t2 * t) + a * t2) + c) + p1;
+    return math::cubic_interp(p0, p1, p2, p3, t);
 }
 
 // The setters the camera modes use on the active follow camera (type id 0 only).

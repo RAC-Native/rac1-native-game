@@ -1,5 +1,6 @@
 // Ported overlay code: the update functions of the moby classes (moby +0x74, called by the
 // update pass 0x264848 through ovl_call_moby_fn) and their helpers.
+#include <rac/math/motion.h>
 #include <game/ovl/moby_fields.h>
 #include <rac/logic/crate.h>
 #include <game/enhance/session_fix.h>
@@ -3158,7 +3159,9 @@ void enemy_death_burst(uint32_t src, uint32_t pos, float scale, float size) {
 
 // An angle part way from a to b (the wrapped difference times t).
 // orig: 0x0025b750
-float angle_lerp(float a, float b, float t) { return angle_add(a, angle_sub(b, a) * t); }
+float angle_lerp(float a, float b, float t) {
+    return math::angle_lerp(a, b, t);
+}
 
 // v rounded to n decimals (half up, truncated by the conversion).
 // orig: 0x00261858

@@ -13,6 +13,7 @@
 // *(P+0x994)): a yaw w+0xb8 sprung behind the hero (or toward the nearest moby of class 0x323
 // / 0x2f6 listed for the ridden moby), the view pulled in by the level collision and pitched
 // toward the hero.
+#include <rac/math/motion.h>
 #include <game/hero/hero.h>
 #include <game/ovl/camera_types.h>
 
@@ -122,39 +123,19 @@ void vec3_clear_xyz(uint32_t p) {
 // The angle from a toward b (the short way) at t (0..1) on a cosine ease.
 // orig: 0x00257ef0
 float angle_cos_ease(float a, float b, float t) {
-    const float d = angle_sub(b, a);
-    const float c = cos_vu(fpu_mul(t, u2f(0x40490fdbu)));
-    return angle_add(a, fpu_mul(d, (1.0f - c) * 0.5f));
+    return math::Motion<1>::angle_cos_ease(a, b, t);
 }
 
 // out = a + (b - a) at t (0..1) on a cosine ease (a at 0, b at 1, whole quadwords).
 // orig: 0x00257f70
 void vec3_cos_ease(uint32_t out, uint32_t a, uint32_t b, float t) {
-    if (t == 0.0f) {
-        lq_sq(out, a);
-        return;
-    }
-    if (t == 1.0f) {
-        lq_sq(out, b);
-        return;
-    }
-    const float c = cos_vu(fpu_mul(t, u2f(0x40490fdbu)));
-    const float s = (1.0f - c) * 0.5f;
-    Vec4 d;
-    vec3_sub(d, V(b), V(a));
-    vec3_scale(d, d, s);
-    vec3_add(V(out), V(a), d);
+    math::Motion<1>::vec3_cos_ease(as_math(V(out)), as_math(V(a)), as_math(V(b)), t);
 }
 
 // The three angles from a toward b (each the short way) at t on a cosine ease.
 // orig: 0x00258050
 void angles_cos_ease(uint32_t out, uint32_t a, uint32_t b, float t) {
-    const float c = cos_vu(fpu_mul(t, u2f(0x40490fdbu)));
-    const float s = (1.0f - c) * 0.5f;
-    for (uint32_t o = 0; o < 0xc; o += 4) {
-        const float d = angle_sub(lwc1(b + o), lwc1(a + o));
-        swc1(out + o, angle_add(lwc1(a + o), fpu_mul(d, s)));
-    }
+    math::Motion<1>::angles_cos_ease(as_math(V(out)), as_math(V(a)), as_math(V(b)), t);
 }
 
 // ---- type 2 (id 5) ------------------------------------------------------------------------
