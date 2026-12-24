@@ -1,6 +1,7 @@
 // src/game/net/players.cpp - see players.h. Host code, no game function.
 #include <game/boot/front_end.h>
 #include "players.h"
+#include <game/enhance/session_fix.h>
 #include "race.h"
 #include <rac/core/player_activity.h>
 #include <rac/core/respawn.h>
@@ -5819,10 +5820,12 @@ Parts sim_parts(uint32_t moby_groups) {
             add(n);
             feed(ram() + kList[i].lo, kList[i].size);
         }
+        // (the visible zones: the drawing's, left out once the session agrees: session_fix.h, kZonesLocal)
+        const bool drawn_only = kList[i].lo == 0x00173d00u && session_fix(SessionFix::kZonesLocal);
         for (const Player& q : g.ex) {  // (player 2's part keeps its name: two players hash as before)
             std::snprintf(n, sizeof n, "p%d:%06x", q.number, kList[i].lo);
             add(n);
-            feed(q.ctx[i].data(), q.ctx[i].size());
+            if (!drawn_only) feed(q.ctx[i].data(), q.ctx[i].size());
         }
     }
     add("seed");

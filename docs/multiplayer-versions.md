@@ -36,7 +36,7 @@ a machine alone runs its own, and a newcomer to a room runs none until the room'
 gives none). Testing: `RAC1_SESSION_FIXES=on` turns every fix on in any
 session.
 
-Fixes: `crate-settle` (Codex), `hud-sound` (the low air's beep, multi-hero-n.md 14.27).
+Fixes: `crate-settle` (Codex), `hud-sound` (the low air's beep, multi-hero-n.md 14.27), `zones-local` (the visible zones left out of the extra players' parts: the drawing writes them, from this machine's camera).
 
 ## Discs
 
