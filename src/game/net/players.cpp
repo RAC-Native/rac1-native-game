@@ -5207,7 +5207,9 @@ void ammo_caps_update() {
     g_cap_mult = mult;
 }
 
+void players_canon_log(unsigned long long game_frame);  // (testing, below)
 void players_frame(unsigned long long game_frame) {
+    players_canon_log(game_frame);
     if (g_alone_pending >= 0 && !level_exit_busy()) players_go_alone(g_alone_pending);
     ammo_caps_update();
     if (g.on < 0) {
@@ -5778,6 +5780,40 @@ int players_hero_number(uint32_t moby) {
 }
 
 namespace {
+// ---- the portable form (A′, docs/multiplayer-versions.md): the simulation's words as every disc has them. A pointer names
+// its target by place, not by address: a moby by its offset in the moby table, a pvars block by its offset in the pvars,
+// the overlay's code and data by Veldin's NTSC-U address, the rest of the level's heap by its offset from the moby table
+// (the heap moves as one on another disc). Testing for now: RAC1_SIM_CANON=1 (every part's hash in that form)
+struct CanonPlaces {
+    uint32_t first = 0, end = 0, pv = 0, pv_end = 0;
+};
+CanonPlaces g_canon_at;
+bool canon_on() {
+    static const bool on = [] { const char* v = std::getenv("RAC1_SIM_CANON"); return v != nullptr && *v == '1'; }();
+    return on;
+}
+// `typed`: the word is known to be a pointer field (a moby record's), so the overlay's places and the heap count too; else
+// only the moby table's and the pvars' (a packed value there is unlikely; in the overlay's band it is common)
+uint32_t canon_word(uint32_t v, bool typed) {
+    const CanonPlaces& c = g_canon_at;
+    if (v == 0) return 0;
+    if (v >= c.first && v < c.end) return 0xa1000000u ^ (v - c.first);
+    if (v >= c.pv && v < c.pv_end) return 0xa2000000u ^ (v - c.pv);
+    if (!typed) return v;
+    if (v >= 0x0015ef00u && v < 0x02000000u) {
+        if (const uint32_t x = ovl_code_to_veldin(v)) return 0xa3000000u ^ x;
+        if (const uint32_t x = ovl_data_to_veldin(v)) return 0xa4000000u ^ x;
+        return 0xa5000000u ^ (v - c.first);  // (the level's own: its heap, moved as one)
+    }
+    return v;
+}
+// testing: the portable words of each part, kept for a dump (RAC1_SIM_CANON_DUMP)
+std::vector<std::pair<std::string, std::vector<uint32_t>>>* g_canon_dump = nullptr;
+// the moby record's pointer fields (+0x24 class data, +0x28, +0x68, +0x6c, +0x74 update function, +0x78 pvars, +0x94)
+constexpr bool moby_pointer_field(uint32_t o) {
+    return o == 0x24 || o == 0x28 || o == 0x68 || o == 0x6c || o == 0x74 || o == 0x78 || o == 0x94;
+}
+
 // the sim hash's parts (players_sim_hash): each part's hash, in the order of `names`
 struct Parts {
     std::vector<std::string> names;
@@ -5795,10 +5831,26 @@ Parts sim_parts(uint32_t moby_groups) {
     static bool ranges_said = false;
     const bool say_ranges = !ranges_said && moby_groups == 0 && std::getenv("RAC1_MULTIHERO_PARTS_RANGES") != nullptr && lw(OV(0x0015f5c4)) == 0 &&
                             lwu(OV(0x0015ffd8)) != 0;
+    const bool canon = canon_on();
+    bool moby_records = false;  // (canon: the bytes fed are moby records, their pointer fields typed)
     auto feed = [&](const uint8_t* b, size_t n) {
         if (say_ranges && b >= ram() && b < ram() + 0x02000000u)
             std::fprintf(stderr, "[multihero] part range %s %06x %zx\n", p.names.back().c_str(), static_cast<unsigned>(b - ram()), n);
         uint64_t& h = p.hash.back();
+        if (canon && (n & 3) == 0 && ((reinterpret_cast<uintptr_t>(b) - reinterpret_cast<uintptr_t>(ram())) & 3) == 0) {
+            for (size_t i = 0; i < n; i += 4) {
+                uint32_t w;
+                std::memcpy(&w, b + i, 4);  // (as rd: the machine's own word)
+                const uint32_t c = canon_word(w, moby_records && moby_pointer_field(static_cast<uint32_t>(i) & 0xffu));
+                if (g_canon_dump != nullptr) {
+                    if (g_canon_dump->empty() || g_canon_dump->back().first != p.names.back()) g_canon_dump->push_back({p.names.back(), {}});
+                    g_canon_dump->back().second.push_back(c);
+                    g_canon_dump->back().second.push_back(w);
+                }
+                for (int k = 0; k < 4; ++k) h = (h ^ static_cast<uint8_t>(c >> (8 * k))) * 1099511628211ull;
+            }
+            return;
+        }
         // (EE memory's words as the PS2 has them: the same hash on a machine that keeps them in its own order)
         for (size_t i = 0; i < n; ++i) h = (h ^ b[kWireSwapWords ? (i ^ 3) : i]) * 1099511628211ull;
     };
@@ -5812,6 +5864,13 @@ Parts sim_parts(uint32_t moby_groups) {
         std::memcpy(&v, ram() + (a & 0x01ffffffu), 4);
         return v;
     };
+    if (canon) {
+        const uint32_t f = rd(OV(0x0015ffd8)), e = rd(OV(0x0015ffe0)), sp = rd(OV(0x0015ffdc)), v = rd(OV(0x0015ffe8));
+        g_canon_at.first = f;
+        g_canon_at.end = e;
+        g_canon_at.pv = v;
+        g_canon_at.pv_end = (v != 0 && e > sp) ? v + (e - sp) / kMobySize * 0x80 : v;
+    }
     for (size_t i = 0; i < kCount; ++i) {
         char n[48];
         if (!kList[i].overlay) {
@@ -5834,7 +5893,9 @@ Parts sim_parts(uint32_t moby_groups) {
         for (uint32_t k = 0; k < count; k += per) {
             const uint32_t n = std::min(per, count - k);
             add(moby_groups == 0 ? "mobys" : "mobys " + std::to_string(k) + "+" + std::to_string(n));
+            moby_records = true;
             feed(ram() + ((first + k * kMobySize) & 0x01ffffffu), static_cast<size_t>(n) * kMobySize);
+            moby_records = false;
         }
     }
     // the collision's own state (coll_ranges, the joint cache's buffers left out: they follow its keys) and the native hit
@@ -5893,6 +5954,35 @@ Parts sim_parts(uint32_t moby_groups) {
     return p;
 }
 }  // namespace
+
+// testing, A′: RAC1_SIM_CANON=1 RAC1_SIM_CANON_LOG=<every n frames>: each part's hash in the portable form on stdout, in
+// single player too, so that two runs with the same inputs on two discs can be compared part by part (tools/net/canon_diff.py)
+void players_canon_log(unsigned long long game_frame) {
+    static const int every = [] { const char* v = std::getenv("RAC1_SIM_CANON_LOG"); return v ? std::atoi(v) : 0; }();
+    if (every <= 0 || !canon_on() || game_frame % static_cast<unsigned>(every) != 0 || lwu(OV(0x0015ffd8)) == 0) return;
+    static const char* dump = std::getenv("RAC1_SIM_CANON_DUMP");  // (<frame>:<path>: that frame's words, portable and raw)
+    std::vector<std::pair<std::string, std::vector<uint32_t>>> words;
+    const bool dumping = dump != nullptr && std::strtoull(dump, nullptr, 10) == game_frame && std::strchr(dump, ':') != nullptr;
+    if (dumping) g_canon_dump = &words;
+    const Parts p = sim_parts(0);
+    g_canon_dump = nullptr;
+    if (dumping) {
+        if (FILE* f = std::fopen(std::strchr(dump, ':') + 1, "w")) {
+            for (const auto& [name, w] : words) {
+                std::fprintf(f, "part %s %zu\n", name.c_str(), w.size() / 2);
+                for (size_t i = 0; i < w.size(); i += 2) std::fprintf(f, "%08x %08x\n", w[i], w[i + 1]);
+            }
+            std::fclose(f);
+        }
+    }
+    std::string line;
+    for (size_t i = 0; i < p.names.size(); ++i) {
+        char b[96];
+        std::snprintf(b, sizeof b, " %s=%016llx", p.names[i].c_str(), static_cast<unsigned long long>(p.hash[i]));
+        line += b;
+    }
+    std::printf("[canon] frame %llu level %d:%s\n", game_frame, lw(0x0015ed84), line.c_str());
+}
 
 void players_query_tick(uint32_t tick) {
     g_coll_query_hook = coll_query_hook;
