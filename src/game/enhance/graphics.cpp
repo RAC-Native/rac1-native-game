@@ -198,7 +198,7 @@ constexpr int PRESETS[PRESET_COUNT][sizeof(PRESET_ROWS) / sizeof(Setting)] = {
     // light  strength  distance       dynamic  secondary   AO           AO int.  rays     surface  grass  particles  reflections  per pixel  fur
     {0,       2,        1,  /* 80 */   0,       1,          0,           2,       0,       1,       0,     1,         0,           0,         0},  // Low
     {1,       2,        2,  /* 140 */  0,       2,          5,  /* GTAO 1/2 */ 2, 1,     1,       1,     2,         1,           1,         1},  // Medium
-    {2,       2,        3,  /* max */  1,       2,          9,  /* MXAO */     2, 1,     2,       2,     2,         1,           1,         1},  // High
+    {2,       2,        3,  /* max */  2,       2,          9,  /* MXAO */     2, 1,     2,       2,     2,         1,           1,         1},  // High
 };
 constexpr int PRESET_DEFAULT = 2;  // (the rows' values before any choice: High, what Graphics: Enhanced first shows)
 
@@ -227,7 +227,7 @@ constexpr const char* TEXTS[5][T_COUNT] = {
      "How far objects keep their detail and stay drawn.", "x1.00 is the original's view.", "Waits for the screen's refresh: no tearing.",
      "The most frames a second. The game makes 60: more shows nothing new.",
      "Real sun shadows: the shadow maps' size. Original: the PS2's light, the effects kept.",
-     "Shadows of explosions, weapons and lamps. Costs more.",
+     "Shadows of explosions, weapons and lamps. Full: objects shade the lamps' light too. Costs more.",
      "Explosions' and weapons' light; All: lamps too.",
      "How far characters and objects cast shadows.",
      "Soft darkening where surfaces meet. Costs more.",
@@ -262,7 +262,7 @@ constexpr const char* TEXTS[5][T_COUNT] = {
      "Wie weit Objekte ihre Details behalten und gezeichnet werden.", "x1.00 ist die Sicht des Originals.", "Wartet auf den Bildaufbau: kein Tearing.",
      "Hochstens so viele Bilder pro Sekunde. Das Spiel macht 60: mehr zeigt nichts Neues.",
      "Echte Sonnenschatten: Grosse der Schattenkarten. Original: Licht der PS2, mit Effekten.",
-     "Schatten von Explosionen, Waffen, Lampen. Aufwendiger.",
+     "Schatten von Explosionen, Waffen, Lampen. Voll: auch Objekte im Lampenlicht. Aufwendiger.",
      "Licht von Explosionen und Waffen; Alle: auch Lampen.",
      "Wie weit Figuren und Objekte Schatten werfen.",
      "Weiche Abdunklung, wo Flachen sich treffen. Aufwendiger.",
@@ -297,7 +297,7 @@ constexpr const char* TEXTS[5][T_COUNT] = {
      "Hasta donde los objetos conservan su detalle y se dibujan.", "x1.00 es la vista del original.", "Espera al refresco de la pantalla: sin cortes.",
      "Los cuadros por segundo como maximo. El juego hace 60: mas no muestra nada nuevo.",
      "Sombras reales del sol: tamano de los mapas. Original: la luz de PS2, con los efectos.",
-     "Sombras de explosiones, armas y lamparas. Mas pesado.",
+     "Sombras de explosiones, armas y lamparas. Completo: tambien los objetos ante las lamparas. Mas pesado.",
      "Luz de explosiones y armas; Todas: tambien lamparas.",
      "Hasta donde personajes y objetos dan sombra.",
      "Sombreado suave donde las superficies se juntan. Mas pesado.",
@@ -332,7 +332,7 @@ constexpr const char* TEXTS[5][T_COUNT] = {
      "Fin dove gli oggetti tengono il dettaglio e restano disegnati.", "x1.00 e la visuale dell'originale.", "Attende il refresh dello schermo: niente tearing.",
      "I fotogrammi al secondo al massimo. Il gioco ne fa 60: di piu non mostra nulla di nuovo.",
      "Ombre reali del sole: dimensione delle mappe. Originale: la luce PS2, effetti inclusi.",
-     "Ombre di esplosioni, armi e lampade. Piu pesante.",
+     "Ombre di esplosioni, armi e lampade. Pieno: anche gli oggetti davanti alle lampade. Piu pesante.",
      "Luce di esplosioni e armi; Tutte: anche le lampade.",
      "Fin dove personaggi e oggetti fanno ombra.",
      "Ombreggiatura morbida dove le superfici si toccano. Piu pesante.",
@@ -373,7 +373,7 @@ constexpr const char* TEXTS[5][T_COUNT] = {
      "Synchronise l'affichage avec le moniteur pour \x8cviter les d\x8c" "chirures.",
      "Limite le nombre d'images affich\x8c" "es par seconde. Le jeu tourne \x85 60 images par seconde.",
      "Choisis la qualit\x8c des ombres du soleil ou l'\x8c" "clairage original.",
-     "Ajoute les ombres des armes, des explosions et des lampes.",
+     "Ajoute les ombres des armes, des explosions et des lampes. Complet : les objets aussi devant les lampes.",
      "Les armes et les explosions \x8c" "clairent le d\x8c" "cor. Toutes ajoute les lampes.",
      "Distance \x85 laquelle les personnages et les objets projettent une ombre.",
      "Assombrit les surfaces proches de facon progressive.",
@@ -670,7 +670,7 @@ struct State : PageState {
 // orig: (none) — enhancement: the number of values of a setting
 uint32_t value_count(Setting s) {
     switch (s) {
-        case S_FUR: case S_PIXEL_LIGHT: case S_GRID_MENUS: case S_DETAIL_LAYERS: case S_DISPLAY: case S_FIT: case S_VSYNC: case S_DYN_SHADOWS: case S_MIPS: case S_GFX: return 2;
+        case S_FUR: case S_PIXEL_LIGHT: case S_GRID_MENUS: case S_DETAIL_LAYERS: case S_DISPLAY: case S_FIT: case S_VSYNC: case S_MIPS: case S_GFX: return 2;
         case S_RENDERER:  // OpenGL, Vulkan, DirectX 12 (Windows)
 #if defined(RAC1_HAVE_D3D12)
             return 3;
@@ -679,6 +679,7 @@ uint32_t value_count(Setting s) {
 #endif
         case S_PRESET: return PRESET_COUNT;  // (Custom is shown, never chosen)
         case S_AO: return 11;  // Off, SSAO, SSAO+, HBAO, GTAO, GTAO 1/2, SSAO 1/2, SSAO+ 1/2, HBAO 1/2, MXAO, MXAO 1/2 (the new ones after the old: the saves' values kept)
+        case S_DYN_SHADOWS: return 3;  // Off, On, Full (mrp_lighting.h g_point_shadows)
         case S_SEC_LIGHTS: return 3;
         case S_SHADOW_DIST: return 4;  // Off, the game's (its point lights per pixel), all (the automatic emitters too)
         case S_WINDOW: return SIZE_COUNT + 1;  // (the last: the current size, when not in the list)
@@ -800,7 +801,7 @@ void additions_apply(const int* v, bool on, bool env) {
 // orig: (none) — enhancement: the rows under the switch `v` taken from the renderer's live values (the switches `a`)
 void rows_from_live(int* v, const Additions& a) {
     v[S_LIGHTING] = a.original != 0 ? LIGHTING_ORIGINAL : std::clamp(g_shadow_quality, 0, 2);
-    v[S_DYN_SHADOWS] = a.dyn != 0 ? 1 : 0;
+    v[S_DYN_SHADOWS] = std::clamp(a.dyn, 0, 2);
     v[S_SEC_LIGHTS] = g_modern_points == 0 ? 0 : g_auto_lights != 0 ? 2 : 1;
     const float dist = g_shadow_moby_dist;  // (SHADOW_DISTS: 40, 80, 140, 0 the cascades' reach)
     v[S_SHADOW_DIST] = dist <= 0.0f ? 3 : dist < 60.0f ? 0 : dist < 110.0f ? 1 : 2;
@@ -884,7 +885,7 @@ bool prefs_read(const std::filesystem::path& path) {
     if (f == nullptr) return false;
     char key[64];
     int old_lighting = -1;
-    bool seen_graphics = false, seen_quality = false, seen_pixel = false, seen_fur = false;
+    bool seen_graphics = false, seen_quality = false, seen_pixel = false, seen_fur = false, seen_lamps = false, lamps = false;
     char renderer[32] = {};  // ("" when there is no `renderer` line: a file from before 0.5.0)
     while (std::fscanf(f, "%63s", key) == 1) {
         int a = 0, b = 0;
@@ -958,6 +959,7 @@ bool prefs_read(const std::filesystem::path& path) {
             seen_quality = true;
         }
         else if (std::strcmp(key, "dynamic_shadows") == 0) gs_.value[S_DYN_SHADOWS] = a != 0;
+        else if (std::strcmp(key, "lamp_shadows") == 0) lamps = a == 1, seen_lamps = true;  // (Dynamic Shadows: Full; the versions before read On)
         else if (std::strcmp(key, "secondary_lights") == 0 && a >= 0 && a < 3) gs_.value[S_SEC_LIGHTS] = a;
         else if (std::strcmp(key, "shadow_distance") == 0 && a >= 0 && a < 4) gs_.value[S_SHADOW_DIST] = a;
         else if (std::strcmp(key, "ambient_occlusion") == 0 && a >= 0 && a < 11) gs_.value[S_AO] = a;
@@ -1006,6 +1008,11 @@ bool prefs_read(const std::filesystem::path& path) {
         if (!seen_pixel) gs_.value[S_PIXEL_LIGHT] = 0;
         if (!seen_fur) gs_.value[S_FUR] = 0;
     }
+    // (Dynamic Shadows: Full, the preset High's since 2026-12-24: the same rule, On kept)
+    if (gs_.value[S_DYN_SHADOWS] != 0) {
+        gs_.value[S_DYN_SHADOWS] = !seen_lamps || lamps ? 2 : 1;
+        if (!seen_lamps && (gs_.value[S_GFX] != 0 || preset_of(gs_.value) == PRESET_COUNT)) gs_.value[S_DYN_SHADOWS] = 1;
+    }
     return true;
 }
 
@@ -1048,11 +1055,11 @@ void prefs_write() {
     {
         const int* v = gs_.value;
         static constexpr const char* kFormat =
-            "display %d\nmonitor %s\nwindow %d %d\nrender_scale %d\naspect %d\nfit %d\nlod %d\nfov %d\nvsync %d\nfps_cap %d\nlighting %d\ndynamic_shadows %d\nsecondary_lights %d\nshadow_distance %d\nambient_occlusion %d\ntexture_detail %d\nshadow_strength %d\nsun_rays_quality %d\nao_intensity %d\nambient_particles %d\nhud %d\nrenderer %s\nrenderer_set %d\nsurface_detail %d\ngrass %d\nwater_reflections %d\ngraphics %d\nlighting_quality %d\ndetail_layers %d\ngrid_menus %d\nratchet_fur %d\npixel_lighting %d\n";
+            "display %d\nmonitor %s\nwindow %d %d\nrender_scale %d\naspect %d\nfit %d\nlod %d\nfov %d\nvsync %d\nfps_cap %d\nlighting %d\ndynamic_shadows %d\nlamp_shadows %d\nsecondary_lights %d\nshadow_distance %d\nambient_occlusion %d\ntexture_detail %d\nshadow_strength %d\nsun_rays_quality %d\nao_intensity %d\nambient_particles %d\nhud %d\nrenderer %s\nrenderer_set %d\nsurface_detail %d\ngrass %d\nwater_reflections %d\ngraphics %d\nlighting_quality %d\ndetail_layers %d\ngrid_menus %d\nratchet_fur %d\npixel_lighting %d\n";
         // (`lighting` as the versions before the switch read it: 0 Original, 1..3 Low..High; Lighting: Original their Original)
         const int old_lighting = v[S_GFX] != 0 && v[S_LIGHTING] != LIGHTING_ORIGINAL ? v[S_LIGHTING] + 1 : 0;
         auto format = [&](char* out, size_t n) {
-            return std::snprintf(out, n, kFormat, v[S_DISPLAY], gs_.monitor_name.c_str(), gs_.win_w, gs_.win_h, SCALES[v[S_SCALE]], v[S_ASPECT], v[S_FIT], v[S_LOD], FOVS[v[S_FOV]], v[S_VSYNC], CAPS[v[S_CAP]], old_lighting, v[S_DYN_SHADOWS],
+            return std::snprintf(out, n, kFormat, v[S_DISPLAY], gs_.monitor_name.c_str(), gs_.win_w, gs_.win_h, SCALES[v[S_SCALE]], v[S_ASPECT], v[S_FIT], v[S_LOD], FOVS[v[S_FOV]], v[S_VSYNC], CAPS[v[S_CAP]], old_lighting, v[S_DYN_SHADOWS] != 0 ? 1 : 0, v[S_DYN_SHADOWS] == 2 ? 1 : 0,
                      v[S_SEC_LIGHTS], v[S_SHADOW_DIST], v[S_AO], v[S_MIPS], SHADOW_STRS[v[S_SHADOW_STR]], v[S_SUN_RAYS], AO_STRS[v[S_AO_STR]], v[S_PARTICLES], v[S_HUD], gs_.renderer_auto ? "auto" : v[S_RENDERER] == 2 ? "d3d12" : v[S_RENDERER] != 0 ? "vulkan" : "opengl", gs_.renderer_set ? 1 : 0, v[S_SURFACE], v[S_GRASS], v[S_WREFL],
                      v[S_GFX], v[S_LIGHTING], v[S_DETAIL_LAYERS], v[S_GRID_MENUS], v[S_FUR], v[S_PIXEL_LIGHT]);
         };
@@ -1217,7 +1224,8 @@ std::string value_text(Setting s) {
             const int p = preset_of(gs_.value);
             return t[p >= PRESET_COUNT ? T_CUSTOM : T_LOW + p];
         }
-        case S_FUR: case S_PIXEL_LIGHT: case S_GRID_MENUS: case S_DETAIL_LAYERS: case S_DYN_SHADOWS: return t[v != 0 ? T_ON : T_OFF];
+        case S_FUR: case S_PIXEL_LIGHT: case S_GRID_MENUS: case S_DETAIL_LAYERS: return t[v != 0 ? T_ON : T_OFF];
+        case S_DYN_SHADOWS: return t[v == 0 ? T_OFF : v == 1 ? T_ON : T_FULL];
         case S_SEC_LIGHTS: return t[v == 0 ? T_OFF : v == 1 ? T_SEC_GAME : T_SEC_ALL];
         case S_SHADOW_DIST: return t[T_LOW + v];
         case S_SUN_RAYS: return t[v == 0 ? T_OFF : T_LOW + v - 1];

@@ -145,7 +145,8 @@
     "            vec3 H = normalize(L + V);\n"                                                                                                           \
     "            float ndh = max(dot(N, H), 0.0), vdh = max(dot(V, H), 0.0);\n"                                                                          \
     "            vec3 F = F0 + (1.0 - F0) * pow(1.0 - vdh, 5.0);\n"                                                                                      \
-    "            sum += uPtCol[i].rgb * (0.5 * att * att * norm * pow(ndh, pw) * ndl) * F;\n"                                                            \
+    "            float sv = uEmis[0].w > 0.0 && uPtCol[i].w >= 0.0 ? sh_ptv[int(uPtCol[i].w) & 3] : 1.0;\n"  \
+    "            sum += uPtCol[i].rgb * (sv * 0.5 * att * att * norm * pow(ndh, pw) * ndl) * F;\n"                                                            \
     "        }\n"                                                                                                                                        \
     "    }\n"                                                                                                                                            \
     "    return sum;\n"                                                                                                                                  \
@@ -510,7 +511,17 @@
     "        float att = 1.0 - d / r;\n"                                                                                                                 \
     "        att = mix(att, att * att * max(L.z * inv_d, 0.0), uPtDown[i >> 2][i & 3]);\n"                                                               \
     "        att *= sh_aim(i, L * inv_d);\n"                                                                                                             \
-    "        add += uPtCol[i].rgb * (ndl_p * att * 0.5);\n"                                                                                              \
+    "        float sv = 1.0;\n"                                                                                                                            \
+    "        if (uEmis[0].z > 0.0 && uPtCol[i].w >= 0.0) {  /* (Dynamic Shadows: Full: the mobys in the point lights' shadows) */\n"                             \
+    "            float layer = floor(uPtCol[i].w), kw = clamp((fract(uPtCol[i].w) - 0.05) / 0.9, 0.0, 1.0);\n"                                             \
+    "            vec3 v = vShWorld + sh_n * (uEmis[0].z + 0.03 * d) - uPtPos[i].xyz, a = abs(v);\n"                                                        \
+    "            float z = max(max(a.x, a.y), a.z), o = 0.015 * z, nn = uPtNear;\n"                                                                        \
+    "            float ref = 0.5 * ((r + nn) / (r - nn) - (2.0 * r * nn) / ((r - nn) * z)) + 0.5 - 0.0002;\n"                                              \
+    "            sv = 0.25 * (texture(uPtMap, vec4(v + vec3(o, o, 0.0), layer), ref) + texture(uPtMap, vec4(v + vec3(-o, 0.0, o), layer), ref)\n"          \
+    "                 + texture(uPtMap, vec4(v + vec3(0.0, -o, -o), layer), ref) + texture(uPtMap, vec4(v + vec3(o, -o, o), layer), ref));\n"              \
+    "            sv = mix(1.0, sv, kw);\n"                                                                                                                 \
+    "        }\n"                                                                                                                                          \
+    "        add += uPtCol[i].rgb * (ndl_p * att * 0.5 * sv);\n"                                                                                           \
     "    }\n"                                                                                                                                            \
     "    return c + add;\n"                                                                                                                              \
     "}\n"                                                                                                                                                \

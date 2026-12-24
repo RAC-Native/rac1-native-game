@@ -143,7 +143,7 @@ every addition. None of them changes the game's state.
 | Lighting | Low, Medium, High: the modern lighting's sun shadows, their maps at 1024, 2048, 4096; Original: the original game's lighting and drop shadows, no sun, with the rows below still on top (see [Lighting Original](#lighting-original), [Lighting](lighting.md)) | High |
 | Shadow Strength | 50, 60, 70, 80, 90, 100 (%) | 70 |
 | Shadow Distance | Low, Medium, High, Maximum | Maximum |
-| Dynamic Shadows | Off, On | On |
+| Dynamic Shadows | Off, On, Full: with Per-Pixel Lighting, objects cast shadows from the lamps too and characters receive them ([Point-light shadows](lighting.md#point-light-shadows)) | Full |
 | Secondary Lights | Off, Game's, All | All |
 | Ambient Occlusion | Off, SSAO, SSAO+, HBAO, GTAO, GTAO 1/2, SSAO 1/2, SSAO+ 1/2, HBAO 1/2, MXAO, MXAO 1/2 (the 1/2 ones at half resolution; MXAO with smooth normals, see [Lighting](lighting.md#mxao)) | MXAO |
 | AO Intensity | 25, 50, 75, 100, 125 (%) | 75 |
@@ -223,7 +223,7 @@ Chosen for their cost at 5120 x 1440 (the GPU times in [Lighting](lighting.md): 
 | Lighting | Low (1024) | Medium (2048) | High (4096) |
 | Shadow Strength | 70 | 70 | 70 |
 | Shadow Distance | Medium | High | Maximum |
-| Dynamic Shadows | Off | Off | On |
+| Dynamic Shadows | Off | Off | Full |
 | Secondary Lights | Game's | All | All |
 | Ambient Occlusion | Off | GTAO 1/2 | MXAO |
 | AO Intensity | 75 | 75 | 75 |
@@ -235,12 +235,15 @@ Chosen for their cost at 5120 x 1440 (the GPU times in [Lighting](lighting.md): 
 | Per-Pixel Lighting | Off | On | On |
 | Ratchet's Fur | Off | On | On |
 
-High: Lighting High, Dynamic Shadows, all the lights, Shadow Distance Maximum, MXAO, Sun Rays
+High: Lighting High, Dynamic Shadows Full, all the lights, Shadow Distance Maximum, MXAO, Sun Rays
 Low, Surface Detail, Grass and Ambient Particles High, Water Reflections Medium. Until 2026-11-02 it had GTAO and Sun Rays High (Daino: the rays too strong;
 stronger ones are picked by hand); rows set to that old High now show Custom.
 
 Per-Pixel Lighting joined the presets on 2026-12-23. Preferences saved before it with Graphics: Enhanced keep it off, so their
 picture does not change and the Preset row shows Custom until a preset is chosen again.
+
+Dynamic Shadows: Full joined the preset High on 2026-12-24 (`lamp_shadows` in the preferences, beside `dynamic_shadows`). Preferences
+saved before it with Graphics: Enhanced keep On, so their picture does not change and High shows Custom until it is chosen again.
 
 Ratchet's Fur joined the presets on 2026-12-22. Preferences saved before it with Graphics: Enhanced keep it off, so their picture
 does not change and the Preset row shows Custom until a preset is chosen again.

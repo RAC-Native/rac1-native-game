@@ -107,6 +107,7 @@ layout(set = 1, binding = 2) uniform sampler2D uSsrCol;
 layout(set = 1, binding = 5) uniform sampler2D uSsrDepth;
 #if defined(SH_POINTS) || defined(SH_SPLIT)
 float sh_vis = 1.0;
+vec4 sh_ptv = vec4(1.0);  /* (the lamps' shadows by their cube, for the materials' highlights) */
 #endif
 layout(location = 7) smooth in vec3 vShWorld;
 float sh_tap(int k, vec3 p) {
@@ -194,7 +195,11 @@ vec3 sh_points(vec3 c) {
         float sv = 1.0;
         if (uPtCol[i].w >= 0.0) {
             float layer = floor(uPtCol[i].w), kw = clamp((fract(uPtCol[i].w) - 0.05) / 0.9, 0.0, 1.0);
-            vec3 v = vShWorld + sh_n * (0.04 + 0.03 * d) - uPtPos[i].xyz;
+            vec3 on = sh_n;
+#if defined(SH_PIXEL) && (defined(SH_POINTS) || defined(SH_SPLIT))
+            if (uEmis[0].w > 0.0 && dot(sh_ng, sh_n) > 0.0) on = normalize(sh_ng);
+#endif
+            vec3 v = vShWorld + on * (0.04 + 0.03 * d) - uPtPos[i].xyz;
             float f = r, nn = uPtNear;
             vec3 a = abs(v);
             float z = max(max(a.x, a.y), a.z);
@@ -204,8 +209,14 @@ vec3 sh_points(vec3 c) {
                  + texture(uPtMap, vec4(v + vec3(-o, 0.0, o), layer), ref)
                  + texture(uPtMap, vec4(v + vec3(0.0, -o, -o), layer), ref)
                  + texture(uPtMap, vec4(v + vec3(o, -o, o), layer), ref));
+#if defined(SH_POINTS) || defined(SH_SPLIT)
+            if (uEmis[0].w > 0.0) kw *= smoothstep(0.02, 0.2, ndl_p);
+#endif
             sv = mix(1.0, sv, kw);
         }
+#if defined(SH_POINTS) || defined(SH_SPLIT)
+        if (uEmis[0].w > 0.0 && uPtCol[i].w >= 0.0) sh_ptv[int(uPtCol[i].w) & 3] = sv;
+#endif
         add += uPtCol[i].rgb * (ndl_p * att * 0.5 * sv);
     }
     if (uShDebug == 3) return add;

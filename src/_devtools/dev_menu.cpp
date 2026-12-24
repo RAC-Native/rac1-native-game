@@ -1474,6 +1474,9 @@ void tab_enhancements() {
     {
         bool on = g_point_shadows != 0;
         if (ImGui::Checkbox("Dynamic shadows##en", &on)) g_point_shadows = on ? 1 : 0;
+        ImGui::SameLine();
+        bool full = g_point_shadows >= 2;  // (the world casts from the lamps, the mobys receive: with Per-Pixel Lighting)
+        if (ImGui::Checkbox("full##dynshadows", &full)) g_point_shadows = full ? 2 : 1;
         ms(prof::kPointCubes);
     }
     ImGui::EndDisabled();

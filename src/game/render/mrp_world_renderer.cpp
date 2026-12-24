@@ -5187,12 +5187,14 @@ void build_emitters() {
 }
 
 bool g_cast_cascades = false;
+float g_cast_lamps[4][4] = {};  // the lamps this frame's casters were built for (views 11 + j)
 int g_colours_level = -1;  // the level whose resident / tfrag colours were taken at least once (the colours held before: none) // this frame's casters outside the view made for the cascades too
 // orig: (host) the casters' frame built with the static frame (its EE reads among the scene's captured inputs)
 void shadow_static_build() {
     ShadowCull c;
     c.on = g_static_on && g_slevel.ok && g_mrp_world_projection == 0 && mrp_lighting_cull_params(c.sun, c.splits, &c.back, &c.tan_x, &c.tan_y);
     mrp_lighting_point_casters(c.pts);
+    mrp_lighting_lamp_casters(c.pts + 8);
     if (c.on && !mrp_lighting_casters_wanted()) {  // (no cascade's static cache drawn next: the game lights' shadows' alone, if any)
         bool pts = false;
         for (const auto& p : c.pts) pts = pts || p[3] > 0.0f;
@@ -5200,6 +5202,8 @@ void shadow_static_build() {
         c.cascades = false;
     }
     g_cast_cascades = c.on && c.cascades;
+    for (int j = 0; j < 4; ++j)
+        for (int k = 0; k < 4; ++k) g_cast_lamps[j][k] = c.on ? c.pts[8 + j][k] : 0.0f;
     c.grow = mrp_lighting_caster_grow();
     static const bool vol_game = std::getenv("RAC1_SHADOW_VOL_GAME") != nullptr;  // (testing: the passes' own view for the volume)
     if (vol_game) c.tan_x = c.tan_y = 0.0f;
@@ -6232,6 +6236,8 @@ const std::vector<TieSpot>& mrp_world_tie_instances() {
 
 // orig: (host) see mrp_lighting.h
 bool mrp_world_casters_built() { return g_cast_cascades; }
+// orig: (host) see mrp_lighting.h
+const float* mrp_world_lamp_built(int j) { return g_cast_lamps[j]; }
 
 // orig: (host) see mrp_lighting.h
 int mrp_world_emitters_near(const float cam[3], float reach, int max, float* pos_r, float* col) {

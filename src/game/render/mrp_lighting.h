@@ -344,7 +344,8 @@ void mrp_world_emitters_rebuild();
 // radius, colour (w -1); returns the count (mrp_world_renderer.cpp)
 int mrp_world_emitters_near(const float cam[3], float reach, int max, float* pos_r, float* col);
 // orig: (host) the point lights' shadows ("dynamic shadows"): 0 off (default), 1 on - cube shadow maps for the nearest
-// few lit per pixel (RAC1_POINT_SHADOWS)
+// few lit per pixel -, 2 full - the world casts from the lamps too and the mobys receive (with Per-Pixel Lighting, one view; else as 1)
+// (RAC1_POINT_SHADOWS)
 extern int g_point_shadows;
 // orig: (host) true when the world's resident lit colours must not take the game's relighting now: the modern point
 // lights on and one of the game's lights active (its per-vertex term would count twice); read on the scene's worker (EE memory)
@@ -365,6 +366,10 @@ bool mrp_lighting_cull_params(float sun[3], float splits[3], float* back, float*
 // orig: (host) the point lights whose shadows are drawn, by slot (position, radius; radius 0: none) - read on the scene's
 // worker (EE memory), the casters near them sorted into their cubes' views
 void mrp_lighting_point_casters(float pts[8][4]);
+// orig: (host) the lamps (automatic, placed by hand) whose still casters the next frame builds, for their cached cubes: views 11 + j
+void mrp_lighting_lamp_casters(float pts[4][4]);
+// orig: (host) the lamp this frame's casters of view 11 + j were built for (radius 0: none)
+const float* mrp_world_lamp_built(int j);
 // orig: (host) how much larger than the view's slices the casters outside the view are looked for (the cached cascades'
 // boxes: 1 when the cache is off)
 float mrp_lighting_caster_grow();
@@ -478,6 +483,7 @@ float mrp_moby_nearest_part(const float p[3]);
     "uniform vec3 uShKeyDir;\n"          /* toward the key light as the game lights with it (the sun may be turned) */ \
     "uniform float uShStrength;\n"       /* the shadows' strength: the share of the key light a shadow hides (Options) */ \
     "float sh_vis = 1.0;\n"              /* the sun's visibility (the strength applied), the zone's weight not applied */ \
+    "vec4 sh_ptv = vec4(1.0);  \n" /* the lamps' shadows by their cube, for the materials' highlights (Dynamic Shadows: Full) */ \
     /* the slots' table (kMatTableBinding): uEmis the emissive surfaces ([0].x on; per slot strength, threshold, material type, preview -  \
        x the pulse), uMat the materials ([0] Surface Detail, time, rain, the reflections' picture ready; per slot a, b, c), uMat2 the  \
        grass's ([0] the hero, [255] the wind; mrp_materials_glsl.inc) */                                                             \
@@ -586,7 +592,11 @@ float mrp_moby_nearest_part(const float p[3]);
     "            float layer = floor(uPtCol[i].w), kw = clamp((fract(uPtCol[i].w) - 0.05) / 0.9, 0.0, 1.0);\n" \
     /* (off the surface by 0.04 + 3 % of the distance - some 8 of the cube's texels -: a moby lying flat on the floor - the round */ \
     /* plate under Novalis's yellow press - put the whole floor around it in its shadow with 0.04 alone) */ \
-    "            vec3 v = vShWorld + sh_n * (0.04 + 0.03 * d) - uPtPos[i].xyz;\n"                       \
+    "            vec3 on = sh_n;\n" \
+    "#if defined(SH_PIXEL) && (defined(SH_POINTS) || defined(SH_SPLIT))\n" \
+    "            if (uEmis[0].w > 0.0 && dot(sh_ng, sh_n) > 0.0) on = normalize(sh_ng);\n" \
+    "#endif\n" \
+    "            vec3 v = vShWorld + on * (0.04 + 0.03 * d) - uPtPos[i].xyz;\n" \
     "            float f = r, nn = uPtNear;\n"                                                          \
     "            vec3 a = abs(v);\n"                                                                    \
     "            float z = max(max(a.x, a.y), a.z);\n"                                                  \
@@ -596,8 +606,14 @@ float mrp_moby_nearest_part(const float p[3]);
     "                 + texture(uPtMap, vec4(v + vec3(-o, 0.0, o), layer), ref)\n"                \
     "                 + texture(uPtMap, vec4(v + vec3(0.0, -o, -o), layer), ref)\n"               \
     "                 + texture(uPtMap, vec4(v + vec3(o, -o, o), layer), ref));\n"                \
+    "#if defined(SH_POINTS) || defined(SH_SPLIT)\n" \
+    "            if (uEmis[0].w > 0.0) kw *= smoothstep(0.02, 0.2, ndl_p);\n" \
+    "#endif\n" \
     "            sv = mix(1.0, sv, kw);\n"                                                              \
     "        }\n"                                                                                       \
+    "#if defined(SH_POINTS) || defined(SH_SPLIT)\n" \
+    "        if (uEmis[0].w > 0.0 && uPtCol[i].w >= 0.0) sh_ptv[int(uPtCol[i].w) & 3] = sv;\n" \
+    "#endif\n" \
     "        add += uPtCol[i].rgb * (ndl_p * att * 0.5 * sv);\n"                                        \
     "    }\n"                                                                                           \
     "    if (uShDebug == 3) return add;\n"                                                              \

@@ -677,7 +677,7 @@ uint16_t CasterVolume::views(const float sph[4]) const {
         const float lim = rad[k] + sph[3];
         if (e[0] * e[0] + e[1] * e[1] + e[2] * e[2] <= lim * lim) m |= static_cast<uint16_t>(1u << k);
     }
-    for (int i = 0; i < 8; ++i) {
+    for (int i = 0; i < 12; ++i) {
         if (!(pts[i][3] > 0.0f)) continue;
         const float d[3] = {sph[0] - pts[i][0], sph[1] - pts[i][1], sph[2] - pts[i][2]};
         const float lim = pts[i][3] + sph[3];

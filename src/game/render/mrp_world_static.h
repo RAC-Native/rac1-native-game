@@ -172,7 +172,7 @@ struct ShadowCull {
     float sun[3] = {0.0f, 0.0f, 1.0f};  // toward the sun
     float splits[3] = {};               // the cascades' far distances
     float back = 300.0f;                // how far toward the sun the casters are looked for
-    float pts[8][4] = {};               // the point lights with a shadow, by slot: position, radius (0: none)
+    float pts[12][4] = {};              // the point lights with a shadow, by slot: position, radius (0: none); 8 + j: the lamps asked for (LampCasters)
     float tan_x = 0.0f, tan_y = 0.0f;   // the drawn view's half-angle tangents (the renderer's projection: widened, its field of view
                                         // scaled); 0: the passes' own (the snapshot's)
     float grow = 1.0f;                  // the slices' spheres scaled (the cached cascades' boxes are larger)
@@ -182,7 +182,7 @@ struct ShadowCull {
 struct CasterVolume {
     bool ok = false;
     float cen[3][3] = {}, rad[3] = {}, sun[3] = {0.0f, 0.0f, 1.0f}, back[3] = {};  // (per cascade: to the cut plane, kBack from the camera)
-    float pts[8][4] = {};  // the point lights' spheres by slot (radius 0: none)
+    float pts[12][4] = {};  // the point lights' spheres by slot (radius 0: none), then the lamps'
     bool casc = true;      // the cascades' capsules looked at (false: the point lights' spheres alone)
     // orig: (host) the shadow views a sphere reaches (bit k: cascade k's capsule; bit 3 + i: point light slot i's sphere)
     uint16_t views(const float sph[4]) const;
