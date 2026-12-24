@@ -280,6 +280,10 @@ void lobby_frame() {
     g_lobby_pumped = true;
     Lobby& l = lobby();
     lobby_chat_frame(l, true);
+    if (std::getenv("RAC1_HEADLESS") != nullptr && l.lobby != nullptr) {  // (testing: the code a headless host gets, for a guest's code:)
+        static std::string said;
+        if (const std::string c = l.lobby->code(); c != said) said = c, std::printf("[mp] the game's code: %s\n", c.c_str()), std::fflush(stdout);
+    }
     l.frame();
     {  // (the end's reason logged once, with the words the player reads: the join check's test reads it)
         static bool told = false;
