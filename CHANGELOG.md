@@ -22,6 +22,11 @@ host's choice: please update.
   (a port opened by hand on your router), turn it on: the game remembers it. Codes, the list of games and your home network work as
   before, whatever you choose. A player whose address gets no answer is told to ask for the code.
 
+### Setup
+- **Windows: a folder the game cannot be built in is refused at once**, before the tools are downloaded (#251): one with accents, or
+  with `&`, `^`, `;` or `[` in its path (`(`, `,` and `=` only when the path has no space). The message says what to change. An
+  apostrophe in the path works.
+
 ## 0.9.1
 
 A multiplayer update. 0.9.1 and 0.9.0 players can still play together: a game with a 0.9.0 player in it simply keeps
