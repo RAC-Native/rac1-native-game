@@ -30,7 +30,10 @@ BASH = """#!/bin/bash
 bin="$(cd "$(dirname "$0")" && pwd)"
 [ -e "$bin/broken" ] && exit 127
 case "$*" in
-    *keyring.sh) mkdir -p "$bin/../../etc/pacman.d/gnupg"; touch "$bin/../../etc/pacman.d/gnupg/pubring.kbx";;
+    *keyring.sh) f="${@: -1}"  # (as MSYS2's programs read their arguments: an ' in one without spaces is a quote, and goes)
+        [[ "$f" == *" "* ]] || f="${f//\\'/}"
+        [ -f "$f" ] || { echo "bash: $f: No such file or directory"; exit 127; }
+        mkdir -p "$bin/../../etc/pacman.d/gnupg"; touch "$bin/../../etc/pacman.d/gnupg/pubring.kbx";;
     *p11-kit*) ;;
     *"/usr/bin/pacman --version") ;;
     *) pacman() { "$bin/pacman.exe" "$@"; }; export bin; export -f pacman; exec bash -c "${@: -1}";;
@@ -42,7 +45,7 @@ esac
                      and os.geteuid() == 0, "no PowerShell or pacman, or not root")
 class Toolchain(unittest.TestCase):
     def setUp(self):
-        self.dir = Path(tempfile.mkdtemp(prefix="rac-tools-"))
+        self.dir = Path(tempfile.mkdtemp(prefix="rac-O'Neil-" if "apostrophe" in self.id() else "rac-tools-"))
         self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
         self.tools, self.repo = self.dir / ".toolchain", self.dir / "repo"
         self.msys = self.tools / "msys64"
@@ -150,6 +153,10 @@ class Toolchain(unittest.TestCase):
             self.assertIn(bad or "", r.stdout)
             self.assertFalse((self.dir / ".toolchain").exists())
         self.dir = whole
+
+    def test_a_folder_with_an_apostrophe(self):
+        self.run_script()
+        self.whole()
 
     def test_first_setup_then_nothing_to_do(self):
         self.run_script()

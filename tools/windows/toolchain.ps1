@@ -129,8 +129,10 @@ if ($trimmed -ne $text) { [IO.File]::WriteAllText($conf, $trimmed, (New-Object T
 # The keys pacman checks the packages with, made by keyring.sh (not by MSYS2's first start: see there), before the
 # first start and after each update (an update can bring new keys)
 function Update-Keyring {
-    $script = (Join-Path $PSScriptRoot 'keyring.sh') -replace '\\', '/'
-    & $Bash --noprofile --norc $script | Out-Host
+    # (run from its folder, not by its path: MSYS2's programs take an ' in an argument without spaces, C:/Users/O'Neil/...,
+    # as a quote)
+    Push-Location -LiteralPath $PSScriptRoot
+    try { & $Bash --noprofile --norc ./keyring.sh | Out-Host } finally { Pop-Location }
     if ($LASTEXITCODE -ne 0) { Fail 'Preparing the keys that check the downloads failed.' }
 }
 if (-not (Test-Path (Join-Path $Msys 'etc\pacman.d\gnupg\pubring.kbx'))) { Update-Keyring }
