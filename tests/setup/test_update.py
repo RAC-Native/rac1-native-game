@@ -134,6 +134,14 @@ class Update(unittest.TestCase):
         self.assertEqual(self.update(), 1)  # (a real change still stops it)
         self.assertEqual(self.read("src/a.cpp"), "the player's own")
 
+    def test_data_elsewhere_stays_there(self):
+        self.addCleanup(setattr, setup, "ASSETS_DIR", setup.ASSETS_DIR)
+        self.update()
+        self.assertNotIn("--output-dir", self.ran[-1])
+        setup.ASSETS_DIR = self.dir / "other drive"
+        self.update()
+        self.assertEqual(self.ran[-1][-2:], ["--output-dir", str(self.dir / "other drive")])
+
 
 if __name__ == "__main__":
     unittest.main()

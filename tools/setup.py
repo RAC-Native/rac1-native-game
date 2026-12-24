@@ -2753,6 +2753,7 @@ def finish_update(args, restore_sources, exe_bak, state_bak, gen_bak, had_state,
         child_cmd += ["--force", ",".join(sorted(args.force))]
     if args.native_arch:
         child_cmd += ["--native-arch", args.native_arch]
+    child_cmd += setup_args()  # (--output-dir, when the data is elsewhere)
     rc = subprocess.run(child_cmd, cwd=ROOT).returncode
     if rc != 0:
         warn("The update failed: restoring the previous build and sources...")
