@@ -5,7 +5,8 @@ What changed in each release. Releases are source only: you build the game with 
 
 ## 0.9.2
 
-A small update with fixes only. It protects your saves in two cases where they could be lost: please update.
+A small update. It protects your saves in two cases where they could be lost, and joining a game by address is now the
+host's choice: please update.
 
 ### Saves
 - **Creating save data keeps the saves that are there.** When the first slot's file was missing, empty, cut short or could not be
@@ -14,6 +15,12 @@ A small update with fixes only. It protects your saves in two cases where they c
 - **A save the game cannot read when it starts is never written over** (held by another program, no permission, or in a folder
   that is a link): before, the slot looked empty and the next save replaced the good file. Now it is tried again when it is
   needed, and until it can be read, saving there fails with the game's own message.
+
+### Multiplayer
+- **New setting: Allow Joining by Address** (Online, Settings), off by default. While it is off, a player on the internet needs your
+  game's code, or finds it in the list of games; typing your address alone no longer works. If friends join you by address
+  (a port opened by hand on your router), turn it on: the game remembers it. Codes, the list of games and your home network work as
+  before, whatever you choose. A player whose address gets no answer is told to ask for the code.
 
 ## 0.9.1
 
