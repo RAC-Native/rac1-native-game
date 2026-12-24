@@ -25,8 +25,11 @@ What changed in each release. Releases are source only: you build the game with 
 - **A moved or copied game folder** builds again, from its own sources.
 - **A failed update** no longer leaves parts of the new version in the next build, and one interrupted while it copied its files
   no longer stops the next with "local changes".
-- Windows: a damaged or outdated DLL beside the program is replaced (#251); **Update** in the menu works in a folder with an
-  `&` or parentheses in its path.
+- Windows: a damaged or outdated DLL beside the program is replaced (#251); **Update** in the menu works in a folder with
+  parentheses in its path.
+- Windows: a folder the game cannot be built in (accents, or one of `&`, `^`, `;`, `[` in its path; `(`, `,` and `=` only when the
+  path has no space) is refused at once, before the tools are downloaded, instead of failing at the end of the build. An
+  apostrophe (`C:\Users\O'Neil`) works.
 - Windows: a setup stopped while it installed its tools (the window closed, the power gone) is finished by the next one, instead of
   failing until `.toolchain` was deleted; an update that needs a new tool installs it.
 - Linux: the game's folder can be on an exFAT or FAT32 drive.

@@ -34,6 +34,24 @@ function Invoke-Msys([string]$cmd) {
     return $LASTEXITCODE
 }
 
+# CMake cannot read its certificates from a path with accents or other non-English letters (#185; tools/setup.py says it too,
+# for a setup without these tools). Said before they are downloaded.
+if ($Root -match '[^\x00-\x7F]') {
+    Fail ("The game's folder has letters the build tools cannot handle (accents or other non-English letters):`n" +
+          "    $Root`n" +
+          "  Move it to a folder whose path has only plain English letters, digits and spaces, for example`n" +
+          "  C:\Games\rac1-native, then run the setup again.")
+}
+
+# Characters that break the build, said before the tools are downloaded: cmd.exe takes & and ^ for its own (the command that links
+# the program is cut in two), ; splits PATH, and [ is a wildcard for this script. ( , and = break it only in a path without spaces:
+# CMake puts one with spaces in quotes (Program Files (x86) is fine).
+if ($Root -match '[&^;\[]' -or ($Root -notmatch ' ' -and $Root -match '[(,=]')) {
+    Fail ("The game's folder has a character the build tools cannot handle: $($Matches[0])`n" +
+          "    $Root`n" +
+          "  Move the game to a folder without it in its path, for example C:\Games\rac1-native, then run the setup again.")
+}
+
 # One setup at a time: two pacman in the same MSYS2 break each other's work (and its keyring)
 $running = Get-Process pacman, gpg -ErrorAction SilentlyContinue |
     Where-Object { $_.Path -and $_.Path.StartsWith($Msys, [StringComparison]::OrdinalIgnoreCase) }

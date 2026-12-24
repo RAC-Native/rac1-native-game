@@ -136,6 +136,21 @@ class Toolchain(unittest.TestCase):
         (record / "files").unlink()
         return record
 
+    def test_a_folder_the_build_cannot_be_in(self):
+        whole = self.dir
+        for name, bad in (("R&C (test)", "&"), ("a^b", "^"), ("a;b", ";"), ("a[b]", "["), ("a(b)", "("), ("a,b", ","), ("a=b", "="),
+                          ("Jeux (été)", "letters"), ("a (b), c=d", None), ("O'Neil!%", None), ("a]b", None)):
+            self.dir = whole / name
+            shutil.copytree(whole / "tools", self.dir / "tools")
+            script = self.dir / "tools/windows/toolchain.ps1"
+            text = script.read_text(encoding="utf-8").replace("# One setup at a time", "exit 0\n# One setup at a time")
+            script.write_text(text, encoding="utf-8")
+            r = subprocess.run([PWSH, "-NoProfile", "-File", script], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 1 if bad else 0, name + r.stdout + r.stderr)
+            self.assertIn(bad or "", r.stdout)
+            self.assertFalse((self.dir / ".toolchain").exists())
+        self.dir = whole
+
     def test_first_setup_then_nothing_to_do(self):
         self.run_script()
         self.whole()
