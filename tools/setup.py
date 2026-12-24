@@ -2058,6 +2058,10 @@ def level_mods():
 BUILD_INPUTS = ["CMakeLists.txt", "cmake", "src", "runtime", "third_party", "assets/generated/src", "engine"]
 
 
+# What a file manager leaves in the folders it shows: not a change to the engine
+FILE_MANAGER_FILES = {".DS_Store", "Thumbs.db", "desktop.ini"}
+
+
 def engine_check():
     """engine/ (the submodule rac-engine, the engine the native ports share): (ok, a line saying its state)."""
     if not (ROOT / "engine" / "CMakeLists.txt").is_file():
@@ -2083,7 +2087,9 @@ def engine_check():
         return False, f"engine/ is at {commit[:12]}, not the commit this checkout pins: run {SETUP_CMD} (git submodule update)"
     if state == "U":
         return False, "engine/ has merge conflicts"
-    if dirty.strip():
+    changes = [l for l in dirty.splitlines()
+               if not (l.startswith("?? ") and l[3:].strip('"').rsplit("/", 1)[-1] in FILE_MANAGER_FILES)]
+    if changes:
         return False, f"engine/ at {commit[:12]} has local changes (engine work belongs in rac-engine: -DRAC_ENGINE_DIR)"
     # (docs/branches.md: the pin is a release of rac-engine; a warning only, a player cannot change it)
     pin = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "check_engine_pin.py")], cwd=ROOT,
