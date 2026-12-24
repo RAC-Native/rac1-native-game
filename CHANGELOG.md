@@ -14,10 +14,12 @@ What changed in each release. Releases are source only: you build the game with 
 - **A save the game cannot read when it starts is never written over** (held by another program, no permission, or in a folder
   that is a link): it is tried again when needed, and until then saving there fails with the game's own message.
 - **Creating save data keeps the saves that are there**: with the first slot's file missing, empty, cut short or unreadable, the
-  game says there is no save data and offers to create it, and saying yes used to reset all five slots.
+  game's own operation that makes the save data used to reset all five slots. The menus then show the five slots as blank (00:00)
+  and Load says "Load failed"; the other saves are still there, and saving into a slot writes only that one.
 
 ### Sound
-- **The sound comes back** when the audio device is unplugged and another is there, and when the game was started without one.
+- **The sound comes back** when the audio device is unplugged and another is there, when the game was started without one, and
+  on Linux when the sound server (PulseAudio, PipeWire) restarts. Quitting the game after the server went away no longer hangs.
 
 ### Setup and updates
 - **The disc image can be gone**: with the image moved or deleted after the first setup, the setup, an update and the launcher's
