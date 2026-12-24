@@ -70,6 +70,8 @@
 
 namespace {
 ma_context g_context;
+bool g_context_open = false;  // (false while the sound server is gone: context_renew)
+bool g_context_lost = false;  // (its server may be gone with the last device: opened again before the next one)
 ma_device g_device;
 bool g_started = false;  // (the sound runs: the context and the queue's producer; the device can be missing meanwhile)
 bool g_open = false;     // (the device is open; changed only with the IOP thread stopped)
@@ -423,6 +425,36 @@ void iop_loop() {
     }
 }
 
+// orig: (host) the device closed. PulseAudio's (PipeWire's too): with the sound server gone its thread sleeps in the server's
+// main loop, and ma_device_uninit alone, which does not wake it, would wait for it for ever: a device whose callback has been
+// silent is stopped first, which does
+void device_close() {
+    if (g_context.backend == ma_backend_pulseaudio && now_ms() - g_last_pull_ms.load(std::memory_order_relaxed) > 500.0) {
+        ma_device_stop(&g_device);
+        g_context_lost = true;
+    }
+    ma_device_uninit(&g_device);
+}
+
+ma_context_config context_config() {
+    ma_context_config cc = ma_context_config_init();
+    cc.threadPriority = ma_thread_priority_realtime;  // (granted where the system allows it, else the default)
+    return cc;
+}
+
+// orig: (host) the context's own connection to the sound server made again: it does not come back by itself, and a device opened
+// over a dead one gets no format from the server and plays in 8 bits. The same backend only: another one could take the sound
+// card before the server is back. false: no server yet
+bool context_renew() {
+    if (!g_context_lost) return true;
+    const ma_backend backend[] = {ma_backend_pulseaudio};
+    const ma_context_config cc = context_config();
+    if (g_context_open) ma_context_uninit(&g_context);
+    g_context_open = ma_context_init(backend, 1, &cc, &g_context) == MA_SUCCESS;
+    g_context_lost = !g_context_open;
+    return g_context_open;
+}
+
 // orig: (host) the device opened with `channels` (2, 6: 5.1, 8: 7.1), its channel map the WAVE order; a device that
 // does not take them (fewer channels of its own) opened in stereo, said once
 bool device_open(int channels) {
@@ -502,8 +534,7 @@ bool audio_out_start(int channels, bool hp) {
     if (channels != 6 && channels != 8) channels = 2;
     g_f32 = hp;
     rac1::g_snd989_hp.store(hp);
-    ma_context_config cc = ma_context_config_init();
-    cc.threadPriority = ma_thread_priority_realtime;  // (granted where the system allows it, else the default)
+    const ma_context_config cc = context_config();
     // (testing) RAC1_AUDIO_DEVICE=null: miniaudio's null backend (a timer pulls the queue at 48 kHz, nothing is heard): a
     // headless run measures the queue, the IOP thread and the game's pacing as a player's would, without a sound device
     const char* dev = std::getenv("RAC1_AUDIO_DEVICE");
@@ -513,6 +544,7 @@ bool audio_out_start(int channels, bool hp) {
         std::fprintf(stderr, "rac1-native: no audio context\n");
         return false;
     }
+    g_context_open = true;
     g_sum.last_ms = now_ms();
     g_rd.last_dry_ms = g_sum.last_ms;
     g_target_now.store(g_rd.target);
@@ -551,7 +583,7 @@ namespace {
 void device_reopen(int channels, bool hp) {
     const bool iop = g_iop_run.exchange(false);
     if (iop) g_iop.join();
-    if (g_open) ma_device_uninit(&g_device);
+    if (g_open) device_close();
     g_asked_ch = channels;
     g_f32 = hp;
     rac1::g_snd989_hp.store(hp);
@@ -562,7 +594,7 @@ void device_reopen(int channels, bool hp) {
     g_rd.target = target;
     g_device_tid.store(0);  // (the new device's thread: named and made real-time again by its first callback)
     const bool was = g_open;
-    g_open = device_open(channels);
+    g_open = context_renew() && device_open(channels);
     if (!g_open && was) std::fprintf(stderr, "rac1-native: no audio device: no sound until there is one\n");
     if (iop) iop_thread_start();
     if (g_open) device_thread_realtime();
@@ -668,8 +700,9 @@ void audio_out_stop() {
                      20.0 * std::log10(g_iop_limiter.peak_in() / 32768.0), static_cast<unsigned long long>(g_iop_limiter.over_frames()),
                      static_cast<unsigned long long>(g_iop_limiter.limited_frames()));
     if (g_started) {
-        if (g_open) ma_device_uninit(&g_device);
-        ma_context_uninit(&g_context);
+        if (g_open) device_close();
+        if (g_context_open) ma_context_uninit(&g_context);
+        g_context_open = false;
         summary(true);
     }
     g_started = g_open = false;
