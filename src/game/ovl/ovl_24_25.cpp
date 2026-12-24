@@ -1,4 +1,5 @@
 // Ported overlay code 0x00240000..0x0025ffff.
+#include <game/ovl/random_motion.h>
 #include <game/ovl/race_hooks.h>
 #include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
@@ -7,7 +8,6 @@
 #include <game/enhance/sections.h>
 #include <game/enhance/session.h>
 #include <game/enhance/session_runtime.h>
-#include <game/lib/libc.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -73,42 +73,21 @@ int32_t sub_00250a40(uint32_t bit, int32_t count) {
     return 1;
 }
 
-namespace {
-int32_t rand15() { return (libc_rand() >> 16) & 0x7fff; }
-}  // namespace
-
 // orig: 0x00257b50
-int32_t rand_mod(int32_t n) { return ee_rem(rand15(), n); }
+int32_t rand_mod(int32_t n) { return Motion::rand_mod(random_seed(), n); }
 
 // orig: 0x00257b90
-int32_t rand_range(int32_t lo, int32_t hi) {
-    const int32_t n = static_cast<int32_t>(static_cast<uint32_t>(hi) - static_cast<uint32_t>(lo) + 1u);
-    return static_cast<int32_t>(static_cast<uint32_t>(ee_rem(rand15(), n)) + static_cast<uint32_t>(lo));
-}
+int32_t rand_range(int32_t lo, int32_t hi) { return Motion::rand_range(random_seed(), lo, hi); }
 
 // orig: 0x00257be8
-float rand_range_f(float lo, float hi) {
-    const float span = hi - lo;
-    const float r = static_cast<float>(rand15());
-    return lo + (r * span) * 3.0517578125e-05f;  // 0x38000000 = 2^-15
-}
+float rand_range_f(float lo, float hi) { return Motion::rand_range_f(random_seed(), lo, hi); }
 
 // orig: 0x00257cb0 — uniform angle in [-pi, pi).
-float rand_angle() {
-    const int32_t v = ((libc_rand() >> 16) & 0xfff) - 0x800;
-    return (static_cast<float>(v) * 3.14159274f) * 4.8828125e-04f;  // 0x40490fdb, 0x3a000000 = 2^-11
-}
+float rand_angle() { return Motion::rand_angle(random_seed()); }
 
 // A random point on a sphere of random radius lo..hi (azimuth a, polar angle b; x y z only).
 // orig: 0x00257d78
-void rand_sphere_point_v(Vec4& out, float lo, float hi) {
-    const float r = rand_range_f(lo, hi);
-    const float a = rand_angle();
-    const float b = rand_angle();
-    out.x = (cos_vu(a) * sin_vu(b)) * r;
-    out.y = (sin_vu(a) * sin_vu(b)) * r;
-    out.z = cos_vu(b) * r;
-}
+void rand_sphere_point_v(Vec4& out, float lo, float hi) { Motion::rand_sphere_point(random_seed(), as_math(out), lo, hi); }
 // orig: 0x00257d78 (EE-address form)
 void rand_sphere_point(uint32_t out, float lo, float hi) {
     Vec4 v = V(out);
@@ -189,13 +168,7 @@ int32_t sub_00250aa0(int32_t n) {
 }
 
 // orig: 0x00257c48 — like rand_range_f with 12 bits, and the sign taken from bit 16 of rand().
-float rand_range_signed_f(float lo, float hi) {
-    const int32_t r = libc_rand() >> 16;
-    const float span = hi - lo;
-    float v = lo + (static_cast<float>(r & 0xfff) * span) * 2.44140625e-04f;  // 0x39800000 = 2^-12
-    if ((r & 1) != 0) v = -v;
-    return v;
-}
+float rand_range_signed_f(float lo, float hi) { return Motion::rand_range_signed_f(random_seed(), lo, hi); }
 
 // orig: 0x0025b868 — move p towards target by at most step; returns |target - p| afterwards.
 float approach_f_v(float& p, float target, float step) {

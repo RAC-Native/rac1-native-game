@@ -1,4 +1,5 @@
 // The class-1440 enemy of Veldin (update 0x2e0b88) and the helpers its chain needs.
+#include <game/ovl/random_motion.h>
 #include <game/hero/hero.h>
 #include <cmath>
 #include <game/collision/collision.h>
@@ -60,11 +61,7 @@ int32_t fx1471_set(uint32_t v, uint32_t mat, uint32_t vec) { return fx1471_set_v
 
 // A random vector of length lo..hi in a random direction (two random angles).
 // orig: 0x00257d00
-void rand_dir_scaled_v(Vec4& d, float lo, float hi) {
-    const float a = rand_angle();
-    const float b = rand_angle();
-    vec_from_spherical_v(d, rand_range_f(lo, hi), a, b);
-}
+void rand_dir_scaled_v(Vec4& d, float lo, float hi) { Motion::rand_dir_scaled(random_seed(), as_math(d), lo, hi); }
 // orig: 0x00257d00 (EE-address form)
 void rand_dir_scaled(uint32_t d, float lo, float hi) { rand_dir_scaled_v(V(d), lo, hi); }
 
