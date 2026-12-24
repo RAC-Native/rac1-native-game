@@ -272,6 +272,10 @@ For contributors, and for reverse-engineering and decompilation people:
 - [Environment variables](docs/env-vars.md): every `RAC1_*` variable, for players, debugging and
   automated tests.
 
+## How we use AI
+
+RAC Native is a fan project led by people and built with heavy use of AI coding tools, mainly Claude. AI writes much of the code. We decide what to build, set the direction and playtest the games. The code is public, so you can judge it for yourself.
+
 ## Licence
 
 The project's own code is under the [MIT licence](LICENSE) (RAC-Native contributors, see [CREDITS.md](CREDITS.md)). The third-party components it uses are
