@@ -3,7 +3,7 @@
 # every level (a gold bolt, a vendor, a Versa-Target, Clank):
 #   emit moby <class> <ox oy oz> <r g b> <intensity> <radius> [flicker] [down] [joint <n>]
 #   emissive moby <class> tex <n> [strength] [threshold]
-#   material moby <class> tex <n> <type> [a] [b] [c] [pixel <roughness> <strength>]
+#   material moby <class> tex <n> <type> [a] [b] [c] [pixel <roughness> <strength> [lacquer]]
 # Applied on every level where the class appears, after the level's own lines; a level's own line for the same class (emit) or
 # class and texture (emissive, material) wins there.
 # Anya-Thoughtmane's lighting batch 1 (#102): the vendor, the bolts, the OmniWrench, the Magneboots and the pilot's helmet as metal
@@ -24,8 +24,8 @@ emissive moby 1143 tex 1  2.21 0.00
 emit moby 573  0.220 0.145 -0.028  0.167 1.000 0.000  1.000 1.000 0.000  0.00  joint 53
 emit moby 573  0.220 -0.145 -0.028  0.169 1.000 0.000  1.000 1.000 0.478  0.00  joint 54
 material moby 13 tex 0 metal 0.35 1
-material moby 173 tex 0 metal 0.39 1
-material moby 71 tex 0 metal 0.46 1.11
+material moby 173 tex 0 metal 0.39 1  pixel 0.3 0.9 1
+material moby 71 tex 0 metal 0.46 1.11  pixel 0.2 1.1
 material moby 432 tex 6 metal 0.53 1
 material moby 280 tex 1 metal 0.36 1
 material moby 280 tex 3 metal 0.44 1
@@ -106,9 +106,9 @@ material moby 532 tex 0 metal 0.49 0.71
 material moby 0 tex 1 wet 1 0.68
 material moby 0 tex 2 metal 1 1
 emissive moby 0 tex 3  2.50 0.36
-material moby 192 tex 0 metal 0.43 1
-material moby 849 tex 0 metal 0.38 0.73
-material moby 176 tex 0 metal 0.51 1
+material moby 192 tex 0 metal 0.43 1  pixel 0.34 0.9 1
+material moby 849 tex 0 metal 0.38 0.73  pixel 0.28 1 1
+material moby 176 tex 0 metal 0.51 1  pixel 0.28 1 1
 emit moby 531  -2.984 1.839 -0.473  1.000 0.871 0.345  1.453 3.024 0.000  0.00  joint 3
 emit moby 531  -2.997 -1.463 -0.249  1.000 0.871 0.345  1.633 3.959 0.000  0.00  joint 3
 emit moby 531  -2.997 -1.483 -0.796  1.000 0.871 0.345  1.593 3.907 0.000  0.00  joint 3
@@ -120,3 +120,21 @@ material moby 621 tex 2 metal 0.35 1
 material moby 302 tex 0 metal 0.43 1  glow 2.52 0.68
 material moby 303 tex 0 metal 0.35 1  glow 2.74 0.74
 emit moby 123  0.027 0.009 0.329  1.000 0.114 0.114  3.055 4.742 0.000  0.00  joint 0
+# The weapons and gadgets Ratchet holds (one texture each), polished with Per-Pixel Lighting only (strength 0 without it)
+material moby 157 tex 0 metal 0.34 0  pixel 0.34 0.9 1
+material moby 208 tex 0 metal 0.3 0  pixel 0.3 1 1
+material moby 163 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 175 tex 0 metal 0.3 0  pixel 0.3 0.9 1
+material moby 168 tex 0 metal 0.25 0  pixel 0.25 1 1
+material moby 190 tex 0 metal 0.34 0  pixel 0.34 0.9 1
+material moby 180 tex 0 metal 0.24 0  pixel 0.24 1 1
+material moby 177 tex 0 metal 0.34 0  pixel 0.34 0.9 1
+material moby 229 tex 0 metal 0.34 0  pixel 0.34 0.9 1
+material moby 185 tex 0 metal 0.34 0  pixel 0.34 0.9 1
+material moby 1251 tex 0 metal 0.3 0  pixel 0.3 0.9 1
+material moby 454 tex 0 metal 0.3 0  pixel 0.3 1 1
+material moby 483 tex 0 metal 0.34 0  pixel 0.34 0.9 1
+material moby 562 tex 0 metal 0.34 0  pixel 0.34 0.9 1
+material moby 188 tex 0 metal 0.34 0  pixel 0.34 0.9 1
+material moby 585 tex 0 metal 0.3 0  pixel 0.3 1 1
+material moby 195 tex 0 metal 0.34 0  pixel 0.34 0.9 1

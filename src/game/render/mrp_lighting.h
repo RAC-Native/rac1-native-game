@@ -231,6 +231,7 @@ struct EmissiveSurface {
     int type = MAT_EMISSIVE;
     float p[3] = {0.0f, 0.0f, 0.0f};  // a material's parameters (as in its line; MatParam names them)
     float px_rough = -1.0f, px_strength = 0.0f;  // a moby's metal with Per-Pixel Lighting on: its own roughness and strength (< 0: none, p as ever)
+    float px_coat = 0.0f;  // ... and its painted parts' coat of lacquer (0..1; 0: a quarter of the metal's shine)
     float glow = 0.0f, glow_threshold = 0.0f;  // a material's glow: as an emissive line's strength and threshold (0: none)
     bool global = false;  // (a moby's line of data/lights/classes.txt, every level's: as ClassLight::global)
     int gidx = -1;
