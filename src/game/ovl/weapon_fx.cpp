@@ -9,6 +9,7 @@
 #include <game/ovl/enemy_749.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
+#include <game/ovl/shared_mobys.h>
 #include <game/ovl/weapons.h>
 #include <game/port_stubs.h>
 #include <game/camera/cameras.h>
@@ -31,18 +32,7 @@ float angle_seek_limited(float cur, float target, float limit) {
 // from the moby array 0x15ffd8 in 0x100 units): the last entry takes its place.
 // orig: 0x0025f800
 void moby_list_remove(uint32_t m, uint32_t list) {
-    const int32_t n = lh(list);
-    if (n <= 0) return;
-    uint32_t at = list + 2;
-    for (int32_t i = 1;; ++i, at += 2) {
-        if (lwu(OV(0x0015ffd8)) + (static_cast<uint32_t>(static_cast<int32_t>(lh(at))) << 8) == m) {
-            const uint32_t last = list + static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(lhu(list)))) * 2;
-            sh(at, lhu(last));
-            sh(list, lhu(list) - 1u);
-            return;
-        }
-        if (lh(list) < i + 1) return;
-    }
+    SharedMobys::set_remove(m, list);
 }
 
 // A contact record template at `rec`: the vector +0 cleared, +0x10 the owner, +0x14 the flags,

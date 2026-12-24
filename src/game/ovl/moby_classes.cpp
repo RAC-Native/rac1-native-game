@@ -20,6 +20,7 @@
 #include <game/ovl/ovl.h>
 #include <game/ovl/enemy_749.h>
 #include <game/ovl/ovl_common.h>
+#include <game/ovl/shared_mobys.h>
 #include <game/lib/libc.h>
 #include <game/port_stubs.h>
 #include <game/level/level_data.h>
@@ -327,27 +328,7 @@ int64_t point_on_screen(uint32_t pt, float r) { return point_on_screen_v(V(pt), 
 // (0, 1) none. 0 when `out` holds one, -1 at the end (or for a group past 0x15fff4).
 // orig: 0x002591d0
 int32_t group_first_r(uint32_t& out, int32_t group, int32_t a, int32_t b) {
-    if (group < 0 || lw(OV(0x0015fff4)) < group) {
-        out = 0;
-        return -1;
-    }
-    out = 0;
-    sw(OV(0x00160114), 0);
-    const uint32_t list = lwu(OV(0x001ab840) + static_cast<uint32_t>(group) * 4);
-    sw(OV(0x0016010c), list);
-    if (list == 0) return -1;
-    const uint32_t id = lhu(list) & 0x7fffu;
-    sh(OV(0x00160110), id);
-    const uint32_t m = lwu(OV(0x0015ffd8)) + (id << 8);
-    sw(OV(0x00160114), m);
-    out = m;
-    const bool dead = static_cast<int8_t>(lbu(m + 0x20)) < 0;
-    if (a != 0) {
-        if (b == 0 || dead) return 0;
-    } else if (b == 0 && !dead) {
-        return 0;
-    }
-    return group_next_r(out, lwu(OV(0x00160114)), a, b);
+    return SharedMobys::group_first(out, group, a, b);
 }
 // orig: 0x002591d0 (EE-address form)
 int32_t group_first(uint32_t out, int32_t group, int32_t a, int32_t b) {
@@ -361,49 +342,7 @@ int32_t group_first(uint32_t out, int32_t group, int32_t a, int32_t b) {
 // group's list and goes on past it.
 // orig: 0x002592b8
 int32_t group_next_r(uint32_t& out, uint32_t cur, int32_t a, int32_t b) {
-    out = 0;
-    uint32_t e;
-    if (cur == lwu(OV(0x00160114))) {
-        e = lwu(OV(0x0016010c));
-        if (lh(e) < 0) return -1;
-    } else {
-        if (lw(OV(0x0015fff4)) < static_cast<int32_t>(lbu(cur + 0x21))) return -1;
-        sw(OV(0x00160114), 0);
-        const uint32_t list = lwu(OV(0x001ab840) + lbu(cur + 0x21) * 4);
-        sw(OV(0x0016010c), list);
-        if (list == 0) return -1;
-        sw(OV(0x0016010c), list - 2);
-        for (;;) {
-            const uint32_t q = lwu(OV(0x0016010c));
-            e = q + 2;
-            sw(OV(0x0016010c), e);
-            const uint32_t id = lhu(q + 2) & 0x7fffu;
-            sh(OV(0x00160110), id);
-            const uint32_t m = lwu(OV(0x0015ffd8)) + (id << 8);
-            sw(OV(0x00160114), m);
-            if (lh(q + 2) < 0) return -1;
-            if (cur == m) break;
-        }
-    }
-    for (;;) {
-        sw(OV(0x0016010c), e + 2);
-        const uint32_t id = lhu(e + 2) & 0x7fffu;
-        sh(OV(0x00160110), id);
-        const uint32_t m = lwu(OV(0x0015ffd8)) + (id << 8);
-        sw(OV(0x00160114), m);
-        out = m;
-        const bool dead = static_cast<int8_t>(lbu(m + 0x20)) < 0;
-        if (a != 0) {
-            if (b == 0 || dead) return 0;
-        } else if (b == 0 && !dead) {
-            return 0;
-        }
-        e = lwu(OV(0x0016010c));
-        if (lh(e) < 0) {
-            out = 0;
-            return -1;
-        }
-    }
+    return SharedMobys::group_next(out, cur, a, b);
 }
 // orig: 0x002592b8 (EE-address form)
 int32_t group_next(uint32_t out, uint32_t cur, int32_t a, int32_t b) {

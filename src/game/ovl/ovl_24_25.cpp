@@ -12,6 +12,7 @@
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/ovl/ovl_common.h>
+#include <game/ovl/shared_mobys.h>
 #include <runtime/kernel/bootstrap.h>
 #include <cstdio>
 #include <cstdlib>
@@ -68,15 +69,7 @@ void moby_get_color_hi(uint32_t moby, uint32_t out_a, uint32_t out_b, uint32_t o
 // bitmap at 0x1ab7e0. Clearing an already-clear bit hits `teq zero,zero`
 // (a debug trap) and stops; the EE interpreter treats the trap as a no-op.
 int32_t sub_00250a40(uint32_t bit, int32_t count) {
-    do {
-        const uint32_t addr = OV(0x001ab7e0) + (bit >> 3);
-        const uint32_t old = lbu(addr);
-        const uint32_t v = old & ~(1u << (bit & 7));
-        ++bit;
-        --count;
-        if (v == old) return 1;  // teq trap
-        sb(addr, v);
-    } while (count > 0);
+    SharedMobys::blocks_free(bit, count);
     return 1;
 }
 
@@ -192,32 +185,7 @@ void sub_0024f590(uint32_t moby, uint32_t idx, uint32_t node) {
 // not full, first fit at multiples of n). Returns the first bit. Note: as in the original, a run
 // may be "found" past bit 31 of a word (its bits are then not set).
 int32_t sub_00250aa0(int32_t n) {
-    uint32_t at = OV(0x001ab7e0);
-    int32_t base = -0x20;
-    const uint64_t mask0 = static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>((1u << (n & 31)) - 1u)));
-    const uint32_t sh = static_cast<uint32_t>(n) & 63u;
-    for (;;) {
-        uint64_t w;
-        do {
-            w = lwu(at);
-            at += 4;
-            base += 0x20;
-        } while (w == 0xffffffffull);
-        uint64_t m = mask0;
-        int32_t pos = 0;
-        uint64_t hit;
-        do {
-            hit = w & m;
-            m <<= sh;
-            pos += n;
-        } while (hit != 0);
-        pos -= n;
-        m >>= sh;
-        if (pos == 0x20) continue;
-        w |= m;
-        sw(at - 4, static_cast<uint32_t>(w));
-        return base + pos;
-    }
+    return SharedMobys::blocks_take(n);
 }
 
 // orig: 0x00257c48 — like rand_range_f with 12 bits, and the sign taken from bit 16 of rand().
@@ -279,36 +247,12 @@ void vec3_clamp_length(uint32_t v, float max) { vec3_clamp_length_v(V(v), max); 
 // orig: 0x0025f780 — add the 16-bit offset of p from *(0x15ffd8) (bits 8..23) to the
 // s16 set `list` (count at [0], max entries `max`) unless already present.
 void sub_0025f780(uint32_t p, uint32_t list, int32_t max) {
-    const int32_t key = static_cast<int32_t>((p - lwu(OV(0x0015ffd8))) << 8) >> 16;
-    const int32_t m = static_cast<int16_t>(max);
-    const int32_t n = lh(list);
-    for (int32_t i = 1; i <= n; ++i)
-        if (lh(list + static_cast<uint32_t>(i) * 2u) == key) return;
-    if (!(lh(list) < m)) return;
-    const uint32_t c = lhu(list) + 1u;
-    sh(list, c);
-    sh(list + static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(c)) * 2), static_cast<uint32_t>(key));
+    SharedMobys::set_add(p, list, max);
 }
 
 // orig: 0x0024f608 — unlink node from the moby's list (+0x64, next at +8) and clear it.
 void sub_0024f608(uint32_t moby, uint32_t node) {
-    if (node == 0) return;
-    const uint32_t head = lwu(moby + 0x64);
-    if (head == node) {
-        sw(moby + 0x64, lwu(node + 8));
-    } else {
-        uint32_t p = head;
-        for (;;) {
-            const uint32_t n = lwu(p + 8);
-            if (n == 0) break;
-            if (n == node) {
-                sw(p + 8, lwu(node + 8));
-                break;
-            }
-            p = n;
-        }
-    }
-    mem_fill32(node, 0, 0x40);
+    SharedMobys::node_unlink(moby, node);
 }
 
 namespace {
@@ -1407,115 +1351,13 @@ void moby_update_sound(uint32_t m) {
     sb(m + 0x7d, static_cast<uint32_t>(moby_sound_start(static_cast<int32_t>(want), 4, m)));
 }
 
-namespace {
-// psubsb lane: signed saturating byte subtract
-static int32_t subsb(uint32_t a, uint32_t b) {
-    int32_t d = static_cast<int8_t>(a & 0xff) - static_cast<int8_t>(b & 0xff);
-    if (d > 127) d = 127;
-    if (d < -128) d = -128;
-    return d;
-}
-// true when cell x,y lies outside the packed rect: bytes x0 y0 x1 y1, a negative rect is empty
-static bool grid_outside(uint32_t x, uint32_t y, uint32_t rect) {
-    if (subsb(x, rect) < 0 || subsb(y, rect >> 8) < 0) return true;
-    return subsb(x, rect >> 16) > 0 || subsb(y, rect >> 24) > 0;
-}
-constexpr OvConst<0x0019b7e0u> GRID_CELLS{};  // 64x64 cells: u16 first block, u8 count, u8 blocks
-// 32-byte blocks of 16 u16 moby ids: the cells + 0x4000 (Veldin 0x19f7e0; the original builds it
-// as `addi t5, t6, 0x4000` from the cells' address, so it moves with them on every level)
-struct GridPool {
-    operator uint32_t() const { return GRID_CELLS + 0x4000u; }
-};
-constexpr GridPool GRID_POOL{};
-static void grid_copy_blocks(uint32_t dst, uint32_t src, int32_t n) {
-    do {
-        lq_sq(dst, src);
-        lq_sq(dst + 0x10, src + 0x10);
-        dst += 0x20;
-        src += 0x20;
-        --n;
-    } while (n > 0);
-}
-}  // namespace
-
 // orig: 0x00250b20 — move a moby (id +0xac) in the 64x64 spatial grid from its cell rect
 // +0xa0 to `rect` (packed bytes x0, y0, x1, y1; negative = none): remove its id from the cells
 // it leaves (shrinking or freeing their block runs), store the new rect, and add it to the cells
 // it enters (growing the runs, allocated from the bitmap 0x1ab7e0). A missing id hits the
 // original's `teq` trap; the port stops removing from that cell instead.
 void moby_grid_move64(uint32_t moby, uint64_t rect64) {
-    const uint32_t rect = static_cast<uint32_t>(rect64);
-    const uint32_t id = lw(moby + 0xac);
-    if (static_cast<int32_t>(lw(moby + 0xa0)) >= 0) {
-        uint32_t x = lw(moby + 0xa0) & 0xff;
-        uint32_t y = lbu(moby + 0xa1);
-        for (;;) {
-            if (grid_outside(x, y, rect)) {
-                const uint32_t cell = GRID_CELLS + x * 4 + (y << 8);
-                const uint32_t first = GRID_POOL + (lhu(cell) << 5);
-                const uint32_t end = first + lbu(cell + 2) * 2;
-                uint32_t p = first;
-                while (p != end && lhu(p) != id) p += 2;
-                if (p != end) {
-                    sh(p, lhu(end - 2));
-                    sh(end - 2, 0);
-                    const uint32_t n = lbu(cell + 2) - 1;
-                    const uint32_t blocks = lbu(cell + 3);
-                    sb(cell + 2, n);
-                    bool shrink = n == 0;
-                    if (!shrink && blocks != 1) shrink = static_cast<int32_t>(blocks * 8 - 4 - n) > 0;
-                    if (shrink) {
-                        sub_00250a40(lhu(cell), static_cast<int32_t>(lbu(cell + 3)));
-                        const uint32_t half = lbu(cell + 3) >> 1;
-                        const int32_t old = lh(cell);
-                        sh(cell, 0);
-                        sb(cell + 3, half);
-                        if (half != 0) {
-                            const int32_t nb = sub_00250aa0(static_cast<int32_t>(half));
-                            sh(cell, static_cast<uint32_t>(nb));
-                            grid_copy_blocks(GRID_POOL + (static_cast<uint32_t>(nb) << 5), GRID_POOL + (static_cast<uint32_t>(old) << 5),
-                                             static_cast<int8_t>(lbu(cell + 3)));
-                        }
-                    }
-                }
-            }
-            if (x != lbu(moby + 0xa2)) { ++x; continue; }
-            x = lbu(moby + 0xa0);
-            if (y != lbu(moby + 0xa3)) { ++y; continue; }
-            break;
-        }
-    }
-    const uint32_t old_rect = lw(moby + 0xa0);
-    sw(moby + 0xa0, rect);
-    if (static_cast<int64_t>(rect64) < 0) return;  // bltz on the full 64-bit register
-    uint32_t x = rect & 0xff;
-    uint32_t y = (rect >> 8) & 0xff;
-    for (;;) {
-        if (grid_outside(x, y, old_rect)) {
-            const uint32_t cell = GRID_CELLS + x * 4 + (y << 8);
-            const uint32_t blocks = lbu(cell + 3);
-            const uint32_t n = lbu(cell + 2);
-            if (blocks == 0 || static_cast<int32_t>(blocks * 16 - n) <= 0) {
-                uint32_t nblocks = blocks * 2;
-                if (static_cast<int32_t>(nblocks) < 1) nblocks = 1;
-                sb(cell + 3, nblocks);
-                const int32_t nb = sub_00250aa0(static_cast<int32_t>(nblocks));
-                const uint32_t old = lhu(cell);
-                sh(cell, static_cast<uint32_t>(nb));
-                if (blocks != 0) {
-                    sub_00250a40(old, static_cast<int32_t>(blocks));
-                    grid_copy_blocks(GRID_POOL + (lhu(cell) << 5), GRID_POOL + (old << 5), static_cast<int32_t>(lbu(cell + 3) >> 1));
-                }
-            }
-            const uint32_t cnt = lbu(cell + 2);
-            sb(cell + 2, cnt + 1);
-            sh(GRID_POOL + cnt * 2 + (lhu(cell) << 5), id);
-        }
-        if (x != lbu(moby + 0xa2)) { ++x; continue; }
-        x = lbu(moby + 0xa0);
-        if (y != lbu(moby + 0xa3)) { ++y; continue; }
-        break;
-    }
+    SharedMobys::grid_move(moby, static_cast<int64_t>(rect64));
 }
 // orig: 0x00250b20 (32-bit rect, sign-extended as by `lui`/`lw`)
 void moby_grid_move(uint32_t moby, uint32_t rect) { moby_grid_move64(moby, static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(rect)))); }
@@ -1918,113 +1760,12 @@ namespace {
 static float vmul(float a, float b) { return vuc(vuc(a) * vuc(b)); }
 static float vmadd(float acc, float a, float b) { return vuc(vuc(acc) + vuc(a) * vuc(b)); }
 static float vmsub(float acc, float a, float b) { return vuc(vuc(acc) - vuc(a) * vuc(b)); }
-static int32_t vftoi0(float f) {
-    uint32_t u;
-    std::memcpy(&u, &f, 4);
-    if ((u & 0x7f800000u) >= 0x4f000000u) return (u & 0x80000000u) != 0 ? INT32_MIN : INT32_MAX;
-    return static_cast<int32_t>(f);
-}
 }  // namespace
 
-// orig: 0x00250df8 — per-frame moby transform (hand-written asm): rotation rows +0xc0..0xe0 from
-// the Euler angles +0x40 (VU0 micro 0x1a3, or kept with flag 0x100; row 1 mirrored with 0x8000),
-// world position +0x00 = rows * (anim root offset * scale +0x2c) + pos +0x10 * 1024 (offset from
-// the anim header, blended by +0x54 while switching anims, cached in +0xf0/+0x71), frame
-// counter +0xa8; then re-file the moby in the 16 m grid when its cell rect changed.
-static void moby_transform_core(uint32_t m, bool keep_rows) {
-    if (static_cast<int8_t>(lbu(m + 0x20)) < 0) return;
-    const uint32_t flags = lhu(m + 0x34);
-    const uint32_t cls = lw(m + 0x24);
-    const uint32_t cur = lbu(m + 0x52);
-    const uint32_t nxt = lbu(m + 0x53);
-    const float scale = lwc1(m + 0x2c);
-    Vec4 r0, r1, r2;
-    if (keep_rows || (flags & 0x100) != 0) {
-        r0 = V(m + 0xc0);
-        r1 = V(m + 0xd0);
-        r2 = V(m + 0xe0);
-    } else {
-        Mat4 r;
-        euler_to_mat3_vu(r, V(m + 0x40));
-        r0 = r.r[0];
-        r1 = r.r[1];
-        r2 = r.r[2];
-    }
-    Vec4 off;
-    if (cur != nxt) {
-        const Vec4 a = cur == 0xff ? V(OV(0x00196d00) + lbu(m + 0x50) * 16u) : V(lw(cls + cur * 4 + 0x48));
-        const Vec4 b = V(lw(cls + nxt * 4 + 0x48));
-        const float t = lwc1(m + 0x54);
-        for (int k = 0; k < 4; ++k) {
-            const float acc = vmadd(vmul((&b.x)[k], t), (&a.x)[k], 1.0f);
-            (&off.x)[k] = vmsub(acc, (&a.x)[k], t);
-        }
-    } else if (cur != lbu(m + 0x71)) {
-        sb(m + 0x71, cur);
-        off = V(lw(cls + cur * 4 + 0x48));
-        V(m + 0xf0) = off;
-    } else {
-        off = V(m + 0xf0);
-    }
-    if ((flags & 0x8000) != 0) {
-        r1.x = vuc(0.0f - vuc(r1.x));
-        r1.y = vuc(0.0f - vuc(r1.y));
-        r1.z = vuc(0.0f - vuc(r1.z));
-    }
-    V(m + 0xc0) = r0;
-    V(m + 0xd0) = r1;
-    V(m + 0xe0) = r2;
-    // (host, RAC1_PERF_VU_CLAMP: each operand clamped once as it is read, then the lanes' arithmetic with the result's clamp alone -
-    // vuc(x) is x for a clamped x: the same values as vmul / vmadd, which clamp every operand again; =0: those, to compare)
-    static const bool clamp_once = std::getenv("RAC1_PERF_VU_CLAMP") == nullptr || std::atoi(std::getenv("RAC1_PERF_VU_CLAMP")) != 0;
-    Vec4 o;
-    Vec4 p = V(m + 0x10);
-    Vec4 w;
-    if (clamp_once) {
-        const float csc = vuc(scale);
-        for (int k = 0; k < 4; ++k) (&o.x)[k] = vuc(vuc((&off.x)[k]) * csc);
-        p.x = vuc(vuc(p.x) * 1024.0f);
-        p.y = vuc(vuc(p.y) * 1024.0f);
-        p.z = vuc(vuc(p.z) * 1024.0f);
-        w = o;
-        for (int k = 0; k < 3; ++k) {
-            float acc = vuc(vuc((&r0.x)[k]) * o.x);
-            acc = vuc(acc + vuc((&r1.x)[k]) * o.y);
-            acc = vuc(acc + vuc((&r2.x)[k]) * o.z);
-            (&w.x)[k] = vuc(acc + (&p.x)[k] * 1.0f);
-        }
-    } else {
-        for (int k = 0; k < 4; ++k) (&o.x)[k] = vmul((&off.x)[k], scale);
-        p.x = vmul(p.x, 1024.0f);
-        p.y = vmul(p.y, 1024.0f);
-        p.z = vmul(p.z, 1024.0f);
-        w = o;
-        for (int k = 0; k < 3; ++k) {
-            float acc = vmul((&r0.x)[k], o.x);
-            acc = vmadd(acc, (&r1.x)[k], o.y);
-            acc = vmadd(acc, (&r2.x)[k], o.z);
-            (&w.x)[k] = vmadd(acc, (&p.x)[k], 1.0f);
-        }
-    }
-    const int32_t radius = vftoi0(o.w);
-    const int32_t ix = vftoi0(w.x), iy = vftoi0(w.y);
-    V(m + 0) = w;
-    moby_set_pose_count(m, moby_pose_count(m) + 1);
-    if (lw(m + 0x94) == 0) return;
-    auto cell = [](int32_t v) { return static_cast<uint32_t>(v >> 14) & 0xffu; };
-    const int32_t x0 = static_cast<int32_t>(static_cast<uint32_t>(ix) - static_cast<uint32_t>(radius));
-    const int32_t y0 = static_cast<int32_t>(static_cast<uint32_t>(iy) - static_cast<uint32_t>(radius));
-    const int32_t x1 = static_cast<int32_t>(static_cast<uint32_t>(ix) + static_cast<uint32_t>(radius));
-    const int32_t y1 = static_cast<int32_t>(static_cast<uint32_t>(iy) + static_cast<uint32_t>(radius));
-    const uint64_t rect = cell(x0) | cell(y0) << 8 | cell(x1) << 16 | static_cast<uint64_t>(cell(y1)) << 24;
-    if (rect == static_cast<uint64_t>(static_cast<int64_t>(lw(m + 0xa0)))) return;
-    if ((rect & 0xc0c0u) != 0) return;
-    moby_grid_move64(m, rect);
-}
-// orig: 0x00250df8 (entry; the work is in moby_transform_core above)
-void moby_update_transform(uint32_t m) { moby_transform_core(m, false); }
-// orig: 0x00250f98 — moby_update_transform keeping the rotation rows +0xc0..0xe0 as they are
-void moby_update_transform_kept(uint32_t m) { moby_transform_core(m, true); }
+// orig: 0x00250df8
+void moby_update_transform(uint32_t m) { SharedMobys::place(m); }
+// orig: 0x00250f98
+void moby_update_transform_kept(uint32_t m) { SharedMobys::place_kept(m); }
 
 namespace {
 // "in a vehicle/turret" test shared by the map conditions (sub-states 0x11/0x12 or +0x12e4 == 1)

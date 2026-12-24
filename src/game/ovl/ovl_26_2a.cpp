@@ -15,6 +15,7 @@
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/ovl/ovl_common.h>
+#include <game/ovl/shared_mobys.h>
 #include <game/sound/sound_slots.h>
 #include <game/camera/cameras.h>
 
@@ -1283,14 +1284,7 @@ void place_moby_5f3(uint32_t unused, uint32_t pos) { place_moby_5f3_v(unused, V(
 // orig: 0x00262840 — if obj's spawn list is live (+0x13c), retire its +0x138 child mobies
 // (+0x120[i]) and mark the list dead.
 void retire_children(uint32_t obj) {
-    if (lw(obj + 0x13c) == 0) return;
-    for (int32_t i = 0; i < static_cast<int32_t>(lw(obj + 0x138)); ++i) {
-        const uint32_t slot = obj + 0x120 + 4 * static_cast<uint32_t>(i);
-        if (lw(slot) == 0) continue;
-        moby_retire(lw(slot));
-        sw(slot, 0);
-    }
-    sw(obj + 0x13c, 0);
+    SharedMobys::retire_children(obj, moby_retire);
 }
 
 namespace {
