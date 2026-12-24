@@ -252,6 +252,7 @@ bool exit_menu_take();  // exit_menu.cpp: the main menu's Exit confirmed (once)
 void audio_out_set_channels(int channels);
 void audio_out_set_hp(bool hp);
 void audio_out_set_alone(bool ok);
+void audio_out_watch();
 uint64_t audio_out_alone_total();
 void audio_out_step(bool in_step);
 namespace rac1 {
@@ -4077,6 +4078,7 @@ int main(int argc, char** argv) {
             }
         }
         audio_out_set_alone(iop_alone);
+        audio_out_watch();  // (the sound back after the device was unplugged, or was not there)
         g_last_steps_ms = 0.0;
         fprof.begin();
         fprof.steps(steps);
