@@ -27,6 +27,12 @@
 
 namespace rac1 {
 
+std::vector<uint32_t> g_level_chunks;
+// orig: (host) the loader's allocation pointer after a step (each step's start: the next chunk; nothing else changes)
+void level_chunk_mark(uint32_t at) {
+    if (g_level_chunks.empty() || g_level_chunks.back() != at) g_level_chunks.push_back(at);
+}
+
 namespace {
 // orig: (helper) the loader's 64-byte alignment of its allocation pointer
 uint32_t align64(uint32_t a) { return (a + 0x3f) & 0xffffffc0u; }
@@ -96,6 +102,8 @@ uint32_t gameplay_load(int32_t level) {
     mod_code_level_load();                     // enhancement: the mods' code: loaded, the level before ended (src/host/mod_code.h)
     const uint32_t H = lwu(OV(0x00173e04));
     uint32_t s8 = lwu(OV(0x00173e18));
+    g_level_chunks.clear();  // (testing, A′: the loader's allocations, in order: players.cpp's portable form)
+    level_chunk_mark(s8);
     if (level == 0) {
         if (lw(0x0015ed80) != 0) {
             disc_read_wait(s8, lwu(0x0013a4f8), lwu(0x0013a4fc));
@@ -228,7 +236,7 @@ uint32_t gameplay_load(int32_t level) {
         }
         corrected_texts_patch(lwu(OV(0x0015f660)), lw(OV(0x0017943c)), lw(0x0015ed88));  // enhancement (off: nothing)
         if (g_texts_loaded_hook != nullptr) g_texts_loaded_hook(H, lwu(OV(0x0015f660)), lw(OV(0x0017943c)));  // enhancement (null: nothing)
-        s8 = align64(s8 + size);
+        s8 = align64(s8 + size); level_chunk_mark(s8);
     }
     fixes102_level_load();  // enhancement: 1.02 Fixes' Glove of Doom ring cleared (off: nothing)
     {  // the tie instances: 0x20-byte bounds at 0x160fc0, 0x1c0-byte data at 0x160fc8
@@ -237,12 +245,12 @@ uint32_t gameplay_load(int32_t level) {
         sw(OV(0x00160fc0), s8);
         s4 += 0x10;
         sw(OV(0x00160fcc), nt);
-        s8 += nt << 5;
+        s8 += nt << 5; level_chunk_mark(s8);
         if (nt != 0) mem_fill32(lwu(OV(0x00160fc0)), 0, static_cast<int32_t>(nt << 5));
         const uint32_t nt2 = lwu(OV(0x00160fcc));
-        s8 = align64(s8);
+        s8 = align64(s8); level_chunk_mark(s8);
         sw(OV(0x00160fc8), s8);
-        s8 += nt2 * 0x1c0;
+        s8 += nt2 * 0x1c0; level_chunk_mark(s8);
         if (nt2 != 0) mem_fill32(lwu(OV(0x00160fc8)), 0, static_cast<int32_t>(nt2 * 0x1c0));
         uint32_t last = 0xffffffffu;
         sw(OV(0x00160fc4), lwu(OV(0x00160fc0)) + lwu(OV(0x00160fcc)) * 32);
@@ -300,16 +308,16 @@ uint32_t gameplay_load(int32_t level) {
         sw(OV(0x00160494), s8);
         s6 += 0x10;
         sw(OV(0x00160490), ns);
-        s8 += ns << 5;
+        s8 += ns << 5; level_chunk_mark(s8);
         if (ns != 0) mem_fill32(lwu(OV(0x00160494)), 0, static_cast<int32_t>(ns << 5));
-        s8 = align64(s8);
+        s8 = align64(s8); level_chunk_mark(s8);
         const uint32_t ns2 = lwu(OV(0x00160490));
         sw(OV(0x0016049c), s8);
-        s8 += ns2 << 6;
+        s8 += ns2 << 6; level_chunk_mark(s8);
         if (ns2 != 0) mem_fill32(lwu(OV(0x0016049c)), 0, static_cast<int32_t>(ns2 << 6));
         const uint32_t ns3 = lwu(OV(0x00160490));
         sw(OV(0x001604a0), s8);
-        s8 = align64(s8 + ns3 * 0x60);
+        s8 = align64(s8 + ns3 * 0x60); level_chunk_mark(s8);
         if (ns3 != 0) mem_fill32(lwu(OV(0x001604a0)), 0, static_cast<int32_t>(ns3 * 0x60));
         uint32_t last = 0xffffffffu;
         sw(OV(0x00160b74), lwu(OV(0x001604a0)));
@@ -389,9 +397,9 @@ uint32_t gameplay_load(int32_t level) {
         sw(OV(0x0015ef50), s8);
         p += 0x10;
         sw(OV(0x0015ef54), c);
-        s8 += c << 5;
+        s8 += c << 5; level_chunk_mark(s8);
         if (c != 0) mem_fill32(lwu(OV(0x0015ef50)), 0, static_cast<int32_t>(c << 5));
-        s8 = align64(s8);
+        s8 = align64(s8); level_chunk_mark(s8);
         if (lw(OV(0x0015ef54)) > 0) {
             uint32_t e = lwu(OV(0x0015ef50));
             for (int32_t k = lw(OV(0x0015ef54)); k != 0; --k, e += 0x20) {
@@ -415,7 +423,7 @@ uint32_t gameplay_load(int32_t level) {
             sw(0x0013f2e4, s8);
             const uint32_t size = c * 0x90;
             const uint32_t a = s8;
-            s8 = align64(s8 + size);
+            s8 = align64(s8 + size); level_chunk_mark(s8);
             mem_fill32(a, 0, static_cast<int32_t>(size));
             for (int32_t k = 0, off = 0; k < lw(0x0013f2e0); ++k, off += 0x90) {
                 const uint32_t e = lwu(0x0013f2e4) + static_cast<uint32_t>(off);
@@ -539,7 +547,7 @@ uint32_t gameplay_load(int32_t level) {
         sw(OV(0x0015ffdc), end);
         sb(end + 0x20, 0xff);
         const uint32_t all = (spawned + static_cast<uint32_t>(n2)) << 8;
-        s8 += all;
+        s8 += all; level_chunk_mark(s8);
         sw(OV(0x0015ffe8), s8);
         // (host: the network's play, frame_stages.h: the spawned pvars cleared, the same bytes on every machine)
         if (g_level_load_clear_spawn_pvars && n2 > 0) {
@@ -548,17 +556,17 @@ uint32_t gameplay_load(int32_t level) {
                          lwu(OV(0x0015ffd8)), lwu(OV(0x0015ffd8)) + all - 0x100, spawned, n2, s8, s8,
                          s8 + (static_cast<uint32_t>(n2) << 7));
         }
-        s8 = align64(s8 + (static_cast<uint32_t>(n2) << 7));
+        s8 = align64(s8 + (static_cast<uint32_t>(n2) << 7)); level_chunk_mark(s8);
         sw(OV(0x0015ffe0), lwu(OV(0x0015ffd8)) + all - 0x100);
         mobys_state_import();  // (the array stands: RAC1_MOBYS=native only, mobys_state.h)
     }
     // the pvars: each owner's block moved out of the file data
     if (lw(H + 0x58) != 0) {
         const uint32_t data = H + lwu(H + 0x58), tab = H + lwu(H + 0x54);
-        for (int32_t k = 0; k < lw(OV(0x0015ef54)); ++k) s8 = pvar_move(lwu(OV(0x0015ef50)) + static_cast<uint32_t>(k) * 32 + 0x1c, tab, data, s8);
-        for (int32_t k = 0; k < lw(0x0013f2e0); ++k) s8 = pvar_move(lwu(0x0013f2e4) + static_cast<uint32_t>(k) * 0x90 + 8, tab, data, s8);
-        for (uint32_t m = lwu(OV(0x0015ffd8)); m != lwu(OV(0x0015ffdc)); m += 0x100) s8 = pvar_move(m + 0x78, tab, data, s8);
-        s8 = align64(s8);
+        for (int32_t k = 0; k < lw(OV(0x0015ef54)); ++k) s8 = pvar_move(lwu(OV(0x0015ef50)) + static_cast<uint32_t>(k) * 32 + 0x1c, tab, data, s8); level_chunk_mark(s8);
+        for (int32_t k = 0; k < lw(0x0013f2e0); ++k) s8 = pvar_move(lwu(0x0013f2e4) + static_cast<uint32_t>(k) * 0x90 + 8, tab, data, s8); level_chunk_mark(s8);
+        for (uint32_t m = lwu(OV(0x0015ffd8)); m != lwu(OV(0x0015ffdc)); m += 0x100) s8 = pvar_move(m + 0x78, tab, data, s8); level_chunk_mark(s8);
+        s8 = align64(s8); level_chunk_mark(s8);
     }
     // pvar words holding a moby uid -> its spawn index
     if (lw(H + 0x50) != 0) {
@@ -591,7 +599,7 @@ uint32_t gameplay_load(int32_t level) {
         a += 4;
         const int32_t size = lw(a);
         uint32_t s0 = a + 0xc;
-        s8 = align64(s8 + static_cast<uint32_t>(size));
+        s8 = align64(s8 + static_cast<uint32_t>(size)); level_chunk_mark(s8);
         if (size != 0) mem_copy128(base, s0 + static_cast<uint32_t>(n) * 4, size);
         mem_fill32(OV(0x001ab840), 0, 0x1c0);
         for (int32_t g = 0; g < n; ++g, s0 += 4) {
@@ -630,7 +638,7 @@ uint32_t gameplay_load(int32_t level) {
         const int32_t size = lw(p);
         const int32_t n = lw(p + 4);
         p += 0x10;
-        s8 = align64(s8 + static_cast<uint32_t>(size));
+        s8 = align64(s8 + static_cast<uint32_t>(size)); level_chunk_mark(s8);
         if (size != 0) mem_copy128(base, p, size);
         p += static_cast<uint32_t>(size);
         const uint32_t tab = H + lwu(H + 0x54);
@@ -650,7 +658,7 @@ uint32_t gameplay_load(int32_t level) {
         const int32_t size = lw(p + 8);
         sw(OV(0x00160108), s8);
         p += 0x10;
-        s8 = align64(s8 + static_cast<uint32_t>(size));
+        s8 = align64(s8 + static_cast<uint32_t>(size)); level_chunk_mark(s8);
         if (size != 0) mem_copy128(lwu(OV(0x00160108)), src, size);
         if (lw(OV(0x00160104)) > 0) {
             const uint32_t d = lwu(OV(0x00160108));
@@ -666,7 +674,7 @@ uint32_t gameplay_load(int32_t level) {
         const uint32_t src = p + lwu(p + 4);
         const int32_t size = lw(p + 8);
         sw(OV(0x0015f70c), s8);
-        s8 = align64(s8 + (static_cast<uint32_t>(n) << 5));
+        s8 = align64(s8 + (static_cast<uint32_t>(n) << 5)); level_chunk_mark(s8);
         p += 0x10;
         if (n > 0) {
             uint32_t d = lwu(OV(0x0015f70c));
@@ -678,7 +686,7 @@ uint32_t gameplay_load(int32_t level) {
             }
         }
         const uint32_t pts = s8;
-        s8 = align64(s8 + static_cast<uint32_t>(size));
+        s8 = align64(s8 + static_cast<uint32_t>(size)); level_chunk_mark(s8);
         if (size != 0) mem_copy128(pts, src, size);
         if (lw(OV(0x0015f710)) > 0) {
             uint32_t d = lwu(OV(0x0015f70c)) + 0x10;
@@ -692,7 +700,7 @@ uint32_t gameplay_load(int32_t level) {
         sw(OV(0x001600e4), s8);
         sw(OV(0x001600e8), n);
         p += 0x10;
-        s8 = align64(s8 + n * 0x90);
+        s8 = align64(s8 + n * 0x90); level_chunk_mark(s8);
         if (n != 0) mem_fill32(lwu(OV(0x001600e4)), 0, static_cast<int32_t>(n * 0x90));
         for (int32_t k = 0; k < lw(OV(0x001600e8)); ++k, p += 0x80) mem_copy(lwu(OV(0x001600e4)) + static_cast<uint32_t>(k) * 0x90, p, 0x90);
     }
@@ -705,7 +713,7 @@ uint32_t gameplay_load(int32_t level) {
         sw(l[1], s8);
         p += 0x10;
         sw(l[2], n);
-        s8 = align64(s8 + (n << 7));
+        s8 = align64(s8 + (n << 7)); level_chunk_mark(s8);
         if (n != 0) mem_fill32(lwu(l[1]), 0, static_cast<int32_t>(n << 7));
         for (int32_t k = 0; k < lw(l[2]); ++k, p += 0x80) mem_copy(lwu(l[1]) + (static_cast<uint32_t>(k) << 7), p, 0x80);
     }
@@ -716,14 +724,14 @@ uint32_t gameplay_load(int32_t level) {
         const uint32_t size = lwu(p) + 0x4000;
         sw(l[1], s8);
         mem_copy(s8, p + 0x10, static_cast<int32_t>(size));
-        s8 = align64(s8 + size);
+        s8 = align64(s8 + size); level_chunk_mark(s8);
     }
     if (lw(H + 0x7c) != 0) {
         const uint32_t p = H + lwu(H + 0x7c);
         const uint32_t n = lwu(p);
         sw(OV(0x0015fb80), s8);
         sw(OV(0x0015fb50), n);
-        s8 = align64(s8 + (n << 5));
+        s8 = align64(s8 + (n << 5)); level_chunk_mark(s8);
         if (n != 0) mem_copy(lwu(OV(0x0015fb80)), p + 0x10, static_cast<int32_t>(n << 5));
     }
     if (lw(H + 0x88) != 0) {
@@ -731,12 +739,12 @@ uint32_t gameplay_load(int32_t level) {
         const uint32_t n = lwu(p);
         sw(OV(0x00160040), s8);
         sw(OV(0x00160014), n);
-        s8 = align64(s8 + n * 0x30);
+        s8 = align64(s8 + n * 0x30); level_chunk_mark(s8);
         if (n != 0) mem_copy(lwu(OV(0x00160040)), p + 0x10, static_cast<int32_t>(n * 0x30));
     }
     sw(OV(0x0016016c), s8);
     sw(OV(0x00160174), 0xffffffffu);
-    s8 += 0x20000;
+    s8 += 0x20000; level_chunk_mark(s8);
     sw(OV(0x00160170), 0);
     sw(OV(0x00160178), 0);
     mem_clear128(OV(0x001b1880), 0x200);

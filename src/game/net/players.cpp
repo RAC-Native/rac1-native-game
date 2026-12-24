@@ -5785,7 +5785,8 @@ namespace {
 // the overlay's code and data by Veldin's NTSC-U address, the rest of the level's heap by its offset from the moby table
 // (the heap moves as one on another disc). Testing for now: RAC1_SIM_CANON=1 (every part's hash in that form)
 struct CanonPlaces {
-    uint32_t first = 0, end = 0, pv = 0, pv_end = 0;
+    uint32_t first = 0, end = 0, pv = 0, pv_end = 0, data = 0;  // (data: the first moby's class data, the level data's anchor)
+    std::vector<uint32_t> classes;  // (the class data the mobys name, sorted: below the loader's chunks, each class's own)
 };
 CanonPlaces g_canon_at;
 bool canon_on() {
@@ -5794,24 +5795,84 @@ bool canon_on() {
 }
 // `typed`: the word is known to be a pointer field (a moby record's), so the overlay's places and the heap count too; else
 // only the moby table's and the pvars' (a packed value there is unlikely; in the overlay's band it is common)
+}  // namespace
+}  // namespace rac1::mp
+namespace rac1 { extern std::vector<uint32_t> g_level_chunks; }  // (level_load.cpp: the loader's allocations, in order)
+namespace rac1::mp {
+using rac1::g_level_chunks;
+namespace {
+// a heap address by place: the loader's chunk and the offset in it; above the last, the offset from its end; below the
+// first, from the first moby's class data
+uint32_t canon_heap(uint32_t v, uint32_t anchor) {
+    const auto& ch = g_level_chunks;
+    if (ch.size() >= 2 && v >= ch.front()) {
+        if (v >= ch.back()) return 0xa7000000u ^ (v - ch.back());
+        const size_t i = static_cast<size_t>(std::upper_bound(ch.begin(), ch.end(), v) - ch.begin()) - 1;
+        return (0xa8000000u + (static_cast<uint32_t>(i) << 18)) ^ (v - ch[i]);
+    }
+    const auto& cl = g_canon_at.classes;
+    if (!cl.empty() && v >= cl.front()) {
+        const size_t i = static_cast<size_t>(std::upper_bound(cl.begin(), cl.end(), v) - cl.begin()) - 1;
+        return (0xa9000000u + (static_cast<uint32_t>(i) << 16)) ^ (v - cl[i]);
+    }
+    return 0xa5000000u ^ (v - anchor);
+}
+bool g_canon_raw_heap = false;  // (a moby record's other fields: as they are, packed values there often look like the heap's)
+bool g_canon_heap = false;      // (the parts whose words name the level's heap: the players' ranges and the pvars)
+bool g_canon_overlay = false;   // (the collision's ranges: their words in the overlays' band are pointers there)
 uint32_t canon_word(uint32_t v, bool typed) {
     const CanonPlaces& c = g_canon_at;
-    if (v == 0) return 0;
+    // (a part's words other than a moby record's: a pointer is 16-byte aligned, in the overlays' band below 0x800000 or the
+    // heap from 0x1100000 (packed bytes 0x0100xxxx, 0x0101xxxx are common)
+    const uint32_t anchor = c.data != 0 ? c.data : c.first;
+    if (!typed && !g_canon_raw_heap && (v & 0xfu) == 0) {
+        // (the overlays' band: left out, a mark in its place. Back to NTSC-U it would move a value that is no pointer on
+        // one disc only: the band's words are compared by the typed fields and the rest of the state)
+        if (v >= 0x0015ef00u && v < 0x00800000u) return 0xa6000000u;
+        // (and not a pair of halves: 0x....0000 and 0x....ff00 are packed far more often than they are pointers; a low half
+        // 0x3f40 / 0xbf80 / ... is a float's top half)
+        const uint32_t lo = v & 0xffffu, top = lo >> 8;
+        (void)top;
+        const bool packed = false;
+        if (!packed && v >= 0x01100000u && v < 0x02000000u && !(v >= c.first && v < c.end) && !(v >= c.pv && v < c.pv_end))
+            return canon_heap(v, anchor);
+    }
+    if (v == 0 || (g_canon_raw_heap && !typed)) return v;
+    if (!typed && (v & 0xfu) != 0) return v;  // (a pointer is 16-byte aligned: a moby, a pvars block)
     if (v >= c.first && v < c.end) return 0xa1000000u ^ (v - c.first);
     if (v >= c.pv && v < c.pv_end) return 0xa2000000u ^ (v - c.pv);
+    // the level's heap below and above the moby table, moved as one on another disc (a word there that is no pointer is
+    // unlikely: its high half 0x100..0x1ff)
     if (!typed) return v;
-    if (v >= 0x0015ef00u && v < 0x02000000u) {
-        if (const uint32_t x = ovl_code_to_veldin(v)) return 0xa3000000u ^ x;
-        if (const uint32_t x = ovl_data_to_veldin(v)) return 0xa4000000u ^ x;
-        return 0xa5000000u ^ (v - c.first);  // (the level's own: its heap, moved as one)
+    if (v >= 0x00800000u && v < 0x02000000u) return canon_heap(v, anchor);
+    if (v >= 0x0015ef00u && v < 0x00800000u) {  // (the overlays: the NTSC-U address, the region table backwards)
+        const uint32_t n = region_back_any(ovl_reloc_level(), v);
+        return n != 0 ? n : v;
     }
     return v;
 }
+// the IOP's description in the portable form: a stream's disc sector (` <handle>:g<group>:<lsn>:`) left out, the disc's own
+std::string canon_iop(const std::string& d) {
+    const size_t at = d.find(" streams");
+    if (at == std::string::npos) return d;
+    std::string out = d.substr(0, at);
+    size_t i = at;
+    while (i < d.size()) {
+        const size_t g = d.find(":g", i);
+        if (g == std::string::npos) break;
+        const size_t lsn = d.find(':', g + 2), next = lsn == std::string::npos ? lsn : d.find(':', lsn + 1);
+        if (next == std::string::npos) break;
+        out += d.substr(i, lsn - i);
+        i = next;
+    }
+    out += d.substr(i);
+    return out;
+}
 // testing: the portable words of each part, kept for a dump (RAC1_SIM_CANON_DUMP)
 std::vector<std::pair<std::string, std::vector<uint32_t>>>* g_canon_dump = nullptr;
-// the moby record's pointer fields (+0x24 class data, +0x28, +0x68, +0x6c, +0x74 update function, +0x78 pvars, +0x94)
+// the moby record's pointer fields (+0x24 class data, +0x28, +0x64, +0x68, +0x6c, +0x74 update function, +0x78 pvars, +0x94, +0xb8)
 constexpr bool moby_pointer_field(uint32_t o) {
-    return o == 0x24 || o == 0x28 || o == 0x68 || o == 0x6c || o == 0x74 || o == 0x78 || o == 0x94;
+    return o == 0x24 || o == 0x28 || o == 0x64 || o == 0x68 || o == 0x6c || o == 0x74 || o == 0x78 || o == 0x94 || o == 0xb8;
 }
 
 // the sim hash's parts (players_sim_hash): each part's hash, in the order of `names`
@@ -5870,7 +5931,16 @@ Parts sim_parts(uint32_t moby_groups) {
         g_canon_at.end = e;
         g_canon_at.pv = v;
         g_canon_at.pv_end = (v != 0 && e > sp) ? v + (e - sp) / kMobySize * 0x80 : v;
+        g_canon_at.data = f != 0 ? rd(f + 0x24) : 0;
+        g_canon_at.classes.clear();
+        const uint32_t lo = g_level_chunks.empty() ? 0x02000000u : g_level_chunks.front();
+        if (f != 0 && e > f && e - f < 0x01000000u)
+            for (uint32_t m = f; m < e; m += kMobySize)
+                if (const uint32_t cd = rd(m + 0x24); cd >= 0x00800000u && cd < lo) g_canon_at.classes.push_back(cd);
+        std::sort(g_canon_at.classes.begin(), g_canon_at.classes.end());
+        g_canon_at.classes.erase(std::unique(g_canon_at.classes.begin(), g_canon_at.classes.end()), g_canon_at.classes.end());
     }
+    g_canon_heap = true;
     for (size_t i = 0; i < kCount; ++i) {
         char n[48];
         if (!kList[i].overlay) {
@@ -5884,6 +5954,7 @@ Parts sim_parts(uint32_t moby_groups) {
             feed(q.ctx[i].data(), q.ctx[i].size());
         }
     }
+    g_canon_heap = false;
     add("seed");
     feed(ram() + ((rd(0x0012f76cu) + 0x58) & 0x01ffffffu), 4);
     const uint32_t first = rd(OV(0x0015ffd8)), end = rd(OV(0x0015ffe0)), spawned = rd(OV(0x0015ffdc)), pv = rd(OV(0x0015ffe8));
@@ -5893,9 +5964,9 @@ Parts sim_parts(uint32_t moby_groups) {
         for (uint32_t k = 0; k < count; k += per) {
             const uint32_t n = std::min(per, count - k);
             add(moby_groups == 0 ? "mobys" : "mobys " + std::to_string(k) + "+" + std::to_string(n));
-            moby_records = true;
+            moby_records = g_canon_raw_heap = true;
             feed(ram() + ((first + k * kMobySize) & 0x01ffffffu), static_cast<size_t>(n) * kMobySize);
-            moby_records = false;
+            moby_records = g_canon_raw_heap = false;
         }
     }
     // the collision's own state (coll_ranges, the joint cache's buffers left out: they follow its keys) and the native hit
@@ -5904,8 +5975,10 @@ Parts sim_parts(uint32_t moby_groups) {
     {
         CollRange cr[5];
         coll_ranges(cr);
+        g_canon_overlay = canon;
         for (int k : {0, 2, 4})
             if (cr[k].size != 0) feed(ram() + (cr[k].at & 0x01ffffffu), cr[k].size);
+        g_canon_overlay = false;
         feed(reinterpret_cast<const uint8_t*>(&g_coll_state.hit), sizeof g_coll_state.hit);
         feed(reinterpret_cast<const uint8_t*>(g_coll_state.list), sizeof g_coll_state.list);
     }
@@ -5915,11 +5988,36 @@ Parts sim_parts(uint32_t moby_groups) {
     {
         const uint32_t base = rd(OV(0x0016016c));
         const int32_t high = static_cast<int32_t>(rd(OV(0x00160174)));
-        if (base != 0 && high >= 0 && high < 0x800) feed(ram() + (base & 0x01ffffffu), static_cast<size_t>(high + 1) * 0x40);
+        if (base != 0 && high >= 0 && high < 0x800 && canon) {
+            // (the portable form: each record but its +0x3c, which the drawing writes, screen coordinates, the PAL
+            // screen's own on a PAL disc; no type's update reads it after the drawing)
+            for (int32_t k = 0; k <= high; ++k) {  // (+8: its angle and packed bytes, as they are)
+                const uint32_t r = (base + static_cast<uint32_t>(k) * 0x40) & 0x01ffffffu;
+                feed(ram() + r, 8);
+                g_canon_raw_heap = true;
+                feed(ram() + r + 8, 4);
+                g_canon_raw_heap = false;
+                feed(ram() + r + 12, 0x30);
+            }
+        } else if (base != 0 && high >= 0 && high < 0x800)
+            feed(ram() + (base & 0x01ffffffu), static_cast<size_t>(high + 1) * 0x40);
+        g_canon_raw_heap = canon;  // (the busy map: bits)
         feed(ram() + (OV(0x001b1880) & 0x01ffffffu), 0x200);
+        g_canon_raw_heap = false;
     }
     add("pvars");
-    if (pv != 0 && spawned != 0 && end > spawned && end - spawned < 0x01000000u)
+    if (canon) {
+        // (the portable form: only the pvars blocks a moby names; a free one holds what the disc's loading left there)
+        std::vector<uint32_t> used;
+        if (first != 0 && end > first && end - first < 0x01000000u)
+            for (uint32_t m = first; m < end; m += kMobySize)
+                if (const uint32_t q = rd(m + 0x78); q >= g_canon_at.pv && q < g_canon_at.pv_end) used.push_back((q - g_canon_at.pv) & ~0x7fu);
+        std::sort(used.begin(), used.end());
+        used.erase(std::unique(used.begin(), used.end()), used.end());
+        g_canon_heap = true;
+        for (uint32_t o : used) feed(ram() + ((g_canon_at.pv + o) & 0x01ffffffu), 0x80);
+        g_canon_heap = false;
+    } else if (pv != 0 && spawned != 0 && end > spawned && end - spawned < 0x01000000u)
         feed(ram() + (pv & 0x01ffffffu), (end - spawned) / kMobySize * 0x80);
     // the sound block (the listener, the 30 slots: which sound each plays for which moby, its IOP handle, its state) and
     // the game's IOP (its sounds playing): their replies reach the simulation (a moby's +0x7d slot), multi-hero-n.md 14.18
@@ -5928,7 +6026,8 @@ Parts sim_parts(uint32_t moby_groups) {
     feed(ram() + 0x0013e550u, 0xd90);
     add("iop");  // (its clock, handlers with their sound ids, voices: 14.20)
     {
-        const std::string d = snd989_iop_describe();
+        std::string d = snd989_iop_describe();
+        if (canon) d = canon_iop(d);
         feed_bytes(reinterpret_cast<const uint8_t*>(d.data()), d.size());
     }
     // the controls state the simulation reads and EE memory does not hold (advanced.cpp's heroes' aim, release, shoulder, mouse pitch,
@@ -5972,6 +6071,7 @@ void players_canon_log(unsigned long long game_frame) {
                 std::fprintf(f, "part %s %zu\n", name.c_str(), w.size() / 2);
                 for (size_t i = 0; i < w.size(); i += 2) std::fprintf(f, "%08x %08x\n", w[i], w[i + 1]);
             }
+            std::fprintf(f, "iop %s\n", canon_iop(snd989_iop_describe()).c_str());
             std::fclose(f);
         }
     }
@@ -5981,6 +6081,10 @@ void players_canon_log(unsigned long long game_frame) {
         std::snprintf(b, sizeof b, " %s=%016llx", p.names[i].c_str(), static_cast<unsigned long long>(p.hash[i]));
         line += b;
     }
+    if (game_frame == 0 || every == 1)
+        std::printf("[canon] chunks %zu %08x..%08x, first moby %08x, its class data %08x\n", g_level_chunks.size(),
+                    g_level_chunks.empty() ? 0u : g_level_chunks.front(), g_level_chunks.empty() ? 0u : g_level_chunks.back(),
+                    lwu(OV(0x0015ffd8)), lwu(lwu(OV(0x0015ffd8)) + 0x24));
     std::printf("[canon] frame %llu level %d:%s\n", game_frame, lw(0x0015ed84), line.c_str());
 }
 

@@ -82,19 +82,29 @@ int32_t sub_00250a40(uint32_t bit, int32_t count) {
 
 namespace {
 int32_t rand15() { return (libc_rand() >> 16) & 0x7fff; }
+// (testing: RAC1_RAND_LOG: the callers of the game's rand helpers too)
+void rand_say(void* at) {
+    static const bool say = std::getenv("RAC1_RAND_LOG") != nullptr;
+    if (say) std::printf("[rand] helper caller %lx\n", static_cast<long>(reinterpret_cast<intptr_t>(at) - reinterpret_cast<intptr_t>(&libc_rand)));
+}
 }  // namespace
 
 // orig: 0x00257b50
-int32_t rand_mod(int32_t n) { return ee_rem(rand15(), n); }
+int32_t rand_mod(int32_t n) {
+    rand_say(__builtin_return_address(0));
+    return ee_rem(rand15(), n);
+}
 
 // orig: 0x00257b90
 int32_t rand_range(int32_t lo, int32_t hi) {
+    rand_say(__builtin_return_address(0));
     const int32_t n = static_cast<int32_t>(static_cast<uint32_t>(hi) - static_cast<uint32_t>(lo) + 1u);
     return static_cast<int32_t>(static_cast<uint32_t>(ee_rem(rand15(), n)) + static_cast<uint32_t>(lo));
 }
 
 // orig: 0x00257be8
 float rand_range_f(float lo, float hi) {
+    rand_say(__builtin_return_address(0));
     const float span = hi - lo;
     const float r = static_cast<float>(rand15());
     return lo + (r * span) * 3.0517578125e-05f;  // 0x38000000 = 2^-15

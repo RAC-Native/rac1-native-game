@@ -472,4 +472,14 @@ uint32_t region_to_ntsc(int unit, uint32_t p) {
     return p;
 }
 
+// orig: (host) see ovl_reloc.h
+uint32_t region_back_any(int unit, uint32_t p) {
+    if (!region_other() || p < 0x0015ef00u) return p;
+    const RegionRuns& rr = region_runs(unit);
+    if (const uint32_t n = rr.code_back(p)) return n;
+    for (const auto& r : rr.data)
+        if (p - r[2] >= r[0] && p - r[2] <= r[1]) return p - r[2];
+    return 0;
+}
+
 }  // namespace rac1

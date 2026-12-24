@@ -76,6 +76,9 @@ uint32_t region_xlate(int unit, uint32_t a);
 // orig: (host) a code address of the disc's build of unit `unit` as NTSC-U's (kept when none): the
 // key the level-only dispatchers' `case` labels compare against
 uint32_t region_to_ntsc(int unit, uint32_t p);
+// orig: (host) a code or data address of this disc's unit `unit` as NTSC-U's (the region table backwards; this disc's
+// own: as it is; 0: none). For the portable form of the simulation (A′)
+uint32_t region_back_any(int unit, uint32_t p);
 // orig: (host) the disc is another region's (the identity otherwise; cached)
 bool region_other();
 // The open engine's contexts (docs/open-engine.md, src/game/enhance/context.h): in a custom-level session, level N's own

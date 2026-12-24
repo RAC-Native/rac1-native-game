@@ -18,6 +18,14 @@ void libc_srand(uint32_t s) { ee_write<uint32_t>(ee_read<uint32_t>(0x0012f76c) +
 
 // orig: 0x001160d8
 int32_t libc_rand() {
+    {  // (testing: RAC1_RAND_LOG=<n>: the first n calls on stdout with their caller, twin runs on two discs)
+        static long left = [] { const char* v = std::getenv("RAC1_RAND_LOG"); return v ? std::atol(v) : 0L; }();
+        if (left > 0) {
+            --left;
+            std::printf("[rand] caller %lx\n", static_cast<long>(reinterpret_cast<intptr_t>(__builtin_return_address(0)) -
+                                                               reinterpret_cast<intptr_t>(&libc_rand)));
+        }
+    }
     const uint32_t reent = ee_read<uint32_t>(ADDR_IMPURE_PTR);
     const uint32_t seed = ee_read<uint32_t>(reent + REENT_RAND_SEED) * 0x41c64e6du + 0x3039u;
     ee_write<uint32_t>(reent + REENT_RAND_SEED, seed);
