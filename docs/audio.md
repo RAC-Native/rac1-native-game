@@ -198,6 +198,19 @@ The energy is kept: the channels' summed power equals the stereo mix's (measured
 and the title's movie). The cost is the IOP thread's: about 1 % of a core more with 32 voices at 7.1. With
 `RAC1_AUDIO_CHANNELS=6` / `8` a headless run's `RAC1_AUDIO_DUMP` holds the 6 / 8 channels interleaved.
 
+## A device lost or missing
+
+Without a device the sound goes on unheard, so that it is in place when one comes. `audio_out_watch` (`src/host/audio_out.cpp`)
+looks at the device twice a second and opens it again when it stopped or asked for no sound for 2 s; with none it tries every 2 s,
+then less often, up to every 30 s.
+
+With PulseAudio (and PipeWire's PulseAudio server) two things matter when the server itself went away. A silent device is stopped
+before it is closed (`device_close`): `ma_device_uninit` alone waits for ever for miniaudio's thread. The context is opened again
+too (`context_renew`): over the dead one a new device gets no format from the server and plays in 8 bits.
+
+Seen once, cause not found (24 December 2026, Linux): one start of 100 s without a sound device had a single stall of 0.65 s before
+a frame, on a machine that was building. Fifteen other starts of the same kind, eight of them on a quieter machine, had none.
+
 ## Movies
 
 The game's movies are PSS files: an MPEG-2 video stream with SPU2 ADPCM audio tracks, one per
