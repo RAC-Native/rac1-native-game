@@ -3,7 +3,7 @@
 What changed in each release. Releases are source only: you build the game with `./setup.sh`
 (`setup.cmd` on Windows) from your own disc. Issue numbers refer to this repository's issues.
 
-## 0.9.1 (not released yet)
+## 0.9.1
 
 A multiplayer update. 0.9.1 and 0.9.0 players can still play together: a game with a 0.9.0 player in it simply keeps
 0.9.0's behaviour for the fixes below that change the game itself.
@@ -32,7 +32,7 @@ A multiplayer update. 0.9.1 and 0.9.0 players can still play together: a game wi
 ### Windows
 - The setup copies and checks the game's DLLs after every build, also when nothing had to be rebuilt (#251).
 
-## 0.9.0 (not released yet)
+## 0.9.0
 
 The game now runs on [rac-engine](https://github.com/RAC-Native/rac-engine), the engine shared by the native ports of
 Ratchet & Clank 1, 2 and 3 (the git submodule `engine/`; a zip download fetches it at setup), and it can be played
