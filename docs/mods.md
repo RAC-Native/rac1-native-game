@@ -295,9 +295,9 @@ What the code does today (`texture_mods.cpp`, `mods.cpp` and the renderers that 
   added to the index again.
 - **Alpha.** The PS2's alpha goes from 0 to 128 (opaque); a PNG's 0..255 is scaled to it. The PS2 allows alpha above
   128 (blending "more than opaque"); the dump writes that as 255, and a replacement cannot go above opaque.
-- **Size and memory.** Up to 8192 x 8192 a side. A replacement stays in memory, decoded with its mips (about 5.3 bytes
-  a pixel: a 2048 x 2048 texture is about 22 MB), for the rest of the run once used, plus its copy on the GPU for each
-  level that uses it.
+- **Size and memory.** Up to 8192 x 8192 a side. A replacement is decoded with its mips (about 5.3 bytes a pixel: a
+  2048 x 2048 texture is about 22 MB) and copied to the GPU for the level that uses it. The decoded ones used last stay
+  in memory, 256 MB of them; an older one is read from its PNG again when a level asks for it.
 - **Mips.** The game makes them itself (each a 2 x 2 average of the one above); a mod cannot give its own. The world
   and the mobys use four levels at most, the full size down to an eighth; the sky and the 2D use the full size only.
 - **Far away.** With four levels, a texture much larger than the original has no small enough copy for the distance
