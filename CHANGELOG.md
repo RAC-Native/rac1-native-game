@@ -37,6 +37,8 @@ What changed in each release. Releases are source only: you build the game with 
   apostrophe (`C:\Users\O'Neil`) works.
 - Windows: a setup stopped while it installed its tools (the window closed, the power gone) is finished by the next one, instead of
   failing until `.toolchain` was deleted; an update that needs a new tool installs it.
+- Windows: the update of a game installed from the source ZIP no longer stops with "is not in the subpath of" when it is started from
+  an MSYS2 shell or Git Bash.
 - Linux: the game's folder can be on an exFAT or FAT32 drive.
 - A mod whose `mod.json` had a mistake is on again once it is corrected.
 
