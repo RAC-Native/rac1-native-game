@@ -1,5 +1,6 @@
 // src/game/net/mp_texts.cpp - see mp_texts.h.
 #include "mp_texts.h"
+#include "net_lobby.h"  // (BuildInfo: the host's version and disc in a refusal)
 
 #include <game/enhance/voice_language.h>
 #include <cstdlib>
@@ -94,12 +95,38 @@ const char* txt_end(const LobbyEnd& e) {
         case Reason::kCapability:
             // (net_lobby.cpp, join_check_capabilities: what must be the same beside the build)
             if (e.detail.rfind("x.lang:", 0) == 0) return txt(Txt::kEndLanguage);
-            if (e.detail.rfind("x.disc:", 0) == 0) return txt(Txt::kEndRegion);
+            if (e.detail.rfind("x.disc:", 0) == 0) {
+                // (the host's disc: from the list's row when the game was joined there, else all the handshake tells,
+                // the region class this machine's is not)
+                static char line[400];
+                const BuildInfo host = parse_build(g_joined_build);
+                const std::string mine = disc_label();
+                const std::string theirs = host.known ? host.disc : disc_class_other(mine) ? "NTSC-U" : txt(Txt::kDiscOtherThanNtscU);
+                std::snprintf(line, sizeof line, txt(Txt::kEndRegionOf), theirs.c_str(), mine.c_str());
+                return line;
+            }
             if (e.detail.rfind("x.mods:", 0) == 0) return txt(Txt::kEndMods);
-            return txt(Txt::kEndVersion);
+            {
+                static char line[300];
+                const BuildInfo host = parse_build(g_joined_build);
+                const std::string theirs = host.known ? host.version : g_joined_build.empty() ? std::string() : txt(Txt::kVersionOld);
+                if (theirs.empty()) return txt(Txt::kEndVersion);  // (joined by a code or an address: its version not known)
+                std::snprintf(line, sizeof line, txt(Txt::kEndVersionOf), theirs.c_str(), own_build().version.c_str());
+                return line;
+            }
         case Reason::kTimeout: return txt(Txt::kEndTimeout);
-        case Reason::kNotListening:
-        case Reason::kRejected: return txt(Txt::kEndUnreachable);
+        case Reason::kRejected:
+            if (e.detail.rfind("x.disc=", 0) == 0) {  // (net_lobby.cpp, disc_vet: "x.disc=<host's disc>/<guest's disc>")
+                static char line[400];
+                const std::string d = e.detail.substr(7);
+                const size_t slash = d.find('/');
+                const std::string host = d.substr(0, slash), guest = slash == std::string::npos ? std::string() : d.substr(slash + 1);
+                const bool hosting = host == disc_label() && guest != disc_label();
+                std::snprintf(line, sizeof line, txt(Txt::kEndRegionOf), host.c_str(), hosting ? guest.c_str() : disc_label().c_str());
+                return line;
+            }
+            [[fallthrough]];
+        case Reason::kNotListening: return txt(Txt::kEndUnreachable);
         case Reason::kLocalClose: return nullptr;
         default: return txt(Txt::kEndOther);
     }

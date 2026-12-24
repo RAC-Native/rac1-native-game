@@ -3,10 +3,12 @@
 #include "net_play.h"
 #include "mp_texts.h"
 #include "rac1_sim_id.h"  // (made at each build: cmake/sim_id.cmake)
+#include <rac1_version.h>   // (made at each build: cmake/version.cmake)
 
 #include <game/boot/front_end.h>  // (boot_active)
 #include <game/enhance/advanced.h>
 #include <game/ovl/ovl_common.h>
+#include <game/ovl/region_core.h>  // (region_core_moved: the PAL disc 2.00)
 #include <game/render/skins.h>
 
 #include <runtime/kernel/disc.h>
@@ -59,27 +61,86 @@ std::vector<uint8_t> settings_of(int driver) { return settings_of(driver, drop_i
 //   x.lang:<n>  the game's language (0x15ed88): the texts, subtitles and the HUD's tables live in EE memory
 //   x.disc:<r>  the disc's region (the PAL disc's overlays run through the region's maps: another memory)
 //   x.mods:<h>  the mods on in this run, in their load order (folder and version), "none" without mods
-static std::vector<Capability> join_check_capabilities() {
-    char lang[24], mods[32];
-    std::snprintf(lang, sizeof lang, "x.lang:%d", static_cast<int>(lw(0x0015ed88)));
+// In free mode's independent form (Separate, 16) nothing of the game's memory goes over the network: the host offers both
+// regions' ids, neither required, so a machine of any region (0.9.0's too, which requires its own) joins it (24/12).
+static std::string mods_id() {
     const std::vector<const ModInfo*> on = mods_active();
-    if (on.empty()) {
-        std::snprintf(mods, sizeof mods, "x.mods:none");
-    } else {
-        uint64_t h = 1469598103934665603ull;  // (FNV-1a)
-        auto eat = [&h](const std::string& t) {
-            for (unsigned char ch : t) h = (h ^ ch) * 1099511628211ull;
-            h = (h ^ 0xffu) * 1099511628211ull;
-        };
-        for (const ModInfo* m : on) {
-            eat(m->folder);
-            eat(m->version);
-        }
-        std::snprintf(mods, sizeof mods, "x.mods:%016llx", static_cast<unsigned long long>(h));
+    if (on.empty()) return "none";
+    uint64_t h = 1469598103934665603ull;  // (FNV-1a)
+    auto eat = [&h](const std::string& t) {
+        for (unsigned char ch : t) h = (h ^ ch) * 1099511628211ull;
+        h = (h ^ 0xffu) * 1099511628211ull;
+    };
+    for (const ModInfo* m : on) {
+        eat(m->folder);
+        eat(m->version);
     }
+    char id[20];
+    std::snprintf(id, sizeof id, "%016llx", static_cast<unsigned long long>(h));
+    return id;
+}
+static std::vector<Capability> join_check_capabilities(bool separate) {
+    const std::string mods = "x.mods:" + mods_id();
+    if (separate) return {{"x.disc:ntsc-u", 1, false}, {"x.disc:other", 1, false}, {mods, 1, true}};
     const char* disc = disc_other_region() ? "x.disc:other" : "x.disc:ntsc-u";
-    (void)lang;  // (the language no more since 22/12: a game runs in its host's, net_play.cpp lang_take)
     return {{disc, 1, true}, {mods, 1, true}};
+}
+
+// orig: (host) see net_lobby.h
+std::string disc_label() {
+    const std::string& e = disc_boot_elf();
+    if (e.rfind("SCUS", 0) == 0) return "NTSC-U";
+    if (e.rfind("SCES", 0) == 0) return region_core_moved() ? "PAL 2.00" : "PAL 1.00";
+    if (e.rfind("SCPS", 0) == 0 || e.rfind("SCAJ", 0) == 0) return "NTSC-J";
+    return e;
+}
+
+// The build string every machine shows of itself (the online list's and the local network's `build`, 64 characters at
+// most): "rac1/1/<version>/<disc>/<mods>", so a list row says what a game is before anyone joins it. 0.9.0's is
+// "rac1-devtools-lobby": not this form, shown as not known (BuildInfo::known)
+static std::string build_string() {
+    return std::string("rac1/1/") + RAC1_VERSION + "/" + disc_label() + "/" + mods_id();
+}
+BuildInfo parse_build(const std::string& b) {
+    BuildInfo i;
+    if (b.rfind("rac1/1/", 0) != 0) return i;
+    std::vector<std::string> f;
+    size_t at = 7;
+    for (size_t k = b.find('/', at); k != std::string::npos; k = b.find('/', at)) f.push_back(b.substr(at, k - at)), at = k + 1;
+    f.push_back(b.substr(at));
+    if (f.size() < 3) return i;
+    i.known = true;
+    i.version = f[0];
+    i.disc = f[1];
+    i.mods = f[2];
+    return i;
+}
+BuildInfo own_build() { return parse_build(build_string()); }
+bool disc_class_other(const std::string& disc) { return disc != "NTSC-U"; }
+std::string g_joined_build;
+bool row_other_disc(const std::string& mode, const std::string& build) {
+    const BuildInfo h = parse_build(build);
+    return h.known && mode != "independent" && disc_class_other(h.disc) != disc_class_other(disc_label());
+}
+std::string row_build_text(const std::string& build) {
+    const BuildInfo h = parse_build(build);
+    if (!h.known) return txt(Txt::kVersionOld);
+    return h.version + "  " + h.disc + "  " + txt(h.mods == "none" ? Txt::kNoMods : Txt::kWithMods);
+}
+
+// The finer disc check (engine's vet, both sides of a handshake that negotiated): two builds that name their discs
+// (build_string) and share the disc class of the handshake (x.disc: PAL 1.00 and PAL 2.00 are both "other") but not the
+// disc play apart outside Separate: the levels' data differ (docs/multiplayer-versions.md). A 0.9.0 machine names no disc:
+// let through as 0.9.0 itself does. Separate: this machine hosts it, or the host offers both discs (join_check_capabilities).
+static std::string disc_vet(const Hello& theirs, bool separate_here) {
+    const BuildInfo o = parse_build(theirs.build), me = own_build();
+    if (!o.known || o.disc == me.disc || disc_class_other(o.disc) != disc_class_other(me.disc)) return {};
+    int offered = 0;
+    for (const Capability& x : theirs.capabilities)
+        if ((x.id == "x.disc:ntsc-u" || x.id == "x.disc:other") && !x.required) ++offered;
+    if (separate_here || offered == 2) return {};
+    const bool hosting = lobby().lobby != nullptr && lobby().lobby->is_host();
+    return "x.disc=" + (hosting ? me.disc : o.disc) + "/" + (hosting ? o.disc : me.disc);
 }
 
 LobbyConfig lobby_config(const char* relay, bool drop_in) {
@@ -89,13 +150,18 @@ LobbyConfig lobby_config(const char* relay, bool drop_in) {
         if (port > 0 && port <= 65535) c.host_port = static_cast<uint16_t>(port);
     }
     c.hello.game_id = 1;
-    c.hello.build = "rac1-devtools-lobby";
+    c.hello.build = build_string();
     // (only this page's peers join each other; the game's frames go through Lockstep: net_play.h; free mode's progress
     // through Progress and where everyone is through Presence, docs/multiplayer-modes.md 12)
     c.hello.capabilities = {{"rac1.devplay", 3, true}, {"rac1.atomic2", 1, true}, {kCapabilityLockstep, 1, true}, {kCapabilityProgress, 1, true},
                             {"progress:rac1-1", 1, true}, {kCapabilityPresence, 1, true}, {kCapabilityChat, 1, false},
-                            {"sim:" RAC1_SIM_ID, 1, true}};  // (the kinds of progress_map.h; a change of them: a new version)
-    for (const Capability& x : join_check_capabilities()) c.hello.capabilities.push_back(x);
+                            {"sim:" RAC1_SIM_BASE, 1, true}};  // (the kinds of progress_map.h; a change of them: a new version)
+    // (RAC1_SIM_BASE: this build's simulation id, or the release's it was proved to play the same game as, cmake/sim_compat.txt:
+    // two builds that compute every frame alike play together, a fix outside the simulation keeps the players together)
+    const Lobby& l = lobby();
+    const bool separate = l.open_free && l.open_independent && !l.room;
+    for (const Capability& x : join_check_capabilities(separate)) c.hello.capabilities.push_back(x);
+    c.vet = [separate](const Hello& theirs) { return disc_vet(theirs, separate); };
     std::printf("[net] manifest port=%u punching=%d relay=%d", c.host_port, env_on("RAC1_NET_PUNCH", true), *relay != 0);
     for (const auto& cap : c.hello.capabilities) if (cap.required) std::printf(" %s/%u", cap.id.c_str(), cap.version);
     std::printf("\n");

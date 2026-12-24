@@ -402,10 +402,11 @@ void hud_message_box(int32_t x, int32_t y, uint64_t colour, uint32_t s) {
 // 0x179168 while 0x15f640 is above 1000) fading in while 0x15f640 runs (alpha 0x15f644, y
 // 0x15f648, 100 when none).
 // orig: 0x0023af48
+int g_hud_drawing = 0;
 void hud_draw() {
     struct HudDrawScope {  // (host: the shown player's HUD in place, frame_stages.h; nothing unless set)
-        HudDrawScope() { if (g_hud_draw_hook != nullptr) g_hud_draw_hook(true); }
-        ~HudDrawScope() { if (g_hud_draw_hook != nullptr) g_hud_draw_hook(false); }
+        HudDrawScope() { ++g_hud_drawing; if (g_hud_draw_hook != nullptr) g_hud_draw_hook(true); }
+        ~HudDrawScope() { if (g_hud_draw_hook != nullptr) g_hud_draw_hook(false); --g_hud_drawing; }
     } const hud_draw_scope;
     if (lw(H + 0x30) != 0 || lw(OV(0x0015f404)) != 0) {
         sw(H + 0x30, 0);

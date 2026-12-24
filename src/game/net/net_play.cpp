@@ -5,6 +5,7 @@
 #include "profile.h"
 #include "rac1_sim_id.h"
 #include <rac1_version.h>
+#include <game/enhance/session_fix.h>
 #include <game/save/save_system.h>
 
 #include <runtime/gs/gs_memory.h>
@@ -151,6 +152,10 @@ enum : uint32_t {
     kMsgProfile,  // owner -> lead, changed profile for its first local slot
     kMsgRules,
     kMsgProbe, kMsgOffer, kMsgSlice, kMsgAck, kMsgReady, kMsgCommit, kMsgWithdraw, kMsgConfirm, kMsgConfirmed, kMsgAbort, kMsgClosing, kMsgLease, kMsgGrant,
+    // the session's rules (session_fix.h; after 0.9.0's types, which never send or read them):
+    kMsgFixOffer,  // guest -> host, as its play starts: u32 the session fixes this build has (bit i: kSessionFixes[i])
+    kMsgFixes,     // the play's lead -> each member that offered: u32 the tick, u32 the fixes the play runs from that tick on
+    kMsgFixTable,  // free mode, the session's host -> each guest: u8 a member, u32 its offer (the host's own too)
 };
 constexpr uint16_t kProfileAction = 0x105, kRulesAction = 0x106;
 struct RoomEvent : ProgressEvent {
@@ -795,6 +800,68 @@ const char* phase_name(Phase p);
 
 // the play's lead: the session's host, or in a room its host (F4b). The guests' messages go to it; it serves the state
 bool lead() { return g.room != 0 ? g.session->member() == g.room_host : g.session->is_host(); }
+// The session's rules (session_fix.h): which fixes a Co-op play runs, the ones every machine in it has. A guest offers its
+// own as its play starts (kMsgFixOffer); the host, at the start and at each join, gives every guest that offered the set
+// for that tick (kMsgFixes, before the state, on the same reliable channel: here before the tick's join is), and every
+// machine takes it at that tick. A guest that offered nothing (0.9.0) counts as none: from its join on, the released
+// behaviour on every machine. Free mode (Shared): a room's host serves its room, a guest perhaps, so the session's host
+// passes every offer on to every guest (kMsgFixTable) and a room's host gives its room's set at each join as the session's
+// host does; alone (no room) a machine runs its own; a newcomer to a room runs none until the room's host gives it some
+std::map<uint8_t, uint32_t> g_fix_offers;  // (the host: each guest's offer)
+struct FixesAt {
+    bool set = false;
+    uint32_t tick = 0, mask = 0;
+} g_fixes_at;
+uint32_t fixes_mine() { return kSessionFixesAll; }
+void fixes_say(uint32_t tick, uint32_t mask) {
+    for (const SessionFixInfo& f : kSessionFixes) {
+        const int i = static_cast<int>(&f - kSessionFixes);
+        std::printf("[net] tick %u: session rules: %s %s\n", tick, f.id, (mask >> i & 1u) != 0 ? "agreed" : "not agreed");
+    }
+    std::fflush(stdout);
+}
+// the host: the set for a play of the members in `members` (and the host), given to those that offered, from `tick` on
+void fixes_give(uint32_t tick, const std::vector<uint8_t>& members, uint32_t cap = ~0u) {
+    uint32_t mask = fixes_mine() & cap;
+    for (uint8_t m : members) {
+        const auto it = g_fix_offers.find(m);
+        mask &= it != g_fix_offers.end() ? it->second : 0u;
+    }
+    uint8_t body[8];
+    put_le(body, tick);
+    put_le(body + 4, mask);
+    for (uint8_t m : members)
+        if (g_fix_offers.count(m) != 0) (void)g.session->send(m, Channel::kReliable, kMsgFixes, body, sizeof body);
+    g_fixes_at = {true, tick, mask};
+}
+// free mode, the session's host: a guest's offer passed on to the other guests, and the others' (its own too) to it
+void fixes_table_send(uint8_t from) {
+    auto entry = [](uint8_t m, uint32_t mask) {
+        Bytes b;
+        b.push_back(m);
+        append_le(b, mask);
+        return b;
+    };
+    const Bytes theirs = entry(from, g_fix_offers[from]);
+    for (const SessionPlayer& p : g.session->roster().players)
+        if (p.local_index == 0 && p.member != kHostMember && p.member != from)
+            (void)g.session->send(p.member, Channel::kReliable, kMsgFixTable, theirs.data(), theirs.size());
+    Bytes own = entry(kHostMember, fixes_mine());
+    (void)g.session->send(from, Channel::kReliable, kMsgFixTable, own.data(), own.size());
+    for (const auto& [m, mask] : g_fix_offers)
+        if (m != from) {
+            const Bytes b = entry(m, mask);
+            (void)g.session->send(from, Channel::kReliable, kMsgFixTable, b.data(), b.size());
+        }
+}
+// every machine, at the start of each tick: the set given for this tick taken
+void fixes_at(uint32_t tick) {
+    if (!g_fixes_at.set || tick < g_fixes_at.tick) return;
+    g_fixes_at.set = false;
+    // (said on every machine, the host's too, whether or not the set changes: a support log shows each machine's rules)
+    g_session_fixes = g_fixes_at.mask;
+    fixes_say(tick, g_session_fixes);
+}
 // Co-op over the network (Daino, 18/12): each player's pause menu and Vendor are its own and the world goes on, as in a free
 // room; what they change reaches every machine as a room's events do, the session's host numbering them (lead) and its
 // records carrying the number. The session is the room: every member, one world
@@ -1460,6 +1527,18 @@ void on_event(SessionEvent e) {
             if (e.type == kMsgRules && online::session && g.free_mode && !online::host &&
                 e.member == kHostMember && e.data.size() == 1 && e.data[0] < 16) {
                 online::desired = e.data[0];
+            } else if (e.type == kMsgFixOffer && g.session->is_host() && e.data.size() >= 4) {
+                g_fix_offers[e.member] = Reader(e.data.data(), e.data.size()).u32() & kSessionFixesAll;
+                std::printf("[net] member %u offers the session fixes %x\n", static_cast<unsigned>(e.member), g_fix_offers[e.member]);
+                if (g.free_mode) fixes_table_send(e.member);
+            } else if (e.type == kMsgFixTable && g.free_mode && e.member == kHostMember && e.data.size() >= 5) {
+                Reader r(e.data.data(), e.data.size());
+                const uint8_t m = r.u8();
+                g_fix_offers[m] = r.u32() & kSessionFixesAll;
+            } else if (e.type == kMsgFixes && !lead() && from_lead(e) && e.data.size() >= 8) {
+                Reader r(e.data.data(), e.data.size());
+                const uint32_t at = r.u32(), mask = r.u32();
+                g_fixes_at = {true, at, mask & fixes_mine()};
             } else if (e.type == kMsgClosing && g.room && from_lead(e)) {
                 room_end("room closed by leader");
             } else if (e.type == kMsgRoomGone && g.free_mode) {
@@ -1579,6 +1658,7 @@ void on_event(SessionEvent e) {
             }
             break;
         case SessionEvent::Kind::kMemberJoined:
+            g_fix_offers.erase(e.member);  // (a new machine: only what it offers itself counts)
             if (tx.barrier.id) {
                 std::printf("[net] member %u connected during transfer %llu\n", e.member, static_cast<unsigned long long>(tx.barrier.id));
                 std::fflush(stdout);
@@ -1586,6 +1666,7 @@ void on_event(SessionEvent e) {
             if (online::session && online::host && g.free_mode) reliable(e.member, kMsgRules, &online::desired, 1);
             break;
         case SessionEvent::Kind::kMemberLeft:
+            g_fix_offers.erase(e.member);  // (its number may come back as another machine's, with its own offer or none)
             g.message = "member " + std::to_string(e.member) + " left (its players now idle)";
             std::printf("[net] game frame %llu: member %u left (%s%s%s)\n", g.game_frame, static_cast<unsigned>(e.member),
                         reason_name(e.reason), e.detail.empty() ? "" : ": ", e.detail.c_str());
@@ -1668,6 +1749,11 @@ unsigned long long g_vsyncs_odd = 0;
 // testing: RAC1_NET_IOP_TRACE=<from>-<to>: the game's IOP traced (snd989_iop_net_trace), printed at the start of each tick
 // in the range: "[net] tick N iop:" and what the IOP was given and did since the start of tick N-1 (its game frame and
 // vsync): two machines' lines are the same while their IOPs are (multi-hero-n.md 14.23)
+}  // namespace
+}  // namespace rac1::mp
+namespace rac1 { extern std::string* g_sound_start_trace; }
+namespace rac1::mp {
+namespace {
 void iop_trace_at(uint32_t tick) {
     static int on = -1;
     static uint32_t from = 0, to = 0;
@@ -1681,11 +1767,14 @@ void iop_trace_at(uint32_t tick) {
     }
     if (on == 0) return;
     static bool tracing = false;
-    if (!tracing && tick + 1 >= from && tick <= to) snd989_iop_net_trace(true), tracing = true;
+    static std::string starts;
+    if (!tracing && tick + 1 >= from && tick <= to) snd989_iop_net_trace(true), tracing = true, g_sound_start_trace = &starts;
     if (!tracing) return;
     const std::string t = snd989_iop_net_trace_take();
     if (tick >= from + 1 && tick <= to + 1) std::printf("[net] tick %u iop:%s\n", tick - 1, t.c_str());
-    if (tick > to) snd989_iop_net_trace(false), tracing = false, on = 0;
+    if (tick >= from + 1 && tick <= to + 1 && !starts.empty()) std::printf("[net] tick %u starts:%s\n", tick - 1, starts.c_str());
+    starts.clear();
+    if (tick > to) snd989_iop_net_trace(false), tracing = false, on = 0, g_sound_start_trace = nullptr;
 }
 
 void vsyncs_check(uint32_t tick) {
@@ -2388,6 +2477,11 @@ void host_serve() {
         }
     }
     links.accepted.clear();
+    if (!g.free_mode) {  // (the session's rules for the play's start, before any state goes)
+        std::vector<uint8_t> members;
+        for (const auto& [member, req] : g.requests) members.push_back(static_cast<uint8_t>(member));
+        fixes_give(g.lockstep->tick(), members);
+    }
     begin_transfer(g.lockstep->tick());
     tx.start = true;
     backup_install();
@@ -2435,6 +2529,12 @@ bool joins_at(uint32_t tick) {
                 return false;
             }
             if (j.member == 2) test_gate("before");
+            {  // (the session's rules from this join on: the newcomer's offer with the play's; a room's too)
+                std::vector<uint8_t> members{j.member};
+                for (const auto& [member_id, generation] : links.active)
+                    if (member_id != j.member) members.push_back(static_cast<uint8_t>(member_id));
+                fixes_give(tick, members, g_session_fixes);  // (never on again within a play: a fix off stays off to its end)
+            }
             begin_transfer(tick);
             tx.newcomer = j.member;
             backup_install();
@@ -2942,6 +3042,15 @@ void net_play_at_exit() {
 }
 
 void net_play_start(Session& session, NetDriver driver, bool drop_in, bool independent, bool synced) {
+    // (session_fix.h: a session that shares the game's frames runs the behaviour of the release its base names; Separate
+    // shares none, each machine its own campaign)
+    g_sim_base = RAC1_SIM_BASE;
+    g_net_session = !independent;
+    g_session_fixes = 0;  // (the released behaviour until the host gives the play's rules)
+    g_fixes_at = {};
+    g_fix_offers.clear();
+    for (const SessionFixInfo& f : kSessionFixes)
+        std::printf("[net] session fix %s: %s\n", f.id, session_fix(static_cast<SessionFix>(&f - kSessionFixes)) ? "on" : "off (the released behaviour)");
     keepalive_start();
     std::lock_guard<std::mutex> lock(g.mutex);
     reset_locked();
@@ -2973,6 +3082,13 @@ void net_play_start(Session& session, NetDriver driver, bool drop_in, bool indep
         advanced_net_begin(gs[2] != 0);
         g.advanced_taken = true;
     }
+    if (driver == NetDriver::kFree && !session.is_host()) {  // (the session's rules: this build's fixes, for the rooms' hosts)
+        uint8_t offer[4];
+        put_le(offer, fixes_mine());
+        const bool sent_offer = session.send(kHostMember, Channel::kReliable, kMsgFixOffer, offer, sizeof offer);
+        std::printf("[net] this machine offers the session fixes %x%s\n", fixes_mine(), sent_offer ? "" : " (not sent)");
+    }
+    if (driver == NetDriver::kFree) g_session_fixes = fixes_mine();  // (alone: its own; a room's join gives the room's)
     if (driver == NetDriver::kFree) {  // (docs/multiplayer-modes.md 12: no lockstep, no transfer; this machine plays on)
         // (independent, 16: each machine's campaign its own: no Progress, progress_map not run, no replace, no rooms)
         g.independent = independent;
@@ -3020,12 +3136,21 @@ void net_play_start(Session& session, NetDriver driver, bool drop_in, bool indep
     for (const SessionPlayer& p : session.roster().players)
         if (p.member != kHostMember && p.local_index == 0) ++guests;
     g.guests = guests;
+    if (session.is_host() && !g.free_mode) g_fixes_at = {true, 0, fixes_mine()};  // (alone so far: its own, until a guest)
+    if (!session.is_host() && !g.free_mode) {  // (the session's rules: this build's fixes offered before its state request)
+        uint8_t offer[4];
+        put_le(offer, fixes_mine());
+        const bool sent_offer = session.send(kHostMember, Channel::kReliable, kMsgFixOffer, offer, sizeof offer);
+        std::printf("[net] this machine offers the session fixes %x%s\n", fixes_mine(), sent_offer ? "" : " (not sent)");
+    }
     g.phase = session.is_host() ? Phase::kHostWait : Phase::kGuestSend;
     if (session.is_host() && guests == 0) enter_playing();  // (alone: no transfer)
     if (g_host_frames) g_host_frames(true);  // (the game frames on the main thread while online, at speed 1: net_play.h)
 }
 
 void net_play_stop() {
+    g_net_session = false;
+    g_session_fixes = 0;
     std::lock_guard<std::mutex> lock(g.mutex);
     discard_transfer();
     if (g.driver == NetDriver::kHeroes && g.phase != Phase::kOff) players_save_part();  // (what the guest takes home)
@@ -3171,6 +3296,7 @@ void room_form(unsigned long long game_frame) {
         if (!reply(kHostMember, kMsgLease, links.lease_request, g.room)) room_end("room lease unavailable");
     }
     g.room_members = {me};
+    g_session_fixes = fixes_mine(), g_fixes_at = {};  // (its room alone so far: its own rules; each join gives the room's)
     g_lead_slot = static_cast<uint8_t>(slot);
     g.driver = NetDriver::kHeroes;
     g.drop_in = true;
@@ -3204,6 +3330,7 @@ void room_join(uint8_t host, unsigned long long game_frame) {
     g.room = static_cast<uint8_t>(host + 1);
     g.room_host = host;
     g.room_members.clear();
+    g_session_fixes = 0, g_fixes_at = {};  // (the released behaviour until the room's host gives its rules: none from 0.9.0)
     g_lead_slot = static_cast<uint8_t>(slot);
     g.driver = NetDriver::kHeroes;
     g.drop_in = true;
@@ -3266,6 +3393,7 @@ void room_end_now(unsigned long long game_frame) {
     room_menu_drop("room ended");
     players_scene_play(false);
     g.lockstep.reset();
+    g_session_fixes = fixes_mine(), g_fixes_at = {};  // (alone again: its own rules)
     g.room = 0;
     g.room_host = kNoMember;
     g.room_members.clear();
@@ -4007,9 +4135,12 @@ bool net_game_frame(unsigned long long game_frame) {
         int who = players_boarder();
         // (testing: RAC1_FREE_BOARD_AT=<hero>@<tick> on every machine of the room: that hero boards at that tick, as if it
         // had asked at the ship)
-        if (static const char* b = std::getenv("RAC1_FREE_BOARD_AT"); b != nullptr && std::strchr(b, '@') != nullptr &&
-                                                                       ls.tick() == std::strtoul(std::strchr(b, '@') + 1, nullptr, 10))
-            who = std::atoi(b);
+        // (several, comma separated: <hero>@<tick>,<hero>@<tick>, each at its tick)
+        if (static const char* b = std::getenv("RAC1_FREE_BOARD_AT"); b != nullptr)
+            for (const char* e = b; e != nullptr && *e != 0; e = std::strchr(e, ',') ? std::strchr(e, ',') + 1 : nullptr)
+                if (const char* at = std::strchr(e, '@'); at != nullptr && (std::strchr(e, ',') == nullptr || at < std::strchr(e, ',')) &&
+                                                          ls.tick() == std::strtoul(at + 1, nullptr, 10))
+                    who = std::atoi(e);
         if (who != 0) {
             ee_write<int32_t>(ovl_xlate_data(0x0015f630u), 0);
             if (who == my_player() && !g.trip.serial()) room_menu_open(who, kShipMap);
@@ -4096,6 +4227,7 @@ bool net_game_frame(unsigned long long game_frame) {
     commands_take(all, ls.slot_count(), game_frame);  // (Co-op: the chat commands this tick's records carry)
     ring_at_start(tick);  // (testing: RAC1_NET_RING)
     vsyncs_check(tick);   // (testing: the game's IOP steps of each game frame, multi-hero-n.md 14.18)
+    fixes_at(tick);       // (the session's rules given for this tick)
     iop_trace_at(tick);   // (testing: RAC1_NET_IOP_TRACE, 14.23)
     if (uint32_t ra = 0; g.driver == NetDriver::kHeroes && ring_on(ra)) players_query_tick(tick);
     if (g.clock_base != 0) {  // (the clock the game reads this tick: the same on every machine)
