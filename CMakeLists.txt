@@ -598,6 +598,12 @@ find_program(RAC1_TEST_PYTHON NAMES python3 python)
 if(RAC1_TEST_PYTHON)
     enable_testing()
     add_test(NAME bundled_mods COMMAND ${RAC1_TEST_PYTHON} ${CMAKE_SOURCE_DIR}/tools/bundled_mods.py --check)
+    # tools/setup.py's own tests (tests/setup/): no disc, no network
+    file(GLOB RAC1_SETUP_TESTS RELATIVE ${CMAKE_SOURCE_DIR}/tests/setup ${CMAKE_SOURCE_DIR}/tests/setup/test_*.py)
+    foreach(test IN LISTS RAC1_SETUP_TESTS)
+        get_filename_component(name ${test} NAME_WE)
+        add_test(NAME setup_${name} COMMAND ${RAC1_TEST_PYTHON} ${CMAKE_SOURCE_DIR}/tests/setup/${test})
+    endforeach()
 endif()
 
 # ---- src/setup/ : setup & asset extraction ----
