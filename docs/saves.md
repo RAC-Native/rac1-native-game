@@ -17,8 +17,9 @@ formatted 8 MB card in port 0, slot 0. Its files are kept in memory and written 
 directory on the PC, each through a temporary file renamed over the old one (a crash or a full disk never leaves a save
 cut short); when the card is inserted, the files already there are read in (a leftover `.tmp` is ignored).
 A file that cannot be read then is tried again when the game opens it; until it is read, writing or deleting it answers -5 and the
-file stays. With `save0.bin` missing, empty or unreadable the game says there is no save data and offers to create it: the
-original writes all five files again, the port leaves those that hold a save as they are (`mc_card_keeps`).
+file stays. With `save0.bin` missing, empty or unreadable the menus show
+the five slots as blank and Load fails; the other files stay as they are, and saving into a slot writes only that one. The
+game's own operation that makes the save data keeps the files that hold a save.
 
 ```mermaid
 flowchart LR
