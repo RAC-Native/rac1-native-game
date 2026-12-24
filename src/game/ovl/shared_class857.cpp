@@ -21,6 +21,7 @@
 // +0x2a0 / +0x2c0 (8 each), the last positions +0x2e0 / +0x2f0, the moby it enters +0x304, the size +0x308, the group
 // +0x30c.
 #include <game/hero/hero.h>
+#include <game/enhance/session_fix.h>
 #include <game/ovl/shared_class857.h>
 
 #include <game/collision/collision.h>
@@ -564,7 +565,7 @@ void follow(uint32_t m, uint32_t pv, Frame& f, float dist, float height) {
         if (most < lwc1(pv + 0x54)) swc1(pv + 0x54, most);
         if (u2f(0x3f4ccccdu) < dist) f.walked = walker_record_step(1.0f, m, pv + 0x30, hero_view().pos.ee_addr(), f.walk_out);
         // one frame in eight (by its slot in the moby table) its contact with the others
-        if (frame_counter() % 8 == (static_cast<int32_t>(m) >> 8) % 8)
+        if (frame_counter() % 8 == (static_cast<int32_t>(moby_phase_addr(m)) >> 8) % 8)
             moby_sphere_contact(m, m + 0x10, 0x1000000, 0, 1, 0, u2f(0x3ecccccdu), 1.0f, 1.0f);
         const float near = vec2_distance(V(m + 0x10), hero_view().pos.ref());
         const float below = abs_f(fpu_sub(lwc1(m + 0x18), hero_view().ground_point.z));

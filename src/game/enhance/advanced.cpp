@@ -71,6 +71,8 @@ bool g_advanced_disabled = false;
 bool g_net_session = false;
 const char* g_sim_base = "";
 uint32_t g_session_fixes = 0;
+bool g_cross_disc_view = [] { const char* v = std::getenv("RAC1_SIM_CANON"); return v != nullptr && *v == '1'; }();  // (testing for now)
+uint32_t moby_phase_addr(uint32_t m) { return g_cross_disc_view ? m - lwu(OV(0x0015ffd8)) : m; }
 
 // (enhancement, advanced.cpp) Options > Sound's output row with 5.1 / 7.1. The game's row is Mono / Stereo, its byte
 // 0x15ede8 (the game's options, in its save; 0 mono); 5.1 and 7.1 come after Stereo: the host's choice (the audio

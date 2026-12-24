@@ -8,6 +8,7 @@
 // it turns; 0 once a point's w is 42), its spin +0xc0 and turn +0x70, its sway +0xcc (eased to 0 riding, to 1 at an end), its
 // bobs +0xd0 .. +0xdc, whether it is used +0xa0, ridden +0xc8, its hum +0xc4.
 #include <game/hero/hero.h>
+#include <game/enhance/session_fix.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
@@ -168,7 +169,7 @@ void gas_class1766_update_l9(uint32_t m) {
             if (hero_view().word_2fc.as<uint32_t>() != m) sb(m + 0x20, 1);
             break;
         case 3: {
-            if ((lwu(L9_ADDR(0x0015f5cc)) & 7) == ((m >> 8) & 7)) {
+            if ((lwu(L9_ADDR(0x0015f5cc)) & 7) == ((moby_phase_addr(m) >> 8) & 7)) {
                 const int32_t slot = lw(pv + 0xc4);
                 if (slot == -1 || (sub_0028d8c0(m, slot) == 0 && lw(pv + 0xc4) == -1))
                     sw(pv + 0xc4, static_cast<uint32_t>(moby_sound_start(0, 4, m)));

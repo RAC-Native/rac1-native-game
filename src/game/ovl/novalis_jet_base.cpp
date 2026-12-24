@@ -4,6 +4,7 @@
 // the engine shares with Veldin are the level's own (OV), the levels' own words come from per-level tables, the base
 // ELF's are bare.
 #include <game/lib/libc.h>
+#include <game/enhance/session_fix.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/enemy_749.h>
 #include <game/ovl/novalis_mobys2.h>
@@ -213,7 +214,7 @@ void jet_update_base_l1(uint32_t m) {
     {
         const int32_t cls = lh(m + 0xa6);
         if (cls == 0x33 || cls == 0x46a || cls == 0x473 || cls == 0x474) {
-            if (!((static_cast<uint32_t>(lw(OV(0x0015f5cc))) & 7u) != ((m >> 8) & 7u)) && !(lh(pv + 0x13a) > 0) && lbu(m + 0x20) != 0) {
+            if (!((static_cast<uint32_t>(lw(OV(0x0015f5cc))) & 7u) != ((moby_phase_addr(m) >> 8) & 7u)) && !(lh(pv + 0x13a) > 0) && lbu(m + 0x20) != 0) {
                 if (sub_0028d8c0(m, lh(pv + 0x11e)) == 0) sh(pv + 0x11e, static_cast<uint32_t>(moby_sound_start(0, 4, m)));
             }
         }

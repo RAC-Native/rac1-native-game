@@ -1,5 +1,6 @@
 // Ported overlay code 0x00240000..0x0025ffff.
 #include <game/ovl/race_hooks.h>
+#include <game/enhance/session_fix.h>
 #include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
@@ -1555,7 +1556,7 @@ static int64_t fbits(float f) {
 static void anim_advance_tail(uint32_t m, uint32_t flags, uint32_t snd) {
     sb(m + 0x70, flags);
     if ((snd << 16) == 0xffff0000u) return;
-    if (((snd << 16) >> 24) != 0xff || ((m >> 8) & 3) == (static_cast<uint32_t>(lw(OV(0x00166c00u - 0x7634))) & 3)) moby_update_sound(m);
+    if (((snd << 16) >> 24) != 0xff || ((moby_phase_addr(m) >> 8) & 3) == (static_cast<uint32_t>(lw(OV(0x00166c00u - 0x7634))) & 3)) moby_update_sound(m);
 }
 }  // namespace
 

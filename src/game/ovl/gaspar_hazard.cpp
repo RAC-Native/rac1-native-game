@@ -4,6 +4,7 @@
 // The pvars: the spheres' radius +0, the line's rise +4 (over the spheres), their count +8, the hit's damage +0xc and kind +0x10,
 // its hum +0x14.
 #include <game/math/vecmath.h>
+#include <game/enhance/session_fix.h>
 #include <game/ovl/gaspar_mobys.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
@@ -23,7 +24,7 @@ void gas_class1206_update_l9(uint32_t m) {
         sb(m + 0x20, 1);
         sw(pv + 0x14, 0xffffffffu);
     }
-    if ((lwu(L9_ADDR(0x0015f5cc)) & 7) == ((m >> 8) & 7)) {
+    if ((lwu(L9_ADDR(0x0015f5cc)) & 7) == ((moby_phase_addr(m) >> 8) & 7)) {
         const int32_t slot = lw(pv + 0x14);
         if (slot == -1 || (sub_0028d8c0(m, slot) == 0 && lw(pv + 0x14) == -1))
             sw(pv + 0x14, static_cast<uint32_t>(moby_sound_start(0, 4, m)));

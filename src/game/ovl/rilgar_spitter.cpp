@@ -4,6 +4,7 @@
 // three pieces when its health runs out. Ported by hand from Rilgar's own code (L5:0x301f48 and its helpers 0x303390,
 // 0x303b08, 0x303e50, 0x303f80, 0x304058), the original's order of calls and float operations kept.
 #include <game/camera/cameras.h>
+#include <game/enhance/session_fix.h>
 #include <game/hero/hero.h>
 #include <game/ovl/rilgar_own.h>
 
@@ -123,7 +124,7 @@ void ril_303b08_l5(uint32_t m, uint32_t to, float offset) {
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t sp = ee_stack_alloc(0x90);
     const uint32_t way = sp + 0x20, step = sp;
-    if (((m >> 8) & 3u) == (lwu(L5_ADDR(0x0015f5ccu)) & 3u) &&
+    if (((moby_phase_addr(m) >> 8) & 3u) == (lwu(L5_ADDR(0x0015f5ccu)) & 3u) &&
         nov_276fe8_l1(pv + 0x2c0, 1, lw(pv + 0x2c4), m + 0x10, to, pv + 0x280, wall_width()) == 0)
         sw(pv + 0x164, 2);
     lq_sq(way, pv + 0x280);

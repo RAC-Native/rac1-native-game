@@ -1109,8 +1109,8 @@ int32_t sound_start_body(uint32_t snd, uint32_t flags, uint32_t moby, uint32_t p
     {  // (testing: RAC1_SOUND_START_LOG=1, every start on stdout with its caller, single player too: twin runs on two discs)
         static const bool say = std::getenv("RAC1_SOUND_START_LOG") != nullptr;
         if (say)
-            std::printf("[sound] start %x flags %x moby class %x v %x cam %08x %08x %08x pos %08x %08x %08x caller %lx\n", lhu(snd + 0x1a), flags,
-                        moby != 0 ? lhu(moby + 0xa6) : 0u, static_cast<unsigned>(v), f2u(camera_view().position.x), f2u(camera_view().position.y),
+            std::printf("[sound] start %x flags %x moby %x class %x v %x cam %08x %08x %08x pos %08x %08x %08x caller %lx\n", lhu(snd + 0x1a), flags,
+                        moby != 0 ? (moby - lwu(OV(0x0015ffd8))) / 0x100u : 0xffffu, moby != 0 ? lhu(moby + 0xa6) : 0u, static_cast<unsigned>(v), f2u(camera_view().position.x), f2u(camera_view().position.y),
                         f2u(camera_view().position.z), f2u(e.pos.x), f2u(e.pos.y), f2u(e.pos.z),
                         static_cast<long>(reinterpret_cast<intptr_t>(caller) - reinterpret_cast<intptr_t>(&sound_start)));
     }

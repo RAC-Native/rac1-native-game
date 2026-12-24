@@ -4,6 +4,7 @@
 // registered in blarg_mobys.cpp. Addresses are level 6's (`orig: L6:`); its own data is L6_ADDR (the class's tuning at
 // 0x161eb0 .. 0x161eec), the base ELF's are bare.
 #include <game/camera/cameras.h>
+#include <game/enhance/session_fix.h>
 #include <game/hero/hero.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -107,7 +108,7 @@ void creature_frame_l6(uint32_t m) {
     color_pulse_update(m, pv + 0x60);
     const uint32_t state = lbu(m + 0x20);
     if (state == 8 || state == 9 || state == 12 || state == 13) {
-        if (lw(L6_ADDR(0x0015f5cc)) % 4 == static_cast<int32_t>((m >> 8) & 3u))
+        if (lw(L6_ADDR(0x0015f5cc)) % 4 == static_cast<int32_t>((moby_phase_addr(m) >> 8) & 3u))
             moby_sphere_contact(m, m + 0x10, NOT_ADDR(0x10000), 0, 1, 0, u2f(0x3f333333u), u2f(0x3f666666u), 1.0f);
     }
     const float glow = angle_add(lwc1(pv + 0x1c8), fpu_mul(fpu_mul(lwc1(L6_ADDR(0x00161ee4)), kDegree), dt()));

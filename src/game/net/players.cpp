@@ -5989,15 +5989,17 @@ Parts sim_parts(uint32_t moby_groups) {
         const uint32_t base = rd(OV(0x0016016c));
         const int32_t high = static_cast<int32_t>(rd(OV(0x00160174)));
         if (base != 0 && high >= 0 && high < 0x800 && canon) {
-            // (the portable form: each record but its +0x3c, which the drawing writes, screen coordinates, the PAL
-            // screen's own on a PAL disc; no type's update reads it after the drawing)
+            // (the portable form: each record but its +0x38's high half and its +0x3c, which the drawing writes, screen
+            // coordinates, the PAL screen's own on a PAL disc; no type's update reads them after the drawing)
             for (int32_t k = 0; k <= high; ++k) {  // (+8: its angle and packed bytes, as they are)
                 const uint32_t r = (base + static_cast<uint32_t>(k) * 0x40) & 0x01ffffffu;
                 feed(ram() + r, 8);
                 g_canon_raw_heap = true;
                 feed(ram() + r + 8, 4);
                 g_canon_raw_heap = false;
-                feed(ram() + r + 12, 0x30);
+                feed(ram() + r + 12, 0x2c);
+                const uint32_t w38 = rd(r + 0x38) & 0xffffu;
+                feed_bytes(reinterpret_cast<const uint8_t*>(&w38), 2);
             }
         } else if (base != 0 && high >= 0 && high < 0x800)
             feed(ram() + (base & 0x01ffffffu), static_cast<size_t>(high + 1) * 0x40);

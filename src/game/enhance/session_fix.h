@@ -60,4 +60,10 @@ inline bool session_fix(SessionFix f) {
     return g_sim_base == nullptr || std::strcmp(g_sim_base, i.since) != 0;
 }
 
+// A′ (docs/multiplayer-versions.md): a moby's address where the original's code reads it as a value (the frame of its
+// eighths: `(m >> 8) & 7` against the frame counter). Each disc has its moby table elsewhere (another region's level data
+// is another size), so in a session of mixed discs every machine takes it as the table's index instead (the same on every
+// machine; the phase only shifts). Elsewhere the address itself: the original's behaviour
+extern bool g_cross_disc_view;
+uint32_t moby_phase_addr(uint32_t m);
 }  // namespace rac1

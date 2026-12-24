@@ -13,6 +13,7 @@
 // speed's sway (its size, its rate in degrees, its phase), +0x140 / +0x144 the bank's sway, +0x148 the horn's wait (-1: the
 // first, +0x14c + up to +0x14e), +0x14a the time gone after a hit, +0x150 the engine sound's slot.
 #include <game/level/level_data.h>
+#include <game/enhance/session_fix.h>
 #include <game/level/level_read.h>
 #include <game/level/level_write.h>
 #include <game/math/vecmath.h>
@@ -95,7 +96,7 @@ void traffic_engine_sound_l3(uint32_t m) {
         sw(pv + 0x150, 0xffffffffu);
         return;
     }
-    if ((lwu(OV(0x0015f5cc)) & 7u) != ((static_cast<uint32_t>(static_cast<int32_t>(m) >> 8)) & 7u)) return;
+    if ((lwu(OV(0x0015f5cc)) & 7u) != ((static_cast<uint32_t>(static_cast<int32_t>(moby_phase_addr(m)) >> 8)) & 7u)) return;
     if (lh(pv + 0x14a) != 0) return;
     const int32_t slot = lw(pv + 0x150);
     if (slot >= 0 && sub_0028d8c0(m, slot) != 0) return;
