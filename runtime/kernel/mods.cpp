@@ -64,7 +64,9 @@ std::map<std::string, int> prefs_read() {
 // orig: (none) — enhancement: the choices written (every mod found; the lines of mods not found kept)
 void prefs_write() {
     std::map<std::string, int> all = prefs_read();
-    for (const ModInfo& m : g_mods) all[m.folder] = !m.enabled ? 0 : m.code ? 2 : 1;
+    for (const ModInfo& m : g_mods)
+        if (m.error.empty())  // (one whose mod.json cannot be read is off for now, not by the player's choice)
+            all[m.folder] = !m.enabled ? 0 : m.code ? 2 : 1;
     std::string text = "# rac1-native: the mods on and off (main menu > Options > Mods); a mod not listed is on, unless it contains code\n"
                        "# (on-code: on, its code confirmed)\n";
     for (const auto& [k, v] : all) text += k + (v == 0 ? " off\n" : v == 1 ? " on\n" : " on-code\n");
