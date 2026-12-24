@@ -1,10 +1,12 @@
-// The overlay oracle's unit batches (1-58, 60, 62, 64): synthetic cases on the boot ELF + the
+// The overlay oracle's unit batches (1-58, 60, 62, 64, 546): synthetic cases on the boot ELF + the
 // Veldin overlay.
 
 #include "ovl_oracle.h"
 
 #include <game/camera/cameras_state.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/ovl/particle_types_tr.h>
+#include <game/ovl/shared_fx_tr.h>
 #include <runtime/kernel/disc.h>
 
 #include <optional>
@@ -6566,6 +6568,34 @@ void batches_unit() {
         }
         wfrand(M, 4, -10, 10); return Args{{M}, {}};
     }, [](A a) { camera_fog(a.i[0]); return uint64_t{0}; });
+
+    // Batch 546 uses the same helpers as 60. Run it explicitly so the
+    // random sequence for subsequent batches stays unchanged.
+    if (g_only_batch == 546) {
+        g_batch = 546;
+        g_ignored_words = vcross_lanes();
+        check("cubic_interp", 0x00257e20, N, Ret::Float, [] {
+            return Args{{}, {rf(-10, 10), rf(-10, 10), rf(-10, 10), rf(-10, 10), rf(0, 1)}};
+        }, [](A a) { return rf32(cubic_interp(a.f[0], a.f[1], a.f[2], a.f[3], a.f[4])); });
+        check("angle_seek_rate", 0x00258110, N * 2, Ret::Float, [] {
+            wf(M, rf(-1, 1));
+            return Args{{M}, {rf(-3, 3), rf(-3, 3), rf(0, 1), rf(0, 1), coin() ? 0.0f : rf(0, 1)}};
+        }, [](A a) { return rf32(angle_seek_rate(a.i[0], a.f[0], a.f[1], a.f[2], a.f[3], a.f[4])); });
+        check("local_offset_coord", 0x0025c230, N, Ret::Float, [unitrows] {
+            unitrows(M);
+            wfrand(M + 0x40, 8, -20, 20);
+            return Args{{M + 0x40, M, M + 0x50, u(ri(0, 3))}, {}};
+        }, [](A a) { return rf32(local_offset_coord(VV(a.i[0]), MM(a.i[1]), VV(a.i[2]), static_cast<int32_t>(a.i[3]))); });
+        check("vec_damp_along", 0x0025c2b0, N, Ret::None, [qrand] {
+            wfrand(M, 4, -10, 10);
+            qrand(M + 0x10);
+            return Args{{OUT, M, M + 0x10}, {rf(-2, 2)}};
+        }, [](A a) { vec_damp_along(VV(a.i[0]), VV(a.i[1]), VV(a.i[2]), a.f[0]); return uint64_t{0}; });
+        check("quat_axis_angle", 0x0025d1d0, N, Ret::None, [qrand] {
+            qrand(M);
+            return Args{{OUT, M}, {rf(-3, 3)}};
+        }, [](A a) { quat_axis_angle(VV(a.i[0]), VV(a.i[1]), a.f[0]); return uint64_t{0}; });
+    }
 
     // ======== batch 62: the overlay's start-up tables (0x23d028)
     g_batch = 62;
