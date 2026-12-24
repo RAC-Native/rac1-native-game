@@ -8,6 +8,8 @@ import io
 import json
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import types
 import unittest
@@ -141,6 +143,14 @@ class Update(unittest.TestCase):
         setup.ASSETS_DIR = self.dir / "other drive"
         self.update()
         self.assertEqual(self.ran[-1][-2:], ["--output-dir", str(self.dir / "other drive")])
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows only")
+    def test_both_ways_msys2_python_writes_paths(self):
+        """With MSYSTEM set (an MSYS2 shell, Git Bash) MSYS2's Python writes paths with /, otherwise with \\."""
+        for msystem in ("", "MINGW64"):
+            r = subprocess.run([sys.executable, __file__, "Update.test_interrupted_update_is_not_a_local_change"],
+                               env=dict(os.environ, MSYSTEM=msystem), capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, f"MSYSTEM={msystem}\n{r.stderr}")
 
 
 if __name__ == "__main__":
