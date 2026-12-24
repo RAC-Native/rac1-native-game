@@ -6076,6 +6076,18 @@ void players_canon_log(unsigned long long game_frame) {
             std::fprintf(f, "iop %s\n", canon_iop(snd989_iop_describe()).c_str());
             std::fclose(f);
         }
+        // (the overlay band in NTSC-U's addresses: each word of NTSC-U's 0x15ef00..0x800000 read where this disc keeps
+        // it, region_xlate; 0xffffffff where it has none. For the transfer's layout work: tools/net/live_diff.py)
+        if (FILE* f = std::fopen((std::string(std::strchr(dump, ':') + 1) + ".ovl").c_str(), "wb")) {
+            const int unit = static_cast<int>(lwu(0x0015ed84u));
+            for (uint32_t a = 0x0015ef00u; a < 0x00800000u; a += 4) {
+                const uint32_t r = region_xlate(unit, a);
+                const uint32_t w = r != 0 ? lwu(r) : 0xffffffffu;
+                const uint32_t pw[2] = {w, r != 0 ? canon_word(w, true) : 0xffffffffu};  // (raw, and as a pointer would be)
+                std::fwrite(pw, 4, 2, f);
+            }
+            std::fclose(f);
+        }
     }
     std::string line;
     for (size_t i = 0; i < p.names.size(); ++i) {
