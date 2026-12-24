@@ -3,6 +3,33 @@
 What changed in each release. Releases are source only: you build the game with `./setup.sh`
 (`setup.cmd` on Windows) from your own disc. Issue numbers refer to this repository's issues.
 
+## 0.9.1 (not released yet)
+
+A multiplayer update. 0.9.1 and 0.9.0 players can still play together: a game with a 0.9.0 player in it simply keeps
+0.9.0's behaviour for the fixes below that change the game itself.
+
+### Multiplayer
+- **The list of games says more**: each game shows its version, its disc (NTSC-U, PAL 1.00, PAL 2.00, Japanese) and its mods,
+  and a game you can't join says why (for example "needs the same disc version") instead of failing after you pick it.
+- **Separate mode works between different discs.** Co-op and Shared still need the same disc version: playing them across
+  discs is being worked on.
+- **Long sessions no longer go out of sync** after a while underwater: the low air warning's beep was started by each
+  player's own screen and slowly pulled the machines apart.
+- **Leaving during a planet change**: the player who leaves keeps their own inventory, bolts and settings (before, they went
+  on with the host's).
+- The log says which of these fixes a game is using, on every player's computer (useful for bug reports).
+
+### Gameplay
+- **Crates**: a counter the crates use was read from the wrong place in memory (the disc's region setting), so crates could
+  behave differently on PAL and NTSC-U discs. It is now read where the original game keeps it. (In a game with a 0.9.0
+  player, the old behaviour stays, so that both computers agree.)
+
+### Graphics
+- **Per-Pixel Lighting**: a slight flicker of the ground and its metal parts while the camera moves is gone (#252).
+
+### Windows
+- The setup copies and checks the game's DLLs after every build, also when nothing had to be rebuilt (#251).
+
 ## 0.9.0 (not released yet)
 
 The game now runs on [rac-engine](https://github.com/RAC-Native/rac-engine), the engine shared by the native ports of
@@ -156,6 +183,8 @@ longer attached to the releases. A 0.8 launcher still updates the game, but not 
   file".
 
 ### Known issues
+- **Leaving during a planet change** (multiplayer): the player who leaves plays on alone with the host's data, and a quick
+  rejoin can cause a brief desync that repairs itself.
 - The DualSense over Bluetooth fix on Windows (#191) and the Radeon RX 5700 XT fix (#210) wait for a confirmation on the
   reporters' hardware. DirectX 12 is in testing. Everything else is in the
   [issues](https://github.com/RAC-Native/rac1-native-game/issues).
