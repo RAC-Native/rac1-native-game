@@ -1113,6 +1113,13 @@ def disc_boot(iso):
     return load_state().get("disc_image", "").split(":")[0] or None
 
 
+def recorded_release():
+    """The release of the disc that was extracted, from its record ("<boot executable>:<image size>"), for when its image
+    is gone: both PAL discs boot SCES_509.16, and a good dump's size tells them apart. None when nothing is recorded."""
+    boot, _, size = load_state().get("disc_image", "").partition(":")
+    return next((r for r in KNOWN_DISCS if r.boot == boot and str(r.good_size) == size), None) or release_by_boot(boot)
+
+
 def iso_root_file(path, name):
     """(start, size) in bytes of a file in the disc image's root directory, or None."""
     with open(path, "rb") as f:
@@ -1206,7 +1213,12 @@ def boot_elf(iso):
 def region_table(iso):
     """The region table of another region's disc (data/regions/<serial>.txt, <serial>-<version>.txt for a later version
     of the same serial: SCES-50916-2.00.txt), None for the NTSC-U disc."""
-    rel = identify_disc(iso)[0] or release_by_boot(disc_boot(iso))
+    if iso is not None and Path(iso).is_file():
+        rel = identify_disc(iso)[0] or release_by_boot(disc_boot(iso))
+    else:
+        rel = recorded_release()
+    if rel is None:
+        fail(f"The disc the game was set up with is not known any more: run {SETUP_CMD} --iso <path-to-your-iso>.")
     serial, region = rel.serial, rel.region
     if region == "NTSC-U":
         return None
@@ -3219,6 +3231,8 @@ def main():
         check_space(iso, args.force, disc=False, code=False, build=False)
         generate(iso, args.force)
         check_disc_files(iso)
+    else:  # (the mods are made from the disc's files, not from its image: a mod added since, or a newer one we ship)
+        level_mods()
     if not args.build_only:
         movie_subtitles_step(args)
     if args.remember:
