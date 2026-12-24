@@ -143,6 +143,14 @@ static std::string disc_vet(const Hello& theirs, bool separate_here) {
     return "x.disc=" + (hosting ? me.disc : o.disc) + "/" + (hosting ? o.disc : me.disc);
 }
 
+bool g_by_address = false;
+void set_by_address(bool on) {
+    g_by_address = on;
+    Lobby& l = lobby();
+    if (l.lobby != nullptr) l.lobby->set_by_address(on);  // (the game being hosted too: who is in stays in)
+    std::printf("[net] Allow Joining by Address: %s\n", on ? "on" : "off");
+}
+
 LobbyConfig lobby_config(const char* relay, bool drop_in) {
     LobbyConfig c;
     if (const char* value = std::getenv("RAC1_NET_TEST_PORT"); value && std::getenv("RAC1_HEADLESS")) {
@@ -171,6 +179,9 @@ LobbyConfig lobby_config(const char* relay, bool drop_in) {
     // (RAC1_NET_PUNCH=0: through a relay, no hole punching, every datagram relayed: rac-engine online.md 9.24; for a
     // relay-only run on one PC, where punching finds the direct path at once. Default on: direct when the NATs allow)
     c.punching = env_on("RAC1_NET_PUNCH", true);
+    // (who may join from the internet by this host's address, without a code: the player's choice, off until chosen;
+    // the relay's players and the home network always. RAC1_NET_BY_ADDRESS=1 / 0 for the tests)
+    c.by_address = env_on("RAC1_NET_BY_ADDRESS", g_by_address);
     return c;
 }
 LobbyConfig lobby_config(const char* relay) { return lobby_config(relay, drop_in_env()); }
