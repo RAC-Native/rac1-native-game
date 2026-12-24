@@ -238,8 +238,11 @@ public:
                                                           VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR, qp, 0);
         });
         std::vector<VkDeviceSize> csize(listed.size(), 0);
-        vkGetQueryPoolResults(dev, qp, 0, qci.queryCount, csize.size() * sizeof(VkDeviceSize), csize.data(), sizeof(VkDeviceSize),
-                              VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
+        // (the submit has been waited for: the sizes are there, or never come when the driver refused it or the device is lost, and a
+        // wait for them would not end. Without them each structure keeps its full size: a compacted copy always fits in that)
+        if (vkGetQueryPoolResults(dev, qp, 0, qci.queryCount, csize.size() * sizeof(VkDeviceSize), csize.data(), sizeof(VkDeviceSize),
+                                  VK_QUERY_RESULT_64_BIT) != VK_SUCCESS)
+            std::fill(csize.begin(), csize.end(), VkDeviceSize{0});
         vkDestroyQueryPool(dev, qp, nullptr);
         // compacted: their own buffer, copied into it
         {
