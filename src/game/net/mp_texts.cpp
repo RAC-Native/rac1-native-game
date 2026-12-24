@@ -115,8 +115,18 @@ const char* txt_end(const LobbyEnd& e) {
                 return line;
             }
         case Reason::kTimeout: return txt(Txt::kEndTimeout);
-        case Reason::kNotListening:
-        case Reason::kRejected: return txt(Txt::kEndUnreachable);
+        case Reason::kRejected:
+            if (e.detail.rfind("x.disc=", 0) == 0) {  // (net_lobby.cpp, disc_vet: "x.disc=<host's disc>/<guest's disc>")
+                static char line[400];
+                const std::string d = e.detail.substr(7);
+                const size_t slash = d.find('/');
+                const std::string host = d.substr(0, slash), guest = slash == std::string::npos ? std::string() : d.substr(slash + 1);
+                const bool hosting = host == disc_label() && guest != disc_label();
+                std::snprintf(line, sizeof line, txt(Txt::kEndRegionOf), host.c_str(), hosting ? guest.c_str() : disc_label().c_str());
+                return line;
+            }
+            [[fallthrough]];
+        case Reason::kNotListening: return txt(Txt::kEndUnreachable);
         case Reason::kLocalClose: return nullptr;
         default: return txt(Txt::kEndOther);
     }

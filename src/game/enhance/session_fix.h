@@ -15,6 +15,7 @@
 // the same answer when the state is taken: it is (the guest is in the session by then).
 // Registering a fix: one line in kSessionFixes below, with the base of the release it must stay compatible with.
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 
 namespace rac1 {
@@ -22,6 +23,9 @@ namespace rac1 {
 enum class SessionFix : uint8_t {
     kCrateSettle,  // (Codex, 24/12: the nanotech crates the level start no longer drops; both crate_settle_start and the
                    // shared crate code's death-count table, read through RAC1's description, must ask)
+    kHudSound,     // (24/12: a sound the HUD's drawing starts, the low air's beep of hud_o2_draw, kept out of the game's sound
+                   // state over the network: each machine draws its own player's HUD, so the beep started on one machine only
+                   // and parted the sessions' sound and then their mobys; docs/multi-hero-n.md 14.27)
     kCount
 };
 struct SessionFixInfo {
@@ -30,6 +34,7 @@ struct SessionFixInfo {
 };
 inline constexpr SessionFixInfo kSessionFixes[] = {
     {"crate-settle", "89ff9d9b263e3795"},  // 0.9.0
+    {"hud-sound", "89ff9d9b263e3795"},     // 0.9.0
 };
 static_assert(sizeof kSessionFixes / sizeof kSessionFixes[0] == static_cast<int>(SessionFix::kCount));
 
@@ -38,8 +43,13 @@ extern bool g_net_session;
 // RAC1_SIM_BASE of this build (src/game/net/net_lobby.cpp; "" in a build without the play over the network)
 extern const char* g_sim_base;
 
+// (testing: RAC1_SESSION_FIXES=on, every fix on in a session too, whatever the base: two machines of this build only)
+inline bool session_fixes_forced() {
+    static const bool on = [] { const char* e = std::getenv("RAC1_SESSION_FIXES"); return e != nullptr && std::strcmp(e, "on") == 0; }();
+    return on;
+}
 inline bool session_fix(SessionFix f) {
-    if (!g_net_session) return true;
+    if (!g_net_session || session_fixes_forced()) return true;
     const SessionFixInfo& i = kSessionFixes[static_cast<int>(f)];
     return g_sim_base == nullptr || std::strcmp(g_sim_base, i.since) != 0;
 }

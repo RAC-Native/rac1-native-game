@@ -162,6 +162,9 @@ extern int g_split_layout;
 // orig: (host) called before the HUD's drawing and after it (hud_draw): the multiplayer code puts the shown player's HUD in
 // place for it. None otherwise
 extern void (*g_hud_draw_hook)(bool begin);
+// (host: inside hud_draw; over the network each machine draws its own player's HUD, so what the drawing starts is that
+// machine's alone: sound_start keeps such a start out of the game's sound state, SessionFix::kHudSound, hud.cpp)
+extern int g_hud_drawing;
 // A fighter HUD also advances missile targeting. Run with the pilot on all
 // peers and retain the generated primitives only in that player's view.
 extern bool (*g_ship_draw_hook)(uint32_t ship, bool begin);

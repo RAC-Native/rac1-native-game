@@ -1396,6 +1396,24 @@ not judged by ear).
 
 Next: the menus a player uses instead of these switches, [multiplayer-menus.md](multiplayer-menus.md).
 
+### 14.27 Long runs of 24/12: the low air's beep, started by one machine's HUD
+
+Long headless runs (15,000 frames, both heroes walking apart with the wrench, a planet change at 9000) parted in `sound iop`
+at a tick that changed from run to run (2520-3660), 0.9.0 with 0.9.0 too; runs where a hero stays still, or without the
+wrench's route, did not. The IOP traces were the same up to one play command (sound 0x1f, on the guest's hero) the host
+never sent; a trace of every `sound_start` with its caller (`RAC1_NET_IOP_TRACE` now adds `[net] tick N starts:` lines:
+sound, flags, moby/class, volume, listener, distance, camera, caller's offset from `sound_start`) named it: `hud_o2_draw`'s
+low-air beep (hud_o2.cpp), started from inside the HUD's drawing. Over the network each machine draws its own player's HUD,
+so only the machine whose hero was under water with little air started it, once a second; the slot it took then moved the
+mobys (14.20). The tick depended on when the session began against each machine's scripted inputs.
+
+The fix (`SessionFix::kHudSound`): inside `hud_draw` (`g_hud_drawing`, frame_stages.h) `sound_start` starts nothing in a
+session over the network. Offline, single player and the local split screen are unchanged (single player's RAMHASH
+byte for byte as 0.9.0). Its `since` is 0.9.0's base, so it is off in every session until the sessions agree on their
+rules; `RAC1_SESSION_FIXES=on` (testing) turns every fix on in a session: three long runs of this build with itself, 0
+desyncs, every hash equal. Left: the beep for that machine alone (heard, not in the game's state); the HUD's drawing
+starts no other sound (every sound start of the runs traced).
+
 ## 15. Each player its own menu, quick select and item in hand
 
 Local split screen (Daino's runs of 12 December): player 2 could not choose a weapon from the quick select, and choosing one

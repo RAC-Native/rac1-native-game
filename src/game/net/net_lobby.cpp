@@ -128,6 +128,21 @@ std::string row_build_text(const std::string& build) {
     return h.version + "  " + h.disc + "  " + txt(h.mods == "none" ? Txt::kNoMods : Txt::kWithMods);
 }
 
+// The finer disc check (engine's vet, both sides of a handshake that negotiated): two builds that name their discs
+// (build_string) and share the disc class of the handshake (x.disc: PAL 1.00 and PAL 2.00 are both "other") but not the
+// disc play apart outside Separate: the levels' data differ (docs/multiplayer-versions.md). A 0.9.0 machine names no disc:
+// let through as 0.9.0 itself does. Separate: this machine hosts it, or the host offers both discs (join_check_capabilities).
+static std::string disc_vet(const Hello& theirs, bool separate_here) {
+    const BuildInfo o = parse_build(theirs.build), me = own_build();
+    if (!o.known || o.disc == me.disc || disc_class_other(o.disc) != disc_class_other(me.disc)) return {};
+    int offered = 0;
+    for (const Capability& x : theirs.capabilities)
+        if ((x.id == "x.disc:ntsc-u" || x.id == "x.disc:other") && !x.required) ++offered;
+    if (separate_here || offered == 2) return {};
+    const bool hosting = lobby().lobby != nullptr && lobby().lobby->is_host();
+    return "x.disc=" + (hosting ? me.disc : o.disc) + "/" + (hosting ? o.disc : me.disc);
+}
+
 LobbyConfig lobby_config(const char* relay, bool drop_in) {
     LobbyConfig c;
     if (const char* value = std::getenv("RAC1_NET_TEST_PORT"); value && std::getenv("RAC1_HEADLESS")) {
@@ -144,7 +159,9 @@ LobbyConfig lobby_config(const char* relay, bool drop_in) {
     // (RAC1_SIM_BASE: this build's simulation id, or the release's it was proved to play the same game as, cmake/sim_compat.txt:
     // two builds that compute every frame alike play together, a fix outside the simulation keeps the players together)
     const Lobby& l = lobby();
-    for (const Capability& x : join_check_capabilities(l.open_free && l.open_independent && !l.room)) c.hello.capabilities.push_back(x);
+    const bool separate = l.open_free && l.open_independent && !l.room;
+    for (const Capability& x : join_check_capabilities(separate)) c.hello.capabilities.push_back(x);
+    c.vet = [separate](const Hello& theirs) { return disc_vet(theirs, separate); };
     std::printf("[net] manifest port=%u punching=%d relay=%d", c.host_port, env_on("RAC1_NET_PUNCH", true), *relay != 0);
     for (const auto& cap : c.hello.capabilities) if (cap.required) std::printf(" %s/%u", cap.id.c_str(), cap.version);
     std::printf("\n");

@@ -1669,6 +1669,11 @@ unsigned long long g_vsyncs_odd = 0;
 // testing: RAC1_NET_IOP_TRACE=<from>-<to>: the game's IOP traced (snd989_iop_net_trace), printed at the start of each tick
 // in the range: "[net] tick N iop:" and what the IOP was given and did since the start of tick N-1 (its game frame and
 // vsync): two machines' lines are the same while their IOPs are (multi-hero-n.md 14.23)
+}  // namespace
+}  // namespace rac1::mp
+namespace rac1 { extern std::string* g_sound_start_trace; }
+namespace rac1::mp {
+namespace {
 void iop_trace_at(uint32_t tick) {
     static int on = -1;
     static uint32_t from = 0, to = 0;
@@ -1682,11 +1687,14 @@ void iop_trace_at(uint32_t tick) {
     }
     if (on == 0) return;
     static bool tracing = false;
-    if (!tracing && tick + 1 >= from && tick <= to) snd989_iop_net_trace(true), tracing = true;
+    static std::string starts;
+    if (!tracing && tick + 1 >= from && tick <= to) snd989_iop_net_trace(true), tracing = true, g_sound_start_trace = &starts;
     if (!tracing) return;
     const std::string t = snd989_iop_net_trace_take();
     if (tick >= from + 1 && tick <= to + 1) std::printf("[net] tick %u iop:%s\n", tick - 1, t.c_str());
-    if (tick > to) snd989_iop_net_trace(false), tracing = false, on = 0;
+    if (tick >= from + 1 && tick <= to + 1 && !starts.empty()) std::printf("[net] tick %u starts:%s\n", tick - 1, starts.c_str());
+    starts.clear();
+    if (tick > to) snd989_iop_net_trace(false), tracing = false, on = 0, g_sound_start_trace = nullptr;
 }
 
 void vsyncs_check(uint32_t tick) {
