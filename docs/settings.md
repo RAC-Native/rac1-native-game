@@ -239,14 +239,11 @@ High: Lighting High, Dynamic Shadows Full, all the lights, Shadow Distance Maxim
 Low, Surface Detail, Grass and Ambient Particles High, Water Reflections Medium. Until 2026-11-02 it had GTAO and Sun Rays High (Daino: the rays too strong;
 stronger ones are picked by hand); rows set to that old High now show Custom.
 
-Per-Pixel Lighting joined the presets on 2026-12-23. Preferences saved before it with Graphics: Enhanced keep it off, so their
-picture does not change and the Preset row shows Custom until a preset is chosen again.
-
-Dynamic Shadows: Full joined the preset High on 2026-12-24 (`lamp_shadows` in the preferences, beside `dynamic_shadows`). Preferences
-saved before it with Graphics: Enhanced keep On, so their picture does not change and High shows Custom until it is chosen again.
-
-Ratchet's Fur joined the presets on 2026-12-22. Preferences saved before it with Graphics: Enhanced keep it off, so their picture
-does not change and the Preset row shows Custom until a preset is chosen again.
+Rows joined the presets after 0.7.0: Ratchet's Fur on 2026-12-22, Per-Pixel Lighting on 2026-12-23, Dynamic Shadows: Full (High) on
+2026-12-24 (`lamp_shadows` in the preferences, beside `dynamic_shadows`). Preferences saved before a row joined
+(`presets_fill_missing`, `src/game/enhance/graphics_presets.h`): when their other rows are a preset's, the player changed nothing and
+the preset is kept by name, with its new rows; when any was changed by hand the picture is kept as it was (the new rows off, Dynamic
+Shadows On) and the Preset row shows Custom.
 
 #### Before the switch: the preferences
 

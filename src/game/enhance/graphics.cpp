@@ -32,6 +32,7 @@
 // EE RAM block GFX (0xf2000..0xf8000), in the PS2 kernel's first megabyte as the Advanced block
 // (0xf0000..0xf2000): nothing of the game or the runtime lives there.
 #include <game/enhance/graphics.h>
+#include <game/enhance/graphics_presets.h>
 #include <game/render/texture_mods.h>
 
 #include <game/enhance/advanced.h>
@@ -161,13 +162,6 @@ constexpr int32_t TEXT_NEW_GAME = 0x4f2a;        // the game's "New Game"
 constexpr uint32_t PICTURE_SECTOR = 0xadf00000u;
 enum : uint32_t { PIC_GFX = 1, PIC_ORIGINAL = 2, PIC_MODERN = 3 };  // (advanced.cpp's PIC_ ids)
 
-// The settings
-// (S_GFX: Graphics, 0 Original, 1 Enhanced; S_PRESET: no value of its own, the rows' match with PRESETS; S_LIGHTING: 0 Low,
-// S_GPU: the GPU row, the choice kept by name and UUID (State::gpu_name), never in the EE bytes (after S_PRESET: the RAM hashes);
-// 1 Medium, 2 High, 3 Original (LIGHTING_ORIGINAL, #138: the original's lighting under the effects) - until the switch, 0 was
-// Original and 1..3 Low..High)
-enum Setting : uint32_t { S_DISPLAY, S_MONITOR, S_WINDOW, S_SCALE, S_ASPECT, S_FIT, S_LOD, S_FOV, S_VSYNC, S_CAP, S_LIGHTING, S_DYN_SHADOWS, S_SEC_LIGHTS, S_SHADOW_DIST, S_AO, S_MIPS, S_SHADOW_STR, S_SUN_RAYS, S_AO_STR, S_HUD, S_RENDERER, S_SURFACE, S_PARTICLES, S_GRASS, S_WREFL, S_GFX, S_PRESET, S_GPU, S_DETAIL_LAYERS, S_GRID_MENUS, S_FUR, S_PIXEL_LIGHT, S_COUNT };
-static_assert(S_COUNT <= 0x20, "the settings' values end where the step bytes begin");
 constexpr int LIGHTING_ORIGINAL = 3;  // the Lighting row's Original: the modern lighting's sun off (mrp_lighting.cpp g_lighting_original)
 constexpr float SHADOW_DISTS[] = {40.0f, 80.0f, 140.0f, 0.0f};  // Low, Medium, High, Maximum (0: as far as the cascades reach)
 constexpr int SHADOW_STRS[] = {50, 60, 70, 80, 90, 100};  // the sun's shadows' strength, percent of the key light they hide
@@ -187,20 +181,6 @@ constexpr Size SIZES[] = {{640, 480}, {854, 480}, {800, 600}, {1024, 576}, {960,
                           {1366, 768}, {1600, 900}, {1600, 1200}, {1920, 1080}, {2560, 1080}, {2560, 1440}, {3440, 1440}, {3840, 2160}};
 constexpr uint32_t SIZE_COUNT = sizeof(SIZES) / sizeof(Size);
 
-// The presets: the rows under Graphics they set (by index into each row's values), Low, Medium, High. Chosen for their cost at
-// 5120 x 1440 (docs/settings.md#presets): Low the sun's shadows at 1024 with cheap materials, no occlusion or rays; Medium the maps
-// at 2048, all the lights, GTAO at half resolution, Low rays; High the maps at 4096, dynamic shadows, MXAO, Low rays (High's were
-// too strong: Daino, 2026-11-02 - stronger by hand), High materials, grass and particles. Water Reflections: Low the cube map, Medium
-// and High the planar view (its cost: docs/materials.md#water-reflections)
-constexpr Setting PRESET_ROWS[] = {S_LIGHTING, S_SHADOW_STR, S_SHADOW_DIST, S_DYN_SHADOWS, S_SEC_LIGHTS, S_AO, S_AO_STR, S_SUN_RAYS, S_SURFACE, S_GRASS, S_PARTICLES, S_WREFL, S_PIXEL_LIGHT, S_FUR};
-constexpr int PRESET_COUNT = 3;  // (and Custom, 3: the rows match none)
-constexpr int PRESETS[PRESET_COUNT][sizeof(PRESET_ROWS) / sizeof(Setting)] = {
-    // light  strength  distance       dynamic  secondary   AO           AO int.  rays     surface  grass  particles  reflections  per pixel  fur
-    {0,       2,        1,  /* 80 */   0,       1,          0,           2,       0,       1,       0,     1,         0,           0,         0},  // Low
-    {1,       2,        2,  /* 140 */  0,       2,          5,  /* GTAO 1/2 */ 2, 1,     1,       1,     2,         1,           1,         1},  // Medium
-    {2,       2,        3,  /* max */  2,       2,          9,  /* MXAO */     2, 1,     2,       2,     2,         1,           1,         1},  // High
-};
-constexpr int PRESET_DEFAULT = 2;  // (the rows' values before any choice: High, what Graphics: Enhanced first shows)
 
 // The texts. Ids from TEXT_FIRST (after the Advanced page's 0x7f00..); per language (0x15ed88: 0
 // English, 2 French, 3 German, 4 Spanish, 5 Italian)
@@ -730,16 +710,6 @@ int nearest(const T (&list)[N], T v) {
     return best;
 }
 
-constexpr size_t PRESET_ROW_COUNT = sizeof(PRESET_ROWS) / sizeof(Setting);
-// orig: (none) — enhancement: the preset the rows `v` match (PRESET_COUNT: none of them, Custom)
-int preset_of(const int* v) {
-    for (int p = 0; p < PRESET_COUNT; ++p) {
-        bool same = true;
-        for (size_t i = 0; i < PRESET_ROW_COUNT && same; ++i) same = v[PRESET_ROWS[i]] == PRESETS[p][i];
-        if (same) return p;
-    }
-    return PRESET_COUNT;
-}
 // orig: (none) — enhancement: a preset's values written into the rows `v`
 void preset_set(int* v, int p) {
     for (size_t i = 0; i < PRESET_ROW_COUNT; ++i) v[PRESET_ROWS[i]] = PRESETS[p][i];
@@ -999,20 +969,9 @@ bool prefs_read(const std::filesystem::path& path) {
         }
         gs_.dirty = true;  // (written again in the new form at the first frame)
     }
-    // a file from before Per-Pixel Lighting or the fur (each joined the presets on its own day): Graphics: Enhanced keeps the
-    // picture it had (off: the preset then shows Custom until one is chosen again); Original, which uses neither, keeps the
-    // preset its rows are at
-    if (!seen_pixel) gs_.value[S_PIXEL_LIGHT] = 1;
-    if (!seen_fur) gs_.value[S_FUR] = 1;
-    if ((!seen_pixel || !seen_fur) && (gs_.value[S_GFX] != 0 || preset_of(gs_.value) == PRESET_COUNT)) {
-        if (!seen_pixel) gs_.value[S_PIXEL_LIGHT] = 0;
-        if (!seen_fur) gs_.value[S_FUR] = 0;
-    }
-    // (Dynamic Shadows: Full, the preset High's since 2026-12-24: the same rule, On kept)
-    if (gs_.value[S_DYN_SHADOWS] != 0) {
-        gs_.value[S_DYN_SHADOWS] = !seen_lamps || lamps ? 2 : 1;
-        if (!seen_lamps && (gs_.value[S_GFX] != 0 || preset_of(gs_.value) == PRESET_COUNT)) gs_.value[S_DYN_SHADOWS] = 1;
-    }
+    // (a file from a version without these rows: a preset the player left as it was takes them, any other choice keeps its picture)
+    if (seen_lamps && lamps && gs_.value[S_DYN_SHADOWS] != 0) gs_.value[S_DYN_SHADOWS] = 2;
+    presets_fill_missing(gs_.value, !seen_pixel, !seen_fur, !seen_lamps);
     return true;
 }
 
