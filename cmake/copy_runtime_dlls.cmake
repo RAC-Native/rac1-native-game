@@ -13,6 +13,18 @@ set(search "${exe_dir}")
 if(SEARCH_DIR)
     list(APPEND search "${SEARCH_DIR}")
 endif()
+
+# The DLLs already beside the program (an earlier build's) made the compiler's own again first: the search below takes the
+# program's folder first, and would keep one cut short, or an older FFmpeg's after an update of the tools.
+if(SEARCH_DIR)
+    file(GLOB beside RELATIVE "${exe_dir}" "${exe_dir}/*.dll")
+    foreach(name IN LISTS beside)
+        if(EXISTS "${SEARCH_DIR}/${name}")
+            file(COPY_FILE "${SEARCH_DIR}/${name}" "${exe_dir}/${name}" ONLY_IF_DIFFERENT)
+        endif()
+    endforeach()
+endif()
+
 file(GET_RUNTIME_DEPENDENCIES
     EXECUTABLES "${EXE}"
     DIRECTORIES ${search}

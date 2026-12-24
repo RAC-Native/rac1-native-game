@@ -13,6 +13,33 @@ What changed in each release. Releases are source only: you build the game with 
 - **A graphics preset keeps its name after an update**: settings saved at Low, Medium or High showed Custom when the new version's
   presets had gained a row. They now stay at that preset and get what it gained; settings changed by hand keep their picture.
 
+### Saves
+- **A save the game cannot read when it starts is never written over** (held by another program, no permission, or in a folder
+  that is a link): it is tried again when needed, and until then saving there fails with the game's own message.
+- **Creating save data keeps the saves that are there**: with the first slot's file missing, empty, cut short or unreadable, the
+  game's own operation that makes the save data used to reset all five slots. The menus then show the five slots as blank (00:00)
+  and Load says "Load failed"; the other saves are still there, and saving into a slot writes only that one.
+
+### Sound
+- **The sound comes back** when the audio device is unplugged and another is there, when the game was started without one, and
+  on Linux when the sound server (PulseAudio, PipeWire) restarts. Quitting the game after the server went away no longer hangs.
+
+### Setup and updates
+- **The disc image can be gone**: with the image moved or deleted after the first setup, the setup, an update and the launcher's
+  Repair no longer stop with an error (the game does not need it).
+- **A moved or copied game folder** builds again, from its own sources.
+- **A failed update** no longer leaves parts of the new version in the next build, and one interrupted while it copied its files
+  no longer stops the next with "local changes".
+- Windows: a damaged or outdated DLL beside the program is replaced (#251); **Update** in the menu works in a folder with
+  parentheses in its path.
+- Windows: a folder the game cannot be built in (accents, or one of `&`, `^`, `;`, `[` in its path; `(`, `,` and `=` only when the
+  path has no space) is refused at once, before the tools are downloaded, instead of failing at the end of the build. An
+  apostrophe (`C:\Users\O'Neil`) works.
+- Windows: a setup stopped while it installed its tools (the window closed, the power gone) is finished by the next one, instead of
+  failing until `.toolchain` was deleted; an update that needs a new tool installs it.
+- Linux: the game's folder can be on an exFAT or FAT32 drive.
+- A mod whose `mod.json` had a mistake is on again once it is corrected.
+
 ## 0.9.1
 
 A multiplayer update. 0.9.1 and 0.9.0 players can still play together: a game with a 0.9.0 player in it simply keeps

@@ -141,7 +141,7 @@ All of it goes into `assets/`, which git ignores:
 |---|---|
 | `assets/disc/` | the disc's files, which the game reads while it runs (about 4 GB): see [The disc's files](#the-discs-files) |
 | `assets/iso/rac1-ntsc-u.iso` (`rac1-pal.iso` for the PAL disc) | a link to your disc image, for the setup's next runs (the game reads it only with `RAC1_READ_ISO=1`) |
-| `assets/iso/disc-path.txt` | on Windows, when the link cannot be made: your disc image's path, which the setup reads instead |
+| `assets/iso/disc-path.txt` | when the link cannot be made (Windows without Developer Mode, an exFAT or FAT32 drive): your disc image's path, which the setup reads instead |
 | `assets/dumps/SCUS_971.99` (`SCES_509.16` for the PAL disc) | the game's executable, copied from the disc |
 | `assets/generated/src/` | the generated part of the game's source code, and `generated_sources.cmake`, its list for the build (only the build reads it) |
 | `assets/generated/mrp/moby/` | the moby models and textures for the renderer, per level |
@@ -293,7 +293,7 @@ executable and that executable's sha1, and picks what to use. It looks at:
 
 - every `.iso` file in `assets/iso/` (whatever its name; links count, and the setup's own links
   `rac1-ntsc-u.iso` / `rac1-pal.iso` are among them);
-- the path in `assets/iso/disc-path.txt` (written on Windows when the setup cannot make a link);
+- the path in `assets/iso/disc-path.txt` (written when the setup cannot make a link);
 - the paths listed in `assets/iso/more-discs.txt`, one a line (what the launcher's **Add a disc image**
   writes, so an image elsewhere is used where it is: nothing is copied; a data disc listed there is taken even
   after a removal, so remove its line too);
@@ -662,6 +662,11 @@ again. No need to reinstall anything by hand.
 A folder whose path has accents or other non-English letters (`C:\Jogos\Cabeça\...`) breaks it too, and
 making them again does not help (#185): since 0.8.4 the setup stops at once and asks to move the game to a plain
 path such as `C:\Games\rac1-native`.
+
+**Windows: "The game's folder has a character the build tools cannot handle"**: an `&`, `^`, `;` or `[` anywhere in the
+folder's path stops the build (`&` and `^` mean something to `cmd.exe`, which CMake runs the link with; `;` splits the list of
+folders where programs are looked for; `[` is a wildcard for PowerShell). `(`, `,` and `=` do only when the path has no
+space at all, so `Program Files (x86)` works. Move or rename the folder.
 
 **Windows: "Fatal Python error" while generating the code** (#72): Python itself crashed in one of
 the parallel jobs, not the generator. Since 0.5.0 a unit that crashes is run once more on its own;

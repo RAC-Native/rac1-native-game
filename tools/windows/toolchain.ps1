@@ -34,6 +34,56 @@ function Invoke-Msys([string]$cmd) {
     return $LASTEXITCODE
 }
 
+# CMake cannot read its certificates from a path with accents or other non-English letters (#185; tools/setup.py says it too,
+# for a setup without these tools). Said before they are downloaded.
+if ($Root -match '[^\x00-\x7F]') {
+    Fail ("The game's folder has letters the build tools cannot handle (accents or other non-English letters):`n" +
+          "    $Root`n" +
+          "  Move it to a folder whose path has only plain English letters, digits and spaces, for example`n" +
+          "  C:\Games\rac1-native, then run the setup again.")
+}
+
+# Characters that break the build, said before the tools are downloaded: cmd.exe takes & and ^ for its own (the command that links
+# the program is cut in two), ; splits PATH, and [ is a wildcard for this script. ( , and = break it only in a path without spaces:
+# CMake puts one with spaces in quotes (Program Files (x86) is fine).
+if ($Root -match '[&^;\[]' -or ($Root -notmatch ' ' -and $Root -match '[(,=]')) {
+    Fail ("The game's folder has a character the build tools cannot handle: $($Matches[0])`n" +
+          "    $Root`n" +
+          "  Move the game to a folder without it in its path, for example C:\Games\rac1-native, then run the setup again.")
+}
+
+# One setup at a time: two pacman in the same MSYS2 break each other's work (and its keyring)
+$running = Get-Process pacman, gpg -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -and $_.Path.StartsWith($Msys, [StringComparison]::OrdinalIgnoreCase) }
+if ($running) { Fail 'Another setup is running (or its window is still open). Close it, then run the setup again.' }
+
+# What pacman was asked to do is noted here until it is done, with the packages to install again. A run stopped in the middle
+# (its window closed, the power gone) leaves the note: the next one finishes the work.
+$Pending = Join-Path $ToolDir 'packages-pending.txt'
+function Get-Pending { if (Test-Path $Pending) { @(Get-Content $Pending | Where-Object { $_ }) } else { @() } }
+function Set-Pending([string[]]$names) {
+    Set-Content -Path $Pending -Value (@(Get-Pending) + @($names) | Where-Object { $_ } | Select-Object -Unique) -Encoding ascii
+}
+function Clear-Pending { if (Test-Path $Pending) { Remove-Item $Pending } }
+
+# MSYS2 stopped while it was unpacked, or while an update replaced its own programs, is started over: in the first case nothing
+# else is in it yet, in the second its shell may not run any more
+function Test-Shell {
+    if (-not (Test-Path $Bash)) { return $false }
+    try { & $Bash --noprofile --norc -c '/usr/bin/pacman --version' | Out-Null; return $LASTEXITCODE -eq 0 } catch { return $false }
+}
+$updated = Join-Path $Msys '.rac1-updated'
+$unpacked = Join-Path $Msys '.rac1-unpacked'
+$startOver = if (Test-Path $updated) { (Test-Path $Pending) -and -not (Test-Shell) }
+             else { (Test-Path $Msys) -and ((Test-Path $Pending) -or -not (Test-Path $unpacked)) }
+if ($startOver) {
+    Step 'The last setup was stopped while it prepared MSYS2: starting it over'
+    try { Remove-Item -Recurse -Force $Msys } catch {
+        Fail "Could not remove $Msys ($_). Close the windows of an earlier setup (or restart the computer), then run the setup again."
+    }
+    Clear-Pending
+}
+
 if (-not (Test-Path $Bash)) {
     Write-Host ''
     Write-Host 'Preparing the tools that build the game (once: about 1 GB, a few minutes)'
@@ -61,16 +111,13 @@ if (-not (Test-Path $Bash)) {
     Step 'Unpacking MSYS2'
     $unpack = Start-Process -FilePath $sfx -ArgumentList '-y', "-o`"$ToolDir`"" -Wait -PassThru -WindowStyle Hidden
     if ($unpack.ExitCode -ne 0 -or -not (Test-Path $Bash)) { Fail "Unpacking MSYS2 failed (exit code $($unpack.ExitCode))." }
-    Remove-Item $sfx
+    New-Item -ItemType File -Force $unpacked | Out-Null
 }
 
-# One setup at a time: two pacman in the same MSYS2 break each other's work (and its keyring)
-$running = Get-Process pacman, gpg -ErrorAction SilentlyContinue |
-    Where-Object { $_.Path -and $_.Path.StartsWith($Msys, [StringComparison]::OrdinalIgnoreCase) }
-if ($running) { Fail 'Another setup is running (or its window is still open). Close it, then run the setup again.' }
 # (a run that was stopped, its window closed, can leave pacman's lock behind)
 $lock = Join-Path $Msys 'var\lib\pacman\db.lck'
-if (Test-Path $lock) { Remove-Item $lock }
+function Remove-Lock { if (Test-Path $lock) { Remove-Item $lock } }
+Remove-Lock
 
 # Only the repositories the build uses: clang64 and msys (MSYS2's own tools). The others (clangarm64, mingw64,
 # ucrt64, ...) would only be downloaded for nothing.
@@ -82,32 +129,78 @@ if ($trimmed -ne $text) { [IO.File]::WriteAllText($conf, $trimmed, (New-Object T
 # The keys pacman checks the packages with, made by keyring.sh (not by MSYS2's first start: see there), before the
 # first start and after each update (an update can bring new keys)
 function Update-Keyring {
-    $script = (Join-Path $PSScriptRoot 'keyring.sh') -replace '\\', '/'
-    & $Bash --noprofile --norc $script | Out-Host
+    # (run from its folder, not by its path: MSYS2's programs take an ' in an argument without spaces, C:/Users/O'Neil/...,
+    # as a quote)
+    Push-Location -LiteralPath $PSScriptRoot
+    try { & $Bash --noprofile --norc ./keyring.sh | Out-Host } finally { Pop-Location }
     if ($LASTEXITCODE -ne 0) { Fail 'Preparing the keys that check the downloads failed.' }
 }
 if (-not (Test-Path (Join-Path $Msys 'etc\pacman.d\gnupg\pubring.kbx'))) { Update-Keyring }
 
 # The first update, after the unpacking (until it succeeds once)
-$updated = Join-Path $Msys '.rac1-updated'
 if (-not (Test-Path $updated)) {
     Step 'Updating MSYS2'
+    Set-Pending
     # (the first update may update pacman and MSYS2's core, and stop: the second one does the rest)
     Invoke-Msys 'pacman -Syuu --noconfirm' | Out-Null
     Update-Keyring
-    if ((Invoke-Msys 'pacman -Syuu --noconfirm') -ne 0) { Fail 'Updating MSYS2 failed. Check the internet connection, then run the setup again.' }
+    $status = Invoke-Msys 'pacman -Syuu --noconfirm'
+    Clear-Pending  # (it came to its end, well or not: nothing was stopped in the middle)
+    if ($status -ne 0) { Fail 'Updating MSYS2 failed. Check the internet connection, then run the setup again.' }
     Update-Keyring
     New-Item -ItemType File $updated | Out-Null
+    Get-ChildItem $ToolDir -Filter 'msys2-base-*.sfx.exe' | Remove-Item
 }
 
-# The packages: installed when missing (pacman -T prints the missing ones; offline once everything is there)
-$missing = & (Join-Path $Msys 'usr\bin\pacman.exe') -T @Packages
-if ($missing) {
-    Step "Installing: $($missing -join ', ')"
-    if ((Invoke-Msys "pacman -Syu --needed --noconfirm $($Packages -join ' ')") -ne 0) {
+# The packages pacman was stopped in the middle of: it makes a package's record (var\lib\pacman\local\<name>-<version>) before
+# its files, and completes it (desc, files) after them. An incomplete record counts as installed for pacman -T, and makes
+# pacman's other commands fail: it is removed, and the package installed again over the files that are there.
+function Get-UnfinishedRecords {
+    return @(Get-ChildItem -Directory (Join-Path $Msys 'var\lib\pacman\local') | Where-Object {
+        $desc = Join-Path $_.FullName 'desc'
+        -not ((Test-Path $desc) -and (Test-Path (Join-Path $_.FullName 'files')) -and
+              [IO.File]::ReadAllText($desc) -match '(?m)^%NAME%\r?$')
+    })
+}
+function Remove-UnfinishedRecords {
+    $records = Get-UnfinishedRecords
+    if (-not $records) { return }
+    Set-Pending @($records | ForEach-Object { $_.Name -replace '-[^-]+-[^-]+$', '' })  # (noted first, then removed)
+    $records | ForEach-Object { Remove-Item -Recurse -Force $_.FullName }
+}
+Remove-UnfinishedRecords
+
+# The packages: installed when missing (pacman -T prints the missing ones; offline once everything is there), or when the last
+# run was stopped before the end
+function Get-MissingPackages { return @(& (Join-Path $Msys 'usr\bin\pacman.exe') -T @Packages) }
+$missing = Get-MissingPackages
+if ($missing -or (Test-Path $Pending)) {
+    if (Test-Path $Pending) { Step 'The last setup did not finish installing the tools: finishing that' }
+    if ($missing) { Step "Installing: $($missing -join ', ')" }
+    # (more than once: an update of MSYS2's own core ends pacman before the packages asked for, and a damaged download is
+    # removed by the run that finds it)
+    $done = $false
+    for ($try = 1; $try -le 3 -and -not $done; $try++) {
+        Set-Pending
+        Remove-Lock
+        $status = Invoke-Msys "pacman -Syu --needed --noconfirm --overwrite '*' $($Packages -join ' ')"
+        # (those of the note; one that MSYS2 no longer has is left out)
+        $again = @(Get-Pending)
+        if ($status -eq 0 -and $again) {
+            Remove-Lock
+            $status = Invoke-Msys ("again=`$(pacman -Slq | grep -Fx $(($again | ForEach-Object { "-e $_" }) -join ' ') | sort -u); " +
+                                   "test `${#again} = 0 || pacman -S --needed --noconfirm --asdeps --overwrite '*' `$again")
+        }
+        Remove-UnfinishedRecords
+        $done = $status -eq 0 -and -not (Get-MissingPackages) -and -not (@(Get-Pending) | Where-Object { $again -notcontains $_ })
+    }
+    if (-not $done) {
         Fail 'Installing the tools failed. Check the internet connection, then run the setup again.'
     }
+    # (--asdeps is for the libraries: the packages asked for stay marked as such)
+    Invoke-Msys "pacman -D --quiet --asexplicit $($Packages -join ' ')" | Out-Null
     Update-Keyring
+    Clear-Pending
 }
 
 # The files the packages hold as hard links to another of their files (pacman unpacks them as links): the clang package's
@@ -158,7 +251,10 @@ Repair-LinkedFiles
 $compilers = @('clang.exe', 'clang++.exe') | ForEach-Object { Join-Path $Msys "clang64\bin\$_" }
 if ($compilers | Where-Object { -not (Test-Path $_) }) {
     Step 'Installing the compiler again (clang.exe or clang++.exe is missing)'
-    if ((Invoke-Msys 'pacman -S --noconfirm mingw-w64-clang-x86_64-clang') -ne 0) {
+    Set-Pending 'mingw-w64-clang-x86_64-clang'
+    $status = Invoke-Msys "pacman -S --noconfirm --overwrite '*' mingw-w64-clang-x86_64-clang"
+    if ($status -eq 0) { Clear-Pending }
+    if ($status -ne 0) {
         Fail 'Installing the compiler failed. Check the internet connection, then run the setup again.'
     }
     Repair-LinkedFiles
@@ -201,7 +297,10 @@ function Get-DamagedRuntime {
 $damaged = Get-DamagedRuntime
 if ($damaged) {
     Step "Installing again: $($damaged -join ', ') (some of their files are missing)"
-    if ((Invoke-Msys "pacman -S --noconfirm $($damaged -join ' ')") -ne 0) {
+    Set-Pending $damaged
+    $status = Invoke-Msys "pacman -S --noconfirm --overwrite '*' $($damaged -join ' ')"
+    if ($status -eq 0) { Clear-Pending }
+    if ($status -ne 0) {
         Fail 'Installing the libraries failed. Check the internet connection, then run the setup again.'
     }
     $damaged = Get-DamagedRuntime
@@ -271,4 +370,7 @@ if (-not (Test-Path $DxcStamp) -or (Get-Content $DxcStamp -Raw).Trim() -ne $DxcR
         if (Test-Path $zip) { Remove-Item -Force $zip }
     }
 }
+
+# This script came to its end: tools/setup.py runs it itself when an update brought a newer one (new packages, say)
+Set-Content -Path (Join-Path $ToolDir 'toolchain-done.txt') -Value (Get-FileHash $PSCommandPath -Algorithm SHA256).Hash -Encoding ascii
 exit 0
