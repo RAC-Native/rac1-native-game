@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 # the release's version (semantic): bumped at each release, with its tag vX.Y.Z (the in-game update check compares
 # it with the latest release's: docs/settings.md)
-project(rac1-native VERSION 0.9.0 LANGUAGES C CXX)
+project(rac1-native VERSION 0.9.1 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)  # (the Metal renderer: docs/metal.md; OBJC too, else GLFW's .m files build as C++)
 endif()
@@ -100,7 +100,7 @@ set(RAC_GAME_ENV_PREFIX RAC1_)      # (every variable the engine reads keeps its
 set(RAC_GAME_NAMESPACE rac1)
 set(RAC_GAME_ENGINE_API 0)
 # the engine release engine/ is pinned to (the tag v0.1.24, engine/CHANGELOG.md): the configure stops when they differ
-set(RAC_GAME_ENGINE_VERSION 0.1.24)
+set(RAC_GAME_ENGINE_VERSION 0.1.26)
 set(RAC_GAME_TRACE_ID 0)            # (the behaviour trace's header word: the goldens hold 0)
 set(RAC_GAME_REQUIRED_OPTIONS -frounding-math -ffp-contract=off -fno-strict-aliasing)  # (checked by the engine)
 # (the modules taken from the engine so far; the rest of the description comes with each later module)
@@ -570,7 +570,9 @@ option(RAC1_NEON_TEST "Build the NEON equivalence test (tests/neon: build/vu_neo
 if(RAC1_NEON_TEST)
     enable_testing()
     add_executable(vu_neon_equiv tests/neon/vu_neon_equiv.cpp)
-    target_include_directories(vu_neon_equiv PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src)
+    # (tests/neon/stub first: its rac/ps2/vu_native.h in the engine's place; rac::ps2: its headers' folder and definitions)
+    target_include_directories(vu_neon_equiv BEFORE PRIVATE ${CMAKE_SOURCE_DIR}/tests/neon/stub ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src)
+    target_link_libraries(vu_neon_equiv PRIVATE rac::ps2)
     if(NOT MSVC)
         target_compile_options(vu_neon_equiv PRIVATE -ffp-contract=off)
     endif()
@@ -586,6 +588,7 @@ if(RAC1_FP_TEST)
     enable_testing()
     add_executable(fp_raw_equiv tests/fp/fp_raw_equiv.cpp)
     target_include_directories(fp_raw_equiv PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src)
+    target_link_libraries(fp_raw_equiv PRIVATE rac::ps2)
     add_test(NAME fp_raw_equiv COMMAND fp_raw_equiv 0.1)
 endif()
 
@@ -702,6 +705,16 @@ if(WIN32 AND NOT RAC1_NO_GENERATED)
             COMMAND "${CMAKE_COMMAND}" "-DEXE=$<TARGET_FILE:rac1-native>" "-DSEARCH_DIR=${RAC1_COMPILER_BIN}"
                     "-DOBJDUMP=${CMAKE_OBJDUMP}" -P "${CMAKE_SOURCE_DIR}/cmake/copy_runtime_dlls.cmake"
             VERBATIM)
+    endif()
+    # the same copy and check on its own, every time it is asked for (tools/setup.py, after the build): a POST_BUILD step
+    # that failed after the link (a DLL held by an antivirus) leaves a program the next build takes as up to date, and
+    # that closes at its start without its DLLs (#251). A static program: only the check.
+    if(CMAKE_OBJDUMP)
+        add_custom_target(rac1-runtime-dlls
+            COMMAND "${CMAKE_COMMAND}" "-DEXE=$<TARGET_FILE:rac1-native>" "-DSEARCH_DIR=${RAC1_COMPILER_BIN}"
+                    "-DOBJDUMP=${CMAKE_OBJDUMP}" -P "${CMAKE_SOURCE_DIR}/cmake/copy_runtime_dlls.cmake"
+            VERBATIM)
+        add_dependencies(rac1-runtime-dlls rac1-native)
     endif()
 endif()
 

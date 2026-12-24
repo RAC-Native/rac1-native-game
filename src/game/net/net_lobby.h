@@ -43,4 +43,22 @@ std::vector<uint8_t> settings_of(int driver);
 rac::net::LobbyConfig lobby_config(const char* relay, bool drop_in);
 rac::net::LobbyConfig lobby_config(const char* relay);
 
+// What a machine says of itself in its build string (net_lobby.cpp build_string): shown on the list's rows before joining.
+struct BuildInfo {
+    bool known = false;  // false: a build before 0.9.1 ("rac1-devtools-lobby"), nothing of this known
+    std::string version, disc, mods;  // "0.9.1"; "NTSC-U", "PAL 1.00", "PAL 2.00", "NTSC-J"; "none" or the mods' hash
+};
+BuildInfo parse_build(const std::string& build);
+BuildInfo own_build();
+std::string disc_label();                         // this run's disc, as above
+bool disc_class_other(const std::string& disc);   // the handshake's x.disc:other (any disc but NTSC-U)
+// the build string of the game this machine last joined from a list's row (mp_page.cpp join_pick), empty for a code or an
+// address: what a refusal says of the host
+extern std::string g_joined_build;
+// a row of the online list this machine cannot play with, beyond what the engine sees (the same simulation): another
+// region's disc outside Separate. 0.9.0's rows (no BuildInfo) are left to the handshake
+bool row_other_disc(const std::string& mode, const std::string& build);
+// a row's second line: "0.9.1  PAL 2.00  no mods", or what it lacks
+std::string row_build_text(const std::string& build);
+
 }  // namespace rac1::mp

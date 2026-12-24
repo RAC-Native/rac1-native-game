@@ -3843,6 +3843,9 @@ void draw_frame(const gs::Viewport* vp, bool with_sky = true, const float* caste
     if (g_reflect_draw) reflect_cull_prepare(F);
     const bool caster = caster_vp != nullptr;
     const bool upload = !F.uploaded;
+    // (Per-Pixel Lighting: the tfrags' vertices take their normals at the frame's one dispatch - which a shadow map's draw makes when it
+    // comes first, before the lighting is on for the frame: the setting alone decides there, or the view found no normals)
+    const bool normals = g_pixel_light != 0 && (caster || mrp_lighting_active());
     F.uploaded = true;
 
     if (vk::is_active()) {
@@ -3860,7 +3863,7 @@ void draw_frame(const gs::Viewport* vp, bool with_sky = true, const float* caste
             if (!F.tf.draws.empty()) {
                 tfrag_gpu_level(g_tlevel);
                 tfrag_gpu_colours(g_tcols);
-                tfrag_gpu_dispatch(F.tf, sizeof(GpuV), pixel ? &g_tlevel : nullptr);
+                tfrag_gpu_dispatch(F.tf, sizeof(GpuV), normals ? &g_tlevel : nullptr);
                 if (g_tfrag_verify) tfrag_verify(F);
             }
             upload_resident_colours();
@@ -4298,7 +4301,7 @@ void draw_frame(const gs::Viewport* vp, bool with_sky = true, const float* caste
     if (upload && !F.tf.draws.empty()) {  // the compute program writes the frame's tfrag vertices / triangles (first: it binds the storage buffers of its own)
         tfrag_gpu_level(g_tlevel);
         tfrag_gpu_colours(g_tcols);
-        tfrag_gpu_dispatch(F.tf, sizeof(GpuV), pixel ? &g_tlevel : nullptr);
+        tfrag_gpu_dispatch(F.tf, sizeof(GpuV), normals ? &g_tlevel : nullptr);
         if (g_tfrag_vao == 0) {
             glGenVertexArrays(1, &g_tfrag_vao);
             glBindVertexArray(g_tfrag_vao);

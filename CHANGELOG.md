@@ -3,7 +3,36 @@
 What changed in each release. Releases are source only: you build the game with `./setup.sh`
 (`setup.cmd` on Windows) from your own disc. Issue numbers refer to this repository's issues.
 
-## 0.9.0 (not released yet)
+## 0.9.1
+
+A multiplayer update. 0.9.1 and 0.9.0 players can still play together: a game with a 0.9.0 player in it simply keeps
+0.9.0's behaviour for the fixes below that change the game itself.
+
+### Multiplayer
+- **The list of games says more**: each game shows its version, its disc (NTSC-U, PAL 1.00, PAL 2.00, Japanese) and its mods,
+  and a game you can't join says why (for example "needs the same disc version") instead of failing after you pick it.
+- **Separate mode works between different discs.** Co-op and Shared still need the same disc version: playing them across
+  discs is being worked on.
+- **Long sessions no longer go out of sync** after a while underwater: the low air warning's beep was started by each
+  player's own screen and slowly pulled the machines apart.
+- **Leaving during a planet change**: the player who leaves keeps their own inventory, bolts and settings (before, they went
+  on with the host's).
+- **Four players in Co-op**: a player who rejoined away from the others no longer makes the game resync once (a short hitch
+  for everyone): the part of the screen each computer draws was counted as game state.
+- The log says which of these fixes a game is using, on every player's computer (useful for bug reports).
+
+### Gameplay
+- **Crates**: a counter the crates use was read from the wrong place in memory (the disc's region setting), so crates could
+  behave differently on PAL and NTSC-U discs. It is now read where the original game keeps it. (In a game with a 0.9.0
+  player, the old behaviour stays, so that both computers agree.)
+
+### Graphics
+- **Per-Pixel Lighting**: a slight flicker of the ground and its metal parts while the camera moves is gone (#252).
+
+### Windows
+- The setup copies and checks the game's DLLs after every build, also when nothing had to be rebuilt (#251).
+
+## 0.9.0
 
 The game now runs on [rac-engine](https://github.com/RAC-Native/rac-engine), the engine shared by the native ports of
 Ratchet & Clank 1, 2 and 3 (the git submodule `engine/`; a zip download fetches it at setup), and it can be played
