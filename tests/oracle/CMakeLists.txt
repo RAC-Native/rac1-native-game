@@ -31,7 +31,7 @@ set_target_properties(vecmath_oracle PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${RAC1_
 
 # every port's batch: one batch_<N>.cpp each (docs/oracle.md: adding a batch)
 file(GLOB OVL_ORACLE_BATCHES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/batch_*.cpp)
-add_executable(ovl_oracle players_stubs.cpp ovl_oracle.cpp ovl_oracle_unit.cpp ${OVL_ORACLE_BATCHES})
+add_executable(ovl_oracle players_stubs.cpp pose_loops.cpp ovl_oracle.cpp ovl_oracle_unit.cpp ${OVL_ORACLE_BATCHES})
 target_link_libraries(ovl_oracle PRIVATE oracle_env rac1_game)
 set_target_properties(ovl_oracle PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${RAC1_ORACLE_BIN_DIR})
 if(WIN32)
