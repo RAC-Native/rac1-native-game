@@ -706,5 +706,15 @@ if(WIN32 AND NOT RAC1_NO_GENERATED)
                     "-DOBJDUMP=${CMAKE_OBJDUMP}" -P "${CMAKE_SOURCE_DIR}/cmake/copy_runtime_dlls.cmake"
             VERBATIM)
     endif()
+    # the same copy and check on its own, every time it is asked for (tools/setup.py, after the build): a POST_BUILD step
+    # that failed after the link (a DLL held by an antivirus) leaves a program the next build takes as up to date, and
+    # that closes at its start without its DLLs (#251). A static program: only the check.
+    if(CMAKE_OBJDUMP)
+        add_custom_target(rac1-runtime-dlls
+            COMMAND "${CMAKE_COMMAND}" "-DEXE=$<TARGET_FILE:rac1-native>" "-DSEARCH_DIR=${RAC1_COMPILER_BIN}"
+                    "-DOBJDUMP=${CMAKE_OBJDUMP}" -P "${CMAKE_SOURCE_DIR}/cmake/copy_runtime_dlls.cmake"
+            VERBATIM)
+        add_dependencies(rac1-runtime-dlls rac1-native)
+    endif()
 endif()
 
