@@ -1,0 +1,9 @@
+# The builds proved to compute every frame as an earlier release does: "<this build's sim id> <the release's sim id>"
+# (cmake/sim_id.cmake: the build then asks the release's id at the handshake and plays with its players). A line is
+# written at a release, after the proof of docs/multiplayer-versions.md; any later change to the sources gives the build
+# a new id, which no line names, so it is again a version of its own until it is proved. The releases' ids:
+#   0.9.0  89ff9d9b263e3795
+586f6759920357b1 89ff9d9b263e3795  # feat/mp-cross-disc: lobby and menus only (single player byte for byte as 0.9.0, 24/12); online proof: net-tests 5-7
+2960bce2c5ce24d7 89ff9d9b263e3795  # feat/mp-cross-disc: engine v0.1.26 (vet), disc_vet, hud-sound session fix (off with this base): single player as 0.9.0, online proof below
+c39ad51d09cc5809 89ff9d9b263e3795  # feat/mp-cross-disc: the session's rules (Co-op: fixes on when every machine has them, 0.9.0 none): single player as 0.9.0, pairs with 0.9.0
+f0e47d837aa66830 89ff9d9b263e3795  # feat/mp-cross-disc: the session's rules said on every machine at each set taken; RAC1_FREE_BOARD_AT takes several (no simulation change)

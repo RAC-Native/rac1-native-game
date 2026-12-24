@@ -438,9 +438,9 @@ void HdMenu::pad(int &buttons, int press) {
         }
         if (press & Cross) {
             if (auto g = browser.current()) {
-                if (g->block == ui::Block::kNone) {
-                    g_join_games = {
-                        {browser.tab() == ui::Tab::kLan, g->target, g->route == ui::Route::kCode, g->route == ui::Route::kListed, g->name}};
+                if (g->block == ui::Block::kNone && !(g->route == ui::Route::kListed && row_other_disc(g->mode, g->build))) {
+                    g_join_games = {{browser.tab() == ui::Tab::kLan, g->target, g->route == ui::Route::kCode, g->route == ui::Route::kListed,
+                                     g->name, g->route == ui::Route::kListed ? g->build : std::string()}};
                     buttons = Cross;
                 }
             } else
@@ -640,7 +640,8 @@ void browser_page() {
         for (int i = b.top(); i < int(b.rows().size()) && i < b.top() + 7; ++i) {
             auto &g = b.rows()[i];
             float y = 159 + 18.f * (i - b.top());
-            bool block = g.block != ui::Block::kNone;
+            const bool disc = g.route == ui::Route::kListed && g.block == ui::Block::kNone && row_other_disc(g.mode, g.build);
+            bool block = g.block != ui::Block::kNone || disc;
             Ink ink = block ? Ink::kMuted : i == b.index() ? Ink::kFocus : Ink::kSystem;
             if (i == b.index()) {
                 paint.rect({39, y, 432, 18}, 0x292f3835);
@@ -651,7 +652,7 @@ void browser_page() {
             col(1, y, mode_name(g.mode), ink);
             col(2, y, g.map.empty() ? txt(Txt::kLobby) : g.map, ink);
             col(3, y, count(g), ink);
-            Txt why = g.block == ui::Block::kBuild ? Txt::kAnotherVersion : g.block == ui::Block::kFull ? Txt::kFull : Txt::kHdClosed;
+            Txt why = disc ? Txt::kOtherDisc : g.block == ui::Block::kBuild ? Txt::kAnotherVersion : g.block == ui::Block::kFull ? Txt::kFull : Txt::kHdClosed;
             col(4, y, block ? txt(why) : link(g), ink);
         }
         paint.panel({30, 305, 452, 67});
@@ -659,7 +660,16 @@ void browser_page() {
         paint.text({97, 314, 178, 23}, game->name, Ink::kFocus);
         paint.text({97, 337, 178, 24}, mode_name(game->mode) + "  " + game->map, Ink::kSystem);
         paint.text({286, 314, 174, 23}, std::string(txt(game->playing ? Txt::kPlaying : Txt::kLobby)) + "   " + link(*game));
-        paint.text({286, 337, 174, 24}, game->build, Ink::kMuted);
+        {  // (the version, the disc and the mods, or, for a game this machine cannot join, whose they are against its own)
+            std::string about = game->route == ui::Route::kListed ? row_build_text(game->build) : game->build;
+            const BuildInfo host = parse_build(game->build), mine = own_build();
+            char line[160];
+            if (game->route == ui::Route::kListed && row_other_disc(game->mode, game->build))
+                std::snprintf(line, sizeof line, txt(Txt::kRowHostYou), host.disc.c_str(), mine.disc.c_str()), about = line;
+            else if (game->block == ui::Block::kBuild && host.known && host.version != mine.version)
+                std::snprintf(line, sizeof line, txt(Txt::kRowHostYou), host.version.c_str(), mine.version.c_str()), about = line;
+            paint.text({286, 337, 174, 24}, about, Ink::kMuted);
+        }
         if (game->password) {
             paint.rect({255, 320, 14, 9}, 0x806affff);
             paint.rect({258, 314, 8, 7}, 0x806affff);
