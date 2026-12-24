@@ -3,3 +3,4 @@
 # written at a release, after the proof of docs/multiplayer-versions.md; any later change to the sources gives the build
 # a new id, which no line names, so it is again a version of its own until it is proved. The releases' ids:
 #   0.9.0  89ff9d9b263e3795
+586f6759920357b1 89ff9d9b263e3795  # feat/mp-cross-disc: lobby and menus only (single player byte for byte as 0.9.0, 24/12); online proof: net-tests 5-7

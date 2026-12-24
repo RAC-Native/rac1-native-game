@@ -1640,6 +1640,15 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
     {
         const LobbyState ls = lobby().lobby->state();
         g_session_on.store(ls != LobbyState::kIdle && ls != LobbyState::kEnded, std::memory_order_relaxed);
+        static LobbyState last = LobbyState::kIdle;  // (the log: why a lobby ended, as the page says it; tests read it)
+        if (ls == LobbyState::kEnded && last != LobbyState::kEnded) {
+            const LobbyModel& m = *lobby().lobby;
+            const char* why = txt_end(m.end());
+            std::printf("[mp] the lobby ended: reason %d, detail \"%s\": %s\n", static_cast<int>(m.end().reason), m.end().detail.c_str(),
+                        why != nullptr ? why : txt(Txt::kEnded));
+            std::fflush(stdout);
+        }
+        last = ls;
     }
     chat_step(game_frame);
     {  // what is said over the game, and the room's pages with this frame's buttons
