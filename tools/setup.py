@@ -1640,6 +1640,26 @@ def compiler_change():
     return f"the compiler changed ({ident} {version} then, {now} now)"
 
 
+def build_folder_moved():
+    """The folder build/ was configured in, when it is not this one (the game's folder moved, renamed or copied), or None.
+    CMake writes whole paths: it refuses a moved folder, and in a copied one it would build the first folder's sources."""
+    try:
+        cache = (BUILD_DIR / "CMakeCache.txt").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    for key, now in (("CMAKE_CACHEFILE_DIR", BUILD_DIR), ("CMAKE_HOME_DIRECTORY", ROOT)):
+        m = re.search(rf"^{key}:\w+=(.*)$", cache, re.M)
+        if not m:
+            continue
+        try:
+            same = os.path.samefile(m.group(1).strip(), now)  # (another way to the same folder, a link, is not a move)
+        except OSError:
+            same = False
+        if not same:
+            return m.group(1).strip()
+    return None
+
+
 def vulkan_reconfigure():
     """True when the build folder's configuration has no Vulkan shaders the setup can now have: RAC1_VULKAN not REQUIRED
     (a folder configured before it, or by hand) or no compiler found then while one is installed now. Not on macOS."""
@@ -1687,6 +1707,13 @@ def build(jobs, native_arch=None, retry=True, kept=()):
     if change:
         print(f"  The build folder was configured for another compiler: {change}. Configuring it afresh...", flush=True)
         kept = fresh_build_config()
+    moved = build_folder_moved()
+    if moved:
+        print(f"  The build folder was configured in another place ({moved}). Configuring it afresh...", flush=True)
+        kept = fresh_build_config()
+        for p in (BUILD_DIR / "_deps").glob("*-subbuild"):  # (they hold the old paths too; what they downloaded stays)
+            (p / "CMakeCache.txt").unlink(missing_ok=True)
+            shutil.rmtree(p / "CMakeFiles", ignore_errors=True)
     configured = (BUILD_DIR / "CMakeCache.txt").exists()
     # --native-arch on / off: the game compiled for this machine's CPU or not (CMakeLists.txt RAC1_NATIVE_ARCH), kept in the
     # build's CMake cache for the next builds (a change rebuilds everything)
