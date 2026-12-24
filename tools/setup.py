@@ -2528,9 +2528,11 @@ def update_zip(channel, over_git=False):
     over a clone: when git tracks it), so files of the player's own are never removed."""
     state = load_state()
     recorded = state.get("source_hashes") or {}
+    # (an update stopped while it copied its files, the window closed or the power gone: those are not the player's changes)
+    begun = state.get("source_hashes_begun") or {}
     tracked = git_index_paths(ROOT) if over_git and not recorded else None
     if recorded:
-        changed = [rel for rel, h in recorded.items() if file_sha256(ROOT / rel) not in (None, h)]
+        changed = [rel for rel, h in recorded.items() if file_sha256(ROOT / rel) not in (None, h, begun.get(rel))]
     else:  # (the first time over a clone: the files that look edited since git last wrote them)
         changed = []
         for rel, (mtime, size) in sorted((tracked or {}).items()):
@@ -2539,7 +2541,8 @@ def update_zip(channel, over_git=False):
             except OSError:
                 continue
             if st.st_size & 0xffffffff != size or int(st.st_mtime) & 0xffffffff != mtime:
-                changed.append(rel)
+                if rel not in begun or file_sha256(ROOT / rel) != begun[rel]:
+                    changed.append(rel)
     if changed and not ask(f"{len(changed)} source file(s) have local changes (e.g. {changed[0]}). Overwrite them?", False):
         fail("Local changes were kept; the update was cancelled.")
     if channel == "stable":
@@ -2623,6 +2626,14 @@ def update_zip(channel, over_git=False):
             UPDATE_VERSION_FILE.write_bytes(old_ver)
         shutil.rmtree(backup_dir, ignore_errors=True)
 
+    def note_begun(hashes):
+        state = load_state()
+        state.pop("source_hashes_begun", None)
+        if hashes:
+            state["source_hashes_begun"] = hashes
+        save_state(state)
+
+    note_begun(new_hashes)
     try:
         for rel in removed:
             (ROOT / rel).unlink(missing_ok=True)
@@ -2641,9 +2652,11 @@ def update_zip(channel, over_git=False):
     except OSError as e:
         shutil.rmtree(unpack_dir, ignore_errors=True)
         restore()
+        note_begun(None)
         fail(f"Could not unpack the new sources ({e}). Your current build was not changed.")
     shutil.rmtree(unpack_dir, ignore_errors=True)
     state = load_state()
+    state.pop("source_hashes_begun", None)
     state["source_hashes"] = {rel: file_sha256(ROOT / rel) for rel in new_files}
     if over_git:
         state["zip_over_git"] = True

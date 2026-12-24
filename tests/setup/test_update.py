@@ -5,6 +5,7 @@ import argparse
 import contextlib
 import importlib.util
 import io
+import json
 import os
 import shutil
 import tempfile
@@ -20,6 +21,10 @@ spec.loader.exec_module(setup)
 
 ARGS = argparse.Namespace(channel="development", iso=None, jobs=None, force=set(), native_arch=None, play=False, no_play=True)
 OLD = 1_600_000_000  # (when the sources of before were written)
+
+
+class Killed(BaseException):
+    pass
 
 
 class Update(unittest.TestCase):
@@ -100,6 +105,34 @@ class Update(unittest.TestCase):
         self.files, self.child = {"src/a.cpp": "a2"}, lambda: 1
         self.assertEqual(self.update(), 1)
         self.assertLess(self.time("build/rac1-native"), setup.newest_mtime(setup.BUILD_INPUTS))
+
+    def test_interrupted_update_is_not_a_local_change(self):
+        self.files = {f"src/{n}.cpp": n + "2" for n in "abcd"}
+        self.assertIsNone(self.update())
+        real, copied = shutil.copy2, []
+
+        def copy2(src, dst, **kw):
+            if "update-unpack" in str(src):
+                copied.append(dst)
+                if len(copied) == 3:
+                    raise Killed()
+            return real(src, dst, **kw)
+
+        self.files = {f"src/{n}.cpp": n + "3" for n in "abcd"}
+        shutil.copy2 = copy2
+        try:
+            with self.assertRaises(Killed):
+                self.update()
+        finally:
+            shutil.copy2 = real
+        self.assertEqual({self.read(f"src/{n}.cpp")[1] for n in "abcd"}, {"2", "3"})
+        self.files = {f"src/{n}.cpp": n + "4" for n in "abcd"}
+        self.assertIsNone(self.update())
+        self.assertEqual({self.read(f"src/{n}.cpp")[1] for n in "abcd"}, {"4"})
+        self.assertNotIn("source_hashes_begun", json.loads(self.read("assets/setup-state.json")))
+        self.write("src/a.cpp", "the player's own")
+        self.assertEqual(self.update(), 1)  # (a real change still stops it)
+        self.assertEqual(self.read("src/a.cpp"), "the player's own")
 
 
 if __name__ == "__main__":
