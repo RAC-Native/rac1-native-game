@@ -752,6 +752,20 @@ its distance to the light (about 8 of the cube's texels): with 0.04 alone a moby
 floor (the round plate under the yellow press in Novalis's neon-lit room) put the whole floor around it
 in its shadow, and the neon tubes there lit nothing on the floor.
 
+**Full** (`g_point_shadows` 2, the preset High; `RAC1_POINT_SHADOWS=2`) acts with [Per-Pixel Lighting](#per-pixel-lighting) and one
+view: without it, or in a split screen, Full is On. It adds:
+
+- The still world (ties, tfrags, shrubs) casts from the emitters and hand-placed lights. Its casters are built for each lamp's own
+  sphere, not from what the camera sees, and drawn into a second cube array once per lamp (`g_lamps`): again only when the camera
+  is less than half as far as when it was drawn, or the level or the level of detail changes. Each frame the kept faces are copied
+  under the mobys'. `RAC1_PT_CACHE=0` draws them every frame, for comparing.
+- The mobys receive the point lights' shadows, and the highlights of the world's polished metals are shadowed too.
+- The cubes' near plane is at 1.2 units instead of 0.3, so a lamp's own head does not put it out; the offset along the surface uses
+  the face's normal, and the shadow fades out where the light grazes the surface.
+
+Cost on the Radeon 890M at 5120 x 1440 in Novalis's neon hall, median of the runs' GPU busy times, against On: 0.4 ms on Vulkan
+(12.0 to 12.4 ms), 0.3 ms on OpenGL (15.3 to 15.5 ms). The second array takes 25 MB of video memory, made when Full is first on.
+
 ## Shadow distance
 
 **Shadow Distance** (Options > Graphics): Low, Medium, High or Maximum, 40, 80 or 140 units or as far
@@ -1188,7 +1202,7 @@ The defaults below are the rows' own (the preset High); with Graphics: Original 
 | Lighting | Low, Medium, High, Original (until the switch Original was the lighting off, now Graphics: Original) | High | the sun shadow maps' resolution (1024, 2048, 4096); Original: the original's lighting and drop shadows, the sun off, the effects kept ([Lighting: Original](#lighting-original)) (`lighting_quality`: 0..2, 3 Original) |
 | Shadow Strength | 50 to 100 % | 70 % | how much of the sun's light a shadow hides (`shadow_strength` in the preferences, item 45 of a save's block) |
 | Shadow Distance | Low, Medium, High, Maximum | Maximum | how far mobys cast sun shadows (40, 80, 140 units, or as far as the cascades reach) |
-| Dynamic Shadows | Off, On | On | point-light cube shadows |
+| Dynamic Shadows | Off, On, Full | Full | point-light cube shadows; Full: the world casts from the lamps too, and the mobys receive (`dynamic_shadows` and `lamp_shadows` in the preferences); see [Point-light shadows](#point-light-shadows) |
 | Secondary Lights | Off, Game's, All | All | Game's: the game's point lights per pixel; All: also automatic emitters and hand-placed lights |
 | Ambient Occlusion | Off, SSAO, SSAO+, HBAO, GTAO, GTAO 1/2, SSAO 1/2, SSAO+ 1/2, HBAO 1/2, MXAO, MXAO 1/2 | MXAO | see [Ambient occlusion](#ambient-occlusion) |
 | AO Intensity | 25 to 125 % | 75 % | the occlusion's darkness: each mode's strength scaled (`ao_intensity` in the preferences, item 47 of a save's block); see [Ambient occlusion](#ambient-occlusion) |

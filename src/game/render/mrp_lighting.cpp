@@ -5,6 +5,7 @@
 #include <game/render/mrp_fx.h>
 #include <game/render/mrp_reflect.h>
 
+#include <game/ovl/frame_stages.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/render/mrp_lod.h>
@@ -91,7 +92,12 @@ constexpr int kSsrColUnit = 27, kSsrDepthUnit = 29;  // the materials' High step
 constexpr int kTilesX = 32, kTilesY = 18;  // (the view's clip square cut into tiles: per tile the lights whose sphere reaches it)
 constexpr int kPtShadows = 4;  // the point lights with a shadow at most (the nearest)
 constexpr int kPtRes = 512;    // their cube faces' resolution
-constexpr float kPtNear = 0.3f;  // (an automatic emitter sits on its lamp's surface: the lamp itself not its occluder)
+// Dynamic Shadows: Full (g_point_shadows 2, issue 238), with Per-Pixel Lighting: the still world casts from the lamps too, and the mobys
+// receive the point lights' shadows. One view only: a split screen's views would take each other's kept cubes, Full is On there
+bool lamp_shadows() { return g_point_shadows >= 2 && g_pixel_light != 0 && g_split_views < 2; }
+// the cubes' near plane: an automatic emitter sits on its lamp's surface, the lamp itself not its occluder (with the world casting the
+// lamp's whole head is left out)
+float pt_near() { return lamp_shadows() ? 1.2f : 0.3f; }
 constexpr int kMaxPts = 96;  // the point lights lit per pixel at most (the shaders' arrays): the game's 8, then the automatic emitters
 // how far toward the sun (from a cascade's centre) the casters reach, units: the light box's near plane, the same for the frame's casters
 // and the added ones (no depth clamp: a far caster the camera sees would cast, one it does not would not - its shadow came and went)
@@ -354,6 +360,7 @@ struct State {
     bool refresh[kCascades] = {};
     uint64_t cache_key = 0;  // (the level, the sun, the LOD, the quality: any change empties the caches)
     uint64_t refreshes = 0, frames_cached = 0, built = 0;
+    GLuint ptex_still = 0;            // the lamps' cubes with the still world alone, copied under the mobys
     GLuint ptex = 0;                  // the point lights' cube shadow maps (a cube map array, kPtShadows cubes)
     glm::vec3 cam{0.0f};
     glm::mat4 view_proj{1.0f};  // the view's world -> clip (the point lights' tiles)
@@ -623,6 +630,8 @@ struct VkLighting {
     int stex_res[kCascades] = {};
     vk::GpuImage ptex{};
     VkImageView ptex_faces[6 * kPtShadows] = {};
+    vk::GpuImage ptex_still{};
+    VkImageView ptex_still_faces[6 * kPtShadows] = {};
     vk::GpuImage tiles{};
     uint64_t ubo_gen = 1;
     uint64_t off_gen = 0;
@@ -693,6 +702,7 @@ void vk_lighting_shutdown() {
         }
         for (int i = 0; i < 6 * kPtShadows; ++i) {
             if (g_vk_sh.ptex_faces[i] != VK_NULL_HANDLE) vkDestroyImageView(dev, g_vk_sh.ptex_faces[i], nullptr);
+            if (g_vk_sh.ptex_still_faces[i] != VK_NULL_HANDLE) vkDestroyImageView(dev, g_vk_sh.ptex_still_faces[i], nullptr);
         }
         for (VkPipeline p : {g_vk_sh.ao_pipe, g_vk_sh.blur_pipe, g_vk_sh.blur_sep_h_pipe, g_vk_sh.blur_sep_v_pipe, g_vk_sh.blur_nd_pipe, g_vk_sh.blur_sep_v_nd_pipe,
                              g_vk_sh.mx_pyr_pipe, g_vk_sh.mx_pipe, g_vk_sh.rays_mask_pipe, g_vk_sh.rays_blur_pipe, g_vk_sh.rays_split_pipe, g_vk_sh.rays_add_pipe}) {
@@ -721,6 +731,7 @@ void vk_lighting_shutdown() {
     vk::destroy_image_now(g_vk_sh.tex);
     for (int k = 0; k < kCascades; ++k) vk::destroy_image_now(g_vk_sh.stex[k]);
     vk::destroy_image_now(g_vk_sh.ptex);
+    vk::destroy_image_now(g_vk_sh.ptex_still);
     vk::destroy_image_now(g_vk_sh.tiles);
     vk::destroy_image_now(g_vk_sh.ao_dtex);
     vk::destroy_image_now(g_vk_sh.ao_atex);
@@ -1056,15 +1067,77 @@ void point_tiles_update() {
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, kTilesX, kTilesY, GL_RGBA_INTEGER, GL_UNSIGNED_INT, m.data());
 }
 
+// orig: (host) (Dynamic Shadows: Full) the lamps' cubes of the still world: drawn once per lamp from casters built for its own
+// sphere (not from what the camera sees), kept while the lamp stays, copied under the mobys every frame. A lamp's entry is its place in
+// `e`, its layers and its casters' view (11 + place). RAC1_PT_CACHE=0: asked and drawn again every frame (testing: the same picture).
+struct LampCubes {
+    struct Entry {
+        glm::vec4 lamp{0.0f};   // position, radius; radius 0: free
+        float dist = 0.0f;      // the camera's distance when drawn (its casters' models are by distance: drawn again when half as far)
+        bool ready = false;     // the still cube holds this lamp's world
+        bool used = false;
+        int waited = 0;         // frames asked for and not built
+    } e[kPtShadows];
+    std::mutex m;               // (`ask` is read on the scene's worker)
+    float ask[kPtShadows][4] = {};
+    int level = -1, lod = -1;
+    uint64_t drawn = 0;
+} g_lamps;
+constexpr int kLampView = 11, kLampWait = 30;
+bool lamp_cache() {
+    static const bool on = std::getenv("RAC1_PT_CACHE") == nullptr || std::atoi(std::getenv("RAC1_PT_CACHE")) != 0;
+    return on;
+}
+// orig: (host) a lamp's entry (-1: none); taken when `take`
+int lamp_entry(const glm::vec4& l, bool take) {
+    for (int j = 0; j < kPtShadows; ++j)
+        if (g_lamps.e[j].lamp.w > 0.0f && g_lamps.e[j].lamp == l) return j;
+    if (!take) return -1;
+    for (int j = 0; j < kPtShadows; ++j)
+        if (!(g_lamps.e[j].lamp.w > 0.0f)) {
+            g_lamps.e[j] = {};
+            g_lamps.e[j].lamp = l;
+            return j;
+        }
+    return -1;
+}
+// orig: (host) the still cubes made: a cube map array as the live one's
+void lamp_cubes_make() {
+    if (vk::is_active()) {
+        if (g_vk_sh.ptex_still.image != VK_NULL_HANDLE) return;
+        vk::create_image(kPtRes, kPtRes, VK_FORMAT_D32_SFLOAT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_DEPTH_BIT,
+                         g_vk_sh.ptex_still, 6 * kPtShadows, VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT, VK_IMAGE_VIEW_TYPE_CUBE_ARRAY);
+        for (int l = 0; l < 6 * kPtShadows; ++l) {
+            VkImageViewCreateInfo vci{};
+            vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+            vci.image = g_vk_sh.ptex_still.image;
+            vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
+            vci.format = VK_FORMAT_D32_SFLOAT;
+            vci.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, static_cast<uint32_t>(l), 1};
+            vkCreateImageView(vk::device(), &vci, nullptr, &g_vk_sh.ptex_still_faces[l]);
+        }
+        for (auto& e : g_lamps.e) e.ready = false;
+    } else if (g_sh.ptex_still == 0) {
+        glGenTextures(1, &g_sh.ptex_still);
+        rac1::prof::gl_track_n(rac1::prof::kGlTexture, 1, &g_sh.ptex_still, "Shadows: point cubes");
+        glBindTexture(kGlCubeMapArray, g_sh.ptex_still);
+        glTexImage3D(kGlCubeMapArray, 0, GL_DEPTH_COMPONENT32F, kPtRes, kPtRes, 6 * kPtShadows, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+        glTexParameteri(kGlCubeMapArray, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(kGlCubeMapArray, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glBindTexture(kGlCubeMapArray, 0);
+        for (auto& e : g_lamps.e) e.ready = false;
+    }
+}
+
 // orig: (host) the point lights' shadows: the nearest lit ones (up to kPtShadows, within the cascades' reach) each drawn into a
-// cube of depth maps (6 views of 90 degrees from the light, near kPtNear, far its radius) with the frame's casters, world and mobys;
+// cube of depth maps (6 views of 90 degrees from the light, near pt_near(), far its radius) with the frame's casters, world and mobys;
 // the light's pt_col.w names its cube (the fragment shader's sh_points compares against it). The shadow pass's framebuffer bound.
 void point_shadows_pass() {
     if (g_point_shadows == 0 || g_lighting_original != 0 || g_modern_points == 0 || g_sh.npts == 0) return;  // (Lighting: Original: none)
     if (vk::is_active()) {
         if (g_vk_sh.ptex.image == VK_NULL_HANDLE) {
             vk::create_image(kPtRes, kPtRes, VK_FORMAT_D32_SFLOAT,
-                             VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                             VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                              VK_IMAGE_ASPECT_DEPTH_BIT, g_vk_sh.ptex, 6 * kPtShadows,
                              VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT, VK_IMAGE_VIEW_TYPE_CUBE_ARRAY);
             VkDevice dev = vk::device();
@@ -1120,6 +1193,12 @@ void point_shadows_pass() {
     static Fading fade[kPtShadows];
     static int nfade = 0;
     constexpr float kStep = 0.125f;  // (8 frames in, 8 out)
+    const bool lamps = lamp_shadows();
+    auto lamp_ready = [](const glm::vec3& q) {
+        for (const auto& e : g_lamps.e)
+            if (e.lamp.w > 0.0f && glm::vec3(e.lamp) == q) return e.ready || e.waited >= kLampWait;
+        return false;
+    };
     if (g_auto_lights != 0) {
         // the wanted: the emitters with a moby part within their reach, by the part's distance over the reach
         std::pair<float, int> want[kMaxPts];
@@ -1143,7 +1222,8 @@ void point_shadows_pass() {
         for (int j = 0; j < nfade; ++j) {
             bool wanted = false;
             for (int w = 0; w < nwant; ++w) wanted = wanted || glm::vec3(g_sh.pt_pos[want[w].second]) == fade[j].pos;
-            fade[j].k = std::clamp(fade[j].k + (wanted ? kStep : -kStep), 0.0f, 1.0f);
+            const bool hold = wanted && lamps && fade[j].k <= kStep && !lamp_ready(fade[j].pos);  // (its still world on its way: no shadow yet)
+            if (!hold) fade[j].k = std::clamp(fade[j].k + (wanted ? kStep : -kStep), 0.0f, 1.0f);
             if (fade[j].k > 0.0f && find(fade[j].pos) >= 0) fade[kept++] = fade[j];
         }
         nfade = std::min(kept, room);  // (a game light taking a cube: the weakest dropped)
@@ -1158,6 +1238,128 @@ void point_shadows_pass() {
         nfade = 0;
     }
     int cube = 0;
+    // the faces the camera can see (their 90-degree pyramid, apex the light, not outside one plane of the view)
+    auto face_seen = [&](const glm::vec3& lp, float r, int f) {
+        const glm::vec3 right = glm::cross(dirs[f], ups[f]);
+        const glm::vec4 c[5] = {g_sh.view_proj * glm::vec4(lp, 1.0f),
+                                g_sh.view_proj * glm::vec4(lp + r * (dirs[f] - right - ups[f]), 1.0f),
+                                g_sh.view_proj * glm::vec4(lp + r * (dirs[f] + right - ups[f]), 1.0f),
+                                g_sh.view_proj * glm::vec4(lp + r * (dirs[f] - right + ups[f]), 1.0f),
+                                g_sh.view_proj * glm::vec4(lp + r * (dirs[f] + right + ups[f]), 1.0f)};
+        for (int a = 0; a < 3; ++a) {
+            int lo = 0, hi = 0;
+            for (const glm::vec4& v : c) {
+                lo += v[a] < -v.w ? 1 : 0;
+                hi += v[a] > v.w ? 1 : 0;
+            }
+            if (lo == 5 || hi == 5) return false;
+        }
+        return true;
+    };
+    int entry_of[kPtShadows];
+    std::fill(std::begin(entry_of), std::end(entry_of), -1);
+    if (lamps) {
+        lamp_cubes_make();
+        const int level = static_cast<int>(draw_lw(0x0015ed84));
+        if (level != g_lamps.level || g_mrp_lod != g_lamps.lod) {  // (another level, or the casters' models changed)
+            for (auto& e : g_lamps.e) e = {};
+            g_lamps.level = level;
+            g_lamps.lod = g_mrp_lod;
+        }
+        for (auto& e : g_lamps.e) e.used = false;
+        for (int pi = 0; pi < npick; ++pi)
+            if (g_sh.pt_slot[pick[pi]] < 0 && (entry_of[pi] = lamp_entry(g_sh.pt_pos[pick[pi]], false)) >= 0) g_lamps.e[entry_of[pi]].used = true;
+        for (auto& e : g_lamps.e)
+            if (!e.used) e = {};
+        for (int pi = 0; pi < npick; ++pi)
+            if (g_sh.pt_slot[pick[pi]] < 0 && entry_of[pi] < 0) entry_of[pi] = lamp_entry(g_sh.pt_pos[pick[pi]], true);
+        if (!vk::is_active()) {
+            glViewport(0, 0, kPtRes, kPtRes);
+            glDepthMask(GL_TRUE);
+            glEnable(GL_DEPTH_TEST);
+            glDepthFunc(GL_LESS);
+        }
+        float ask[kPtShadows][4] = {};
+        for (int j = 0; j < kPtShadows; ++j) {
+            LampCubes::Entry& e = g_lamps.e[j];
+            if (!(e.lamp.w > 0.0f)) continue;
+            const glm::vec3 lp(e.lamp);
+            const float dist = glm::length(lp - g_sh.cam);
+            const float* built = mrp_world_lamp_built(j);
+            const bool here = built[0] == e.lamp.x && built[1] == e.lamp.y && built[2] == e.lamp.z && built[3] == e.lamp.w;
+            const bool nearer = e.ready && dist < 0.5f * e.dist && e.dist > 10.0f;
+            if (here && (!e.ready || nearer || !lamp_cache())) {
+                const glm::mat4 proj = glm::perspective(glm::radians(90.0f), 1.0f, pt_near(), e.lamp.w);
+                if (vk::is_active()) vk::transition_image(vk::cmd(), g_vk_sh.ptex_still, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+                for (int f = 0; f < 6; ++f) {
+                    if (vk::is_active()) {
+                        vk::RenderTarget rt{};
+                        rt.depth_view = g_vk_sh.ptex_still_faces[6 * j + f];
+                        rt.depth_format = VK_FORMAT_D32_SFLOAT;
+                        rt.width = rt.height = kPtRes;
+                        vk::set_viewport(0, 0, kPtRes, kPtRes);
+                        vk::set_scissor(false);
+                        vk::push_target(rt, false, nullptr, true, 1.0f, false, 0);
+                    } else {
+                        glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, g_sh.ptex_still, 0, 6 * j + f);
+                        glClear(GL_DEPTH_BUFFER_BIT);
+                    }
+                    const glm::mat4 vp = proj * glm::lookAt(lp, lp + dirs[f], ups[f]);
+                    mrp_world_draw_casters(glm::value_ptr(vp), kLampView + j);
+                    if (vk::is_active()) vk::pop_target();
+                }
+                e.ready = true;
+                e.dist = dist;
+                e.waited = 0;
+                ++g_lamps.drawn;
+            } else if (!e.ready) {
+                ++e.waited;
+            }
+            if (!e.ready || nearer || !lamp_cache())
+                for (int k = 0; k < 4; ++k) ask[j][k] = e.lamp[k];
+        }
+        {
+            const std::lock_guard<std::mutex> lock(g_lamps.m);
+            std::memcpy(g_lamps.ask, ask, sizeof ask);
+        }
+        // the still cubes copied into the live ones (the faces seen)
+        using PfnCopy = void(APIENTRYP)(GLuint, GLenum, GLint, GLint, GLint, GLint, GLuint, GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei);
+        static const PfnCopy copy = reinterpret_cast<PfnCopy>(glfwGetProcAddress("glCopyImageSubData"));
+        VkImageCopy ics[6 * kPtShadows];
+        uint32_t nics = 0;
+        int at = 0;
+        for (int pi = 0; pi < npick; ++pi) {
+            const glm::vec4& l = g_sh.pt_pos[pick[pi]];
+            if (glm::length(glm::vec3(l) - g_sh.cam) - l.w > g_sh.splits[1]) continue;  // (as below: no cube)
+            const int j = entry_of[pi];
+            if (j >= 0 && g_lamps.e[j].ready)
+                for (int f = 0; f < 6; ++f) {
+                    if (!face_seen(glm::vec3(l), l.w, f)) continue;
+                    if (!vk::is_active()) {
+                        if (copy != nullptr) copy(g_sh.ptex_still, kGlCubeMapArray, 0, 0, 0, 6 * j + f, g_sh.ptex, kGlCubeMapArray, 0, 0, 0, 6 * at + f, kPtRes, kPtRes, 1);
+                        continue;
+                    }
+                    VkImageCopy& ic = ics[nics++];
+                    ic = VkImageCopy{};
+                    ic.srcSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, static_cast<uint32_t>(6 * j + f), 1};
+                    ic.dstSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, static_cast<uint32_t>(6 * at + f), 1};
+                    ic.extent = {static_cast<uint32_t>(kPtRes), static_cast<uint32_t>(kPtRes), 1};
+                }
+            ++at;
+        }
+        if (nics > 0) {
+            vk::end_rendering();
+            vk::transition_image(vk::cmd(), g_vk_sh.ptex_still, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+            vk::transition_image(vk::cmd(), g_vk_sh.ptex, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+            vkCmdCopyImage(vk::cmd(), g_vk_sh.ptex_still.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, g_vk_sh.ptex.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, nics, ics);
+        }
+        static const bool trace = std::getenv("RAC1_LIGHTS_TRACE") != nullptr;
+        static uint64_t said = 0;
+        if (trace && g_lamps.drawn != said) {
+            said = g_lamps.drawn;
+            std::printf("[lamps] frame %llu: %llu still cubes drawn so far, %d lamps\n", static_cast<unsigned long long>(g_sh.frame), static_cast<unsigned long long>(said), npick - game_cubes);
+        }
+    }
     if (!vk::is_active()) {
         glViewport(0, 0, kPtRes, kPtRes);
         glDepthMask(GL_TRUE);
@@ -1171,8 +1373,10 @@ void point_shadows_pass() {
         const glm::vec3 lp(g_sh.pt_pos[i]);
         const float r = g_sh.pt_pos[i].w;
         if (glm::length(lp - g_sh.cam) - r > g_sh.splits[1]) continue;  // (beyond the middle cascade: not worth a cube)
-        const glm::mat4 proj = glm::perspective(glm::radians(90.0f), 1.0f, kPtNear, r);
+        const glm::mat4 proj = glm::perspective(glm::radians(90.0f), 1.0f, pt_near(), r);
         for (int f = 0; f < 6; ++f) {
+            const bool seen = face_seen(lp, r, f);
+            const bool still = entry_of[pi] >= 0 && g_lamps.e[entry_of[pi]].ready && seen;  // (copied: the mobys over it)
             if (vk::is_active()) {
                 vk::RenderTarget rt{};
                 rt.depth_view = g_vk_sh.ptex_faces[6 * cube + f];
@@ -1181,29 +1385,12 @@ void point_shadows_pass() {
                 rt.height = kPtRes;
                 vk::set_viewport(0, 0, kPtRes, kPtRes);
                 vk::set_scissor(false);
-                vk::push_target(rt, false, nullptr, true, 1.0f, false, 0);
+                vk::push_target(rt, false, nullptr, !still, 1.0f, false, 0);
             } else {
                 glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, g_sh.ptex, 0, 6 * cube + f);
-                glClear(GL_DEPTH_BUFFER_BIT);
+                if (!still) glClear(GL_DEPTH_BUFFER_BIT);
             }
-            // cull faces whose 90-degree pyramid (apex lp, base corners at distance r) lies outside a camera frustum plane
-            const glm::vec3 right = glm::cross(dirs[f], ups[f]);
-            glm::vec4 c[5];
-            c[0] = g_sh.view_proj * glm::vec4(lp, 1.0f);
-            c[1] = g_sh.view_proj * glm::vec4(lp + r * (dirs[f] - right - ups[f]), 1.0f);
-            c[2] = g_sh.view_proj * glm::vec4(lp + r * (dirs[f] + right - ups[f]), 1.0f);
-            c[3] = g_sh.view_proj * glm::vec4(lp + r * (dirs[f] - right + ups[f]), 1.0f);
-            c[4] = g_sh.view_proj * glm::vec4(lp + r * (dirs[f] + right + ups[f]), 1.0f);
-            int out_l = 0, out_r = 0, out_b = 0, out_t = 0, out_n = 0, out_f = 0;
-            for (int v = 0; v < 5; ++v) {
-                out_l += c[v].x < -c[v].w ? 1 : 0;
-                out_r += c[v].x >  c[v].w ? 1 : 0;
-                out_b += c[v].y < -c[v].w ? 1 : 0;
-                out_t += c[v].y >  c[v].w ? 1 : 0;
-                out_n += c[v].z < -c[v].w ? 1 : 0;
-                out_f += c[v].z >  c[v].w ? 1 : 0;
-            }
-            if (!(out_l == 5 || out_r == 5 || out_b == 5 || out_t == 5 || out_n == 5 || out_f == 5)) {
+            if (seen) {
                 const glm::mat4 vp = proj * glm::lookAt(lp, lp + dirs[f], ups[f]);
                 if (g_sh.pt_slot[i] >= 0) mrp_world_draw_casters(glm::value_ptr(vp), 3 + g_sh.pt_slot[i]);
                 mrp_moby_draw_casters(glm::value_ptr(vp), glm::value_ptr(g_sh.pt_pos[i]));
@@ -4133,6 +4320,8 @@ namespace {
 void emissive_uniforms(glm::vec4 out[kEmissivePreviewSlot + 1]) {
     for (int i = 0; i <= kEmissivePreviewSlot; ++i) out[i] = glm::vec4(0.0f);
     out[0].x = g_emissive != 0 ? 1.0f : 0.0f;
+    out[0].z = lamp_shadows() ? 0.08f : 0.0f;  // (the mobys read the cubes, off their surface by this)
+    out[0].w = lamp_shadows() ? 1.0f : 0.0f;  // (the world casts from the lamps: a steady normal and no shadow at grazing light)
     out[0].y = static_cast<float>(g_sh.ngame);  // (the mobys' point lights per pixel start after the game's own: sh_points_moby)
     const size_t n = std::min<size_t>(g_emissive_list.size(), kEmissiveSlots);
     for (size_t i = 0; i < n; ++i) {
@@ -4402,6 +4591,12 @@ void mrp_lighting_point_casters(float pts[8][4]) {
         pts[i][2] = draw_lwc1(rec + 0x18);
         pts[i][3] = draw_lwc1(rec + 0x1c);
     }
+}
+
+// orig: (host) see mrp_lighting.h
+void mrp_lighting_lamp_casters(float pts[4][4]) {
+    const std::lock_guard<std::mutex> lock(g_lamps.m);
+    std::memcpy(pts, g_lamps.ask, sizeof g_lamps.ask);
 }
 
 // orig: (host) see mrp_lighting.h
@@ -5583,7 +5778,7 @@ void mrp_lighting_bind_receiver(const ShadowLocs& l, bool sky) {
     }
     glUniform1i(l.debug, g_shadow_debug);
     glUniform1i(l.pt_n, g_modern_points != 0 ? g_sh.npts : -1);
-    glUniform1f(l.pt_near, kPtNear);
+    glUniform1f(l.pt_near, pt_near());
     glUniformMatrix4fv(l.pt_vp, 1, GL_FALSE, glm::value_ptr(g_sh.view_proj));
     if (g_sh.npts > 0) {
         glUniform4fv(l.pt_pos, g_sh.npts, glm::value_ptr(g_sh.pt_pos[0]));
@@ -5661,7 +5856,7 @@ struct ShadowVkUbo {
     glm::vec4 uShTexel_SunK{0.0f, 0.0f, 0.0f, 1.0f};
     glm::vec4 uShKey{0.0f, 0.0f, 0.0f, -1.0f};
     glm::vec4 uShKeyDir_Str{0.0f, 0.0f, 1.0f, 0.0f};
-    glm::vec4 uShPart_Near{1.0f, 1.0f, 1.0f, kPtNear};
+    glm::vec4 uShPart_Near{1.0f, 1.0f, 1.0f, 0.3f};
     glm::vec2 uShProj{1.0f, 1.0f};
     int32_t uShDebug = 0;
     int32_t uPtN = -1;
@@ -5802,7 +5997,7 @@ void receiver_ubo(ShadowVkUbo& ubo, MatTable& table, bool lit_variant) {
     ubo.uShParam = glm::vec4(lit_variant ? 1.0f : static_cast<float>(g_shadow_strength) / 100.0f,
                              g_has_sun.load() ? static_cast<float>(kCascades) : 0.0f, 0.08f, 1.0f);
     ubo.uShTexel_SunK = glm::vec4(g_sh.casc[0].texel, g_sh.casc[1].texel, g_sh.casc[2].texel, g_sh.sun_k);
-    ubo.uShPart_Near = glm::vec4(g_sh.casc[0].part, g_sh.casc[1].part, g_sh.casc[2].part, kPtNear);
+    ubo.uShPart_Near = glm::vec4(g_sh.casc[0].part, g_sh.casc[1].part, g_sh.casc[2].part, pt_near());
     ubo.uShKeyDir_Str = glm::vec4(g_sh.key_dir, static_cast<float>(g_shadow_strength) / 100.0f);
     static const bool share = std::getenv("RAC1_WORLD_SHADOW") != nullptr &&
                               std::strcmp(std::getenv("RAC1_WORLD_SHADOW"), "share") == 0;
