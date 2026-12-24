@@ -10,6 +10,17 @@ What changed in each release. Releases are source only: you build the game with 
   lamp's light no longer goes through walls and furniture. On in the preset High; settings saved before keep On until High is
   chosen again. In split screen it acts as On (#238, #256).
 
+### Setup and updates
+- **The disc image can be gone**: with the image moved or deleted after the first setup, the setup, an update and the launcher's
+  Repair no longer stop with an error (the game does not need it).
+- **A moved or copied game folder** builds again, from its own sources.
+- **A failed update** no longer leaves parts of the new version in the next build, and one interrupted while it copied its files
+  no longer stops the next with "local changes".
+- Windows: a damaged or outdated DLL beside the program is replaced (#251); **Update** in the menu works in a folder with an
+  `&` or parentheses in its path.
+- Linux: the game's folder can be on an exFAT or FAT32 drive.
+- A mod whose `mod.json` had a mistake is on again once it is corrected.
+
 ## 0.9.1
 
 A multiplayer update. 0.9.1 and 0.9.0 players can still play together: a game with a 0.9.0 player in it simply keeps
