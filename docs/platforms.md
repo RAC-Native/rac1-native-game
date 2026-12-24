@@ -48,7 +48,7 @@ compiles one of them. `src/game/` and `runtime/` call the interface and stay sta
 | Backtraces (`EE_BT`) | `engine/src/rac/ps2/ee_memory.cpp` | glibc's `backtrace` | the return addresses (`CaptureStackBackTrace`), for `addr2line` |
 | The console and the timer at start (`process_begin` / `process_end`) | `src/host/orig_main.cpp`'s `main` | nothing | the console's QuickEdit mode off (a click in the console window paused the game) and `timeBeginPeriod(1)` (a sleep wakes up within ~1 ms, not 15.6 ms), both put back at the exit |
 | Thread priority | `src/host/host_priority_{posix,win32}.cpp` | rtkit over D-Bus | `SetThreadPriority` |
-| The disc image's link | the setup, `engine/src/rac/ps2/forms/disc/rac1/disc.cpp` (`RAC1_READ_ISO=1`) | a symbolic link | a link if allowed, else the path in `assets/iso/disc-path.txt` |
+| The disc image's link | the setup, `engine/src/rac/ps2/forms/disc/rac1/disc.cpp` (`RAC1_READ_ISO=1`) | a symbolic link (on an exFAT or FAT32 drive as on Windows) | a link if allowed, else the path in `assets/iso/disc-path.txt` |
 | The disc's extraction | `tools/disc_extract.py` (the setup) | plain files | plain files (no links); a path past 240 characters with the `\\?\` prefix |
 | The data discs (`--data-iso`) | `tools/setup.py`, `assets/data-discs.txt` | plain files, as the disc's | plain files, as the disc's; `setup.cmd` passes `--data-iso` on (a disc image dropped on it is the game's disc) |
 

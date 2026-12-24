@@ -124,7 +124,7 @@ void print_status(const fs::path& root) {
 // image when it is elsewhere (the game reads the disc's files; the image only with RAC1_READ_ISO=1). A file the
 // player put there is never replaced. The other region's link is removed when it is broken; a live one stays (the
 // setup picks among every image in assets/iso/, tools/setup.py pick_discs; disc_path() takes the one the disc's files
-// were extracted from). Where a link cannot be made (Windows, without Developer Mode or the administrator's right),
+// were extracted from). Where a link cannot be made (Windows, without Developer Mode or the administrator's right; an exFAT or FAT32 drive),
 // the image's path goes into assets/iso/disc-path.txt instead, which the setup and RAC1_READ_ISO read
 // (runtime/kernel/disc.cpp).
 bool link_iso(const fs::path& assets, const fs::path& iso, const KnownDisc* disc) {
@@ -145,7 +145,6 @@ bool link_iso(const fs::path& assets, const fs::path& iso, const KnownDisc* disc
     const fs::path path_file = dest.parent_path() / "disc-path.txt";
     fs::create_symlink(target, dest, ec);
     if (ec) {
-#if defined(_WIN32)
         // no link: the path in a text file (UTF-8, the program's code page: its manifest)
         std::ofstream f(path_file, std::ios::binary | std::ios::trunc);
         f << target.string() << "\n";
@@ -153,7 +152,6 @@ bool link_iso(const fs::path& assets, const fs::path& iso, const KnownDisc* disc
             std::cout << "[setup] Your disc image: " << target.string() << " (noted in " << path_file.string() << ")\n";
             return true;
         }
-#endif
         std::cerr << "[setup] Error: cannot create " << dest.string() << ": " << ec.message() << "\n";
         return false;
     }
