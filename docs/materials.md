@@ -55,6 +55,7 @@ sky <r> <g> <b>
 | `water` | strength 1 (0..2) | ripples 1 (0..3) | | a sharp sun / lamp glint, Fresnel, procedural ripples (three crossing wave trains and a fine noise, animated) and, when it rains, rain rings; the reflection is Water Reflections' ([below](#water-reflections)). Added on top of the game's water: its scrolling and its tints are its own. A sea (`surface`) is drawn still, without the game's rise and fall, and opaque where nothing lies under it ([below](#the-water-held-still)) |
 | `mud` | wetness 0.5 (0..1) | drift 1 (0..3) | | a wet glossy sheen and a very slow, viscous drift of the texture |
 | `quicksand` | drift 1 (0..3) | gloss 0.3 (0..1) | | the drift, a dull sheen over a slow relief (lava's normal maps, slower) |
+| `glass` | strength 1 (0..2) | roughness 0.12 (0.03..1) | | mobys only, with [Per-Pixel Lighting](lighting.md#per-pixel-lighting) on: a half-transparent pane reflects the sky and the ground, more at grazing angles, where less is seen through it, and has the sun's glint of that roughness. Texels of full alpha (a frame) or none (a hole) stay as they were |
 | `grass` | height 0.05 (0.01..0.3) | density 18 (2..40) | bend 0.6 (0..2) | Options > Graphics > Grass, tfrag textures only: the blades ([below](#grass)) |
 
 Until the Water row was removed, `water`, `lava` and `quicksand` lines could carry `tint r g b`, `waves <scale> <speed>`, `foam f`
@@ -77,6 +78,9 @@ reflection and a highlight with no colour of their own, strongest at grazing ang
 Each of them has one texture for all its parts, steel, paint and rubber together, so the texel's colour decides: grey is metal, a
 strong colour is lacquered paint, and black, which reflects little, reads as rubber. The ones that were no metal before have a first
 strength of 0: with Per-Pixel Lighting off they are drawn as they always were.
+
+The half-transparent panes, domes and tubes of the levels (Kalebo III's, the gold weapon cases, the lifts, some 35 classes in
+`classes.txt`) are `glass`. Energy, force fields, slime, smoke and splashes have such textures too and are left out.
 
 `leather <roughness> <strength>`, in place of `pixel`, is for one texture that holds hide next to fur and cloth (Ratchet's): with
 Per-Pixel Lighting on, its dark texels of little colour - gloves, boots, straps, belt, the helmet's leather - get a sheen of the

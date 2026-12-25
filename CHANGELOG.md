@@ -12,6 +12,8 @@ What changed in each release. Releases are source only: you build the game with 
   as Clank's does, and their painted parts shine as if lacquered.
 - **Ratchet's gloves, boots, straps and helmet look like leather**: with Per-Pixel Lighting they catch the light, along the creases
   painted on them. His fur and his trousers stay as they were.
+- **Glass looks like glass**: with Per-Pixel Lighting, the domes, the tubes and the panes of the levels (Kalebo III's most of all)
+  reflect the sky, catch the sun and are easier to see at their edges.
 
 ### Settings
 - **A graphics preset keeps its name after an update**: settings saved at Low, Medium or High showed Custom when the new version's

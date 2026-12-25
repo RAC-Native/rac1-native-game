@@ -1898,8 +1898,10 @@ void emis_in_hand() {
                         ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "Grass is Off (Options > Graphics, or the Enhancements tab; Graphics: Original turns it off): the material is not drawn.");
                     else if (e.type == MAT_GRASS && e.kind != 0)
                         ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "Grass grows on tfrag textures only (the terrain).");
-                    else if (g_surface_detail == 0 && e.type < MAT_GRASS)
+                    else if (g_surface_detail == 0 && e.type != MAT_GRASS)
                         ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "Surface Detail is Off: the material is not drawn.");
+                    else if (e.type == rac::look::MAT_GLASS && e.kind != 3)
+                        ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "Glass is for mobys only.");
                 }
                 if (ch) g_light_dirty = true;
             }
