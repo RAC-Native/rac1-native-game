@@ -4389,7 +4389,7 @@ int main(int argc, char** argv) {
                     vs0 = g_vsyncs;
                 }
                 ++frame;
-                rac::crash::set_level(lw(0x0015ed84));
+                rac::crash::set_level(boot_active() ? -1 : lw(0x0015ed84));  // (0 at the title too, where no level is up)
                 rac1::progress::frame(lw(0x0015ed84), boot_active(), exiting);  // (the launcher's progress.json)
                 if (std::getenv("RAC1_CARD_LOG") != nullptr) {  // testing: the memory card's machines and screens as they change
                     uint32_t owned = 0;  // the items owned (0x13d4c0, 0x25 bytes) as a bit mask
