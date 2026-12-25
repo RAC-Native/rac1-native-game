@@ -251,6 +251,9 @@ if(RAC_ENGINE_DIR)
     set(RAC1_ENGINE_ROOT ${RAC_ENGINE_DIR})
 endif()
 set(RAC1_MODEL_LIGHT_GLSL ${RAC1_ENGINE_ROOT}/src/rac/scene/shaders/model_light.glsl)
+# (and the bodies of its module look, read by the same scripts: the occlusion, the sun's rays, the point lights, the materials)
+set(RAC1_LOOK_GLSL ${RAC1_ENGINE_ROOT}/src/rac/look/glsl.h ${RAC1_ENGINE_ROOT}/src/rac/look/light_glsl.h
+    ${RAC1_ENGINE_ROOT}/src/rac/look/material_glsl.h ${RAC1_ENGINE_ROOT}/src/rac/look/look_glsl.py)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${RAC1_MODEL_LIGHT_GLSL})
 file(READ ${RAC1_MODEL_LIGHT_GLSL} _rac1_model_light)
 file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/generated_glsl/model_light_glsl.inc CONTENT "R\"GLSL(@_rac1_model_light@)GLSL\"\n" @ONLY)
@@ -361,7 +364,7 @@ if(Python3_Interpreter_FOUND)
         OUTPUT ${RAC1_VK_SHADERS_CPP} ${RAC1_VK_SHADERS_DIR}/runtime/vk/vk_shaders.h
         COMMAND ${CMAKE_COMMAND} -E env RAC_ENGINE_DIR=${_rac1_engine_root} ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/gen_vk_shaders.py ${RAC1_VK_SHADERS_DIR} "${_rac1_vk_compiler}"
         DEPENDS ${CMAKE_SOURCE_DIR}/tools/gen_vk_shaders.py ${CMAKE_SOURCE_DIR}/src/game/render/mrp_materials_glsl.inc ${_rac1_engine_root}/src/rac/fur/shells.h ${CMAKE_SOURCE_DIR}/src/game/render/mrp_pixel_light_glsl.inc ${RAC1_MODEL_LIGHT_GLSL}
-                ${_rac1_engine_root}/src/rac/look/glsl.h ${_rac1_engine_root}/src/rac/look/look_glsl.py
+                ${RAC1_LOOK_GLSL}
                 ${RAC1_VK_COMPILER_STAMP}
         COMMENT "Vulkan shaders (tools/gen_vk_shaders.py)"
         VERBATIM)
@@ -421,7 +424,7 @@ if(APPLE)
         OUTPUT ${RAC1_MTL_SHADERS_INC} ${RAC1_MTL_SHADERS_DIR}/mtl_shader_table.inc
         COMMAND ${CMAKE_COMMAND} -E env RAC_ENGINE_DIR=${_rac1_engine_root} ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/gen_metal_shaders.py ${RAC1_MTL_SHADERS_DIR} ${RAC1_GLSLC_ONLY} ${RAC1_SPIRV_CROSS}
         DEPENDS ${CMAKE_SOURCE_DIR}/tools/gen_metal_shaders.py ${CMAKE_SOURCE_DIR}/tools/gen_vk_shaders.py
-                ${CMAKE_SOURCE_DIR}/src/game/render/mrp_materials_glsl.inc ${_rac1_engine_root}/src/rac/fur/shells.h ${CMAKE_SOURCE_DIR}/src/game/render/mrp_pixel_light_glsl.inc ${RAC1_MODEL_LIGHT_GLSL}
+                ${CMAKE_SOURCE_DIR}/src/game/render/mrp_materials_glsl.inc ${_rac1_engine_root}/src/rac/fur/shells.h ${CMAKE_SOURCE_DIR}/src/game/render/mrp_pixel_light_glsl.inc ${RAC1_MODEL_LIGHT_GLSL} ${RAC1_LOOK_GLSL}
         COMMENT "Metal shaders (tools/gen_metal_shaders.py)"
         VERBATIM)
     # (on macOS the Vulkan renderer's code runs on Metal: runtime/mtl/vk_on_metal.mm, compiled in the engine's rac_vk in place
@@ -452,7 +455,7 @@ if(RAC_KNOB_VK_D3D12)
     endif()
     rac_vk_d3d12_shaders(rac1_runtime SCRIPT ${CMAKE_SOURCE_DIR}/tools/gen_d3d12_shaders.py
         DEPENDS ${CMAKE_SOURCE_DIR}/tools/gen_vk_shaders.py ${CMAKE_SOURCE_DIR}/tools/gen_metal_shaders.py
-                ${CMAKE_SOURCE_DIR}/src/game/render/mrp_materials_glsl.inc ${_rac1_engine_root}/src/rac/fur/shells.h ${CMAKE_SOURCE_DIR}/src/game/render/mrp_pixel_light_glsl.inc ${RAC1_MODEL_LIGHT_GLSL}
+                ${CMAKE_SOURCE_DIR}/src/game/render/mrp_materials_glsl.inc ${_rac1_engine_root}/src/rac/fur/shells.h ${CMAKE_SOURCE_DIR}/src/game/render/mrp_pixel_light_glsl.inc ${RAC1_MODEL_LIGHT_GLSL} ${RAC1_LOOK_GLSL}
         DXC_HINTS ${CMAKE_SOURCE_DIR}/.toolchain/dxc/bin/x64
         ${_rac1_d3d12_required})
     target_compile_definitions(rac1_runtime PUBLIC RAC1_HAVE_D3D12=1)

@@ -1386,7 +1386,7 @@ void main() {
 
 // the GS's texture functions and alpha test (as runtime/gs/gs_draw.cpp's), the texture level by the
 // GS's rule from Q (TEX1 LCM / L / K, MXL) or the GPU's trilinear choice over every mip
-const char* kFs = R"(#version 460 core
+const std::string kFsText = R"(#version 460 core
 noperspective in vec4 vColor;
 noperspective in vec3 vStq;
 noperspective in float vFog;
@@ -1416,7 +1416,7 @@ uniform int uTme, uAte, uAtst, uAref, uAfail, uMipMode, uShade, uFge;
 // drawn twice: 0 the colour (no Z writes), 1 the Z (colour masked), each pass keeping the pixels the GS writes that buffer for
 uniform int uPass;
 uniform vec3 uFogCol;    // FOGCOL (the GS register), 0..1
-)" RAC1_SHADOW_FS R"(
+)" + mrp_shadow_fs() + R"(
 #ifdef SH_PIXEL
 )"
 // (the lights per pixel, Options > Graphics > Per-Pixel Lighting: the engine's src/rac/scene/shaders/model_light.glsl, made a string by
@@ -1517,6 +1517,7 @@ void main() {
 #endif
 }
 )";
+const char* const kFs = kFsText.c_str();
 
 GLuint g_prog = 0, g_tf_prog = 0;
 // the modern lighting's variant (SH_SPLIT: the colour without the key light too, a varying more): only while the lighting is

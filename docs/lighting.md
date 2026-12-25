@@ -717,7 +717,7 @@ when a cascade is about to need them: when its slack is running out given the ca
    [How a level is analysed](#the-automatic-emitters-our-choice). Per frame, the ones within 60
    units are used, nearest first, faded in and out at the edges of that range so they do not pop.
 
-**Shading** (`sh_points` in the shader code of `mrp_lighting.h`): each light adds
+**Shading** (`sh_points` in the engine's `rac/look/light_glsl.h`): each light adds
 `colour * max(N · L, 0) * (1 - d / r) * 0.5 * shadow` to the pixel, with N the flat face normal from
 derivatives. A light per object class can be aimed down (`emit`'s last value, below): its falloff then
 becomes `(1 - d / r)^2` times the cosine of the angle below the light, mixed in by that share, so a
@@ -725,7 +725,7 @@ ceiling fixture lights a pool on the floor under it and not the ceiling around i
 
 **Mobys** (#110: Ratchet, and every other moby, were not lit by our lights) keep the game's own 8 lights per vertex, as in the
 original (the skinning's record), and take ours per pixel: the lights placed by hand, per class, the plasma beams and the automatic
-emitters (`sh_points_moby` in `mrp_materials_glsl.inc`, the mobys' lighting variant, OpenGL and Vulkan). The list's first entries are
+emitters (`sh_points_moby` in the engine's `rac/look/light_glsl.h`, the mobys' lighting variant, OpenGL and Vulkan). The list's first entries are
 the game's own lights; their count goes to the shader in `uEmis[0].y` and they are skipped there, so no light is added twice. The
 same falloff and aim as the world's, the flat face normal, no cube shadows (a moby casts into the cubes: it would shadow itself).
 
@@ -999,7 +999,7 @@ part of the original. The editor is in the debug menu (Lights tab), so it needs 
   `sun_rays off` for no [sun rays](#sun-rays) on the level, `sun_rays_strength <0..2>` for their strength there and `particles <kind> <density> ...` for the level's
   [ambient particles](particles.md#a-levels-lines), with `#` for comments. Saving from the editor keeps the file's
   own comment lines and its lines' order (an entry is written where its line was, the ones added
-  after the last line), and writes the numbers it read unchanged: the game's thread rounds toward
+  after the last line), leaves every line nobody edited as it is, and writes the numbers it read unchanged: the game's thread rounds toward
   zero (the EE's mode), so the file is read and written rounding to nearest (`ps2fpu::NearestScope`);
   until 0.5.0 each Save took one unit off the last digit of a number that is not exact in binary
   (`0.800` read and written five times came back `0.795`).

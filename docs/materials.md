@@ -7,9 +7,11 @@ ripple in the rain; water gets a sun glint, Fresnel and moving ripples over the 
 animation; lava glows, pulses and flows slowly; mud and quicksand drift. It is our art, data only: the
 game's state is never touched, and with Surface Detail Off (the default) nothing of it is drawn.
 
-The code: the materials' list and the shaders' uniforms in `src/game/render/mrp_lighting.cpp`, the
-GLSL in `src/game/render/mrp_materials_glsl.inc` (one text for OpenGL and, read by
-`tools/gen_vk_shaders.py`, for Vulkan), the slots in the world's and the mobys' draws in
+The code: the materials are the engine's (its `src/rac/look/`, shared with RAC3): their lines in
+`look.h`, the shaders' table in `material_table.h`, the GLSL in `material_glsl.h` (one text for
+OpenGL and, read by `tools/gen_vk_shaders.py`, for Vulkan). Ours: `src/game/render/mrp_lighting.cpp`
+(`material_uniforms`, `mrp_shadow_fs`), the water's reflection and the grass shells' vertices in
+`src/game/render/mrp_materials_glsl.inc`, the slots in the world's and the mobys' draws in
 `mrp_world_renderer.cpp` and `mrp_moby_renderer.cpp`.
 
 ## Surface Detail
