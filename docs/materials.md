@@ -34,7 +34,7 @@ It works only with Graphics: Enhanced (Options > Graphics), like the rest of the
 In the level's light file (`data/lights/level<N>.txt`):
 
 ```
-material <tfrag|tie|shrub|moby|surface> <class> tex <n> <type> [a] [b] [c] [pixel <roughness> <strength> [lacquer]] [glow <strength> [threshold]]
+material <tfrag|tie|shrub|moby|surface> <class> tex <n> <type> [a] [b] [c] [pixel <roughness> <strength> [lacquer] | leather <roughness> <strength>] [glow <strength> [threshold]]
 rain on
 sky <r> <g> <b>
 ```
@@ -77,6 +77,12 @@ reflection and a highlight with no colour of their own, strongest at grazing ang
 Each of them has one texture for all its parts, steel, paint and rubber together, so the texel's colour decides: grey is metal, a
 strong colour is lacquered paint, and black, which reflects little, reads as rubber. The ones that were no metal before have a first
 strength of 0: with Per-Pixel Lighting off they are drawn as they always were.
+
+`leather <roughness> <strength>`, in place of `pixel`, is for one texture that holds hide next to fur and cloth (Ratchet's): with
+Per-Pixel Lighting on, its dark texels of little colour - gloves, boots, straps, belt, the helmet's leather - get a sheen of the
+light's own colour, wider toward the edges and broken up by the creases painted in the texture. The rest of the texture keeps the
+line's first two numbers, and so does all of it with Per-Pixel Lighting off. Texels near black (a pupil, a deep shade) are left out.
+Ratchet's body and helmet (moby 0, textures 0 and 2) have it, on Veldin's own lines too.
 
 A texture is either emissive or one material: one line per texture. A material (not lava, emissive by itself) can **glow** besides:
 `glow <strength> [threshold]` at the end of its line is an [emissive](lighting.md#emissive-surfaces) strength and threshold on the same

@@ -10,6 +10,8 @@ What changed in each release. Releases are source only: you build the game with 
   lamp's light no longer goes through walls and furniture. On in the preset High. In split screen it acts as On (#238, #256).
 - **Metal and paint on the wrench, the weapons and the gadgets**: with Per-Pixel Lighting, their steel mirrors the sky and the ground,
   as Clank's does, and their painted parts shine as if lacquered.
+- **Ratchet's gloves, boots, straps and helmet look like leather**: with Per-Pixel Lighting they catch the light, along the creases
+  painted on them. His fur and his trousers stay as they were.
 
 ### Settings
 - **A graphics preset keeps its name after an update**: settings saved at Low, Medium or High showed Custom when the new version's
