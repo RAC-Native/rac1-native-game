@@ -554,7 +554,7 @@ constexpr const char* SPEED_TEXTS[][2] = {
     {"Game Speed", "Slows the game while you play, never the menus. Not while playing online."},
     {"Game Speed", "Slows the game while you play, never the menus. Not while playing online."},
     {"Vitesse du jeu", "Ralentit le jeu quand tu joues, pas les menus. Sans effet en ligne."},
-    {"Spieltempo", "Macht das Spiel langsamer, nicht die Men\x9as. Nicht im Online-Spiel."},
+    {"Spieltempo", "Macht das Spiel langsamer, nicht die Men\xa7s. Nicht im Online-Spiel."},
     {"Velocidad", "Hace el juego m\x84s lento, no los men\xa4s. Sin efecto al jugar en l\x94nea."},
     {"Velocit\x85 di gioco", "Rallenta il gioco mentre giochi, non i menu. Non vale quando giochi online."},
 };
