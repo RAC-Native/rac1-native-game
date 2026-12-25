@@ -586,18 +586,27 @@ void main() {
         return;
     }
 #endif
-    float as = min(o.a * (255.0 / 128.0), 1.0);
+    float as = min(o.a * (255.0 / 128.0), 1.0), aw = as;
     uint bk = (fl >> 24) & 3u;
+    // (Reactive Water, mrp_waves.h: flag 28 a sea that shows the waves, 29 one the GS blends by a fixed alpha - FOGCOL's top byte - and
+    // not its texture's, 30 one of its class's several layers)
+    bool wave = ((fl >> 28) & 1u) != 0u, fixa = ((fl >> 29) & 1u) != 0u;
+    if (fixa) as = min(float(vTex.w >> 24) / 128.0, 1.0);
+    if (wave && ((fl >> 30) & 1u) != 0u) wv_layer();
     if (bk == 1u || bk == 2u) {
         vec3 pm = o.rgb * as;
         if (bk == 2u && wat && sm_w_open > 0.0) {  /* (Surface Detail's water standing for what lies under it: over its own average) */
             pm += clamp(o.rgb + dav, 0.0, 1.0) * ((1.0 - as) * sm_w_open);
             as += (1.0 - as) * sm_w_open;
         }
-        if (bk == 2u && wat) wv_over(pm, as);  /* (Reactive Water: less of what lies under at a flat angle, and that bent) */
-        FragColor = vec4(pm, as);
+        float whole = 1.0;
+        if (wave && bk == 2u) wv_over(pm, as);  /* (what lies under less at a flat angle, and bent; the waves' own light) */
+        else if (wave) wv_over(pm, whole);      /* (added to the picture: the light alone) */
+        FragColor = vec4(pm, fixa ? aw : as);
         FragFactor = vec4(bk == 1u ? 1.0 : 1.0 - as);
     } else {
+        float whole = 1.0;
+        if (wave) wv_over(o.rgb, whole);
         FragColor = vec4(o.rgb, as);
         FragFactor = vec4(0.0);
     }

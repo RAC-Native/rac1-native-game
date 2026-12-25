@@ -469,6 +469,14 @@ the water of the Insomniac Museum in Ratchet & Clank 2; the formula is written a
   moon, in the colour of the sky or of the light there and never darker than a night's shine; foam in patches where a wave is steep (a
   splash, a fast walk); and, for the glints and reflections, slopes up to 2.5 times as steep around Ratchet, back to their own some
   10 units away. One value moves all three: `RAC1_REACTIVE_WATER_STRENGTH` in percent (100), also in the debug menu.
+- **On every tagged sea, however the GS blends it.** Pokitaru's class 1111 is blended by its texture's alpha (ALPHA 0x44); the
+  oceans and rivers (Rilgar's harbour and canals, Novalis's, Hoven's) by a fixed one (0x64), through the GS's own blend state. The
+  first version put the light, the foam and the bent bottom on the 0x44 seas alone, so at Rilgar only the glints moved. With the
+  option on, a 0x64 sea is composed in the shader too (flags 28 and 29 of `kV7Fs`, the alpha in FOGCOL's top byte): the same picture
+  to 1 of 255. A class with several tagged textures over one another (the canals' and the rivers' two layers) gives each a part of the
+  light and leaves the bottom unbent (flag 30). Other blends keep the GS's state, without waves.
+- **Ratchet is always a body**, drawn or not: falling in, he was missing from the drawn mobys for some nine frames just at the surface,
+  and his splash with him. The others go on from their last place when they are not seen for up to 30 frames.
 - **Drawing only.** It reads the drawing's copy of the frame and writes nothing the game reads: `RAC1_RAMHASH` is the same, and online
   each player sees their own ripples. In split screen the waves are around the first view's player.
 - **Off** nothing is read, made or uploaded, and the shader's new terms are behind a 0: the pictures are the same.

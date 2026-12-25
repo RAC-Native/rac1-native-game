@@ -58,6 +58,8 @@ struct Waves {
     uint64_t frame = ~0ull;  // the game frame the waves are at
     bool fresh = false;      // moved since they were sent
     int moving = 0;
+    // (the hero as last drawn: his sphere's middle over his place, its radius; 0: not drawn yet)
+    float hero_off[3] = {}, hero_radius = 0.0f;
     float cpu_ms = 0.0f;
 
     GLuint gl_tex = 0;
@@ -84,6 +86,26 @@ glm::vec3 middle() {
 void move_bodies(Waves& S) {
     static std::vector<MobySphere> mobys;
     mrp_moby_drawn_spheres(mobys);
+    // (the hero is always a body, drawn or not: in a fall he was missing from the drawn mobys for some frames just as he met the water,
+    // and in first person he is never there. Then where the game has him, his sphere as when he was last drawn)
+    const uint32_t hero = hero_view().moby;
+    const float at[3] = {draw_lwc1(hero_view().pos.ee_addr()), draw_lwc1(hero_view().pos.y.ee_addr()), draw_lwc1(hero_view().pos.z.ee_addr())};
+    bool drawn = false;
+    for (const MobySphere& b : mobys) {
+        if (b.moby != hero || !(b.radius > 0.05f) || b.radius > kBiggest) continue;
+        drawn = true;
+        S.hero_radius = b.radius;
+        for (int k = 0; k < 3; ++k) S.hero_off[k] = std::clamp(b.centre[k] - at[k], -2.0f, 2.0f);
+        break;
+    }
+    if (!drawn && hero != 0 && S.hero_radius > 0.0f) {
+        MobySphere b;
+        b.moby = hero;
+        b.class_id = 0;
+        b.radius = S.hero_radius;
+        for (int k = 0; k < 3; ++k) b.centre[k] = at[k] + S.hero_off[k];
+        mobys.push_back(b);
+    }
     S.moving = 0;
     S.bodies.begin();
     for (const MobySphere& b : mobys) {
@@ -97,7 +119,8 @@ void move_bodies(Waves& S) {
         const float half = std::max(0.8f * b.radius - q.radius, 0.0f);
         q.z0 = b.centre[2] - half;
         q.z1 = b.centre[2] + half;
-        const uint64_t key = static_cast<uint64_t>(b.moby) << 16 | static_cast<uint16_t>(b.class_id);
+        // (the hero one body whatever he is drawn as)
+        const uint64_t key = b.moby == hero ? ~0ull : static_cast<uint64_t>(b.moby) << 16 | static_cast<uint16_t>(b.class_id);
         float level = 0.0f;
         if (S.water.level(q.x, q.y, b.centre[2], b.radius + 4.0f, &level)) {
             S.bodies.move(S.waves, key, q, level);
@@ -256,6 +279,7 @@ void mrp_waves_level_reset() {
     s->water.clear();
     s->waves.reset();
     s->bodies.clear();
+    s->hero_radius = 0.0f;
     s->on = false;
     s->frame = ~0ull;
 }
