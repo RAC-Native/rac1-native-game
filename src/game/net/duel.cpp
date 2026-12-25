@@ -24,13 +24,15 @@ namespace rac1::mp::duel {
 Rules rules;
 namespace {
 constexpr uint32_t kPlayerHits = 0x01b30000u;  // (a hit record's kinds: the player's attacks, sdk/rac1_mod.h RAC1_HIT_PLAYER)
-constexpr uint32_t kHurtsHero = 1u;            // (... what already hurts a hero: the original's business)
+constexpr uint32_t kHurtsHero = 1u;            // (... what already hurts a hero: the original's business, but for the Blaster's shot)
+constexpr int kBlasterShot = 0x131;            // (its record has that kind too, and as the original reads it takes no nanotech)
 constexpr size_t kMostShots = 32;
 
 struct Shot {
     uint32_t moby, cls, player, seen;
 };
 std::vector<Shot> shots;                 // the shots in flight and whose they are
+int updating = 0;                        // the class of the moby whose update runs (route)
 uint32_t tick = 0;                       // the duel's own count (the shots' `seen`)
 uint32_t level = 0;                      // the level it is fought on
 uint32_t fallen = 0;                     // the players lost since the last tick (bits)
@@ -41,7 +43,7 @@ std::array<uint32_t, kMax> answering{};  // Select + a button held since before 
 
 // the weapons' mobys that leave the hand: the Blaster's shot, the Devastator's rocket, the Bomb Glove's bomb, the Mine Glove's
 // mine, the Drone Device's drones, the Glove of Doom's agents (the hand's own mobys and the Visibomb are routed already)
-bool shot_class(int cls) { return cls == 0x131 || cls == 0x99 || cls == 0x79 || cls == 0x4a || cls == 479 || cls == 0xe6; }
+bool shot_class(int cls) { return cls == kBlasterShot || cls == 0x99 || cls == 0x79 || cls == 0x4a || cls == 479 || cls == 0xe6; }
 
 // testing: RAC1_MULTIHERO_DUEL_TRIALS=<by>:<item>:<how>@<distance>[/<health>[/<side>]][,...], on every machine alike. Once the fight is on, one trial
 // after the other, kTrial ticks each, none begun while a player is down: both heroes put face to face at that distance where
@@ -153,7 +155,7 @@ void trial_input(int n, uint8_t* packet) {
 }
 
 bool on_hit(uint32_t target, uint32_t kinds, float strength) {
-    if (!rules.fighting() || !(kinds & kPlayerHits) || (kinds & kHurtsHero)) return false;
+    if (!rules.fighting() || !(kinds & kPlayerHits) || ((kinds & kHurtsHero) && updating != kBlasterShot)) return false;
     const int by = race::actor(), on = players_hero_in_context(target);
     if (on != 0 && trial_on())
         std::printf("[duel] trial tick %u: player %d touches player %d, kinds %08x strength %.2f\n", trial_tick, by, on, kinds, strength);
@@ -301,6 +303,7 @@ void replay(unsigned long long since_place) {
 }
 
 int route(uint32_t m, int cls) {
+    updating = cls;
     if (!rules.fighting() || !shot_class(cls)) return 0;
     for (Shot& s : shots)
         if (s.moby == m && s.cls == uint32_t(cls) && players_placed(int(s.player))) {
