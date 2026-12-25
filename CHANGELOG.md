@@ -5,6 +5,10 @@ What changed in each release. Releases are source only: you build the game with 
 
 ## Unreleased
 
+### Mods
+- **A mod can borrow a texture from another Ratchet & Clank game** you have installed: it is read from your own disc of that game, and the mod
+  holds no picture. Without that game, Options > Mods says what the mod needs.
+
 ### Graphics
 - **Dynamic Shadows: Full**: with Per-Pixel Lighting, objects cast shadows from the lamps too, and characters receive them, so a
   lamp's light no longer goes through walls and furniture. On in the preset High. In split screen it acts as On (#238, #256).

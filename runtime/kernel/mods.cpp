@@ -1,5 +1,6 @@
 // See mods.h.
 #include "mods.h"
+#include "mods_borrow.h"
 
 #include <io/asset_paths.h>
 #include <platform/platform.h>
@@ -28,6 +29,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <sstream>
 
 namespace rac1 {
@@ -128,6 +130,7 @@ bool mods_manifest_read(ModInfo& m) {
     m.description = field(j, "description", "", 200);
     const auto p = j.find("priority");
     if (p != j.end() && p->is_number_integer()) m.priority = static_cast<int>(std::clamp<int64_t>(p->get<int64_t>(), -1000000, 1000000));
+    if (j.contains("borrows") && !mods_borrow_manifest(ss.str(), m)) return false;
     // a level mod (docs/mods.md, "Level mods")
     if (field(j, "kind", "", 16) == "level") {
         m.level = true;
@@ -270,6 +273,11 @@ void mods_start(bool headless) {
         if (a.priority != b.priority) return a.priority > b.priority;
         return a.folder < b.folder;
     });
+    // what they borrow from the player's other games: before the rest, which is only for the mods that stay on
+    if (std::any_of(g_mods.begin(), g_mods.end(), [](const ModInfo& m) { return m.active && m.borrows; })) {
+        const std::filesystem::path data = platform::data_dir();
+        mods_borrow(g_mods, data.empty() ? data : data / "borrowed");
+    }
     // the level mods: on only with their build (the setup's), each on a host level slot of its own
     int next_slot = kFirstLevelSlot;
     std::map<std::string, std::string> ids;  // level.id -> the folder that has it
@@ -310,7 +318,7 @@ void mods_start(bool headless) {
         std::printf("[mods] %s: \"%s\" %s by %s, priority %d, %zu disc files, %zu textures%s: %s\n", m.folder.c_str(), m.name.c_str(),
                     m.version.empty() ? "-" : m.version.c_str(), m.author.empty() ? "-" : m.author.c_str(), m.priority, m.disc_files, m.textures,
                     m.code ? ", contains code" : "",
-                    m.active ? "on" : (m.error.empty() ? (m.level_wait.empty() && m.code_wait.empty() ? "off" : "not loaded") : "not loaded"));
+                    m.active ? "on" : (m.error.empty() ? (m.level_wait.empty() && m.code_wait.empty() && m.borrow_wait.empty() ? "off" : "not loaded") : "not loaded"));
     for (const ModInfo& m : g_mods)
         if (!m.code_wait.empty()) std::fprintf(stderr, "[mods] %s: its code is not loaded: %s\n", m.folder.c_str(), m.code_wait.c_str());
     for (const ModInfo& m : g_mods) {
@@ -352,7 +360,7 @@ void mods_set_enabled(size_t i, bool on) {
 // orig: (none) — enhancement (mods.h)
 bool mods_restart_pending() {
     for (const ModInfo& m : g_mods)
-        if (m.error.empty() && m.level_wait.empty() && m.code_wait.empty() && m.enabled != m.active) return true;
+        if (m.error.empty() && m.level_wait.empty() && m.code_wait.empty() && m.borrow_wait.empty() && m.enabled != m.active) return true;
     return false;
 }
 
@@ -369,6 +377,23 @@ std::vector<std::pair<std::string, std::filesystem::path>> mods_files(const char
     std::vector<std::pair<std::string, std::filesystem::path>> out;
     if (!mods_on()) return out;  // (no mod on: nothing mounted, and the mounts are made only once the mods on are known)
     for (auto& [rel, r] : content().list(sub)) out.emplace_back(rel, r.path);
+    return out;
+}
+
+// orig: (none) — enhancement (mods.h)
+std::vector<BorrowedTexture> mods_borrowed_textures() {
+    std::vector<BorrowedTexture> out;
+    if (std::none_of(g_mods.begin(), g_mods.end(), [](const ModInfo& m) { return m.active && !m.borrowed.empty(); })) return out;
+    std::set<uint64_t> taken;
+    for (const ModInfo& m : g_mods) {
+        if (!m.active) continue;
+        for (const auto& [rel, path] : files_under(m.dir / "textures")) {
+            const std::string stem = path.stem().string();
+            if (stem.size() == 16 && stem.find_first_not_of("0123456789abcdefABCDEF") == std::string::npos) taken.insert(std::strtoull(stem.c_str(), nullptr, 16));
+        }
+        for (const BorrowedTexture& b : m.borrowed)
+            if (taken.insert(b.hash).second) out.push_back(b);
+    }
     return out;
 }
 
