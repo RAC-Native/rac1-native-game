@@ -1797,7 +1797,7 @@ void main() {
 
 // the effects' fragment shader (the GS's texture lookup, texture function, fog, alpha test, blending) with the program's fog - its
 // clamp per pixel - and, with the modern lighting, the sun's shadows, the point lights and the emissive surfaces
-const char* kV7Fs = R"(#version 460 core
+const std::string kV7FsText = R"(#version 460 core
 #define SH_SPLIT 1
 smooth in vec3 vStq;
 noperspective in vec4 vColor;
@@ -1809,7 +1809,7 @@ flat in uint vEmis;
 uniform sampler2DArray uAtlas;
 uniform int uShade;
 uniform int uPass;
-)" RAC1_SHADOW_FS R"(
+)" + mrp_shadow_fs() + R"(
 layout(location = 0, index = 0) out vec4 FragColor;
 layout(location = 0, index = 1) out vec4 FragFactor;
 ivec2 wrapc(ivec2 c, ivec2 sz, bool rs, bool rt) {
@@ -1898,6 +1898,7 @@ void main() {
     }
 }
 )";
+const char* const kV7Fs = kV7FsText.c_str();
 
 GLuint g7_prog = 0, g7_vao = 0, g7_vbo = 0;
 GLint g7_loc_vp = -1, g7_loc_atlas = -1, g7_loc_shade = -1, g7_loc_pass = -1;
