@@ -257,7 +257,7 @@ std::atomic<bool> g_sun_known{false};
 // what the level's light file and the one for every level say (our data: data/lights/levelNN.txt, classes.txt): the sun's own direction,
 // the Sun Rays' strength on this level, the lights, the materials, the particles... and what the debug menu edits
 rac::look::Look g_look;
-rac::look::Sun& g_sun_file = g_look.sun;
+rac::look::SunTurn& g_sun_file = g_look.sun;
 bool& g_sun_rays_off = g_look.sun_rays_off;
 float& g_sun_rays_strength = g_look.sun_rays_strength;
 bool g_sun_snap = false;  // (the editor changed it: the sun turned at once, not a degree a frame)
