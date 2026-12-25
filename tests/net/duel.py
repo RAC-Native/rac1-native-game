@@ -226,12 +226,26 @@ def no_duel(args, name, mode):
     return [(args.root / f"{name}-single-new" / "log").read_text(errors="replace")], bad
 
 
+def arena(args, name, mode):
+    """A level mod (Daino's Arena) with its code on both machines: together in it, a duel; "far": the guest comes from another level;
+    "challenge": the mod's own challenge 0 running (its test hook starts it, at the plugin's frame 420 of each machine)."""
+    assert args.mods, "--mods required"
+    options = [dict(GOTO="night-arena@100"), dict(GOTO="1@100" if "far" in name else "night-arena@100")]
+    common = dict(FIGHT, MODS=1, MOD_CODE=1, MODS_DIR=args.mods.resolve(strict=True), MULTIHERO_DUEL_TRIALS=",".join(["1:8:s@1.6/1"] * 5),
+                  WINDOW="1280x720", SHOTS="2400,3400,3800,5000,6500")
+    if "challenge" in name:
+        common["MOD_TEST"] = "arena_hub0"
+    logs = run(args, name, mode, options, common, end=9000)
+    return logs, have(logs, "player 2 placed:", "[duel] phase 4 winner 1 score 5 0")
+
+
 # (cases whose machines rightly tell different things: judged by the case itself)
 APART = ("quit-host", "quit-guest", "third", "resync")
 CASES = {**{n: invite for n in ("ask-host", "ask-guest", "ask-host-declined", "ask-guest-declined", "ask-host-none", "ask-guest-none")},
          "alone": alone, **{n: weapon for n in WEAPONS}, "score-host": score, "score-guest": score, "falls": falls, "draw": falls,
          "both-down": both_down, "both-down-die": both_down, "again-host": again, "again-guest": again, "quit-host": quits, "quit-guest": quits,
-         "third": third, "resync": resync, "no-duel": no_duel}
+         "third": third, "resync": resync, "no-duel": no_duel,
+         **{n: arena for n in ("arena", "arena-far", "arena-challenge")}}
 
 
 def main():
@@ -239,7 +253,8 @@ def main():
     parser.add_argument("game", type=Path)
     parser.add_argument("assets", type=Path)
     parser.add_argument("root", type=Path)
-    parser.add_argument("cases", nargs="*", default=[c for c in CASES if c != "no-duel"])
+    parser.add_argument("cases", nargs="*", default=[c for c in CASES if c != "no-duel" and "arena" not in c])
+    parser.add_argument("--mods", type=Path, help="arena: the mods folder (its composed data in <assets>/generated/mods)")
     parser.add_argument("--baseline", type=Path, help="no-duel: the build to compare with")
     parser.add_argument("--mode", choices=["coop", "shared", "both"], default="coop")
     parser.add_argument("--timeout", type=int, default=600)
