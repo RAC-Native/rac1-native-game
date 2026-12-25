@@ -17,8 +17,9 @@ What changed in each release. Releases are source only: you build the game with 
 ### Settings
 - **Pause on Focus Loss** (Options > Display, Off by default): the game waits, without sound, while you use another window, as in
   R&C 2 and 3. It never holds an online game or a lobby.
-- **Game Speed** (Options > Display, x1.00 by default): play slower, down to x0.50, as in R&C 2. The menus, the cutscenes, the movies
-  and the loads stay at full speed, and the music and the voices keep their pitch. Not while playing online.
+- **Game Speed** (Options > Display, x1.00 by default): play slower, down to x0.50, as in R&C 2, or faster, up to x1.20. The
+  menus, the cutscenes, the movies and the loads stay at full speed, and the music and the voices keep their pitch. Not while
+  playing online.
 - **A graphics preset keeps its name after an update**: settings saved at Low, Medium or High showed Custom when the new version's
   presets had gained a row. They now stay at that preset and get what it gained; settings changed by hand keep their picture.
 - **The Italian, French, German and Spanish menus have their accents** (Display, Graphics, Controls, Language, Updates, Bug Fixes,

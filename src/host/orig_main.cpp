@@ -255,6 +255,7 @@ void audio_out_set_channels(int channels);
 void audio_out_set_hp(bool hp);
 void audio_out_set_alone(bool ok);
 void audio_out_set_slowed(bool on);
+void audio_out_vsync_unheard();
 void audio_out_watch();
 uint64_t audio_out_alone_total();
 void audio_out_step(bool in_step);
@@ -384,6 +385,25 @@ void mirror_test_vsync(const int16_t* movie, int movie_frames, float gl, float g
     }
 }
 
+// orig: (host) Options > Display > Game Speed over x1.00: the game's speed (1: none) in the host frame being run. Set by the main
+// loop between two host frames, the game thread joined; read by vsync_passed on the game's thread
+double g_fast_speed = 1.0;
+
+// orig: (host) with the game at `g_fast_speed`, whether this vsync makes no sound of its own: as many as leave 60 a second. Its
+// commands stay in the mirror's record and go with the next vsync's, so the music, the voices and the effects are heard at their own
+// pitch and tempo, each started at the game's moment (the slower speeds' reverse: audio_out_set_slowed)
+bool vsync_unheard() {
+    static double owed = 0.0;
+    if (g_fast_speed <= 1.0) {
+        owed = 0.0;
+        return false;
+    }
+    owed += 1.0 - 1.0 / g_fast_speed;
+    if (owed < 1.0) return false;
+    owed -= 1.0;
+    return true;
+}
+
 void vsync_passed() {
     ++g_vsyncs;
     ee_t1_vsync();
@@ -448,8 +468,10 @@ void vsync_passed() {
         mirror_test_vsync(movie, movie_frames, movie_gl, movie_gr, pcm);
         return;
     }
-    if (snd989_mirror_enabled()) snd989_mirror_vsync(movie, movie_frames, movie_gl, movie_gr, pcm);
-    else audio_out_push(pcm, multi_ch == dev_ch ? mp : nullptr, 800, multi_ch, fp, multi_ch == dev_ch ? fmp : nullptr);
+    if (snd989_mirror_enabled()) {
+        if (vsync_unheard() && movie_frames == 0) audio_out_vsync_unheard();
+        else snd989_mirror_vsync(movie, movie_frames, movie_gl, movie_gr, pcm);
+    } else audio_out_push(pcm, multi_ch == dev_ch ? mp : nullptr, 800, multi_ch, fp, multi_ch == dev_ch ? fmp : nullptr);
 }
 
 // The chain a blocking loop sent at its last Kicked vsync (the screen fade's frames: the kick 0x2a08c8 at the wait,
@@ -3234,7 +3256,7 @@ void check_mrp_assets(bool moby, bool world) {
 }
 
 
-// orig: (host) Options > Display > Game Speed (accessibility, as R&C 2's): the game's speed for the next host frame, 1 .. 0.5. In
+// orig: (host) Options > Display > Game Speed (as R&C 2's, and faster): the game's speed for the next host frame, 0.5 .. 1.2. In
 // play only (game mode 0): the menus, the vendor, the cutscenes, the movies, the landing, the title, the loads and the game's
 // own waits (a fade, a dialogue's blocking loop) at full speed. Never while a multiplayer lobby or game is on: the machines
 // keep one pace. Called between two host frames, the game thread joined.
@@ -4118,8 +4140,10 @@ int main(int argc, char** argv) {
                 // the game never stops for it (a game frame not run would leave the IOP alone again)
                 static uint64_t alone_seen = 0;
                 const uint64_t alone_now = audio_out_alone_total();
-                if (game_speed == 1.0)  // (slowed by Game Speed the mirror plays alone between the vsyncs by design: nothing to take off)
-                    game_time = std::max(game_time - static_cast<double>(alone_now - alone_seen), std::min(game_time, 1.0));
+                // (slowed by Game Speed the mirror plays alone between the vsyncs by design: nothing to take off; faster, each of the
+                // mirror's frames is that much more than one of the game's)
+                if (game_speed >= 1.0)
+                    game_time = std::max(game_time - static_cast<double>(alone_now - alone_seen) * game_speed, std::min(game_time, 1.0));
                 alone_seen = alone_now;
                 // (the nearest whole number of game frames, the rest carried (-0.5 .. 0.5): host frames of 1/60 s give one
                 // game frame each even when their measured length jitters around it - the floor gave 0 then 2, a frame shown twice)
@@ -4145,6 +4169,7 @@ int main(int argc, char** argv) {
         }
         audio_out_set_alone(iop_alone);
         audio_out_set_slowed(iop_alone && game_speed < 1.0);
+        g_fast_speed = iop_alone ? game_speed : 1.0;
         audio_out_watch();  // (the sound back after the device was unplugged, or was not there)
         g_last_steps_ms = 0.0;
         fprof.begin();
@@ -5593,7 +5618,7 @@ int main(int argc, char** argv) {
 #ifdef RAC1_DEVTOOLS
             if (!headless && dt::dev_settings().speed != 1.0f) extrap_k = 1;
 #endif
-            if (game_speed < 1.0) extrap_k = 1;
+            if (game_speed != 1.0) extrap_k = 1;
         }
         {  // (Vulkan: the frames' GPU times and, in a window, the present feedback while extrapolating; FIFO when asked)
             static bool timing = false;
@@ -6243,7 +6268,7 @@ int main(int argc, char** argv) {
             // that ran no game frame"), and without a slot the presents came at the end of each frame's variable work (the
             // jitter HostPacer removes: 3 or 5 refreshes of a 240 Hz display for one game frame)
             static const bool pace_game = std::getenv("RAC1_PACE_GAME") == nullptr || std::atoi(std::getenv("RAC1_PACE_GAME")) != 0;
-            // (slowed by Game Speed: at the slower rate, one host frame a game frame, evenly spaced)
+            // (with Game Speed: at its rate, one host frame a game frame, evenly spaced; faster than the cap, some host frames run two)
             if (pace_game && !game_held && speed >= 1.0) pace_hz = cap > 0 ? std::min(pace_hz, 60.0 * speed * game_speed) : 60.0 * speed * game_speed;
             static const bool wayland = glfwGetPlatform() == GLFW_PLATFORM_WAYLAND;
             if (pace_hz <= 0.0 && vsync && wayland) pace_hz = host_refresh_hz(window);  // (no swap interval there: the display's rate; the game held, cap Unlimited)

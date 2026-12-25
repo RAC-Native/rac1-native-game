@@ -173,7 +173,8 @@ constexpr int SHADOW_STR_DEFAULT = 2;
 constexpr int AO_STRS[] = {25, 50, 75, 100, 125};  // the ambient occlusion's intensity, percent of each mode's own strength
 constexpr int AO_STR_DEFAULT = 2;
 constexpr int SCALES[] = {50, 75, 100, 125, 150, 175, 200};
-constexpr int SPEEDS[] = {100, 90, 80, 70, 60, 50};  // (Game Speed, percent: R&C 2's values)
+constexpr int SPEEDS[] = {120, 110, 100, 90, 80, 70, 60, 50};  // (Game Speed, percent: R&C 2's values, and two faster)
+constexpr int SPEED_DEFAULT = 2;
 constexpr int FOVS[] = {75, 80, 85, 90, 95, 100, 105, 110, 115, 120, 130, 140, 150};
 constexpr int LODS[] = {0, 25, 50, 75, 100};  // Original, Low, Medium, High, Maximum: the LOD slider (mrp_lod.h)
 constexpr int CAPS[] = {30, 60, 120, 144, 240, 0};
@@ -544,14 +545,14 @@ static_assert([] {
         if (std::char_traits<char>::length(t[0]) >= 0x40 || std::char_traits<char>::length(t[1]) >= STRING_SIZE) return false;
     return true;
 }(), "a Pause on Focus Loss text is longer than its string");
-// The Game Speed row (accessibility: fewer game frames a second in play, orig_main.cpp)
+// The Game Speed row (fewer or more game frames a second in play, orig_main.cpp)
 constexpr const char* SPEED_TEXTS[][2] = {
-    {"Game Speed", "Slows the game while you play, never the menus. Not while playing online."},
-    {"Game Speed", "Slows the game while you play, never the menus. Not while playing online."},
-    {"Vitesse du jeu", "Ralentit le jeu quand tu joues, pas les menus. Sans effet en ligne."},
-    {"Spieltempo", "Macht das Spiel langsamer, nicht die Men\xa7s. Nicht im Online-Spiel."},
-    {"Velocidad", "Hace el juego m\x84s lento, no los men\xa4s. Sin efecto al jugar en l\x94nea."},
-    {"Velocit\x85 di gioco", "Rallenta il gioco mentre giochi, non i menu. Non vale quando giochi online."},
+    {"Game Speed", "Slower or faster while you play, never the menus. Not while playing online."},
+    {"Game Speed", "Slower or faster while you play, never the menus. Not while playing online."},
+    {"Vitesse du jeu", "Plus lent ou plus rapide quand tu joues, pas les menus. Sans effet en ligne."},
+    {"Spieltempo", "Das Spiel langsamer oder schneller, nicht die Men\xa7s. Nicht im Online-Spiel."},
+    {"Velocidad", "El juego m\x84s lento o m\x84s r\x84pido, no los men\xa4s. Sin efecto al jugar en l\x94nea."},
+    {"Velocit\x85 di gioco", "Pi\xa5 lento o pi\xa5 veloce mentre giochi, non i menu. Non vale quando giochi online."},
 };
 static_assert([] {
     for (auto& t : SPEED_TEXTS)
@@ -642,6 +643,7 @@ struct State : PageState {
         value[S_VSYNC] = 1;
         value[S_CAP] = 1;
         value[S_GRID_MENUS] = 1;
+        value[S_GAME_SPEED] = SPEED_DEFAULT;
         for (size_t i = 0; i < sizeof(PRESET_ROWS) / sizeof(Setting); ++i) value[PRESET_ROWS[i]] = PRESETS[PRESET_DEFAULT][i];
     }
     std::vector<std::string> monitors;  // the host's monitors as it named them (graphics_set_monitors), GLFW's order
