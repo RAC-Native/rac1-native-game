@@ -467,6 +467,12 @@ option(RAC1_NO_GENERATED "Compile without the generated sources (no disc): libra
 
 # ---- src/game/ : the game's code, ported (`// orig: 0xADDR`) ----
 include(cmake/UIAssets.cmake)
+
+# Check embedded font geometry without a window or disc.
+add_executable(rac1-font-test EXCLUDE_FROM_ALL tests/host/font_test.cpp src/ui/atlas.cpp)
+target_include_directories(rac1-font-test PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src ${CMAKE_BINARY_DIR})
+target_link_libraries(rac1-font-test PRIVATE imgui rac::ps2)
+
 add_subdirectory(src/game)
 
 # ---- src/_devtools/ : the debug menu (host code, behind --debug-tools) ----
