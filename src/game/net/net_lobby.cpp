@@ -160,6 +160,9 @@ LobbyConfig lobby_config(const char* relay, bool drop_in) {
     // two builds that compute every frame alike play together, a fix outside the simulation keeps the players together)
     const Lobby& l = lobby();
     const bool separate = l.open_free && l.open_independent && !l.room;
+#if RAC1_SCREEN_SHARE
+    c.hello.capabilities.push_back({kCapabilityScreen, 1, false});  // (the players' screens, mp_screens.h: a peer without it plays on)
+#endif
     for (const Capability& x : join_check_capabilities(separate)) c.hello.capabilities.push_back(x);
     c.vet = [separate](const Hello& theirs) { return disc_vet(theirs, separate); };
     std::printf("[net] manifest port=%u punching=%d relay=%d", c.host_port, env_on("RAC1_NET_PUNCH", true), *relay != 0);

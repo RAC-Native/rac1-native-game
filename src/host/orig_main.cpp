@@ -2208,6 +2208,7 @@ void host_input_poll(GLFWwindow* win, bool cursor_free, bool rebinding) {
     rac1::menu_pointer::pointer().set_enabled(g_bindings.menu_mouse);  // (the window's one mouse: player 1's option)
     const bool menu = rac1::menu_pointer::open() && !cursor_free;
     if (menu && !g_menu_was) g_menu_resume = g_cursor_captured;
+    [[maybe_unused]] const bool captured_was = g_cursor_captured;
     if (g_cursor_captured && (!focused || cursor_free || menu || !g_bindings.mouse_look)) cursor_capture(win, false);
     g_menu_mouse = menu && !rebinding;
     {  // the menus' pointer
@@ -2219,13 +2220,38 @@ void host_input_poll(GLFWwindow* win, bool cursor_free, bool rebinding) {
             glfwGetWindowSize(win, &ww, &wh);
             glfwGetCursorPos(win, &x, &y);
             p.set_mapping(rac1::menu_pointer::mapping(static_cast<float>(ww), static_cast<float>(wh)));
-            p.sample(x, y, glfwGetMouseButton(win, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS, glfwGetMouseButton(win, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS,
+            bool left = glfwGetMouseButton(win, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+            if (ww > 0 && wh > 0 && focused && rac1::mp::page_mouse(static_cast<float>(x) / ww, static_cast<float>(y) / wh, left)) left = false;  // (another player's screen, over the menu)
+#endif
+            p.sample(x, y, left, glfwGetMouseButton(win, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS,
                      focused && !rebinding && x >= 0.0 && y >= 0.0 && x < ww && y < wh);
             menu_cursor(win, !focused ? -1 : !p.cursor_shown() ? -2 : rac1::menu_pointer::over_item() ? 1 : 0);
         } else {
             menu_cursor(win, -1);
         }
     }
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+    {  // the chat's Multiplayer panel in the play: the mouse free on it, then the game's again if it was
+        static bool quick_was = false, resume = false;
+        const bool quick = rac1::mp::page_quick_mouse();
+        if (quick && !quick_was) resume = captured_was;
+        if (quick && !rebinding && focused) {
+            int ww = 0, wh = 0;
+            double x = 0.0, y = 0.0;
+            glfwGetWindowSize(win, &ww, &wh);
+            glfwGetCursorPos(win, &x, &y);
+            if (ww > 0 && wh > 0)
+                rac1::mp::page_mouse(static_cast<float>(x) / static_cast<float>(ww), static_cast<float>(y) / static_cast<float>(wh),
+                                     glfwGetMouseButton(win, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS);
+        }
+        if (!quick && quick_was && resume && focused && !menu && !cursor_free && g_bindings.mouse_look && mouse_bound) {
+            cursor_capture(win, true);
+            g_capture_click_held = glfwGetMouseButton(win, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
+        }
+        quick_was = quick;
+    }
+#endif
     if (g_menu_was && !menu && !cursor_free) {  // (the menu left: the mouse the game's again, if it was or if it was used there)
         if ((g_menu_resume || rac1::menu_pointer::pointer().used()) && focused && g_bindings.mouse_look && mouse_bound) {
             cursor_capture(win, true);
