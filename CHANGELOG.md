@@ -17,6 +17,9 @@ What changed in each release. Releases are source only: you build the game with 
 ### Settings
 - **Pause on Focus Loss** (Options > Display, Off by default): the game waits, without sound, while you use another window, as in
   R&C 2 and 3. It never holds an online game or a lobby.
+- **Left-Handed Ratchet** (Options > Game Version, Off by default; Advanced with the original lists): a finished cheat that the
+  released game carries but never lists. Ratchet holds the wrench, the weapons and the gadgets in his left hand. Not while
+  playing online.
 - **Game Speed** (Options > Display, x1.00 by default): play slower, down to x0.50, as in R&C 2. The menus, the cutscenes, the movies
   and the loads stay at full speed, and the music and the voices keep their pitch. Not while playing online.
 - **A graphics preset keeps its name after an update**: settings saved at Low, Medium or High showed Custom when the new version's

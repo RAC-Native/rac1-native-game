@@ -105,6 +105,9 @@ bool advanced_vendor_buy_all();
 // orig: (none) — enhancement: main menu > Options > Advanced > Cut Content is On (a global row: the preferences only; what it
 // brings back and RAC1_CUT_CONTENT, cut_content.h)
 bool advanced_cut_content();
+// orig: (none) — enhancement: main menu > Options > Advanced > Left-Handed Ratchet is On (a global row: the preferences
+// only; hero_left_handed, cut_content.h)
+bool advanced_left_handed();
 // orig: (none) — enhancement: main menu > Options > Advanced > Corrected Texts is On (a global row: the preferences only;
 // shown with a data disc that gives the texts; RAC1_CORRECTED_TEXTS, corrected_texts.h)
 bool advanced_corrected_texts();

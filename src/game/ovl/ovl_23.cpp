@@ -1,4 +1,5 @@
 // Ported overlay code 0x00230000..0x0023ffff.
+#include <game/enhance/cut_content.h>
 #include <game/hero/hero.h>
 #include <game/hero/hero_state.h>
 #include <game/hero/inventory.h>
@@ -1046,7 +1047,7 @@ void hero_anim_set(uint32_t set, uint32_t frame, float blend) {
     if (g_hero_seq_on) hero_seq_need(set);  // enhancement: a level mod's hero class's empty slot filled first (hero_modes.h)
     const uint32_t hm = hero_view().moby;
     if ((hero_view().anim_flags.as<uint32_t>() & 2) != 0) sw(hm + 0x54, 0);
-    if (lbu(0x0015edb5) != 0) {
+    if (hero_left_handed()) {
         if (set == 0x31) set = 0x32;
         else if (set == 0x32) set = 0x31;
     }
