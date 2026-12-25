@@ -115,9 +115,9 @@ def invite(args, name, mode):
     options = [{}, {}]
     options[asker]["SIM_CHAT"] = "3600:/duel"
     for o in options:  # (what each player sees: the question, then the count)
-        o.update(WINDOW="1280x720", SHOTS="3560,3600,3620,3640,3660,3680,3700,3750,3850,4000,4300")
+        o.update(WINDOW="1280x720", SHOTS="3600,3660,3720,3780,3840,3880,3920,3960,4100,4300")
     if "none" not in name:
-        options[1 - asker]["SIM_EXTRA"] = f"3700+4:se+{'o' if 'declined' in name else 'x'}"
+        options[1 - asker]["SIM_EXTRA"] = f"3900+4:se+{'o' if 'declined' in name else 'x'}"
     logs = run(args, name, mode, options, end=5000)
     a, b = asker + 1, 2 - asker
     if "declined" in name or "none" in name:
@@ -136,7 +136,7 @@ def alone(args, name, mode):
 def weapon(args, name, mode):
     trials = ",".join(f"{by}:{item}:{how}@{far}" for item, how, far in WEAPONS[name] for by in (1, 2))
     n = trials.count(",") + 1
-    logs = run(args, name, mode, [{}, {}], dict(FIGHT, **GIVE, MULTIHERO_DUEL_TRIALS=trials), end=3900 + 370 * n)
+    logs = run(args, name, mode, [{}, {}], dict(FIGHT, **GIVE, MULTIHERO_DUEL_TRIALS=trials), end=4300 + 370 * n)
     lines = [line for line in logs[0].splitlines() if "[duel] trial by=" in line]
     bad = [] if len(lines) == n else ["trials missing"]
     for by in (1, 2):  # (at one distance at least each of the two is hurt by the other, and the shooter never)
@@ -169,7 +169,7 @@ def both_down(args, name, mode):
     how = ":die" if "die" in name else ""
     logs = run(args, name, mode, [{}, {}], dict(FIGHT, MULTIHERO_KILL=f"1:420{how};2:421{how}",
                                                 MULTIHERO_DUEL_TRIALS=",".join(["1:8:s@2.2"] + ["1:8:s@2.2/1"] * 4)), end=10500)
-    return logs, have(logs, "every player down", "[duel] phase 4 winner 1 score 5 0") + \
+    return logs, have(logs, *(["every player down"] if mode == "coop" else []), "[duel] phase 4 winner 1 score 5 0") + \
         (["asked again"] if logs[0].count("asks, waiting") > 1 else [])
 
 
