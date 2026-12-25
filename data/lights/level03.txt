@@ -44,7 +44,7 @@ emissive shrub 283 tex 0  1.31 0.00
 material moby 1210 tex 0 metal 0.35 1
 emissive moby 1210 tex 1  2.26 0.28
 emissive moby 1210 tex 2  2.26 0.27
-material moby 822 tex 2 metal 0.39 1.06
+material moby 822 tex 2 metal 0.39 1.06  pixel 0.24 1 1
 material tfrag 0 tex 32 metal 0.41 1.06
 emit moby 822  -17.376 -0.013 8.271  0.850 0.920 1.000  1.000 8.000 0.000  0.00  joint 0
 emit moby 822  -14.739 -3.276 2.329  0.850 0.920 1.000  1.000 8.000 0.000  0.00  joint 0
@@ -55,7 +55,7 @@ material moby 825 tex 2 metal 0.71 0.86
 material moby 825 tex 4 metal 0.35 1.16
 material tie 1029 tex 0 metal 0.45 1
 material moby 500 tex 0 metal 1 1.46
-material moby 511 tex 0 metal 1 1.46
+material moby 511 tex 0 metal 1 1.46  pixel 0.45 0.8 1
 material tfrag 0 tex 35 metal 0.76 1
 material tie 895 tex 1 metal 0.71 1
 material tie 854 tex 0 metal 0.56 0.66

@@ -69,7 +69,7 @@ material moby 1278 tex 3 metal 0.35 1
 material moby 1278 tex 4 metal 0.35 1
 material moby 1278 tex 5 metal 0.35 1
 material moby 1278 tex 6 metal 0.35 1
-material moby 1276 tex 2 metal 0.75 1
+material moby 1276 tex 2 metal 0.75 1  pixel 0.24 1 1
 material moby 1276 tex 6 metal 0.35 1
 material moby 1276 tex 8 metal 0.49 0.69
 material tie 229 tex 0 metal 0.35 1

@@ -47,7 +47,7 @@ emissive tfrag 0 tex 0  1.99 0.88
 material tfrag 0 tex 3 metal 0.86 1
 material moby 1452 tex 1 metal 0.35 1
 material moby 1452 tex 2 metal 0.35 1
-material moby 1356 tex 1 metal 0.35 1
+material moby 1356 tex 1 metal 0.35 1  pixel 0.24 1 1
 emissive tfrag 0 tex 11  2.66 0.58
 material tfrag 0 tex 53 metal 0.7 1
 material shrub 548 tex 1 metal 0.35 1
@@ -55,7 +55,7 @@ material shrub 548 tex 3 metal 0.35 1
 material shrub 548 tex 0 metal 0.35 1
 emissive tfrag 0 tex 21  3.12 0.62
 material tfrag 0 tex 20 metal 0.35 1
-material moby 1454 tex 0 metal 0.71 1
+material moby 1454 tex 0 metal 0.71 1  pixel 0.28 1 1
 material tfrag 0 tex 77 metal 0.46 1
 material tfrag 0 tex 128 metal 0.46 1
 emissive shrub 561 tex 3  2.48 0.00
