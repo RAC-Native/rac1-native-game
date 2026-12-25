@@ -503,13 +503,14 @@ uint32_t blaster_bolt_spawn(uint32_t from, uint32_t pos, uint32_t target, float 
 // under pi / 20, the camera and `pos` seeing it (no hit, flags 6, ignoring `m`): its pitch set,
 // its yaw too within 10 degrees. Returns the target (0: none). A blocked line ends the search.
 // orig: 0x002b46a8
-uint32_t blaster_auto_aim(uint32_t m, uint32_t pos, uint32_t yaw, uint32_t pitch) {
+// `rivals`: a duel's other heroes only.
+uint32_t blaster_auto_aim(uint32_t m, uint32_t pos, uint32_t yaw, uint32_t pitch, bool rivals) {
     const uint32_t f = ee_stack_alloc(0x30);  // the original's frame (its records go by address)
     const uint32_t from = f, at = f + 0x10, line = f + 0x20;
     uint32_t best = 0;
     float near = 20.0f;
     V(from) = V(pos);
-    uint32_t t = lwu(OV(0x0015ffe4));
+    uint32_t t = rivals ? 0 : lwu(OV(0x0015ffe4));
     for (uint32_t other = 0;; t = t != 0 ? moby_next(t) : 0) {
         const bool rival = t == 0;  // (the list's end: then a duel's other heroes, hit_hook.h. A level shot passes over their heads)
         if (rival && other == g_hit_heroes.count) break;
@@ -618,6 +619,9 @@ void blaster_update(uint32_t m) {
             pitch_r = lwc1(OV(0x0017acf4));
         }
         target = blaster_auto_aim(m, muzzle, yaw_s, pitch_s);
+    } else if (g_hit_heroes.count != 0 && (lhu(hero_view().moby + 0x34) & 1u) == 0) {
+        // (a duel: standing, the original aims at nobody and shoots level, over another hero's head)
+        target = blaster_auto_aim(m, muzzle, yaw_s, pitch_s, true);
     }
     if (target != 0 && lh(pv + 4) == 0 && sub_00233e98(-1) != 0) {  // the lock-on reticle
         const uint32_t w = moby_pvar_word0(target);

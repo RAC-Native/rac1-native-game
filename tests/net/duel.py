@@ -21,7 +21,7 @@ GIVE = dict(GIVE_FRAME=2190, GIVE_ITEMS="10,11,13,15,16,17,18,19,20,24",
 # (item, how it is fired, distance): RAC1_MULTIHERO_DUEL_TRIALS, each from player 1 and from player 2
 WEAPONS = {
     "wrench": [(8, "s", 2.2), (8, "j", 2.4)],
-    "blaster": [(15, "o", 7)],
+    "blaster": [(15, "o", 7), (15, "o", 15)],
     "bombglove": [(10, "o", 5), (10, "o", 8), (10, "o", 11)],
     "devastator": [(11, "o", 8)],
     "pyrocitor": [(16, "h", 3)],
