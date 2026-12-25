@@ -41,6 +41,7 @@
 // RAC1_UNLOCK_PLANETS=<l>,.. (testing: planets the ship can fly to); RAC1_HERO_AT=<class>@<frame>[,dx,dy,dz[,yaw]] (testing: the hero put next to the first moby of that class by the game's placement 0x216f90; 834 = Veldin's ship;
 //   class -1: at x,y,z itself)
 //   RAC1_VIEW_AT=ex,ey,ez,ax,ay,az (testing: the host view fixed at that eye looking at that point)
+//   RAC1_VIEW_MOBY=<class>@<frame>,<distance>/.. (testing: from that frame the host view on the first live moby of that class)
 //   RAC1_MRP=1 (the Modern Rendering Pipeline for the mobys, the world and the sky: RAC1_MOBY_MRP=1 + RAC1_WORLD_MRP=1; either set
 // explicitly decides for its part)
 #include <game/ovl/mobys_state.h>
@@ -4430,6 +4431,41 @@ int main(int argc, char** argv) {
             const glm::vec3 side(-f.y, f.x, 0.0f);
             const float dist = std::getenv("RAC1_VIEW_DIST") ? std::atof(std::getenv("RAC1_VIEW_DIST")) : 1.3f;
             g_view_debug_eye = hp + (f * std::cos(ang) + side * std::sin(ang)) * dist + glm::vec3(0.0f, 0.0f, 0.15f);
+        }
+        if (const char* vm = std::getenv("RAC1_VIEW_MOBY"); vm != nullptr && !exiting && !ee_thread_suspended() && lw(OV(0x0015f5c4)) == 0) {
+            // testing: "<class>@<frame>,<distance>/..": from that frame the host view on the first live moby of the class, wherever it
+            // goes, the hero put beside it every 20 frames (the game draws only what is near its own camera)
+            int cls = -1;
+            unsigned long long from = 0;
+            float dist = 4.0f;
+            for (const char* e = vm; e != nullptr; e = std::strchr(e, '/') != nullptr ? std::strchr(e, '/') + 1 : nullptr) {
+                int c = -1;
+                unsigned long long f = 0;
+                float d = 4.0f;
+                if (std::sscanf(e, "%d@%llu,%f", &c, &f, &d) >= 2 && frame >= f) cls = c, from = f, dist = d;
+            }
+            for (uint32_t m = lwu(OV(0x0015ffd8)); cls >= 0 && m <= lwu(OV(0x0015ffe0)) && lbu(m + 0x20) != 0xff; m += 0x100) {
+                if (lh(m + 0xa6) != cls || static_cast<int8_t>(lbu(m + 0x20)) < 0) continue;
+                const glm::vec3 at(lwc1(m + 0x10), lwc1(m + 0x14), lwc1(m + 0x18));
+                if ((frame - from) % 20 == 0) {
+                    const uint32_t buf = ee_stack_alloc(0x20);
+                    swc1(buf, at.x - 0.8f * dist);
+                    swc1(buf + 4, at.y);
+                    swc1(buf + 8, at.z + 1.0f);
+                    swc1(buf + 0xc, 0.0f);
+                    sw(buf + 0x10, 0);
+                    sw(buf + 0x14, 0);
+                    swc1(buf + 0x18, 0.0f);
+                    sw(buf + 0x1c, 0);
+                    rac1::hero_place(buf, buf + 0x10, -1, 1);
+                    ee_stack_free(0x20);
+                }
+                if (frame == from) std::printf("[view-moby] class %d at %.1f %.1f %.1f, frame %llu\n", cls, at.x, at.y, at.z, from);
+                g_view_debug = true;
+                g_view_debug_at = at + glm::vec3(0.0f, 0.0f, 0.12f * dist);
+                g_view_debug_eye = at + glm::vec3(0.55f, -0.75f, 0.45f) * dist;
+                break;
+            }
         }
         if (const char* va = std::getenv("RAC1_VIEW_AT")) {  // testing: a fixed host view "ex,ey,ez,ax,ay,az" (eye, target)
             float e[6] = {};

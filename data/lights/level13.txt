@@ -26,7 +26,7 @@ material tfrag 0 tex 45 metal 0.35 1
 material tfrag 0 tex 26 metal 0.43 1
 material tfrag 0 tex 44 metal 0.35 1
 material tfrag 0 tex 43 metal 0.35 1
-material moby 63 tex 0 metal 0.41 1
+material moby 63 tex 0 metal 0.41 1  pixel 0.28 1 1
 particles ash 0.37  0.247 0.145 0.074  wind 0.54 0.05
 emit shrub 493  -1.313 -2.214 -18.681  0.441 1.000 0.679  1.000 8.000 0.000  0.00
 material tfrag 0 tex 23 metal 0.35 1  glow 2.16 0.72

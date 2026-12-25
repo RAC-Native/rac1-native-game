@@ -14,7 +14,7 @@ emissive moby 179 tex 1  2.50 0.00
 material tfrag 0 tex 20 metal 0.31 1
 material tfrag 0 tex 15 metal 0.61 1
 material tfrag 0 tex 14 metal 0.61 1
-material moby 1041 tex 0 metal 0.29 1
+material moby 1041 tex 0 metal 0.29 1  pixel 0.26 1 1
 emissive tie 1060 tex 0  2.36 0.00
 material shrub 289 tex 0 metal 0.35 1
 material shrub 289 tex 2 metal 0.35 1

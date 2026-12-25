@@ -76,6 +76,12 @@ Each of them has one texture for all its parts, steel, paint and rubber together
 strong colour is lacquered paint, and black, which reflects little, reads as rubber. The ones that were no metal before have a first
 strength of 0: with Per-Pixel Lighting off they are drawn as they always were.
 
+So have the machines of all 19 levels: the metal crates, the ammo cans and the fuel drums, the robots with the pieces they break into,
+the ships and the vehicles with their wrecks, the mines (some 460 lines in `classes.txt`, chosen by looking at every moby class of the
+game). Wood, glass, lamps, flesh and cloth are left out, and so is a texture that covers less than 8 % of its model: the slots are 254 a
+level (Gemlik Base, the fullest, has 244). A line that was metal already keeps its first two numbers. A level's own line for the same
+texture wins over `classes.txt`, so the `pixel` part is on that line too.
+
 A texture is either emissive or one material: one line per texture. A material (not lava, emissive by itself) can **glow** besides:
 `glow <strength> [threshold]` at the end of its line is an [emissive](lighting.md#emissive-surfaces) strength and threshold on the same
 texture, applied after the material (a metal lamp whose bulb is painted in the same texture; Anya-Thoughtmane's "metal objects can't

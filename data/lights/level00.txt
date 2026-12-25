@@ -42,10 +42,10 @@ material shrub 556 tex 1 metal 0.35 1
 material shrub 570 tex 2 metal 0.35 1
 material shrub 570 tex 3 metal 0.35 1
 emissive tie 2142 tex 0  0.43 0.00
-material moby 1440 tex 1 metal 0.35 1.1
+material moby 1440 tex 1 metal 0.35 1.1  pixel 0.28 1 1
 emit moby 1440  0.001 0.005 0.119  1.000 0.000 0.000  1.416 1.968 0.000  0.00  joint 14
 emit moby 1440  0.081 -0.013 -0.001  0.000 1.000 0.091  1.977 1.000 0.000  0.00  joint 11
-material moby 1440 tex 0 metal 0.46 0.67
+material moby 1440 tex 0 metal 0.46 0.67  pixel 0.28 1 1
 material tie 2144 tex 0 metal 0.46 1
 material tie 2107 tex 0 metal 1 1
 material tie 2047 tex 0 metal 1 1
