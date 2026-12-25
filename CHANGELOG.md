@@ -21,6 +21,8 @@ What changed in each release. Releases are source only: you build the game with 
   and the loads stay at full speed, and the music and the voices keep their pitch. Not while playing online.
 - **A graphics preset keeps its name after an update**: settings saved at Low, Medium or High showed Custom when the new version's
   presets had gained a row. They now stay at that preset and get what it gained; settings changed by hand keep their picture.
+- **The Italian and French menus have their accents** (Display, Graphics, Controls, Language, Updates, Bug Fixes, Multiplayer): many
+  help texts were written without them.
 
 ### Saves
 - **A save the game cannot read when it starts is never written over** (held by another program, no permission, or in a folder

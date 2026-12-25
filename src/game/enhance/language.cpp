@@ -57,7 +57,7 @@ constexpr const char* TEXTS[4][T_COUNT] = {
     {"Language", "The language of the texts, of the voices and the subtitles", "Text", "Voice", "Subtitles", "Movie Subtitles", "Off", "On", "Same as Text"},
     {"Sprache", "Die Sprache der Texte, der Stimmen und die Untertitel", "Text", "Stimmen", "Untertitel", "Film-Untertitel", "Aus", "An", "Wie der Text"},
     {"Idioma", "El idioma de los textos, de las voces y los subtitulos", "Texto", "Voces", "Subtitulos", "Subtitulos de videos", "No", "Si", "Como el texto"},
-    {"Lingua", "La lingua dei testi, delle voci e i sottotitoli", "Testo", "Voci", "Sottotitoli", "Sottotitoli filmati", "No", "Si", "Come il testo"},
+    {"Lingua", "La lingua dei testi, delle voci e i sottotitoli", "Testo", "Voci", "Sottotitoli", "Sottotitoli filmati", "No", "S\x95", "Come il testo"},
 };
 // The languages' names in each of those, by the game's codes (0 English, 1 Japanese, 2 French, 3 German, 4 Spanish,
 // 5 Italian)

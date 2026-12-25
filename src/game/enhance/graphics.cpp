@@ -312,24 +312,24 @@ constexpr const char* TEXTS[5][T_COUNT] = {
      "GPU", "Desde el siguiente inicio. Automatico: la mejor tarjeta."},
     {"Grafica", "L'immagine originale, o la nostra illuminazione, acqua ed effetti", "Schermo", "Finestra, formato, dettaglio e visuale della versione PC",
      "Modalit\x85 schermo", "Monitor", "Finestra", "Risoluzione 3D", "Formato", "Adattamento", "Livello di dettaglio", "Campo visivo", "V-Sync", "Limite FPS", "Illuminazione", "Ombre dinamiche", "Luci secondarie", "Distanza ombre", "Occlusione ambientale", "Dettaglio texture", "Intensit\x85 ombre", "Raggi di sole", "Intensit\x85 occlusione", "HUD", "Renderer", "Dettaglio superfici", "Particelle ambientali", "Erba", "Riflessi dell'acqua", "Preset",
-     "In una finestra o a schermo intero.", "Su quale schermo va la finestra.", "La dimensione della finestra (in modalita finestra).", "La risoluzione del 3D, per quella dello schermo. L'HUD resta nitido.",
-     "4:3 come l'originale, 16:9 o la visuale allargata allo schermo.", "Se il formato non e quello dello schermo: bande nere o stirato.",
-     "Fin dove gli oggetti tengono il dettaglio e restano disegnati.", "x1.00 e la visuale dell'originale.", "Attende il refresh dello schermo: niente tearing.",
-     "I fotogrammi al secondo al massimo. Il gioco ne fa 60: di piu non mostra nulla di nuovo.",
+     "In una finestra o a schermo intero.", "Su quale schermo va la finestra.", "La dimensione della finestra (in modalit\x85 finestra).", "La risoluzione del 3D, per quella dello schermo. L'HUD resta nitido.",
+     "4:3 come l'originale, 16:9 o la visuale allargata allo schermo.", "Se il formato non \x8d quello dello schermo: bande nere o stirato.",
+     "Fin dove gli oggetti tengono il dettaglio e restano disegnati.", "x1.00 \x8d la visuale dell'originale.", "Attende il refresh dello schermo: niente tearing.",
+     "I fotogrammi al secondo al massimo. Il gioco ne fa 60: di pi\xa5 non mostra nulla di nuovo.",
      "Ombre reali del sole: dimensione delle mappe. Originale: la luce PS2, effetti inclusi.",
-     "Ombre di esplosioni, armi e lampade. Pieno: anche gli oggetti davanti alle lampade. Piu pesante.",
+     "Ombre di esplosioni, armi e lampade. Pieno: anche gli oggetti davanti alle lampade. Pi\xa5 pesante.",
      "Luce di esplosioni e armi; Tutte: anche le lampade.",
      "Fin dove personaggi e oggetti fanno ombra.",
-     "Ombreggiatura morbida dove le superfici si toccano. Piu pesante.",
+     "Ombreggiatura morbida dove le superfici si toccano. Pi\xa5 pesante.",
      "Pieno: tutti i livelli, morbido. Originale (PS2): il mip della GS.",
      "Quanto sono scure le ombre del sole. Meno: luce del cielo.",
-     "Fasci di luce del sole dalle aperture. Piu alto: piu fine, piu pesante.",
-     "Quanto e scura l'occlusione ambientale. I personaggi ne hanno meno.",
+     "Fasci di luce del sole dalle aperture. Pi\xa5 alto: pi\xa5 fine, pi\xa5 pesante.",
+     "Quanto \x8d scura l'occlusione ambientale. I personaggi ne hanno meno.",
      "Quanto si allarga l'HUD in una visuale allargata. 4:3: come l'originale.",
-     "L'API grafica, dal prossimo avvio. Se Vulkan non parte: OpenGL, e il perche.",
+     "L'API grafica, dal prossimo avvio. Se Vulkan non parte: OpenGL, e il perch\x8c.",
      "Metallo lucido, terreno bagnato, acqua e lava con la nuova illuminazione. Alto: riflessi.",
      "Polvere, braci, lucciole, pioggia e neve nostre. Non nel gioco PS2.",
-     "Fili d'erba sul terreno marcato vicino alla camera. Piu pesante.",
+     "Fili d'erba sul terreno marcato vicino alla camera. Pi\xa5 pesante.",
      "Cosa riflette l'acqua. Basso: cielo, rive. Medio: tutto. RT: ray tracing (Alto: anche Ratchet).",
      "Originale: l'immagine della PS2. Migliorata: la nostra illuminazione, acqua, effetti.",
      "Imposta tutte le righe sotto in una volta. Cambiarne una mostra Personale.",
@@ -339,11 +339,11 @@ constexpr const char* TEXTS[5][T_COUNT] = {
      "Come su PS2: controlli, filmati e Venditore originali. Si cambia nel menu di pausa.",
      "Pausa nella scelta rapida, mira moderna, movimento RAC 3, tutte le munizioni, salta filmati.",
      "Attuale", "Originale", "Basso", "Medio", "Alto",
-     "La pagina Grafica com'e ora (Opzioni > Grafica).",
+     "La pagina Grafica com'\x8d ora (Opzioni > Grafica).",
      "L'immagine della PS2: Grafica Originale.",
-     "La nostra illuminazione ed effetti, preset Basso: il piu leggero.",
+     "La nostra illuminazione ed effetti, preset Basso: il pi\xa5 leggero.",
      "La nostra illuminazione ed effetti, preset Medio.",
-     "La nostra illuminazione ed effetti, preset Alto: il piu pesante.",
+     "La nostra illuminazione ed effetti, preset Alto: il pi\xa5 pesante.",
      "GPU", "Dal prossimo avvio. Automatica: la scheda migliore."},
     {"Graphismes", "Image originale ou effets de la version PC.", "Affichage", "Fen\x8etre, r\x8csolution et champ de vision.",
      "Mode d'affichage", "Moniteur", "Taille de fen\x8etre", "R\x8csolution 3D", "Format d'image", "Ajustement", "Niveau de d\x8ctail", "Champ de vision", "V-Sync", "Limite FPS", "\x88" "clairage", "Ombres dynamiques", "Lumi\x8dres secondaires", "Distance des ombres", "Occlusion ambiante", "D\x8ctail des textures", "Intensit\x8c des ombres", "Rayons du soleil", "Intensit\x8c occlusion", "HUD", "Moteur de rendu", "D\x8ctail des surfaces", "Particules ambiantes", "Herbe", "Reflets sur l'eau", "Pr\x8cr\x8cglage",
@@ -386,7 +386,7 @@ constexpr const char* TEXTS[5][T_COUNT] = {
 // as TEXTS ("(RT)" kept in every one)
 #if !defined(__APPLE__)
 // The Renderer row's help when the renderer running is not the row's choice (the value then reads "Vulkan (OpenGL)"): why,
-// by RendererWhy (kNone: the row changed since the start); the font has no accented letters
+// by RendererWhy (kNone: the row changed since the start)
 constexpr const char* RENDERER_WHY[4][10] = {
     {"The renderer chosen runs from the next start.", "OpenGL now: this build has no Vulkan shaders. Run the setup again.",
      "OpenGL now: no Vulkan driver is installed.", "OpenGL now: the graphics driver has no Vulkan 1.3.", "OpenGL now: no GPU can show Vulkan's picture.",
@@ -404,9 +404,9 @@ constexpr const char* RENDERER_WHY[4][10] = {
      "Ahora OpenGL: el ultimo inicio con Vulkan fallo. Elige Vulkan otra vez.", "Ahora OpenGL: la GPU se detuvo con Vulkan la ultima vez. Elige Vulkan otra vez.",
      "Elegido para esta ejecucion por RAC1_RENDERER."},
     {"La scelta vale dal prossimo avvio.", "Ora OpenGL: questa build non ha gli shader Vulkan. Rifai il setup.",
-     "Ora OpenGL: nessun driver Vulkan installato.", "Ora OpenGL: il driver grafico non ha Vulkan 1.3.", "Ora OpenGL: nessuna GPU puo mostrare l'immagine Vulkan.",
-     "Ora OpenGL: alla GPU mancano funzioni di Vulkan (vedi il log).", "Ora OpenGL: Vulkan non e partito (vedi il log).",
-     "Ora OpenGL: l'ultimo avvio con Vulkan e fallito. Riscegli Vulkan per riprovare.", "Ora OpenGL: la GPU si e fermata con Vulkan l'ultima volta. Riscegli Vulkan.",
+     "Ora OpenGL: nessun driver Vulkan installato.", "Ora OpenGL: il driver grafico non ha Vulkan 1.3.", "Ora OpenGL: nessuna GPU pu\x9d mostrare l'immagine Vulkan.",
+     "Ora OpenGL: alla GPU mancano funzioni di Vulkan (vedi il log).", "Ora OpenGL: Vulkan non \x8d partito (vedi il log).",
+     "Ora OpenGL: l'ultimo avvio con Vulkan \x8d fallito. Riscegli Vulkan per riprovare.", "Ora OpenGL: la GPU si \x8d fermata con Vulkan l'ultima volta. Riscegli Vulkan.",
      "Scelto per questa esecuzione da RAC1_RENDERER."},
 };
 #endif
@@ -417,7 +417,7 @@ constexpr const char* D3D12_WHY[4][2] = {
     {"Vulkan now: DirectX 12 could not start (the log says why).", "OpenGL now: the last DirectX 12 run failed. Choose it again to retry."},
     {"Jetzt Vulkan: DirectX 12 konnte nicht starten (siehe Log).", "Jetzt OpenGL: der letzte DirectX-12-Lauf schlug fehl. Erneut wahlen."},
     {"Ahora Vulkan: DirectX 12 no pudo arrancar (ver el log).", "Ahora OpenGL: DirectX 12 fallo la ultima vez. Eligelo otra vez."},
-    {"Ora Vulkan: DirectX 12 non e partito (vedi il log).", "Ora OpenGL: l'ultimo avvio con DirectX 12 e fallito. Risceglilo per riprovare."},
+    {"Ora Vulkan: DirectX 12 non \x8d partito (vedi il log).", "Ora OpenGL: l'ultimo avvio con DirectX 12 \x8d fallito. Risceglilo per riprovare."},
 };
 #endif
 // The Lighting row's Original (#138; not texts asked for by id - the ids end at the Controls page's): its help, and the help of the rows
@@ -481,7 +481,7 @@ static_assert(DROW_HELP + (VISIBLE + 1) * 4 <= FOCUS_HELP && FOCUS_HELP + STRING
 constexpr const char* DETAIL_TEXTS[][2] = {
     {"Detail layers", "Show locally generated texture details after restart."},
     {"Detail layers", "Show locally generated texture details after restart."},
-    {"Details textures", "Afficher les details locaux au prochain demarrage."},
+    {"D\x8ctails textures", "Afficher les d\x8ctails locaux au prochain d\x8cmarrage."},
     {"Texturdetails", "Lokale Texturdetails nach dem Neustart anzeigen."},
     {"Detalles extra", "Ver detalles locales al reiniciar."},
     {"Dettagli extra", "Mostra i dettagli delle texture generati in locale al prossimo avvio."},
@@ -520,7 +520,7 @@ static_assert([] {
 constexpr const char* PIXEL_TEXTS[][2] = {
     {"Per-Pixel Lighting", "Light turns smoothly over models, without showing their triangles. Costs more."},
     {"Per-Pixel Lighting", "Light turns smoothly over models, without showing their triangles. Costs more."},
-    {"Lumiere par pixel", "Une lumiere plus douce sur les modeles, sans montrer leurs triangles. Plus couteux."},
+    {"Lumi\x8dre par pixel", "Une lumi\x8dre plus douce sur les mod\x8dles, sans montrer leurs triangles. Plus co\xa6teux."},
     {"Licht pro Pixel", "Weicheres Licht auf den Modellen, ohne sichtbare Dreiecke. Kostet mehr."},
     {"Luz por pixel", "Luz m\x84s suave en los modelos, sin mostrar sus triangulos. Cuesta m\x84s."},
     {"Luce per pixel", "Luce morbida sui modelli, senza mostrarne i triangoli. Costa di pi\xa5."},
