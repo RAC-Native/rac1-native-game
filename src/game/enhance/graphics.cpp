@@ -100,18 +100,18 @@ constexpr uint32_t SPEED_HELP = GFX + 0x390;  // the Game Speed row's help (STRI
 constexpr uint32_t ROWS = GFX + 0x400;        // the settings widget's shown rows (0x18 bytes, ended by text 0)
 constexpr uint32_t ROW_HELP = GFX + 0x540;    // the help label's texts, one per shown row (after the rows: VISIBLE x 0x18 and the end)
 constexpr uint32_t FOCUS_NAME = GFX + 0x580;  // the Pause on Focus Loss row's name (0x40; the texts' own place is full)
+constexpr uint32_t FXAA_NAME = GFX + 0x5c0;   // the Anti-Aliasing row's name (0x40), as FOCUS_NAME
 constexpr uint32_t POP_PAGE = GFX + 0x600;    // the popup's page (a copy of Options')
 constexpr uint32_t POP_TITLE = GFX + 0x690;
 constexpr uint32_t POP_LIST = GFX + 0x6e0;
 constexpr uint32_t POP_LABEL = GFX + 0x730;
 constexpr uint32_t POP_PICTURE = GFX + 0x780;
 constexpr uint32_t MAIN_ENTRIES = GFX + 0x800;  // the main menu's Options entries, ours added (..0x8b4: five of the game's at most, nine of ours, the end)
-constexpr uint32_t FXAA_NAME = GFX + 0x8c0;   // the Anti-Aliasing row's name (0x40), as FOCUS_NAME
 constexpr uint32_t DPAGE = GFX + 0x900;       // the Display page (a copy of Camera's), as the Graphics page's above
 constexpr uint32_t DTITLE = GFX + 0x990;
 constexpr uint32_t DROWS_WIDGET = GFX + 0x9e0;
 constexpr uint32_t DHELP_WIDGET = GFX + 0xa30;
-constexpr uint32_t FXAA_HELP = GFX + 0xa90;   // the Anti-Aliasing row's help (STRING_SIZE)
+constexpr uint32_t FXAA_HELP = GFX + 0xa80;   // the Anti-Aliasing row's help (STRING_SIZE)
 constexpr uint32_t DROWS = GFX + 0xb00;
 constexpr uint32_t DROW_HELP = GFX + 0xc40;
 constexpr uint32_t FOCUS_HELP = GFX + 0xc80;  // (and its help: STRING_SIZE)
@@ -469,15 +469,15 @@ constexpr int32_t T_DETAIL = DETAIL_FIRST - TEXT_FIRST, H_DETAIL = T_DETAIL + 1,
 constexpr int32_t T_PIXEL = T_DETAIL + 6, H_PIXEL = T_DETAIL + 7;
 constexpr int32_t T_FOCUS = T_DETAIL + 8, H_FOCUS = T_DETAIL + 9;
 constexpr int32_t T_SPEED = T_DETAIL + 10, H_SPEED = T_DETAIL + 11;
-constexpr int32_t T_FXAA = T_DETAIL + 12, H_FXAA = T_DETAIL + 13;
+constexpr int32_t T_FXAA = T_DETAIL + 14, H_FXAA = T_DETAIL + 15;  // (12, 13: Reactive Water's, PR 274)
 constexpr int32_t EXTRA_TEXTS = 3;  // (Detail layers' two and HD Menus' help in the page's strings; its name: GRID_NAME)
 // (the HD Menus row's name: the restart popup's block's spare end, the page's strings being full)
 constexpr uint32_t GRID_NAME = R_STRINGS + R_OFFSETS[RT_COUNT];
 static_assert(R_OFFSETS[RT_COUNT] + 0x40 <= 0x300);
-static_assert(DETAIL_FIRST + 14 <= RT_FIRST);
+static_assert(DETAIL_FIRST + 16 <= RT_FIRST);
 static_assert(FUR_NAME + 0x60 <= STRINGS && FUR_HELP + STRING_SIZE <= R_STRINGS);
 static_assert(PIXEL_HELP + STRING_SIZE <= POP_ENTRIES);
-static_assert(FXAA_NAME >= MAIN_ENTRIES + 0xb4 && FXAA_NAME + 0x40 <= DPAGE);
+static_assert(FXAA_NAME >= FOCUS_NAME + 0x40 && FXAA_NAME + 0x40 <= POP_PAGE);
 static_assert(FXAA_HELP >= DHELP_WIDGET + 0x50 && FXAA_HELP + STRING_SIZE <= DROWS);
 static_assert(SPEED_NAME >= NG_ENTRY + 0x18 && SPEED_NAME + 0x40 <= PAGE);
 static_assert(SPEED_HELP >= HELP_WIDGET + 0x50 && SPEED_HELP + STRING_SIZE <= ROWS);
