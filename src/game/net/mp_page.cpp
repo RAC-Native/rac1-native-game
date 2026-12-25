@@ -1124,6 +1124,7 @@ void over_messages(Overlay& o, const NetPlayStatus& ps) {
     }
     const uint64_t now = steady_ms();
     g_banners.erase(std::remove_if(g_banners.begin(), g_banners.end(), [now](const Banner& n) { return n.until <= now; }), g_banners.end());
+    if (duel::rules.phase != duel::Phase::kOff) y = std::max(y, 96);  // (under the duel's two lines: duel_say)
     for (int p = 1; p <= 4; ++p) {  // S3: synced mode's countdown, a line per player down
         const int left = players_down_left(p);
         if (left < 0) continue;

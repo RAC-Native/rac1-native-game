@@ -266,10 +266,11 @@ void deliver() {
 
 void leave(int n) {
     if (rules.phase == Phase::kOff || !Rules::valid(n)) return;
+    const bool in = rules.fights(n) || rules.asked(n);  // (another player's coming and going says nothing)
     rules.leave(n);
     std::erase_if(shots, [n](const Shot& s) { return s.player == uint32_t(n); });
     hurt[n - 1] = hurt_by[n - 1] = answering[n - 1] = 0;
-    std::printf("[duel] player %d left: phase %u winner %u\n", n, unsigned(rules.phase), rules.winner);
+    if (in) std::printf("[duel] player %d left: phase %u winner %u\n", n, unsigned(rules.phase), rules.winner);
     if (rules.phase == Phase::kOff) return clear();
     hook_update();
 }

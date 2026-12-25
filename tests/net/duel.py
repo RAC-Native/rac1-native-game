@@ -27,7 +27,7 @@ WEAPONS = {
     "pyrocitor": [(16, "h", 3)],
     "tesla": [(19, "h", 5)],
     "walloper": [(18, "o", 3)],
-    "visibomb": [(13, "o", 12)],
+    "visibomb": [(13, "o", 8), (13, "o", 20), (13, "o", 35)],
     "mineglove": [(17, "o", 4)],
     "doom": [(20, "o", 6)],
     "drone": [(24, "o", 2)],
@@ -108,6 +108,8 @@ def invite(args, name, mode):
     asker = 0 if "host" in name else 1
     options = [{}, {}]
     options[asker]["SIM_CHAT"] = "3600:/duel"
+    for o in options:  # (what each player sees: the question, then the count)
+        o.update(WINDOW="1280x720", SHOTS="3560,3600,3620,3640,3660,3680,3700,3750,3850,4000,4300")
     if "none" not in name:
         options[1 - asker]["SIM_EXTRA"] = f"3700+4:se+{'o' if 'declined' in name else 'x'}"
     logs = run(args, name, mode, options, end=5000)
