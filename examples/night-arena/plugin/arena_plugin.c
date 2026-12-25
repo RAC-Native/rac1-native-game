@@ -4355,6 +4355,8 @@ static void new_game(void* user) {
    arena_look: in front of the north-east vent, the flames kept burning (a screenshot's); arena_tower: on the north-east
    tower's top, his health kept full, the challenge from frame 420 (the robots' paths up the ramps); arena_fall: the same,
    then down to the floor at 1500 (the robots come down); arena_bombs: "Pioggia di fuoco" from 420, the bombs counted;
+   arena_hub<N> and arena_ch<N> with @<frame> after it: the challenge from that frame, not 420; with a w: not started on this
+   machine (another one's comes over the network, the rest of the test the same on both);
    arena_ch<N> (arena_ch<N>k: an enemy taken away every 1.5 s, f: every third of a second, h: one hit hard every third of
    a second; the Gadgetron robots' weapons, held and lying, counted every 2 s): Ratchet south of the hub,
    four weapons if he owns one,
@@ -4364,6 +4366,10 @@ static void new_game(void* user) {
    ARENA_SEC, ARENA_AT...), arena_dump (a level's rails, paths and mobys in the log; ARENA_DUMP_AT with any test),
    arena_mine* (a rail mine on its own code before him: _send the plugin's hit, _bomb the Bomb Glove with RAC1_SIM_INPUT=shoot, _held held), arena_suck (the Suck Cannon's beam on the enemies, with RAC1_SIM_INPUT=hold), arena_zap (an
    electrified drop zone, Ratchet in it), arena_texts (the game's text table and the items' names) */
+static uint64_t test_start(const char* text) {
+    const char* at = strchr(text, '@');
+    return strchr(text, 'w') != NULL ? 0 : at != NULL ? (uint64_t)atoll(at + 1) : 420;
+}
 /* RAC1_MOD_TEST=arena_dump (any level: RAC1_GOTO=<level>): at frame 300 the level's grind rails, paths and mobys in the
    log (where a world section's rails, race track and enemies are) */
 static void dump_level(void) {
@@ -4552,7 +4558,7 @@ static void test(void* user, const char* text, uint64_t frame) {
             covered_total = reached = 0;
         }
         if (frame % 30 == 0 && api->health() > 0 && api->health() < 4) set_health(4);
-        if (frame == 420 && ch >= 0 && ch < N_CHALLENGES) challenge_start(ch);
+        if (frame == test_start(text) && ch >= 0 && ch < N_CHALLENGES) challenge_start(ch);
         if (frame > 420 && frame % 10 == 0) {
             int walkers = 0, covered = 0;
             for (int i = 0; i < s.nen && i < MAX_EN; ++i) {
@@ -5007,7 +5013,7 @@ static void test(void* user, const char* text, uint64_t frame) {
         }
         if (frame % 30 == 0 && api->health() > 0 && api->health() < 4) set_health(4);
         if (frame == 100 && ch >= 0 && ch < N_CHALLENGES && CHALLENGES[ch].escape != NULL) item_give(BOOTS_ITEM);
-        if (frame == 420 && ch >= 0 && ch < N_CHALLENGES) challenge_start(ch);
+        if (frame == test_start(text) && ch >= 0 && ch < N_CHALLENGES) challenge_start(ch);
         if (strchr(text + 8, 'z') != NULL && s.mode == FIGHT && s.rule.obj == OBJ_ZONE && frame % 30 == 0) {
             const float at[3] = {zone.p[0], zone.p[1], nav.floor_z + 0.5f};  /* (arena_ch<N>z: Ratchet kept in the zone) */
             hero_move(at, 1.5708f);
