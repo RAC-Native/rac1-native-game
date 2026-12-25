@@ -161,6 +161,7 @@ enum : uint32_t {
     // the level mod's level a machine is on (after 0.9.2's types; kMsgProbe's and kMsgRetry's readers take no longer
     // message, so it goes in one of its own):
     kMsgLevelMod,  // before a guest's kMsgProbe, and before the lead's kMsgRetry or kMsgRefuse: u32 level_slots_current_key()
+    kMsgModWait,   // lead -> a newcomer whose request it holds (mod_state_hold), every 2 s: the state comes later, wait on
 };
 constexpr uint16_t kProfileAction = 0x105, kRulesAction = 0x106;
 struct RoomEvent : ProgressEvent {
@@ -1162,6 +1163,8 @@ uint32_t presence_mod(const PresenceEntry& x) {
     if (x.info.size() >= 6) get_le_into(key, x.info.data() + 2);
     return key;
 }
+// (info[6] bit 0: on a level mod's level, and its state cannot be given or taken now: no room with it yet, room_step)
+bool presence_mod_busy(const PresenceEntry& x) { return x.info.size() >= 7 && (x.info[6] & 1u) != 0; }
 // the level mod's level this machine is on (0: the game's own, or the title)
 uint32_t planet_mod() { return boot_active() ? 0 : level_slots_current_key(); }
 bool send_level_mod(uint8_t to) {
@@ -1201,6 +1204,19 @@ bool mod_state_hold(const char* who) {
     if (why[0] != 0 && said != why) std::printf("[net] game frame %llu: %s waits for the level mod: %s\n", g.game_frame, who, why), std::fflush(stdout);
     said = why;
     return why[0] != 0;
+}
+// the same for members whose request is in already: each held frozen, so told that the wait goes on (its own watchdog is 60 s,
+// a wave can be longer)
+bool mod_state_hold_requests(const char* who) {
+    if (!mod_state_hold(who)) return false;
+    static uint64_t next = 0;
+    if (const uint64_t t = now_us(); t >= next) {
+        next = t + 2'000'000;
+        for (const auto& [m, request] : g.requests)
+            if (!links.active.count(static_cast<uint8_t>(m)) && mod_state_knows(static_cast<uint8_t>(m)))
+                (void)reliable(static_cast<uint8_t>(m), kMsgModWait, nullptr, 0);
+    }
+    return true;
 }
 
 void begin_transfer(uint32_t tick) {
@@ -1445,7 +1461,9 @@ bool transfer_message(const SessionEvent& e) {
         }
         if (!g.lockstep || !lead() || !links.lease || links.issued == 65535 || no_relay ||
             level != planet() || level_mod_of(from) != planet_mod() ||
-            (mod_state_active() && !mod_state_knows(from)) || !g.room_end_why.empty()) {
+            (mod_state_active() && !mod_state_knows(from)) || !g.room_end_why.empty() ||
+            // (not now, for a wave's own enemies or a section: it plays on alone and asks again, instead of waiting frozen)
+            mod_state_hold("a member that asks to join")) {
             send_level_mod(from);
             reply(from, kMsgRetry, nonce, planet());
             return true;
@@ -1466,14 +1484,16 @@ bool transfer_message(const SessionEvent& e) {
         if (e.type == kMsgRetry || value != binding(g.session->member()) || !generation || now_us() > links.probe_expiry) {
             if (g.room) room_end("room offer expired");
             else {
+                uint64_t again = 30;  // (the host on a level mod's level it cannot give now: each ask holds a frame or more, so less often)
                 if (e.type == kMsgRetry) {
                     const uint32_t mod = level_mod_of(from);
                     if (level_mod_missing(mod)) return true;
                     // (a lead before kMsgLevelMod says none: only the number counts, as it did)
                     if (value != planet() || (g_level_mods.count(from) != 0 && mod != planet_mod())) travel_to(static_cast<int32_t>(value), mod);
+                    else if (mod_state_active()) again = 120, g.waited_quiet = true, say(NetWord::kWaitingQuiet);
                 }
                 g.phase = Phase::kGuestSend;
-                g.send_after = g.game_frame + 30;
+                g.send_after = g.game_frame + again;
             }
             return true;
         }
@@ -1597,6 +1617,13 @@ void on_event(SessionEvent e) {
             }
             if (e.type == kMsgLevelMod) {
                 if (e.data.size() >= 4) g_level_mods[e.member] = Reader(e.data.data(), e.data.size()).u32();
+                break;
+            }
+            if (e.type == kMsgModWait) {
+                if (from_lead(e) && !lead() && g.phase == Phase::kGuestWait && !tx.barrier.id) {
+                    g.wait_since = g.room_heard = now_us();
+                    say(NetWord::kWaitingQuiet);
+                }
                 break;
             }
             if (transfer_message(e)) break;
@@ -2010,7 +2037,7 @@ void pump_locked() {
                 break;
             }
             // (a level mod's state goes with the game's: a wave's own classes, a section, waited out before it comes in)
-            if (mod_state_active() && mod_state_knows(m) && mod_state_hold("a member that joins")) continue;
+            if (mod_state_active() && mod_state_knows(m) && mod_state_hold_requests("a member that joins")) continue;
             links.accepted.erase(m);
             if (!g.lockstep->admit(m)) {
                 drop_peer(m, "cannot bind offered slots");
@@ -3372,7 +3399,8 @@ void presence_frame(unsigned long long game_frame) {
     g.presence->set(g.room, loading ? -1 : ee_read<int32_t>(kLevelWord),
                     static_cast<uint8_t>(std::min<uint32_t>(ee_read<uint32_t>(ovl_xlate_data(0x0015f5c4u)), 0xff)),
                     {static_cast<uint8_t>(g.room != 0 && lead() ? 1 : 0), static_cast<uint8_t>(lw(0x0015ed88) + 1),
-                     static_cast<uint8_t>(mod), static_cast<uint8_t>(mod >> 8), static_cast<uint8_t>(mod >> 16), static_cast<uint8_t>(mod >> 24)});
+                     static_cast<uint8_t>(mod), static_cast<uint8_t>(mod >> 8), static_cast<uint8_t>(mod >> 16), static_cast<uint8_t>(mod >> 24),
+                     static_cast<uint8_t>(!loading && mod_state_wait(true)[0] != 0 ? 1 : 0)});
     // (info[1]: the language + 1. A guest plays in the host's: taken before its levels load, the session's language)
     if (g.session != nullptr && !g.session->is_host())
         if (const PresenceEntry* const h = g.presence->find(kHostMember); h != nullptr && h->info.size() >= 2 && h->info[1] != 0)
@@ -3932,7 +3960,16 @@ void room_step(unsigned long long game_frame) {
     // play on alone and then jump into the room's world; forming a new room waits a second, as before)
     const uint8_t me = g.session->member();
     // (the same level: a level mod's and its base level have one number, and are two places)
-    const auto here = [level](const PresenceEntry& x) { return x.level == level && presence_mod(x) == planet_mod(); };
+    const auto same = [level](const PresenceEntry& x) { return x.level == level && presence_mod(x) == planet_mod(); };
+    // (a level whose mod runs code: only with a machine that gives that code's state, and only while both can, not in a wave
+    // with enemies of its own: until then each plays on alone. The offers come through the session's host: one before the
+    // rule leaves it out of them, and nobody forms a room here)
+    const bool coded = mod_state_active();
+    const auto here = [&](const PresenceEntry& x) {
+        return same(x) && (!coded || x.member == me || (mod_state_knows(x.member) && !presence_mod_busy(x)));
+    };
+    if (coded)
+        if (const char* const why = mod_state_wait(true); why[0] != 0) return arrival_why(game_frame, std::string("the level mod: ") + why);
     bool room_here = false;
     for (const PresenceEntry& x : g.presence->table())
         room_here = room_here || (x.member != me && here(x) && x.room != 0 && !x.info.empty() && x.info[0] == 1 && !room_stale(x));
@@ -4165,12 +4202,12 @@ bool net_game_frame(unsigned long long game_frame) {
                 g.waited_quiet = true;
                 return true;
             }
-            // (a level mod's level: what this machine makes of it at its start, before the host's state can be put on it; not for ever)
-            {
-                static uint64_t since = 0;
-                static uint32_t load = 0;
-                if (load != lvd::registry_loads()) load = lvd::registry_loads(), since = now_us();
-                if (now_us() - since < 60'000'000 && mod_state_hold("this machine")) return true;
+            // (a level mod's level: what this machine makes of it at its start, and its own wave's enemies gone, before the host's
+            // state can be put on it: put on them it would not fit, and the join would be refused)
+            if (mod_state_hold("this machine")) {
+                if (!g.waited_quiet) say(NetWord::kWaitingQuiet);
+                g.waited_quiet = true;
+                return true;
             }
             g_travel = Travel{};  // (there: this ask is the one the host answers)
             guest_send_hashes();
@@ -4182,7 +4219,7 @@ bool net_game_frame(unsigned long long game_frame) {
                 // driver's reset at the transfer stops every stream; a cutscene waiting for its dialog stream, 0x15172a
                 // == 3 in cutscene_start, would then wait for ever. Until then the host plays on alone: the guests'
                 // hashes are compared with the pages as they are when it serves)
-                if (!transfer_quiet() || mod_state_hold("the play's start")) {
+                if (!transfer_quiet() || mod_state_hold_requests("the play's start")) {
                     if (!g.waited_quiet) g.message = "waiting for a quiet frame (in play, no dialog stream) to send the state", say(NetWord::kWaitingQuiet);
                     g.waited_quiet = true;
                     return true;

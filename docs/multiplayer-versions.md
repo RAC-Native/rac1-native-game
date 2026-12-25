@@ -38,7 +38,9 @@ session.
 
 Fixes: `crate-settle` (Codex), `hud-sound` (the low air's beep, multi-hero-n.md 14.27), `zones-local` (the visible zones left out of the extra players' parts: the drawing writes them, from this machine's camera), `mod-state` (a level mod's running state outside the game's memory goes to a machine that joins or is repaired, and is a part of the session's hash: `src/game/enhance/mod_state.h`; sent and hashed only once every member agreed, so a play with 0.9.0 to 0.9.2 never has it. On a level whose mod runs code
 a member that did not offer it is removed (Co-op) or kept out of the room (Shared), and the rule, off since that member's join, comes on
-again at a repair, which gives every machine the state).
+again at a repair, which gives every machine the state. A member that joins while the state cannot
+go over, a wave with enemies of its own, plays on alone and asks again: in Co-op after the host's kMsgRetry, in Shared once the directory's
+entries say that both can. In Shared the offers pass through the session's host: with a host before the rule nobody shares a room there).
 
 ## Discs
 
