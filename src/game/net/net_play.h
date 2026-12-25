@@ -109,6 +109,7 @@ enum class NetWord : uint8_t {
     kRemovedAtStart,  // the host removed this machine at the start (not on its level)
     kSessionEnded,    // the session ended; the game goes on offline
     kRemovedPlayer,   // the host: a joining player removed (arg: its level)
+    kRemovedVersion,  // the host, on a level mod's level: a player removed, its version cannot play there
     kFailed,          // joining failed (message: the detail)
     kModeChanged,     // the host opens its game again in another mode (arg: 1 together, 2 free); this machine joins again
 };

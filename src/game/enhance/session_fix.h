@@ -30,6 +30,8 @@ enum class SessionFix : uint8_t {
                    // drawing writes them from the camera it draws, this machine's own player's, and no update reads them; a
                    // player away from the others, a rejoin on the next planet, parted the hash, and the host gave its state
                    // again: four-player Co-op, 0.9.0 too)
+    kModState,     // (25/12: a level mod's running state outside the game's memory, its plugins' and the open engine's, given to a
+                   // machine that joins or is repaired, and a part of the session's hash: src/game/enhance/mod_state.h)
     kCount
 };
 struct SessionFixInfo {
@@ -40,6 +42,7 @@ inline constexpr SessionFixInfo kSessionFixes[] = {
     {"crate-settle", "89ff9d9b263e3795"},  // 0.9.0
     {"hud-sound", "89ff9d9b263e3795"},     // 0.9.0
     {"zones-local", "89ff9d9b263e3795"},   // 0.9.0
+    {"mod-state", "89ff9d9b263e3795"},     // 0.9.0
 };
 static_assert(sizeof kSessionFixes / sizeof kSessionFixes[0] == static_cast<int>(SessionFix::kCount));
 

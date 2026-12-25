@@ -463,7 +463,8 @@ static struct {
     char mix[16];
     int mode;
     int target;  /* (an Autoscontro round) the enemies to ram */
-} cup[MAX_ROUNDS];
+} cup[MAX_ROUNDS];  /* (w.mix NULL: these bytes go to a machine that joins over the network, no pointers; cur_wave gives it) */
+static wave_def cup_wave[MAX_ROUNDS];
 
 /* the rules of a wave (a round): the weapons, the bombs, the vents, a round's time (seconds, 0 none) */
 typedef struct rules {
@@ -534,24 +535,27 @@ static struct {
     int wpn_ask;         /* weapon_equip to ask again (it says 0 while he swings, switches...) */
     int won;
     int save_ask;     /* a challenge won: frames left to save the game in (ABI 15's game_save, once back in the arena) */
-    int saving;       /* the save being written (game_saving) */
     int lost_reload;  /* a challenge on when the level ended (Ratchet lost in the lava: the game loads it again) */
-    char why[32];  /* the lost banner's second line */
     float last_h[3];  /* Ratchet's place the frame before: a jump of it is a death (he comes back at his start) */
     int have_last;
     int placed;       /* frames the plugin's own move of him (hero_move) is not taken for a death */
-    int test_log;     /* (a test running: the obstacles' events logged) */
     int32_t t_center, t_pad;
     float points[N_POINTS][3];
     int is_drop[N_POINTS];  /* a drop zone's (a dropship lands there) */
-    const char* point_name[N_POINTS];
+    int point_id[N_POINTS];  /* (its name: POINTS) */
     int npoints;
     float centre[3];
     float lava_z;  /* (the navigation's floor: 1.5 over it) */
     int lava_ok;
+    uint32_t open;                 /* the challenges won that show the hidden ones: `done`, over the network the host's */
+    int32_t snd_wave, snd_win, snd_fail;
+    /* from here on each machine's own (sync_vars: not given to a machine that joins over the network): the player's progress,
+       the texts in his language, the HUD */
     uint32_t done;                 /* the challenges won (saved) */
     uint32_t best[N_CHALLENGES];   /* their best times, frames (saved; 0 none) */
-    int32_t snd_wave, snd_win, snd_fail;
+    int saving;       /* the save being written (game_saving) */
+    int test_log;     /* (a test running: the obstacles' events logged) */
+    char why[32];  /* the lost banner's second line */
     char toast[80];
     int toast_t;
     int banner_y;  /* this frame's banner's top (the toast goes over it), 0 none */
@@ -1025,6 +1029,7 @@ static struct {
     int target, field_t;
     int nodes, links;
 } nav;
+static uint64_t nav_sum;  /* the grid's digest once it is made (nav_digest) */
 
 static int nav_hit(const float a[3], const float b[3], float* z, int level_only) {
     /* the level's collision along a -> b (Ratchet left out; a moby hit is passed through once: a crate is no wall);
@@ -1128,6 +1133,18 @@ static void nav_links_row(int r) {
         }
 }
 
+/* the grid as two machines must have it alike (each makes its own from the level at its start) */
+static uint64_t nav_digest(void) {
+    uint64_t d = 0xcbf29ce484222325ull;
+    for (int n = 0; n < NAV_NODES; ++n) {
+        uint32_t z = 0xffffffffu;
+        if (!isnan(nav.h[n])) memcpy(&z, &nav.h[n], 4);
+        const uint32_t w[2] = {z, (uint32_t)nav.link[n] | (uint32_t)nav.lvl[n] << 8 | (uint32_t)nav.edge_cost[n] << 16 | (uint32_t)nav.open[n] << 24};
+        for (int k = 0; k < 2; ++k) d = (d ^ w[k]) * 1099511628211ull;
+    }
+    return d;
+}
+
 /* the grid, a few rows a frame until NAV_BUDGET rays are spent */
 static void nav_build(void) {
     if (nav.state == 0 || nav.state == 3) return;
@@ -1145,6 +1162,7 @@ static void nav_build(void) {
         for (int n = 0; n < NAV_NODES; ++n)  /* by a wall (a link missing): dearer, the paths keep off */
             if (!isnan(nav.h[n]) && nav.link[n] != 0xff) nav.edge_cost[n] = 8;
         nav_open_flood();
+        nav_sum = nav_digest();
         int shut = 0;
         for (int n = 0; n < NAV_NODES; ++n) shut += !isnan(nav.h[n]) && !nav.open[n];
         char msg[160];
@@ -1352,9 +1370,9 @@ static void enemy_remove(uint32_t m) {
 
 /* the weapons no Gadgetron robot holds, taken away. `now`: at once (no robot left: a challenge's end); else those seen
    lying twice in a row (a sweep a second apart), 6 units or more from any robot (a dying one's the game takes away) */
+static uint32_t seen[32];
+static int nseen;
 static void dummy_weapons_sweep(int now) {
-    static uint32_t seen[32];
-    static int nseen;
     uint32_t bots[64], w[64], keep[32];
     int nkeep = 0;
     const float c[3] = {s.centre[0], s.centre[1], nav.floor_z};
@@ -1418,7 +1436,11 @@ static void enemies_clear(void) {
 
 /* the wave (the round) being fought */
 static const wave_def* cur_wave(void) {
-    return CHALLENGES[s.ch].kind == CUP ? &cup[s.wave].w : &CHALLENGES[s.ch].wave[s.wave];
+    if (CHALLENGES[s.ch].kind != CUP) return &CHALLENGES[s.ch].wave[s.wave];
+    wave_def* w = &cup_wave[s.wave];
+    *w = cup[s.wave].w;
+    w->mix = cup[s.wave].mix;
+    return w;
 }
 
 /* a championship's rounds: the modes in turns of MODES[m].min..max rounds (Libero first, never one mode twice in a
@@ -1482,7 +1504,6 @@ static void cup_make(int rounds) {
             w->count = 9999;
             w->at_once = (int)(8.0f + 8.0f * d);
         }
-        w->mix = x;
     }
     char msg[160];
     int at = snprintf(msg, sizeof msg, "championship: %d rounds:", rounds);
@@ -1665,6 +1686,7 @@ static void challenge_end(int won, const char* why) {
             if (CHALLENGES[i].hidden && !unlocked(i)) locked = i;
         api->bolts_add(c->reward);
         s.done |= 1u << s.ch;
+        s.open |= 1u << s.ch;
         if (s.best[s.ch] == 0 || (uint32_t)s.clock < s.best[s.ch]) s.best[s.ch] = (uint32_t)s.clock;
         s.save_ask = SAVE_TRY;  /* (the won challenge and its record in the player's save: frame(), back in the arena) */
         play(s.snd_win);
@@ -1833,7 +1855,7 @@ static void ship_arrive(int k, const float h[3]) {
     }
     const int got = troopers_adopt(p, ship);
     char msg[96];
-    snprintf(msg, sizeof msg, "%s on %s: %d troopers (%d counted)", k == K_GUNSHIP ? "the gunship" : "a dropship", s.point_name[z], troops, got);
+    snprintf(msg, sizeof msg, "%s on %s: %d troopers (%d counted)", k == K_GUNSHIP ? "the gunship" : "a dropship", POINTS[s.point_id[z]], troops, got);
     api->log(msg);
 }
 
@@ -2621,7 +2643,7 @@ static struct {
     char name[MAX_RAILS][24];  /* their names (their models: the objects rail_<name>) */
     int nset;
     int on;                    /* the challenge's rails in the game's search now */
-    const char* start;         /* the spawn point Ratchet starts from */
+    char start[24];            /* the spawn point Ratchet starts from, "" none */
     int phase;                 /* 0 the countdown on the station, 1 riding, 2 the last wave in the arena */
     int ride;                  /* frames riding (the time limit) */
     int falls;
@@ -2897,7 +2919,7 @@ static void obstacles_update(const float h[3]) {
 
 /* on the station, facing the first rail's start; the obstacles back */
 static void rail_to_start(void) {
-    const uint32_t o = rails.start ? api->object_named(rails.start) : 0;
+    const uint32_t o = rails.start[0] ? api->object_named(rails.start) : 0;
     float p[3], a[3];
     if (o == 0 || rails.nset == 0 || !api->rail_point(rails.set[0], 0.0f, a, NULL)) return;
     pos_of(api->object_moby(o), p);
@@ -2914,7 +2936,7 @@ static void rail_begin(void) {
     rails.phase = 0;
     rails.ride = 0;
     rails.falls = 0;
-    rails.start = c->start;
+    snprintf(rails.start, sizeof rails.start, "%s", c->start ? c->start : "");
     rails.use_obs = c->obstacles;
     rails.escape = c->escape && rails_sdk() ? api->rail_find(c->escape) : 0;
     char names[64];
@@ -3775,7 +3797,7 @@ static void flames_light(void);
 static int unlocked(int ch) {
     if (!CHALLENGES[ch].hidden) return 1;
     for (int k = 0; k < N_CHALLENGES; ++k)
-        if (k != ch && CHALLENGES[k].kind != RAIL && !((s.done >> k) & 1)) return 0;
+        if (k != ch && CHALLENGES[k].kind != RAIL && !((s.open >> k) & 1)) return 0;
     return 1;
 }
 
@@ -4146,6 +4168,7 @@ static void level_start(void* user, const rac1_level_info* level) {
     s.wpn = 0;  /* (weapon_allow is off again at every level's start) */
     s.toast_t = 0;
     s.have_last = 0;
+    s.open = s.done;
     if (!s.mine) {
         s.lost_reload = 0;  /* (another level: not the arena loaded again) */
         return;
@@ -4159,7 +4182,7 @@ static void level_start(void* user, const rac1_level_info* level) {
         if (o == 0) continue;
         pos_of(api->object_moby(o), s.points[s.npoints]);
         s.is_drop[s.npoints] = strncmp(POINTS[i], "drop_", 5) == 0;
-        s.point_name[s.npoints++] = POINTS[i];
+        s.point_id[s.npoints++] = i;
     }
     const uint32_t hub = api->object_named("hub");
     if (hub != 0) pos_of(api->object_moby(hub), s.centre);
@@ -4265,7 +4288,7 @@ static uint32_t name_hash(const char* n) {
 static void record_set(const char* name, uint32_t won, uint32_t best) {
     for (int i = 0; i < N_CHALLENGES; ++i)
         if (strcmp(CHALLENGES[i].name, name) == 0) {
-            if (won) s.done |= 1u << i;
+            if (won) s.done |= 1u << i, s.open |= 1u << i;
             s.best[i] = best;
         }
 }
@@ -4286,7 +4309,7 @@ static uint32_t save(void* user, uint8_t* buf, uint32_t cap) {
 
 static void load(void* user, const uint8_t* data, uint32_t size) {
     (void)user;
-    s.done = 0;
+    s.done = s.open = 0;
     memset(s.best, 0, sizeof s.best);
     if (data == NULL || size < 8) return;
     if (memcmp(data, "ARN1", 4) == 0) {
@@ -4309,7 +4332,7 @@ static void load(void* user, const uint8_t* data, uint32_t size) {
         if (v2 && rec[0] == name_hash("La grande fuga")) continue;
         for (int i = 0; i < N_CHALLENGES; ++i)
             if (name_hash(CHALLENGES[i].name) == rec[0]) {
-                if (rec[1]) s.done |= 1u << i;
+                if (rec[1]) s.done |= 1u << i, s.open |= 1u << i;
                 s.best[i] = rec[2];
             }
     }
@@ -4322,7 +4345,7 @@ static void load(void* user, const uint8_t* data, uint32_t size) {
 
 static void new_game(void* user) {
     (void)user;
-    s.done = 0;
+    s.done = s.open = 0;
     memset(s.best, 0, sizeof s.best);
 }
 
@@ -5133,7 +5156,7 @@ static void test(void* user, const char* text, uint64_t frame) {
             if (shot) s.sel = 1;
             if (shot_all) {
                 for (int i = 0; i < N_CHALLENGES; ++i)
-                    if (!CHALLENGES[i].hidden) s.done |= 1u << i, s.best[i] = 3600u + 60u * (uint32_t)i;
+                    if (!CHALLENGES[i].hidden) s.done |= 1u << i, s.open |= 1u << i, s.best[i] = 3600u + 60u * (uint32_t)i;
                 s.sel = N_CHALLENGES - 1;
             }
             api->input_hold(1);
@@ -5403,6 +5426,33 @@ static void spawn_spawn(void* user, uint32_t obj, const rac1_spawn* sp) {
     api->object_show(obj, 0);
 }
 
+/* ---- over the network (ABI 21): what a machine that joins gets of the plugin, with the game's memory ---- */
+static int sync_ready(void* user) {
+    (void)user;
+    return !s.mine || nav.state == 3;  /* (the navigation's grid: each machine's own, made at the level's start) */
+}
+
+static int sync_restored(void* user) {
+    (void)user;
+    if (!s.mine) return 1;
+    if (nav.state != 3 || nav_sum != nav_digest()) return 0;  /* (its grid is not the session's) */
+    nav_field(nav.target);  /* (the way to the target again: from the grid alone) */
+    return 1;
+}
+
+static void sync_vars(void) {
+    if (!RAC1_API_HAS(api, sync_declare)) return;
+#define VAR(v) {#v, &v, sizeof v}
+    const rac1_sync_block b[] = {
+        {"s", &s, (uint32_t)((char*)&s.done - (char*)&s)}, {"nav.target", &nav.target, sizeof nav.target}, {"nav.field_t", &nav.field_t, sizeof nav.field_t},
+        VAR(nav_sum), VAR(cup), VAR(flames), VAR(nflames), VAR(music_back), VAR(guests_loaded), VAR(haz_m), VAR(haz_kind), VAR(haz_spot), VAR(nhaz),
+        VAR(arena_path), VAR(bombs), VAR(slot_crate), VAR(slot_flash), VAR(zap), VAR(rails), VAR(home_ride), VAR(home_t), VAR(giant_m), VAR(bump),
+        VAR(zone), VAR(seen), VAR(nseen)};
+#undef VAR
+    const rac1_sync d = {sizeof d, 1, b, (int32_t)(sizeof b / sizeof b[0]), NULL, sync_ready, sync_restored};
+    if (!api->sync_declare(&d)) api->log("the arena's variables are not declared: over the network a machine that joins parts from the others");
+}
+
 RAC1_MOD_EXPORT int rac1_mod_main(const rac1_api* game, rac1_mod* mod) {
     api = game;
     mod->size = sizeof(rac1_mod);
@@ -5437,6 +5487,7 @@ RAC1_MOD_EXPORT int rac1_mod_main(const rac1_api* game, rac1_mod* mod) {
     d.spawn = spawn_spawn;
     api->class_define(&d);
     texts_check();
+    sync_vars();
     api->log("the arena's plugin is on: the menu, the challenges, Kalebo III's enemies and their paths, the weapons, the flame vents");
     return 0;
 }

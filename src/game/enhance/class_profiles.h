@@ -10,6 +10,7 @@
 #ifndef RAC1_GAME_ENHANCE_CLASS_PROFILES_H
 #define RAC1_GAME_ENHANCE_CLASS_PROFILES_H
 
+#include <game/enhance/mod_state.h>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -43,6 +44,20 @@ struct ProfObj {
     int32_t jclimb = 0, jstuck = 0;
     float jhome[3] = {0, 0, 0};
 };
+
+// (mod_state.h) what changes in one while it plays: a pool's or an imported object's (its arrival's bytes and its class are not in it)
+template <class A>
+void mod_state_prof(A& a, ProfObj& o, size_t pool) {
+    a(o.out), a(o.gen), a(o.path), a(o.pmem), a(o.adapted), a(o.refused), a(o.woke), a(o.hunt), a(o.anchor), a(o.start);
+    for (int k = 0; k < 4; ++k) a.need(o.path[k] >= -1 && o.path[k] < 0x400 && o.pmem[k] < 0x08000000u, "a profile's path");
+    std::vector<uint32_t> troops(o.troops.begin(), o.troops.end());
+    a.seq(troops, 16, [&](uint32_t& t) {
+        a(t);
+        a.need(t < pool, "a dropship's trooper");
+    });
+    o.troops.assign(troops.begin(), troops.end());
+    a(o.jprev), a(o.jprev_ok), a(o.jgo), a(o.jclimb), a(o.jstuck), a(o.jhome);
+}
 
 // orig: (host) class `cls` of level `level`'s profile (read once from data/pool/profiles/), nullptr when it has none
 const Profile* profile_find(int level, uint32_t cls);

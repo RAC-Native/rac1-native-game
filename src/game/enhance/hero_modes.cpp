@@ -1,5 +1,6 @@
 // See hero_modes.h. Not a port: the session's choice of the hero build that runs Ratchet, the game's own hero modes entered
 // and left for a plugin or a section, and the hero class's empty sequence slots filled from another level's core.
+#include <game/enhance/mod_state.h>
 #include <game/hero/hero.h>
 #include <game/enhance/hero_modes.h>
 
@@ -823,5 +824,32 @@ void hero_modes_respawn_begin() {
     const int32_t m = hero_mode_now();
     if (m == HERO_MODE_CLANK || m == HERO_MODE_GIANT_CLANK) hero_mode_set(HERO_MODE_NONE, 0, "a death: the soft reset");
 }
+
+// orig: (host) see mod_state.h: the board's rules and the hero's sequences filled from another level (their bytes are in the
+// game's memory)
+template <class A>
+void mod_state_hero_modes(A& a, bool commit) {
+    a.same(g_hero_level, "the hero's code");
+    int32_t rule = g_board_rule;
+    bool f[4] = {g_board_fall_set, g_board_ret_set, g_board_on_set, g_board_was};
+    float fall = g_board_fall, ret[4], on[4], trail[64][4];
+    std::memcpy(ret, g_board_ret, sizeof ret), std::memcpy(on, g_board_on, sizeof on), std::memcpy(trail, g_board_trail, sizeof trail);
+    uint32_t trail_n = g_board_trail_n, room = g_room;
+    a(rule), a(f), a(fall), a(ret), a(on), a(trail_n);
+    if (f[3]) a(trail);
+    std::vector<std::pair<uint32_t, uint32_t>> filled(g_filled.begin(), g_filled.end());
+    a.seq(filled, 512, [&](std::pair<uint32_t, uint32_t>& v) { a(v.first), a(v.second); });
+    a(room);
+    a.need(room >= host_layout::HERO_SEQS && room < 0x08000000u, "the hero's sequences");
+    if constexpr (A::reading)
+        if (commit && a.ok()) {
+            g_board_rule = rule, g_board_fall_set = f[0], g_board_ret_set = f[1], g_board_on_set = f[2], g_board_was = f[3], g_board_fall = fall;
+            std::memcpy(g_board_ret, ret, sizeof ret), std::memcpy(g_board_on, on, sizeof on), std::memcpy(g_board_trail, trail, sizeof trail);
+            g_board_trail_n = trail_n, g_room = room;
+            g_filled = std::map<uint32_t, uint32_t>(filled.begin(), filled.end());
+        }
+}
+template void mod_state_hero_modes(ModStateOut&, bool);
+template void mod_state_hero_modes(ModStateIn&, bool);
 
 }  // namespace rac1

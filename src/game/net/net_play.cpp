@@ -35,6 +35,7 @@
 #include <game/ovl/ovl.h>  // (g_host_pad_packet)
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/frame_stages.h>
+#include <game/enhance/mod_state.h>
 #include <host/level_slots.h>  // (a level mod's level: level_slots_current_key)
 #include <game/boot/front_end.h>  // (boot_active, boot_skip_to: a guest on the title goes to the host's level)
 #include <game/lib/libcdvd.h>
@@ -601,11 +602,11 @@ struct Transfer {
     TransferBuffer incoming;
     membership::Manifest stage;
     StateJournal journal;
-    Bytes prior_players, prior_sound, prior_card;
+    Bytes prior_players, prior_sound, prior_card, prior_mods;
     uint64_t prior_clock = 0, prior_cursor = 0, prior_hash = 0;
     bool prior_joined = false;
     uint64_t checksum = 0, since = 0, progress = 0, retry = 0;
-    bool installed = false, journal_live = false, start = false;
+    bool installed = false, journal_live = false, start = false, mods_put = false;
 };
 Transfer tx;
 struct Links {
@@ -1181,6 +1182,27 @@ bool level_mod_missing(uint32_t mod) {
     return true;
 }
 
+// a level mod's running state (mod_state.h) goes with the state being served: the rule as it stands from the transfer's tick on
+bool mod_state_given() {
+    const uint32_t mask = g_fixes_at.set ? g_fixes_at.mask : g_session_fixes;
+    return mod_state_active() && ((mask >> static_cast<int>(SessionFix::kModState) & 1u) != 0 || session_fix(SessionFix::kModState));
+}
+constexpr uint32_t kModStateBit = 1u << static_cast<int>(SessionFix::kModState);
+// member `m` offered the rule. A build before it, a member behind a session's host before it (no table), did not: on a level
+// whose mod runs code it cannot stay in the play, its copy of the mod would go its own way
+bool mod_state_knows(uint8_t m) {
+    const auto it = g_fix_offers.find(m);
+    return it != g_fix_offers.end() && (it->second & kModStateBit) != 0;
+}
+// what a member that comes in waits for before its state can go over, "" nothing (said once a reason)
+bool mod_state_hold(const char* who) {
+    static std::string said;
+    const char* why = mod_state_wait(true);
+    if (why[0] != 0 && said != why) std::printf("[net] game frame %llu: %s waits for the level mod: %s\n", g.game_frame, who, why), std::fflush(stdout);
+    said = why;
+    return why[0] != 0;
+}
+
 void begin_transfer(uint32_t tick) {
     tx = {};
     tx.barrier.id = serial();
@@ -1195,6 +1217,7 @@ void backup_install() {
     tx.prior_card = mc_net_image();
     tx.prior_sound = snd989_iop_net_table();
     if (g.driver == NetDriver::kHeroes) tx.prior_players = players_net_state();
+    tx.prior_mods = mod_state_take();
     tx.installed = true;
 }
 void discard_transfer() {
@@ -1220,6 +1243,8 @@ void discard_transfer() {
         if (!tx.prior_card.empty() && !mc_net_mount(tx.prior_card)) fail("cannot restore the previous virtual card");
         if (!tx.prior_players.empty() && !players_set_net_state(tx.prior_players)) fail("cannot restore the previous players");
         if (!tx.prior_sound.empty() && !snd989_iop_net_reset(tx.prior_sound).empty()) fail("cannot restore the previous sound table");
+        if (tx.mods_put)
+            if (const auto why = mod_state_put(tx.prior_mods); !why.empty()) fail("cannot restore the level mod's state: " + why);
         g.joined_play = tx.prior_joined;
         const bool restored = state_hash() == tx.prior_hash && mc_net_image() == tx.prior_card;
         std::printf("[net] prior RAM and virtual card restored=%d\n", int(restored));
@@ -1409,14 +1434,18 @@ bool transfer_message(const SessionEvent& e) {
         if (!nonce || !r.ok() || r.left() || g.session->roster().of_member(from).empty()) return true;
         const bool no_relay = g.room && !g.session->is_host() && from != kHostMember && !g.session->can_relay_block();
         // (a build that names no level mod would be sent to the base level, the game's own, and ask from there for ever)
-        if (planet_mod() != 0 && g_level_mods.count(from) == 0 && g.session->is_host() && !g.room) {
+        // (nor one that does not send a mod's running state: its offer went before this, on the same channel)
+        if (((planet_mod() != 0 && g_level_mods.count(from) == 0) || (mod_state_active() && !mod_state_knows(from))) &&
+            g.session->is_host() && !g.room) {
             std::printf("[net] member %u removed: this game is on a level mod's level, its version cannot go there\n", static_cast<unsigned>(from));
             std::fflush(stdout);
             g.session->kick(from);
+            say(NetWord::kRemovedVersion);
             return true;
         }
         if (!g.lockstep || !lead() || !links.lease || links.issued == 65535 || no_relay ||
-            level != planet() || level_mod_of(from) != planet_mod() || !g.room_end_why.empty()) {
+            level != planet() || level_mod_of(from) != planet_mod() ||
+            (mod_state_active() && !mod_state_knows(from)) || !g.room_end_why.empty()) {
             send_level_mod(from);
             reply(from, kMsgRetry, nonce, planet());
             return true;
@@ -1980,6 +2009,8 @@ void pump_locked() {
                 drop_peer(m, "accepted slot or level changed");
                 break;
             }
+            // (a level mod's state goes with the game's: a wave's own classes, a section, waited out before it comes in)
+            if (mod_state_active() && mod_state_knows(m) && mod_state_hold("a member that joins")) continue;
             links.accepted.erase(m);
             if (!g.lockstep->admit(m)) {
                 drop_peer(m, "cannot bind offered slots");
@@ -2392,7 +2423,7 @@ struct Serving {
     uint32_t level = 0;
     uint32_t n = 0;          // pages: RAM, then the scratchpad
     uint64_t hash = 0;       // the state's, after the modules' flush
-    std::vector<uint8_t> sound, card, parts, heroes, controls;
+    std::vector<uint8_t> sound, card, parts, heroes, controls, mods;
 };
 Serving serving_now() {
     projection_home();
@@ -2413,6 +2444,10 @@ Serving serving_now() {
     // (the memory card: its contents answer the game's card calls, whose results are the simulation's)
     s.card = mc_net_image();
     s.parts.assign(1, 0);
+    if (mod_state_given()) {
+        s.mods = mod_state_take();
+        std::printf("[net] the level mod's state: %zu bytes\n", s.mods.size());
+    }
     return s;
 }
 // Only the roster can assign a joining profile to a hero. Secondary local pads
@@ -2520,6 +2555,7 @@ Served serve_member(uint8_t member, const std::vector<uint8_t>& req, const Servi
     if (g.driver == NetDriver::kHeroes) m.parts = s.parts;
     m.heroes = s.heroes;
     m.controls = s.controls;
+    m.mods = s.mods;  // (empty unless every member agreed the rule)
     if (!prepare(member, m)) return refuse();
     room_send_pending(member);
     g.pages_moved += sent;
@@ -2595,7 +2631,9 @@ bool joins_at(uint32_t tick) {
                 std::vector<uint8_t> members{j.member};
                 for (const auto& [member_id, generation] : links.active)
                     if (member_id != j.member) members.push_back(static_cast<uint8_t>(member_id));
-                fixes_give(tick, members, g_session_fixes);  // (never on again within a play: a fix off stays off to its end)
+                // (never on again within a play: a fix off stays off to its end. But mod-state, no behaviour of the game's:
+                // on again with the state that goes over, here when nobody else is in, else at a repair: mod_state_members)
+                fixes_give(tick, members, g_session_fixes | (members.size() == 1 ? kModStateBit : 0u));
             }
             begin_transfer(tick);
             tx.newcomer = j.member;
@@ -2684,7 +2722,23 @@ bool joins_at(uint32_t tick) {
 // mismatch, at a frame the state may go over at (in play, no dialogue stream: a scene playing at the host is waited out);
 // when they keep coming, each waits longer than the one before. Called before the game frame of tick ls.tick(), its
 // checksum sent; false: the frame held
+// The lead, on a level whose mod runs code: a member that does not know the mod's state is let go (it was in the play before
+// the flight here; one that comes in is stopped at its probe), and the rule, off since such a member's join, comes on again
+// with a repair, which gives every machine the mod's state
+void mod_state_members() {
+    if (!lead() || g.phase != Phase::kPlaying || !mod_state_active() || tx.barrier.id || g.resync_tick >= 0) return;
+    for (const auto& [m, generation] : links.active) {
+        if (mod_state_knows(m)) continue;
+        std::printf("[net] member %u removed: this level's mod runs code, and its version does not send that code's state\n", static_cast<unsigned>(m));
+        std::fflush(stdout);
+        drop_peer(m, "no mod-state on a level mod's level");
+        say(NetWord::kRemovedVersion);
+        return;  // (links.active changed: the others at the next frame)
+    }
+    if (!links.active.empty() && !g_fixes_at.set && (g_session_fixes & kModStateBit) == 0) g.resync_want = true;
+}
 bool resync_step() {
+    mod_state_members();
     Lockstep& ls = *g.lockstep;
     uint32_t t = 0;
     const uint64_t now = now_us();
@@ -2696,7 +2750,7 @@ bool resync_step() {
         test_repair = false;
         g.resync_want = true;
     }
-    if (lead() && g.resync_want && g.resync_tick < 0 && now >= g.resync_next && quiet && !joining && g.held_all.empty() && ls.resync()) {
+    if (lead() && g.resync_want && g.resync_tick < 0 && now >= g.resync_next && quiet && (!mod_state_given() || mod_state_wait(false)[0] == 0) && !joining && g.held_all.empty() && ls.resync()) {
         g.resync_since = now;
         std::printf("[net] game frame %llu: the host gives its state again (last mismatch: %s)\n", g.game_frame,
                     g.last_desync.empty() ? "none" : g.last_desync.c_str());
@@ -2741,6 +2795,9 @@ bool resync_step() {
             return true;
         });
     }
+    if (mod_state_active() && (g_session_fixes & kModStateBit) == 0 && !g_fixes_at.set && !members.empty() && !join_here &&
+        std::all_of(members.begin(), members.end(), mod_state_knows))
+        fixes_give(ls.tick(), members, g_session_fixes | kModStateBit);
     begin_transfer(ls.tick());
     backup_install();
     for (const auto& f : g.at_resync) f();
@@ -2811,6 +2868,12 @@ void guest_apply() {
     if (!mc_net_mount(m.card)) return tx.barrier.cancel("invalid virtual card");
     g.card_mounted = true;
     if (const auto why = snd989_iop_net_reset(m.sound); !why.empty()) return tx.barrier.cancel(why);
+    if (!m.mods.empty()) {
+        if (const auto why = mod_state_check(m.mods); !why.empty()) return tx.barrier.cancel("the level mod's state does not fit: " + why);
+        tx.mods_put = true;
+        if (const auto why = mod_state_put(m.mods); !why.empty()) return tx.barrier.cancel("the level mod's state does not fit: " + why);
+        std::printf("[net] the level mod's state taken: %zu bytes\n", m.mods.size());
+    }
     g.clock_base = m.clock;
     g.seq_applied = m.cursor;
     g.room_events.erase(g.room_events.begin(), g.room_events.upper_bound(m.cursor));
@@ -4102,6 +4165,13 @@ bool net_game_frame(unsigned long long game_frame) {
                 g.waited_quiet = true;
                 return true;
             }
+            // (a level mod's level: what this machine makes of it at its start, before the host's state can be put on it; not for ever)
+            {
+                static uint64_t since = 0;
+                static uint32_t load = 0;
+                if (load != lvd::registry_loads()) load = lvd::registry_loads(), since = now_us();
+                if (now_us() - since < 60'000'000 && mod_state_hold("this machine")) return true;
+            }
             g_travel = Travel{};  // (there: this ask is the one the host answers)
             guest_send_hashes();
             return false;
@@ -4112,7 +4182,7 @@ bool net_game_frame(unsigned long long game_frame) {
                 // driver's reset at the transfer stops every stream; a cutscene waiting for its dialog stream, 0x15172a
                 // == 3 in cutscene_start, would then wait for ever. Until then the host plays on alone: the guests'
                 // hashes are compared with the pages as they are when it serves)
-                if (!transfer_quiet()) {
+                if (!transfer_quiet() || mod_state_hold("the play's start")) {
                     if (!g.waited_quiet) g.message = "waiting for a quiet frame (in play, no dialog stream) to send the state", say(NetWord::kWaitingQuiet);
                     g.waited_quiet = true;
                     return true;

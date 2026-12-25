@@ -1,4 +1,5 @@
 // See session.h.
+#include <game/enhance/mod_state.h>
 #include <game/hero/hero.h>
 #include <game/enhance/session.h>
 #include <game/enhance/session_runtime.h>
@@ -1035,5 +1036,69 @@ uint64_t session_heap_hash() {
     }
     return h;
 }
+
+// orig: (host) see mod_state.h: the session heap's map. What the level's load made of it (the classes, the sections, the
+// levels' contexts) lies at the same place on every machine: compared; a spawn's pvars and the paths come and go
+namespace {
+bool heap_passing(const std::string& owner) { return owner == "spawn" || owner.rfind("level data ", 0) == 0; }
+}  // namespace
+bool mod_state_heap_settled() {
+    if (!g_unload_pending.empty()) return false;
+    return std::none_of(g_imports.begin(), g_imports.end(), [](const Import& im) { return im.from == "plugin"; });
+}
+// orig: (host) see mod_state.h: the class indices free again, the spawns' pvars blocks
+template <class A>
+void mod_state_heap(A& a, bool commit) {
+    ModStateDigest d;
+    for (const auto& [id, c] : g_session_ids) d.u32(id), d.u32(static_cast<uint32_t>(c.level)), d.u32(c.cls), d.u32(c.hdr), d.u32(c.idx), d.u32(c.remap);
+    a.same(d.h, "the session's classes");
+    ModStateDigest fixed;
+    for (const auto& [at, b] : g_blocks)
+        if (!heap_passing(b.owner)) fixed.u32(at), fixed.u32(b.size), fixed.str(b.owner);
+    a.same(fixed.h, "the session's memory");
+    std::vector<std::pair<uint32_t, Block>> pass;
+    for (const auto& [at, b] : g_blocks)
+        if (heap_passing(b.owner)) pass.emplace_back(at, b);
+    a.seq(pass, 4096, [&](std::pair<uint32_t, Block>& b) {
+        a(b.first), a(b.second.size), a(b.second.owner);
+        a.need(heap_passing(b.second.owner) && b.second.owner.size() < 32, "a block's owner");
+    });
+    // (the map made again: this machine's fixed blocks with the passing ones, the rest free; an overlap is refused)
+    std::map<uint32_t, Block> blocks;
+    std::map<uint32_t, uint32_t> runs;
+    if constexpr (A::reading) {
+        if (!a.ok()) return;
+        for (const auto& [at, b] : g_blocks)
+            if (!heap_passing(b.owner)) blocks[at] = b;
+        for (auto& [at, b] : pass) {
+            a.need(blocks.count(at) == 0, "two blocks at one place");
+            blocks[at] = b;
+        }
+        uint32_t at = SESSION_HEAP_BASE;
+        for (const auto& [b, k] : blocks) {
+            a.need(b >= at && k.size != 0 && k.size <= g_end - SESSION_HEAP_BASE && b <= g_end - k.size, "a block past the heap");
+            if (!a.ok()) return;
+            if (b > at) runs[at] = b - at;
+            at = b + k.size;
+        }
+        if (at < g_end) runs[at] = g_end - at;
+    } else {
+        blocks = g_blocks;
+    }
+    std::vector<uint32_t> idx = g_free_idx;
+    a.seq(idx, 224, [&](uint32_t& v) {
+        a(v);
+        a.need(v < 224, "a class index");
+    });
+    std::vector<std::pair<uint32_t, uint32_t>> pv(g_spawn_pvars.begin(), g_spawn_pvars.end());
+    a.seq(pv, 2048, [&](std::pair<uint32_t, uint32_t>& v) {
+        a(v.first), a(v.second);
+        a.need(v.first != 0 && mod_state_moby_ok(v.first, lwu(OV(0x0015ffd8))) && blocks.count(v.second) != 0, "a spawn's block");
+    });
+    if constexpr (A::reading)
+        if (commit && a.ok()) g_blocks = std::move(blocks), g_free = std::move(runs), g_free_idx = std::move(idx), g_spawn_pvars = std::map<uint32_t, uint32_t>(pv.begin(), pv.end());
+}
+template void mod_state_heap(ModStateOut&, bool);
+template void mod_state_heap(ModStateIn&, bool);
 
 }  // namespace rac1

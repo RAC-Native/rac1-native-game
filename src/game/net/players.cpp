@@ -1,4 +1,5 @@
 // src/game/net/players.cpp - see players.h. Host code, no game function.
+#include <game/enhance/mod_state.h>
 #include <game/boot/front_end.h>
 #include "players.h"
 #include <game/enhance/session_fix.h>
@@ -5892,6 +5893,12 @@ Parts sim_parts(uint32_t moby_groups) {
         feed_bytes(profiles.data(), profiles.size());
     }
 #endif
+    // a level mod's running state (mod_state.h), once the session's machines agreed to give it to each other
+    if (g_net_session && session_fix(SessionFix::kModState) && mod_state_active()) {
+        add("mods");
+        const uint64_t d = mod_state_hash();
+        feed_bytes(reinterpret_cast<const uint8_t*>(&d), sizeof d);
+    }
     if (say_ranges) ranges_said = true;
     return p;
 }
