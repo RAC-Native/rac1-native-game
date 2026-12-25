@@ -104,7 +104,7 @@ set(RAC_GAME_ENGINE_VERSION 0.1.26)
 set(RAC_GAME_TRACE_ID 0)            # (the behaviour trace's header word: the goldens hold 0)
 set(RAC_GAME_REQUIRED_OPTIONS -frounding-math -ffp-contract=off -fno-strict-aliasing)  # (checked by the engine)
 # (the modules taken from the engine so far; the rest of the description comes with each later module)
-set(RAC_GAME_MODULES pad platform io audio vk_safety profiler jobs vk verify ps2 content edit skin fur control input ui look)  # (look: the occlusion's and the sun's rays' GLSL, engine docs/graphics.md; control: game/enhance/advanced.cpp; fur: game/render/fur.h; skin: game/render/skins.h; input: host/host_input.h; ui: src/host/menu_pointer.h)
+set(RAC_GAME_MODULES pad platform io audio vk_safety profiler jobs vk verify ps2 content edit skin fur control input ui look ps2_card)  # (ps2_card: the PS2 memory cards of save_cli; look: the occlusion's and the sun's rays' GLSL, engine docs/graphics.md; control: game/enhance/advanced.cpp; fur: game/render/fur.h; skin: game/render/skins.h; input: host/host_input.h; ui: src/host/menu_pointer.h)
 # (the multiplayer, on the main menu and in the pause menu: src/game/net/ over the engine's net module. OFF leaves it out)
 option(RAC1_NET_LOBBY "the multiplayer: online and split screen (the engine's net module)" ON)
 if(RAC1_NET_LOBBY)
@@ -305,15 +305,9 @@ target_link_libraries(rac1_formats PUBLIC rac1_io)
 target_include_directories(rac1_formats PUBLIC src)
 target_link_libraries(rac1_formats PUBLIC tinygltf_headers)
 
-# ---- src/formats/ps2_card/ : PS2 memory cards (raw card images with their ECC, product directories on the host, an
-#      emulator's folder cards) ----
-target_sources(rac1_formats PRIVATE
-    src/formats/ps2_card/ecc.cpp
-    src/formats/ps2_card/card.cpp
-    src/formats/ps2_card/card_image.cpp
-    src/formats/ps2_card/product_dir.cpp
-    src/formats/ps2_card/folder_card.cpp
-)
+# ---- PS2 memory cards (raw card images with their ECC, product directories on the host, an emulator's folder cards): the
+#      engine's rac::ps2_card, for src/setup/save_cli.cpp ----
+target_link_libraries(rac1_formats PUBLIC rac::ps2_card)
 
 # ---- the host's frame profiler (the debug menu's Profiler tab, RAC1_PROFILER_*; openly invented tooling): the engine's
 # rac::profiler (engine/src/rac/profiler; R&C1's zones src/rac_game/profiler_zones.def). rac1_profiler keeps the name for the
@@ -534,15 +528,6 @@ endif()
 add_executable(dualsense_test EXCLUDE_FROM_ALL tests/rumble/dualsense_test.cpp)
 target_include_directories(dualsense_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(dualsense_test PRIVATE rac::pad)
-
-# ---- tests/unit/ps2_card_test.cpp : the PS2 memory card library's test (with the host unit tests, RAC1_UNIT_TESTS) ----
-#   ./build/tests/ps2_card_test [--card <a copy of a card image> --listing <its listing>] [--tmp <a folder for its temporary files>]
-if(RAC1_UNIT_TESTS)
-    add_executable(ps2_card_test tests/unit/ps2_card_test.cpp)
-    target_link_libraries(ps2_card_test PRIVATE rac1_formats)
-    set_target_properties(ps2_card_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tests)
-    add_test(NAME ps2_card_test COMMAND ps2_card_test)
-endif()
 
 # ---- tests/unit/save_cli_test.cpp : the save converter's command line (src/setup/save_cli.cpp, built in: it needs
 #      the formats only, no game), with the host unit tests (RAC1_UNIT_TESTS) ----
