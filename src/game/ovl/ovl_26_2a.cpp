@@ -1,4 +1,5 @@
 // Ported overlay code 0x00260000..0x002affff.
+#include <rac/math/motion.h>
 #include <game/ovl/moby_fields.h>
 #include <game/enhance/session_fix.h>
 #include <game/ovl/frame_stages.h>
@@ -133,9 +134,7 @@ void sub_002a0858() {
 
 // orig: 0x00262c50 — d = r * (cos a cos b, sin a cos b, sin b); d.w untouched.
 void vec_from_spherical_v(Vec4& d, float r, float a, float b) {
-    d.x = (cos_vu(a) * r) * cos_vu(b);
-    d.y = (sin_vu(a) * r) * cos_vu(b);
-    d.z = sin_vu(b) * r;
+    math::Motion<1>::vec_from_spherical(as_math(d), r, a, b);
 }
 // orig: 0x00262c50 (EE-address form)
 void vec_from_spherical(uint32_t dst, float r, float a, float b) { vec_from_spherical_v(V(dst), r, a, b); }

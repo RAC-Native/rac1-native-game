@@ -332,12 +332,7 @@ void sub_00259508(uint32_t dst, uint32_t base, uint32_t vel, int32_t n, float g)
 
 // orig: 0x00259f50 — quaternion from Euler angles: qx * qy * qz.
 void quat_from_euler_v(Vec4& dst, const Vec4& angles) {
-    Vec4 qx, qy, qz;
-    quat_from_axis_angle(qx, 0, angles.x);
-    quat_from_axis_angle(qy, 1, angles.y);
-    quat_from_axis_angle(qz, 2, angles.z);
-    quat_mul(dst, qx, qy);
-    quat_mul(dst, dst, qz);
+    math::Motion<1>::quat_from_euler(as_math(dst), as_math(angles));
 }
 // orig: 0x00259f50 (EE-address form)
 void quat_from_euler(uint32_t dst, uint32_t angles) { quat_from_euler_v(V(dst), V(angles)); }
@@ -463,17 +458,7 @@ float sub_0025bb38(int32_t dir, float a, float b) {
 
 // orig: 0x0025c170 — normalise the three columns of a 3x3 matrix.
 void mat3_normalize_columns(uint32_t m) {
-    for (uint32_t c = 0; c < 3; ++c) {
-        Vec4 col;
-        col.w = 0.0f;
-        col.x = lwc1(m + c * 4 + 0x00);
-        col.y = lwc1(m + c * 4 + 0x10);
-        col.z = lwc1(m + c * 4 + 0x20);
-        vec3_set_length(col, col, 1.0f);
-        swc1(m + c * 4 + 0x00, col.x);
-        swc1(m + c * 4 + 0x10, col.y);
-        swc1(m + c * 4 + 0x20, col.z);
-    }
+    math::mat3_normalize_columns(as_math(M(m)));
 }
 
 // orig: 0x0024eed8 — store target `pos` (in the moby's local frame, x 1024/scale) and the two
@@ -3425,32 +3410,7 @@ float cos_ease(float a, float b, float t) {
 
 // orig: 0x0025cef0 — rotation rows 0..2 of m to a quaternion.
 void mat_to_quat(Vec4& q, const Mat4& m) {
-    const float m00 = m.r[0].x, m11 = m.r[1].y, m22 = m.r[2].z;
-    const float tr = (m00 + m11) + m22;
-    if (0.0f < tr) {
-        const float s = sqrt_f(tr + 1.0f);
-        q.w = s * 0.5f;
-        const float k = fpu_div(0.5f, s);
-        q.x = (m.r[2].y - m.r[1].z) * k;
-        q.y = (m.r[0].z - m.r[2].x) * k;
-        q.z = (m.r[1].x - m.r[0].y) * k;
-        return;
-    }
-    const float a[9] = {m00, m.r[0].y, m.r[0].z, m.r[1].x, m11, m.r[1].z, m.r[2].x, m.r[2].y, m22};  // 3x3, stride 3
-    static constexpr int32_t next[3] = {1, 2, 0};  // the table at 0x160090
-    int32_t i = (m00 < m11) ? 1 : 0;
-    if (a[i * 4] < m22) i = 2;
-    const int32_t j = next[i], k = next[j];
-    float* out = &q.x;
-    const float s = sqrt_f((a[i * 4] - (a[j * 4] + a[k * 4])) + 1.0f);
-    out[i] = s * 0.5f;
-    const float h = (s == 0.0f) ? s : fpu_div(0.5f, s);
-    const float w = (a[k * 3 + j] - a[j * 3 + k]) * h;
-    const float vj = (a[j * 3 + i] + a[i * 3 + j]) * h;
-    const float vk = (a[k * 3 + i] + a[i * 3 + k]) * h;
-    q.w = w;
-    out[j] = vj;
-    out[k] = vk;
+    math::mat_to_quat(as_math(q), as_math(m));
 }
 
 // orig: 0x0025d168 — the quaternion of the moby / camera matrix at m (rows 0..2).
@@ -3465,33 +3425,17 @@ void mat_to_quat_at(uint32_t q, uint32_t m) { mat_to_quat_at_v(V(q), m); }
 
 // orig: 0x0025d1d0 — quaternion of a rotation by angle about a unit axis.
 void quat_axis_angle(Vec4& q, const Vec4& axis, float angle) {
-    const float h = angle * 0.5f;
-    vec3_scale(q, axis, sin_vu(h));
-    q.w = cos_vu(h);
+    math::Trig<math::Programs::First>::quat_axis_angle(as_math(q), as_math(axis), angle);
 }
 
 // orig: 0x0025fb78 — v rotated by the quaternion q (q v q*).
 void quat_rotate(Vec4& d, const Vec4& v, const Vec4& q) {
-    Vec4 c;
-    vec3_scale(c, q, -1.0f);
-    c.w = q.w;
-    Vec4 p = v;
-    p.w = 0.0f;
-    Vec4 t;
-    quat_mul(t, q, p);
-    quat_mul(d, t, c);
+    math::quat_rotate_product(as_math(d), as_math(v), as_math(q));
 }
 
 // orig: 0x0025fc08 — v rotated by angle about axis (a copy when |angle| < 1e-5).
 void vec_rotate_axis(Vec4& d, const Vec4& v, const Vec4& axis, float angle) {
-    if (abs_f(angle) < u2f(0x3727c5acu)) {
-        d = v;
-        return;
-    }
-    Vec4 q;
-    vec3_set_length(q, axis, 1.0f);
-    quat_axis_angle(q, q, angle);
-    quat_rotate(d, v, q);
+    math::Trig<math::Programs::First>::vec_rotate_axis(as_math(d), as_math(v), as_math(axis), angle);
 }
 
 // orig: 0x00259830 — does the moby's collision (+0x94) have its +8 word set?

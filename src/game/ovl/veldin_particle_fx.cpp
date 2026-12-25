@@ -3,6 +3,7 @@
 // - types 0x00, 0x01, 0x2b, 0x4a, 0x4d (formerly particle_types2_tr.cpp);
 // - type 0x28 (formerly particle_28_tr.cpp) and type 0x44 (formerly particle_44_tr.cpp).
 // Declarations in shared_fx_tr.h, particle_types2_tr.h, particle_28_tr.h, particle_44_tr.h.
+#include <rac/math/motion.h>
 #include <game/ovl/particle_28_tr.h>
 #include <game/ovl/particle_44_tr.h>
 #include <game/ovl/particle_types2_tr.h>
@@ -29,11 +30,7 @@ int32_t trunc_i32(float f) { return static_cast<int32_t>(f2u(eer::cvt_w(f))); }
 // Removes `k` times the component of `v` along the unit direction of `dir`.
 // orig: 0x0025c2b0
 void vec_damp_along(Vec4& out, const Vec4& v, const Vec4& dir, float k) {
-    Vec4 unit{}, proj{};
-    vec3_set_length(unit, dir, 1.0f);
-    const float dot = vec3_dot(unit, v);
-    vec3_scale(proj, unit, fpu_mul(dot, k));
-    vec3_sub(out, v, proj);
+    math::vec_damp_along(as_math(out), as_math(v), as_math(dir), k);
 }
 
 // Type 0x06: emitter-configured particle (`cfg` at +0x2c, flags at cfg+0x70) with optional segment collision
