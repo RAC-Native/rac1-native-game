@@ -11,6 +11,7 @@
 #include "net_play.h"
 #include "mp_texts.h"
 #include "players.h"
+#include "duel.h"
 #include "race.h"
 
 #include <GLFW/glfw3.h>
@@ -1018,6 +1019,45 @@ void over_say(Overlay& o, int32_t y, const std::string& text, uint32_t colour = 
     t.text = text.substr(0, 44);
     o.texts.push_back(std::move(t));
 }
+
+// a duel over the game (duel.h): the question, the countdown, the score and the time, the result
+void duel_say(Overlay& o, int me) {
+    const duel::Rules& d = duel::rules;
+    const std::string title = online::local_text("Duel", "Duel", "Duell", "Duelo", "Duello");
+    auto name = [](int n) {
+        for (const LobbyRow& r : lobby().lobby->rows())
+            if (r.slot + 1 == n && !r.name.empty()) return menu_ascii(r.name.substr(0, 12));
+        return "P" + std::to_string(n);
+    };
+    auto seconds = [](uint32_t ticks) { return std::to_string((ticks + 59) / 60); };
+    if (d.asked(me)) {
+        over_say(o, 56, title + "  " + seconds(d.invite.remaining), kOverChosen);
+        over_say(o, 76, online::local_text("Select + X  Fight   /   Select + O  Decline", "Select + X  Combattre   /   Select + O  Refuser",
+            "Select + X  Kampf   /   Select + O  Ablehnen", "Select + X  Luchar   /   Select + O  Rechazar",
+            "Select + X  Combatti   /   Select + O  Rifiuta"));
+        return;
+    }
+    if (!d.fights(me)) return;
+    if (d.phase == duel::Phase::kAsking) {
+        over_say(o, 56, title + "  " + online::local_text("waiting for the others", "en attente des autres", "warten auf die anderen",
+            "esperando a los otros", "in attesa degli altri") + "  " + seconds(d.invite.remaining), kOverChosen);
+    } else if (d.phase == duel::Phase::kReady) {
+        over_say(o, 56, title + "  " + seconds(d.left), kOverChosen);
+    } else {
+        std::string line;
+        for (int n = 1; n <= duel::kMax; ++n)
+            if (d.fights(n)) line += (line.empty() ? "" : "   ") + name(n) + " " + std::to_string(d.score[n - 1]);
+        if (d.phase == duel::Phase::kFight) {
+            const uint32_t s = (d.left + 59) / 60;
+            line += "   " + std::to_string(s / 60) + (s % 60 < 10 ? ":0" : ":") + std::to_string(s % 60);
+            over_say(o, 56, line, kOverChosen);
+        } else {
+            over_say(o, 56, d.winner == 0 ? title + ": " + online::local_text("a draw", "égalité", "unentschieden", "empate", "pareggio")
+                : online::local_text("Winner: ", "Vainqueur : ", "Sieger: ", "Ganador: ", "Vince ") + name(int(d.winner)), kOverChosen);
+            over_say(o, 76, line);
+        }
+    }
+}
 void over_line(Overlay& o, int32_t x, int32_t y, int8_t align, const std::string& text, uint32_t colour, bool big = false) {
     OverText t;
     t.x = x;
@@ -1591,8 +1631,8 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
             // reached the room's world, whose map stopped everyone; and Select's map is the player's too, not only nothing)
             // Keep Select in the submitted record for a race answer.
             // Suppress a held chord until release after the answer, too.
-            const bool invitation = race::invited(ps.my_player);
-            if (invitation) race::replay_packet(packet);
+            const bool raced = race::invited(ps.my_player), invitation = raced || duel::rules.asked(ps.my_player);
+            if (raced) race::replay_packet(packet);
             static bool race_held = false;
             if (packet[0] & 1) race_held = false;
             else if (invitation) race_held = true;
@@ -1678,6 +1718,8 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
             over_say(o, 56, online::local_text("Waiting for the other racers", "En attente des autres pilotes",
                 "Warten auf die anderen Fahrer", "Esperando a los pilotos", "In attesa degli altri piloti") +
                 std::string("  ") + std::to_string((race::round.grace + 59) / 60), kOverChosen);
+        } else if (duel::rules.phase != duel::Phase::kOff && !choosing && !page && !room_menu_on()) {
+            duel_say(o, ps.my_player);
         } else if (ps.trip && !choosing && !page && !room_menu_on()) {
             const std::string destination = menu_ascii(txt_level(ps.destination));
             over_say(o, 56, destination + "  " + std::to_string(ps.accepted) + "/" + std::to_string(ps.voters), kOverChosen);

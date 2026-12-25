@@ -1,6 +1,7 @@
 // src/game/net/net_play.cpp - rac1 over the network (net_play.h). Host code, no game function.
 #include <game/net/net_play.h>
 #include "players.h"
+#include "duel.h"
 #include "race.h"
 #include "profile.h"
 #include "rac1_sim_id.h"
@@ -3478,6 +3479,8 @@ public:
             case Say::kNoGame: t = Txt::kCmdNoGame; break;
             case Say::kNotNow: t = Txt::kCmdNotNow; break;
             case Say::kReloaded: t = Txt::kCmdReloaded; break;
+            case Say::kHelpDuel: t = Txt::kCmdHelpDuel; break;
+            case Say::kNoRival: t = Txt::kCmdNoRival; break;
             case Say::kNone: return {};
         }
         std::string s = txt(t);
@@ -3509,7 +3512,13 @@ public:
     }
     Say respawn_check() override { return world_check(); }
     Say reload_check() override { return reload_world_check(); }
+    Say duel_check(const Origin& who) override {
+        if (const Say why = world_check(); why != Say::kNone) return why;
+        const bool in = duel::rules.fights(who.hero) && duel::rules.phase != duel::Phase::kResult;
+        return in || duel::possible() ? Say::kNone : Say::kNoRival;
+    }
     // (from here on at a tick, under the lock, on every machine of the world alike)
+    void duel(const Origin& who) override { duel::toggle(who.hero); }
     void respawn(const Origin& who) override {
         std::printf("[cmd] game frame %llu: hero %d (%s) respawns\n", g.game_frame, who.hero, who.name.c_str());
         std::fflush(stdout);
@@ -3672,7 +3681,7 @@ void trip_pad(int hero, uint8_t* pad) {
     const uint8_t buttons = ~pad[1] & 0x60;
     const uint8_t pressed = buttons & ~g.held_votes[hero];
     g.held_votes[hero] = buttons;
-    if (!g.trip.serial() || race::invited(hero) || (pad[0] & 1)) return;
+    if (!g.trip.serial() || race::invited(hero) || duel::rules.asked(hero) || (pad[0] & 1)) return;
     pad[0] |= 1;
     pad[1] |= 0x60;
     if (pressed)
@@ -4371,6 +4380,8 @@ public:
     void respawn(const Origin&) override {}
     Say reload_check() override { return Say::kNoGame; }
     void reload(const Origin&) override {}
+    Say duel_check(const Origin&) override { return Say::kNoGame; }
+    void duel(const Origin&) override {}
 };
 }  // namespace
 

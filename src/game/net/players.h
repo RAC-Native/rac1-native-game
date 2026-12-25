@@ -132,6 +132,9 @@ bool players_quick_open();
 // player's own moby its number, and the items each hero's block names (its slots' mobys, moby_2: what it wears or
 // holds) that hero's; 0 for any other (the skins, game/render/skins.h)
 int players_hero_number(uint32_t moby);
+// the player whose hero's record is at `moby` now, inside a hero's frame or the moby pass too, where another player's context may
+// be in place (each exchange swaps moby 0's record with that player's); 0: not a hero
+int players_hero_in_context(uint32_t moby);
 // the player (1..4) whose context is in place now (g.upd_player: 1 between frames, in play; another's in a Vendor or scene it
 // started, and in the moby pass); 1 when only one hero plays. With player N in place, moby 0 is N's hero (players_hero_number
 // names moby 0 player 1's)

@@ -32,6 +32,8 @@ enum class Say : uint8_t {
     kNoGame,       // not in a game with the others (yet): the command cannot be carried
     kNotNow,       // not now: wait for the scene to end
     kReloaded,     // "%s reloaded the planet" (the asker's name), in every pane
+    kHelpDuel,
+    kNoRival,      // no other player here to duel (or a race on)
 };
 
 enum class Where : uint8_t { kLocal, kLockstep };
@@ -61,6 +63,8 @@ public:
     virtual void respawn(const Origin& who) = 0;  // `who`'s hero put back in play as after a death
     virtual Say reload_check() = 0;
     virtual void reload(const Origin& who) = 0;   // this planet loaded again, the progress kept
+    virtual Say duel_check(const Origin& who) = 0;
+    virtual void duel(const Origin& who) = 0;     // `who` asks the others here for a duel, or ends the one he is in
 };
 
 struct Call {

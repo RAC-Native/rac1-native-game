@@ -1,0 +1,226 @@
+// src/game/net/duel.cpp - the duel (duel.h) on the game: which hits count, how they hurt, who is down.
+#include "duel.h"
+#include "players.h"
+#include "race.h"
+#include "wire_le.h"
+
+#include <game/hero/hero.h>
+#include <game/ovl/hit_hook.h>
+#include <game/ovl/ovl.h>
+#include <game/ovl/ovl_common.h>
+#include <game/ovl/ovl_reloc.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+
+namespace rac1::mp::duel {
+Rules rules;
+namespace {
+constexpr uint32_t kPlayerHits = 0x01b30000u;  // (a hit record's kinds: the player's attacks, sdk/rac1_mod.h RAC1_HIT_PLAYER)
+constexpr uint32_t kHurtsHero = 1u;            // (... what already hurts a hero: the original's business)
+constexpr size_t kMostShots = 32;
+
+struct Shot {
+    uint32_t moby, cls, player, seen;
+};
+std::vector<Shot> shots;                 // the shots in flight and whose they are
+uint32_t tick = 0;                       // the duel's own count (the shots' `seen`)
+std::array<uint32_t, kMax> hurt{};       // damage waiting for player i + 1
+std::array<uint32_t, kMax> hurt_by{};    // ... and who dealt it
+std::array<uint32_t, kMax> answering{};  // Select + a button held since before the question: not an answer
+
+// the weapons' mobys that leave the hand: the Blaster's shot, the Devastator's rocket, the Bomb Glove's bomb, the Mine Glove's
+// mine, the Drone Device's drones, the Glove of Doom's agents (the hand's own mobys and the Visibomb are routed already)
+bool shot_class(int cls) { return cls == 0x131 || cls == 0x99 || cls == 0x79 || cls == 0x4a || cls == 479 || cls == 0xe6; }
+
+void on_hit(uint32_t target, uint32_t kinds, float strength) {
+    if (!rules.fighting() || !(kinds & kPlayerHits) || (kinds & kHurtsHero)) return;
+    const int by = race::actor(), on = players_hero_in_context(target);
+    if (on == 0 || !rules.hit(by, on)) return;
+    // (one blow touches with several spheres and over several frames: the strongest counts, once)
+    if (const uint32_t d = damage_of(strength); d > hurt[on - 1]) hurt[on - 1] = d, hurt_by[on - 1] = static_cast<uint32_t>(by);
+}
+void hook_update() { g_hit_hook = rules.fighting() ? on_hit : nullptr; }
+void clear() {
+    rules.stop();
+    shots.clear();
+    hurt = hurt_by = answering = {};
+    tick = 0;
+    hook_update();
+}
+}  // namespace
+
+bool possible() {
+    if (rules.phase != Phase::kOff && rules.phase != Phase::kResult) return false;
+    if (race::round.organiser) return false;
+    int here = 0;
+    for (int n = 1; n <= kMax; ++n) here += race::available(n);
+    return here >= 2;
+}
+
+void toggle(int n) {
+    if (rules.fights(n) && rules.phase != Phase::kResult) {
+        std::printf("[duel] ended by player %d\n", n);
+        return clear();
+    }
+    if (!possible()) return;
+    uint32_t present = 0;
+    for (int i = 1; i <= kMax; ++i)
+        if (race::available(i)) present |= Rules::bit(i);
+    clear();
+    if (rules.open(n, present)) std::printf("[duel] player %d asks, waiting=%x\n", n, rules.invite.waiting);
+}
+
+void input(int n, uint8_t* packet) {
+    if (n < 1 || n > kMax || (!rules.asked(n) && !answering[n - 1])) return;
+    const bool pressed = !(packet[0] & 1) && (packet[1] & 0x60) != 0x60, cross = (packet[1] & 0x20) != 0;
+    if (!(packet[0] & 1)) {  // (neither the map nor a jump)
+        packet[0] |= 1;
+        packet[1] |= 0x60;
+    }
+    if (!pressed) {
+        answering[n - 1] = rules.asked(n);
+        return;
+    }
+    if (!rules.asked(n) || !answering[n - 1]) return;
+    rules.answer(n, cross && race::available(n));
+    std::printf("[duel] player %d accepted=%d\n", n, int(cross));
+}
+
+void advance() {
+    if (rules.phase == Phase::kOff) return;
+    ++tick;
+    std::erase_if(shots, [](const Shot& s) { return s.seen + 2 < tick; });
+    uint32_t down = 0;
+    for (int n = 1; n <= kMax; ++n) {
+        if (!rules.fights(n) && !rules.asked(n)) continue;
+        if (!players_placed(n)) {
+            leave(n);
+            continue;
+        }
+        players_run_as(n, [&] {
+            if (hero_view().health <= 0 || hero_view().respawn) down |= Rules::bit(n);
+        });
+        if (players_down_left(n) >= 0) down |= Rules::bit(n);
+    }
+    const auto was = rules.phase;
+    rules.advance(down);
+    if (rules.phase != was) {
+        std::printf("[duel] phase %u winner %u score %u %u %u %u\n", unsigned(rules.phase), rules.winner, rules.score[0], rules.score[1],
+                    rules.score[2], rules.score[3]);
+        if (!rules.fighting()) hurt = hurt_by = {}, shots.clear();
+    }
+    if (rules.phase == Phase::kOff) return clear();
+    hook_update();
+}
+
+void deliver() {
+    if (!rules.fighting()) return;
+    for (int n = 1; n <= kMax; ++n) {
+        const uint32_t damage = hurt[n - 1], by = hurt_by[n - 1];
+        hurt[n - 1] = hurt_by[n - 1] = 0;
+        if (!damage || !rules.fights(n) || !players_placed(n) || !players_placed(int(by))) continue;
+        float from[3] = {};
+        players_run_as(int(by), [&] { from[0] = hero_view().pos.x, from[1] = hero_view().pos.y; });
+        players_run_as(n, [&] {
+            // (as an enemy's hit, mod_code.cpp's hero_damage: the game's own hurt takes it, with its push and its grace time)
+            auto h = hero_view();
+            if (h.health <= 0 || h.word_1c0 != 0) return;
+            const float dx = float(h.pos.x) - from[0], dy = float(h.pos.y) - from[1], len = std::sqrt(dx * dx + dy * dy);
+            const Vec4 at{h.pos.x, h.pos.y, float(h.pos.z) + 0.75f, 1.0f};
+            const Vec4 push = len > 1e-4f ? Vec4{dx / len * 0.2f, dy / len * 0.2f, 0.0f, 0.0f} : Vec4{0.2f, 0.0f, 0.0f, 0.0f};
+            sub_00259bc8_vv(h.moby, 0, kHurtsHero, at, push, static_cast<float>(damage));
+            std::printf("[duel] player %u hit player %d: %u of %d\n", by, n, damage, int(h.health));
+        });
+    }
+}
+
+void leave(int n) {
+    if (rules.phase == Phase::kOff || !Rules::valid(n)) return;
+    rules.leave(n);
+    std::erase_if(shots, [n](const Shot& s) { return s.player == uint32_t(n); });
+    hurt[n - 1] = hurt_by[n - 1] = answering[n - 1] = 0;
+    if (rules.phase == Phase::kOff) return clear();
+    hook_update();
+}
+void close() { clear(); }
+
+void replay(unsigned long long since_place) {
+    static const char* test = std::getenv("RAC1_MULTIHERO_DUEL");
+    if (!test || since_place != std::strtoull(test, nullptr, 10) || !possible()) return;
+    toggle(1);
+    for (int n = 2; n <= kMax; ++n) rules.answer(n, true);
+}
+
+int route(uint32_t m, int cls) {
+    if (!rules.fighting() || !shot_class(cls)) return 0;
+    for (Shot& s : shots)
+        if (s.moby == m && s.cls == uint32_t(cls) && players_placed(int(s.player))) {
+            s.seen = tick;
+            return int(s.player);
+        }
+    return 0;
+}
+int claim(uint32_t m, int cls, int player) {
+    if (rules.fighting() && shot_class(cls) && shots.size() < kMostShots) {
+        std::erase_if(shots, [m](const Shot& s) { return s.moby == m; });
+        shots.push_back({m, uint32_t(cls), uint32_t(player), tick});
+    }
+    return player;
+}
+
+// (for a machine that joins or is given the state again: little-endian words)
+std::vector<uint8_t> save() {
+    std::vector<uint8_t> out;
+    for (uint32_t v : {uint32_t(rules.phase), rules.invite.waiting, rules.invite.joined, rules.invite.remaining, rules.left, rules.winner,
+                       rules.down, tick, uint32_t(shots.size())})
+        append_le(out, v);
+    for (const auto* a : {&rules.score, &rules.hitter, &rules.credit, &hurt, &hurt_by, &answering})
+        for (uint32_t v : *a) append_le(out, v);
+    for (const Shot& s : shots)
+        for (uint32_t v : {s.moby, s.cls, s.player, s.seen}) append_le(out, v);
+    return out;
+}
+bool read(const std::vector<uint8_t>& b, bool install) {
+    constexpr size_t kFixed = 9 + 6 * kMax;
+    if (b.size() < kFixed * 4 || b.size() % 4) return false;
+    size_t i = 0;
+    auto word = [&] { return get_le<uint32_t>(b.data() + 4 * i++); };
+    Rules r;
+    const uint32_t phase = word();
+    if (phase > uint32_t(Phase::kResult)) return false;
+    r.phase = Phase(phase);
+    r.invite.waiting = word();
+    r.invite.joined = word();
+    r.invite.remaining = word();
+    r.left = word();
+    r.winner = word();
+    r.down = word();
+    const uint32_t at = word(), count = word();
+    if (((r.invite.waiting | r.invite.joined | r.down) >> kMax) || (r.invite.waiting & r.invite.joined) || r.invite.remaining > kAnswer ||
+        r.left > kLength || r.winner > kMax || count > kMostShots || b.size() != (kFixed + 4 * count) * 4)
+        return false;
+    if (phase >= uint32_t(Phase::kReady) && r.left == 0) return false;
+    std::array<uint32_t, kMax> h{}, by{}, held{};
+    for (auto* a : {&r.score, &r.hitter, &r.credit, &h, &by, &held})
+        for (uint32_t& v : *a) v = word();
+    for (int k = 0; k < kMax; ++k)
+        if (r.hitter[k] > kMax || r.credit[k] > kCredit || h[k] > 2 || by[k] > kMax || (r.credit[k] && !r.hitter[k]) || (h[k] && !by[k])) return false;
+    std::vector<Shot> list(count);
+    for (Shot& s : list) {
+        s.moby = word(), s.cls = word(), s.player = word(), s.seen = word();
+        if (!shot_class(int(s.cls)) || s.player < 1 || s.player > kMax) return false;
+    }
+    if (!install) return true;
+    rules = r;
+    tick = at;
+    hurt = h;
+    hurt_by = by;
+    answering = held;
+    shots = std::move(list);
+    hook_update();
+    return true;
+}
+}  // namespace rac1::mp::duel

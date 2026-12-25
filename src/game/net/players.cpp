@@ -2,6 +2,7 @@
 #include <game/boot/front_end.h>
 #include "players.h"
 #include <game/enhance/session_fix.h>
+#include "duel.h"
 #include "race.h"
 #include <rac/core/player_activity.h>
 #include <rac/core/respawn.h>
@@ -490,6 +491,7 @@ void drop_old_level() {
     if (g.activity_level != loads) {
         g.activities.clear();
         race::round = {};
+        duel::close();
         g.trails = {};
         g.outside_zone.fill(0);
         g.activity_level = loads;
@@ -1312,6 +1314,7 @@ void read_packet(Player& p) {
         }
     }
     race::input(p.number, p.packet);
+    duel::input(p.number, p.packet);
     room_movie_input(p.number, p.packet);  // (a room's movie: its owner's packet idle, its Start noted, 15.19)
 }
 
@@ -1953,6 +1956,7 @@ int nearest_player(uint32_t m) {
         if (m == p.moby) return 1;
     const int cls = lh(m + 0xa6);
     if (const int rider = race::route(m, cls)) return rider;
+    if (const int shooter = duel::route(m, cls)) return shooter;  // (a duel's shot stays its shooter's, near another player too)
     if (fighter(cls) || transporter(cls)) {
         if (auto owner = g.activities.owner(m)) return rac::net::coop_player_of(*owner);
         if (transporter(cls)) {
@@ -1999,7 +2003,7 @@ int nearest_player(uint32_t m) {
         if (!p.placed_now() || !hero_alive_dist(p.number, m, &d)) continue;
         if (want == 0 || d < best) want = p.number, best = d;
     }
-    return want == 0 ? 1 : want;
+    return duel::claim(m, cls, want == 0 ? 1 : want);
 }
 // the context of player `want` in place for the moby pass (through player 1)
 void upd_switch(int want) {
@@ -3266,6 +3270,7 @@ void extra_heroes() {
             if (p.moby != 0) {
                 leave_activity(p.number);
                 race::leave(p.number);
+                duel::leave(p.number);
                 g.trails[p.number-1] = {};
                 holds_drop_player(p.number, "left");
                 retire(p);
@@ -5024,8 +5029,13 @@ void stage_hook_body(FrameStage stage, bool after) {
             race::advance();
             if (!g.ex.empty()) race::replay(g.ex.front().since_place);
         }
+        if (lw(OV(0x0015f5c4)) == 0) {
+            if (!g.ex.empty()) duel::replay(g.ex.front().since_place);
+            duel::advance();
+        }
         expire_view_requests();
     }
+    if (stage == FrameStage::Mobys && after && g.upd_player == 1 && lw(OV(0x0015f5c4)) == 0) duel::deliver();
     const bool iso = stage == FrameStage::Render && g.isolate && !g_inside && !g_second;
     const bool one = stage == FrameStage::Render && g.one_drawing && !g_inside;
     const bool apart = stage == FrameStage::Render && g.apart && !g_inside && !g_second;
@@ -5765,6 +5775,15 @@ int players_other_in_form(int form) {
     }
     return 0;
 }
+int players_hero_in_context(uint32_t moby) {
+    const int in = g_frame_player != 0 ? g_frame_player : g.upd_player;
+    if (moby == 0) return 0;
+    if (moby == lwu(OV(0x0015ffd8))) return in;
+    for (const Player& p : g.ex)
+        if (p.moby == moby) return p.number == in ? 1 : p.number;  // (the slot of the player in place holds player 1's record)
+    return 0;
+}
+
 int players_hero_number(uint32_t moby) {
     if (moby == 0) return 0;
     if (moby == lwu(OV(0x0015ffd8))) return 1;
@@ -6436,6 +6455,7 @@ void players_pad(uint8_t packet[6]) {
     if (g.on != 1) return;
     room_movie_step();  // (a room's movie: its end, its picture, 15.19)
     race::input(1, packet);
+    duel::input(1, packet);
     room_movie_input(1, packet);
     std::memcpy(g.p1_packet, packet, 6);  // (F7: player 1's own, for its hero when another player's scene holds pad 1)
     vendor_end_check();
@@ -6547,6 +6567,7 @@ void players_go_alone(int keep) {
     g_alone_pending = -1;
     if (g.upd_player != 1) upd_switch(1);
     race::close();
+    duel::close();
     race::attach(false);
     if (keep != 1) leave_activity(1);
     for (const Player& p : g.ex)
@@ -6832,7 +6853,7 @@ struct Take {
     }
 };
 // v8 added profiles, v9 vehicle and teleporter owners, v10 missile timers, v11 Orxon pad cameras.
-constexpr uint64_t kNetStateVersion = 14; // v12 personal checkpoints and safe ground, v13 races, v14 Shared's ammo bases
+constexpr uint64_t kNetStateVersion = 15; // v12 personal checkpoints and safe ground, v13 races, v14 Shared's ammo bases, v15 duels
 bool take_trails(Take& t, Trails& trails) {
     auto read = [&](SpawnPose& p) {
         for (auto& f : p) {
@@ -6905,6 +6926,7 @@ std::vector<uint8_t> players_net_state([[maybe_unused]] bool include_profiles) {
     }
     for (auto outside : g.outside_zone) put_u64(b, outside);
     put_bytes(b, race::save());
+    put_bytes(b, duel::save());
     for (const auto& a : g.trails) {
         put_u64(b, a.checkpoint.has_value());
         put_u64(b, a.count);
@@ -6975,7 +6997,7 @@ bool players_validate_net_state(const std::vector<uint8_t>& b) {
         if (m && (i > count || m >= 0x02000000 || (m & 15))) return false;
     }
     for (int i = 0; i < kMaxPlayers; ++i) if (t.u64() > UINT32_MAX) return false;
-    if (!race::read(t.bytes(), false)) return false;
+    if (!race::read(t.bytes(), false) || !duel::read(t.bytes(), false)) return false;
     Trails trails;
     if (!take_trails(t, trails)) return false;
     for (int i = 0; i < 3; ++i) t.bytes();
@@ -7100,7 +7122,7 @@ bool players_set_net_state(const std::vector<uint8_t>& b) {
                                 fighter(cls) ? rac::Audience::owner : rac::Audience::everyone)) return false;
     }
     for (auto& outside : g.outside_zone) outside = uint32_t(t.u64());
-    if (!race::read(t.bytes(), true) || !take_trails(t, g.trails)) return false;
+    if (!race::read(t.bytes(), true) || !duel::read(t.bytes(), true) || !take_trails(t, g.trails)) return false;
     g.uid5_kept = t.bytes();
     ee_words_from_wire(g.uid5_kept.data(), g.uid5_kept.size());
     const std::vector<uint8_t> adv = t.bytes(), rings = t.bytes();
@@ -7181,6 +7203,7 @@ void players_net_rejoin(int number) {
         p->since_place = 0;
     }
     race::leave(number);
+    duel::leave(number);
     g.trails[number-1] = {};
     holds_drop_player(number, "rejoined");
     p->seen = false;
