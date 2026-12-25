@@ -341,6 +341,7 @@ namespace {
 std::thread g_iop;
 std::atomic<bool> g_iop_run{false};
 std::atomic<bool> g_alone_ok{true};
+std::atomic<bool> g_slowed{false};  // (Options > Display > Game Speed: fewer vsyncs a second than the device plays, audio_out_set_slowed)
 // (testing) RAC1_IOP_VERIFY: the mirror never alone, so that each of its vsyncs can be compared with the game's IOP's mix
 const bool g_iop_verify = std::getenv("RAC1_IOP_VERIFY") != nullptr;
 std::atomic<double> g_last_vsync_ms{0.0};  // (the game's last vsync recorded, as the IOP thread saw it)
@@ -395,13 +396,13 @@ void iop_loop() {
             did = true;
         }
         if (did) {
-            if (run == 0 && last_before != 0.0)  // (the host's own rhythm, the stalls left out; ~2.3 s half-life at 60 bursts a second)
+            if (run == 0 && last_before != 0.0 && !g_slowed.load(std::memory_order_relaxed))  // (the host's own rhythm, the stalls left out; ~2.3 s half-life at 60 bursts a second)
                 g_gap_max_ms = std::max(std::min(now_ms() - last_before, kAloneMaxGapMs), g_gap_max_ms * 0.995);
             g_burst_gap_ms.store(g_gap_max_ms, std::memory_order_relaxed);
             if (run != 0) {
                 g_alone_runs.fetch_add(1, std::memory_order_relaxed);
                 static int logged = 0;
-                if (logged++ < 20)
+                if (!g_slowed.load(std::memory_order_relaxed) && logged++ < 20)
                     std::fprintf(stderr, "[audio] the game's thread stalled %.0f ms: %d frames (%.0f ms) played by the IOP alone\n", now_ms() - run_t0, run,
                                  run * 1000.0 / 60.0);
                 run = 0;
@@ -413,7 +414,10 @@ void iop_loop() {
         const double step_t0 = g_step_t0_ms.load(std::memory_order_relaxed);
         const double gap_limit = std::clamp(g_gap_max_ms * 1.25 + 4.0, kAloneGapMs, kAloneMaxGapMs);
         const bool stalled = (step_t0 != 0.0 && t - step_t0 > kAloneGapMs && t - last > kAloneGapMs) || t - last > gap_limit;
-        if (g_alone_ok.load(std::memory_order_relaxed) && !g_iop_verify && last != 0.0 && stalled && g_open && fill < g_alone_fill) {
+        // slowed: not a stall but every gap filled, up to the queue's target (the music and the voices at their own speed)
+        const bool slowed = g_slowed.load(std::memory_order_relaxed);
+        const int alone_fill = slowed ? std::max(g_alone_fill, g_target_now.load(std::memory_order_relaxed)) : g_alone_fill;
+        if (g_alone_ok.load(std::memory_order_relaxed) && !g_iop_verify && last != 0.0 && (stalled || slowed) && g_open && fill < alone_fill) {
             if (run++ == 0) run_t0 = last;
             rac1::snd989_mirror_alone(buf, mp, ch, fp, fmp);
             push();
@@ -651,6 +655,10 @@ void audio_out_watch() {
 
 // orig: (host) the host lets the IOP run alone while the game's thread stalls (not while it holds the game: a pause, a slow speed)
 void audio_out_set_alone(bool ok) { g_alone_ok.store(ok, std::memory_order_relaxed); }
+
+// orig: (host) the player's Game Speed slows the game: the mirror plays alone between its vsyncs, so that the music and the
+// voices keep their pitch and tempo and each effect starts at the game's moment (R&C 2's way)
+void audio_out_set_slowed(bool on) { g_slowed.store(on, std::memory_order_relaxed); }
 
 // orig: (host) the game's thread enters / leaves a game step (a game frame, or a blocking loop's frame up to its vsync)
 void audio_out_step(bool in_step) { g_step_t0_ms.store(in_step ? now_ms() : 0.0, std::memory_order_relaxed); }

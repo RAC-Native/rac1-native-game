@@ -91,12 +91,15 @@ constexpr uint32_t POP_ENTRIES = GFX + 0x100;  // the popup's list entries (0xc 
 constexpr uint32_t POP_HELP = GFX + 0x140;    // its help label's texts
 constexpr uint32_t POP_PICTURES = GFX + 0x160;  // its picture's images (sector, count)
 constexpr uint32_t NG_ENTRY = GFX + 0x1a0;    // the game's own New Game entry, kept (..0x1b8)
+constexpr uint32_t SPEED_NAME = GFX + 0x1c0;  // the Game Speed row's name (0x40), as FOCUS_NAME
 constexpr uint32_t PAGE = GFX + 0x200;        // the Graphics page (a copy of Camera's)
 constexpr uint32_t TITLE = GFX + 0x290;       // its title (a copy of Camera's label)
 constexpr uint32_t ROWS_WIDGET = GFX + 0x2e0;  // its settings widget (a copy of Camera's)
 constexpr uint32_t HELP_WIDGET = GFX + 0x330;  // its help label (a copy of Options')
+constexpr uint32_t SPEED_HELP = GFX + 0x390;  // the Game Speed row's help (STRING_SIZE)
 constexpr uint32_t ROWS = GFX + 0x400;        // the settings widget's shown rows (0x18 bytes, ended by text 0)
 constexpr uint32_t ROW_HELP = GFX + 0x540;    // the help label's texts, one per shown row (after the rows: VISIBLE x 0x18 and the end)
+constexpr uint32_t FOCUS_NAME = GFX + 0x580;  // the Pause on Focus Loss row's name (0x40; the texts' own place is full)
 constexpr uint32_t POP_PAGE = GFX + 0x600;    // the popup's page (a copy of Options')
 constexpr uint32_t POP_TITLE = GFX + 0x690;
 constexpr uint32_t POP_LIST = GFX + 0x6e0;
@@ -109,6 +112,7 @@ constexpr uint32_t DROWS_WIDGET = GFX + 0x9e0;
 constexpr uint32_t DHELP_WIDGET = GFX + 0xa30;
 constexpr uint32_t DROWS = GFX + 0xb00;
 constexpr uint32_t DROW_HELP = GFX + 0xc40;
+constexpr uint32_t FOCUS_HELP = GFX + 0xc80;  // (and its help: STRING_SIZE)
 constexpr uint32_t POP2_PAGE = GFX + 0xd00;   // the New Game's second window, the graphics preset (a copy of the popup's page)
 constexpr uint32_t POP2_TITLE = GFX + 0xd90;
 constexpr uint32_t POP2_LIST = GFX + 0xde0;
@@ -169,6 +173,7 @@ constexpr int SHADOW_STR_DEFAULT = 2;
 constexpr int AO_STRS[] = {25, 50, 75, 100, 125};  // the ambient occlusion's intensity, percent of each mode's own strength
 constexpr int AO_STR_DEFAULT = 2;
 constexpr int SCALES[] = {50, 75, 100, 125, 150, 175, 200};
+constexpr int SPEEDS[] = {100, 90, 80, 70, 60, 50};  // (Game Speed, percent: R&C 2's values)
 constexpr int FOVS[] = {75, 80, 85, 90, 95, 100, 105, 110, 115, 120, 130, 140, 150};
 constexpr int LODS[] = {0, 25, 50, 75, 100};  // Original, Low, Medium, High, Maximum: the LOD slider (mrp_lod.h)
 constexpr int CAPS[] = {30, 60, 120, 144, 240, 0};
@@ -237,94 +242,94 @@ constexpr const char* TEXTS[5][T_COUNT] = {
      "GPU", "From the next start. Automatic: the best card."},
     {"Grafik", "Das Originalbild oder unsere Beleuchtung, Wasser und Effekte", "Anzeige", "Fenster, Bildformat, Details und Sicht der PC-Version",
      "Anzeigemodus", "Bildschirm", "Fenstergr\x9fsse", "Renderaufl\x9fsung", "Seitenverh\x87ltnis", "Bildanpassung", "Detailstufe", "Sichtfeld", "V-Sync", "Bildratenlimit", "Beleuchtung", "Dynamische Schatten", "Zusatzlichter", "Schattendistanz", "Umgebungsverdeckung", "Texturdetail", "Schattenst\x87rke", "Sonnenstrahlen", "Verdeckungsst\x87rke", "HUD", "Renderer", "Oberfl\x87" "chendetail", "Umgebungspartikel", "Gras", "Wasserspiegelung", "Voreinstellung",
-     "Im Fenster oder im Vollbild.", "Auf welchem Bildschirm das Fenster liegt.", "Die Grosse des Fensters (im Fenstermodus).", "Die Auflosung der 3D-Grafik, mal die des Bildschirms. Das HUD bleibt scharf.",
+     "Im Fenster oder im Vollbild.", "Auf welchem Bildschirm das Fenster liegt.", "Die Gr\x9fsse des Fensters (im Fenstermodus).", "Die Aufl\x9fsung der 3D-Grafik, mal die des Bildschirms. Das HUD bleibt scharf.",
      "4:3 wie im Original, 16:9 oder auf den Bildschirm erweitert.", "Wenn das Bildformat nicht passt: schwarze Balken oder gestreckt.",
      "Wie weit Objekte ihre Details behalten und gezeichnet werden.", "x1.00 ist die Sicht des Originals.", "Wartet auf den Bildaufbau: kein Tearing.",
-     "Hochstens so viele Bilder pro Sekunde. Das Spiel macht 60: mehr zeigt nichts Neues.",
-     "Echte Sonnenschatten: Grosse der Schattenkarten. Original: Licht der PS2, mit Effekten.",
+     "H\x9f" "chstens so viele Bilder pro Sekunde. Das Spiel macht 60: mehr zeigt nichts Neues.",
+     "Echte Sonnenschatten: Gr\x9fsse der Schattenkarten. Original: Licht der PS2, mit Effekten.",
      "Schatten von Explosionen, Waffen, Lampen. Voll: auch Objekte im Lampenlicht. Aufwendiger.",
      "Licht von Explosionen und Waffen; Alle: auch Lampen.",
      "Wie weit Figuren und Objekte Schatten werfen.",
-     "Weiche Abdunklung, wo Flachen sich treffen. Aufwendiger.",
+     "Weiche Abdunklung, wo Fl\x87" "chen sich treffen. Aufwendiger.",
      "Voll: alle Texturstufen, weich. Original (PS2): die Mip-Wahl der GS.",
      "Wie dunkel die Sonnenschatten sind. Weniger: vom Himmel erhellt.",
-     "Lichtstrahlen der Sonne durch Offnungen. Hoher: feiner, aufwendiger.",
+     "Lichtstrahlen der Sonne durch \x9b" "ffnungen. H\x9fher: feiner, aufwendiger.",
      "Wie dunkel die Umgebungsverdeckung ist. Figuren bekommen weniger.",
      "Wie breit das HUD in einer erweiterten Sicht ist. 4:3: wie im Original.",
-     "Die Grafik-API, ab dem nachsten Start. Startet Vulkan nicht: OpenGL, mit Grund.",
-     "Glanzendes Metall, nasser Boden, Wasser und Lava mit der neuen Beleuchtung. Hoch: Spiegelungen.",
-     "Eigener Staub, Glut, Gluhwurmchen, Regen und Schnee. Nicht im PS2-Spiel.",
+     "Die Grafik-API, ab dem n\x87" "chsten Start. Startet Vulkan nicht: OpenGL, mit Grund.",
+     "Gl\x87nzendes Metall, nasser Boden, Wasser und Lava mit der neuen Beleuchtung. Hoch: Spiegelungen.",
+     "Eigener Staub, Glut, Gl\xa7hw\xa7rmchen, Regen und Schnee. Nicht im PS2-Spiel.",
      "Grashalme auf dem markierten Boden nahe der Kamera. Aufwendiger.",
      "Was das Wasser spiegelt. Niedrig: Himmel, Ufer. Mittel: alles. RT: Raytracing (Hoch: mit Figuren).",
      "Original: das Bild der PS2. Verbessert: unsere Beleuchtung, Wasser und Effekte.",
-     "Setzt alle Zeilen darunter auf einmal. Eine Anderung zeigt Eigene.",
-     "Fenster", "Vollbild", "4:3 Original", "16:9", "Fullen", "Balken", "Strecken", "21:9", "32:9", "Ganze Breite",
+     "Setzt alle Zeilen darunter auf einmal. Eine \x83nderung zeigt Eigene.",
+     "Fenster", "Vollbild", "4:3 Original", "16:9", "F\xa7llen", "Balken", "Strecken", "21:9", "32:9", "Ganze Breite",
      "Original", "Niedrig", "Mittel", "Hoch", "Maximum", "Aus", "An", "Unbegrenzt", "Des Spiels", "Alle", "Voll", "Verbessert", "Eigene",
      "Original", "Modern",
-     "Wie auf der PS2: Original-Steuerung, -Szenen und -Handler. Im Pausemenu anderbar.",
-     "Schnellwahl-Pause, modernes Zielen, RAC-3-Bewegung, alle Munition, Szenen ubersprungen.",
+     "Wie auf der PS2: Original-Steuerung, -Szenen und -Handler. Im Pausemen\xa7 \x87nderbar.",
+     "Schnellwahl-Pause, modernes Zielen, RAC-3-Bewegung, alle Munition, Szenen \xa7" "bersprungen.",
      "Aktuell", "Original", "Niedrig", "Mittel", "Hoch",
      "Die Grafik-Seite, wie sie jetzt ist (Optionen > Grafik).",
      "Das Bild der PS2: Grafik Original.",
      "Unsere Beleuchtung und Effekte, Voreinstellung Niedrig: die leichteste.",
      "Unsere Beleuchtung und Effekte, Voreinstellung Mittel.",
      "Unsere Beleuchtung und Effekte, Voreinstellung Hoch: die aufwendigste.",
-     "GPU", "Ab dem nachsten Start. Automatisch: die beste Karte."},
-    {"Gr\x84" "ficos", "La imagen original, o nuestra iluminacion, agua y efectos", "Pantalla", "Ventana, formato, detalle y vista de la version PC",
+     "GPU", "Ab dem n\x87" "chsten Start. Automatisch: die beste Karte."},
+    {"Gr\x84" "ficos", "La imagen original, o nuestra iluminaci\x9cn, agua y efectos", "Pantalla", "Ventana, formato, detalle y vista de la versi\x9cn PC",
      "Modo de pantalla", "Monitor", "Tamano de ventana", "Resoluci\x9cn 3D", "Relaci\x9cn de aspecto", "Ajuste", "Nivel de detalle", "Campo de visi\x9cn", "V-Sync", "L\x94mite de FPS", "Iluminaci\x9cn", "Sombras din\x84micas", "Luces secundarias", "Distancia de sombras", "Oclusi\x9cn ambiental", "Detalle de texturas", "Intensidad de sombras", "Rayos de sol", "Intensidad de oclusi\x9cn", "HUD", "Renderizador", "Detalle de superficies", "Part\x94" "culas ambientales", "Hierba", "Reflejos del agua", "Preajuste",
-     "En una ventana o a pantalla completa.", "En que pantalla se abre la ventana.", "El tamano de la ventana (en modo ventana).", "La resolucion del 3D, por la de la pantalla. El HUD sigue nitido.",
+     "En una ventana o a pantalla completa.", "En qu\x8c pantalla se abre la ventana.", "El tamano de la ventana (en modo ventana).", "La resoluci\x9cn del 3D, por la de la pantalla. El HUD sigue n\x94tido.",
      "4:3 como el original, 16:9 o la vista ampliada a la pantalla.", "Si el formato no es el de la pantalla: bandas negras o estirado.",
      "Hasta donde los objetos conservan su detalle y se dibujan.", "x1.00 es la vista del original.", "Espera al refresco de la pantalla: sin cortes.",
-     "Los cuadros por segundo como maximo. El juego hace 60: mas no muestra nada nuevo.",
+     "Los cuadros por segundo como m\x84ximo. El juego hace 60: m\x84s no muestra nada nuevo.",
      "Sombras reales del sol: tamano de los mapas. Original: la luz de PS2, con los efectos.",
-     "Sombras de explosiones, armas y lamparas. Completo: tambien los objetos ante las lamparas. Mas pesado.",
-     "Luz de explosiones y armas; Todas: tambien lamparas.",
+     "Sombras de explosiones, armas y l\x84mparas. Completo: tambi\x8cn los objetos ante las l\x84mparas. M\x84s pesado.",
+     "Luz de explosiones y armas; Todas: tambi\x8cn l\x84mparas.",
      "Hasta donde personajes y objetos dan sombra.",
-     "Sombreado suave donde las superficies se juntan. Mas pesado.",
+     "Sombreado suave donde las superficies se juntan. M\x84s pesado.",
      "Completo: todos los niveles, suave. Original (PS2): el mip de la GS.",
      "Lo oscuras que son las sombras del sol. Menos: luz del cielo.",
-     "Haces de sol a traves de las aberturas. Mas alto: mas fino, mas pesado.",
-     "Lo oscura que es la oclusion ambiental. Los personajes, menos.",
+     "Haces de sol a trav\x8cs de las aberturas. M\x84s alto: m\x84s fino, m\x84s pesado.",
+     "Lo oscura que es la oclusi\x9cn ambiental. Los personajes, menos.",
      "Lo ancho que se extiende el HUD en una vista ampliada. 4:3: como el original.",
-     "La API grafica, desde el siguiente inicio. Si Vulkan no arranca: OpenGL, y por que.",
-     "Metal brillante, suelo mojado, agua y lava con la nueva iluminacion. Alto: reflejos.",
-     "Polvo, brasas, luciernagas, lluvia y nieve propios. No en el juego de PS2.",
-     "Briznas de hierba en el suelo marcado cerca de la camara. Mas pesado.",
+     "La API gr\x84" "fica, desde el siguiente inicio. Si Vulkan no arranca: OpenGL, y por qu\x8c.",
+     "Metal brillante, suelo mojado, agua y lava con la nueva iluminaci\x9cn. Alto: reflejos.",
+     "Polvo, brasas, luci\x8crnagas, lluvia y nieve propios. No en el juego de PS2.",
+     "Briznas de hierba en el suelo marcado cerca de la c\x84mara. M\x84s pesado.",
      "Lo que refleja el agua. Bajo: cielo, orillas. Medio: todo. RT: trazado de rayos (Alto: personajes).",
-     "Original: la imagen de PS2. Mejorado: nuestra iluminacion, agua y efectos.",
+     "Original: la imagen de PS2. Mejorado: nuestra iluminaci\x9cn, agua y efectos.",
      "Ajusta todas las filas de abajo a la vez. Cambiar una muestra Personal.",
      "Ventana", "Completa", "4:3 Original", "16:9", "Llenar", "Bandas", "Estirar", "21:9", "32:9", "Todo el ancho",
-     "Original", "Bajo", "Medio", "Alto", "Maximo", "No", "S\x94", "Sin limite", "Del juego", "Todas", "Completo", "Mejorado", "Personal",
+     "Original", "Bajo", "Medio", "Alto", "M\x84ximo", "No", "S\x94", "Sin l\x94mite", "Del juego", "Todas", "Completo", "Mejorado", "Personal",
      "Original", "Moderno",
-     "Como en PS2: controles, escenas y Vendedor originales. Cambia en el menu de pausa.",
-     "Pausa en seleccion, apuntado moderno, movimiento RAC 3, toda la municion, saltar escenas.",
+     "Como en PS2: controles, escenas y Vendedor originales. Cambia en el men\xa4 de pausa.",
+     "Pausa en selecci\x9cn, apuntado moderno, movimiento RAC 3, toda la munici\x9cn, saltar escenas.",
      "Actual", "Original", "Bajo", "Medio", "Alto",
-     "La pagina Graficos tal como esta ahora (Opciones > Graficos).",
-     "La imagen de PS2: Graficos Original.",
-     "Nuestra iluminacion y efectos, preajuste Bajo: el mas ligero.",
-     "Nuestra iluminacion y efectos, preajuste Medio.",
-     "Nuestra iluminacion y efectos, preajuste Alto: el mas pesado.",
-     "GPU", "Desde el siguiente inicio. Automatico: la mejor tarjeta."},
+     "La p\x84gina Gr\x84" "ficos tal como est\x84 ahora (Opciones > Gr\x84" "ficos).",
+     "La imagen de PS2: Gr\x84" "ficos Original.",
+     "Nuestra iluminaci\x9cn y efectos, preajuste Bajo: el m\x84s ligero.",
+     "Nuestra iluminaci\x9cn y efectos, preajuste Medio.",
+     "Nuestra iluminaci\x9cn y efectos, preajuste Alto: el m\x84s pesado.",
+     "GPU", "Desde el siguiente inicio. Autom\x84tico: la mejor tarjeta."},
     {"Grafica", "L'immagine originale, o la nostra illuminazione, acqua ed effetti", "Schermo", "Finestra, formato, dettaglio e visuale della versione PC",
      "Modalit\x85 schermo", "Monitor", "Finestra", "Risoluzione 3D", "Formato", "Adattamento", "Livello di dettaglio", "Campo visivo", "V-Sync", "Limite FPS", "Illuminazione", "Ombre dinamiche", "Luci secondarie", "Distanza ombre", "Occlusione ambientale", "Dettaglio texture", "Intensit\x85 ombre", "Raggi di sole", "Intensit\x85 occlusione", "HUD", "Renderer", "Dettaglio superfici", "Particelle ambientali", "Erba", "Riflessi dell'acqua", "Preset",
-     "In una finestra o a schermo intero.", "Su quale schermo va la finestra.", "La dimensione della finestra (in modalita finestra).", "La risoluzione del 3D, per quella dello schermo. L'HUD resta nitido.",
-     "4:3 come l'originale, 16:9 o la visuale allargata allo schermo.", "Se il formato non e quello dello schermo: bande nere o stirato.",
-     "Fin dove gli oggetti tengono il dettaglio e restano disegnati.", "x1.00 e la visuale dell'originale.", "Attende il refresh dello schermo: niente tearing.",
-     "I fotogrammi al secondo al massimo. Il gioco ne fa 60: di piu non mostra nulla di nuovo.",
+     "In una finestra o a schermo intero.", "Su quale schermo va la finestra.", "La dimensione della finestra (in modalit\x85 finestra).", "La risoluzione del 3D, per quella dello schermo. L'HUD resta nitido.",
+     "4:3 come l'originale, 16:9 o la visuale allargata allo schermo.", "Se il formato non \x8d quello dello schermo: bande nere o stirato.",
+     "Fin dove gli oggetti tengono il dettaglio e restano disegnati.", "x1.00 \x8d la visuale dell'originale.", "Attende il refresh dello schermo: niente tearing.",
+     "I fotogrammi al secondo al massimo. Il gioco ne fa 60: di pi\xa5 non mostra nulla di nuovo.",
      "Ombre reali del sole: dimensione delle mappe. Originale: la luce PS2, effetti inclusi.",
-     "Ombre di esplosioni, armi e lampade. Pieno: anche gli oggetti davanti alle lampade. Piu pesante.",
+     "Ombre di esplosioni, armi e lampade. Pieno: anche gli oggetti davanti alle lampade. Pi\xa5 pesante.",
      "Luce di esplosioni e armi; Tutte: anche le lampade.",
      "Fin dove personaggi e oggetti fanno ombra.",
-     "Ombreggiatura morbida dove le superfici si toccano. Piu pesante.",
+     "Ombreggiatura morbida dove le superfici si toccano. Pi\xa5 pesante.",
      "Pieno: tutti i livelli, morbido. Originale (PS2): il mip della GS.",
      "Quanto sono scure le ombre del sole. Meno: luce del cielo.",
-     "Fasci di luce del sole dalle aperture. Piu alto: piu fine, piu pesante.",
-     "Quanto e scura l'occlusione ambientale. I personaggi ne hanno meno.",
+     "Fasci di luce del sole dalle aperture. Pi\xa5 alto: pi\xa5 fine, pi\xa5 pesante.",
+     "Quanto \x8d scura l'occlusione ambientale. I personaggi ne hanno meno.",
      "Quanto si allarga l'HUD in una visuale allargata. 4:3: come l'originale.",
-     "L'API grafica, dal prossimo avvio. Se Vulkan non parte: OpenGL, e il perche.",
+     "L'API grafica, dal prossimo avvio. Se Vulkan non parte: OpenGL, e il perch\x8c.",
      "Metallo lucido, terreno bagnato, acqua e lava con la nuova illuminazione. Alto: riflessi.",
      "Polvere, braci, lucciole, pioggia e neve nostre. Non nel gioco PS2.",
-     "Fili d'erba sul terreno marcato vicino alla camera. Piu pesante.",
+     "Fili d'erba sul terreno marcato vicino alla camera. Pi\xa5 pesante.",
      "Cosa riflette l'acqua. Basso: cielo, rive. Medio: tutto. RT: ray tracing (Alto: anche Ratchet).",
      "Originale: l'immagine della PS2. Migliorata: la nostra illuminazione, acqua, effetti.",
      "Imposta tutte le righe sotto in una volta. Cambiarne una mostra Personale.",
@@ -334,11 +339,11 @@ constexpr const char* TEXTS[5][T_COUNT] = {
      "Come su PS2: controlli, filmati e Venditore originali. Si cambia nel menu di pausa.",
      "Pausa nella scelta rapida, mira moderna, movimento RAC 3, tutte le munizioni, salta filmati.",
      "Attuale", "Originale", "Basso", "Medio", "Alto",
-     "La pagina Grafica com'e ora (Opzioni > Grafica).",
+     "La pagina Grafica com'\x8d ora (Opzioni > Grafica).",
      "L'immagine della PS2: Grafica Originale.",
-     "La nostra illuminazione ed effetti, preset Basso: il piu leggero.",
+     "La nostra illuminazione ed effetti, preset Basso: il pi\xa5 leggero.",
      "La nostra illuminazione ed effetti, preset Medio.",
-     "La nostra illuminazione ed effetti, preset Alto: il piu pesante.",
+     "La nostra illuminazione ed effetti, preset Alto: il pi\xa5 pesante.",
      "GPU", "Dal prossimo avvio. Automatica: la scheda migliore."},
     {"Graphismes", "Image originale ou effets de la version PC.", "Affichage", "Fen\x8etre, r\x8csolution et champ de vision.",
      "Mode d'affichage", "Moniteur", "Taille de fen\x8etre", "R\x8csolution 3D", "Format d'image", "Ajustement", "Niveau de d\x8ctail", "Champ de vision", "V-Sync", "Limite FPS", "\x88" "clairage", "Ombres dynamiques", "Lumi\x8dres secondaires", "Distance des ombres", "Occlusion ambiante", "D\x8ctail des textures", "Intensit\x8c des ombres", "Rayons du soleil", "Intensit\x8c occlusion", "HUD", "Moteur de rendu", "D\x8ctail des surfaces", "Particules ambiantes", "Herbe", "Reflets sur l'eau", "Pr\x8cr\x8cglage",
@@ -381,27 +386,27 @@ constexpr const char* TEXTS[5][T_COUNT] = {
 // as TEXTS ("(RT)" kept in every one)
 #if !defined(__APPLE__)
 // The Renderer row's help when the renderer running is not the row's choice (the value then reads "Vulkan (OpenGL)"): why,
-// by RendererWhy (kNone: the row changed since the start); the font has no accented letters
+// by RendererWhy (kNone: the row changed since the start)
 constexpr const char* RENDERER_WHY[4][10] = {
     {"The renderer chosen runs from the next start.", "OpenGL now: this build has no Vulkan shaders. Run the setup again.",
      "OpenGL now: no Vulkan driver is installed.", "OpenGL now: the graphics driver has no Vulkan 1.3.", "OpenGL now: no GPU can show Vulkan's picture.",
      "OpenGL now: the GPU lacks features Vulkan needs (the log lists them).", "OpenGL now: Vulkan could not start (the log says why).",
      "OpenGL now: the last Vulkan start crashed. Choose Vulkan again to retry.", "OpenGL now: the GPU stopped in the last Vulkan run. Choose Vulkan again to retry.",
      "Chosen for this run by RAC1_RENDERER."},
-    {"Die Wahl gilt ab dem nachsten Start.", "Jetzt OpenGL: dieser Build hat keine Vulkan-Shader. Setup erneut ausfuhren.",
+    {"Die Wahl gilt ab dem n\x87" "chsten Start.", "Jetzt OpenGL: dieser Build hat keine Vulkan-Shader. Setup erneut ausf\xa7hren.",
      "Jetzt OpenGL: kein Vulkan-Treiber installiert.", "Jetzt OpenGL: der Grafiktreiber hat kein Vulkan 1.3.", "Jetzt OpenGL: keine GPU kann das Vulkan-Bild zeigen.",
-     "Jetzt OpenGL: der GPU fehlen Funktionen fur Vulkan (siehe Log).", "Jetzt OpenGL: Vulkan konnte nicht starten (siehe Log).",
-     "Jetzt OpenGL: der letzte Vulkan-Start ist abgesturzt. Vulkan erneut wahlen.", "Jetzt OpenGL: die GPU stoppte im letzten Vulkan-Lauf. Vulkan erneut wahlen.",
-     "Fur diesen Lauf von RAC1_RENDERER gewahlt."},
-    {"Lo elegido se aplica al siguiente inicio.", "Ahora OpenGL: esta version no tiene shaders de Vulkan. Ejecuta el setup otra vez.",
-     "Ahora OpenGL: no hay driver de Vulkan instalado.", "Ahora OpenGL: el driver grafico no tiene Vulkan 1.3.", "Ahora OpenGL: ninguna GPU puede mostrar la imagen de Vulkan.",
+     "Jetzt OpenGL: der GPU fehlen Funktionen f\xa7r Vulkan (siehe Log).", "Jetzt OpenGL: Vulkan konnte nicht starten (siehe Log).",
+     "Jetzt OpenGL: der letzte Vulkan-Start ist abgest\xa7rzt. Vulkan erneut w\x87hlen.", "Jetzt OpenGL: die GPU stoppte im letzten Vulkan-Lauf. Vulkan erneut w\x87hlen.",
+     "F\xa7r diesen Lauf von RAC1_RENDERER gew\x87hlt."},
+    {"Lo elegido se aplica al siguiente inicio.", "Ahora OpenGL: esta versi\x9cn no tiene shaders de Vulkan. Ejecuta el setup otra vez.",
+     "Ahora OpenGL: no hay driver de Vulkan instalado.", "Ahora OpenGL: el driver gr\x84" "fico no tiene Vulkan 1.3.", "Ahora OpenGL: ninguna GPU puede mostrar la imagen de Vulkan.",
      "Ahora OpenGL: a la GPU le faltan funciones de Vulkan (ver el log).", "Ahora OpenGL: Vulkan no pudo arrancar (ver el log).",
-     "Ahora OpenGL: el ultimo inicio con Vulkan fallo. Elige Vulkan otra vez.", "Ahora OpenGL: la GPU se detuvo con Vulkan la ultima vez. Elige Vulkan otra vez.",
-     "Elegido para esta ejecucion por RAC1_RENDERER."},
+     "Ahora OpenGL: el \xa4ltimo inicio con Vulkan fall\x9c. Elige Vulkan otra vez.", "Ahora OpenGL: la GPU se detuvo con Vulkan la \xa4ltima vez. Elige Vulkan otra vez.",
+     "Elegido para esta ejecuci\x9cn por RAC1_RENDERER."},
     {"La scelta vale dal prossimo avvio.", "Ora OpenGL: questa build non ha gli shader Vulkan. Rifai il setup.",
-     "Ora OpenGL: nessun driver Vulkan installato.", "Ora OpenGL: il driver grafico non ha Vulkan 1.3.", "Ora OpenGL: nessuna GPU puo mostrare l'immagine Vulkan.",
-     "Ora OpenGL: alla GPU mancano funzioni di Vulkan (vedi il log).", "Ora OpenGL: Vulkan non e partito (vedi il log).",
-     "Ora OpenGL: l'ultimo avvio con Vulkan e fallito. Riscegli Vulkan per riprovare.", "Ora OpenGL: la GPU si e fermata con Vulkan l'ultima volta. Riscegli Vulkan.",
+     "Ora OpenGL: nessun driver Vulkan installato.", "Ora OpenGL: il driver grafico non ha Vulkan 1.3.", "Ora OpenGL: nessuna GPU pu\x9d mostrare l'immagine Vulkan.",
+     "Ora OpenGL: alla GPU mancano funzioni di Vulkan (vedi il log).", "Ora OpenGL: Vulkan non \x8d partito (vedi il log).",
+     "Ora OpenGL: l'ultimo avvio con Vulkan \x8d fallito. Riscegli Vulkan per riprovare.", "Ora OpenGL: la GPU si \x8d fermata con Vulkan l'ultima volta. Riscegli Vulkan.",
      "Scelto per questa esecuzione da RAC1_RENDERER."},
 };
 #endif
@@ -410,9 +415,9 @@ constexpr const char* RENDERER_WHY[4][10] = {
 // language as TEXTS: Vulkan runs (it could not start), OpenGL runs (the safety net: its last run went wrong)
 constexpr const char* D3D12_WHY[4][2] = {
     {"Vulkan now: DirectX 12 could not start (the log says why).", "OpenGL now: the last DirectX 12 run failed. Choose it again to retry."},
-    {"Jetzt Vulkan: DirectX 12 konnte nicht starten (siehe Log).", "Jetzt OpenGL: der letzte DirectX-12-Lauf schlug fehl. Erneut wahlen."},
-    {"Ahora Vulkan: DirectX 12 no pudo arrancar (ver el log).", "Ahora OpenGL: DirectX 12 fallo la ultima vez. Eligelo otra vez."},
-    {"Ora Vulkan: DirectX 12 non e partito (vedi il log).", "Ora OpenGL: l'ultimo avvio con DirectX 12 e fallito. Risceglilo per riprovare."},
+    {"Jetzt Vulkan: DirectX 12 konnte nicht starten (siehe Log).", "Jetzt OpenGL: der letzte DirectX-12-Lauf schlug fehl. Erneut w\x87hlen."},
+    {"Ahora Vulkan: DirectX 12 no pudo arrancar (ver el log).", "Ahora OpenGL: DirectX 12 fall\x9c la \xa4ltima vez. El\x94gelo otra vez."},
+    {"Ora Vulkan: DirectX 12 non \x8d partito (vedi il log).", "Ora OpenGL: l'ultimo avvio con DirectX 12 \x8d fallito. Risceglilo per riprovare."},
 };
 #endif
 // The Lighting row's Original (#138; not texts asked for by id - the ids end at the Controls page's): its help, and the help of the rows
@@ -423,7 +428,7 @@ constexpr const char* LIGHT_ORIGINAL_TEXTS[4][2] = {
     {"Original: Licht und Schatten der PS2, keine Sonne. Die Effekte darunter bleiben.",
      "Braucht die moderne Sonne: aus mit Beleuchtung Original. Der Wert bleibt."},
     {"Original: la luz y las sombras de PS2, sin sol. Los efectos de abajo siguen.",
-     "Necesita el sol moderno: no con Iluminacion Original. Su valor se guarda."},
+     "Necesita el sol moderno: no con Iluminaci\x9cn Original. Su valor se guarda."},
     {"Originale: luce e ombre della PS2, niente sole. Gli effetti sotto restano.",
      "Serve il sole moderno: spento con Illuminazione Originale. Il valore resta."},
 };
@@ -432,8 +437,8 @@ constexpr const char* LIGHT_ORIGINAL_TEXTS[4][2] = {
 // "(in use)", the help when the restart could not be done, the note while the choice waits for a restart
 constexpr const char* GPU_TEXTS[4][7] = {
     {"Automatic", "Works with Vulkan only: choose Renderer Vulkan first.", "Chosen for this run by RAC1_GPU.", "gone", "(in use)", "Restart the game to use it.", "Applies after a restart."},
-    {"Automatisch", "Nur mit Vulkan: zuerst Renderer Vulkan wahlen.", "Fur diesen Lauf von RAC1_GPU gewahlt.", "fehlt", "(im Einsatz)", "Starte das Spiel neu, um es zu nutzen.", "Gilt nach einem Neustart."},
-    {"Automatico", "Solo con Vulkan: elige antes Renderizador Vulkan.", "Elegida para esta ejecucion por RAC1_GPU.", "falta", "(en uso)", "Reinicia el juego para usarlo.", "Se aplica al reiniciar."},
+    {"Automatisch", "Nur mit Vulkan: zuerst Renderer Vulkan w\x87hlen.", "F\xa7r diesen Lauf von RAC1_GPU gew\x87hlt.", "fehlt", "(im Einsatz)", "Starte das Spiel neu, um es zu nutzen.", "Gilt nach einem Neustart."},
+    {"Autom\x84tico", "Solo con Vulkan: elige antes Renderizador Vulkan.", "Elegida para esta ejecuci\x9cn por RAC1_GPU.", "falta", "(en uso)", "Reinicia el juego para usarlo.", "Se aplica al reiniciar."},
     {"Automatica", "Solo con Vulkan: scegli prima Renderer Vulkan.", "Scelta per questa esecuzione da RAC1_GPU.", "assente", "(in uso)", "Riavvia il gioco per usarla.", "Vale dopo il riavvio."},
 };
 // The restart popup's texts (ids RT_FIRST..), per language as TEXTS: its title, Restart now, Later, the sentence for the GPU row and
@@ -441,10 +446,10 @@ constexpr const char* GPU_TEXTS[4][7] = {
 constexpr const char* RESTART_TEXTS[4][8] = {
     {"Restart the game?", "Restart Now", "Later", "The game must restart to use this GPU.", "The game must restart to use this renderer.",
      "Progress since the last save is lost.", "Nothing is lost here.", "The change applies at the next start."},
-    {"Spiel neu starten?", "Jetzt neu starten", "Spater", "Das Spiel muss neu starten, um diese GPU zu nutzen.", "Das Spiel muss neu starten, um diesen Renderer zu nutzen.",
-     "Fortschritt seit dem letzten Speichern geht verloren.", "Hier geht nichts verloren.", "Die Anderung gilt ab dem nachsten Start."},
-    {"Reiniciar el juego?", "Reiniciar ahora", "Mas tarde", "El juego debe reiniciarse para usar esta GPU.", "El juego debe reiniciarse para usar este renderizador.",
-     "Se pierde el progreso desde el ultimo guardado.", "Aqui no se pierde nada.", "El cambio se aplica en el siguiente inicio."},
+    {"Spiel neu starten?", "Jetzt neu starten", "Sp\x87ter", "Das Spiel muss neu starten, um diese GPU zu nutzen.", "Das Spiel muss neu starten, um diesen Renderer zu nutzen.",
+     "Fortschritt seit dem letzten Speichern geht verloren.", "Hier geht nichts verloren.", "Die \x83nderung gilt ab dem n\x87" "chsten Start."},
+    {"Reiniciar el juego?", "Reiniciar ahora", "M\x84s tarde", "El juego debe reiniciarse para usar esta GPU.", "El juego debe reiniciarse para usar este renderizador.",
+     "Se pierde el progreso desde el \xa4ltimo guardado.", "Aqu\x94 no se pierde nada.", "El cambio se aplica en el siguiente inicio."},
     {"Riavviare il gioco?", "Riavvia ora", "Dopo", "Il gioco deve riavviarsi per usare questa GPU.", "Il gioco deve riavviarsi per usare questo renderer.",
      "Si perdono i progressi dall'ultimo salvataggio.", "Qui non si perde nulla.", "La modifica vale dal prossimo avvio."},
 };
@@ -460,17 +465,23 @@ enum : int { P_DISPLAY, P_GRAPHICS, PAGE_COUNT };
 constexpr int32_t DETAIL_FIRST = VALUE_FIRST + PAGE_COUNT * VISIBLE;
 constexpr int32_t T_DETAIL = DETAIL_FIRST - TEXT_FIRST, H_DETAIL = T_DETAIL + 1, T_GRID_MENUS = T_DETAIL + 2, H_GRID_MENUS = T_DETAIL + 3, T_FUR = T_DETAIL + 4, H_FUR = T_DETAIL + 5;
 constexpr int32_t T_PIXEL = T_DETAIL + 6, H_PIXEL = T_DETAIL + 7;
+constexpr int32_t T_FOCUS = T_DETAIL + 8, H_FOCUS = T_DETAIL + 9;
+constexpr int32_t T_SPEED = T_DETAIL + 10, H_SPEED = T_DETAIL + 11;
 constexpr int32_t EXTRA_TEXTS = 3;  // (Detail layers' two and HD Menus' help in the page's strings; its name: GRID_NAME)
 // (the HD Menus row's name: the restart popup's block's spare end, the page's strings being full)
 constexpr uint32_t GRID_NAME = R_STRINGS + R_OFFSETS[RT_COUNT];
 static_assert(R_OFFSETS[RT_COUNT] + 0x40 <= 0x300);
-static_assert(DETAIL_FIRST + 8 <= RT_FIRST);
+static_assert(DETAIL_FIRST + 12 <= RT_FIRST);
 static_assert(FUR_NAME + 0x60 <= STRINGS && FUR_HELP + STRING_SIZE <= R_STRINGS);
 static_assert(PIXEL_HELP + STRING_SIZE <= POP_ENTRIES);
+static_assert(SPEED_NAME >= NG_ENTRY + 0x18 && SPEED_NAME + 0x40 <= PAGE);
+static_assert(SPEED_HELP >= HELP_WIDGET + 0x50 && SPEED_HELP + STRING_SIZE <= ROWS);
+static_assert(ROW_HELP + (VISIBLE + 1) * 4 <= FOCUS_NAME && FOCUS_NAME + 0x40 <= POP_PAGE);
+static_assert(DROW_HELP + (VISIBLE + 1) * 4 <= FOCUS_HELP && FOCUS_HELP + STRING_SIZE <= POP2_PAGE);
 constexpr const char* DETAIL_TEXTS[][2] = {
     {"Detail layers", "Show locally generated texture details after restart."},
     {"Detail layers", "Show locally generated texture details after restart."},
-    {"Details textures", "Afficher les details locaux au prochain demarrage."},
+    {"D\x8ctails textures", "Afficher les d\x8ctails locaux au prochain d\x8cmarrage."},
     {"Texturdetails", "Lokale Texturdetails nach dem Neustart anzeigen."},
     {"Detalles extra", "Ver detalles locales al reiniciar."},
     {"Dettagli extra", "Mostra i dettagli delle texture generati in locale al prossimo avvio."},
@@ -509,9 +520,9 @@ static_assert([] {
 constexpr const char* PIXEL_TEXTS[][2] = {
     {"Per-Pixel Lighting", "Light turns smoothly over models, without showing their triangles. Costs more."},
     {"Per-Pixel Lighting", "Light turns smoothly over models, without showing their triangles. Costs more."},
-    {"Lumiere par pixel", "Une lumiere plus douce sur les modeles, sans montrer leurs triangles. Plus couteux."},
+    {"Lumi\x8dre par pixel", "Une lumi\x8dre plus douce sur les mod\x8dles, sans montrer leurs triangles. Plus co\xa6teux."},
     {"Licht pro Pixel", "Weicheres Licht auf den Modellen, ohne sichtbare Dreiecke. Kostet mehr."},
-    {"Luz por pixel", "Luz m\x84s suave en los modelos, sin mostrar sus triangulos. Cuesta m\x84s."},
+    {"Luz por p\x94xel", "Luz m\x84s suave en los modelos, sin mostrar sus tri\x84ngulos. Cuesta m\x84s."},
     {"Luce per pixel", "Luce morbida sui modelli, senza mostrarne i triangoli. Costa di pi\xa5."},
 };
 static_assert([] {
@@ -519,6 +530,34 @@ static_assert([] {
         if (std::char_traits<char>::length(t[0]) >= 0x40 || std::char_traits<char>::length(t[1]) >= STRING_SIZE) return false;
     return true;
 }(), "a Per-Pixel Lighting text is longer than its string");
+// The Pause on Focus Loss row (the engine's rac/ui/focus.h, held by the host's loop: orig_main.cpp). RAC3's names for it
+constexpr const char* FOCUS_TEXTS[][2] = {
+    {"Pause on Focus Loss", "The game waits while you use another window. Never while playing online."},
+    {"Pause on Focus Loss", "The game waits while you use another window. Never while playing online."},
+    {"Pause si inactif", "Le jeu attend pendant que tu utilises une autre appli. Jamais en ligne."},
+    {"Pause ohne Fokus", "Das Spiel wartet, solange ein anderes Fenster aktiv ist. Nie im Online-Spiel."},
+    {"Pausa sin foco", "El juego espera mientras usas otra ventana. Nunca al jugar en l\x94nea."},
+    {"Pausa senza focus", "Il gioco aspetta mentre usi un'altra finestra. Mai quando giochi online."},
+};
+static_assert([] {
+    for (auto& t : FOCUS_TEXTS)
+        if (std::char_traits<char>::length(t[0]) >= 0x40 || std::char_traits<char>::length(t[1]) >= STRING_SIZE) return false;
+    return true;
+}(), "a Pause on Focus Loss text is longer than its string");
+// The Game Speed row (accessibility: fewer game frames a second in play, orig_main.cpp)
+constexpr const char* SPEED_TEXTS[][2] = {
+    {"Game Speed", "Slows the game while you play, never the menus. Not while playing online."},
+    {"Game Speed", "Slows the game while you play, never the menus. Not while playing online."},
+    {"Vitesse du jeu", "Ralentit le jeu quand tu joues, pas les menus. Sans effet en ligne."},
+    {"Spieltempo", "Macht das Spiel langsamer, nicht die Men\xa7s. Nicht im Online-Spiel."},
+    {"Velocidad", "Hace el juego m\x84s lento, no los men\xa4s. Sin efecto al jugar en l\x94nea."},
+    {"Velocit\x85 di gioco", "Rallenta il gioco mentre giochi, non i menu. Non vale quando giochi online."},
+};
+static_assert([] {
+    for (auto& t : SPEED_TEXTS)
+        if (std::char_traits<char>::length(t[0]) >= 0x40 || std::char_traits<char>::length(t[1]) >= STRING_SIZE) return false;
+    return true;
+}(), "a Game Speed text is longer than its string");
 // (its help where the renderer running does not draw it, fur::available)
 constexpr const char* FUR_NOT_HERE[] = {
     "Not with this renderer yet: choose Vulkan or OpenGL in Display.",
@@ -540,6 +579,7 @@ constexpr Row DISPLAY_ROWS[] = {
     {S_CAP, T_CAP, H_CAP},                   {S_SCALE, T_SCALE, H_SCALE},                       {S_ASPECT, T_ASPECT, H_ASPECT},
     {S_FIT, T_FIT, H_FIT},                   {S_HUD, T_HUD, H_HUD},                             {S_FOV, T_FOV, H_FOV},                             {S_LOD, T_LOD, H_LOD},
     {S_MIPS, T_MIPS, H_MIPS}, {S_DETAIL_LAYERS, T_DETAIL, H_DETAIL}, {S_GRID_MENUS, T_GRID_MENUS, H_GRID_MENUS},
+    {S_FOCUS_PAUSE, T_FOCUS, H_FOCUS}, {S_GAME_SPEED, T_SPEED, H_SPEED},
 };
 // The Graphics page (1): the switch, the preset, then the additions (the light, the surfaces, the particles). With Graphics:
 // Original only the switch is shown
@@ -650,7 +690,7 @@ struct State : PageState {
 // orig: (none) — enhancement: the number of values of a setting
 uint32_t value_count(Setting s) {
     switch (s) {
-        case S_FUR: case S_PIXEL_LIGHT: case S_GRID_MENUS: case S_DETAIL_LAYERS: case S_DISPLAY: case S_FIT: case S_VSYNC: case S_MIPS: case S_GFX: return 2;
+        case S_FUR: case S_PIXEL_LIGHT: case S_FOCUS_PAUSE: case S_GRID_MENUS: case S_DETAIL_LAYERS: case S_DISPLAY: case S_FIT: case S_VSYNC: case S_MIPS: case S_GFX: return 2;
         case S_RENDERER:  // OpenGL, Vulkan, DirectX 12 (Windows)
 #if defined(RAC1_HAVE_D3D12)
             return 3;
@@ -664,6 +704,7 @@ uint32_t value_count(Setting s) {
         case S_SHADOW_DIST: return 4;  // Off, the game's (its point lights per pixel), all (the automatic emitters too)
         case S_WINDOW: return SIZE_COUNT + 1;  // (the last: the current size, when not in the list)
         case S_SCALE: return sizeof(SCALES) / sizeof(int);
+        case S_GAME_SPEED: return sizeof(SPEEDS) / sizeof(int);
         case S_ASPECT: return 3;
         case S_HUD: return 5;  // 4:3 (the original), 16:9, 21:9, 32:9, the view's width
         case S_LOD: return sizeof(LODS) / sizeof(int);
@@ -935,6 +976,8 @@ bool prefs_read(const std::filesystem::path& path) {
         else if (std::strcmp(key, "ambient_occlusion") == 0 && a >= 0 && a < 11) gs_.value[S_AO] = a;
         else if (std::strcmp(key, "detail_layers") == 0) gs_.value[S_DETAIL_LAYERS] = a == 1;
         else if (std::strcmp(key, "grid_menus") == 0) gs_.value[S_GRID_MENUS] = a != 0;  // (Advanced's grid_menus row until 2026-12-20: that file's key is ignored now, so the row starts on)
+        else if (std::strcmp(key, "focus_pause") == 0) gs_.value[S_FOCUS_PAUSE] = a == 1;
+        else if (std::strcmp(key, "game_speed") == 0) gs_.value[S_GAME_SPEED] = nearest(SPEEDS, a);
         else if (std::strcmp(key, "texture_detail") == 0) gs_.value[S_MIPS] = a != 0;  // (0 full, 1 original)
         else if (std::strcmp(key, "sun_rays") == 0 && a >= 0 && a < 3) gs_.value[S_SUN_RAYS] = a == 0 ? 0 : a + 1;  // (until 0.4.x: Off, Low, High - Low is Medium now)
         else if (std::strcmp(key, "sun_rays_quality") == 0 && a >= 0 && a < 4) gs_.value[S_SUN_RAYS] = a;
@@ -1014,13 +1057,13 @@ void prefs_write() {
     {
         const int* v = gs_.value;
         static constexpr const char* kFormat =
-            "display %d\nmonitor %s\nwindow %d %d\nrender_scale %d\naspect %d\nfit %d\nlod %d\nfov %d\nvsync %d\nfps_cap %d\nlighting %d\ndynamic_shadows %d\nlamp_shadows %d\nsecondary_lights %d\nshadow_distance %d\nambient_occlusion %d\ntexture_detail %d\nshadow_strength %d\nsun_rays_quality %d\nao_intensity %d\nambient_particles %d\nhud %d\nrenderer %s\nrenderer_set %d\nsurface_detail %d\ngrass %d\nwater_reflections %d\ngraphics %d\nlighting_quality %d\ndetail_layers %d\ngrid_menus %d\nratchet_fur %d\npixel_lighting %d\n";
+            "display %d\nmonitor %s\nwindow %d %d\nrender_scale %d\naspect %d\nfit %d\nlod %d\nfov %d\nvsync %d\nfps_cap %d\nlighting %d\ndynamic_shadows %d\nlamp_shadows %d\nsecondary_lights %d\nshadow_distance %d\nambient_occlusion %d\ntexture_detail %d\nshadow_strength %d\nsun_rays_quality %d\nao_intensity %d\nambient_particles %d\nhud %d\nrenderer %s\nrenderer_set %d\nsurface_detail %d\ngrass %d\nwater_reflections %d\ngraphics %d\nlighting_quality %d\ndetail_layers %d\ngrid_menus %d\nratchet_fur %d\npixel_lighting %d\nfocus_pause %d\ngame_speed %d\n";
         // (`lighting` as the versions before the switch read it: 0 Original, 1..3 Low..High; Lighting: Original their Original)
         const int old_lighting = v[S_GFX] != 0 && v[S_LIGHTING] != LIGHTING_ORIGINAL ? v[S_LIGHTING] + 1 : 0;
         auto format = [&](char* out, size_t n) {
             return std::snprintf(out, n, kFormat, v[S_DISPLAY], gs_.monitor_name.c_str(), gs_.win_w, gs_.win_h, SCALES[v[S_SCALE]], v[S_ASPECT], v[S_FIT], v[S_LOD], FOVS[v[S_FOV]], v[S_VSYNC], CAPS[v[S_CAP]], old_lighting, v[S_DYN_SHADOWS] != 0 ? 1 : 0, v[S_DYN_SHADOWS] == 2 ? 1 : 0,
                      v[S_SEC_LIGHTS], v[S_SHADOW_DIST], v[S_AO], v[S_MIPS], SHADOW_STRS[v[S_SHADOW_STR]], v[S_SUN_RAYS], AO_STRS[v[S_AO_STR]], v[S_PARTICLES], v[S_HUD], gs_.renderer_auto ? "auto" : v[S_RENDERER] == 2 ? "d3d12" : v[S_RENDERER] != 0 ? "vulkan" : "opengl", gs_.renderer_set ? 1 : 0, v[S_SURFACE], v[S_GRASS], v[S_WREFL],
-                     v[S_GFX], v[S_LIGHTING], v[S_DETAIL_LAYERS], v[S_GRID_MENUS], v[S_FUR], v[S_PIXEL_LIGHT]);
+                     v[S_GFX], v[S_LIGHTING], v[S_DETAIL_LAYERS], v[S_GRID_MENUS], v[S_FUR], v[S_PIXEL_LIGHT], v[S_FOCUS_PAUSE], SPEEDS[v[S_GAME_SPEED]]);
         };
         // (through a temporary file: a crash or a full disk never leaves the preferences half written)
         const int len = format(nullptr, 0);
@@ -1173,6 +1216,7 @@ std::string value_text(Setting s) {
         case S_MONITOR: return v >= 0 && static_cast<size_t>(v) < gs_.monitors.size() ? gs_.monitors[v] : std::string("?");
         case S_WINDOW: std::snprintf(b, sizeof b, "%d x %d", gs_.win_w, gs_.win_h); return b;
         case S_SCALE: std::snprintf(b, sizeof b, "x%d.%02d", SCALES[v] / 100, SCALES[v] % 100); return b;  // (the font's '%' is a button)
+        case S_GAME_SPEED: std::snprintf(b, sizeof b, "x%d.%02d", SPEEDS[v] / 100, SPEEDS[v] % 100); return b;
         case S_ASPECT: return t[v == 0 ? T_43 : v == 1 ? T_169 : T_FILL];
         case S_FIT: return t[v != 0 ? T_STRETCH : T_BARS];
         case S_HUD: return t[v == 0 ? T_43 : v == 1 ? T_169 : v == 2 ? T_219 : v == 3 ? T_329 : T_HUD_FIT];
@@ -1183,7 +1227,7 @@ std::string value_text(Setting s) {
             const int p = preset_of(gs_.value);
             return t[p >= PRESET_COUNT ? T_CUSTOM : T_LOW + p];
         }
-        case S_FUR: case S_PIXEL_LIGHT: case S_GRID_MENUS: case S_DETAIL_LAYERS: return t[v != 0 ? T_ON : T_OFF];
+        case S_FUR: case S_PIXEL_LIGHT: case S_FOCUS_PAUSE: case S_GRID_MENUS: case S_DETAIL_LAYERS: return t[v != 0 ? T_ON : T_OFF];
         case S_DYN_SHADOWS: return t[v == 0 ? T_OFF : v == 1 ? T_ON : T_FULL];
         case S_SEC_LIGHTS: return t[v == 0 ? T_OFF : v == 1 ? T_SEC_GAME : T_SEC_ALL];
         case S_SHADOW_DIST: return t[T_LOW + v];
@@ -1445,6 +1489,18 @@ bool graphics_grid_menus() {
 }
 
 // orig: (none) — enhancement (graphics.h)
+bool graphics_focus_pause() {
+    graphics_load();
+    return gs_.value[S_FOCUS_PAUSE] != 0;
+}
+
+// orig: (none) — enhancement (graphics.h)
+int graphics_game_speed() {
+    graphics_load();
+    return SPEEDS[gs_.value[S_GAME_SPEED]];
+}
+
+// orig: (none) — enhancement (graphics.h)
 void graphics_load() {
     if (gs_.loaded) return;
     gs_.loaded = true;
@@ -1524,6 +1580,8 @@ static std::string graphics_label(int32_t key) {
     if (key == H_FUR && !fur::available()) return FUR_NOT_HERE[lang];
     if (key == T_FUR || key == H_FUR) return FUR_TEXTS[lang][key == H_FUR];
     if (key == T_PIXEL || key == H_PIXEL) return PIXEL_TEXTS[lang][key == H_PIXEL];
+    if (key == T_SPEED || key == H_SPEED) return SPEED_TEXTS[lang][key == H_SPEED];
+    if (key == T_FOCUS || key == H_FOCUS) return FOCUS_TEXTS[lang][key == H_FOCUS];
     if (key == T_DETAIL || key == H_DETAIL) return DETAIL_TEXTS[lang][key == H_DETAIL];
     if (key == H_RENDERER) return renderer_help();
     if (key == H_GPU) return gpu_help();
@@ -1596,6 +1654,16 @@ uint32_t graphics_text(int32_t id) {
         const bool help = id == TEXT_FIRST + H_PIXEL;
         ee_put_text(help ? PIXEL_HELP : PIXEL_NAME, graphics_label(id - TEXT_FIRST), help ? STRING_SIZE : 0x40);
         return help ? PIXEL_HELP : PIXEL_NAME;
+    }
+    if (id == TEXT_FIRST + T_FOCUS || id == TEXT_FIRST + H_FOCUS) {  // (as those)
+        const bool help = id == TEXT_FIRST + H_FOCUS;
+        ee_put_text(help ? FOCUS_HELP : FOCUS_NAME, graphics_label(id - TEXT_FIRST), help ? STRING_SIZE : 0x40);
+        return help ? FOCUS_HELP : FOCUS_NAME;
+    }
+    if (id == TEXT_FIRST + T_SPEED || id == TEXT_FIRST + H_SPEED) {
+        const bool help = id == TEXT_FIRST + H_SPEED;
+        ee_put_text(help ? SPEED_HELP : SPEED_NAME, graphics_label(id - TEXT_FIRST), help ? STRING_SIZE : 0x40);
+        return help ? SPEED_HELP : SPEED_NAME;
     }
     if (id >= DETAIL_FIRST && id < DETAIL_FIRST + 4) {
         s = graphics_label(id - TEXT_FIRST);

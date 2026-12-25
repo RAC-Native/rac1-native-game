@@ -12,6 +12,7 @@
 #include <game/enhance/ee_text.h>  // (the menus' strings as the PS2's bytes)
 
 #include <game/enhance/advanced.h>
+#include <game/enhance/options_ui.hpp>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
@@ -46,6 +47,7 @@ constexpr OvConst<0x001b5ae8u> CAMERA_TITLE{};
 constexpr OvConst<0x001b5ba0u> CAMERA_SETTINGS{};
 constexpr OvConst<0x001b6678u> TALL_PAGE{};  // its slot 3 box: the Graphics page's settings box
 constexpr uint32_t LANGUAGE = 0x0015ed88u;   // the game's language
+constexpr OvConst<0x001b9cf0u> MENU_STATE{};  // the menu's state
 
 constexpr int VISIBLE = 10;  // the rows the box shows at once
 
@@ -87,8 +89,27 @@ rac::mods::Lang lang() {
     const int code = static_cast<int>(lwu(LANGUAGE));
     return rac::mods::lang_of_game(code == 2 ? 0 : code);
 }
-// orig: (none) — enhancement: a word of the page's in it, in the game's font (no accents)
-std::string word(rac::mods::Word w) { return rac::mods::ascii(rac::mods::word(w, lang())); }
+// orig: (none) — enhancement: the engine's UTF-8 texts in the game's font. Its codes 0x80..0xa7 (movie_subtitles_to_game's table):
+// A a E e I i O o U u, each with the acute, the grave, the circumflex and the diaeresis; any other letter with a mark plain
+std::string game_text(std::string_view s) {
+    // (U+00C0..U+00DF, the second byte's low five bits; the lower case has the same marks four codes on)
+    static constexpr uint8_t kUpper[32] = {0x81, 0x80, 0x82, 0, 0x83, 0, 0, 0, 0x89, 0x88, 0x8a, 0x8b, 0x91, 0x90, 0x92, 0x93,
+                                           0, 0, 0x99, 0x98, 0x9a, 0, 0x9b, 0, 0, 0xa1, 0xa0, 0xa2, 0xa3, 0, 0, 0};
+    std::string out;
+    size_t plain = 0;  // (from here on, not written yet)
+    for (size_t i = 0; i + 1 < s.size(); ++i) {
+        if (static_cast<uint8_t>(s[i]) != 0xc3) continue;
+        const uint8_t second = static_cast<uint8_t>(s[i + 1]);
+        const uint8_t code = kUpper[second & 31];
+        if (code == 0) continue;
+        out += rac::mods::ascii(s.substr(plain, i - plain));
+        out += static_cast<char>(second < 0xa0 ? code : code + 4);
+        plain = ++i + 1;
+    }
+    return out + rac::mods::ascii(s.substr(plain));
+}
+// orig: (none) — enhancement: a word of the page's in the text language
+std::string word(rac::mods::Word w) { return game_text(rac::mods::word(w, lang())); }
 
 int mod_count() { return g_mods.count(); }
 
@@ -184,10 +205,10 @@ uint32_t mods_text(int32_t id) {
         kind = 2;
     } else if (i < I_HELP) {
         slot = i - I_VALUE;
-        s = rac::mods::ascii(g_menu.value(g_menu.top() + slot, lang()));
+        s = game_text(g_menu.value(g_menu.top() + slot, lang()));
         kind = 3;
     } else {
-        s = rac::mods::ascii(g_menu.help(g_menu.top() + lw(ROWS_WIDGET + 0x38), lang()));
+        s = game_text(g_menu.help(g_menu.top() + lw(ROWS_WIDGET + 0x38), lang()));
         kind = 4;
     }
     uint32_t at = STRINGS;
@@ -222,13 +243,14 @@ bool mods_settings_dpad(uint32_t w, uint32_t e, uint32_t pressed) {
 // orig: (none) — enhancement (mods_menu.h)
 void mods_notice_draw() {
     if (!mods_on()) return;  // (a vanilla run: never)
-    const std::string s = rac::mods::ascii(rac::mods::notice(mods_active().size(), lang()));
+    const std::string s = game_text(rac::mods::notice(mods_active().size(), lang()));
     ee_put_text(NOTICE, s, 0x40);
     // the small font (effect texture 1, its table 0x1c3150), as the menus' buttons draw it (the GS's alpha blend and test), its
     // shadow first; at the frame's bottom left (0x13e504: the frame's height)
     sub_002a0ba8(0x42, 0x44);
     sub_002a0ba8(0x47, 0x2004b);
-    const int32_t y = lw(0x0013e504) - 0x24;
+    // (lower on the pages of options_ui.hpp, under their box of buttons)
+    const int32_t y = lw(0x0013e504) - (options_ui::active(MENU_STATE) ? 0x15 : 0x24);
     text_draw(0x19, y + 1, 0x80000000ull, NOTICE, -1, effect_tex0(1), OV(0x001c3150));
     text_draw(0x18, y, 0x80a0a0a0ull, NOTICE, -1, effect_tex0(1), OV(0x001c3150));
 }
