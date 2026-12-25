@@ -195,7 +195,9 @@ the original planet. Each machine says which level mod's level it is on with `kM
 the game's own), before a guest's `kMsgProbe` and before the host's `kMsgRetry` or `kMsgRefuse`; the guest chooses that level
 before it travels. In Shared the directory entry carries the same number (`info[2..5]`), and only machines on the same one form
 a room. A guest that sends no `kMsgLevelMod` (0.9.2 and before) is removed by a Co-op host on a level mod's level. The Co-op
-lobby still names only the level's number at the start, so its guests load the original planet first, then the mod's level. Not
+lobby still names only the level's number at the start, so its guests load the original planet first, then the mod's level. With an older host
+only the number tells the two apart, as before: on a mod's level every machine needs this version. A Shared room removes
+nobody: an older guest there is asked to retry, plays alone and asks again. Not
 covered: a flight chosen during an online game (`kTripOffer`) still names only the planet.
 
 ### U3, the players and the play moved to `src/game/net/`

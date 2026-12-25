@@ -7,6 +7,7 @@ What changed in each release. Releases are source only: you build the game with 
 
 ### Multiplayer
 - **Joining a player on a mod's level** takes you to that level: before, you landed on the original planet it is built on and never met.
+  On a mod's level every player needs this version.
 
 ### Graphics
 - **Dynamic Shadows: Full**: with Per-Pixel Lighting, objects cast shadows from the lamps too, and characters receive them, so a
