@@ -1280,15 +1280,24 @@ holds no picture, only where it is on that game's disc:
 
 ```json
 {
-  "name": "Going Commando crates",
+  "name": "Megacorp vendor",
+  "author": "RAC Native",
+  "version": "1.0",
+  "description": "The vendor's Gadgetron sign becomes Megacorp's, from your own Going Commando disc.",
   "borrows": {
-    "crate": { "from": ["rac2:5:texture:moby.12"], "is": "<32 hexadecimal digits>", "required": true }
+    "megacorp": {
+      "from": ["rac2:1:texture:moby.58"],
+      "is": "a3c42244df3728be2703aaf57410ce8d",
+      "required": true
+    }
   },
-  "textures": { "3f2a9c0d11e4b7a2": "crate" }
+  "textures": {
+    "84c99a73cf99b380": "megacorp"
+  }
 }
 ```
 
-(The numbers are made up.)
+This is `examples/megacorp-vendor`: copied into `mods/`, it is a mod. Its numbers are the North American Going Commando disc's (`SCUS-97268`).
 
 - **`borrows`**: names of your own, and for each one where it may be (`from`: the first that is there is used; `rac1`, `rac2`, `rac3` or `dl`, the
   level, `texture`, the kind and number), its fingerprint (`is`: something else at that place, on another region's disc, is refused) and whether

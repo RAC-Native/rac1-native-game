@@ -1,0 +1,16 @@
+{
+  "name": "Megacorp vendor",
+  "author": "RAC Native",
+  "version": "1.0",
+  "description": "The vendor's Gadgetron sign becomes Megacorp's, from your own Going Commando disc.",
+  "borrows": {
+    "megacorp": {
+      "from": ["rac2:1:texture:moby.58"],
+      "is": "a3c42244df3728be2703aaf57410ce8d",
+      "required": true
+    }
+  },
+  "textures": {
+    "84c99a73cf99b380": "megacorp"
+  }
+}
