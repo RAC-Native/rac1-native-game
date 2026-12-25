@@ -13,6 +13,8 @@ What changed in each release. Releases are source only: you build the game with 
 - **The same on the robots, the ships, the metal crates, the ammo cans and the mines** of every level.
 - **Rilgar's and Pokitaru's seas rise and fall again with Surface Detail**, smoothly: they were held still, and every few seconds
   Ratchet, his wake and the rings on the water went under them.
+- **Reactive Water** (Options > Graphics, off by default): the water around Ratchet takes real waves from what moves in it, from
+  bombs and from explosions; what lies under is seen bent through them. With Surface Detail on.
 
 ### Settings
 - **Pause on Focus Loss** (Options > Display, Off by default): the game waits, without sound, while you use another window, as in

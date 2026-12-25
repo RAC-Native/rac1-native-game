@@ -1,5 +1,6 @@
 // The surface materials' GLSL that is ours alone (docs/materials.md): the materials themselves are the engine's (rac/look/material_glsl.h).
 // RAC1_WATER_REFL_FS: the water's reflection (Water Reflections, ray tracing), between the engine's bodies (mrp_shadow_fs, mrp_lighting.cpp).
+// RAC1_WAVES_FS: what the engine's kMatWaves reads (Reactive Water, mrp_waves.h), before it: the seas' shader alone (RAC_LOOK_WAVES).
 // RAC1_NATURE_VS: the world's vertex shaders' grass shells (mrp_world_renderer.cpp). tools/gen_vk_shaders.py reads both for Vulkan: one
 // text for the two.
 #define RAC1_WATER_REFL_FS \
@@ -278,6 +279,17 @@
     "    if (dbg) sm_refl_dbg = raw ? env * (1.0 - k * p.a) + k * p.rgb : mode > 1.5 ? vec3(k * (1.0 - p.a), k * p.a, (1.0 - k) * c.a) : vec3(0.0, 0.0, c.a);\n"   \
     "    return env * (1.0 - k * p.a) + k * p.rgb;  /* (its taps over the empty texels - alpha 0, black - weigh in as nothing: no dark rim) */\n"                                                                                                              \
     "}\n"
+
+#define RAC1_WAVES_FS \
+    "#ifdef RAC_LOOK_WAVES  /* (Reactive Water: the heights around the view, their place, how the water shows what lies under) */\n" \
+    "#ifdef VULKAN\n" \
+    "layout(set = 1, binding = 10) uniform sampler2D uWvMap;\n" \
+    "#else\n" \
+    "layout(binding = 31) uniform sampler2D uWvMap;\n" \
+    "#endif\n" \
+    "#define uWvBox uMat2[250]\n" \
+    "#define uWvLook uMat2[249]\n" \
+    "#endif\n"
 
 #define RAC1_NATURE_VS \
     "/* the vertices' side of the Options' grass (docs/materials.md): the world's vertex shaders, the lighting's variant */\n"                           \

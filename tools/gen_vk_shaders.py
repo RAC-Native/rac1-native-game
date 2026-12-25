@@ -99,7 +99,8 @@ NATURE_VS_GLSL = read_c_glsl(_MATERIALS_INC, "RAC1_NATURE_VS")
 MATERIALS_GLSL = "".join([
     LOOK["kLightAim"], "#if defined(SH_POINTS) || defined(SH_SPLIT)\n",
     *(LOOK[k] for k in ("kMatCommon", "kMatSky", "kMatLight", "kMatPicture")), read_c_glsl(_MATERIALS_INC, "RAC1_WATER_REFL_FS"),
-    *(LOOK[k] for k in ("kMatShimmer", "kLightPointsMoby", "kMatRelief", "kMatGrass", "kMatSurface")), "#endif\n"])
+    *(LOOK[k] for k in ("kMatShimmer", "kLightPointsMoby", "kMatRelief", "kMatGrass")), read_c_glsl(_MATERIALS_INC, "RAC1_WAVES_FS"),
+    *(LOOK[k] for k in ("kMatWaves", "kMatSurface")), "#endif\n"])
 with open(os.path.join(_ENGINE, "src", "rac", "scene", "shaders", "model_light.glsl"), encoding="utf-8") as _f:
     _MODEL_LIGHT = _f.read()
 _PIXEL_INC = os.path.join(_ROOT, "src", "game", "render", "mrp_pixel_light_glsl.inc")
@@ -488,7 +489,7 @@ void main() {
 }
 """
 
-MRP_VU7_FS = "#version 450\n#define SH_SPLIT 1\n" + MRP_VU7_PUSH + RAC1_VK_SHADOW_FS + """
+MRP_VU7_FS = "#version 450\n#define SH_SPLIT 1\n#define RAC_LOOK_WAVES 1\n" + MRP_VU7_PUSH + RAC1_VK_SHADOW_FS + """
 layout(set = 0, binding = 0) uniform sampler2DArray uAtlas;
 layout(location = 0) smooth in vec3 vStq;
 layout(location = 1) noperspective in vec4 vColor;
@@ -585,17 +586,27 @@ void main() {
         return;
     }
 #endif
-    float as = min(o.a * (255.0 / 128.0), 1.0);
+    float as = min(o.a * (255.0 / 128.0), 1.0), aw = as;
     uint bk = (fl >> 24) & 3u;
+    // (Reactive Water, mrp_waves.h: flag 28 a sea that shows the waves, 29 one the GS blends by a fixed alpha - FOGCOL's top byte - and
+    // not its texture's, 30 one of its class's several layers)
+    bool wave = ((fl >> 28) & 1u) != 0u, fixa = ((fl >> 29) & 1u) != 0u;
+    if (fixa) as = min(float(vTex.w >> 24) / 128.0, 1.0);
+    if (wave && ((fl >> 30) & 1u) != 0u) wv_layer();
     if (bk == 1u || bk == 2u) {
         vec3 pm = o.rgb * as;
         if (bk == 2u && wat && sm_w_open > 0.0) {  /* (Surface Detail's water standing for what lies under it: over its own average) */
             pm += clamp(o.rgb + dav, 0.0, 1.0) * ((1.0 - as) * sm_w_open);
             as += (1.0 - as) * sm_w_open;
         }
-        FragColor = vec4(pm, as);
+        float whole = 1.0;
+        if (wave && bk == 2u) wv_over(pm, as);  /* (what lies under less at a flat angle, and bent; the waves' own light) */
+        else if (wave) wv_over(pm, whole);      /* (added to the picture: the light alone) */
+        FragColor = vec4(pm, fixa ? aw : as);
         FragFactor = vec4(bk == 1u ? 1.0 : 1.0 - as);
     } else {
+        float whole = 1.0;
+        if (wave) wv_over(o.rgb, whole);
         FragColor = vec4(o.rgb, as);
         FragFactor = vec4(0.0);
     }
