@@ -1,6 +1,7 @@
 // Ported overlay code: the update functions of the moby classes (moby +0x74, called by the
 // update pass 0x264848 through ovl_call_moby_fn) and their helpers.
 #include <rac/math/motion.h>
+#include <rac/math/trig.h>
 #include <game/ovl/moby_fields.h>
 #include <rac/logic/crate.h>
 #include <game/enhance/session_fix.h>
@@ -279,11 +280,7 @@ void moby_1413_update(uint32_t m) {
 // reaches 0, 0 before.
 // orig: 0x001fefc8
 int32_t countdown_u8(uint32_t p) {
-    const uint32_t v = lbu(p);
-    if (v == 0) return 1;
-    const int32_t n = static_cast<int32_t>(v < 1u ? 1u : v) - 1;
-    sb(p, static_cast<uint32_t>(n));
-    return n > 0 ? 0 : 2;
+    return math::timer_tick(ee_ref<uint8_t>(p));
 }
 
 // Whether a point (w: its weight) of radius r is on screen (VU0): its view-space position by the
