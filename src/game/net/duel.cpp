@@ -12,6 +12,7 @@
 #include <game/ovl/ovl_reloc.h>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -78,7 +79,7 @@ void trial_place(const Trial& t) {
         });
     ee_stack_free(0x20);
 }
-void trial_step() {
+bool trials_read() {
     static const bool read = [] {
         const char* p = std::getenv("RAC1_MULTIHERO_DUEL_TRIALS");
         while (p != nullptr) {
@@ -90,7 +91,28 @@ void trial_step() {
         }
         return true;
     }();
-    if (!read || !trial_on() || !players_placed(2)) return;
+    return read && !trials.empty();
+}
+// (where the trials are, for a machine that joins: words after the duel's own, only with trials on)
+constexpr size_t kTrialWords = 6 + 3 * kMax;
+std::array<uint32_t, kTrialWords> trials_save() {
+    std::array<uint32_t, kTrialWords> w{uint32_t(trial_now), trial_tick, std::bit_cast<uint32_t>(trial_at.x), std::bit_cast<uint32_t>(trial_at.y),
+                                        std::bit_cast<uint32_t>(trial_at.z), std::bit_cast<uint32_t>(trial_rot.z)};
+    size_t i = 6;
+    for (const auto* a : {&trial_health, &trial_lost, &trial_hits})
+        for (int v : *a) w[i++] = uint32_t(v);
+    return w;
+}
+void trials_install(const std::array<uint32_t, kTrialWords>& w) {
+    trial_now = w[0], trial_tick = w[1];
+    trial_at = {std::bit_cast<float>(w[2]), std::bit_cast<float>(w[3]), std::bit_cast<float>(w[4]), 1.0f};
+    trial_rot = {0.0f, 0.0f, std::bit_cast<float>(w[5]), 0.0f};
+    size_t i = 6;
+    for (auto* a : {&trial_health, &trial_lost, &trial_hits})
+        for (int& v : *a) v = int(w[i++]);
+}
+void trial_step() {
+    if (!trials_read() || !trial_on() || !players_placed(2)) return;
     const Trial& t = trials[trial_now];
     if (trial_tick == 0 && rules.down != 0) return;
     if (trial_now == 0 && trial_tick == 0)
@@ -295,6 +317,8 @@ std::vector<uint8_t> save() {
         for (uint32_t v : *a) append_le(out, v);
     for (const Shot& s : shots)
         for (uint32_t v : {s.moby, s.cls, s.player, s.seen}) append_le(out, v);
+    if (trials_read())
+        for (uint32_t v : trials_save()) append_le(out, v);
     return out;
 }
 bool read(const std::vector<uint8_t>& b, bool install) {
@@ -314,7 +338,7 @@ bool read(const std::vector<uint8_t>& b, bool install) {
     r.down = word();
     const uint32_t at = word(), count = word(), on = word(), wait = word();
     if (((r.invite.waiting | r.invite.joined | r.down) >> kMax) || (r.invite.waiting & r.invite.joined) || r.invite.remaining > kAnswer ||
-        r.left > kLength || r.winner > kMax || count > kMostShots || b.size() != (kFixed + 4 * count) * 4)
+        r.left > kLength || r.winner > kMax || count > kMostShots || b.size() != (kFixed + 4 * count + (trials_read() ? kTrialWords : 0)) * 4)
         return false;
     if (phase >= uint32_t(Phase::kReady) && r.left == 0) return false;
     std::array<uint32_t, kMax> h{}, by{}, held{};
@@ -328,6 +352,11 @@ bool read(const std::vector<uint8_t>& b, bool install) {
         if (!shot_class(int(s.cls)) || s.player < 1 || s.player > kMax) return false;
     }
     if (!install) return true;
+    if (trials_read()) {
+        std::array<uint32_t, kTrialWords> w;
+        for (uint32_t& v : w) v = word();
+        trials_install(w);
+    }
     rules = r;
     tick = at;
     level = on;

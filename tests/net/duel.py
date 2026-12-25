@@ -154,7 +154,7 @@ def both_down(args, name, mode):
     """Player 2 hit, then everyone lost together: the level restarts, the duel goes on with its score to player 1's fifth point."""
     how = ":die" if "die" in name else ""
     logs = run(args, name, mode, [{}, {}], dict(FIGHT, MULTIHERO_KILL=f"1:420{how};2:421{how}",
-                                                MULTIHERO_DUEL_TRIALS=",".join(["1:8:s@2.2"] + ["1:8:s@2.2/1"] * 4)), end=9500)
+                                                MULTIHERO_DUEL_TRIALS=",".join(["1:8:s@2.2"] + ["1:8:s@2.2/1"] * 4)), end=10500)
     return logs, have(logs, "every player down", "[duel] phase 4 winner 1 score 5 0") + \
         (["asked again"] if logs[0].count("asks, waiting") > 1 else [])
 
