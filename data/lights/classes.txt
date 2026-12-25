@@ -138,3 +138,40 @@ material moby 562 tex 0 metal 0.34 0  pixel 0.34 0.9 1
 material moby 188 tex 0 metal 0.34 0  pixel 0.34 0.9 1
 material moby 585 tex 0 metal 0.3 0  pixel 0.3 1 1
 material moby 195 tex 0 metal 0.34 0  pixel 0.34 0.9 1
+# glass: the mobys' half-transparent panes, domes and tubes (docs/materials.md)
+material moby 9 tex 0 glass 1 0.12
+material moby 26 tex 1 glass 1 0.12
+material moby 67 tex 4 glass 1 0.12
+material moby 91 tex 0 glass 1 0.12
+material moby 138 tex 0 glass 1 0.12
+material moby 142 tex 0 glass 1 0.12
+material moby 170 tex 9 glass 1 0.12
+material moby 268 tex 0 glass 1 0.12
+material moby 269 tex 0 glass 1 0.12
+material moby 273 tex 0 glass 1 0.12
+material moby 283 tex 2 glass 1 0.12
+material moby 304 tex 2 glass 1 0.12
+material moby 310 tex 1 glass 1 0.12
+material moby 383 tex 0 glass 1 0.12
+material moby 385 tex 0 glass 1 0.12
+material moby 482 tex 0 glass 1 0.12
+material moby 606 tex 0 glass 1 0.12
+material moby 647 tex 2 glass 1 0.12
+material moby 800 tex 0 glass 1 0.12
+material moby 814 tex 0 glass 1 0.12
+material moby 839 tex 0 glass 1 0.12
+material moby 850 tex 0 glass 1 0.12
+material moby 1037 tex 6 glass 1 0.12
+material moby 1075 tex 2 glass 1 0.12
+material moby 1085 tex 0 glass 1 0.12
+material moby 1086 tex 0 glass 1 0.12
+material moby 1087 tex 0 glass 1 0.12
+material moby 1088 tex 0 glass 1 0.12
+material moby 1089 tex 0 glass 1 0.12
+material moby 1261 tex 2 glass 1 0.12
+material moby 1374 tex 0 glass 1 0.12
+material moby 1376 tex 0 glass 1 0.12
+material moby 1384 tex 0 glass 1 0.12
+material moby 1409 tex 0 glass 1 0.12
+material moby 1431 tex 0 glass 1 0.12
+material moby 1455 tex 1 glass 1 0.12
