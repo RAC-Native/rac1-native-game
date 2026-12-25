@@ -34,8 +34,8 @@ material tie 1491 tex 7 metal 0.35 1
 material tie 1503 tex 0 metal 0.35 1
 material tfrag 0 tex 46 metal 0.35 1
 material tfrag 0 tex 44 metal 0.35 1
-material moby 1075 tex 0 metal 0.35 1  pixel 0.24 1 1
-material moby 1075 tex 1 metal 0.61 0.39  pixel 0.24 1 1
+material moby 1075 tex 0 metal 0.35 1  pixel 0.24 0.6 1
+material moby 1075 tex 1 metal 0.61 0.39  pixel 0.24 0.6 1
 material tie 1490 tex 4 metal 0.44 1
 material shrub 358 tex 1 metal 0.35 1
 material shrub 327 tex 1 metal 0.35 1

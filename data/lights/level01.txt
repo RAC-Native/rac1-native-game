@@ -97,8 +97,8 @@ material shrub 128 tex 0 metal 0.35 1
 material shrub 136 tex 0 metal 0.35 1
 material tie 581 tex 1 metal 0.35 1
 material shrub 160 tex 0 metal 0.37 1
-material moby 730 tex 1 metal 0.35 1  pixel 0.24 1 1
-material moby 730 tex 2 metal 0.35 1  pixel 0.24 1 1
+material moby 730 tex 1 metal 0.35 1  pixel 0.24 0.6 1
+material moby 730 tex 2 metal 0.35 1  pixel 0.24 0.6 1
 material tie 655 tex 0 metal 0.46 1
 material moby 746 tex 0 metal 0.35 1
 material moby 746 tex 2 metal 0.46 1
