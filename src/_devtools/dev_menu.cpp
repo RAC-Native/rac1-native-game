@@ -1532,6 +1532,9 @@ void tab_enhancements() {
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Waves on the water around what moves in it, from shots and explosions; what lies under bent through them.\nWith Surface Detail on.");
     if (g_reactive_water != 0) {
+        ImGui::SetNextItemWidth(150.0f);
+        ImGui::SliderInt("Waves' own light and foam (percent)##en", &g_reactive_water_strength, 0, 300);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("0: only what the water mirrors and bends (this run only, not saved)");
         int bodies = 0, triangles = 0;
         float cpu = 0.0f;
         mrp_waves_stats(&bodies, &triangles, &cpu);

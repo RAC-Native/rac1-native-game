@@ -30,6 +30,10 @@ int g_reactive_water = [] {
     const char* e = std::getenv("RAC1_REACTIVE_WATER");
     return e != nullptr && std::atoi(e) != 0 ? 1 : 0;
 }();
+int g_reactive_water_strength = [] {
+    const char* e = std::getenv("RAC1_REACTIVE_WATER_STRENGTH");
+    return e != nullptr ? std::clamp(std::atoi(e), 0, 300) : 100;
+}();
 
 namespace {
 constexpr int kWavesUnit = 31;           // (OpenGL: its texture unit, mrp_materials_glsl.inc RAC1_WAVES_FS)
@@ -211,6 +215,7 @@ void mrp_waves_uniforms(float box[4], float look[4]) {
     look[0] = kBend;
     look[1] = kBendDepth;
     look[2] = kFlatHide;
+    look[3] = 0.01f * static_cast<float>(g_reactive_water_strength);
     const Waves* s = state();
     if (s == nullptr || (vk::is_active() ? mrp_waves_vk() == nullptr : s->gl_tex == 0)) return;
     const auto b = s->waves.box(kStrength);

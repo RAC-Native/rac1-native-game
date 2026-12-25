@@ -27,6 +27,10 @@ using namespace ::rac::vk;
 // orig: (host) 0 Off (the default), 1 On (RAC1_REACTIVE_WATER; Options > Graphics > Reactive Water; the debug menu's Enhancements
 // tab). Acts with Surface Detail on, on a level with water
 extern int g_reactive_water;
+// orig: (host) how much the waves show by themselves, in percent: the light on their crests, the foam where they are steep, the
+// steeper slope near Ratchet (RAC1_REACTIVE_WATER_STRENGTH, 0..300; the debug menu, for the run). 0: only by what the water mirrors and
+// bends, which on a dark sea is next to nothing
+extern int g_reactive_water_strength;
 
 // orig: (host) before the frame's 3D is drawn, its mobys prepared (mrp_moby_prepare): the waves moved on to game frame `game_frame`
 // (each drawn once: a split screen's other views, a paused game draw them as they are), their texture sent. Outside a render pass
