@@ -47,7 +47,11 @@ constexpr size_t kMostTriangles = 4096;  // the seas' triangles kept for a frame
 
 constexpr int16_t kSplashClass = 0x307;  // the game's splash (spawn_moby_307)
 
-struct Splash { float x, y; uint8_t left; };  // (left: its byte +0x23, down by 3 a frame)
+constexpr float kSplashRadius = 1.6f;    // its ring: wide, to be seen from 30 units away (a narrower one is finer than the shader draws there)
+constexpr float kSplashHeight = -0.6f;
+constexpr float kHeroSplash = 1.5f;      // one that starts nearer to Ratchet than this is his
+
+struct Splash { float x, y; uint8_t left; bool hero; };  // (left: its byte +0x23, down by 3 a frame; hero: Ratchet's own)
 
 struct Waves {
     std::mutex m;             // (guards `noted`, `seas` and the window's place: build_vu7 runs on several threads)
@@ -87,6 +91,27 @@ glm::vec3 middle() {
     return cam + ahead * 8.0f;
 }
 
+// orig: (host) the game's own splashes: where a bomb, a mine or an enemy goes into the water it puts a moby 0x307 on the surface for
+// some 40 frames. Each makes a ring when it is first seen. The thing itself is too small to (a bomb's own hollow is a cell or two wide),
+// and is not always drawn as it meets the water. Ratchet's makes none: he is a body and makes his own
+void splashes(Waves& S) {
+    const uint32_t first = draw_lwu(OV(0x0015ffd8u)), last = draw_lwu(OV(0x0015ffe0u));
+    const float hx = draw_lwc1(hero_view().pos.ee_addr()), hy = draw_lwc1(hero_view().pos.y.ee_addr());
+    std::unordered_map<uint32_t, Splash> now;
+    for (uint32_t m = first; m != 0 && m < 0x01fe0000u && m <= last && draw_lbu(m + 0x20) != 0xff; m += 0x100) {
+        if (draw_lh(m + 0xa6) != kSplashClass || draw_lbu(m + 0x20) >= 0x80) continue;  // (another class; a free slot)
+        Splash p{draw_lwc1(m + 0x10), draw_lwc1(m + 0x14), draw_lbu(m + 0x23), false};
+        const auto was = S.splashes.find(m);  // (the same slot may hold the next splash)
+        const bool seen = was != S.splashes.end() && was->second.x == p.x && was->second.y == p.y && p.left <= was->second.left;
+        const float z = draw_lwc1(m + 0x18), dx = p.x - hx, dy = p.y - hy;
+        p.hero = seen ? was->second.hero : dx * dx + dy * dy < kHeroSplash * kHeroSplash;
+        now[m] = p;
+        float level = 0.0f;
+        if (!seen && !p.hero && S.water.level(p.x, p.y, z, 1.5f, &level)) S.waves.drop(p.x, p.y, kSplashRadius, kSplashHeight);
+    }
+    S.splashes.swap(now);
+}
+
 // orig: (host) the frame's drawn mobys near the water: each an upright capsule inside its class's bounding sphere (which is wide: it
 // holds the arms and what the hands carry), the sea's own classes and the large ones left out
 void move_bodies(Waves& S) {
@@ -115,7 +140,10 @@ void move_bodies(Waves& S) {
     S.moving = 0;
     S.bodies.begin();
     for (const MobySphere& b : mobys) {
-        if (b.class_id == kSplashClass) continue;  // (splashes: below)
+        if (b.class_id == kSplashClass) {  // (its ring is made: splashes. Ratchet's is a body, part of how his dive looks)
+            const auto it = S.splashes.find(b.moby);
+            if (it != S.splashes.end() && !it->second.hero) continue;
+        }
         if (!(b.radius > 0.05f) || b.radius > kBiggest || !std::isfinite(b.centre[0] + b.centre[1] + b.centre[2])) continue;
         if (!S.waves.near(b.centre[0], b.centre[1], b.radius)) continue;
         if (S.seas.count(static_cast<uint32_t>(static_cast<uint16_t>(b.class_id))) != 0) continue;
@@ -137,27 +165,6 @@ void move_bodies(Waves& S) {
         }
     }
     S.bodies.end();
-}
-
-// orig: (host) the game's own splashes: where a bomb, a mine or an enemy goes into the water it puts a moby 0x307 on the surface for
-// some 40 frames. Each makes a ring when it is first seen. The thing itself is too small to (a bomb's own hollow is a cell or two wide),
-// and is not always drawn as it meets the water. Ratchet's is left out: he is a body and has made his ring
-void splashes(Waves& S) {
-    const uint32_t first = draw_lwu(OV(0x0015ffd8u)), last = draw_lwu(OV(0x0015ffe0u));
-    const float hx = draw_lwc1(hero_view().pos.ee_addr()), hy = draw_lwc1(hero_view().pos.y.ee_addr());
-    std::unordered_map<uint32_t, Splash> now;
-    for (uint32_t m = first; m != 0 && m < 0x01fe0000u && m <= last && draw_lbu(m + 0x20) != 0xff; m += 0x100) {
-        if (draw_lh(m + 0xa6) != kSplashClass || draw_lbu(m + 0x20) >= 0x80) continue;  // (another class; a free slot)
-        const Splash p{draw_lwc1(m + 0x10), draw_lwc1(m + 0x14), draw_lbu(m + 0x23)};
-        now[m] = p;
-        const auto was = S.splashes.find(m);  // (the same slot may hold the next splash)
-        if (was != S.splashes.end() && was->second.x == p.x && was->second.y == p.y && p.left <= was->second.left) continue;
-        const float z = draw_lwc1(m + 0x18), dx = p.x - hx, dy = p.y - hy;
-        float level = 0.0f;
-        if (dx * dx + dy * dy < 1.0f || !S.water.level(p.x, p.y, z, 1.5f, &level)) continue;
-        S.waves.drop(p.x, p.y, 0.9f, -0.3f);
-    }
-    S.splashes.swap(now);
 }
 
 // orig: (host) an explosion: the game gives it a point light of its own (explosion_effect: a radius of 5 and more, a shot's flash is
@@ -246,9 +253,9 @@ void mrp_waves_frame(uint64_t game_frame) {
             const float half = 0.5f * static_cast<float>(S.waves.size()) * S.waves.cell() + 2.0f;
             S.lo[0] = c.x - half, S.lo[1] = c.y - half, S.hi[0] = c.x + half, S.hi[1] = c.y + half;
             S.on = true;
+            splashes(S);
             move_bodies(S);
         }
-        splashes(S);
         explosions(S);
         const bool was = !S.waves.quiet();
         // (one step a game frame; frames the drawing skipped caught up with, a few at most)
