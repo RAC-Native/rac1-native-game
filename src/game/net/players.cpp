@@ -1674,6 +1674,7 @@ void deaths_countdown() {
     auto mark = [](int n) {
         if (g.down_at[n] != 0) return;
         g.down_at[n] = g.game_frame;
+        duel::fell(n);
         std::fprintf(stderr, "[multihero] game frame %llu: player %d down: back in %llu frames if another player lives\n", g.game_frame,
                      n, g.countdown);
     };

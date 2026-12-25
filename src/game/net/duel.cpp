@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 
 namespace rac1::mp::duel {
 Rules rules;
@@ -31,6 +32,7 @@ struct Shot {
 std::vector<Shot> shots;                 // the shots in flight and whose they are
 uint32_t tick = 0;                       // the duel's own count (the shots' `seen`)
 uint32_t level = 0;                      // the level it is fought on
+uint32_t fallen = 0;                     // the players lost since the last tick (bits)
 uint32_t settle = 0;                     // ticks left for the players to be placed again, the level just restarted
 std::array<uint32_t, kMax> hurt{};       // damage waiting for player i + 1
 std::array<uint32_t, kMax> hurt_by{};    // ... and who dealt it
@@ -169,7 +171,7 @@ void clear() {
     rules.stop();
     shots.clear();
     hurt = hurt_by = answering = {};
-    tick = level = settle = 0;
+    tick = level = settle = fallen = 0;
     hook_update();
 }
 }  // namespace
@@ -219,7 +221,7 @@ void advance() {
     level = lwu(0x0015ed84u);
     if (settle) --settle;
     std::erase_if(shots, [](const Shot& s) { return s.seen + 2 < tick; });
-    uint32_t down = 0;
+    uint32_t down = std::exchange(fallen, 0);
     for (int n = 1; n <= kMax; ++n) {
         if (!rules.fights(n) && !rules.asked(n)) continue;
         if (!players_placed(n)) {
@@ -275,6 +277,9 @@ void leave(int n) {
     hook_update();
 }
 void close() { clear(); }
+void fell(int n) {
+    if (rules.fights(n)) fallen |= Rules::bit(n);
+}
 void level_loaded() {
     // (everyone down together: the level starts again, and the duel goes on with its score. Another level ends it)
     if (rules.phase == Phase::kOff || level == 0 || level != lwu(0x0015ed84u)) return clear();
@@ -312,7 +317,7 @@ int claim(uint32_t m, int cls, int player) {
 std::vector<uint8_t> save() {
     std::vector<uint8_t> out;
     for (uint32_t v : {uint32_t(rules.phase), rules.invite.waiting, rules.invite.joined, rules.invite.remaining, rules.left, rules.winner,
-                       rules.down, tick, uint32_t(shots.size()), level, settle})
+                       rules.down, tick, uint32_t(shots.size()), level, settle, fallen})
         append_le(out, v);
     for (const auto* a : {&rules.score, &rules.hitter, &rules.credit, &hurt, &hurt_by, &answering})
         for (uint32_t v : *a) append_le(out, v);
@@ -323,7 +328,7 @@ std::vector<uint8_t> save() {
     return out;
 }
 bool read(const std::vector<uint8_t>& b, bool install) {
-    constexpr size_t kFixed = 11 + 6 * kMax;
+    constexpr size_t kFixed = 12 + 6 * kMax;
     if (b.size() < kFixed * 4 || b.size() % 4) return false;
     size_t i = 0;
     auto word = [&] { return get_le<uint32_t>(b.data() + 4 * i++); };
@@ -337,8 +342,8 @@ bool read(const std::vector<uint8_t>& b, bool install) {
     r.left = word();
     r.winner = word();
     r.down = word();
-    const uint32_t at = word(), count = word(), on = word(), wait = word();
-    if (((r.invite.waiting | r.invite.joined | r.down) >> kMax) || (r.invite.waiting & r.invite.joined) || r.invite.remaining > kAnswer ||
+    const uint32_t at = word(), count = word(), on = word(), wait = word(), lost = word();
+    if (((r.invite.waiting | r.invite.joined | r.down | lost) >> kMax) || (r.invite.waiting & r.invite.joined) || r.invite.remaining > kAnswer ||
         r.left > kLength || r.winner > kMax || count > kMostShots || b.size() != (kFixed + 4 * count + (trials_read() ? kTrialWords : 0)) * 4)
         return false;
     if (phase >= uint32_t(Phase::kReady) && r.left == 0) return false;
@@ -362,6 +367,7 @@ bool read(const std::vector<uint8_t>& b, bool install) {
     tick = at;
     level = on;
     settle = wait;
+    fallen = lost;
     hurt = h;
     hurt_by = by;
     answering = held;
