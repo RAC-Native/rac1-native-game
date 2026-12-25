@@ -1,5 +1,5 @@
 // Options > Graphics > Reactive Water (enhancement; docs/materials.md#reactive-water): Surface Detail's water takes the waves of what
-// moves in it. Ratchet wading, a crate falling in, a shot crossing the surface, an explosion over it push the water, and the rings
+// moves in it. Ratchet wading, a crate falling in, a bomb going under, an explosion over it push the water, and the rings
 // spread, cross and die; what lies under is seen bent through them, and less of it at a flat angle. Water Reflections stays as it
 // is: its picture moves with the waves, as with the water's own ripples.
 //

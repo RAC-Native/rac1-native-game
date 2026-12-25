@@ -22,6 +22,7 @@
 #include <cstring>
 #include <mutex>
 #include <set>
+#include <unordered_map>
 #include <vector>
 
 namespace rac1 {
@@ -44,6 +45,10 @@ constexpr float kFlatHide = 0.6f;        // how much the water hides at the flat
 constexpr float kBiggest = 4.0f;         // a moby whose sphere is larger is no body in the water (a ship, a platform, the scenery)
 constexpr size_t kMostTriangles = 4096;  // the seas' triangles kept for a frame
 
+constexpr int16_t kSplashClass = 0x307;  // the game's splash (spawn_moby_307)
+
+struct Splash { float x, y; uint8_t left; };  // (left: its byte +0x23, down by 3 a frame)
+
 struct Waves {
     std::mutex m;             // (guards `noted`, `seas` and the window's place: build_vu7 runs on several threads)
     rac::water::Surface noted;  // the seas' triangles as this frame draws them
@@ -54,6 +59,7 @@ struct Waves {
     rac::water::Surface water;  // the last frame's: how high the water stands
     rac::water::Waves waves;
     rac::water::Bodies bodies;
+    std::unordered_map<uint32_t, Splash> splashes;  // the game's splashes there are (by their moby), each already answered
     uint32_t light[8] = {};  // the game's point lights in use at the last tick (their ids)
     uint64_t frame = ~0ull;  // the game frame the waves are at
     bool fresh = false;      // moved since they were sent
@@ -77,7 +83,7 @@ glm::vec3 middle() {
     const glm::mat4 I = glm::inverse(render_view_matrix());
     const glm::vec3 cam(I[3]), ahead = -glm::normalize(glm::vec3(I[2]));
     const glm::vec3 hero(draw_lwc1(hero_view().pos.ee_addr()), draw_lwc1(hero_view().pos.y.ee_addr()), draw_lwc1(hero_view().pos.z.ee_addr()));
-    if (std::isfinite(hero.x + hero.y + hero.z) && glm::length(hero - cam) < 25.0f) return hero;
+    if (std::isfinite(hero.x + hero.y + hero.z) && glm::length(hero - cam) < 35.0f) return hero;
     return cam + ahead * 8.0f;
 }
 
@@ -109,6 +115,7 @@ void move_bodies(Waves& S) {
     S.moving = 0;
     S.bodies.begin();
     for (const MobySphere& b : mobys) {
+        if (b.class_id == kSplashClass) continue;  // (splashes: below)
         if (!(b.radius > 0.05f) || b.radius > kBiggest || !std::isfinite(b.centre[0] + b.centre[1] + b.centre[2])) continue;
         if (!S.waves.near(b.centre[0], b.centre[1], b.radius)) continue;
         if (S.seas.count(static_cast<uint32_t>(static_cast<uint16_t>(b.class_id))) != 0) continue;
@@ -130,6 +137,27 @@ void move_bodies(Waves& S) {
         }
     }
     S.bodies.end();
+}
+
+// orig: (host) the game's own splashes: where a bomb, a mine or an enemy goes into the water it puts a moby 0x307 on the surface for
+// some 40 frames. Each makes a ring when it is first seen. The thing itself is too small to (a bomb's own hollow is a cell or two wide),
+// and is not always drawn as it meets the water. Ratchet's is left out: he is a body and has made his ring
+void splashes(Waves& S) {
+    const uint32_t first = draw_lwu(OV(0x0015ffd8u)), last = draw_lwu(OV(0x0015ffe0u));
+    const float hx = draw_lwc1(hero_view().pos.ee_addr()), hy = draw_lwc1(hero_view().pos.y.ee_addr());
+    std::unordered_map<uint32_t, Splash> now;
+    for (uint32_t m = first; m != 0 && m < 0x01fe0000u && m <= last && draw_lbu(m + 0x20) != 0xff; m += 0x100) {
+        if (draw_lh(m + 0xa6) != kSplashClass || draw_lbu(m + 0x20) >= 0x80) continue;  // (another class; a free slot)
+        const Splash p{draw_lwc1(m + 0x10), draw_lwc1(m + 0x14), draw_lbu(m + 0x23)};
+        now[m] = p;
+        const auto was = S.splashes.find(m);  // (the same slot may hold the next splash)
+        if (was != S.splashes.end() && was->second.x == p.x && was->second.y == p.y && p.left <= was->second.left) continue;
+        const float z = draw_lwc1(m + 0x18), dx = p.x - hx, dy = p.y - hy;
+        float level = 0.0f;
+        if (dx * dx + dy * dy < 1.0f || !S.water.level(p.x, p.y, z, 1.5f, &level)) continue;
+        S.waves.drop(p.x, p.y, 0.9f, -0.3f);
+    }
+    S.splashes.swap(now);
 }
 
 // orig: (host) an explosion: the game gives it a point light of its own (explosion_effect: a radius of 5 and more, a shot's flash is
@@ -220,6 +248,7 @@ void mrp_waves_frame(uint64_t game_frame) {
             S.on = true;
             move_bodies(S);
         }
+        splashes(S);
         explosions(S);
         const bool was = !S.waves.quiet();
         // (one step a game frame; frames the drawing skipped caught up with, a few at most)
@@ -281,6 +310,7 @@ void mrp_waves_level_reset() {
     s->water.clear();
     s->waves.reset();
     s->bodies.clear();
+    s->splashes.clear();
     s->hero_radius = 0.0f;
     s->on = false;
     s->frame = ~0ull;

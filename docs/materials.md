@@ -465,8 +465,10 @@ the water of the Insomniac Museum in Ratchet & Clank 2; the formula is written a
   a side, around Ratchet (before the camera when he is far from it, in a cutscene). One step a game frame; a paused game's waves
   stand still. A ring spreads at 4 units a second and loses half its height in 0.9 s.
 - **What makes them**: every moby the frame draws, as an upright capsule inside its class's bounding sphere, where the sea's surface
-  cuts it: walking draws a wake, falling in, jumping out and a shot crossing the surface make a ring, standing still makes nothing.
-  Mobys with a sphere over 4 units (ships, platforms) are left out. An explosion is a new point light of the game with a radius
+  cuts it: walking draws a wake, falling in and jumping out make a ring, standing still makes nothing, and a small thing (a shot)
+  hardly shows. Mobys with a sphere over 4 units (ships, platforms) are left out. Where the game makes its own splash - its moby
+  0x307, put on the surface where a bomb, a mine or an enemy goes in - a ring starts there, whatever fell and however small; not at
+  Ratchet's own, who has made his. An explosion is a new point light of the game with a radius
   of 4 or more, near the surface. How high the sea stands comes from its own triangles as drawn, so only the seas
   ([above](#the-levels-seas-and-pools)) have waves, not a tfrag's painted pool.
 - **On a sea that rises and falls** (Rilgar's, Pokitaru's) the waves go up and down with it: the grid holds only how far the water is
