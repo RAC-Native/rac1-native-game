@@ -25,13 +25,6 @@ What changed in each release. Releases are source only: you build the game with 
   Mods, Multiplayer): many texts were written without them.
 - **"Mods on: 2" is no longer half hidden** in the Options: on those pages it is drawn under the box of the buttons.
 
-### Saves
-- **A save the game cannot read when it starts is never written over** (held by another program, no permission, or in a folder
-  that is a link): it is tried again when needed, and until then saving there fails with the game's own message.
-- **Creating save data keeps the saves that are there**: with the first slot's file missing, empty, cut short or unreadable, the
-  game's own operation that makes the save data used to reset all five slots. The menus then show the five slots as blank (00:00)
-  and Load says "Load failed"; the other saves are still there, and saving into a slot writes only that one.
-
 ### Sound
 - **The sound comes back** when the audio device is unplugged and another is there, when the game was started without one, and
   on Linux when the sound server (PulseAudio, PipeWire) restarts. Quitting the game after the server went away no longer hangs.
@@ -44,15 +37,36 @@ What changed in each release. Releases are source only: you build the game with 
   no longer stops the next with "local changes".
 - Windows: a damaged or outdated DLL beside the program is replaced (#251); **Update** in the menu works in a folder with
   parentheses in its path.
-- Windows: a folder the game cannot be built in (accents, or one of `&`, `^`, `;`, `[` in its path; `(`, `,` and `=` only when the
-  path has no space) is refused at once, before the tools are downloaded, instead of failing at the end of the build. An
-  apostrophe (`C:\Users\O'Neil`) works.
 - Windows: a setup stopped while it installed its tools (the window closed, the power gone) is finished by the next one, instead of
   failing until `.toolchain` was deleted; an update that needs a new tool installs it.
 - Windows: the update of a game installed from the source ZIP no longer stops with "is not in the subpath of" when it is started from
   an MSYS2 shell or Git Bash.
 - Linux: the game's folder can be on an exFAT or FAT32 drive.
 - A mod whose `mod.json` had a mistake is on again once it is corrected.
+
+## 0.9.2
+
+A small update. It protects your saves in two cases where they could be lost, and joining a game by address is now the
+host's choice: please update.
+
+### Saves
+- **Creating save data keeps the saves that are there.** When the first slot's file was missing, empty, cut short or could not be
+  read, the game said there was no save data and offered to create it, and saying yes reset all five slots. Now only the slots
+  without a save are made, and the others stay as they are.
+- **A save the game cannot read when it starts is never written over** (held by another program, no permission, or in a folder
+  that is a link): before, the slot looked empty and the next save replaced the good file. Now it is tried again when it is
+  needed, and until it can be read, saving there fails with the game's own message.
+
+### Multiplayer
+- **New setting: Allow Joining by Address** (Online, Settings), off by default. While it is off, a player on the internet needs your
+  game's code, or finds it in the list of games; typing your address alone no longer works. If friends join you by address
+  (a port opened by hand on your router), turn it on: the game remembers it. Codes, the list of games and your home network work as
+  before, whatever you choose. A player whose address gets no answer is told to ask for the code.
+
+### Setup
+- **Windows: a folder the game cannot be built in is refused at once**, before the tools are downloaded (#251): one with accents, or
+  with `&`, `^`, `;` or `[` in its path (`(`, `,` and `=` only when the path has no space). The message says what to change. An
+  apostrophe in the path works.
 
 ## 0.9.1
 
