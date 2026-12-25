@@ -648,7 +648,7 @@ void dialog(uint32_t page) {
         : tr("Overwrite save", "Ecraser la sauvegarde", "Spielstand ersetzen", "Sobrescribir", "Sovrascrivi");
     const char* message = close ? tr("Close the game?", "Fermer le jeu ?", "Spiel schliessen?", "Cerrar el juego?", "Chiudere il gioco?")
         : quit ? tr("Return to the main menu?", "Revenir au menu principal ?", "Zum Hauptmenue zurueckkehren?", "Volver al menu principal?", "Tornare al menu principale?")
-        : tr("Overwrite this saved game?", "Ecraser cette sauvegarde ?", "Diesen Spielstand ueberschreiben?", "Sobrescribir esta partida?", "Sovrascrivere questo salvataggio?");
+        : tr("Overwrite this saved game?", "\x88" "craser cette sauvegarde ?", "Diesen Spielstand \xa7" "berschreiben?", "Sobrescribir esta partida?", "Sovrascrivere questo salvataggio?");
     panel({60, 109, 392, 48});
     text(256, 133, 308, title, false, true);
     panel({60, 160, 392, 78});
