@@ -17,6 +17,8 @@ What changed in each release. Releases are source only: you build the game with 
   bombs and from explosions; what lies under is seen bent through them. With Surface Detail on.
 - **Ratchet's gloves, boots, straps and helmet look like leather**: with Per-Pixel Lighting they catch the light, along the creases
   painted on them. His fur and his trousers stay as they were.
+- **Glass looks like glass**: with Per-Pixel Lighting, the domes, the tubes and the panes of the levels (Kalebo III's most of all)
+  reflect the sky, catch the sun and are easier to see at their edges.
 
 ### Settings
 - **Pause on Focus Loss** (Options > Display, Off by default): the game waits, without sound, while you use another window, as in
