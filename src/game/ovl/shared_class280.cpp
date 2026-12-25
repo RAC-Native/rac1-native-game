@@ -10,6 +10,7 @@
 // The pvars: the work done +0 (0..1), the frames since it was last worked +0x14, the turn accumulated +0x18, the hero's
 // speed round it +0x1c, the camera record +0x20, the hero's fall +0x24, the camera's angles +0x28 / +0x2c, the turns for
 // the whole work +0x30, the checkpoint record +0x34 (-1 none), "done when released" +0x38, the pump's top +0x3c.
+#include <game/enhance/cut_content.h>
 #include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/hero/hero_state.h>
@@ -275,7 +276,7 @@ void class280_update(uint32_t m) {
             vec3_set_length(V(to_hero), V(to_hero), lwc1(spring_word()));
             vec3_add(hero_view().pos.ref(), hero_view().pos.ref(), V(to_hero));
             hero_view().pos.z = z;
-            const float side = lbu(0x0015edb5) != 0 ? u2f(0xbfc90fdb) : u2f(0x3fc90fdb);
+            const float side = hero_left_handed() ? u2f(0xbfc90fdb) : u2f(0x3fc90fdb);
             hero_view().target_yaw = angle_add(side, yaw);
             turn_towards(hero_view().rot.z.ee_addr(), 0, hero_view().target_yaw, fpu_mul(frame_time(), two_pi));
             // he falls to the floor (two units over his feet)

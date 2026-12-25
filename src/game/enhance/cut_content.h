@@ -41,6 +41,12 @@ void cut_content_ships_dispatch_l4(uint32_t m);
 // orig: beta 2002-08 L4:0x002a18e8 — cut content restored: a Transport Ship's update, ported from the beta build
 void cut_content_ships_update_l4(uint32_t m);
 
+// orig: (none) — enhancement: Ratchet is left-handed: the game's own cheat 5 (0x15edb5), whose name is on the disc
+// ("Left-handed Ratchet", text 20511) but which the Cheats page's table (0x1e91c8) and the cheat moves (0x179700)
+// leave out, or the Left-Handed Ratchet row. The game's code for it is whole; every place that reads the byte asks
+// here. The byte itself is part of a save, so the row never writes it. Not in a network session
+bool hero_left_handed();
+
 }  // namespace rac1
 
 #endif  // RAC1_GAME_ENHANCE_CUT_CONTENT_H

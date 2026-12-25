@@ -146,7 +146,8 @@ In no fixed order. Each one is optional, and off by default if it changes the ga
 
 - **Cut content, optionally brought back**: things the game carries on the disc but never shows. Started: main menu >
   Options > Advanced > Cut Content brings back Kerwan's citizens and Eudora's Transport Ships, ported from the beta's
-  code ([Advanced options](advanced.md#cut-content)).
+  code ([Advanced options](advanced.md#cut-content)). Left-Handed Ratchet, beside it, is a finished cheat the game never
+  lists ([Advanced options](advanced.md#left-handed-ratchet)).
 - **A language switch** offering every language on the disc, without the console's system setting. Started:
   Options > Language sets the text, the voice and the subtitles apart ([Settings](settings.md#language)).
 - **Quality of life**: a level select and similar conveniences for players.

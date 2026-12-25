@@ -1,4 +1,5 @@
 // Ported overlay code 0x00200000..0x0020ffff.
+#include <game/enhance/cut_content.h>
 #include <game/net/players.h>
 #include <game/hero/inventory.h>
 #include <game/collision/collision.h>
@@ -1527,7 +1528,7 @@ void bone_node_update(uint32_t n) {
     if (rest) {
         if (lbu(n + 1) != 0) sub_0024f608(moby, n);
     } else {
-        if (lbu(0x0015edb5) != 0) {
+        if (hero_left_handed()) {
             swc1(n + 0x60, -lwc1(n + 0x60));
             swc1(n + 0x68, -lwc1(n + 0x68));
             swc1(n + 0x74, -lwc1(n + 0x74));
@@ -2032,7 +2033,7 @@ void hero_moby_update() {
     const uint32_t hm = hero_view().moby.as<int32_t>();
     if (lh(hm + 0xa6) != 0) return;
     const uint32_t f = lhu(hm + 0x34);
-    sh(hm + 0x34, lbu(0x0015edb5) != 0 ? (f | 0x8000u) : (f & 0x7fffu));
+    sh(hm + 0x34, hero_left_handed() ? (f | 0x8000u) : (f & 0x7fffu));
 }
 
 // orig: 0x00209ca8 — hero landing effects: optionally a shock ring (moby 0x307 at the feet,
@@ -2939,7 +2940,7 @@ void hero_slot_mobys_update() {
                     if (lw(OV(0x00166c00u - 0x7570)) == 0 || k != 0) mat_to_euler(PTS + s0, m + 0x40);
                     else hero_rot_smooth(m, PTS + s0);
                     moby_update_transform(m);
-                    if (lbu(0x0015edb5) != 0) vec3_cross_ba(V(m + 0xe0), V(m + 0xc0), V(m + 0xd0));
+                    if (hero_left_handed()) vec3_cross_ba(V(m + 0xe0), V(m + 0xc0), V(m + 0xd0));
                     moby_update_transform_kept(m);
                     sh(m + 0x34, lhu(m + 0x34) | 6);
                 } else {
