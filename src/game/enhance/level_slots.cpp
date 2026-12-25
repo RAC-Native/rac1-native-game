@@ -457,6 +457,9 @@ int32_t level_slots_choose_id(const std::string& id) {
     return m->level_base;
 }
 
+// orig: (none) — enhancement (level_slots.h)
+void level_slots_choose_own() { g_s.pending = g_s.pending_from = -1; }  // (the redirect stays until that level's header is read)
+
 namespace {
 // FNV-1a of a level.id, never 0
 uint32_t key_of(const std::string& id) {

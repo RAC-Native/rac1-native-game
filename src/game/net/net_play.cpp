@@ -2263,9 +2263,11 @@ void travel_step(unsigned long long game_frame) {
     if (g_travel.level < 0 || ee_thread_suspended()) return;
     g_travel.frame = game_frame;
     const int32_t level = g_travel.level;
-    // (a level mod's level: chosen before the change, as the ship's row and RAC1_GOTO do, or its base level loads)
+    // (a level mod's level: chosen before the change, as the ship's row and RAC1_GOTO do, or its base level loads; the game's own
+    // chosen too, or a machine on a level mod's level going to that level's base would load the mod's again)
     const auto choose = [] {
         if (g_travel.mod != 0) level_slots_choose_id(level_slots_id_of_key(g_travel.mod));
+        else level_slots_choose_own();
     };
     if (boot_active()) {
         if (!g_travel.asked) {
