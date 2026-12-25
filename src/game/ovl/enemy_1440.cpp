@@ -1,4 +1,5 @@
 // The class-1440 enemy of Veldin (update 0x2e0b88) and the helpers its chain needs.
+#include <rac/math/motion.h>
 #include <game/ovl/random_motion.h>
 #include <game/hero/hero.h>
 #include <cmath>
@@ -429,31 +430,7 @@ int32_t target_select_any(uint32_t self, uint32_t out, float range) { return tar
 // it can still stop) to land on the target; moving away it first brakes to 0. Returns the step.
 // orig: 0x0025b970
 float seek_1d_v(float& pos, float& v, float target, float turn, float accel, float vmax) {
-    const float e = target - pos;
-    if (!(0.0f <= fpu_mul(v, e)) || e == 0.0f) {
-        approach_f_v(v, 0.0f, accel);
-        pos = pos + v;
-        return v;
-    }
-    const float stop = fpu_div(v * v, accel) * 0.5f;
-    if (abs_f(e) < stop) {
-        const float sum = abs_f(e) + abs_f(v);
-        if (stop < sum) {
-            approach_f_v(v, 0.0f, accel);
-        } else {
-            approach_f_v(v, 0.0f, accel * u2f(0x3f8ccccdu));
-        }
-    } else {
-        float sp = sqrt_f((accel + accel) * e);
-        if (vmax < sp) sp = vmax;
-        approach_f_v(v, e < 0.0f ? -sp : sp, turn);
-    }
-    if (abs_f(v) < abs_f(e)) {
-        pos = pos + v;
-        return v;
-    }
-    pos = target;
-    return e;
+    return math::Motion<1>::seek_1d(pos, v, target, turn, accel, vmax);
 }
 // orig: 0x0025b970 (EE-address form)
 float seek_1d(uint32_t pos, uint32_t vel, float target, float turn, float accel, float vmax) {

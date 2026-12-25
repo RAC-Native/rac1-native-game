@@ -8,6 +8,7 @@
 // (5 + upgrade bounces) and leaves a trail of 16 glows (type 0x48) behind its head glow, sparks
 // (type 0x1b) where it hits; 0x2cbcc0 ends it. The hand's pvars: +0 the fire timer, +4 the
 // lock-on timer, +0x10 the light slot, +0x14 the light's frames.
+#include <rac/math/motion.h>
 #include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
@@ -217,23 +218,7 @@ void particle_48_update(uint32_t p) {
 // +-1) less damp * *v, capped by vmax (when not 0) and by the gap itself; returns cur + *v.
 // orig: 0x00258110
 float angle_seek_rate(uint32_t v, float cur, float target, float k, float damp, float vmax) {
-    const float gap = angle_sub(target, cur);
-    float t = fpu_div(gap, u2f(0x3e20d97cu));
-    if (1.0f < t) t = 1.0f;
-    else if (t < -1.0f) t = -1.0f;
-    const float r0 = lwc1(v);
-    swc1(v, r0 + (k * t - damp * r0));
-    const float r = lwc1(v);
-    if (vmax != 0.0f) {
-        if (vmax < r) swc1(v, vmax);
-        else if (r < -vmax) swc1(v, -vmax);
-    }
-    if (abs_f(gap) < lwc1(v)) {
-        swc1(v, abs_f(gap));
-    } else if (lwc1(v) < -abs_f(gap)) {
-        swc1(v, -abs_f(gap));
-    }
-    return angle_add(cur, lwc1(v));
+    return math::Motion<1>::angle_seek_rate(ee_ref<float>(v), cur, target, k, damp, vmax);
 }
 
 // The shot `o` ends: its head and trail glows freed (pvars +0x2c, 17 of them); with `sparks`,

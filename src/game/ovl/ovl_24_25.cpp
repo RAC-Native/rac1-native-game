@@ -175,15 +175,7 @@ float rand_range_signed_f(float lo, float hi) { return Motion::rand_range_signed
 
 // orig: 0x0025b868 — move p towards target by at most step; returns |target - p| afterwards.
 float approach_f_v(float& p, float target, float step) {
-    float d = target - p;
-    if (step < d) {
-        d = step;
-    } else if (d < -step) {
-        d = -step;
-    }
-    const float v = p + d;
-    p = v;
-    return abs_f(target - v);
+    return math::approach_f(p, target, step);
 }
 // orig: 0x0025b868 (EE-address form)
 float approach_f(uint32_t p, float target, float step) {
@@ -443,12 +435,7 @@ float sub_0025abf0(uint32_t a, uint32_t b, float* t_out, float speed, float g) {
 // orig: 0x0025bb38 — signed angle difference a - b, turned the other way round (+-2pi) when
 // it disagrees with the sign of `dir`, unless it is below 0.1 degree (then 0).
 float sub_0025bb38(int32_t dir, float a, float b) {
-    const float d = angle_sub(a, b);
-    if (dir == 0) return d;
-    if (0.0f < d * static_cast<float>(dir)) return d;
-    if (abs_f(d) <= u2f(0x3ae4c388u)) return 0.0f;
-    if (0.0f < d) return d - u2f(0x40c90fdbu);
-    return d + u2f(0x40c90fdbu);
+    return math::Motion<1>::turn_diff(dir, a, b);
 }
 
 // orig: 0x0025c170 — normalise the three columns of a 3x3 matrix.
@@ -496,23 +483,7 @@ void moby_set_anim(uint32_t m, uint32_t set, int32_t frame) {
 // (two roots, *r_hi >= *r_lo), 1 (double root in *r_hi) or 0 (complex: the original still
 // stores the values computed from |disc|).
 int32_t solve_quadratic(float* r_hi, float* r_lo, float a, float b, float c) {
-    const float disc = b * b - (a * 4.0f) * c;
-    if (disc == 0.0f) {
-        *r_hi = fpu_div(-b, a + a);
-        return 1;
-    }
-    const float s = sqrt_f(abs_f(disc));
-    const float nb = -b, a2 = a + a;
-    const float r1 = fpu_div(nb + s, a2);
-    const float r2 = fpu_div(nb - s, a2);
-    *r_hi = r1;
-    *r_lo = r2;
-    const float v = *r_hi;
-    if (v < r2) {
-        *r_lo = v;
-        *r_hi = r2;
-    }
-    return 0.0f < disc ? 2 : 0;
+    return math::Motion<1>::solve_quadratic(*r_hi, *r_lo, a, b, c);
 }
 
 // orig: 0x0025b798 — damped spring: *p += k t - d *p, clamped to +-vmax (if vmax > 0) and to
@@ -539,12 +510,7 @@ float spring_step(uint32_t p, float t, float k, float d, float vmax) { return sp
 // orig: 0x0025bc00 — turn *ang towards target by at most `step` (direction rule of
 // sub_0025bb38); returns the remaining difference.
 float turn_towards(uint32_t ang, int32_t dir, float target, float step) {
-    float d = sub_0025bb38(dir, target, lwc1(ang));
-    if (step < d) d = step;
-    else if (d < -step) d = -step;
-    const float n = angle_add(lwc1(ang), d);
-    swc1(ang, n);
-    return sub_0025bb38(dir, target, n);
+    return math::Motion<1>::turn_towards(ee_ref<float>(ang), dir, target, step);
 }
 
 // orig: 0x0025f960 — is pos inside the unit box `idx` (-1: none) of the table *(0x1600ec)

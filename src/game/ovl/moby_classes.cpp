@@ -2717,36 +2717,7 @@ void yaw_turn_damped(uint32_t m, uint32_t vel, float target, float accel, float 
 // way is braked first. Returns the spin, or the error left when it lands on the target.
 // orig: 0x0025be00
 float yaw_seek(uint32_t ang, uint32_t vel, float target, float accel, float decel, float vmax) {
-    const float err = angle_sub(target, lwc1(ang));
-    const float v = lwc1(vel);
-    if (!(0.0f <= v * err) || err == 0.0f) {
-        turn_towards(vel, 0, 0.0f, decel);
-        swc1(ang, angle_add(lwc1(vel), lwc1(ang)));
-        return lwc1(vel);
-    }
-    const float stop = fpu_div(v * v, decel) * 0.5f;
-    if (abs_f(err) < stop) {
-        const float run = abs_f(err) + abs_f(lwc1(vel));
-        if (stop < run) {
-            approach_f(vel, 0.0f, decel);
-        } else {
-            approach_f(vel, 0.0f, decel * u2f(0x3f8ccccdu));
-        }
-    } else {
-        float top = sqrt_f((decel + decel) * err);
-        if (vmax < top) top = vmax;
-        if (err < 0.0f) {
-            turn_towards(vel, 0, -top, accel);
-        } else {
-            turn_towards(vel, 0, top, accel);
-        }
-    }
-    if (abs_f(lwc1(vel)) < abs_f(err)) {
-        swc1(ang, angle_add(lwc1(vel), lwc1(ang)));
-        return lwc1(vel);
-    }
-    swc1(ang, target);
-    return err;
+    return math::Motion<1>::yaw_seek(ee_ref<float>(ang), ee_ref<float>(vel), 0, target, accel, decel, vmax);
 }
 
 namespace {
