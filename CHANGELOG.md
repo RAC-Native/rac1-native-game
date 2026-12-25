@@ -8,6 +8,7 @@ What changed in each release. Releases are source only: you build the game with 
 ### Multiplayer
 - **Duels**: `/duel` in the chat asks the players in your world for a fight; whoever accepts can be hurt by the others' weapons.
   First to five (#283).
+- **Joining a player on a mod's level** takes you to that level: before, you landed on the original planet it is built on and never met.
 
 ### Graphics
 - **Dynamic Shadows: Full**: with Per-Pixel Lighting, objects cast shadows from the lamps too, and characters receive them, so a
