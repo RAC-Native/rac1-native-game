@@ -41,6 +41,7 @@
 // RAC1_UNLOCK_PLANETS=<l>,.. (testing: planets the ship can fly to); RAC1_HERO_AT=<class>@<frame>[,dx,dy,dz[,yaw]] (testing: the hero put next to the first moby of that class by the game's placement 0x216f90; 834 = Veldin's ship;
 //   class -1: at x,y,z itself)
 //   RAC1_VIEW_AT=ex,ey,ez,ax,ay,az (testing: the host view fixed at that eye looking at that point)
+//   RAC1_VIEW_MOBY=<class>@<frame>,<distance>/.. (testing: from that frame the host view on the first live moby of that class)
 //   RAC1_MRP=1 (the Modern Rendering Pipeline for the mobys, the world and the sky: RAC1_MOBY_MRP=1 + RAC1_WORLD_MRP=1; either set
 // explicitly decides for its part)
 #include <game/ovl/mobys_state.h>
@@ -201,6 +202,7 @@ bool graphics_d3d12_chosen();   // (src/game/enhance/graphics.cpp)
 #include "host_priority.h"
 #include <host/menu_pointer.h>
 #include <rac/ui/cursor.h>
+#include <rac/ui/focus.h>
 #include "host_input.h"
 #include "sample_prof.h"
 #include "profiler/host_profiler.h"
@@ -253,6 +255,7 @@ bool exit_menu_take();  // exit_menu.cpp: the main menu's Exit confirmed (once)
 void audio_out_set_channels(int channels);
 void audio_out_set_hp(bool hp);
 void audio_out_set_alone(bool ok);
+void audio_out_set_slowed(bool on);
 void audio_out_watch();
 uint64_t audio_out_alone_total();
 void audio_out_step(bool in_step);
@@ -3231,6 +3234,59 @@ void check_mrp_assets(bool moby, bool world) {
                  missing, want.size(), first.c_str(), setup);
 }
 
+
+// orig: (host) Options > Display > Game Speed (accessibility, as R&C 2's): the game's speed for the next host frame, 1 .. 0.5. In
+// play only (game mode 0): the menus, the vendor, the cutscenes, the movies, the landing, the title, the loads and the game's
+// own waits (a fade, a dialogue's blocking loop) at full speed. Never while a multiplayer lobby or game is on: the machines
+// keep one pace. Called between two host frames, the game thread joined.
+// RAC1_SPEED_LOG=1 (testing): each change printed
+double game_speed_now(bool exiting, uint64_t turn_frame) {
+    const int pc = rac1::graphics_game_speed();
+    bool on = pc != 100 && !exiting && !boot_active() && !ee_thread_suspended() && lw(OV(0x0015f5c4)) == 0;
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+    on = on && !rac1::mp::session_active();
+#endif
+    static const bool log = std::getenv("RAC1_SPEED_LOG") != nullptr;
+    static int last = 100;
+    const int now = on ? pc : 100;
+    if (log && now != last) std::printf("[speed] frame %llu: %d %%\n", static_cast<unsigned long long>(turn_frame), now);
+    last = now;
+    return static_cast<double>(now) / 100.0;
+}
+
+// orig: (host) Options > Display > Pause on Focus Loss: true while the game is to be held because the window (`win`; none in a
+// headless run) does not have the focus. Once a turn of the main loop, `turn_frame` its frame number. Never while a multiplayer
+// lobby or game is on: the other machines would wait for this one.
+// RAC1_TEST_UNFOCUSED=<frame>,<turns> (testing): from that frame, that many turns of the loop without the focus
+bool focus_paused(GLFWwindow* win, uint64_t turn_frame) {
+    static uint64_t test_at = 0, test_turns = 0;
+    static const bool test = [] {
+        const char* const e = std::getenv("RAC1_TEST_UNFOCUSED");
+        unsigned long long at = 0, turns = 0;
+        if (e == nullptr || std::sscanf(e, "%llu,%llu", &at, &turns) != 2) return false;
+        test_at = at;
+        test_turns = turns;
+        return true;
+    }();
+    bool focused = win == nullptr || glfwGetWindowAttrib(win, GLFW_FOCUSED) != 0;
+    if (test && test_turns != 0 && turn_frame >= test_at) {
+        --test_turns;
+        focused = false;
+    }
+    bool on = rac1::graphics_focus_pause();
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+    on = on && !rac1::mp::session_active();
+#endif
+    static rac::ui::FocusHold hold;  // (held only once the window has had the focus: rac/ui/focus.h)
+    const bool held = hold.step(on, focused);
+    if (hold.changed()) {
+        if (held) std::printf("[host] frame %llu: the window lost the focus, the game held (Pause on Focus Loss)\n", static_cast<unsigned long long>(turn_frame));
+        else std::printf("[host] frame %llu: the game goes on after %llu turns (Pause on Focus Loss)\n", static_cast<unsigned long long>(turn_frame),
+                         static_cast<unsigned long long>(hold.turns()));
+        std::fflush(stdout);
+    }
+    return held;
+}
 }  // namespace
 
 namespace rac1 {
@@ -4025,6 +4081,7 @@ int main(int argc, char** argv) {
         static const int host_delay_ms = std::getenv("RAC1_HOST_DELAY_MS") != nullptr ? std::atoi(std::getenv("RAC1_HOST_DELAY_MS")) : 0;
         if (host_delay_ms > 0) std::this_thread::sleep_for(std::chrono::milliseconds(host_delay_ms));  // (testing: a slow host frame)
         bool iop_alone = true;  // (the IOP's mirror may play alone while the game's thread stalls; not while the host holds the game)
+        double game_speed = 1.0;  // (Game Speed, in a window: game_speed_now)
         bool host_paused = false;  // (the debug menu holds the game: its frames still drawn, the menu over them)
         // (testing) RAC1_REALTIME=1: a headless run steps the game as a window does (60 game frames a second of the wall
         // clock, the stalls not caught up), with RAC1_FPS_CAP its host frames' rate and RAC1_AUDIO_DEVICE=null the sound's queue
@@ -4044,6 +4101,8 @@ int main(int argc, char** argv) {
             if (paused) dt::dev_settings().step_once = false;
 #endif
             iop_alone = !paused && speed == 1.0;
+            game_speed = game_speed_now(exiting, frame);  // (Options > Display: the sound's own pace kept, audio_out_set_slowed)
+            speed *= game_speed;
             host_paused = paused;
             if (paused) {
                 game_time = 0.0;
@@ -4060,7 +4119,8 @@ int main(int argc, char** argv) {
                 // the game never stops for it (a game frame not run would leave the IOP alone again)
                 static uint64_t alone_seen = 0;
                 const uint64_t alone_now = audio_out_alone_total();
-                game_time = std::max(game_time - static_cast<double>(alone_now - alone_seen), std::min(game_time, 1.0));
+                if (game_speed == 1.0)  // (slowed by Game Speed the mirror plays alone between the vsyncs by design: nothing to take off)
+                    game_time = std::max(game_time - static_cast<double>(alone_now - alone_seen), std::min(game_time, 1.0));
                 alone_seen = alone_now;
                 // (the nearest whole number of game frames, the rest carried (-0.5 .. 0.5): host frames of 1/60 s give one
                 // game frame each even when their measured length jitters around it - the floor gave 0 then 2, a frame shown twice)
@@ -4078,7 +4138,14 @@ int main(int argc, char** argv) {
                 game_time = 0.0;
             }
         }
+        if (focus_paused(headless ? nullptr : window, frame)) {  // (Pause on Focus Loss: held, as the debug menu's pause)
+            steps = 0;
+            host_paused = true;
+            iop_alone = false;
+            game_time = 0.0;
+        }
         audio_out_set_alone(iop_alone);
+        audio_out_set_slowed(iop_alone && game_speed < 1.0);
         audio_out_watch();  // (the sound back after the device was unplugged, or was not there)
         g_last_steps_ms = 0.0;
         fprof.begin();
@@ -4431,6 +4498,41 @@ int main(int argc, char** argv) {
             const glm::vec3 side(-f.y, f.x, 0.0f);
             const float dist = std::getenv("RAC1_VIEW_DIST") ? std::atof(std::getenv("RAC1_VIEW_DIST")) : 1.3f;
             g_view_debug_eye = hp + (f * std::cos(ang) + side * std::sin(ang)) * dist + glm::vec3(0.0f, 0.0f, 0.15f);
+        }
+        if (const char* vm = std::getenv("RAC1_VIEW_MOBY"); vm != nullptr && !exiting && !ee_thread_suspended() && lw(OV(0x0015f5c4)) == 0) {
+            // testing: "<class>@<frame>,<distance>/..": from that frame the host view on the first live moby of the class, wherever it
+            // goes, the hero put beside it every 20 frames (the game draws only what is near its own camera)
+            int cls = -1;
+            unsigned long long from = 0;
+            float dist = 4.0f;
+            for (const char* e = vm; e != nullptr; e = std::strchr(e, '/') != nullptr ? std::strchr(e, '/') + 1 : nullptr) {
+                int c = -1;
+                unsigned long long f = 0;
+                float d = 4.0f;
+                if (std::sscanf(e, "%d@%llu,%f", &c, &f, &d) >= 2 && frame >= f) cls = c, from = f, dist = d;
+            }
+            for (uint32_t m = lwu(OV(0x0015ffd8)); cls >= 0 && m <= lwu(OV(0x0015ffe0)) && lbu(m + 0x20) != 0xff; m += 0x100) {
+                if (lh(m + 0xa6) != cls || static_cast<int8_t>(lbu(m + 0x20)) < 0) continue;
+                const glm::vec3 at(lwc1(m + 0x10), lwc1(m + 0x14), lwc1(m + 0x18));
+                if ((frame - from) % 20 == 0) {
+                    const uint32_t buf = ee_stack_alloc(0x20);
+                    swc1(buf, at.x - 0.8f * dist);
+                    swc1(buf + 4, at.y);
+                    swc1(buf + 8, at.z + 1.0f);
+                    swc1(buf + 0xc, 0.0f);
+                    sw(buf + 0x10, 0);
+                    sw(buf + 0x14, 0);
+                    swc1(buf + 0x18, 0.0f);
+                    sw(buf + 0x1c, 0);
+                    rac1::hero_place(buf, buf + 0x10, -1, 1);
+                    ee_stack_free(0x20);
+                }
+                if (frame == from) std::printf("[view-moby] class %d at %.1f %.1f %.1f, frame %llu\n", cls, at.x, at.y, at.z, from);
+                g_view_debug = true;
+                g_view_debug_at = at + glm::vec3(0.0f, 0.0f, 0.12f * dist);
+                g_view_debug_eye = at + glm::vec3(0.55f, -0.75f, 0.45f) * dist;
+                break;
+            }
         }
         if (const char* va = std::getenv("RAC1_VIEW_AT")) {  // testing: a fixed host view "ex,ey,ez,ax,ay,az" (eye, target)
             float e[6] = {};
@@ -5493,6 +5595,7 @@ int main(int argc, char** argv) {
 #ifdef RAC1_DEVTOOLS
             if (!headless && dt::dev_settings().speed != 1.0f) extrap_k = 1;
 #endif
+            if (game_speed < 1.0) extrap_k = 1;
         }
         {  // (Vulkan: the frames' GPU times and, in a window, the present feedback while extrapolating; FIFO when asked)
             static bool timing = false;
@@ -6142,7 +6245,8 @@ int main(int argc, char** argv) {
             // that ran no game frame"), and without a slot the presents came at the end of each frame's variable work (the
             // jitter HostPacer removes: 3 or 5 refreshes of a 240 Hz display for one game frame)
             static const bool pace_game = std::getenv("RAC1_PACE_GAME") == nullptr || std::atoi(std::getenv("RAC1_PACE_GAME")) != 0;
-            if (pace_game && !game_held && speed >= 1.0) pace_hz = cap > 0 ? std::min(pace_hz, 60.0 * speed) : 60.0 * speed;
+            // (slowed by Game Speed: at the slower rate, one host frame a game frame, evenly spaced)
+            if (pace_game && !game_held && speed >= 1.0) pace_hz = cap > 0 ? std::min(pace_hz, 60.0 * speed * game_speed) : 60.0 * speed * game_speed;
             static const bool wayland = glfwGetPlatform() == GLFW_PLATFORM_WAYLAND;
             if (pace_hz <= 0.0 && vsync && wayland) pace_hz = host_refresh_hz(window);  // (no swap interval there: the display's rate; the game held, cap Unlimited)
         }

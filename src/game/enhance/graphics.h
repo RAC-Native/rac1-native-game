@@ -48,6 +48,12 @@ void graphics_set_renderer_chosen_hook(void (*fn)());
 void graphics_load();
 // Options > Display > Grid Menu: the Options and Controls grids (options_ui.cpp) on this machine, on unless turned off
 bool graphics_grid_menus();
+// orig: (none) — enhancement: Options > Display > Pause on Focus Loss: the host holds the game while its window does not have
+// the focus (orig_main.cpp, with the engine's rac/ui/focus.h), Off unless turned on. The host's alone: nothing in the EE's memory
+bool graphics_focus_pause();
+// orig: (none) — enhancement: Options > Display > Game Speed (accessibility): the game's speed in play, in percent (100, the
+// default, down to 50). The host runs that many fewer game frames a second (orig_main.cpp); as above, the host's alone
+int graphics_game_speed();
 // orig: (none) — enhancement: the window settings now, and a counter bumped each time the page
 // changes one of them (the host applies them when it changes)
 const GraphicsDisplay& graphics_display();

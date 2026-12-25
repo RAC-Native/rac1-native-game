@@ -819,9 +819,9 @@ def find_iso(arg):
     while True:
         try:
             val = input("  Path to the .iso file: ").strip().strip("'\"")
-        except (EOFError, KeyboardInterrupt):
+        except (EOFError, KeyboardInterrupt):  # (no one there after all: Windows takes NUL for a terminal)
             print()
-            sys.exit(1)
+            fail(f"No disc image given. Run {SETUP_CMD} --iso <path-to-your-iso>")
         if val:
             p = Path(val).expanduser().resolve()
             if p.is_file():

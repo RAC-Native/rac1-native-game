@@ -52,7 +52,7 @@ sky <r> <g> <b>
 | `wet` | wetness 0.6 (0..1) | roughness 0.45 (0.05..1) | | darker (up to 40 %), a broad glossy specular, a little sky |
 | `puddle` | coverage 0.4 (0..1) | scale 0.3 (0.02..4) | wetness 0.6 (0..1) | `wet`, and on the flat ground facing up (normal within some 15 degrees of up) puddles where a world-space noise (its frequency `scale` per unit) is above 1 - coverage: they stay in place whatever the camera does, the same with OpenGL and Vulkan on any GPU (an integer noise). In a puddle: dark, a near mirror (Fresnel from 15 % looking down to 90 % at grazing), small waves; rain rings when the level rains |
 | `lava` | strength 1.3 (0..4) | pulse 0.15 (0..1) | threshold 0 (0..1) | emissive (the original's colour x strength, as an emissive surface; texels whose brightest channel is under the threshold lit as before), a slow brightness pulse whose phase changes across the world, the texture pushed slowly to and fro, the crust's slow relief lit by the sun (two normal maps drifting slowly in world space); High: the heat shimmer; with Ambient Particles, embers rising from it ([Particles](particles.md#from-the-lava-material)) |
-| `water` | strength 1 (0..2) | ripples 1 (0..3) | | a sharp sun / lamp glint, Fresnel, procedural ripples (three crossing wave trains and a fine noise, animated) and, when it rains, rain rings; the reflection is Water Reflections' ([below](#water-reflections)). Added on top of the game's water: its scrolling and its tints are its own. A sea (`surface`) is drawn still, without the game's rise and fall, and opaque where nothing lies under it ([below](#the-water-held-still)) |
+| `water` | strength 1 (0..2) | ripples 1 (0..3) | | a sharp sun / lamp glint, Fresnel, procedural ripples (three crossing wave trains and a fine noise, animated) and, when it rains, rain rings; the reflection is Water Reflections' ([below](#water-reflections)). Added on top of the game's water: its scrolling and its tints are its own. A sea (`surface`) rises and falls smoothly (a river is held still), and is opaque where nothing lies under it ([below](#the-water-held-still)) |
 | `mud` | wetness 0.5 (0..1) | drift 1 (0..3) | | a wet glossy sheen and a very slow, viscous drift of the texture |
 | `quicksand` | drift 1 (0..3) | gloss 0.3 (0..1) | | the drift, a dull sheen over a slow relief (lava's normal maps, slower) |
 | `grass` | height 0.05 (0.01..0.3) | density 18 (2..40) | bend 0.6 (0..2) | Options > Graphics > Grass, tfrag textures only: the blades ([below](#grass)) |
@@ -77,6 +77,12 @@ reflection and a highlight with no colour of their own, strongest at grazing ang
 Each of them has one texture for all its parts, steel, paint and rubber together, so the texel's colour decides: grey is metal, a
 strong colour is lacquered paint, and black, which reflects little, reads as rubber. The ones that were no metal before have a first
 strength of 0: with Per-Pixel Lighting off they are drawn as they always were.
+
+So have the machines of all 19 levels: the metal crates, the ammo cans and the fuel drums, the robots with the pieces they break into,
+the ships and the vehicles with their wrecks, the mines (some 460 lines in `classes.txt`, chosen by looking at every moby class of the
+game). Wood, glass, lamps, flesh and cloth are left out, and so is a texture that covers less than 8 % of its model: the slots are 254 a
+level (Gemlik Base, the fullest, has 244). A line that was metal already keeps its first two numbers. A level's own line for the same
+texture wins over `classes.txt`, so the `pixel` part is on that line too.
 
 A texture is either emissive or one material: one line per texture. A material (not lava, emissive by itself) can **glow** besides:
 `glow <strength> [threshold]` at the end of its line is an [emissive](lighting.md#emissive-surfaces) strength and threshold on the same
@@ -197,19 +203,23 @@ keep the nearest hit, with its class and texture. The Textures tab lists every s
 
 With Surface Detail on (Low or High; Graphics: Enhanced), a sea tagged `water` - and the game's other blended layers of the same
 class, untagged (Pokitaru's additive highlights, textures 40 and 41 of class 1111; Novalis's tiles' second layers, 40 and 42 of 751;
-Hoven's 48 of 1901) - is drawn **still**. The game moves Pokitaru's and Rilgar's whole seas up and down (Pokitaru 222.75 to 223.25,
-Rilgar's harbour 59.25 to 59.75: a sine of 360 frames, smooth from frame to frame) and the rivers' points with its waves. The seas are
-drawn with the GS's depth (its integer Z), whose steps are a tenth of a unit of height some 40 units away and half a unit at 100: the
-waterline on the shores and the posts moved in steps, now and then, as the swell crossed them - the "flashing" (lampeggio) Daino
-chased through four rounds of the Water option. With Surface Detail Off the water is drawn so, as the PS2 does.
+Hoven's 48 of 1901) - is drawn without the GS's steps of depth. The game moves Pokitaru's and Rilgar's whole seas up and down
+(Pokitaru 222.75 to 223.25, Rilgar's harbour 59.25 to 59.75: a sine of 360 frames, smooth from frame to frame) and the rivers' points
+with its waves. The game's seas are drawn with the GS's depth (its integer Z), whose steps are a tenth of a unit of height some 40
+units away and half a unit at 100: the waterline on the shores and the posts moved in steps, now and then, as the swell crossed them -
+the "flashing" (lampeggio) Daino chased through four rounds of the Water option. With Surface Detail Off the water is drawn so, as
+the PS2 does.
 
-Each such sea is drawn at the middle of the heights it has been seen at since the level started (`build_vu7` in `mrp_fx.cpp`): a flat
-sea (all its points at one height) as a whole, per class - Pokitaru's pieces drift sideways with the swell -, another sea point by point
-(by its place to a 16th of a unit); a class or a point seen over more than a unit keeps the game's (Novalis's tiles at many heights, a
-waterfall's foot and top). A flat sea is drawn with the view's depth, not the GS's; another with the GS's depth of its still points
-(with the view's, the thin film of Novalis's stream came through its bed). The picture only: the game's sea, its collision and
-Ratchet's swimming keep the game's heights (`RAC1_RAMHASH` the same; Ratchet bobs a little against the still water). Surface
-Detail's ripples are the motion that is left.
+- **A flat sea** (all of a piece's points at one height: Pokitaru's, Rilgar's) keeps the game's height, with the view's depth: it
+  rises and falls smoothly, and Ratchet, his wake and the rings stay on it.
+- **Another sea** (a river) is held **still** point by point (by its place to a 16th of a unit), at the middle of the heights the
+  point has been seen at since the level started, with the GS's depth of its still points (with the view's, the thin film of
+  Novalis's stream came through its bed). A point seen over more than a unit keeps the game's height (Novalis's tiles at many heights,
+  a waterfall's foot and top).
+
+The picture only (`build_vu7` in `mrp_fx.cpp`): the game's sea, its collision and Ratchet's swimming keep the game's heights
+(`RAC1_RAMHASH` the same). Flat seas were held still too until 0.9.1: for half of the 6 seconds Ratchet's wake and the rings were
+under the sea, and Ratchet himself at its lowest.
 
 **Pokitaru's clear trapezoids.** The sea around each of Pokitaru's islands is its own pieces of class 1111 (effect texture 22, the
 tagged `water`), blended by its texture's alpha (ALPHA 0x44); past the islands' skirts of sand there is nothing under it but what the
@@ -459,6 +469,9 @@ the water of the Insomniac Museum in Ratchet & Clank 2; the formula is written a
   Mobys with a sphere over 4 units (ships, platforms) are left out. An explosion is a new point light of the game with a radius
   of 4 or more, near the surface. How high the sea stands comes from its own triangles as drawn, so only the seas
   ([above](#the-levels-seas-and-pools)) have waves, not a tfrag's painted pool.
+- **On a sea that rises and falls** (Rilgar's, Pokitaru's) the waves go up and down with it: the grid holds only how far the water is
+  from its own level, and its place is Ratchet's x and y alone, so the sea's motion neither moves nor restarts it. A body standing
+  still in it makes no wave of its own.
 - **How they show**: their slope is added to the water's ripples, so the sun's glint, the Fresnel and all of
   [Water Reflections](#water-reflections)' values move with them. What lies under is taken from the frame's picture along the ray
   bent into the water (index 1.33, at 0.6 of the bend, over 3 units of depth at most, less towards the screen's edges, never from what

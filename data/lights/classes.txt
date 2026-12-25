@@ -9,8 +9,8 @@
 # Anya-Thoughtmane's lighting batch 1 (#102): the vendor, the bolts, the OmniWrench, the Magneboots and the pilot's helmet as metal
 # (moby 11 / 1134's emissive lines moved here from Novalis's file)
 material moby 11 tex 2 metal 0.35 0.3  glow 1.59 0.60
-material moby 790 tex 1 metal 0.3 1.54
-material moby 790 tex 2 metal 0.35 1
+material moby 790 tex 1 metal 0.3 1.54  pixel 0.24 0.6 1
+material moby 790 tex 2 metal 0.35 1  pixel 0.24 0.6 1
 emit moby 1143  -0.709 -0.510 0.002  0.316 0.933 1.000  1.000 3.748 0.000  0.00  joint 0
 emit moby 726  0.858 0.703 -0.444  0.406 0.911 1.000  1.000 8.000 0.000  0.00  joint 0
 emissive moby 11 tex 0  2.46 0.16
@@ -26,11 +26,11 @@ emit moby 573  0.220 -0.145 -0.028  0.169 1.000 0.000  1.000 1.000 0.478  0.00  
 material moby 13 tex 0 metal 0.35 1
 material moby 173 tex 0 metal 0.39 1  pixel 0.3 0.9 1
 material moby 71 tex 0 metal 0.46 1.11  pixel 0.2 1.1
-material moby 432 tex 6 metal 0.53 1
+material moby 432 tex 6 metal 0.53 1  pixel 0.28 1 1
 material moby 280 tex 1 metal 0.36 1
 material moby 280 tex 3 metal 0.44 1
 material moby 280 tex 0 metal 0.45 1
-material moby 501 tex 0 metal 0.61 1
+material moby 501 tex 0 metal 0.61 1  pixel 0.32 0.9 1
 material moby 1290 tex 0 metal 0.41 1
 emit moby 615  1.207 0.000 0.047  0.000 1.000 0.014  1.000 1.000 0.000  0.00  joint 0
 emit moby 11  0.220 0.029 -0.011  0.000 0.467 1.000  1.000 1.000 0.000  0.00  joint 30
@@ -41,7 +41,7 @@ material moby 830 tex 5 metal 0.37 1
 emissive moby 830 tex 4  2.51 0.00
 emissive moby 830 tex 3  2.49 0.00
 emit moby 1134  -0.072 -0.075 -0.136  1.000 0.927 0.406  1.000 5.920 0.000  0.00  joint 0
-material moby 502 tex 2 metal 0.5 1.43
+material moby 502 tex 2 metal 0.5 1.43  pixel 0.32 0.9 1
 emit moby 1109  0.023 -4.537 2.533  0.359 1.000 0.699  1.000 3.250 0.000  0.00  joint 0
 emissive moby 1109 tex 0  1.45 0.50
 emit moby 1302  0.230 0.034 0.369  0.850 0.920 1.000  1.000 1.675 0.000  0.00  joint 0
@@ -57,20 +57,20 @@ material moby 1135 tex 0 metal 0.31 1
 material moby 315 tex 0 metal 0.35 1
 material moby 315 tex 1 metal 0.35 1
 material moby 315 tex 2 metal 0.35 1
-material moby 1110 tex 0 metal 0.31 1
+material moby 1110 tex 0 metal 0.31 1  pixel 0.26 1 1
 emit moby 880  0.523 -0.594 -0.578  1.000 0.739 0.139  1.994 1.000 0.000  0.00  joint 0
 emissive moby 880 tex 0  2.50 0.00
 material moby 1126 tex 0 metal 0.51 1
 material moby 1126 tex 1 metal 0.29 1
 material moby 1126 tex 2 metal 0.35 1
 emissive moby 886 tex 0  2.51 0.29
-material moby 252 tex 0 metal 0.44 0.91
+material moby 252 tex 0 metal 0.44 0.91  pixel 0.28 1 1
 material moby 1025 tex 0 metal 0.35 1
-material moby 226 tex 0 metal 0.35 1
-material moby 253 tex 0 metal 0.61 1
-material moby 331 tex 0 metal 0.61 1
-material moby 193 tex 0 metal 0.41 0.36
-material moby 1164 tex 0 metal 0.35 1
+material moby 226 tex 0 metal 0.35 1  pixel 0.3 0.9 1
+material moby 253 tex 0 metal 0.61 1  pixel 0.28 1 1
+material moby 331 tex 0 metal 0.61 1  pixel 0.24 0.6 1
+material moby 193 tex 0 metal 0.41 0.36  pixel 0.28 1 1
+material moby 1164 tex 0 metal 0.35 1  pixel 0.28 1 1
 material moby 1141 tex 0 metal 0.65 1
 material moby 1141 tex 1 metal 0.35 1
 emissive moby 1141 tex 2  2.38 0.00
@@ -78,12 +78,12 @@ material moby 351 tex 0 metal 0.35 1
 emissive moby 351 tex 1  2.59 0.76
 material moby 351 tex 2 metal 0.35 1
 emissive moby 351 tex 3  2.06 0.00
-material moby 758 tex 0 metal 0.48 1.25  glow 1.26 0.91
+material moby 758 tex 0 metal 0.48 1.25  pixel 0.26 1 1  glow 1.26 0.91
 emissive moby 1042 tex 0  2.05 0.00
-material moby 1885 tex 0 metal 0.35 1
-material moby 803 tex 0 metal 0.48 1.28  glow 1.25 0.92
+material moby 1885 tex 0 metal 0.35 1  pixel 0.28 1 1
+material moby 803 tex 0 metal 0.48 1.28  pixel 0.26 1 1  glow 1.25 0.92
 emit moby 1238  0.407 1.926 -0.965  1.000 0.737 0.137  1.427 1.503 0.000  0.00  joint 0
-material moby 69 tex 1 metal 0.35 1
+material moby 69 tex 1 metal 0.35 1  pixel 0.24 0.6 1
 material moby 608 tex 0 metal 0.45 1.14  pixel 0.22 1.2
 material moby 607 tex 0 metal 0.43 1.08  pixel 0.22 1.2
 material moby 609 tex 0 metal 0.45 0  pixel 0.22 1.2
@@ -91,18 +91,18 @@ material moby 601 tex 0 metal 0.46 0.5  pixel 0.2 1
 material moby 408 tex 0 metal 0.49 1
 emissive moby 408 tex 1  2.02 0.00
 emissive moby 408 tex 2  2.06 0.00
-material moby 533 tex 0 metal 0.19 1.02  glow 2.15 0.62
+material moby 533 tex 0 metal 0.19 1.02  pixel 0.24 0.6 1  glow 2.15 0.62
 emit moby 638  0.003 0.151 -0.047  1.000 0.573 0.118  1.979 8.000 0.000  0.00  joint 62
 material moby 500 tex 0 metal 1 1.26
-material moby 511 tex 0 metal 1 1.26
+material moby 511 tex 0 metal 1 1.26  pixel 0.45 0.8 1
 emit moby 531  -2.985 1.857 -0.500  1.000 0.869 0.346  1.000 3.899 0.000  0.00  joint 3
 emit moby 531  -2.995 1.405 -0.220  1.000 0.871 0.345  1.000 4.015 0.000  0.00  joint 3
 emit moby 531  -2.995 1.412 -0.765  1.000 0.871 0.345  1.000 3.957 0.000  0.00  joint 3
 emit moby 531  -2.978 0.798 1.054  1.000 0.871 0.345  1.000 3.899 0.000  0.00  joint 3
-material moby 531 tex 0 metal 0.71 1  glow 1.78 0.57
+material moby 531 tex 0 metal 0.71 1  pixel 0.24 0.6 1  glow 1.78 0.57
 emit moby 531  -0.889 1.610 -0.508  0.557 0.934 1.000  1.631 1.000 0.000  0.00  joint 3
 material moby 0 tex 0 metal 1 0.41
-material moby 532 tex 0 metal 0.49 0.71
+material moby 532 tex 0 metal 0.49 0.71  pixel 0.24 0.6 1
 material moby 0 tex 1 wet 1 0.68
 material moby 0 tex 2 metal 1 1
 emissive moby 0 tex 3  2.50 0.36
@@ -114,9 +114,9 @@ emit moby 531  -2.997 -1.463 -0.249  1.000 0.871 0.345  1.633 3.959 0.000  0.00 
 emit moby 531  -2.997 -1.483 -0.796  1.000 0.871 0.345  1.593 3.907 0.000  0.00  joint 3
 emit moby 531  -2.986 -1.907 -0.507  1.000 0.871 0.345  1.630 3.721 0.000  0.00  joint 3
 material moby 823 tex 0 metal 0.35 1
-material moby 621 tex 0 metal 0.35 1
+material moby 621 tex 0 metal 0.35 1  pixel 0.26 1 1
 emissive moby 621 tex 1  2.44 0.00
-material moby 621 tex 2 metal 0.35 1
+material moby 621 tex 2 metal 0.35 1  pixel 0.26 1 1
 material moby 302 tex 0 metal 0.43 1  glow 2.52 0.68
 material moby 303 tex 0 metal 0.35 1  glow 2.74 0.74
 emit moby 123  0.027 0.009 0.329  1.000 0.114 0.114  3.055 4.742 0.000  0.00  joint 0
@@ -127,7 +127,7 @@ material moby 163 tex 0 metal 0.28 0  pixel 0.28 1 1
 material moby 175 tex 0 metal 0.3 0  pixel 0.3 0.9 1
 material moby 168 tex 0 metal 0.25 0  pixel 0.25 1 1
 material moby 190 tex 0 metal 0.34 0  pixel 0.34 0.9 1
-material moby 180 tex 0 metal 0.24 0  pixel 0.24 1 1
+material moby 180 tex 0 metal 0.24 0  pixel 0.24 0.6 1
 material moby 177 tex 0 metal 0.34 0  pixel 0.34 0.9 1
 material moby 229 tex 0 metal 0.34 0  pixel 0.34 0.9 1
 material moby 185 tex 0 metal 0.34 0  pixel 0.34 0.9 1
@@ -138,3 +138,447 @@ material moby 562 tex 0 metal 0.34 0  pixel 0.34 0.9 1
 material moby 188 tex 0 metal 0.34 0  pixel 0.34 0.9 1
 material moby 585 tex 0 metal 0.3 0  pixel 0.3 1 1
 material moby 195 tex 0 metal 0.34 0  pixel 0.34 0.9 1
+# The metal crates: bolt, ammo, nanotech, Gadgetron and explosive ones: metal and lacquered paint, only with Per-Pixel Lighting on
+material moby 505 tex 0 metal 0.32 0  pixel 0.32 0.9 1
+material moby 1220 tex 0 metal 0.32 0  pixel 0.32 0.9 1
+material moby 228 tex 0 metal 0.32 0  pixel 0.32 0.9 1
+material moby 1218 tex 0 metal 0.45 0  pixel 0.45 0.8 1
+material moby 224 tex 0 metal 0.45 0  pixel 0.45 0.8 1
+# The vendor's and the levels' ammo cans and fuel drums: metal and lacquered paint, only with Per-Pixel Lighting on
+material moby 213 tex 0 metal 0.3 0  pixel 0.3 0.9 1
+material moby 214 tex 0 metal 0.3 0  pixel 0.3 0.9 1
+material moby 222 tex 0 metal 0.3 0  pixel 0.3 0.9 1
+material moby 223 tex 0 metal 0.3 0  pixel 0.3 0.9 1
+material moby 225 tex 0 metal 0.3 0  pixel 0.3 0.9 1
+material moby 1006 tex 0 metal 0.3 0  pixel 0.3 0.9 1
+material moby 1438 tex 0 metal 0.3 0  pixel 0.3 0.9 1
+material moby 1438 tex 1 metal 0.3 0  pixel 0.3 0.9 1
+material moby 1447 tex 0 metal 0.3 0  pixel 0.3 0.9 1
+material moby 1449 tex 0 metal 0.3 0  pixel 0.3 0.9 1
+material moby 204 tex 0 metal 0.3 0  pixel 0.3 0.9 1
+# The robots of every level, with the pieces they break into: metal and lacquered paint, only with Per-Pixel Lighting on
+material moby 10 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 87 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 634 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 186 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 834 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 834 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 1365 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1365 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 857 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 459 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 604 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 612 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1208 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1753 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 578 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 578 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 623 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 340 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 217 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 480 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 481 tex 3 metal 0.28 0  pixel 0.28 1 1
+material moby 481 tex 4 metal 0.28 0  pixel 0.28 1 1
+material moby 481 tex 5 metal 0.28 0  pixel 0.28 1 1
+material moby 481 tex 10 metal 0.28 0  pixel 0.28 1 1
+material moby 481 tex 12 metal 0.28 0  pixel 0.28 1 1
+material moby 484 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 485 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 485 tex 2 metal 0.28 0  pixel 0.28 1 1
+material moby 485 tex 3 metal 0.28 0  pixel 0.28 1 1
+material moby 486 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 486 tex 3 metal 0.28 0  pixel 0.28 1 1
+material moby 488 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 488 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 490 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 490 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 490 tex 3 metal 0.28 0  pixel 0.28 1 1
+material moby 493 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 493 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 493 tex 2 metal 0.28 0  pixel 0.28 1 1
+material moby 494 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 494 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 495 tex 3 metal 0.28 0  pixel 0.28 1 1
+material moby 495 tex 5 metal 0.28 0  pixel 0.28 1 1
+material moby 555 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 555 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 555 tex 2 metal 0.28 0  pixel 0.28 1 1
+material moby 555 tex 3 metal 0.28 0  pixel 0.28 1 1
+material moby 567 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 570 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1599 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1599 tex 2 metal 0.28 0  pixel 0.28 1 1
+material moby 1599 tex 3 metal 0.28 0  pixel 0.28 1 1
+material moby 1601 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1602 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1603 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1604 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1605 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1606 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1607 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1607 tex 2 metal 0.28 0  pixel 0.28 1 1
+material moby 1608 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1608 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 1608 tex 2 metal 0.28 0  pixel 0.28 1 1
+material moby 1608 tex 3 metal 0.28 0  pixel 0.28 1 1
+material moby 1609 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1609 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 1613 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1614 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1614 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 1617 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1617 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 1617 tex 2 metal 0.28 0  pixel 0.28 1 1
+material moby 1618 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1618 tex 2 metal 0.28 0  pixel 0.28 1 1
+material moby 1618 tex 4 metal 0.28 0  pixel 0.28 1 1
+material moby 1619 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1619 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 1619 tex 2 metal 0.28 0  pixel 0.28 1 1
+material moby 1619 tex 4 metal 0.28 0  pixel 0.28 1 1
+material moby 1620 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1620 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 1620 tex 2 metal 0.28 0  pixel 0.28 1 1
+material moby 1624 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1624 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 1624 tex 2 metal 0.28 0  pixel 0.28 1 1
+material moby 1739 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1740 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 1741 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1939 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1939 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 1940 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1940 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 1940 tex 2 metal 0.28 0  pixel 0.28 1 1
+material moby 1944 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1945 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1946 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1733 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1734 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1735 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1162 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1163 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1165 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1166 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1742 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1743 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1744 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1745 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1746 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1917 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 573 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1382 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 750 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 452 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 923 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1401 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1440 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1440 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 1933 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1933 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 1934 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1934 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 52 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 28 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 28 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 211 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 211 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 1023 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1692 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1693 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1694 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 44 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 123 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 123 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 419 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 419 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 419 tex 2 metal 0.28 0  pixel 0.28 1 1
+material moby 491 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 491 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 491 tex 2 metal 0.28 0  pixel 0.28 1 1
+material moby 1610 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1611 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1611 tex 2 metal 0.28 0  pixel 0.28 1 1
+material moby 1612 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1612 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 221 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 221 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 1867 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1868 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1869 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1869 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 541 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 556 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 556 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 1621 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1622 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1623 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1377 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1377 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 1957 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1957 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 1422 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1422 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 1423 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1454 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1792 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1793 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1794 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1796 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1173 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1728 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1730 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1731 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1732 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 455 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1195 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1428 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1428 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 479 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 627 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 8 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 1417 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 63 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 63 tex 1 metal 0.28 0  pixel 0.28 1 1
+material moby 29 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 432 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 432 tex 3 metal 0.28 0  pixel 0.28 1 1
+material moby 432 tex 4 metal 0.28 0  pixel 0.28 1 1
+material moby 432 tex 5 metal 0.28 0  pixel 0.28 1 1
+material moby 432 tex 7 metal 0.28 0  pixel 0.28 1 1
+material moby 325 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 816 tex 0 metal 0.28 0  pixel 0.28 1 1
+material moby 816 tex 1 metal 0.28 0  pixel 0.28 1 1
+# The ships and the vehicles, with their wrecks: metal and lacquered paint, only with Per-Pixel Lighting on
+material moby 530 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 529 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 913 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1935 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1935 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1515 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1520 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1510 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1761 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1762 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1763 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 660 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 688 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 666 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 666 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 666 tex 2 metal 0.24 0  pixel 0.24 0.6 1
+material moby 730 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 730 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 730 tex 2 metal 0.24 0  pixel 0.24 0.6 1
+material moby 731 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 731 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 731 tex 2 metal 0.24 0  pixel 0.24 0.6 1
+material moby 790 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 187 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 187 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 187 tex 2 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1805 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1805 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1805 tex 2 metal 0.24 0  pixel 0.24 0.6 1
+material moby 438 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1200 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1199 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1229 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1229 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1229 tex 2 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1319 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1319 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1319 tex 2 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1843 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1843 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1843 tex 2 metal 0.24 0  pixel 0.24 0.6 1
+material moby 69 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 69 tex 2 metal 0.24 0  pixel 0.24 0.6 1
+material moby 101 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 101 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 101 tex 2 metal 0.24 0  pixel 0.24 0.6 1
+material moby 111 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 111 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 111 tex 2 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1242 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1242 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1242 tex 2 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1379 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1379 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1379 tex 2 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1034 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1034 tex 2 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1034 tex 3 metal 0.24 0  pixel 0.24 0.6 1
+material moby 31 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 31 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 31 tex 2 metal 0.24 0  pixel 0.24 0.6 1
+material moby 81 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 908 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 921 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 75 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1667 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 115 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 115 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 115 tex 2 metal 0.24 0  pixel 0.24 0.6 1
+material moby 116 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 116 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 117 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 117 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 117 tex 2 metal 0.24 0  pixel 0.24 0.6 1
+material moby 117 tex 3 metal 0.24 0  pixel 0.24 0.6 1
+material moby 118 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 118 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 118 tex 2 metal 0.24 0  pixel 0.24 0.6 1
+material moby 119 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 119 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 120 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 120 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 120 tex 2 metal 0.24 0  pixel 0.24 0.6 1
+material moby 120 tex 3 metal 0.24 0  pixel 0.24 0.6 1
+material moby 120 tex 4 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1668 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1668 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1668 tex 2 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1669 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1669 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1670 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1670 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1670 tex 2 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1670 tex 3 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1671 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1671 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1012 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1012 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 998 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 998 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1410 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1410 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 795 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 883 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 822 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 822 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 822 tex 2 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1099 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1109 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1448 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1786 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1356 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1356 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1075 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1075 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1264 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1265 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1539 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1924 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1925 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1926 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 424 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 557 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1766 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 439 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 84 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 625 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 625 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 625 tex 2 metal 0.24 0  pixel 0.24 0.6 1
+material moby 79 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1212 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1213 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1525 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1526 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1528 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1529 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1936 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1522 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1973 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1838 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 656 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 656 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 656 tex 2 metal 0.24 0  pixel 0.24 0.6 1
+material moby 662 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 662 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 675 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 675 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 690 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 690 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 690 tex 2 metal 0.24 0  pixel 0.24 0.6 1
+material moby 719 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 719 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 789 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 789 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 792 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 792 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 332 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 872 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 873 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 388 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 388 tex 3 metal 0.24 0  pixel 0.24 0.6 1
+material moby 461 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 461 tex 2 metal 0.24 0  pixel 0.24 0.6 1
+material moby 389 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1272 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1272 tex 5 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1272 tex 6 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1272 tex 7 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1272 tex 9 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1273 tex 2 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1273 tex 3 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1273 tex 6 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1273 tex 9 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1274 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1274 tex 2 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1274 tex 7 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1274 tex 9 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1274 tex 10 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1275 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1275 tex 2 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1275 tex 4 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1275 tex 5 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1275 tex 8 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1276 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1276 tex 2 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1277 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1277 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1277 tex 3 metal 0.24 0  pixel 0.24 0.6 1
+material moby 336 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 336 tex 2 metal 0.24 0  pixel 0.24 0.6 1
+material moby 631 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 326 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 233 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1591 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1592 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1593 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1222 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 810 tex 0 metal 0.24 0  pixel 0.24 0.6 1
+material moby 257 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+material moby 257 tex 3 metal 0.24 0  pixel 0.24 0.6 1
+material moby 257 tex 4 metal 0.24 0  pixel 0.24 0.6 1
+material moby 1355 tex 1 metal 0.24 0  pixel 0.24 0.6 1
+# The mines and the bombs: metal and lacquered paint, only with Per-Pixel Lighting on
+material moby 74 tex 0 metal 0.26 0  pixel 0.26 1 1
+material moby 1112 tex 0 metal 0.26 0  pixel 0.26 1 1
+material moby 1269 tex 0 metal 0.26 0  pixel 0.26 1 1
+material moby 83 tex 0 metal 0.26 0  pixel 0.26 1 1
+material moby 70 tex 0 metal 0.26 0  pixel 0.26 1 1
+material moby 70 tex 1 metal 0.26 0  pixel 0.26 1 1
+material moby 568 tex 0 metal 0.26 0  pixel 0.26 1 1
+material moby 835 tex 0 metal 0.26 0  pixel 0.26 1 1
+material moby 657 tex 0 metal 0.26 0  pixel 0.26 1 1
+material moby 722 tex 0 metal 0.26 0  pixel 0.26 1 1
+material moby 882 tex 0 metal 0.26 0  pixel 0.26 1 1
+material moby 248 tex 0 metal 0.26 0  pixel 0.26 1 1
+material moby 425 tex 0 metal 0.26 0  pixel 0.26 1 1
+material moby 938 tex 0 metal 0.26 0  pixel 0.26 1 1
+material moby 281 tex 0 metal 0.26 0  pixel 0.26 1 1
+material moby 121 tex 0 metal 0.26 0  pixel 0.26 1 1
+material moby 1193 tex 0 metal 0.26 0  pixel 0.26 1 1
+material moby 624 tex 0 metal 0.26 0  pixel 0.26 1 1
+material moby 230 tex 0 metal 0.26 0  pixel 0.26 1 1
+material moby 545 tex 0 metal 0.26 0  pixel 0.26 1 1
+material moby 1886 tex 0 metal 0.26 0  pixel 0.26 1 1
+material moby 643 tex 0 metal 0.26 0  pixel 0.26 1 1
+material moby 643 tex 1 metal 0.26 0  pixel 0.26 1 1
+material moby 933 tex 0 metal 0.26 0  pixel 0.26 1 1
+material moby 933 tex 1 metal 0.26 0  pixel 0.26 1 1
+material moby 713 tex 0 metal 0.26 0  pixel 0.26 1 1
+material moby 1041 tex 0 metal 0.26 0  pixel 0.26 1 1
+material moby 1569 tex 0 metal 0.26 0  pixel 0.26 1 1
+material moby 1570 tex 0 metal 0.26 0  pixel 0.26 1 1

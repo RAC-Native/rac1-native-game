@@ -1250,9 +1250,9 @@ struct Vu7Emissive {
     // the slots whose material is `water` (their seas drawn still, build_vu7) and the classes that have one
     std::vector<uint8_t> water_slot = std::vector<uint8_t>(kEmissivePreviewSlot + 1, 0);
     std::set<uint32_t> water_cls;
-    // (the heights the water has been seen at since the level started (mrp_fx_clear_caches), drawn at the middle - build_vu7: a flat
-    // sea's per class (z_key(cls)), another sea's per point (z_key(cls, x, y)). Not emptied with the slots: they are made again whenever
-    // the level's list changes, every few seconds on Pokitaru, and the sea drawn at the height of that frame then jumped)
+    // (the heights the water has been seen at since the level started (mrp_fx_clear_caches), drawn at the middle - build_vu7: a
+    // sea that is not flat, per point (z_key(cls, x, y)). Not emptied with the slots: they are made again whenever
+    // the level's list changes, every few seconds on Pokitaru, and the water drawn at the height of that frame then jumped)
     std::mutex z_m;
     std::unordered_map<uint64_t, std::pair<float, float>> z_range;
     // (Reactive Water: each class's tagged seas' layers drawn since the level started, one or several)
@@ -1260,9 +1260,7 @@ struct Vu7Emissive {
     std::unordered_map<uint32_t, std::set<uint64_t>> layers;
 } g_e7;
 uint64_t e7_key(uint32_t cls, uint32_t tbp) { return static_cast<uint64_t>(cls) << 32 | tbp; }
-// orig: (host) the key of a class's flat sea in z_range
-uint64_t z_key(uint32_t cls) { return static_cast<uint64_t>(cls) << 48 | 0xffffffffffffull; }
-// orig: (host) the key of a point of a class's other sea in z_range (its place to a 16th of a unit)
+// orig: (host) the key of a point of a class's sea that is not flat in z_range (its place to a 16th of a unit)
 uint64_t z_key(uint32_t cls, float x, float y) {
     const auto q = [](float v) { return static_cast<uint64_t>(static_cast<int64_t>(std::lround(v * 16.0f)) & 0xffffff); };
     return static_cast<uint64_t>(cls) << 48 | q(x) << 24 | q(y);
@@ -1509,13 +1507,13 @@ bool build_vu7(const MrpChainFrame& gs, const gs::Primitive& p) {
         pre.resize(b.n);
         for (uint32_t i = 0; i < b.n; ++i) vert_pre(i, pre[i]);
     }
-    // Surface Detail's water drawn still, without the game's rise and fall - at the middle of the heights it has been seen at. The game moves Pokitaru's and Rilgar's seas up and down half a unit (a sine of 6 seconds) and the rivers' points with
-    // its waves; drawn with the GS's depth, whose integer steps are a tenth of a unit and more far away, the waterline on the shores
-    // moved in steps (Daino's "flashing"), and Pokitaru's near-flat skirts of sand came through the sea and went under it again. A flat
-    // sea as a whole (its pieces drift sideways: Pokitaru's), another sea point by point; a class (a point) seen over more than a unit
-    // keeps the game's height (Novalis's tiles, a waterfall's foot and top). Its depth: a flat sea's the view's, another's the GS's of
-    // its still points (vert). The picture only: the game's sea, its collision and Ratchet's swimming keep the game's heights (Ratchet
-    // bobs a little against the still water)
+    // Surface Detail's water drawn without the GS's depth, whose integer steps are a tenth of a unit and more far away: with it the
+    // waterline on the shores moved in steps (Daino's "flashing"), as the game moves Pokitaru's and Rilgar's seas up and down half a
+    // unit (a sine of 6 seconds) and the rivers' points with its waves. A flat sea (its points at one height) keeps the game's height,
+    // with the view's depth: it rises and falls smoothly, and what floats on it - Ratchet, his wake, the rings - stays on it. Another
+    // sea is held still point by point, at the middle of the heights the point has been seen at, with the GS's depth of its still
+    // points (vert); a point seen over more than a unit keeps the game's height (Novalis's tiles, a waterfall's foot and top). The
+    // picture only
     bool still = false, still_flat = false;
     thread_local std::vector<float> still_z;
     if (pre_on && b.n > 0 && strip.still) {
@@ -1524,24 +1522,24 @@ bool build_vu7(const MrpChainFrame& gs, const gs::Primitive& p) {
         bool level = true;
         for (uint32_t i = 0; i < b.n && level; ++i) level = std::isfinite(pre[i].wp[2]) && std::fabs(pre[i].wp[2] - z0) < 1e-3f;
         still_z.resize(b.n);
-        std::lock_guard<std::mutex> lg(g_e7.z_m);
-        if (g_e7.z_range.size() > 500000) g_e7.z_range.clear();  // (a sea whose points wander: not kept for ever)
-        const auto mid = [](std::pair<float, float>& r, float z) {
-            r.first = std::min(r.first, z);
-            r.second = std::max(r.second, z);
-            return r.second - r.first < 1.0f ? 0.5f * (r.first + r.second) : z;
-        };
-        for (uint32_t i = 0; i < b.n; ++i) {
-            const float z = pre[i].wp[2];
-            if (!std::isfinite(z)) {
-                still_z[i] = z;
-                continue;
-            }
-            const uint64_t k = level ? z_key(cls) : z_key(cls, pre[i].wp[0], pre[i].wp[1]);
-            still_z[i] = mid(g_e7.z_range.try_emplace(k, z, z).first->second, z);
-            if (level) {
-                std::fill(still_z.begin() + 1, still_z.end(), still_z[0]);
-                break;
+        if (level) {
+            std::fill(still_z.begin(), still_z.end(), z0);
+        } else {
+            std::lock_guard<std::mutex> lg(g_e7.z_m);
+            if (g_e7.z_range.size() > 500000) g_e7.z_range.clear();  // (a sea whose points wander: not kept for ever)
+            const auto mid = [](std::pair<float, float>& r, float z) {
+                r.first = std::min(r.first, z);
+                r.second = std::max(r.second, z);
+                return r.second - r.first < 1.0f ? 0.5f * (r.first + r.second) : z;
+            };
+            for (uint32_t i = 0; i < b.n; ++i) {
+                const float z = pre[i].wp[2];
+                if (!std::isfinite(z)) {
+                    still_z[i] = z;
+                    continue;
+                }
+                const uint64_t k = z_key(cls, pre[i].wp[0], pre[i].wp[1]);
+                still_z[i] = mid(g_e7.z_range.try_emplace(k, z, z).first->second, z);
             }
         }
         still = true;
@@ -1590,7 +1588,7 @@ bool build_vu7(const MrpChainFrame& gs, const gs::Primitive& p) {
                 const glm::dvec4 c = M * glm::dvec4(s.xyz[0], s.xyz[1], static_cast<double>(s.xyz[2]) + (still_z[i] - P.wp[2]), 1.0);
                 Z = std::floor(c.z * (static_cast<double>(b.k) / c.w) + static_cast<double>(b.off[2]));
             }
-            // (a flat sea held still - Pokitaru's, Rilgar's harbour -: the view's depth; the GS's integer steps are a tenth of a unit of
+            // (a flat sea - Pokitaru's, Rilgar's harbour -: the view's depth; the GS's integer steps are a tenth of a unit of
             // height and more far away)
             v.depth = g_v7_depth && gs_z && !still_flat ? static_cast<float>(2.0 * (g_v7_da + g_v7_db * Z) - 1.0) : 2.0f;
         }

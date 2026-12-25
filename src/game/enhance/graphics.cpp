@@ -92,12 +92,15 @@ constexpr uint32_t POP_ENTRIES = GFX + 0x100;  // the popup's list entries (0xc 
 constexpr uint32_t POP_HELP = GFX + 0x140;    // its help label's texts
 constexpr uint32_t POP_PICTURES = GFX + 0x160;  // its picture's images (sector, count)
 constexpr uint32_t NG_ENTRY = GFX + 0x1a0;    // the game's own New Game entry, kept (..0x1b8)
+constexpr uint32_t SPEED_NAME = GFX + 0x1c0;  // the Game Speed row's name (0x40), as FOCUS_NAME
 constexpr uint32_t PAGE = GFX + 0x200;        // the Graphics page (a copy of Camera's)
 constexpr uint32_t TITLE = GFX + 0x290;       // its title (a copy of Camera's label)
 constexpr uint32_t ROWS_WIDGET = GFX + 0x2e0;  // its settings widget (a copy of Camera's)
 constexpr uint32_t HELP_WIDGET = GFX + 0x330;  // its help label (a copy of Options')
+constexpr uint32_t SPEED_HELP = GFX + 0x390;  // the Game Speed row's help (STRING_SIZE)
 constexpr uint32_t ROWS = GFX + 0x400;        // the settings widget's shown rows (0x18 bytes, ended by text 0)
 constexpr uint32_t ROW_HELP = GFX + 0x540;    // the help label's texts, one per shown row (after the rows: VISIBLE x 0x18 and the end)
+constexpr uint32_t FOCUS_NAME = GFX + 0x580;  // the Pause on Focus Loss row's name (0x40; the texts' own place is full)
 constexpr uint32_t POP_PAGE = GFX + 0x600;    // the popup's page (a copy of Options')
 constexpr uint32_t POP_TITLE = GFX + 0x690;
 constexpr uint32_t POP_LIST = GFX + 0x6e0;
@@ -112,6 +115,7 @@ constexpr uint32_t DHELP_WIDGET = GFX + 0xa30;
 constexpr uint32_t WATER_HELP = GFX + 0xa80;  // the Reactive Water row's help (STRING_SIZE)
 constexpr uint32_t DROWS = GFX + 0xb00;
 constexpr uint32_t DROW_HELP = GFX + 0xc40;
+constexpr uint32_t FOCUS_HELP = GFX + 0xc80;  // (and its help: STRING_SIZE)
 constexpr uint32_t POP2_PAGE = GFX + 0xd00;   // the New Game's second window, the graphics preset (a copy of the popup's page)
 constexpr uint32_t POP2_TITLE = GFX + 0xd90;
 constexpr uint32_t POP2_LIST = GFX + 0xde0;
@@ -172,6 +176,7 @@ constexpr int SHADOW_STR_DEFAULT = 2;
 constexpr int AO_STRS[] = {25, 50, 75, 100, 125};  // the ambient occlusion's intensity, percent of each mode's own strength
 constexpr int AO_STR_DEFAULT = 2;
 constexpr int SCALES[] = {50, 75, 100, 125, 150, 175, 200};
+constexpr int SPEEDS[] = {100, 90, 80, 70, 60, 50};  // (Game Speed, percent: R&C 2's values)
 constexpr int FOVS[] = {75, 80, 85, 90, 95, 100, 105, 110, 115, 120, 130, 140, 150};
 constexpr int LODS[] = {0, 25, 50, 75, 100};  // Original, Low, Medium, High, Maximum: the LOD slider (mrp_lod.h)
 constexpr int CAPS[] = {30, 60, 120, 144, 240, 0};
@@ -463,7 +468,9 @@ enum : int { P_DISPLAY, P_GRAPHICS, PAGE_COUNT };
 constexpr int32_t DETAIL_FIRST = VALUE_FIRST + PAGE_COUNT * VISIBLE;
 constexpr int32_t T_DETAIL = DETAIL_FIRST - TEXT_FIRST, H_DETAIL = T_DETAIL + 1, T_GRID_MENUS = T_DETAIL + 2, H_GRID_MENUS = T_DETAIL + 3, T_FUR = T_DETAIL + 4, H_FUR = T_DETAIL + 5;
 constexpr int32_t T_PIXEL = T_DETAIL + 6, H_PIXEL = T_DETAIL + 7;
-constexpr int32_t T_WATER = T_DETAIL + 12, H_WATER = T_DETAIL + 13;  // (+ 8 .. + 11: the Display page's Pause on Focus Loss and Game Speed)
+constexpr int32_t T_FOCUS = T_DETAIL + 8, H_FOCUS = T_DETAIL + 9;
+constexpr int32_t T_SPEED = T_DETAIL + 10, H_SPEED = T_DETAIL + 11;
+constexpr int32_t T_WATER = T_DETAIL + 12, H_WATER = T_DETAIL + 13;
 constexpr int32_t EXTRA_TEXTS = 3;  // (Detail layers' two and HD Menus' help in the page's strings; its name: GRID_NAME)
 // (the HD Menus row's name: the restart popup's block's spare end, the page's strings being full)
 constexpr uint32_t GRID_NAME = R_STRINGS + R_OFFSETS[RT_COUNT];
@@ -471,6 +478,10 @@ static_assert(R_OFFSETS[RT_COUNT] + 0x40 <= 0x300);
 static_assert(DETAIL_FIRST + 14 <= RT_FIRST);
 static_assert(FUR_NAME + 0x60 <= STRINGS && FUR_HELP + STRING_SIZE <= R_STRINGS);
 static_assert(PIXEL_HELP + STRING_SIZE <= POP_ENTRIES);
+static_assert(SPEED_NAME >= NG_ENTRY + 0x18 && SPEED_NAME + 0x40 <= PAGE);
+static_assert(SPEED_HELP >= HELP_WIDGET + 0x50 && SPEED_HELP + STRING_SIZE <= ROWS);
+static_assert(ROW_HELP + (VISIBLE + 1) * 4 <= FOCUS_NAME && FOCUS_NAME + 0x40 <= POP_PAGE);
+static_assert(DROW_HELP + (VISIBLE + 1) * 4 <= FOCUS_HELP && FOCUS_HELP + STRING_SIZE <= POP2_PAGE);
 static_assert(WATER_NAME >= MAIN_ENTRIES + 15 * 0xc && WATER_NAME + 0x40 <= DPAGE && WATER_HELP >= DHELP_WIDGET + 0x50 && WATER_HELP + STRING_SIZE <= DROWS);
 constexpr const char* DETAIL_TEXTS[][2] = {
     {"Detail layers", "Show locally generated texture details after restart."},
@@ -524,6 +535,34 @@ static_assert([] {
         if (std::char_traits<char>::length(t[0]) >= 0x40 || std::char_traits<char>::length(t[1]) >= STRING_SIZE) return false;
     return true;
 }(), "a Per-Pixel Lighting text is longer than its string");
+// The Pause on Focus Loss row (the engine's rac/ui/focus.h, held by the host's loop: orig_main.cpp). RAC3's names for it
+constexpr const char* FOCUS_TEXTS[][2] = {
+    {"Pause on Focus Loss", "The game waits while you use another window. Never while playing online."},
+    {"Pause on Focus Loss", "The game waits while you use another window. Never while playing online."},
+    {"Pause si inactif", "Le jeu attend pendant que tu utilises une autre appli. Jamais en ligne."},
+    {"Pause ohne Fokus", "Das Spiel wartet, solange ein anderes Fenster aktiv ist. Nie im Online-Spiel."},
+    {"Pausa sin foco", "El juego espera mientras usas otra ventana. Nunca al jugar en l\x94nea."},
+    {"Pausa senza focus", "Il gioco aspetta mentre usi un'altra finestra. Mai quando giochi online."},
+};
+static_assert([] {
+    for (auto& t : FOCUS_TEXTS)
+        if (std::char_traits<char>::length(t[0]) >= 0x40 || std::char_traits<char>::length(t[1]) >= STRING_SIZE) return false;
+    return true;
+}(), "a Pause on Focus Loss text is longer than its string");
+// The Game Speed row (accessibility: fewer game frames a second in play, orig_main.cpp)
+constexpr const char* SPEED_TEXTS[][2] = {
+    {"Game Speed", "Slows the game while you play, never the menus. Not while playing online."},
+    {"Game Speed", "Slows the game while you play, never the menus. Not while playing online."},
+    {"Vitesse du jeu", "Ralentit le jeu quand tu joues, pas les menus. Sans effet en ligne."},
+    {"Spieltempo", "Macht das Spiel langsamer, nicht die Men\xa7s. Nicht im Online-Spiel."},
+    {"Velocidad", "Hace el juego m\x84s lento, no los men\xa4s. Sin efecto al jugar en l\x94nea."},
+    {"Velocit\x85 di gioco", "Rallenta il gioco mentre giochi, non i menu. Non vale quando giochi online."},
+};
+static_assert([] {
+    for (auto& t : SPEED_TEXTS)
+        if (std::char_traits<char>::length(t[0]) >= 0x40 || std::char_traits<char>::length(t[1]) >= STRING_SIZE) return false;
+    return true;
+}(), "a Game Speed text is longer than its string");
 // The Reactive Water row (mrp_waves.h g_reactive_water)
 constexpr const char* WATER_TEXTS[][2] = {
     {"Reactive Water", "Waves around what moves in the water, and what lies under bent by them. Needs Surface Detail."},
@@ -559,6 +598,7 @@ constexpr Row DISPLAY_ROWS[] = {
     {S_CAP, T_CAP, H_CAP},                   {S_SCALE, T_SCALE, H_SCALE},                       {S_ASPECT, T_ASPECT, H_ASPECT},
     {S_FIT, T_FIT, H_FIT},                   {S_HUD, T_HUD, H_HUD},                             {S_FOV, T_FOV, H_FOV},                             {S_LOD, T_LOD, H_LOD},
     {S_MIPS, T_MIPS, H_MIPS}, {S_DETAIL_LAYERS, T_DETAIL, H_DETAIL}, {S_GRID_MENUS, T_GRID_MENUS, H_GRID_MENUS},
+    {S_FOCUS_PAUSE, T_FOCUS, H_FOCUS}, {S_GAME_SPEED, T_SPEED, H_SPEED},
 };
 // The Graphics page (1): the switch, the preset, then the additions (the light, the surfaces, the particles). With Graphics:
 // Original only the switch is shown
@@ -669,7 +709,7 @@ struct State : PageState {
 // orig: (none) — enhancement: the number of values of a setting
 uint32_t value_count(Setting s) {
     switch (s) {
-        case S_FUR: case S_PIXEL_LIGHT: case S_REACTIVE_WATER: case S_GRID_MENUS: case S_DETAIL_LAYERS: case S_DISPLAY: case S_FIT: case S_VSYNC: case S_MIPS: case S_GFX: return 2;
+        case S_FUR: case S_PIXEL_LIGHT: case S_FOCUS_PAUSE: case S_REACTIVE_WATER: case S_GRID_MENUS: case S_DETAIL_LAYERS: case S_DISPLAY: case S_FIT: case S_VSYNC: case S_MIPS: case S_GFX: return 2;
         case S_RENDERER:  // OpenGL, Vulkan, DirectX 12 (Windows)
 #if defined(RAC1_HAVE_D3D12)
             return 3;
@@ -683,6 +723,7 @@ uint32_t value_count(Setting s) {
         case S_SHADOW_DIST: return 4;  // Off, the game's (its point lights per pixel), all (the automatic emitters too)
         case S_WINDOW: return SIZE_COUNT + 1;  // (the last: the current size, when not in the list)
         case S_SCALE: return sizeof(SCALES) / sizeof(int);
+        case S_GAME_SPEED: return sizeof(SPEEDS) / sizeof(int);
         case S_ASPECT: return 3;
         case S_HUD: return 5;  // 4:3 (the original), 16:9, 21:9, 32:9, the view's width
         case S_LOD: return sizeof(LODS) / sizeof(int);
@@ -956,6 +997,8 @@ bool prefs_read(const std::filesystem::path& path) {
         else if (std::strcmp(key, "ambient_occlusion") == 0 && a >= 0 && a < 11) gs_.value[S_AO] = a;
         else if (std::strcmp(key, "detail_layers") == 0) gs_.value[S_DETAIL_LAYERS] = a == 1;
         else if (std::strcmp(key, "grid_menus") == 0) gs_.value[S_GRID_MENUS] = a != 0;  // (Advanced's grid_menus row until 2026-12-20: that file's key is ignored now, so the row starts on)
+        else if (std::strcmp(key, "focus_pause") == 0) gs_.value[S_FOCUS_PAUSE] = a == 1;
+        else if (std::strcmp(key, "game_speed") == 0) gs_.value[S_GAME_SPEED] = nearest(SPEEDS, a);
         else if (std::strcmp(key, "texture_detail") == 0) gs_.value[S_MIPS] = a != 0;  // (0 full, 1 original)
         else if (std::strcmp(key, "sun_rays") == 0 && a >= 0 && a < 3) gs_.value[S_SUN_RAYS] = a == 0 ? 0 : a + 1;  // (until 0.4.x: Off, Low, High - Low is Medium now)
         else if (std::strcmp(key, "sun_rays_quality") == 0 && a >= 0 && a < 4) gs_.value[S_SUN_RAYS] = a;
@@ -1036,13 +1079,13 @@ void prefs_write() {
     {
         const int* v = gs_.value;
         static constexpr const char* kFormat =
-            "display %d\nmonitor %s\nwindow %d %d\nrender_scale %d\naspect %d\nfit %d\nlod %d\nfov %d\nvsync %d\nfps_cap %d\nlighting %d\ndynamic_shadows %d\nlamp_shadows %d\nsecondary_lights %d\nshadow_distance %d\nambient_occlusion %d\ntexture_detail %d\nshadow_strength %d\nsun_rays_quality %d\nao_intensity %d\nambient_particles %d\nhud %d\nrenderer %s\nrenderer_set %d\nsurface_detail %d\ngrass %d\nwater_reflections %d\ngraphics %d\nlighting_quality %d\ndetail_layers %d\ngrid_menus %d\nratchet_fur %d\npixel_lighting %d\nreactive_water %d\n";
+            "display %d\nmonitor %s\nwindow %d %d\nrender_scale %d\naspect %d\nfit %d\nlod %d\nfov %d\nvsync %d\nfps_cap %d\nlighting %d\ndynamic_shadows %d\nlamp_shadows %d\nsecondary_lights %d\nshadow_distance %d\nambient_occlusion %d\ntexture_detail %d\nshadow_strength %d\nsun_rays_quality %d\nao_intensity %d\nambient_particles %d\nhud %d\nrenderer %s\nrenderer_set %d\nsurface_detail %d\ngrass %d\nwater_reflections %d\ngraphics %d\nlighting_quality %d\ndetail_layers %d\ngrid_menus %d\nratchet_fur %d\npixel_lighting %d\nfocus_pause %d\ngame_speed %d\nreactive_water %d\n";
         // (`lighting` as the versions before the switch read it: 0 Original, 1..3 Low..High; Lighting: Original their Original)
         const int old_lighting = v[S_GFX] != 0 && v[S_LIGHTING] != LIGHTING_ORIGINAL ? v[S_LIGHTING] + 1 : 0;
         auto format = [&](char* out, size_t n) {
             return std::snprintf(out, n, kFormat, v[S_DISPLAY], gs_.monitor_name.c_str(), gs_.win_w, gs_.win_h, SCALES[v[S_SCALE]], v[S_ASPECT], v[S_FIT], v[S_LOD], FOVS[v[S_FOV]], v[S_VSYNC], CAPS[v[S_CAP]], old_lighting, v[S_DYN_SHADOWS] != 0 ? 1 : 0, v[S_DYN_SHADOWS] == 2 ? 1 : 0,
                      v[S_SEC_LIGHTS], v[S_SHADOW_DIST], v[S_AO], v[S_MIPS], SHADOW_STRS[v[S_SHADOW_STR]], v[S_SUN_RAYS], AO_STRS[v[S_AO_STR]], v[S_PARTICLES], v[S_HUD], gs_.renderer_auto ? "auto" : v[S_RENDERER] == 2 ? "d3d12" : v[S_RENDERER] != 0 ? "vulkan" : "opengl", gs_.renderer_set ? 1 : 0, v[S_SURFACE], v[S_GRASS], v[S_WREFL],
-                     v[S_GFX], v[S_LIGHTING], v[S_DETAIL_LAYERS], v[S_GRID_MENUS], v[S_FUR], v[S_PIXEL_LIGHT], v[S_REACTIVE_WATER]);
+                     v[S_GFX], v[S_LIGHTING], v[S_DETAIL_LAYERS], v[S_GRID_MENUS], v[S_FUR], v[S_PIXEL_LIGHT], v[S_FOCUS_PAUSE], SPEEDS[v[S_GAME_SPEED]], v[S_REACTIVE_WATER]);
         };
         // (through a temporary file: a crash or a full disk never leaves the preferences half written)
         const int len = format(nullptr, 0);
@@ -1195,6 +1238,7 @@ std::string value_text(Setting s) {
         case S_MONITOR: return v >= 0 && static_cast<size_t>(v) < gs_.monitors.size() ? gs_.monitors[v] : std::string("?");
         case S_WINDOW: std::snprintf(b, sizeof b, "%d x %d", gs_.win_w, gs_.win_h); return b;
         case S_SCALE: std::snprintf(b, sizeof b, "x%d.%02d", SCALES[v] / 100, SCALES[v] % 100); return b;  // (the font's '%' is a button)
+        case S_GAME_SPEED: std::snprintf(b, sizeof b, "x%d.%02d", SPEEDS[v] / 100, SPEEDS[v] % 100); return b;
         case S_ASPECT: return t[v == 0 ? T_43 : v == 1 ? T_169 : T_FILL];
         case S_FIT: return t[v != 0 ? T_STRETCH : T_BARS];
         case S_HUD: return t[v == 0 ? T_43 : v == 1 ? T_169 : v == 2 ? T_219 : v == 3 ? T_329 : T_HUD_FIT];
@@ -1205,7 +1249,7 @@ std::string value_text(Setting s) {
             const int p = preset_of(gs_.value);
             return t[p >= PRESET_COUNT ? T_CUSTOM : T_LOW + p];
         }
-        case S_FUR: case S_PIXEL_LIGHT: case S_REACTIVE_WATER: case S_GRID_MENUS: case S_DETAIL_LAYERS: return t[v != 0 ? T_ON : T_OFF];
+        case S_FUR: case S_PIXEL_LIGHT: case S_FOCUS_PAUSE: case S_REACTIVE_WATER: case S_GRID_MENUS: case S_DETAIL_LAYERS: return t[v != 0 ? T_ON : T_OFF];
         case S_DYN_SHADOWS: return t[v == 0 ? T_OFF : v == 1 ? T_ON : T_FULL];
         case S_SEC_LIGHTS: return t[v == 0 ? T_OFF : v == 1 ? T_SEC_GAME : T_SEC_ALL];
         case S_SHADOW_DIST: return t[T_LOW + v];
@@ -1467,6 +1511,18 @@ bool graphics_grid_menus() {
 }
 
 // orig: (none) — enhancement (graphics.h)
+bool graphics_focus_pause() {
+    graphics_load();
+    return gs_.value[S_FOCUS_PAUSE] != 0;
+}
+
+// orig: (none) — enhancement (graphics.h)
+int graphics_game_speed() {
+    graphics_load();
+    return SPEEDS[gs_.value[S_GAME_SPEED]];
+}
+
+// orig: (none) — enhancement (graphics.h)
 void graphics_load() {
     if (gs_.loaded) return;
     gs_.loaded = true;
@@ -1546,6 +1602,8 @@ static std::string graphics_label(int32_t key) {
     if (key == H_FUR && !fur::available()) return FUR_NOT_HERE[lang];
     if (key == T_FUR || key == H_FUR) return FUR_TEXTS[lang][key == H_FUR];
     if (key == T_PIXEL || key == H_PIXEL) return PIXEL_TEXTS[lang][key == H_PIXEL];
+    if (key == T_SPEED || key == H_SPEED) return SPEED_TEXTS[lang][key == H_SPEED];
+    if (key == T_FOCUS || key == H_FOCUS) return FOCUS_TEXTS[lang][key == H_FOCUS];
     if (key == T_WATER || key == H_WATER) return WATER_TEXTS[lang][key == H_WATER];
     if (key == T_DETAIL || key == H_DETAIL) return DETAIL_TEXTS[lang][key == H_DETAIL];
     if (key == H_RENDERER) return renderer_help();
@@ -1619,6 +1677,16 @@ uint32_t graphics_text(int32_t id) {
         const bool help = id == TEXT_FIRST + H_PIXEL;
         ee_put_text(help ? PIXEL_HELP : PIXEL_NAME, graphics_label(id - TEXT_FIRST), help ? STRING_SIZE : 0x40);
         return help ? PIXEL_HELP : PIXEL_NAME;
+    }
+    if (id == TEXT_FIRST + T_FOCUS || id == TEXT_FIRST + H_FOCUS) {  // (as those)
+        const bool help = id == TEXT_FIRST + H_FOCUS;
+        ee_put_text(help ? FOCUS_HELP : FOCUS_NAME, graphics_label(id - TEXT_FIRST), help ? STRING_SIZE : 0x40);
+        return help ? FOCUS_HELP : FOCUS_NAME;
+    }
+    if (id == TEXT_FIRST + T_SPEED || id == TEXT_FIRST + H_SPEED) {
+        const bool help = id == TEXT_FIRST + H_SPEED;
+        ee_put_text(help ? SPEED_HELP : SPEED_NAME, graphics_label(id - TEXT_FIRST), help ? STRING_SIZE : 0x40);
+        return help ? SPEED_HELP : SPEED_NAME;
     }
     if (id == TEXT_FIRST + T_WATER || id == TEXT_FIRST + H_WATER) {  // (as those)
         const bool help = id == TEXT_FIRST + H_WATER;
