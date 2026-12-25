@@ -117,8 +117,8 @@ def invite(args, name, mode):
     for o in options:  # (what each player sees: the question, then the count)
         o.update(WINDOW="1280x720", SHOTS="3600,3660,3720,3780,3840,3880,3920,3960,4100,4300")
     if "none" not in name:
-        # (Shared: the room is formed later on one machine than on the other, so the question comes later there)
-        options[1 - asker]["SIM_EXTRA"] = f"{4150 if mode == 'shared' else 3900}+4:se+{'o' if 'declined' in name else 'x'}"
+        # (Shared: the room is formed at another frame on each machine, so the question comes later on one: answered twice)
+        options[1 - asker]["SIM_EXTRA"] = ";".join(f"{at}+4:se+{'o' if 'declined' in name else 'x'}" for at in ((3900, 4150) if mode == "shared" else (3900,)))
     logs = run(args, name, mode, options, end=5000)
     a, b = asker + 1, 2 - asker
     if "declined" in name or "none" in name:
