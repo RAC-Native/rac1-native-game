@@ -141,6 +141,7 @@
 #include <game/render/mrp_scene.h>
 #include <game/render/mrp_lighting.h>
 #include <game/render/mrp_particles.h>
+#include <game/render/mrp_fxaa.h>
 #include <game/render/mrp_reflect.h>
 #include <game/render/mrp_rt.h>
 #include <game/render/mrp_moby_renderer.h>
@@ -5354,6 +5355,10 @@ int main(int argc, char** argv) {
                     mrp_fx_draw_surfaces(cf, w, h, &sv, pre_moby);
                 }
                 if (world_3d && g_ambient_particles > 0) mrp_particles_draw(fd.frame);  // (our ambient particles: nothing unless asked)
+                if (world_3d && rac1::graphics_fxaa()) {  // (Options > Display > Anti-Aliasing: on the 3D's own pixels, before the effects and the 2D)
+                    RAC1_PROF_ZONE(kFxaa);
+                    mrp_fxaa_pass(g_scaled_scene.on ? g_scaled_scene.scaled(gv) : gv);
+                }
                 if (g_scaled_scene.on) {  // the scaled 3D on the window; the effects and the 2D drawn over it at the window's resolution
                     RAC1_PROF_ZONE(kScaleResolve);
                     g_scaled_scene.end(w, h);

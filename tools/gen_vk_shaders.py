@@ -1196,6 +1196,17 @@ layout(push_constant) uniform Push {
 };
 """ + LOOK["kRaysAddBody"]
 
+MRP_FXAA_FS = """#version 450
+layout(location = 0) in vec2 vUv;
+layout(location = 0) out vec4 FragColor;
+layout(set = 0, binding = 0) uniform sampler2D uColor;
+layout(push_constant) uniform Push {
+    vec2 uTexel;
+};
+""" + LOOK["kFxaaBody"] + """
+void main() { FragColor = vec4(rac_look_fxaa(vUv, uTexel), 1.0); }
+"""
+
 MRP_PROBE_FS = """#version 450
 layout(location = 0) in vec2 vUv;
 layout(location = 0) out vec4 oCol;
@@ -2293,6 +2304,7 @@ SHADERS = [
     ("kMrpRaysBlurFs", "frag", MRP_RAYS_BLUR_FS),
     ("kMrpRaysSplitFs", "frag", MRP_RAYS_SPLIT_FS),
     ("kMrpRaysAddFs", "frag", MRP_RAYS_ADD_FS),
+    ("kMrpFxaaFs", "frag", MRP_FXAA_FS),
     ("kMrpProbeFs", "frag", MRP_PROBE_FS),
     ("kMrpPartVs", "vert", MRP_PART_VS),
     ("kMrpPartFs", "frag", MRP_PART_FS),

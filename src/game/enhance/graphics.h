@@ -54,6 +54,9 @@ bool graphics_focus_pause();
 // orig: (none) — enhancement: Options > Display > Game Speed (accessibility): the game's speed in play, in percent (100, the
 // default, down to 50). The host runs that many fewer game frames a second (orig_main.cpp); as above, the host's alone
 int graphics_game_speed();
+// orig: (none) — enhancement: Options > Display > Anti-Aliasing: FXAA over the 3D (render/mrp_fxaa.h), Off unless turned on. The
+// host's alone too. RAC1_FXAA=0 or 1 over it (testing)
+bool graphics_fxaa();
 // orig: (none) — enhancement: the window settings now, and a counter bumped each time the page
 // changes one of them (the host applies them when it changes)
 const GraphicsDisplay& graphics_display();

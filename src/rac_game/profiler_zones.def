@@ -98,6 +98,8 @@ RAC_PROF_STAGE(kRtBuild, "Ray tracing: top level", false, true, false, 30, 90, 2
 RAC_PROF_STAGE(kRtTrace, "Ray tracing: half-res trace", false, true, false, 60, 120, 230)
 // Options > Graphics > Grass: the grass shells over the tfrags
 RAC_PROF_STAGE(kGrass, "Grass shells", false, true, false, 120, 200, 60)
+// Options > Display > Anti-Aliasing: FXAA over the 3D
+RAC_PROF_STAGE(kFxaa, "FXAA", false, true, false, 110, 170, 220)
 // the render scale's buffer put on the window
 RAC_PROF_STAGE(kScaleResolve, "Render scale resolve", false, true, false, 130, 130, 200)
 // the MRP's 3D effects (particles ...), before and after the mobys

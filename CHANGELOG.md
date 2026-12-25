@@ -16,6 +16,8 @@ What changed in each release. Releases are source only: you build the game with 
   R&C 2 and 3. It never holds an online game or a lobby.
 - **Game Speed** (Options > Display, x1.00 by default): play slower, down to x0.50, as in R&C 2. The menus, the cutscenes, the movies
   and the loads stay at full speed, and the music and the voices keep their pitch. Not while playing online.
+- **Anti-Aliasing** (Options > Display, Off by default): FXAA smooths the jagged edges of the 3D world, as in R&C 2. The HUD, the
+  text and the menus stay sharp.
 - **A graphics preset keeps its name after an update**: settings saved at Low, Medium or High showed Custom when the new version's
   presets had gained a row. They now stay at that preset and get what it gained; settings changed by hand keep their picture.
 
