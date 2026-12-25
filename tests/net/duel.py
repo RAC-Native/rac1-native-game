@@ -82,7 +82,13 @@ def run(args, name, mode, peers, common=None, end=6000, binary=None):
 
 
 def duel_lines(log):
-    return [line for line in log.splitlines() if line.startswith("[duel]")]
+    out = []
+    for line in log.splitlines():
+        if re.search(r"member \d left|the game joined is over|the session ended", line):
+            break  # (a run's end: the machines do not leave together)
+        if line.startswith("[duel]"):
+            out.append(line)
+    return out
 
 
 def faults(logs, same=True):
