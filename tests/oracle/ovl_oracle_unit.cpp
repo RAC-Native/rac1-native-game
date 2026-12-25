@@ -4,7 +4,9 @@
 #include "ovl_oracle.h"
 
 #include <game/camera/cameras_state.h>
+#include <game/ovl/dev_271450.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/ovl/rocket.h>
 #include <game/ovl/particle_types_tr.h>
 #include <game/ovl/shared_fx_tr.h>
 #include <runtime/kernel/disc.h>
@@ -6595,6 +6597,44 @@ void batches_unit() {
             qrand(M);
             return Args{{OUT, M}, {rf(-3, 3)}};
         }, [](A a) { quat_axis_angle(VV(a.i[0]), VV(a.i[1]), a.f[0]); return uint64_t{0}; });
+        g_ignored_words.clear();
+        // These helpers also run on temporary vectors held by the caller.
+        auto operands = [] {
+            wfrand(M, 4, -10, 10);
+            wfrand(M2, 4, -10, 10);
+            const uint32_t dst[] = {OUT, M, M2};
+            return Args{{dst[ri(0, 2)], M, M2}, {rf(-2, 2)}};
+        };
+        check("clip_outcode", 0x001ff1b0, N * 3, Ret::Int32, [] { wfrand(M, 4, -10, 10); return Args{{M}, {}}; },
+              [](A a) { return ri32(clip_outcode(VV(a.i[0]))); });
+        check("vec3_lerp", 0x001ff2d8, N * 3, Ret::None, operands,
+              [](A a) { vec3_lerp(VV(a.i[0]), VV(a.i[1]), VV(a.i[2]), a.f[0]); return uint64_t{0}; });
+        check("vec4_scale", 0x001ff330, N * 3, Ret::None, operands,
+              [](A a) { vec4_scale(VV(a.i[0]), VV(a.i[1]), a.f[0]); return uint64_t{0}; });
+        check("vec4_mul", 0x001ff360, N * 3, Ret::None, operands,
+              [](A a) { vec4_mul(VV(a.i[0]), VV(a.i[1]), VV(a.i[2])); return uint64_t{0}; });
+
+        // The Devastator also uses the matrix operations on host values.
+        // Include both sources as destinations, and the in-place xyz forms.
+        check("rocket_1ffe20", 0x001ffe20, N * 3, Ret::None, [] {
+            wfrand(M, 16, -100, 100);
+            wfrand(M2, 16, -100, 100);
+            const uint32_t dst[] = {OUT, M, M2};
+            return Args{{dst[ri(0, 2)], M, M2}, {}};
+        }, [](A a) { rocket_1ffe20(a.i[0], a.i[1], a.i[2]); return uint64_t{0}; });
+        check("rocket_1ffd48", 0x001ffd48, N * 3, Ret::None, [] {
+            wfrand(M, 16, -100, 100);
+            return Args{{coin() ? OUT : M, M}, {rf(-2, 2)}};
+        }, [](A a) { rocket_1ffd48(a.i[0], a.i[1], a.f[0]); return uint64_t{0}; });
+        check("rocket_1ff2c0", 0x001ff2c0, N * 3, Ret::None, [] {
+            wfrand(M, 4, -100, 100);
+            wfrand(M2, 4, -100, 100);
+            return Args{{0, M, coin() ? M2 : M}, {}};
+        }, [](A a) { rocket_1ff2c0(a.i[0], a.i[1], a.i[2]); return uint64_t{0}; });
+        check("dev_271450_1ff318", 0x001ff318, N * 3, Ret::None, [] {
+            wfrand(M, 4, -100, 100);
+            return Args{{0, M}, {rf(-2, 2)}};
+        }, [](A a) { dev_271450_1ff318(a.i[0], a.i[1], a.f[0]); return uint64_t{0}; });
     }
 
     // ======== batch 62: the overlay's start-up tables (0x23d028)
