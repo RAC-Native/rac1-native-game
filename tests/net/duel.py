@@ -129,7 +129,13 @@ def weapon(args, name, mode):
     trials = ",".join(f"{by}:{item}:{how}@{far}" for item, how, far in WEAPONS[name] for by in (1, 2))
     n = trials.count(",") + 1
     logs = run(args, name, mode, [{}, {}], dict(FIGHT, **GIVE, MULTIHERO_DUEL_TRIALS=trials), end=3900 + 370 * n)
-    return logs, [] if logs[0].count("[duel] trial by=") == n else ["trials missing"]
+    lines = [line for line in logs[0].splitlines() if "[duel] trial by=" in line]
+    bad = [] if len(lines) == n else ["trials missing"]
+    for by in (1, 2):  # (at one distance at least each of the two is hurt by the other, and the shooter never)
+        lost = [tuple(map(int, line.split(": lost ")[1].split(",")[0].split())) for line in lines if f"by={by} " in line]
+        bad += [] if any(hurt[2 - by] for hurt in lost) else [f"player {by}'s never hurt the other"]
+        bad += [f"player {by} hurt himself"] if any(hurt[by - 1] for hurt in lost) else []
+    return logs, bad
 
 
 def score(args, name, mode):
