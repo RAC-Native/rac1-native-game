@@ -19,5 +19,7 @@ done
 # (ultimate ownertrust, 6: a key so trusted makes valid the keys it certified, as the local signature does)
 sed 's/:[0-9]*:$/:6:/' "$K/msys2-trusted" | gpg --homedir "$G.new" --batch --quiet --import-ownertrust
 gpg --homedir "$G.new" --batch --quiet --check-trustdb
+# (empty, as pacman-key leaves it: pacman looks for this name and warns without it, gpg keeps the keys in pubring.kbx)
+touch "$G.new/pubring.gpg"
 rm -rf "$G"
 mv "$G.new" "$G"

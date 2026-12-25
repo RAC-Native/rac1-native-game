@@ -136,6 +136,8 @@ function Update-Keyring {
     if ($LASTEXITCODE -ne 0) { Fail 'Preparing the keys that check the downloads failed.' }
 }
 if (-not (Test-Path (Join-Path $Msys 'etc\pacman.d\gnupg\pubring.kbx'))) { Update-Keyring }
+$ring = Join-Path $Msys 'etc\pacman.d\gnupg\pubring.gpg'  # (made by an older keyring.sh: "Public keyring not found", see there)
+if (-not (Test-Path $ring)) { New-Item -ItemType File $ring | Out-Null }
 
 # The first update, after the unpacking (until it succeeds once)
 if (-not (Test-Path $updated)) {
