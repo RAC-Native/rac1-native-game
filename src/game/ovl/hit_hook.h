@@ -8,4 +8,12 @@
 namespace rac1 {
 using HitHook = void (*)(uint32_t target, uint32_t kinds, float strength);
 inline HitHook g_hit_hook = nullptr;
+// The heroes a duel's weapons may find beside the one in place. Every hero's record carries the first hero's number (+0xac: a
+// copy), so the collision grid names only the hero in place and a query never met another: the attacks' queries (spheres, and
+// segments with a hit record or against everything) try these mobys too. None (no duel): one test of a zero.
+struct HitHeroes {
+    uint32_t moby[3] = {};
+    uint32_t count = 0;
+};
+inline HitHeroes g_hit_heroes;
 }  // namespace rac1

@@ -5775,6 +5775,10 @@ int players_other_in_form(int form) {
     }
     return 0;
 }
+uint32_t players_extra_moby(int number) {
+    const Player* p = player(number);
+    return p != nullptr && p->placed_now() && !p->gone ? p->moby : 0;
+}
 int players_hero_in_context(uint32_t moby) {
     const int in = g_frame_player != 0 ? g_frame_player : g.upd_player;
     if (moby == 0) return 0;

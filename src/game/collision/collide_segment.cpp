@@ -281,6 +281,7 @@ int32_t segment_collide_v(const Vec4& start, const Vec4& end, uint32_t flags, ui
     // the joint positions a primitive record reads through s0: while s0 is still the scratchpad and no moby_pose_matrices of
     // this query ran (a moby without joints in the selected set), the original reads the chunk buffers' words there
     bool posed = false;
+    const uint32_t heroes = rec != nullptr || (flags & ~0x10u) == 0 ? g_hit_heroes.count : 0;
     auto jword = [&](uint32_t a) { return !posed ? bufs.spr_word(a) : lwu(a); };
     auto jl3 = [&](uint32_t a) { return L3{u2f(jword(a)), u2f(jword(a + 4)), u2f(jword(a + 8))}; };
     for (uint32_t ce = SPR + 0x3800;; ce += 4) {
@@ -290,8 +291,10 @@ int32_t segment_collide_v(const Vec4& start, const Vec4& end, uint32_t flags, ui
         uint32_t id = (static_cast<uint32_t>(lhu(c)) << 5) + GRID + 0x4000;
         const uint32_t cend = id + static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(lbu(c + 2))) * 2);
         img.sw(ce, cend);
-        for (; id != cend; id += 2) {
-            const uint32_t m = (static_cast<uint32_t>(lhu(id)) << 8) + mobys;
+        for (uint32_t other = 0; id != cend || other != heroes;) {
+            uint32_t m;
+            if (id != cend) m = (static_cast<uint32_t>(lhu(id)) << 8) + mobys, id += 2;
+            else m = g_hit_heroes.moby[other++];  // (a duel's: hit_hook.h)
             if (m == ignore) continue;
             const L3 cm = l3(m);
             const float rr = qmul(lwc1(m + 0xc), lwc1(m + 0xc));

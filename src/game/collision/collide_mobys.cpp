@@ -122,8 +122,10 @@ int32_t mobys_in_sphere_v(const Vec4& pos, float radius, uint32_t flags, uint32_
     for (uint32_t y = y0;; ++y) {
         for (uint32_t x = x0;; ++x) {
             const CollGridCell cell = coll_grid_cell(GRID, x, y);
-            for (uint32_t id = cell.start; id != cell.end; id += 2) {
-                const uint32_t m = (static_cast<uint32_t>(lhu(id)) << 8) + mobys;
+            for (uint32_t id = cell.start, other = 0; id != cell.end || other != g_hit_heroes.count;) {
+                uint32_t m;
+                if (id != cell.end) m = (static_cast<uint32_t>(lhu(id)) << 8) + mobys, id += 2;
+                else m = g_hit_heroes.moby[other++];  // (a duel's: hit_hook.h)
                 if (m == ignore) continue;
                 // bounding spheres
                 const L3 c = l3(m);

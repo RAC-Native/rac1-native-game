@@ -37,9 +37,9 @@ std::array<uint32_t, kMax> answering{};  // Select + a button held since before 
 // mine, the Drone Device's drones, the Glove of Doom's agents (the hand's own mobys and the Visibomb are routed already)
 bool shot_class(int cls) { return cls == 0x131 || cls == 0x99 || cls == 0x79 || cls == 0x4a || cls == 479 || cls == 0xe6; }
 
-// testing: RAC1_MULTIHERO_DUEL_TRIALS=<by>:<item>:<how>@<distance>[/<health>][,...], on every machine alike. Once the fight is on, one trial
+// testing: RAC1_MULTIHERO_DUEL_TRIALS=<by>:<item>:<how>@<distance>[/<health>[/<side>]][,...], on every machine alike. Once the fight is on, one trial
 // after the other, kTrial ticks each, none begun while a player is down: both heroes put face to face at that distance where
-// player 1 stood, with that health (8), the item in
+// player 1 stood (the one hit <side> to the left), with that health (8), the item in
 // player <by>'s hand, his buttons pressed as <how> says (s: Square; o: Circle, pressed again and again; h: Circle held; j: Cross
 // then Square, the blow from above; n: nothing). A "[duel] trial" line each: the nanotech each player lost, the hits that counted
 struct Trial {
@@ -47,6 +47,7 @@ struct Trial {
     char how = 0;
     float distance = 0.0f;
     int health = 8;
+    float side = 0.0f;
 };
 constexpr uint32_t kTrial = 360, kTrialFire = 80;
 std::vector<Trial> trials;
@@ -61,7 +62,8 @@ void trial_place(const Trial& t) {
     for (int n = 1; n <= 2; ++n)
         players_run_as(n, [&] {
             const float yaw = trial_rot.z, away = n == t.by ? 0.0f : t.distance;
-            const Vec4 at{trial_at.x + std::cos(yaw) * away, trial_at.y + std::sin(yaw) * away, trial_at.z + 0.1f, 1.0f};
+            const float aside = n == t.by ? 0.0f : t.side;
+            const Vec4 at{trial_at.x + std::cos(yaw) * away - std::sin(yaw) * aside, trial_at.y + std::sin(yaw) * away + std::cos(yaw) * aside, trial_at.z + 0.1f, 1.0f};
             const float turned = n == t.by ? yaw : yaw > 0.0f ? yaw - 3.14159265f : yaw + 3.14159265f;
             const float words[8] = {at.x, at.y, at.z, at.w, 0.0f, 0.0f, turned, 0.0f};
             for (uint32_t k = 0; k < 8; ++k) swc1(f + 4 * k, words[k]);
@@ -79,7 +81,7 @@ void trial_step() {
         const char* p = std::getenv("RAC1_MULTIHERO_DUEL_TRIALS");
         while (p != nullptr) {
             Trial t;
-            if (std::sscanf(p, "%d:%i:%c@%f/%d", &t.by, &t.item, &t.how, &t.distance, &t.health) < 4 || t.by < 1 || t.by > 2) break;
+            if (std::sscanf(p, "%d:%i:%c@%f/%d/%f", &t.by, &t.item, &t.how, &t.distance, &t.health, &t.side) < 4 || t.by < 1 || t.by > 2) break;
             trials.push_back(t);
             p = std::strchr(p, ',');
             if (p != nullptr) ++p;
@@ -132,7 +134,12 @@ void on_hit(uint32_t target, uint32_t kinds, float strength) {
     // (one blow touches with several spheres and over several frames: the strongest counts, once)
     if (const uint32_t d = damage_of(strength); d > hurt[on - 1]) hurt[on - 1] = d, hurt_by[on - 1] = static_cast<uint32_t>(by);
 }
-void hook_update() { g_hit_hook = rules.fighting() ? on_hit : nullptr; }
+void hook_update() {
+    g_hit_hook = rules.fighting() ? on_hit : nullptr;
+    g_hit_heroes = {};
+    for (int n = 2; n <= kMax && rules.fighting(); ++n)
+        if (const uint32_t m = players_extra_moby(n)) g_hit_heroes.moby[g_hit_heroes.count++] = m;
+}
 void clear() {
     rules.stop();
     shots.clear();
@@ -258,6 +265,7 @@ int route(uint32_t m, int cls) {
 }
 int claim(uint32_t m, int cls, int player) {
     if (rules.fighting() && shot_class(cls) && shots.size() < kMostShots) {
+        if (trial_on()) std::printf("[duel] trial tick %u: shot %08x class %d state %u is player %d's\n", trial_tick, m, cls, lbu(m + 0x20), player);
         std::erase_if(shots, [m](const Shot& s) { return s.moby == m; });
         shots.push_back({m, uint32_t(cls), uint32_t(player), tick});
     }

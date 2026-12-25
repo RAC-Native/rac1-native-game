@@ -58,7 +58,7 @@ def run(args, name, mode, peers, common=None, end=6000, binary=None):
             opts = dict(HEADLESS=1, NO_AUDIO=1, NO_MOVIES=1, AUDIO_DEVICE="null", WINDOW="640x360", ASSETS=args.assets, FRAMES=end, ADVANCED=1,
                         GOTO="1@100", SIM_INPUT="shipskip", NET_SERVER="", NET_PUNCH=0, NET_PORTMAP=0, TEST_SESSION_SLOT=-1,
                         MEMCARD_DIR=d / "card", SAVES_DIR=d / "saves", SESSION_MEM=1, NET_TEST_PORT=udp, NET_NAME=f"peer{i}",
-                        MP_PAGE_SCRIPT=f"{script},{leave}:leave", **{**(common or {}), **own})
+                        MP_PAGE_SCRIPT=f"{script},{leave}:leave") | (common or {}) | own
             env.update({f"RAC1_{k}": str(v) for k, v in opts.items()})
             log = (d / "log").open("w")
             procs.append((subprocess.Popen([str(binary or args.game), "--debug-tools"], cwd=d, env=env, stdout=log, stderr=log), d))
