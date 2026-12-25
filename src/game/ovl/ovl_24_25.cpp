@@ -346,12 +346,7 @@ void vec4_lerp(uint32_t dst, uint32_t a, uint32_t b, float t) { vec4_lerp_v(V(ds
 
 // orig: 0x0025bfe0 — pack four 0..1 floats as RGBA8 (x255, truncated).
 uint32_t rgba_pack(float r, float g, float b, float a) {
-    constexpr float K = 255.0f;  // 0x437f0000
-    const uint32_t cr = static_cast<uint32_t>(float_to_int(r * K)) & 0xffu;
-    const uint32_t cg = static_cast<uint32_t>(float_to_int(g * K)) & 0xffu;
-    const uint32_t cb = static_cast<uint32_t>(float_to_int(b * K)) & 0xffu;
-    const uint32_t ca = static_cast<uint32_t>(float_to_int(a * K));
-    return cr | (cg << 8) | (cb << 16) | (ca << 24);
+    return math::rgba_pack(r, g, b, a);
 }
 
 // orig: 0x0024f0e8 — unlink *slot from the moby's list (+0x60, next at +0x1c), clear the

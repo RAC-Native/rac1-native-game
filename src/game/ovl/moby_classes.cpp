@@ -3068,19 +3068,13 @@ uint32_t enemy_physics(uint32_t m, uint32_t p) {
 // Swaps the words *a / *b (mask 1), *b / *c (2), *c / *a (4), in that order.
 // orig: 0x0025c088
 void swap3_by_mask(uint32_t& a, uint32_t& b, uint32_t& c, uint32_t mask) {
-    if ((mask & 1u) != 0) std::swap(a, b);
-    if ((mask & 2u) != 0) std::swap(b, c);
-    if ((mask & 4u) != 0) std::swap(c, a);
+    math::swap3_by_mask(a, b, c, mask);
 }
 
 // A colour 0xaabbggrr with its r / g / b channels swapped by `mask` (0x25c088).
 // orig: 0x0025c0e8
 uint32_t color_swap_channels(uint32_t col, uint32_t mask) {
-    if (mask == 0) return col;
-    uint32_t r = col & 0xffu, g = (col & 0xff00u) >> 8, b = (col >> 16) & 0xffu;
-    const uint32_t a = col >> 24;
-    swap3_by_mask(r, g, b, mask);
-    return (a << 24) | (b << 16) | (g << 8) | r;
+    return math::color_swap_channels(col, mask);
 }
 
 // Spawns an effect moby (class 0x27f) at `pos` from the effect description `def` (its
