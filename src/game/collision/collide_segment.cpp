@@ -547,7 +547,7 @@ int32_t segment_collide_v(const Vec4& start, const Vec4& end, uint32_t flags, ui
     coll_hit_mirror(out, kHitMoby | kHitFlags | kHitPoint | kHitNormal | kHitTri);  // (+0x30 as it was: segment_collide leaves it)
     g_vu = VuContact{v25, v26, v27, v28, v29};
     if (s5 == 0 || rec == nullptr || (lhu(s5 + 0x34) & 0x4000) == 0) return 1;
-    if (g_hit_hook) g_hit_hook(s5, rec[5], std::bit_cast<float>(rec[7]));
+    if (g_hit_hook && g_hit_hook(s5, rec[5], std::bit_cast<float>(rec[7]))) return 1;
     const uint32_t next = lwu(OUTB + 0x14);
     const int32_t old = static_cast<int8_t>(lbu(s5 + 0xa4));
     if (old >= 0) {

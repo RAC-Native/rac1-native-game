@@ -127,14 +127,15 @@ void trial_input(int n, uint8_t* packet) {
     }
 }
 
-void on_hit(uint32_t target, uint32_t kinds, float strength) {
-    if (!rules.fighting() || !(kinds & kPlayerHits) || (kinds & kHurtsHero)) return;
+bool on_hit(uint32_t target, uint32_t kinds, float strength) {
+    if (!rules.fighting() || !(kinds & kPlayerHits) || (kinds & kHurtsHero)) return false;
     const int by = race::actor(), on = players_hero_in_context(target);
     if (on != 0 && trial_on())
         std::printf("[duel] trial tick %u: player %d touches player %d, kinds %08x strength %.2f\n", trial_tick, by, on, kinds, strength);
-    if (on == 0 || !rules.hit(by, on)) return;
+    if (on == 0 || !rules.hit(by, on)) return on != 0;
     // (one blow touches with several spheres and over several frames: the strongest counts, once)
     if (const uint32_t d = damage_of(strength); d > hurt[on - 1]) hurt[on - 1] = d, hurt_by[on - 1] = static_cast<uint32_t>(by);
+    return true;
 }
 void hook_update() {
     g_hit_hook = rules.fighting() ? on_hit : nullptr;
