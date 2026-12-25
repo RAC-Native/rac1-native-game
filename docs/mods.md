@@ -14,7 +14,8 @@ This page has five parts:
 5. [Reference](#reference): the folder, the manifest, the load order, the disc files, the textures, the dump.
 
 The code: `runtime/kernel/mods.cpp` (the folder, the manifests, the disc files), `src/game/render/texture_mods.cpp`
-(the textures and the dump), `src/game/enhance/mods_menu.cpp` (Options > Mods).
+(the textures and the dump), `src/game/enhance/mods_menu.cpp` (Options > Mods). The choices' file and the page's rows,
+words and presses are the engine's, the same for every game: `rac::mods` (`engine/docs/mods-menu.md`).
 
 ## Making a mod
 
