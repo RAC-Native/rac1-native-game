@@ -157,6 +157,8 @@ int main() {
             REQUIRE(pending.empty());
         }
     }
+    for (int32_t level = 0; level < 19; ++level) REQUIRE(level_exists(level));
+    for (int32_t level : {-1, 19, 20, 0x7fffffff, INT32_MIN}) REQUIRE(!level_exists(level));
     std::printf("1000 cycles, %d committed, %d reasoned aborts, %llu actions\n", commits, aborts,
                 static_cast<unsigned long long>(cursor));
 }

@@ -158,6 +158,7 @@ RAC1_MP_TXT(kCmdNotNow, "Not now: wait for the scene to end", "Pas maintenant : 
 RAC1_MP_TXT(kCmdReloaded, "%s reloaded the planet", "%s a rechargé la planète", "%s hat den Planeten neu geladen", "%s ha recargado el planeta", "%s ha ricaricato il pianeta")
 RAC1_MP_TXT(kCmdHelpDuel, "fight the others here, or stop", "affronter les autres, ou arrêter", "gegen die anderen, oder Ende", "luchar con los demás, o parar", "sfida gli altri qui, o smetti")
 RAC1_MP_TXT(kCmdNoRival, "Nobody here to duel now", "Personne à affronter ici", "Hier ist gerade kein Gegner", "No hay rival aquí ahora", "Nessuno da sfidare qui, ora")
+RAC1_MP_TXT(kCmdOldRival, "A player's version has no duels", "La version d'un joueur n'a pas de duels", "Die Version eines Spielers kennt keine Duelle", "La versión de un jugador no tiene duelos", "La versione di un giocatore non ha i duelli")
 // the on-screen keyboard
 RAC1_MP_TXT(kKeysCode, "Code", "Code", "Code", "Codigo", "Codice")
 RAC1_MP_TXT(kKeysAddress, "Address", "Adresse", "Adresse", "Direccion", "Indirizzo")
@@ -253,3 +254,6 @@ RAC1_MP_TXT(kOtherDisc, "Other disc", "Autre disque", "Andere Disc", "Otro disco
 RAC1_MP_TXT(kRowHostYou, "Host %s, you %s", "Hôte %s, vous %s", "Host %s, du %s", "Anfitrión %s, tú %s", "Host %s, tu %s")
 RAC1_MP_TXT(kNoMods, "no mods", "sans mods", "ohne Mods", "sin mods", "senza mod")
 RAC1_MP_TXT(kWithMods, "mods", "mods", "Mods", "mods", "mod")
+RAC1_MP_TXT(kByAddress, "Allow Joining by Address", "Autoriser l'accès par adresse", "Beitritt per Adresse erlauben", "Permitir unirse por dirección", "Permetti accesso con indirizzo")
+RAC1_MP_TXT(kByAddressHelp, "Lets anyone on the internet who knows your address join your game without a code. Off: they need the code. Your home network always works.", "Toute personne sur internet qui connaît votre adresse peut rejoindre votre partie sans code. Désactivé : il faut le code. Votre réseau local fonctionne toujours.", "Jeder im Internet, der deine Adresse kennt, kann deinem Spiel ohne Code beitreten. Aus: Man braucht den Code. Dein Heimnetz funktioniert immer.", "Cualquiera en internet que conozca tu dirección puede unirse a tu partida sin código. Desactivado: hace falta el código. Tu red de casa funciona siempre.", "Chi conosce il tuo indirizzo può entrare da internet senza codice. Disattivata: serve il codice. La rete di casa funziona sempre.")
+RAC1_MP_TXT(kEndAskForCode, "No answer from that address. The host may take players with a code only: ask them for the code.", "Pas de réponse de cette adresse. L'hôte n'accepte peut-être que les joueurs avec un code : demandez-lui le code.", "Keine Antwort von dieser Adresse. Der Host lässt vielleicht nur Spieler mit Code herein: Frag nach dem Code.", "Esa dirección no responde. Puede que el anfitrión solo admita jugadores con código: pídele el código.", "Nessuna risposta da quell'indirizzo. L'host potrebbe far entrare solo chi ha il codice: chiedigli il codice.")

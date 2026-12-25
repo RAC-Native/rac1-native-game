@@ -30,6 +30,8 @@ enum class SessionFix : uint8_t {
                    // drawing writes them from the camera it draws, this machine's own player's, and no update reads them; a
                    // player away from the others, a rejoin on the next planet, parted the hash, and the host gave its state
                    // again: four-player Co-op, 0.9.0 too)
+    kDuel,         // (25/12: not a fix, a duel (src/game/net/duel.h): offered only in a play whose machines all know it, and ended
+                   // at the tick one that does not joins. Without a duel the frames and the state sent are the released ones)
     kCount
 };
 struct SessionFixInfo {
@@ -40,6 +42,7 @@ inline constexpr SessionFixInfo kSessionFixes[] = {
     {"crate-settle", "89ff9d9b263e3795"},  // 0.9.0
     {"hud-sound", "89ff9d9b263e3795"},     // 0.9.0
     {"zones-local", "89ff9d9b263e3795"},   // 0.9.0
+    {"duel", "89ff9d9b263e3795"},          // 0.9.0
 };
 static_assert(sizeof kSessionFixes / sizeof kSessionFixes[0] == static_cast<int>(SessionFix::kCount));
 

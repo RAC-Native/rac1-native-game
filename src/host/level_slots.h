@@ -81,6 +81,12 @@ bool level_slots_travel(int32_t planet);
 // change to, -1 when no level mod on has that id
 int32_t level_slots_choose_id(const std::string& id);
 
+// orig: (none) — enhancement: online: which level mod's level is current, by a number every machine makes alike from its
+// level.id (0: the game's own level), and the level mod on with that number ("" none). A level mod's level has its base
+// level's number in the game's memory, so the number alone does not tell the two apart
+uint32_t level_slots_current_key();
+std::string level_slots_id_of_key(uint32_t key);
+
 // orig: (none) — enhancement: level_header_read wrote `level`'s header (0x13a4e0): a slot's, its ranges pointed into its window
 void level_slots_header_read(int32_t level);
 

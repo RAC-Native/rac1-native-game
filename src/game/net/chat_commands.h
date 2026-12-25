@@ -34,6 +34,7 @@ enum class Say : uint8_t {
     kReloaded,     // "%s reloaded the planet" (the asker's name), in every pane
     kHelpDuel,
     kNoRival,      // no other player here to duel (or a race on)
+    kOldRival,     // a machine here runs a version without duels
 };
 
 enum class Where : uint8_t { kLocal, kLockstep };
