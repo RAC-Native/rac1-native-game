@@ -643,6 +643,7 @@ The variables are read in `src/` and `runtime/` (search for `"RAC1_` to find the
 | `RAC1_TEXT_AUDIT` | set (any value) = on; default off | At the item-giving frame (RAC1_GIVE_FRAME), prints each item message the level's code asks for and whether the level's text table has it (`[textaudit]`, MISSING when it does not). |
 | `RAC1_TEXT_TRACE` | set (any value) = on; default off | Prints every text id the game asks for that the level's text table lacks, with the level and the frame (`[text] id ... missing`). |
 | `RAC1_TITLE_HOST` | 0 or 1; unset = the title scene is drawn through the normal chain (modern or faithful) | 1 draws the title screen's scene with the older host renderers instead; 0 forces the normal chain. |
+| `RAC1_TEST_UNFOCUSED` | `<frame>,<turns>`; default none | From that host frame, that many turns of the main loop count as without the window's focus, to test Options > Display > Pause on Focus Loss (`focus_pause 1` in graphics_options.txt; a headless run needs `RAC1_ADVANCED=1` to read it). |
 | `RAC1_TITLE_WAIT` | integer frames; default 60 | With a RAC1_SIM_INPUT title: script, how many frames after the title appears before Start is pressed. |
 | `RAC1_TWIN_ALONE` | number, 0 = off; default off | In a twin run, the mobys live at the twin's start (the hero's and the twin's aside) are not updated: the twin meets the hero alone in both runs. |
 | `RAC1_TWIN_AT` | `<x>,<y>,<z>`; default the native place | In a twin run's session, where the twin is spawned (the hero at the native run's place relative to it). |
