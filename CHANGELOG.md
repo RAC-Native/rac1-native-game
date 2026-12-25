@@ -3,6 +3,30 @@
 What changed in each release. Releases are source only: you build the game with `./setup.sh`
 (`setup.cmd` on Windows) from your own disc. Issue numbers refer to this repository's issues.
 
+## 0.9.2
+
+A small update. It protects your saves in two cases where they could be lost, and joining a game by address is now the
+host's choice: please update.
+
+### Saves
+- **Creating save data keeps the saves that are there.** When the first slot's file was missing, empty, cut short or could not be
+  read, the game said there was no save data and offered to create it, and saying yes reset all five slots. Now only the slots
+  without a save are made, and the others stay as they are.
+- **A save the game cannot read when it starts is never written over** (held by another program, no permission, or in a folder
+  that is a link): before, the slot looked empty and the next save replaced the good file. Now it is tried again when it is
+  needed, and until it can be read, saving there fails with the game's own message.
+
+### Multiplayer
+- **New setting: Allow Joining by Address** (Online, Settings), off by default. While it is off, a player on the internet needs your
+  game's code, or finds it in the list of games; typing your address alone no longer works. If friends join you by address
+  (a port opened by hand on your router), turn it on: the game remembers it. Codes, the list of games and your home network work as
+  before, whatever you choose. A player whose address gets no answer is told to ask for the code.
+
+### Setup
+- **Windows: a folder the game cannot be built in is refused at once**, before the tools are downloaded (#251): one with accents, or
+  with `&`, `^`, `;` or `[` in its path (`(`, `,` and `=` only when the path has no space). The message says what to change. An
+  apostrophe in the path works.
+
 ## 0.9.1
 
 A multiplayer update. 0.9.1 and 0.9.0 players can still play together: a game with a 0.9.0 player in it simply keeps

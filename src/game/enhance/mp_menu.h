@@ -83,6 +83,8 @@ struct MpMenuHooks {
     int32_t (*keys_frame)(uint32_t pressed, MpKeysView* out) = nullptr;
     // the Settings page (Online): its title (row -1, `name` alone) and rows 0..2, as keys_open's 1..3, with what each is now
     void (*settings_text)(int32_t row, char* name, char* help) = nullptr;
+    // the Settings page's row 3: Allow Joining by Address (rac-engine online.md 9.34). `set` 0 / 1 chooses, -1 only reads
+    int32_t (*by_address)(int32_t set) = nullptr;
     // the Online page's last row: a game opened from here is on the online list (1: anyone joins) or not (0: friends, with
     // its code). `set` 0 / 1 chooses, -1 only reads; -1 back: no online list here, no row
     int32_t (*listed)(int32_t set) = nullptr;

@@ -13,6 +13,10 @@ namespace rac1::mp::membership {
 using Bytes = std::vector<uint8_t>;
 using namespace rac::net;
 
+// A level number from another machine. The disc's levels are 0..18; a level mod's level goes by its base level's number
+// (host/level_slots.h). The game reads the level's sectors through a table with this number, so nothing else gets that far.
+inline bool level_exists(int32_t level) { return level >= 0 && level < 19; }
+
 // Five bits in the input record identify one of the next 24 actions.
 // Reliable messages and snapshots always use the full, monotonic cursor.
 inline uint8_t sequence(uint64_t cursor) { return cursor ? 1 + (cursor - 1) % 31 : 0; }

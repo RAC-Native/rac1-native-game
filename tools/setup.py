@@ -584,6 +584,12 @@ def check_system_macos():
 
 
 def check_system_windows():
+    # (tools/windows/toolchain.ps1 says the same before it downloads the tools: this is for a shell with its own)
+    bad = re.search(r"[&^;]" if " " in str(ROOT) else r"[&^;(,=]", str(ROOT))
+    if bad:
+        fail(f"The game's folder has a character the build tools cannot handle: {bad.group()}\n"
+             f"    {ROOT}\n"
+             f"  Move the game to a folder without it in its path, for example C:\\Games\\rac1-native, then run {SETUP_CMD} again.")
     # (#185: the build's tools live in the game's folder, .toolchain\msys64, and CMake's downloads cannot read their
     # certificates from a path with accents or other non-ASCII letters: "error adding trust anchors from file")
     if not str(ROOT).isascii():
