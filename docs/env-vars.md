@@ -5,7 +5,7 @@ total, in three groups.
 
 | Group | Count | Who it is for |
 |---|---|---|
-| [Player](#player-variables) | 34 | Settings a player may want to change: files, window, audio, the ISO |
+| [Player](#player-variables) | 37 | Settings a player may want to change: files, window, audio, the ISO |
 | [Debugging](#debugging-variables) | 399 | Developers: profilers, overlays, switching a renderer or an optimisation on or off to compare |
 | [Automated testing](#automated-testing-variables) | 166 | Scripted and headless runs: frame counts, screenshots, simulated input, self-checks |
 
@@ -42,6 +42,9 @@ The variables are read in `src/` and `runtime/` (search for `"RAC1_` to find the
 | `RAC1_AUDIO_PERIODS` | integer N; default 3 | Number of periods in the audio device's buffer; with RAC1_AUDIO_PERIOD_MS it sets the output latency and can be raised if sound crackles. |
 | `RAC1_AUDIO_PERIOD_MS` | integer milliseconds; default 10 | Length of one period of the audio device's buffer; raise it together with or instead of the period count if sound crackles. |
 | `RAC1_CONTROLS_FILE` | path; default $XDG_CONFIG_HOME/rac1-native/controls.txt, else ~/.config/rac1-native/controls.txt (%APPDATA%\rac1-native\controls.txt on Windows) | Overrides the location of the controls (key and pad bindings) file; in a headless run, setting it also makes control changes get saved there. |
+| `RAC1_CRASH_DIR` | directory path; default the `crash-reports` folder in the player's data folder (~/.local/share/rac1-native, %APPDATA%\rac1-native on Windows) | Where a crash writes its report (the engine's [docs/crash-reports.md](../engine/docs/crash-reports.md)). |
+| `RAC1_CRASH_MESSAGE` | 0 = off; default on in a player's window, off headless and in a test's run | The message a crash shows, with the place of its report. |
+| `RAC1_CRASH_TEST` | seconds; unset = off | The game crashes on purpose after that time, to try the report and the message. (`RAC1_CRASH_FILE` and `RAC1_CRASH_SHOWN` are the crash reports' own.) |
 | `RAC1_DEBUG_TOOLS` | 1 = on; default off (same as the --debug-tools option) | Enables the developer tools (debug menu, hand-move Ratchet, and the other RAC1_* switches that a windowed run otherwise ignores). |
 | `RAC1_DUALSENSE_BT` | 0 = off; default on | Windows: 0 leaves a DualSense on Bluetooth to DirectInput: the game neither reads its HID device nor sends it anything (no vibration, no adaptive triggers over Bluetooth). Turn the pad off and on first, if it was in use (#191). See [Input](input.md#vibration-the-dualsenses-triggers-and-light-bar). |
 | `RAC1_FPS_CAP` | integer frames per second, 0 = unlimited; default from Options > Display (a headless run is not paced unless this is greater than 0) | Overrides the frame-rate cap of the display settings; in a headless run it paces the run to that rate. |

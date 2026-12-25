@@ -101,6 +101,7 @@
 #include <host/mod_code.h>
 #include <host/edit_mode.h>
 #include <host/host_window.h>
+#include <rac/crash/crash.h>
 #include <host/host_gpu_watch.h>
 #include <game/enhance/controls.h>
 #include <game/enhance/graphics.h>
@@ -180,6 +181,7 @@ bool graphics_d3d12_chosen();   // (src/game/enhance/graphics.cpp)
 }
 #endif
 #include <runtime/vk/vk_shaders.h>
+#include <rac/crash/vulkan.h>
 #include <runtime/iop/snd989_iop.h>
 #include <game/enhance/voice_language.h>
 #include <runtime/iop/snd989_stream.h>
@@ -280,6 +282,7 @@ constexpr const char* PLAYER_ENV[] = {
     "RAC1_HD_TEXT",  // (0 keeps the disc sheets and the original Options masks)
     "RAC1_MODS", "RAC1_MODS_FILE",  // (0: every mod off; the Mods menu's choices file: docs/mods.md)
     "RAC1_PYTHON",  // (set by tools/setup.py for the setup mode: the Python it runs the overlay matcher with)
+    "RAC1_CRASH_MESSAGE", "RAC1_CRASH_DIR", "RAC1_CRASH_TEST", "RAC1_CRASH_FILE", "RAC1_CRASH_SHOWN",  // (the crash reports: host_window.h; the last two are their own)
     "RAC1_ASSETS",  // (the game's data elsewhere: src/io/asset_paths.h, docs/setup.md)
 };
 
@@ -3243,7 +3246,19 @@ static int g_argc = 0;
 static char** g_argv = nullptr;
 static bool g_restart_after_exit = false;
 
+// The driver stopped the graphics card: nothing more can be drawn. The next start is on OpenGL when the Renderer row chose the
+// renderer, and the player is told instead of being left with a frozen picture (not headless: a test's run goes on).
+static bool g_lost_marks = false, g_lost_ends = false;
+static void device_lost(const char* where) {
+    if (g_lost_marks) rac1::vk_safety::device_lost(where);
+    if (g_lost_ends) rac::crash::device_lost(where);
+}
+
 int main(int argc, char** argv) {
+    // (a crash: a report in a file and a message, no frozen fullscreen window: host_window.h)
+    bool played = !g_test_switches || g_debug_tools;  // (a player's window: not a test's run, nor a command's below)
+    for (int i = 1; i < argc; ++i) played = played && !rac1::save_cli::is_command(argv[i]) && std::strcmp(argv[i], "--setup") != 0 && std::strcmp(argv[i], "-s") != 0;
+    if (rac1::host_crash_start(played && std::getenv("RAC1_HEADLESS") == nullptr && std::getenv("RAC1_FRAMES") == nullptr)) return 0;
     g_argc = argc;  // (the restart: the game started again with these)
     g_argv = argv;
     // (Windows: the console's QuickEdit off - a click in the console window froze the game - and the timer at 1 ms;
@@ -3251,8 +3266,6 @@ int main(int argc, char** argv) {
     rac1::platform::process_begin();
     hi::set_game(hi::rac1_controls());
     std::atexit(rac1::platform::process_end);
-    // (a fatal error ends the process at once, its window out of the way: no frozen fullscreen window, host_window.h)
-    rac1::host_fatal_handlers_install();
     for (int i = 1; i < argc; ++i) {
         // the save converter (save_cli.h): run without the game, its status the process's
         if (rac1::save_cli::is_command(argv[i])) {
@@ -3301,6 +3314,7 @@ int main(int argc, char** argv) {
     int edit_port = 0;
     const bool edit = rac1::edit_mode::wanted(argc, argv, edit_port);
     if (edit && !rac1::edit_mode::start(edit_port)) return 1;
+    rac::crash::set(rac::crash::Field::kDisc, disc_boot_elf().c_str());
     // the game's own start (the boot module): by default in a window when no level is
     // asked for; RAC1_BOOT=0 / 1 decides
     bool boot = !headless && !level_asked;
@@ -3450,7 +3464,9 @@ int main(int argc, char** argv) {
         if (window != nullptr && (started || (rac1::vk::shaders::kAvailable ? rac1::vk::init(window, vsync0, headless)
                                                                              : rac1::vk::init_no_shaders()))) {
             if (!headless && fs_monitor == nullptr) host_window_on_monitor(window, rac1::graphics_display().monitor);
-            if (vk_by_row) rac1::vk::set_device_lost_hook(rac1::vk_safety::device_lost);
+            g_lost_marks = vk_by_row;
+            g_lost_ends = !headless;
+            rac1::vk::set_device_lost_hook(device_lost);
             if (vk_auto) std::printf("[renderer] auto: Vulkan (Options > Display > Renderer to choose)\n");
         } else {
 #if defined(__APPLE__)
@@ -3473,6 +3489,16 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "[renderer] OpenGL instead of Vulkan: %s\n", renderer_text.empty() ? "Vulkan could not start" : renderer_text.c_str());
     rac1::graphics_set_renderer_running(window != nullptr, renderer_why);
     if (window != nullptr) rac1::graphics_set_gpu_running(rac1::vk::device_name(), true);  // (OpenGL: below, once its context is up)
+    if (window != nullptr) {  // (the crash report's)
+        rac::crash::set(rac::crash::Field::kGpu, rac1::vk::device_name().c_str());
+#if defined(__APPLE__)
+        rac::crash::set(rac::crash::Field::kRenderer, "Metal");
+#else
+        const bool d3d12 = rac1::vk::backend() == rac1::vk::Backend::kD3D12;
+        rac::crash::set(rac::crash::Field::kRenderer, d3d12 ? "Direct3D 12" : "Vulkan");
+        if (!d3d12) rac::crash::set_vulkan_device(rac1::vk::physical_device());
+#endif
+    }
     const bool gl_host = window == nullptr;  // (the OpenGL renderer: the default)
     if (gl_host) {
         window = glfwCreateWindow(win_w0, win_h0, "Ratchet & Clank - original runtime", fs_monitor, nullptr);
@@ -3495,7 +3521,12 @@ int main(int argc, char** argv) {
         if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress))) { std::fprintf(stderr, "rac1-native: GL load failed\n"); return 1; }
         if (!ShaderManager::get().init()) { std::fprintf(stderr, "rac1-native: shaders failed\n"); return 1; }
         rac1::gl_draws_init();  // (the driver in the log; the multi-draws' single-draw path, issue #113)
-        if (const GLubyte* gl_name = glGetString(GL_RENDERER); gl_name != nullptr) rac1::graphics_set_gpu_running(reinterpret_cast<const char*>(gl_name), false);
+        if (const GLubyte* gl_name = glGetString(GL_RENDERER); gl_name != nullptr) {
+            rac1::graphics_set_gpu_running(reinterpret_cast<const char*>(gl_name), false);
+            rac::crash::set(rac::crash::Field::kGpu, reinterpret_cast<const char*>(gl_name));
+        }
+        rac::crash::set(rac::crash::Field::kRenderer, "OpenGL");
+        if (const GLubyte* v = glGetString(GL_VERSION); v != nullptr) rac::crash::set(rac::crash::Field::kDriver, reinterpret_cast<const char*>(v));
     }
     sample_prof_start();  // (testing: RAC1_SAMPLE_PROF=<file>, see sample_prof.h)
     g_use_gpu_rendering = true;
@@ -4170,6 +4201,7 @@ int main(int argc, char** argv) {
         if (overlap && !headless && rac1::g_split_views >= 2) rac1::mp::players_pads_presample();
 #endif
         auto game_frames = [&]() {
+            rac::crash::thread_start();  // (a stack overflow of the game thread reported too)
             rac1::snd989_rand_use_game();  // (the game's sound's random numbers: the game's sequence on whatever thread runs it)
             int prof_game = rac1::prof::begin(rac1::prof::kGameFrames);
             for (int k = 0; k < steps && running; ++k) {
@@ -4357,6 +4389,7 @@ int main(int argc, char** argv) {
                     vs0 = g_vsyncs;
                 }
                 ++frame;
+                rac::crash::set_level(lw(0x0015ed84));
                 rac1::progress::frame(lw(0x0015ed84), boot_active(), exiting);  // (the launcher's progress.json)
                 if (std::getenv("RAC1_CARD_LOG") != nullptr) {  // testing: the memory card's machines and screens as they change
                     uint32_t owned = 0;  // the items owned (0x13d4c0, 0x25 bytes) as a bit mask
@@ -6169,6 +6202,7 @@ int main(int argc, char** argv) {
             }
         }
     }
+    rac::crash::closing();
     pace_report();
     rac1::host_gpu_watch_stop();
     g_extrap.report(true);

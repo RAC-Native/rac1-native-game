@@ -67,7 +67,8 @@ game opens with OpenGL:
    (in the driver, the pipelines' making or the first frames); `vk_failed` is written when the GPU
    is lost (`VK_ERROR_DEVICE_LOST`, as on the UHD 620 of #113). Either one sends every start to
    OpenGL until the player chooses the Renderer row again, which removes both, so a start that
-   crashes is not tried again at every start. They count only for Vulkan chosen in the options or
+   crashes is not tried again at every start. A lost GPU also closes the game with a message that says so
+   (in a window; `src/host/host_window.h`). They count only for Vulkan chosen in the options or
    by auto (`RAC1_RENDERER=auto` too): `RAC1_RENDERER=vulkan` neither reads nor writes them, and a headless run uses them only with
    `RAC1_VK_MARKERS=1`. Not on macOS (Metal, the one renderer there).
 

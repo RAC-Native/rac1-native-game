@@ -27,6 +27,11 @@ What changed in each release. Releases are source only: you build the game with 
   on Linux when the sound server (PulseAudio, PipeWire) restarts. Quitting the game after the server went away no longer hangs.
 
 ### Setup and updates
+- **When the game crashes, it says so.** A window tells you that the game had to close and where the report is: a text file in
+  the `crash-reports` folder beside your saves, with the game's version, your graphics card and driver and where in the game it
+  happened. Attach it to an issue to help us fix it. Your user name is taken out, and nothing is ever sent.
+- **When the graphics driver stops, the game says so** and closes, instead of staying on a frozen picture. The next start is on
+  OpenGL, as before.
 - **The disc image can be gone**: with the image moved or deleted after the first setup, the setup, an update and the launcher's
   Repair no longer stop with an error (the game does not need it).
 - **A moved or copied game folder** builds again, from its own sources.
