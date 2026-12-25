@@ -1886,6 +1886,21 @@ void emis_in_hand() {
                             std::snprintf(lab, sizeof lab, "%s##matp%d", mp[i].name, i);
                             ch |= ImGui::SliderFloat(lab, &e.p[i], mp[i].lo, mp[i].hi, "%.2f");
                         }
+                    if (e.type == MAT_METAL && e.kind == 3 && e.px_rough < 0.0f) {  // (a "pixel" line has its own metal: no leather)
+                        bool hide = e.hide_rough >= 0.0f;
+                        if (ImGui::Checkbox("Leather##mathide", &hide)) {
+                            e.hide_rough = hide ? 0.42f : -1.0f;
+                            e.hide_strength = hide ? 1.2f : 0.0f;
+                            ch = true;
+                        }
+                        if (ImGui::IsItemHovered())
+                            ImGui::SetTooltip("The texture's dark, nearly colourless parts as leather and rubber, with Per-Pixel Lighting on; the rest stays this metal.\n"
+                                              "Saved as \"leather <roughness> <strength>\" at the end of the material line.");
+                        if (hide) {
+                            ch |= ImGui::SliderFloat("Leather roughness##mathide", &e.hide_rough, mp[0].lo, mp[0].hi, "%.2f");
+                            ch |= ImGui::SliderFloat("Leather strength##mathide", &e.hide_strength, mp[1].lo, mp[1].hi, "%.2f");
+                        }
+                    }
                     if (e.type != MAT_LAVA) {  // (a metal lamp with a lit bulb: the material and an emissive glow on the same texture)
                         const bool had = e.glow > 0.0f;
                         ch |= ImGui::SliderFloat("Glow##matglow", &e.glow, 0.0f, 4.0f, e.glow > 0.0f ? "%.2f" : "none");
