@@ -10,6 +10,7 @@
 #include <game/render/mrp_lod.h>
 #include <game/render/mrp_moby_renderer.h>
 #include <game/render/mrp_reflect.h>
+#include <game/render/mrp_waves.h>
 #include <game/render/mrp_rt.h>
 #include <game/render/mrp_world_renderer.h>
 #include <game/render/render_toggles.h>
@@ -1627,6 +1628,13 @@ bool build_vu7(const MrpChainFrame& gs, const gs::Primitive& p) {
             area += 0.5 * std::fabs((q[1].x - q[0].x) * (q[2].y - q[0].y) - (q[2].x - q[0].x) * (q[1].y - q[0].y));
         }
         for (uint32_t i = 0; i < b.n; ++i) zsum += std::isfinite(still_z[i]) ? still_z[i] : pre[i].wp[2];
+        if (mrp_waves_wants_water()) {  // (Reactive Water, mrp_waves.h: where the water stands, for what moves in it)
+            thread_local std::vector<float> xyz;
+            xyz.clear();
+            for (const auto& T : tris)
+                for (const uint32_t i : T) xyz.insert(xyz.end(), {pre[i].wp[0], pre[i].wp[1], std::isfinite(still_z[i]) ? still_z[i] : pre[i].wp[2]});
+            mrp_waves_note_water(b.tag & 0xffffu, xyz.data(), tris.size());
+        }
         mrp_reflect_note_water(still_flat ? still_z[0] : static_cast<float>(zsum / std::max<uint32_t>(b.n, 1u)), static_cast<float>(area), still_flat, box);
     }
     enum : uint8_t { kNone = 0, kStrip = 1, kFan = 2 };
@@ -1799,6 +1807,7 @@ void main() {
 // clamp per pixel - and, with the modern lighting, the sun's shadows, the point lights and the emissive surfaces
 const std::string kV7FsText = R"(#version 460 core
 #define SH_SPLIT 1
+#define RAC_LOOK_WAVES 1
 smooth in vec3 vStq;
 noperspective in vec4 vColor;
 flat in vec4 vFlat;
@@ -1890,6 +1899,7 @@ void main() {
             pm += clamp(o.rgb + dav, 0.0, 1.0) * ((1.0 - as) * sm_w_open);
             as += (1.0 - as) * sm_w_open;
         }
+        if (bk == 2u && wat) wv_over(pm, as);  /* (Reactive Water: less of what lies under at a flat angle, and that bent) */
         FragColor = vec4(pm, as);
         FragFactor = vec4(bk == 1u ? 1.0 : 1.0 - as);
     } else {
@@ -2153,6 +2163,7 @@ size_t mrp_fx_clear_caches() {
         g_e7.z_range.clear();
     }
     mrp_reflect_level_reset();  // (Water Reflections: the cube map made again)
+    mrp_waves_level_reset();    // (Reactive Water: flat)
     const size_t n = static_cast<size_t>(g_atlas.used + g_vk_atlas.used);
     if (g_atlas.tex != 0) glDeleteTextures(1, &g_atlas.tex);
     g_atlas = Atlas{};

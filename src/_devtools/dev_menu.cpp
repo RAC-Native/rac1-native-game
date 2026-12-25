@@ -40,6 +40,7 @@
 #include <game/enhance/graphics.h>
 #include <platform/gpu_select.h>
 #include <game/render/mrp_reflect.h>
+#include <game/render/mrp_waves.h>
 #include <game/render/mrp_lod.h>
 #include <game/net/players.h>
 #if defined(RAC1_NET_LOBBY)
@@ -1523,6 +1524,18 @@ void tab_enhancements() {
             if (combo("Planar view's resolution##en", &sv, scales, 3)) g_reflect_scale = sv + 2;
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Medium's mirrored view, a share of the 3D's size (this run only, not saved)");
         }
+    }
+    {
+        bool on = g_reactive_water != 0;
+        if (ImGui::Checkbox("Reactive water##en", &on)) g_reactive_water = on ? 1 : 0;
+    }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Waves on the water around what moves in it, from shots and explosions; what lies under bent through them.\nWith Surface Detail on.");
+    if (g_reactive_water != 0) {
+        int bodies = 0, triangles = 0;
+        float cpu = 0.0f;
+        mrp_waves_stats(&bodies, &triangles, &cpu);
+        ImGui::TextDisabled("  near the water: %d, its triangles: %d, waves %.2f ms", bodies, triangles, cpu);
     }
     {
         bool on = g_emissive != 0;

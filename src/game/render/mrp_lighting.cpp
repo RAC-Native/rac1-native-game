@@ -4,6 +4,7 @@
 #include <rac/look/glsl.h>  // (the occlusion's and the sun's rays' GLSL bodies: the engine's, docs/graphics.md G1)
 #include <game/render/mrp_fx.h>
 #include <game/render/mrp_reflect.h>
+#include <game/render/mrp_waves.h>
 
 #include <game/ovl/frame_stages.h>
 #include <game/ovl/ovl_common.h>
@@ -17,6 +18,7 @@
 #include <profiler/host_profiler.h>
 #include <rac/look/light_glsl.h>  // (the point lights and the materials: the engine's, docs/materials.md)
 #include <rac/look/material_glsl.h>
+#include <rac/look/water_glsl.h>
 #include <rac/look/material_table.h>
 #include "mrp_materials_glsl.inc"  // (the water's reflection)
 #include <runtime/kernel/ee_copy.h>
@@ -183,7 +185,7 @@ std::string mrp_shadow_fs() {
     // (the surface materials, docs/materials.md: the lighting's variants only)
     s += "#if defined(SH_POINTS) || defined(SH_SPLIT)\n";
     for (const char* part : {look::kMatCommon, look::kMatSky, look::kMatLight, look::kMatPicture, RAC1_WATER_REFL_FS, look::kMatShimmer, look::kLightPointsMoby,
-                             look::kMatRelief, look::kMatGrass, look::kMatSurface})
+                             look::kMatRelief, look::kMatGrass, RAC1_WAVES_FS, look::kMatWaves, look::kMatSurface})
         s += part;
     s += "#endif\n";
     return s;
@@ -3963,6 +3965,7 @@ void material_uniforms(MatTable& t, MatUniforms& u) {
         std::memcpy(t.mat2[254], b, sizeof b);
         std::memcpy(t.mat2[252], c, sizeof c);
         std::memcpy(t.mat2[251], d, sizeof d);
+        mrp_waves_uniforms(t.mat2[250], t.mat2[249]);  // (Reactive Water, mrp_waves.h: the waves' place, how the water shows what lies under)
     }
     float sky[3];
     rac::look::reflection_sky(g_look.sky, sky);
@@ -5402,7 +5405,7 @@ VkDescriptorSet build_lighting_vk_ds(const ShadowVkUbo& ubo, const MatTable* tab
         {linear_sampler, rp != nullptr ? rp->view : vk::white_texture().view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
         {linear_sampler, rc != nullptr ? rc->view : vk::white_texture_array().view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
     };
-    VkWriteDescriptorSet writes[10]{};
+    VkWriteDescriptorSet writes[11]{};
     writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
     writes[0].dstSet = ds;
     writes[0].dstBinding = 0;
@@ -5431,7 +5434,13 @@ VkDescriptorSet build_lighting_vk_ds(const ShadowVkUbo& ubo, const MatTable* tab
         writes[8 + i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         writes[8 + i].pImageInfo = &drefl[i];
     }
-    vkUpdateDescriptorSets(vk::device(), 10, writes, 0, nullptr);
+    // (Reactive Water: the waves' heights)
+    const vk::GpuImage* wv = is_caster || g_refl.on ? nullptr : mrp_waves_vk();
+    const VkDescriptorImageInfo dwv{nearest_sampler, wv != nullptr ? wv->view : vk::white_texture().view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    writes[10] = writes[9];
+    writes[10].dstBinding = 10;
+    writes[10].pImageInfo = &dwv;
+    vkUpdateDescriptorSets(vk::device(), 11, writes, 0, nullptr);
     return ds;
 }
 }  // namespace
@@ -5439,18 +5448,18 @@ VkDescriptorSet build_lighting_vk_ds(const ShadowVkUbo& ubo, const MatTable* tab
 uint64_t mrp_lighting_vk_set_layout() {
     ensure_vk_lighting_init();
     if (g_vk_sh.set_layout == VK_NULL_HANDLE && vk::device() != VK_NULL_HANDLE) {
-        VkDescriptorSetLayoutBinding bindings[10]{};
+        VkDescriptorSetLayoutBinding bindings[11]{};
         bindings[0] = {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
         for (uint32_t i = 1; i <= 6; ++i) {  // (1 the sun's cascades, 2 the materials' last 3D, 3 the cubes, 4 the tiles, 5 its depth, 6 the sky grid)
             bindings[i] = {i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
                            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
         }
         bindings[7] = {7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};  // (the slots' table)
-        for (uint32_t i = 8; i <= 9; ++i)  // (Water Reflections: 8 the planar view, 9 the cube map's faces)
+        for (uint32_t i = 8; i <= 10; ++i)  // (Water Reflections: 8 the planar view, 9 the cube map's faces; 10 Reactive Water's heights)
             bindings[i] = {i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
         VkDescriptorSetLayoutCreateInfo dslci{};
         dslci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-        dslci.bindingCount = 10;
+        dslci.bindingCount = 11;
         dslci.pBindings = bindings;
         vkCreateDescriptorSetLayout(vk::device(), &dslci, nullptr, &g_vk_sh.set_layout);
     }

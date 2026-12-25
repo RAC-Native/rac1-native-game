@@ -99,7 +99,8 @@ NATURE_VS_GLSL = read_c_glsl(_MATERIALS_INC, "RAC1_NATURE_VS")
 MATERIALS_GLSL = "".join([
     LOOK["kLightAim"], "#if defined(SH_POINTS) || defined(SH_SPLIT)\n",
     *(LOOK[k] for k in ("kMatCommon", "kMatSky", "kMatLight", "kMatPicture")), read_c_glsl(_MATERIALS_INC, "RAC1_WATER_REFL_FS"),
-    *(LOOK[k] for k in ("kMatShimmer", "kLightPointsMoby", "kMatRelief", "kMatGrass", "kMatSurface")), "#endif\n"])
+    *(LOOK[k] for k in ("kMatShimmer", "kLightPointsMoby", "kMatRelief", "kMatGrass")), read_c_glsl(_MATERIALS_INC, "RAC1_WAVES_FS"),
+    *(LOOK[k] for k in ("kMatWaves", "kMatSurface")), "#endif\n"])
 with open(os.path.join(_ENGINE, "src", "rac", "scene", "shaders", "model_light.glsl"), encoding="utf-8") as _f:
     _MODEL_LIGHT = _f.read()
 _PIXEL_INC = os.path.join(_ROOT, "src", "game", "render", "mrp_pixel_light_glsl.inc")
@@ -488,7 +489,7 @@ void main() {
 }
 """
 
-MRP_VU7_FS = "#version 450\n#define SH_SPLIT 1\n" + MRP_VU7_PUSH + RAC1_VK_SHADOW_FS + """
+MRP_VU7_FS = "#version 450\n#define SH_SPLIT 1\n#define RAC_LOOK_WAVES 1\n" + MRP_VU7_PUSH + RAC1_VK_SHADOW_FS + """
 layout(set = 0, binding = 0) uniform sampler2DArray uAtlas;
 layout(location = 0) smooth in vec3 vStq;
 layout(location = 1) noperspective in vec4 vColor;
@@ -593,6 +594,7 @@ void main() {
             pm += clamp(o.rgb + dav, 0.0, 1.0) * ((1.0 - as) * sm_w_open);
             as += (1.0 - as) * sm_w_open;
         }
+        if (bk == 2u && wat) wv_over(pm, as);  /* (Reactive Water: less of what lies under at a flat angle, and that bent) */
         FragColor = vec4(pm, as);
         FragFactor = vec4(bk == 1u ? 1.0 : 1.0 - as);
     } else {

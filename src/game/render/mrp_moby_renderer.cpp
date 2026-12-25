@@ -1,6 +1,7 @@
 // orig: (host) The MRP moby renderer (see mrp_moby_renderer.h).
 #include <game/hero/hero.h>
 #include <game/render/mrp_moby_renderer.h>
+#include <game/render/mrp_waves.h>
 #include <game/enhance/session.h>
 #include <io/asset_paths.h>
 #include <game/render/gl_draws.h>
@@ -4204,6 +4205,13 @@ int mrp_moby_surface_joint(uint32_t moby, const float p[3], float* dist) {
         return j;
     }
     return -1;
+}
+
+// orig: (host) see mrp_waves.h
+void mrp_moby_drawn_spheres(std::vector<MobySphere>& out) {
+    out.clear();
+    if (!g_frame.active || !g_frame.built || g_frame.mode != 0) return;
+    for (const Frame::MobyXf& x : g_frame.xf) out.push_back({x.moby, x.class_id, {x.centre.x, x.centre.y, x.centre.z}, x.radius});
 }
 
 // orig: (host) see mrp_lighting.h. Among the drawn mobys whose parts' bounding spheres hold the point, the one whose skinned surface

@@ -445,6 +445,35 @@ near it shows the sky there) and read it as if it lay 160 units away (nearer or 
 probe gains what the game's view had not seen as the view turns (the water there turns from the sky to that scenery once); passing
 into another zone changes the probe at once; under the water, the cube map. The planar view is unlit.
 
+## Reactive water
+
+Options > Graphics > Reactive Water (Off, On; default Off; `reactive_water` in the preferences, `RAC1_REACTIVE_WATER=0/1` for
+testing) gives Surface Detail's water the waves of what moves in it. It needs Surface Detail on and Graphics: Enhanced. The idea is
+the water of the Insomniac Museum in Ratchet & Clank 2; the formula is written anew in the engine, nothing of the disc is used.
+
+- **The waves** are the engine's (`rac::water`, its docs/water.md): a square of 256 x 256 heights, 0.125 units a cell, so 32 units
+  a side, around Ratchet (before the camera when he is far from it, in a cutscene). One step a game frame; a paused game's waves
+  stand still. A ring spreads at 4 units a second and loses half its height in 0.9 s.
+- **What makes them**: every moby the frame draws, as an upright capsule inside its class's bounding sphere, where the sea's surface
+  cuts it: walking draws a wake, falling in, jumping out and a shot crossing the surface make a ring, standing still makes nothing.
+  Mobys with a sphere over 4 units (ships, platforms) are left out. An explosion is a new point light of the game with a radius
+  of 4 or more, near the surface. How high the sea stands comes from its own triangles as drawn, so only the seas
+  ([above](#the-levels-seas-and-pools)) have waves, not a tfrag's painted pool.
+- **How they show**: their slope is added to the water's ripples, so the sun's glint, the Fresnel and all of
+  [Water Reflections](#water-reflections)' values move with them. What lies under is taken from the frame's picture along the ray
+  bent into the water (index 1.33, at 0.6 of the bend, over 3 units of depth at most, less towards the screen's edges, never from what
+  stands over the water), and the water hides up to 0.6 more of it at the flattest angle. Slopes fade out where a pixel covers more
+  than 0.08 to 0.3 units, so that far rings do not glitter.
+- **Drawing only.** It reads the drawing's copy of the frame and writes nothing the game reads: `RAC1_RAMHASH` is the same, and online
+  each player sees their own ripples. In split screen the waves are around the first view's player.
+- **Off** nothing is read, made or uploaded, and the shader's new terms are behind a 0: the pictures are the same.
+- OpenGL, Vulkan, Direct3D 12 and Metal have it: the heights are texture unit 31 in OpenGL, binding 10 of the lighting's set
+  elsewhere. The code: `src/game/render/mrp_waves.cpp`; the shader's part `rac/look/water_glsl.h` in the engine.
+
+**Checked** without the game only (2026-12-25): the sea's shader on software OpenGL, with the option off the same pixels as before
+on three views; on, the picture's change from a frame to the next stays under one level of 255 on average at every distance. The
+strengths were chosen on those pictures and are still to be judged in the game, and its cost measured on an integrated GPU.
+
 ## Grass
 
 An option of Options > Graphics, Off (the default), Low or High, on the tfrag textures a level's file tags `grass`, with Graphics:
