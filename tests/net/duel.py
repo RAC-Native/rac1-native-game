@@ -20,7 +20,7 @@ GIVE = dict(GIVE_FRAME=2190, GIVE_ITEMS="10,11,13,15,16,17,18,19,20,24",
             AMMO="10:40,11:20,13:20,15:200,16:240,17:50,19:240,20:10,24:10")
 # (item, how it is fired, distance): RAC1_MULTIHERO_DUEL_TRIALS, each from player 1 and from player 2
 WEAPONS = {
-    "wrench": [(8, "s", 1.6), (8, "j", 1.6)],
+    "wrench": [(8, "s", 2.2), (8, "j", 2.4)],
     "blaster": [(15, "o", 7)],
     "bombglove": [(10, "o", 5), (10, "o", 8), (10, "o", 11)],
     "devastator": [(11, "o", 8)],
@@ -135,7 +135,7 @@ def weapon(args, name, mode):
 def score(args, name, mode):
     """Five defeats, one blow each (health 1): the match ends by itself, with the right winner."""
     by = 1 if "host" in name else 2
-    trials = ",".join([f"{by}:8:s@1.6/1"] * 5)
+    trials = ",".join([f"{by}:8:s@2.2/1"] * 5)
     logs = run(args, name, mode, [{}, {}], dict(FIGHT, MULTIHERO_DUEL_TRIALS=trials, WINDOW="1280x720",
                                                 SHOTS=",".join(str(f) for f in range(3100, 9000, 150))), end=9000)
     result = f"[duel] phase 4 winner {by} score " + ("5 0" if by == 1 else "0 5")
@@ -145,16 +145,18 @@ def score(args, name, mode):
 def falls(args, name, mode):
     """Player 2 hit, then lost: a point. Lost again unprovoked, then player 1 too: none. The clock ends it ("draw": no hit at all)."""
     draw = name == "draw"
-    logs = run(args, name, mode, [{}, {}], dict(FIGHT, MULTIHERO_DUEL_TRIALS=f"1:8:{'n' if draw else 's'}@1.6",
+    logs = run(args, name, mode, [{}, {}], dict(FIGHT, MULTIHERO_DUEL_TRIALS=f"1:8:{'n' if draw else 's'}@2.2",
                                                 MULTIHERO_KILL="2:420;2:2200;1:3400"), end=22500)
     return logs, have(logs, "[duel] phase 4 winner " + ("0 score 0 0" if draw else "1 score 1 0"))
 
 
 def both_down(args, name, mode):
-    """Everyone lost together: the level restarts. The replay's own question at frame 60 after it says what became of the duel."""
+    """Player 2 hit, then everyone lost together: the level restarts, the duel goes on with its score to player 1's fifth point."""
     how = ":die" if "die" in name else ""
-    logs = run(args, name, mode, [{}, {}], dict(FIGHT, MULTIHERO_KILL=f"1:400{how};2:401{how}"), end=7000)
-    return logs, []
+    logs = run(args, name, mode, [{}, {}], dict(FIGHT, MULTIHERO_KILL=f"1:420{how};2:421{how}",
+                                                MULTIHERO_DUEL_TRIALS=",".join(["1:8:s@2.2"] + ["1:8:s@2.2/1"] * 4)), end=9500)
+    return logs, have(logs, "every player down", "[duel] phase 4 winner 1 score 5 0") + \
+        (["asked again"] if logs[0].count("asks, waiting") > 1 else [])
 
 
 def again(args, name, mode):
@@ -170,12 +172,14 @@ def quits(args, name, mode):
     options = [{}, {}]
     options[gone]["LEAVE"] = 4300
     logs = run(args, name, mode, options, dict(FIGHT), end=5500)
-    return logs, have([logs[1 - gone]], "[duel] phase 3", f"[duel] phase 4 winner {2 - gone}", "[duel] phase 0 ")
+    # (the host's leave closes the session: the guest plays on alone, with no duel)
+    return logs, have([logs[1 - gone]], "[duel] phase 3", *(["goes on alone"] if gone == 0 else
+                      ["[duel] player 2 left: phase 4 winner 1", "[duel] phase 0 "]))
 
 
 def third(args, name, mode):
     """A third player comes in during the duel: nothing changes for the two, and all three agree to the end."""
-    trials = ",".join(["1:8:s@1.6/1"] * 5)
+    trials = ",".join(["1:8:s@2.2/1"] * 5)
     logs = run(args, name, mode, [{}, {}, dict(JOIN=4300)], dict(FIGHT, MULTIHERO_DUEL_TRIALS=trials), end=10000)
     a, c = duel_lines(logs[0]), [line for line in duel_lines(logs[2]) if " trial " not in line]
     a = [line for line in a if " trial " not in line]
@@ -186,7 +190,7 @@ def third(args, name, mode):
 
 def resync(args, name, mode):
     """One machine's world made to part during the duel: repaired, and the duel goes on."""
-    trials = ",".join(["1:8:s@1.6/1"] * 5)
+    trials = ",".join(["1:8:s@2.2/1"] * 5)
     logs = run(args, name, mode, [{}, dict(NET_PART_AT=1000)], dict(FIGHT, MULTIHERO_DUEL_TRIALS=trials), end=9500)
     return logs, have(logs, "[duel] phase 4 winner 1 score 5 0") + have([logs[1]], "RAC1_NET_PART_AT")
 
@@ -231,7 +235,7 @@ def arena(args, name, mode):
     "challenge": the mod's own challenge 0 running (its test hook starts it, at the plugin's frame 420 of each machine)."""
     assert args.mods, "--mods required"
     options = [dict(GOTO="night-arena@100"), dict(GOTO="1@100" if "far" in name else "night-arena@100")]
-    common = dict(FIGHT, MODS=1, MOD_CODE=1, MODS_DIR=args.mods.resolve(strict=True), MULTIHERO_DUEL_TRIALS=",".join(["1:8:s@1.6/1"] * 5),
+    common = dict(FIGHT, MODS=1, MOD_CODE=1, MODS_DIR=args.mods.resolve(strict=True), MULTIHERO_DUEL_TRIALS=",".join(["1:8:s@2.2/1"] * 5),
                   WINDOW="1280x720", SHOTS="2400,3400,3800,5000,6500")
     if "challenge" in name:
         common["MOD_TEST"] = "arena_hub0"

@@ -16,6 +16,7 @@ void advance();           // each tick in play, before the moby pass
 void deliver();           // after it: the pass's hits given to the heroes they hit
 void leave(int n);
 void close();
+void level_loaded();  // a level load: the same level again (everyone was down) keeps the duel, another ends it
 void replay(unsigned long long since_place);  // (testing: RAC1_MULTIHERO_DUEL=<n>: at player 2's frame n a duel everyone accepts)
 int route(uint32_t moby, int cls);             // the player whose shot this is, 0 none
 int claim(uint32_t moby, int cls, int player);  // a new shot: `player`'s from now on (returns `player`)

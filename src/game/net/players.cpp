@@ -491,7 +491,7 @@ void drop_old_level() {
     if (g.activity_level != loads) {
         g.activities.clear();
         race::round = {};
-        duel::close();
+        duel::level_loaded();
         g.trails = {};
         g.outside_zone.fill(0);
         g.activity_level = loads;
