@@ -4,6 +4,7 @@
 #include "race.h"
 #include "wire_le.h"
 
+#include <game/enhance/session_fix.h>
 #include <game/hero/hero.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/hit_hook.h>
@@ -176,7 +177,11 @@ void clear() {
 }
 }  // namespace
 
+bool known() { return session_fix(SessionFix::kDuel); }
+bool on() { return rules.phase != Phase::kOff; }
+
 bool possible() {
+    if (!known()) return false;
     if (rules.phase != Phase::kOff && rules.phase != Phase::kResult) return false;
     if (race::round.organiser) return false;
     int here = 0;

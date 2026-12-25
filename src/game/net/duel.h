@@ -9,7 +9,9 @@
 namespace rac1::mp::duel {
 
 extern Rules rules;
-bool possible();          // another player in this world, no race and no duel on
+bool possible();          // another player in this world, no race and no duel on, and every machine here knows duels
+bool known();             // ... the last alone (session_fix.h)
+bool on();                // a duel asked for, fought or just over: only then is save() part of the players' state
 void toggle(int n);       // /duel at its tick: player n asks for one, or ends the one he is in
 void input(int n, uint8_t* packet);
 void advance();           // each tick in play, before the moby pass

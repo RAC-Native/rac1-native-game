@@ -868,6 +868,7 @@ void fixes_at(uint32_t tick) {
     // (said on every machine, the host's too, whether or not the set changes: a support log shows each machine's rules)
     g_session_fixes = g_fixes_at.mask;
     fixes_say(tick, g_session_fixes);
+    if (!duel::known()) duel::close();  // (a machine that does not know duels joins at this tick: before the state goes to it)
 }
 // Co-op over the network (Daino, 18/12): each player's pause menu and Vendor are its own and the world goes on, as in a free
 // room; what they change reaches every machine as a room's events do, the session's host numbering them (lead) and its
@@ -1441,7 +1442,8 @@ bool transfer_message(const SessionEvent& e) {
                 if (e.type == kMsgRetry) {
                     const uint32_t mod = level_mod_of(from);
                     if (level_mod_missing(mod)) return true;
-                    if (value != planet() || mod != planet_mod()) travel_to(static_cast<int32_t>(value), mod);
+                    // (a lead before kMsgLevelMod says none: only the number counts, as it did)
+                    if (value != planet() || (g_level_mods.count(from) != 0 && mod != planet_mod())) travel_to(static_cast<int32_t>(value), mod);
                 }
                 g.phase = Phase::kGuestSend;
                 g.send_after = g.game_frame + 30;
@@ -3552,6 +3554,7 @@ public:
             case Say::kReloaded: t = Txt::kCmdReloaded; break;
             case Say::kHelpDuel: t = Txt::kCmdHelpDuel; break;
             case Say::kNoRival: t = Txt::kCmdNoRival; break;
+            case Say::kOldRival: t = Txt::kCmdOldRival; break;
             case Say::kNone: return {};
         }
         std::string s = txt(t);
@@ -3586,7 +3589,7 @@ public:
     Say duel_check(const Origin& who) override {
         if (const Say why = world_check(); why != Say::kNone) return why;
         const bool in = duel::rules.fights(who.hero) && duel::rules.phase != duel::Phase::kResult;
-        return in || duel::possible() ? Say::kNone : Say::kNoRival;
+        return in || duel::possible() ? Say::kNone : duel::known() ? Say::kNoRival : Say::kOldRival;
     }
     // (from here on at a tick, under the lock, on every machine of the world alike)
     void duel(const Origin& who) override { duel::toggle(who.hero); }

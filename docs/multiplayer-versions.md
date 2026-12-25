@@ -38,6 +38,9 @@ session.
 
 Fixes: `crate-settle` (Codex), `hud-sound` (the low air's beep, multi-hero-n.md 14.27), `zones-local` (the visible zones left out of the extra players' parts: the drawing writes them, from this machine's camera).
 
+`duel` is not a fix but goes the same way: `/duel` is refused while a machine in the play does not know duels, and a duel going on
+ends at the tick such a machine joins. The players' state is version 15 only while there is a duel, else 14, 0.9.2's.
+
 ## Discs
 
 The handshake's `x.disc:ntsc-u` / `x.disc:other` (as in 0.9.0): Co-op and Shared need the same class; Separate takes any

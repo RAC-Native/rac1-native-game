@@ -6858,7 +6858,9 @@ struct Take {
     }
 };
 // v8 added profiles, v9 vehicle and teleporter owners, v10 missile timers, v11 Orxon pad cameras.
-constexpr uint64_t kNetStateVersion = 15; // v12 personal checkpoints and safe ground, v13 races, v14 Shared's ammo bases, v15 duels
+constexpr uint64_t kNetStateVersion = 14; // v12 personal checkpoints and safe ground, v13 races, v14 Shared's ammo bases
+// (the same with a duel's state after the race's: written only while there is one, so that without it 0.9.2 reads the state)
+constexpr uint64_t kNetStateDuel = 15;
 bool take_trails(Take& t, Trails& trails) {
     auto read = [&](SpawnPose& p) {
         for (auto& f : p) {
@@ -6884,7 +6886,7 @@ bool take_trails(Take& t, Trails& trails) {
 std::vector<uint8_t> players_net_state([[maybe_unused]] bool include_profiles) {
     std::vector<uint8_t> b;
     const uint64_t loads = lvd::registry_loads();
-    put_u64(b, kNetStateVersion);
+    put_u64(b, duel::on() ? kNetStateDuel : kNetStateVersion);
     for (int64_t v : {int64_t(g.menu_player), int64_t(g.menu_wait), int64_t(g.menu_open), int64_t(g.vendor_player),
                       int64_t(g.moment_scene) | (g.moment_live ? 2 : 0) | (g.movie_seen ? 4 : 0) | (int64_t(g.movie_owner) << 4) |
                           (int64_t(g.scene_last) << 8) | (int64_t(g.scene_now) << 12) | (int64_t(g.scene_age) << 16) |
@@ -6931,7 +6933,7 @@ std::vector<uint8_t> players_net_state([[maybe_unused]] bool include_profiles) {
     }
     for (auto outside : g.outside_zone) put_u64(b, outside);
     put_bytes(b, race::save());
-    put_bytes(b, duel::save());
+    if (duel::on()) put_bytes(b, duel::save());
     for (const auto& a : g.trails) {
         put_u64(b, a.checkpoint.has_value());
         put_u64(b, a.count);
@@ -6980,7 +6982,8 @@ std::vector<uint8_t> players_net_state([[maybe_unused]] bool include_profiles) {
 bool players_validate_net_state(const std::vector<uint8_t>& b) {
     Take t{b};
     auto words = [&](size_t n) { while (n--) t.u64(); };
-    if (t.u64() != kNetStateVersion) return false;
+    const uint64_t version = t.u64();
+    if (version != kNetStateVersion && version != kNetStateDuel) return false;
     words(7);
     if (t.bytes().size() != sizeof g_extra_view_centre) return false;
     const auto count = t.u64();
@@ -7002,7 +7005,7 @@ bool players_validate_net_state(const std::vector<uint8_t>& b) {
         if (m && (i > count || m >= 0x02000000 || (m & 15))) return false;
     }
     for (int i = 0; i < kMaxPlayers; ++i) if (t.u64() > UINT32_MAX) return false;
-    if (!race::read(t.bytes(), false) || !duel::read(t.bytes(), false)) return false;
+    if (!race::read(t.bytes(), false) || (version == kNetStateDuel && !duel::read(t.bytes(), false))) return false;
     Trails trails;
     if (!take_trails(t, trails)) return false;
     for (int i = 0; i < 3; ++i) t.bytes();
@@ -7024,7 +7027,8 @@ bool players_validate_net_state(const std::vector<uint8_t>& b) {
 
 bool players_set_net_state(const std::vector<uint8_t>& b) {
     Take t{b};
-    if (t.u64() != kNetStateVersion) return false;
+    const uint64_t version = t.u64();
+    if (version != kNetStateVersion && version != kNetStateDuel) return false;
     int64_t v[7];
     for (int64_t& x : v) x = static_cast<int64_t>(t.u64());
     std::vector<uint8_t> centres = t.bytes();
@@ -7127,7 +7131,8 @@ bool players_set_net_state(const std::vector<uint8_t>& b) {
                                 fighter(cls) ? rac::Audience::owner : rac::Audience::everyone)) return false;
     }
     for (auto& outside : g.outside_zone) outside = uint32_t(t.u64());
-    if (!race::read(t.bytes(), true) || !duel::read(t.bytes(), true) || !take_trails(t, g.trails)) return false;
+    if (version != kNetStateDuel) duel::close();
+    if (!race::read(t.bytes(), true) || (version == kNetStateDuel && !duel::read(t.bytes(), true)) || !take_trails(t, g.trails)) return false;
     g.uid5_kept = t.bytes();
     ee_words_from_wire(g.uid5_kept.data(), g.uid5_kept.size());
     const std::vector<uint8_t> adv = t.bytes(), rings = t.bytes();
