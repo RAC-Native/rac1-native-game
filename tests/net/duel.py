@@ -94,7 +94,7 @@ def duel_lines(log):
 def faults(logs, same=True):
     out = []
     for i, log in enumerate(logs):
-        n = len(re.findall(r"out of sync at", log))
+        n = len(set(re.findall(r"out of sync at tick (\d+)", log)))
         if n:
             out.append(f"peer{i}: {n} out of sync")
         for word in ("[fatal]", "failed:", "enqueue failed"):
@@ -206,7 +206,8 @@ def resync(args, name, mode):
     """One machine's world made to part during the duel: repaired, and the duel goes on."""
     trials = ",".join(["1:8:s@2.2/1"] * 5)
     logs = run(args, name, mode, [{}, dict(NET_PART_AT=1000)], dict(FIGHT, MULTIHERO_DUEL_TRIALS=trials), end=9500)
-    return logs, have(logs, "[duel] phase 4 winner 1 score 5 0") + have([logs[1]], "RAC1_NET_PART_AT")
+    bad = [] if all(set(re.findall(r"out of sync at tick (\d+)", log)) == {"1020"} for log in logs) else ["not the one parting made, repaired"]
+    return logs, bad + have(logs, "[duel] phase 4 winner 1 score 5 0") + have([logs[1]], "RAC1_NET_PART_AT")
 
 
 def no_duel(args, name, mode):
@@ -282,7 +283,7 @@ def main():
     for name in args.cases:
         for mode in ("coop", "shared") if args.mode == "both" else (args.mode,):
             logs, bad = CASES[name](args, name, mode)
-            bad = faults(logs, name not in APART) + bad
+            bad = [f for f in faults(logs, name not in APART) if name != "resync" or "out of sync" not in f] + bad
             failed += bool(bad)
             print(f"{name} {mode}: {'FAIL ' + '; '.join(bad) if bad else 'pass'}")
             for line in duel_lines(logs[0]):

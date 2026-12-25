@@ -1690,6 +1690,9 @@ void deaths_countdown() {
         g.p1_hold.on = false;
         if (!g.all_down_told) {
             g.all_down_told = true;
+            if (p1_down && g.down_at[1] == 0) duel::fell(1);  // (not marked above: the last ones down)
+            for (const Player& p : g.ex)
+                if (p.moby != 0 && ctx_lost(p) && g.down_at[p.number] == 0) duel::fell(p.number);
             screen_fade(frame_scale_i(0x10));  // (the death's fade, held back while another lived: hero_lost_hook)
             std::fprintf(stderr, "[multihero] game frame %llu: every player down: the level restarts\n", g.game_frame);
         }
