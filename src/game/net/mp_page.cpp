@@ -158,7 +158,8 @@ void do_join(const char* address) {
 // ---- U5: this machine's multiplayer settings and its recent games (multiplayer-menus.md U5) ----
 // <config>/multiplayer.txt (RAC1_MP_FILE instead): "name <name>", "relay <@host[:port]>", "server <the online list's
 // address>" (none: the project's), "public 1" / "public 0" (a game opened is on that list, or for friends with its code; no line: public,
-// so that two players see each other's games without a code), "recent code <code>",
+// so that two players see each other's games without a code), "by_address 1" / "by_address 0" (Allow Joining by Address,
+// net_lobby.h; no line: off), "recent code <code>",
 // "recent address <address>" (the last five joined, newest first). RAC1_NET_NAME / RAC1_NET_RELAY still win.
 struct Recent {
     bool code = false;  // a code, else an address
@@ -184,6 +185,7 @@ void prefs_write() {
     if (p.relay[0] != 0) o << "relay " << p.relay << "\n";
     if (p.server[0] != 0) o << "server " << p.server << "\n";
     o << "public " << (p.listed ? 1 : 0) << "\n";
+    o << "by_address " << (g_by_address ? 1 : 0) << "\n";
     for (const Recent& r : g_recent) o << "recent " << (r.code ? "code " : "address ") << r.what << "\n";
 }
 void prefs_read() {
@@ -202,6 +204,7 @@ void prefs_read() {
         else if (key == "relay" && std::getenv("RAC1_NET_RELAY") == nullptr) std::snprintf(p.relay, sizeof p.relay, "%s", value.c_str());
         else if (key == "server") std::snprintf(p.server, sizeof p.server, "%s", value.c_str());
         else if (key == "public") p.listed = value == "1";
+        else if (key == "by_address") g_by_address = value == "1";
         else if (key == "recent" && g_recent.size() < 5) {
             const size_t sp2 = value.find(' ');
             if (sp2 == std::string::npos) continue;
@@ -646,6 +649,11 @@ int32_t keys_frame(uint32_t pressed, MpKeysView* out) {
 void settings_text(int32_t row, char* name, char* help) {
     const Lobby& p = lobby();
     if (row < 0) return ascii_copy(name, 64, menu_ascii(txt(Txt::kSettings)));
+    if (row == 3) {  // (Allow Joining by Address: on or off, then what it does)
+        ascii_copy(name, 64, menu_ascii(std::string(txt(Txt::kByAddress)) + ": " + txt(g_by_address ? Txt::kHdOn : Txt::kHdOff)));
+        ascii_copy(help, 160, menu_ascii(txt(Txt::kByAddressHelp)));
+        return;
+    }
     const std::string now = row == 0 ? p.name : row == 1 ? p.server : p.relay;
     ascii_copy(name, 64, menu_ascii(txt(row == 0 ? Txt::kYourName : row == 1 ? Txt::kServer : Txt::kRelay)));
     ascii_copy(help, 160, menu_ascii((now.empty() ? std::string() : now.substr(0, 40) + ". ") +
@@ -870,6 +878,11 @@ const bool g_menu_hooks_set = [] {
         Lobby& p = lobby();
         if (set >= 0 && p.listed != (set != 0)) p.listed = set != 0, prefs_write();
         return p.listed ? 1 : 0;
+    };
+    h.by_address = [](int32_t set) -> int32_t {
+        prefs_read();
+        if (set >= 0 && g_by_address != (set != 0)) set_by_address(set != 0), prefs_write();
+        return g_by_address ? 1 : 0;
     };
     h.shared = menu_shared;
     h.net_players = [](char (*rows)[64], char* code, int32_t size) {  // (G6: the pause menu's Players page)
@@ -1891,6 +1904,9 @@ void page_draw(bool tests) {
                 lobby().server_changed();
             }
             ImGui::TextWrapped("%s", txt(Txt::kServerHelp));
+            bool by_address = g_by_address;  // (who may join by this host's address over the internet: online.md 9.34)
+            if (ImGui::Checkbox((std::string(txt(Txt::kByAddress)) + "##byaddress").c_str(), &by_address)) set_by_address(by_address), prefs_write();
+            ImGui::TextWrapped("%s", txt(Txt::kByAddressHelp));
         }
         // what this machine's player brings (multi-hero.md M3): weapons, ammo, bolts and health; on the title a save's,
         // read from its slot without loading it ("Choose your save", U5); in a game, the game's own

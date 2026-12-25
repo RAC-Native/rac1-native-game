@@ -94,7 +94,7 @@ enum : int32_t {
     I_LTITLE, I_LROW, I_LHELP = I_LROW + 5,                 // (the Lobby page's: g_lobby)
     I_NOTE, I_HELP_NOTE,                                    // (the Join page's row while it has no game: g_note)
     I_KTITLE, I_KTEXT, I_KROW, I_KHELP = I_KROW + 4,        // (the on-screen keyboard's: g_keys)
-    I_STITLE, I_SROW, I_SHELP = I_SROW + 3, I_SEND = I_SHELP + 2,  // (the Settings page's: g_set)
+    I_STITLE, I_SROW, I_SHELP = I_SROW + 4, I_SEND = I_SHELP + 3,  // (the Settings page's: g_set)
     I_OVER,                                                 // (mp_menu_overlay_text's)
     I_COUNT
 };
@@ -269,7 +269,7 @@ int32_t g_join_kinds[MAX_ENTRIES] = {};
 char g_note[64] = {}, g_note_help[160] = {};  // (the Join page's row while it has no game)
 bool g_noted = false;
 MpLobbyView g_lobby;               // (the Lobby page as last read)
-char g_set[4][64] = {}, g_set_help[3][160] = {};  // (the Settings page: its title and rows, their helps)
+char g_set[5][64] = {}, g_set_help[4][160] = {};  // (the Settings page: its title and rows, their helps)
 int32_t g_keys_what = 0;           // (what the on-screen keyboard is for: keys_open's)
 MpKeysView g_keys;                 // (the on-screen keyboard as last read)
 // what the main menu's pages are choosing a game for: 0 nothing (New Game and Load Game of the root page: alone), 1 Local, 2
@@ -419,7 +419,7 @@ void game_entries(uint32_t parent) {
 // orig: (none) — enhancement: the Settings page's words, as they are now
 void settings_words() {
     g_hooks.settings_text(-1, g_set[0], g_set_help[0]);
-    for (int32_t i = 0; i < 3; ++i) g_hooks.settings_text(i, g_set[i + 1], g_set_help[i]);
+    for (int32_t i = 0; i < 4; ++i) g_hooks.settings_text(i, g_set[i + 1], g_set_help[i]);
 }
 // orig: (none) — enhancement: G6, the Join page's entries: the games to join (recent, the local network's), then "Code or
 // address..." (the Multiplayer page, to type it); made again when the games change (`force`: at once)
@@ -725,8 +725,10 @@ void mp_menu_main_install() {
         entries_make(P_KEYS, e, 1, 0);
         if (g_hooks.settings_text != nullptr && page_build(P_SETTINGS, I_STITLE, page_at(P_ONLINE))) {
             settings_words();
-            const Entry s[] = {{I_SROW, I_SHELP, page_at(P_KEYS)}, {I_SROW + 1, I_SHELP + 1, page_at(P_KEYS)}, {I_SROW + 2, I_SHELP + 2, page_at(P_KEYS)}};
-            entries_make(P_SETTINGS, s, 3, 0);
+            // (the fourth: Allow Joining by Address, on or off: Cross changes it, the page stays)
+            const Entry s[] = {{I_SROW, I_SHELP, page_at(P_KEYS)}, {I_SROW + 1, I_SHELP + 1, page_at(P_KEYS)}, {I_SROW + 2, I_SHELP + 2, page_at(P_KEYS)},
+                               {I_SROW + 3, I_SHELP + 3, 0}};
+            entries_make(P_SETTINGS, s, g_hooks.by_address != nullptr ? 4 : 3, 0);
         }
     }
     const bool join_page = g_hooks.join_games != nullptr && g_hooks.join_pick != nullptr && page_build(P_JOIN, I_JOIN, page_at(P_ONLINE));
@@ -982,6 +984,11 @@ bool mp_menu_choice(uint32_t w) {
             }
             break;
         case P_SETTINGS:
+            if (sel == 3 && g_hooks.by_address != nullptr) {
+                g_hooks.by_address(g_hooks.by_address(-1) == 0 ? 1 : 0);
+                settings_words();
+                break;
+            }
             g_hooks.keys_open(g_keys_what = 1 + (sel >= 0 && sel <= 2 ? sel : 0));
             g_hooks.keys_frame(0, &g_keys);
             break;
