@@ -200,6 +200,7 @@ bool graphics_d3d12_chosen();   // (src/game/enhance/graphics.cpp)
 #include "host_priority.h"
 #include <host/menu_pointer.h>
 #include <rac/ui/cursor.h>
+#include <rac/ui/focus.h>
 #include "host_input.h"
 #include "sample_prof.h"
 #include "profiler/host_profiler.h"
@@ -3230,6 +3231,40 @@ void check_mrp_assets(bool moby, bool world) {
                  missing, want.size(), first.c_str(), setup);
 }
 
+
+// orig: (host) Options > Display > Pause on Focus Loss: true while the game is to be held because the window (`win`; none in a
+// headless run) does not have the focus. Once a turn of the main loop, `turn_frame` its frame number. Never while a multiplayer
+// lobby or game is on: the other machines would wait for this one.
+// RAC1_TEST_UNFOCUSED=<frame>,<turns> (testing): from that frame, that many turns of the loop without the focus
+bool focus_paused(GLFWwindow* win, uint64_t turn_frame) {
+    static uint64_t test_at = 0, test_turns = 0;
+    static const bool test = [] {
+        const char* const e = std::getenv("RAC1_TEST_UNFOCUSED");
+        unsigned long long at = 0, turns = 0;
+        if (e == nullptr || std::sscanf(e, "%llu,%llu", &at, &turns) != 2) return false;
+        test_at = at;
+        test_turns = turns;
+        return true;
+    }();
+    bool focused = win == nullptr || glfwGetWindowAttrib(win, GLFW_FOCUSED) != 0;
+    if (test && test_turns != 0 && turn_frame >= test_at) {
+        --test_turns;
+        focused = false;
+    }
+    bool on = rac1::graphics_focus_pause();
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+    on = on && !rac1::mp::session_active();
+#endif
+    static rac::ui::FocusHold hold;  // (held only once the window has had the focus: rac/ui/focus.h)
+    const bool held = hold.step(on, focused);
+    if (hold.changed()) {
+        if (held) std::printf("[host] frame %llu: the window lost the focus, the game held (Pause on Focus Loss)\n", static_cast<unsigned long long>(turn_frame));
+        else std::printf("[host] frame %llu: the game goes on after %llu turns (Pause on Focus Loss)\n", static_cast<unsigned long long>(turn_frame),
+                         static_cast<unsigned long long>(hold.turns()));
+        std::fflush(stdout);
+    }
+    return held;
+}
 }  // namespace
 
 namespace rac1 {
@@ -4076,6 +4111,12 @@ int main(int argc, char** argv) {
                 iop_alone = false;
                 game_time = 0.0;
             }
+        }
+        if (focus_paused(headless ? nullptr : window, frame)) {  // (Pause on Focus Loss: held, as the debug menu's pause)
+            steps = 0;
+            host_paused = true;
+            iop_alone = false;
+            game_time = 0.0;
         }
         audio_out_set_alone(iop_alone);
         audio_out_watch();  // (the sound back after the device was unplugged, or was not there)

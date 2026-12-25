@@ -74,6 +74,7 @@ row changes only what the host draws, never the game's state.
 | Texture Detail | Full, Original (PS2) | Full |
 | Detail layers | Off, On after restart with a [local pack](mods.md#optional-local-detail-layers) | Off |
 | HD Menus | On, Off: the [new menus](options-ui.md), or the original lists after a restart. This machine's choice, `grid_menus` in graphics_options.txt | On |
+| Pause on Focus Loss | Off, On: the game waits, silent, while another window has the focus, and goes on when you come back. Never while a multiplayer lobby or game is on. `focus_pause` in graphics_options.txt | Off |
 
 - **The frame-rate cap** only paces the picture. The game itself always runs at 60 frames a second,
   and the port draws one picture per game frame (there is no interpolation between them): a host

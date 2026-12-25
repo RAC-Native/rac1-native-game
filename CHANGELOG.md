@@ -12,6 +12,8 @@ What changed in each release. Releases are source only: you build the game with 
   as Clank's does, and their painted parts shine as if lacquered.
 
 ### Settings
+- **Pause on Focus Loss** (Options > Display, Off by default): the game waits, without sound, while you use another window, as in
+  R&C 2 and 3. It never holds an online game or a lobby.
 - **A graphics preset keeps its name after an update**: settings saved at Low, Medium or High showed Custom when the new version's
   presets had gained a row. They now stay at that preset and get what it gained; settings changed by hand keep their picture.
 
