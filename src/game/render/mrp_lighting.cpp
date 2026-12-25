@@ -2,10 +2,6 @@
 #include <game/hero/hero.h>
 #include <game/render/mrp_lighting.h>
 #include <rac/look/glsl.h>  // (the occlusion's and the sun's rays' GLSL bodies: the engine's, docs/graphics.md G1)
-#include <rac/look/light_glsl.h>
-#include <rac/look/material_glsl.h>
-#include <rac/look/material_table.h>
-#include "mrp_materials_glsl.inc"  // (the water's reflection)
 #include <game/render/mrp_fx.h>
 #include <game/render/mrp_reflect.h>
 
@@ -19,6 +15,10 @@
 #include <host/level_slots.h>
 #include <host/mod_code.h>
 #include <profiler/host_profiler.h>
+#include <rac/look/light_glsl.h>  // (the point lights and the materials: the engine's, docs/materials.md)
+#include <rac/look/material_glsl.h>
+#include <rac/look/material_table.h>
+#include "mrp_materials_glsl.inc"  // (the water's reflection)
 #include <runtime/kernel/ee_copy.h>
 #include <runtime/vk/vk_context.h>
 #include <runtime/vk/vk_shaders.h>
@@ -257,6 +257,9 @@ std::atomic<bool> g_sun_known{false};
 // what the level's light file and the one for every level say (our data: data/lights/levelNN.txt, classes.txt): the sun's own direction,
 // the Sun Rays' strength on this level, the lights, the materials, the particles... and what the debug menu edits
 rac::look::Look g_look;
+rac::look::Sun& g_sun_file = g_look.sun;
+bool& g_sun_rays_off = g_look.sun_rays_off;
+float& g_sun_rays_strength = g_look.sun_rays_strength;
 bool g_sun_snap = false;  // (the editor changed it: the sun turned at once, not a degree a frame)
 // the level's interiors (our data: "interior x0 y0 z0 x1 y1 z1" boxes and "interior_set <n>" light sets in its file): where the
 // camera is in one (or the hero is lit with that set), the sun is off - the original's look -, faded over kInteriorFade frames
@@ -650,7 +653,7 @@ glm::vec3 game_sun(float* weight, glm::vec4* key) {
 
 // orig: (host) the sun's shadows this frame: the direction toward the sun, their weight, the key light's colour and the game's own
 // direction for it (what a shadow takes off the world's colours: the game's term, whatever way the shadows are cast). The game's key
-// light (game_sun), turned where the level's file says so (g_look.sun: only where the game has a sun - its weight and colour kept);
+// light (game_sun), turned where the level's file says so (g_sun_file: only where the game has a sun - its weight and colour kept);
 // RAC1_SUN_DIR="x,y,z" (testing, world, z up) turns it everywhere, a sun of weight 1 where the game has none
 glm::vec3 sun_direction(float* weight, glm::vec4* key, glm::vec3* key_dir) {
     const glm::vec3 g = game_sun(weight, key);
@@ -666,8 +669,8 @@ glm::vec3 sun_direction(float* weight, glm::vec4* key, glm::vec3* key_dir) {
         }
     }
     user_ensure();
-    if (g_look.sun.on && *weight > 0.0f) {
-        const float az = glm::radians(g_look.sun.az), el = glm::radians(g_look.sun.el);
+    if (g_sun_file.on && *weight > 0.0f) {
+        const float az = glm::radians(g_sun_file.az), el = glm::radians(g_sun_file.el);
         return glm::vec3(std::cos(el) * std::cos(az), std::cos(el) * std::sin(az), std::sin(el));
     }
     return g;
@@ -1803,7 +1806,7 @@ GLenum depth_format(GLint fb) {
 // and landing scenes, steps 0 / 8 at 0x13e050: the flight away from the planet, 3, and the loading screen's flight between planets,
 // 4, level_exit.cpp / flight_draw.cpp), where the sun is still the level's left behind (GitHub issue #66)
 bool sun_rays_now() {
-    if (g_sun_rays <= 0 || g_look.sun_rays_off || !(g_look.sun_rays_strength > 0.0f) || !(g_sh.sun_k > 0.01f)) return false;  // (or off on this level: "sun_rays off" or strength 0 in its file)
+    if (g_sun_rays <= 0 || g_sun_rays_off || !(g_sun_rays_strength > 0.0f) || !(g_sh.sun_k > 0.01f)) return false;  // (or off on this level: "sun_rays off" or strength 0 in its file)
     const int32_t step = draw_lw(0x0013e050u);
     return draw_lw(OV(0x0015f5c4u)) != 6 || step == 0 || step == 8;
 }
@@ -1921,8 +1924,8 @@ void sun_rays_pass(GLint fb, const int vp[4]) {
     glDrawArrays(GL_TRIANGLES, 0, 3);
     // (4) added to the picture
     static const float gain_env = std::getenv("RAC1_SUN_RAYS_GAIN") != nullptr ? static_cast<float>(std::atof(std::getenv("RAC1_SUN_RAYS_GAIN"))) : 1.0f;  // (testing)
-    const float k = step.gain * gain_env * g_look.sun_rays_strength * fade * std::min(g_sh.sun_k, 1.0f);  // (the level's strength: its file's sun_rays_strength)
-    const float cap = step.cap * g_look.sun_rays_strength * std::max(fade * std::min(g_sh.sun_k, 1.0f), 1e-3f);
+    const float k = step.gain * gain_env * g_sun_rays_strength * fade * std::min(g_sh.sun_k, 1.0f);  // (the level's strength: its file's sun_rays_strength)
+    const float cap = step.cap * g_sun_rays_strength * std::max(fade * std::min(g_sh.sun_k, 1.0f), 1e-3f);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(fb));
     glViewport(vp[0], vp[1], w, h);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
@@ -3056,8 +3059,8 @@ void vk_ao_and_rays_pass(const int vp[4]) {
 
                 // (4) add to scene
                 static const float gain_env = std::getenv("RAC1_SUN_RAYS_GAIN") != nullptr ? static_cast<float>(std::atof(std::getenv("RAC1_SUN_RAYS_GAIN"))) : 1.0f;
-                const float k = step.gain * gain_env * g_look.sun_rays_strength * fade * std::min(g_sh.sun_k, 1.0f);  // (as sun_rays_pass)
-                const float cap = step.cap * g_look.sun_rays_strength * std::max(fade * std::min(g_sh.sun_k, 1.0f), 1e-3f);
+                const float k = step.gain * gain_env * g_sun_rays_strength * fade * std::min(g_sh.sun_k, 1.0f);  // (as sun_rays_pass)
+                const float cap = step.cap * g_sun_rays_strength * std::max(fade * std::min(g_sh.sun_k, 1.0f), 1e-3f);
                 if (std::getenv("RAC1_SUN_RAYS_TRACE") != nullptr) {
                     static uint64_t n = 0;
                     if (n++ % 60 == 0) std::printf("[rays] sun at %.2f %.2f of the view, fade %.2f, weight %.2f: %.2f\n", su.x, su.y, fade, g_sh.sun_k, k);
@@ -3772,7 +3775,7 @@ void user_load(int level) {
         const size_t nm = static_cast<size_t>(std::count_if(g_look.surfaces.begin(), g_look.surfaces.end(), [](const EmissiveSurface& e) { return e.type != MAT_EMISSIVE; }));
         std::printf("[lights] level %d: %zu emissive surfaces, %zu materials%s\n", level, g_look.surfaces.size() - nm, nm, g_look.rain ? " (rain)" : "");
     }
-    if (g_look.sun.on) std::printf("[lights] level %d: the sun turned to azimuth %.1f, elevation %.1f degrees\n", level, g_look.sun.az, g_look.sun.el);
+    if (g_sun_file.on) std::printf("[lights] level %d: the sun turned to azimuth %.1f, elevation %.1f degrees\n", level, g_sun_file.az, g_sun_file.el);
     classes_apply();
     mrp_user_emissive_changed();
 }
@@ -3793,25 +3796,25 @@ void user_ensure() {
 
 // orig: (host) see mrp_lighting.h
 bool mrp_user_sun(float* az, float* el) {
-    *az = g_look.sun.az;
-    *el = g_look.sun.el;
-    return g_look.sun.on;
+    *az = g_sun_file.az;
+    *el = g_sun_file.el;
+    return g_sun_file.on;
 }
 // orig: (host) see mrp_lighting.h
 void mrp_user_sun_set(bool on, float az, float el) {
     g_sun_snap = true;
-    g_look.sun.on = on;
-    g_look.sun.az = az;
-    g_look.sun.el = std::clamp(el, 5.0f, 90.0f);
+    g_sun_file.on = on;
+    g_sun_file.az = az;
+    g_sun_file.el = std::clamp(el, 5.0f, 90.0f);
 }
 // orig: (host) see mrp_lighting.h
-bool mrp_user_sun_rays_off() { return g_look.sun_rays_off; }
+bool mrp_user_sun_rays_off() { return g_sun_rays_off; }
 // orig: (host) see mrp_lighting.h
-void mrp_user_sun_rays_set_off(bool off) { g_look.sun_rays_off = off; }
+void mrp_user_sun_rays_set_off(bool off) { g_sun_rays_off = off; }
 // orig: (host) see mrp_lighting.h
-float mrp_user_sun_rays_strength() { return g_look.sun_rays_strength; }
+float mrp_user_sun_rays_strength() { return g_sun_rays_strength; }
 // orig: (host) see mrp_lighting.h
-void mrp_user_sun_rays_set_strength(float k) { g_look.sun_rays_strength = std::clamp(k, 0.0f, 2.0f); }
+void mrp_user_sun_rays_set_strength(float k) { g_sun_rays_strength = std::clamp(k, 0.0f, 2.0f); }
 // orig: (host) see mrp_lighting.h
 std::vector<ParticleSpec>& mrp_user_particles() { return g_look.particles; }
 // orig: (host) see mrp_lighting.h
