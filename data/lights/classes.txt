@@ -163,11 +163,6 @@ material moby 839 tex 0 glass 1 0.12
 material moby 850 tex 0 glass 1 0.12
 material moby 1037 tex 6 glass 1 0.12
 material moby 1075 tex 2 glass 1 0.12
-material moby 1085 tex 0 glass 1 0.12
-material moby 1086 tex 0 glass 1 0.12
-material moby 1087 tex 0 glass 1 0.12
-material moby 1088 tex 0 glass 1 0.12
-material moby 1089 tex 0 glass 1 0.12
 material moby 1261 tex 2 glass 1 0.12
 material moby 1374 tex 0 glass 1 0.12
 material moby 1376 tex 0 glass 1 0.12

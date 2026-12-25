@@ -79,7 +79,7 @@ Each of them has one texture for all its parts, steel, paint and rubber together
 strong colour is lacquered paint, and black, which reflects little, reads as rubber. The ones that were no metal before have a first
 strength of 0: with Per-Pixel Lighting off they are drawn as they always were.
 
-The half-transparent panes, domes and tubes of the levels (Kalebo III's, the gold weapon cases, the lifts, some 35 classes in
+The half-transparent panes, domes and tubes of the levels (31 classes in
 `classes.txt`) are `glass`. Energy, force fields, slime, smoke and splashes have such textures too and are left out.
 
 `leather <roughness> <strength>`, in place of `pixel`, is for one texture that holds hide next to fur and cloth (Ratchet's): with
