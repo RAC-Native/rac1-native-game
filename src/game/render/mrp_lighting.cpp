@@ -1,7 +1,10 @@
 // The MRP's modern lighting: the sun's cascaded shadow maps (see mrp_lighting.h). Host code, an enhancement: none of it is the game's.
 #include <game/hero/hero.h>
 #include <game/render/mrp_lighting.h>
+#include <rac/look/cascades.h>  // (the sun's shadow maps fitted to the view: the engine's, docs/graphics.md G4)
 #include <rac/look/glsl.h>  // (the occlusion's and the sun's rays' GLSL bodies: the engine's, docs/graphics.md G1)
+#include <rac/look/rays.h>
+#include <rac/look/sun.h>
 #include <game/render/mrp_fx.h>
 #include <game/render/mrp_reflect.h>
 
@@ -104,7 +107,7 @@ constexpr int kMaxPts = 96;  // the point lights lit per pixel at most (the shad
 constexpr float kBack = 400.0f;
 // a cached cascade's box: its sphere this many times the view's slice's (the slice moves inside it this far before the
 // static world is drawn again); the casters outside the view are looked for in the same larger sphere (mrp_lighting_cull_params)
-constexpr float kCacheGrow = 1.25f;
+constexpr float kCacheGrow = rac::look::kCascadeGrow;
 std::atomic<bool> g_sun_known{false};
 // the level's own sun direction (our data: "sun <azimuth> <elevation>" in data/lights/levelNN.txt, degrees; see mrp_lighting.h)
 struct SunFile {
@@ -346,19 +349,15 @@ struct State {
     // sphere, kCacheGrow times the slice's), the world's casters drawn into `stex` only when it moves; each frame that map is copied
     // into the cascade's layer and the mobys drawn over it
     struct Cache {
-        bool valid = false;
-        glm::vec3 lc{0.0f};  // the box's centre in the light's frame (x, y snapped to its texels)
-        float R = 0.0f, back = 0.0f;
-        int res = 0;
         GLuint stex = 0;
         int stex_res = 0;
         bool incomplete = false;  // drawn without the casters outside the view: drawn again as soon as they are made
-        glm::vec3 prev{0.0f};     // the slice's centre the frame before (its speed: when the box's edge is near)
         MobyRects dirty;  // the layer's rectangles the mobys were drawn into last frame (moby_rects)
     } cache[kCascades];
+    rac::look::CascadeFit fit;  // the boxes (the engine's)
     std::atomic<bool> want{true};  // the next frame's casters outside the view wanted (the scene's worker reads it)
     bool refresh[kCascades] = {};
-    uint64_t cache_key = 0;  // (the level, the sun, the LOD, the quality: any change empties the caches)
+    uint64_t cache_key = 0;  // (the level, the LOD, the quality: any change empties the caches, as another sun does: CascadeFit)
     uint64_t refreshes = 0, frames_cached = 0, built = 0;
     GLuint ptex_still = 0;            // the lamps' cubes with the still world alone, copied under the mobys
     GLuint ptex = 0;                  // the point lights' cube shadow maps (a cube map array, kPtShadows cubes)
@@ -377,49 +376,9 @@ bool far_skip(int k) {
     return (g_sh.frame + static_cast<uint64_t>(k)) % static_cast<uint64_t>(g_shadow_far_every) != 0;
 }
 
-// orig: (host) a cascade's resolution - at the High setting (4096) the near cascade alone at full size, the others at half
-// (drawn into a corner of their layer: the far ones' texels are coarse anyway, the cost of 4096 x 4096 three times is not)
-int cascade_res(int k) { return g_shadow_quality >= 2 && k > 0 ? g_sh.res / 2 : g_sh.res; }
-
-// orig: (host) one light set's sun - of its two directional lights (0x17fec0 + 0x40 x set: colour 1, direction 1, colour 2,
-// direction 2) the brightest coming from above (at least ~11 degrees: the direction negated, the relighting
-// routines take it as the light's travel), with its share of the set's brightest (the shadow's weight: a dim second light, weak
-// shadows); none when both come from below or the horizon (Blarg's hangar's key light, Umbris' lava glow from beneath)
-struct SetSun {
-    glm::vec3 dir{0.0f, 0.0f, 1.0f};
-    float weight = 0.0f;
-    bool ok = false;
-    glm::vec4 key{0.0f};  // that light's colour (rgb as the set holds it: x 128 in the vertex colours' bytes) and back-face factor (w: the set's k)
-};
-SetSun set_sun(uint32_t set) {
-    SetSun r;
-    if (set > 15) return r;
-    const uint32_t base = OV(0x0017fec0u) + 0x40 * set;
-    float lum[2], best = 0.0f;
-    glm::vec3 dir[2];
-    for (uint32_t l = 0; l < 2; ++l) {
-        const uint32_t c = base + 0x20 * l, d = c + 0x10;
-        lum[l] = std::max({draw_lwc1(c), draw_lwc1(c + 4), draw_lwc1(c + 8), 0.0f});
-        dir[l] = glm::vec3(-draw_lwc1(d), -draw_lwc1(d + 4), -draw_lwc1(d + 8));
-        best = std::max(best, lum[l]);
-    }
-    int pick = -1;
-    for (int l = 0; l < 2; ++l) {
-        const float n = glm::length(dir[l]);
-        if (!(n > 1e-3f) || dir[l].z < 0.2f * n || !(lum[l] > 0.0f)) continue;
-        if (pick < 0 || lum[l] > lum[pick]) pick = l;
-    }
-    if (pick < 0 || !(best > 0.0f)) return r;
-    r.dir = glm::normalize(dir[pick]);
-    r.weight = lum[pick] / best;
-    r.ok = true;
-    const uint32_t c = base + 0x20 * static_cast<uint32_t>(pick);
-    r.key = glm::vec4(std::max(draw_lwc1(c), 0.0f), std::max(draw_lwc1(c + 4), 0.0f), std::max(draw_lwc1(c + 8), 0.0f), std::clamp(draw_lwc1(c + 0xc), 0.0f, 1.0f));
-    return r;
-}
 
 // orig: (host) the game's key light this frame: the direction toward it, its shadows' weight (0..1; 0: no sun) - the light sets the game lights the hero with - moby +0x38 / +0x39, blended by +0x3a / 256: the zone's
-// own key light, as Ratchet is lit (Veldin's outdoors set 0, its house set 1; Blarg's zones each their own) - each set's sun (set_sun),
+// own key light, as Ratchet is lit (Veldin's outdoors set 0, its house set 1; Blarg's zones each their own) - each set's sun (the engine's rac/look/sun.h),
 // the two blended. On Veldin's outdoors (-0.397, 0.852, -0.342): the low warm sun the sky shows (checked against the screenshots)
 glm::vec3 game_sun(float* weight, glm::vec4* key) {
     *weight = 1.0f;
@@ -478,32 +437,13 @@ glm::vec3 game_sun(float* weight, glm::vec4* key) {
         a = draw_lbu(hero + 0x38);
         b = draw_lbu(hero + 0x39);
         w = static_cast<float>(draw_lbu(hero + 0x3a)) / 256.0f;
-        if (a > 15) a = 0;  // (15 / 15 or none: the level's own)
-        if (b > 15) b = a;
-        if (a == 15) a = b = 0;
     }
-    const SetSun s0 = set_sun(0);
-    const SetSun sa = set_sun(a), sb = set_sun(b);
-    if (!zone_dir && s0.ok) {
-        const float wa = sa.ok ? sa.weight : 0.0f;
-        const float wb = sb.ok ? sb.weight : 0.0f;
-        *weight = wa + (wb - wa) * w;
-        *key = s0.key;
-        return s0.dir;
-    }
-    if (sa.ok && sb.ok) {
-        *weight = sa.weight + (sb.weight - sa.weight) * w;
-        *key = sa.key + (sb.key - sa.key) * w;
-        return glm::normalize(sa.dir + (sb.dir - sa.dir) * w);
-    }
-    if (sa.ok || sb.ok) {
-        const SetSun& s1 = sa.ok ? sa : sb;
-        *weight = s1.weight * (sa.ok ? 1.0f - w : w);
-        *key = s1.key;
-        return s1.dir;
-    }
-    *weight = 0.0f;
-    return glm::normalize(glm::vec3(0.4f, -0.85f, 0.35f));
+    float sets[rac::look::kLightSets * rac::look::kLightSetFloats];  // (a set: colour 1, direction 1, colour 2, direction 2)
+    for (uint32_t i = 0; i < std::size(sets); ++i) sets[i] = draw_lwc1(OV(0x0017fec0u) + 4 * i);
+    const rac::look::Sun s = rac::look::level_sun(sets, a, b, w, zone_dir);
+    *weight = s.weight;
+    *key = glm::vec4(s.key[0], s.key[1], s.key[2], s.key[3]);
+    return {s.to.x, s.to.y, s.to.z};
 }
 
 // orig: (host) the sun's shadows this frame: the direction toward the sun, their weight, the key light's colour and the game's own
@@ -691,7 +631,7 @@ struct VkLighting {
     vk::GpuImage mx_pyr{};
     VkImageView mx_pyr_l0 = VK_NULL_HANDLE;
     vk::GpuImage rays_dtex{}, rays_ctex{}, rays_mtex{}, rays_rtex{};
-    int rays_w = 0, rays_h = 0, rays_div = 0;
+    int rays_w = 0, rays_h = 0, rays_hw = 0, rays_hh = 0;
 } g_vk_sh;
 
 void vk_lighting_shutdown() {
@@ -812,7 +752,7 @@ bool ensure_resources() {
 
 // orig: (host) the cascades fitted to the view's slices: per slice its bounding sphere (stable under the camera's rotation), the
 // light's orthographic box around it reaching `back` units toward the sun for the casters, its centre snapped to the map's texels
-// (no shimmering when the camera moves)
+// (no shimmering when the camera moves): the engine's, rac/look/cascades.h
 void fit_cascades() {
     const glm::mat4 view = render_view_matrix();
     float vpf[16];
@@ -848,40 +788,26 @@ void fit_cascades() {
                 g_interior_k += std::clamp(want - g_interior_k, -1.0f / kInteriorFade, 1.0f / kInteriorFade);
             }
         }
-        static glm::vec3 cur{0.0f, 0.0f, 1.0f};
-        static float curw = 0.0f;
+        static rac::look::SunEase ease;
         static int32_t lvl = -1;
         const int32_t level = level_slot_of(draw_lw(0x0015ed84));
-        static glm::vec4 curkey{0.0f};
-        static glm::vec3 curkey_dir{0.0f, 0.0f, 1.0f};
+        const rac::look::Sun there{{target.x, target.y, target.z}, tw, true, {tkey.x, tkey.y, tkey.z, tkey.w}};
+        const rac::scene::Vec3 there_key{tkey_dir.x, tkey_dir.y, tkey_dir.z};
         if (level != lvl) {
             lvl = level;
-            cur = target;
-            curw = tw;
-            curkey = tkey;
-            curkey_dir = tkey_dir;
+            ease.set(there, there_key);
         } else if (g_sun_snap) {  // (the debug menu's sun editor: at once)
-            cur = target;
-            curw = tw;
+            ease.to = there.to;
+            ease.weight = tw;
             g_sun_snap = false;
         } else {
-            curkey += (tkey - curkey) * 0.1f;  // (a new zone's key light's colour and direction: over about half a second)
-            const glm::vec3 kd = curkey_dir + (tkey_dir - curkey_dir) * 0.1f;
-            if (glm::dot(kd, kd) > 1e-6f) curkey_dir = glm::normalize(kd);
-            curw += std::clamp(tw - curw, -1.0f / 30.0f, 1.0f / 30.0f);
-            if (curw <= 0.02f) {
-                cur = target;  // (unseen: at once)
-            } else {
-                const float c = std::clamp(glm::dot(cur, target), -1.0f, 1.0f), ang = std::acos(c), step = glm::radians(1.0f);
-                if (ang <= step) cur = target;
-                else cur = glm::normalize(cur * std::sin(ang - step) / std::sin(ang) + target * std::sin(step) / std::sin(ang));
-            }
+            ease.step(there, there_key);
         }
-        g_sh.sun = cur;
+        g_sh.sun = {ease.to.x, ease.to.y, ease.to.z};
         // (an interior: faded out apart from the zone's own fade; Lighting: Original: none anywhere, as in an interior)
-        g_sh.sun_k = g_lighting_original != 0 ? 0.0f : curw * (1.0f - g_interior_k);
-        g_sh.key = curkey;
-        g_sh.key_dir = curkey_dir;
+        g_sh.sun_k = g_lighting_original != 0 ? 0.0f : ease.weight * (1.0f - g_interior_k);
+        g_sh.key = {ease.key[0], ease.key[1], ease.key[2], ease.key[3]};
+        g_sh.key_dir = {ease.key_to.x, ease.key_to.y, ease.key_to.z};
         g_has_sun.store(g_sh.sun_k > 0.01f);
         g_casc_on.store(g_sh.sun_k > 0.01f || (g_lighting_original == 0 && cover_probe_on() && zone_w > 0.01f));
     }
@@ -890,91 +816,45 @@ void fit_cascades() {
     g_cull_tan[1] = 1.0f / g_sh.proj.y;
     g_sun_known.store(true);
     tfrag_light_trace();
-    const glm::vec3 up = std::fabs(g_sh.sun.z) > 0.95f ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, 1.0f);
-    const float tx = 1.0f / g_sh.proj.x, ty = 1.0f / g_sh.proj.y;
-    float near_d = 0.1f;
     // the caches emptied when what they hold may have changed
-    uint64_t key = static_cast<uint64_t>(level_slot_of(draw_lw(0x0015ed84))) * 1000003u + static_cast<uint64_t>(g_mrp_lod) * 7919u + static_cast<uint64_t>(g_sh.res);
-    for (int i = 0; i < 3; ++i) {
-        uint32_t u;
-        std::memcpy(&u, &g_sh.sun[i], 4);
-        key = key * 31u + u;
-    }
-    if (key != g_sh.cache_key || g_shadow_cache == 0) {
+    const uint64_t key = static_cast<uint64_t>(level_slot_of(draw_lw(0x0015ed84))) * 1000003u + static_cast<uint64_t>(g_mrp_lod) * 7919u + static_cast<uint64_t>(g_sh.res);
+    if (key != g_sh.cache_key) {
         g_sh.cache_key = key;
-        for (auto& ca : g_sh.cache) ca.valid = false;
+        g_sh.fit.forget();
     }
-    bool want_next = g_shadow_cache == 0;
+    bool incomplete = false;
     for (int k = 0; k < kCascades; ++k) {
-        const float far_d = g_sh.splits[k];
-        // the slice's corners in view space (z = -d), to the world
-        glm::vec3 c(0.0f);
-        glm::vec3 pts[8];
-        int n = 0;
-        for (float d : {near_d, far_d})
-            for (int sy = -1; sy <= 1; sy += 2)
-                for (int sx = -1; sx <= 1; sx += 2) {
-                    pts[n] = glm::vec3(g_sh.inv_view * glm::vec4(sx * d * tx, sy * d * ty, -d, 1.0f));
-                    c += pts[n++];
-                }
-        c /= 8.0f;
-        float r = 0.0f;
-        for (const glm::vec3& p : pts) r = std::max(r, glm::length(p - c));
-        r = std::ceil(r * 1.05f);  // (whole units: the box's size does not change with the rotation)
-        const glm::mat4 lv0 = glm::lookAt(glm::vec3(0.0f), -g_sh.sun, up);
-        const int cres = cascade_res(k);
-        const glm::vec3 lc0 = glm::vec3(lv0 * glm::vec4(c, 1.0f));
-        float R = r, back = 0.0f;
-        glm::vec3 lc = lc0;
-        g_sh.refresh[k] = true;
-        if (g_shadow_cache != 0) {  // the box kept while the slice's sphere stays inside its own
-            State::Cache& ca = g_sh.cache[k];
-            R = std::ceil(r * kCacheGrow);
-            const float slack = R - (glm::length(lc0 - ca.lc) + r);
-            if (ca.valid && ca.res == cres && ca.R == R && slack >= 0.0f && !(ca.incomplete && mrp_world_casters_built())) {
-                g_sh.refresh[k] = false;
-                lc = ca.lc;
-                back = ca.back;
-            }
-            // (the casters wanted next frame when the box may be left by then: within a few frames' moves of its edge)
-            const float speed = ca.valid ? glm::length(lc0 - ca.prev) : R;
-            ca.prev = lc0;
-            want_next = want_next || !ca.valid || ca.incomplete || slack < 4.0f * speed + 0.02f * R;
-        }
-        const float texel = 2.0f * R / static_cast<float>(cres);
-        if (g_sh.refresh[k]) {
-            // the casters toward the sun: up to the cut plane (kBack from the camera along the sun, uShCut), which does not move when
-            // the camera turns - the box reaches past it (a cached box: past it wherever the camera goes while the box is kept)
-            back = R + kBack + glm::length(c - g_sh.cam) + (g_shadow_cache != 0 ? R : 0.0f);
-            // the centre snapped to the texels, in the light's frame
-            lc.x = std::floor(lc.x / texel) * texel;
-            lc.y = std::floor(lc.y / texel) * texel;
-            if (g_shadow_cache != 0) {
-                State::Cache& ca = g_sh.cache[k];
-                ca.valid = true;
-                ca.lc = lc;
-                ca.R = R;
-                ca.back = back;
-                ca.res = cres;
-            }
-        }
-        const glm::mat4 lv = glm::translate(glm::mat4(1.0f), -lc) * lv0;  // (the light's frame centred on the slice)
-        const glm::mat4 lp = glm::ortho(-R, R, -R, R, -back, R);
-        Cascade& C = g_sh.casc[k];
-        C.vp = lp * lv;
-        const glm::mat4 bias = glm::translate(glm::mat4(1.0f), glm::vec3(0.5f)) * glm::scale(glm::mat4(1.0f), glm::vec3(0.5f));
-        const float part = static_cast<float>(cres) / static_cast<float>(g_sh.res);  // (the corner [0, part] of the layer)
-        C.tex = bias * C.vp;
-        C.part = part;
-        C.res = cres;
-        // (what the receivers are moved by, sh_prepare: a texel, but never less than the near cascade's at 2048 px. At 4096 the move was
-        // too short for the shrubs casting close to the ground: stripes on it)
-        static const float bias_min = std::getenv("RAC1_SHADOW_BIAS_MIN") != nullptr ? static_cast<float>(std::atof(std::getenv("RAC1_SHADOW_BIAS_MIN"))) : 0.018f;  // (testing: the least, in units)
-        C.texel = std::max(texel, bias_min);
-        C.range = back + R;
-        near_d = far_d * 0.9f;  // (the slices overlap a little: the blend band)
+        if (!g_sh.cache[k].incomplete) continue;
+        incomplete = true;
+        if (mrp_world_casters_built()) g_sh.fit.unfinished(k);
     }
-    g_sh.want = want_next;
+    rac::look::CascadeView cv;
+    const auto axis = [](const glm::vec4& c, float sign) { return rac::scene::Vec3{sign * c.x, sign * c.y, sign * c.z}; };
+    cv.eye = axis(g_sh.inv_view[3], 1.0f), cv.right = axis(g_sh.inv_view[0], 1.0f), cv.up = axis(g_sh.inv_view[1], 1.0f), cv.ahead = axis(g_sh.inv_view[2], -1.0f);
+    cv.tan_x = 1.0f / g_sh.proj.x, cv.tan_y = 1.0f / g_sh.proj.y;
+    rac::look::CascadeOptions co;
+    co.texels = g_sh.res;
+    co.far_half = g_shadow_quality >= 2;  // (High, 4096: the near cascade alone at full size - the far ones' texels are coarse anyway)
+    co.keep = g_shadow_cache != 0;
+    co.reach = kBack;  // (up to the cut plane, uShCut, which does not move when the camera turns)
+    // (the least the receivers are moved by, sh_prepare: the near cascade's texel at 2048 px. At 4096 the move was too short for the
+    // shrubs casting close to the ground: stripes on it)
+    static const float bias_min = std::getenv("RAC1_SHADOW_BIAS_MIN") != nullptr ? static_cast<float>(std::atof(std::getenv("RAC1_SHADOW_BIAS_MIN"))) : rac::look::kCascadeTexelMin;  // (testing: units)
+    co.texel_min = bias_min;
+    co.splits = g_sh.splits;
+    g_sh.fit.fit(cv, {g_sh.sun.x, g_sh.sun.y, g_sh.sun.z}, co);
+    for (int k = 0; k < kCascades; ++k) {
+        const rac::look::Cascade& c = g_sh.fit.at[k];
+        Cascade& C = g_sh.casc[k];
+        C.vp = glm::make_mat4(c.clip.m);
+        C.tex = glm::make_mat4(c.to_map.m);
+        C.part = c.part;  // (the corner [0, part] of the layer)
+        C.res = c.texels;
+        C.texel = c.texel;
+        C.range = c.back + c.side;
+        g_sh.refresh[k] = c.fresh;
+    }
+    g_sh.want = g_sh.fit.leaving || (g_shadow_cache != 0 && incomplete);
     if (!g_sh.logged) {
         g_sh.logged = true;
         if (!g_has_sun.load()) std::printf("[shadows] on: no sun (the level's key light comes from below or the horizon): no sun's shadows\n");
@@ -1578,21 +1458,11 @@ struct AoMark {
 // the same size: what the rays across a texel (to its sides, square to the way toward the sun) share is the sky's broad light,
 // what the texel has above them a shaft; (4) added to the picture, faded when the sun leaves the screen or is behind the camera,
 // and with the sun's weight (no rays where the zone has no sun, in the level's interiors, in a zone fading), with a soft limit a
-// texel (kRaysSteps), blended as a screen (what is bright already gains less). In front of an open sky the broad light is a
-// glare (it washed the whole picture out): it is cut to kRaysOpenNear near the sun and kRaysOpenFar far from it; in a covered
+// texel (RaysStep, the engine's), blended as a screen (what is bright already gains less). In front of an open sky the broad light is a
+// glare (it washed the whole picture out): it is cut to RaysShape::open_near near the sun and open_far far from it; in a covered
 // view (a tunnel, a roof of leaves: the sky around the sun mostly hidden) it all stays, and the shafts stay everywhere.
-// The three steps (kRaysSteps): the resolution of the mask and the blur, the blur's taps (its reach and its fall-off the same: the
+// The three steps (rac/look/rays.h rays_step): the resolution of the mask and the blur, the blur's taps (its reach and its fall-off the same: the
 // decay a tap is 0.945 to the 40 / taps) and the strength: Low 0.4.x Low's, High 0.4.x High's, Medium between them.
-struct RaysStep {
-    int div;      // the resolution: the view's / div
-    int taps;     // the radial blur's
-    float gain;   // the added light's gain
-    float cap;    // and the most a texel gets (a soft limit)
-};
-constexpr RaysStep kRaysSteps[3] = {{8, 24, 3.5f, 0.28f}, {4, 40, 5.0f, 0.36f}, {3, 56, 7.0f, 0.45f}};
-// the glare in front of an open sky (see kRaysAddFs): the added light where the sky around the sun is all open, near the sun and far
-// from it (of the shafts' own), and how fast it falls from the one to the other (exp(-d^2 x), d in the view's heights from the sun)
-constexpr float kRaysOpenNear = 0.7f, kRaysOpenFar = 0.12f, kRaysOpenFall = 5.0f;
 const std::string kRaysMaskFs_s = std::string(R"(#version 460 core
 in vec2 vUv;
 uniform sampler2D uDepth, uColor;
@@ -1629,10 +1499,11 @@ uniform float uK, uCap;  // (the gain, and the most a texel gets: a soft limit)
 out vec4 FragColor;
 )") + rac::look::glsl::kRaysAddBody;
 const char* kRaysAddFs = kRaysAddFs_s.c_str();
-// orig: (host) kRaysOpenNear / Far / Fall; RAC1_SUN_RAYS_SHAPE="near,far,fall" (testing) overrides them
+// orig: (host) the glare in front of an open sky (rac/look/rays.h RaysShape); RAC1_SUN_RAYS_SHAPE="near,far,fall" (testing) overrides them
 glm::vec3 rays_open_shape() {
     static const glm::vec3 v = [] {
-        glm::vec3 r(kRaysOpenNear, kRaysOpenFar, kRaysOpenFall);
+        constexpr rac::look::RaysShape d;
+        glm::vec3 r(d.open_near, d.open_far, d.fall);
         if (const char* e = std::getenv("RAC1_SUN_RAYS_SHAPE")) std::sscanf(e, "%f,%f,%f", &r.x, &r.y, &r.z);
         return r;
     }();
@@ -1641,7 +1512,7 @@ glm::vec3 rays_open_shape() {
 struct Rays {
     GLuint mask = 0, blur = 0, split = 0, add = 0, vao = 0;
     GLuint dfbo = 0, dtex = 0, cfbo = 0, ctex = 0, mfbo = 0, mtex = 0, rfbo = 0, rtex = 0;
-    int w = 0, h = 0, div = 0;
+    int w = 0, h = 0, hw = 0, hh = 0;
     GLenum dfmt = 0;
     GLint last_fb = -1;
 } g_rays;
@@ -1665,22 +1536,36 @@ bool sun_rays_now() {
     const int32_t step = draw_lw(0x0013e050u);
     return draw_lw(OV(0x0015f5c4u)) != 6 || step == 0 || step == 8;
 }
+// orig: (host) what the rays' passes take (the engine's sums, rac/look/rays.h), of a picture w x h; false: none (behind the camera, too far
+// off the view). OpenGL's and Vulkan's alike
+bool rays_now(int w, int h, rac::look::RaysPass& p) {
+    float vpf[16];
+    mrp_world_view_proj(vpf);
+    const glm::vec4 c = glm::make_mat4(vpf) * glm::vec4(g_sh.cam + g_sh.sun * rac::look::kRaysFar, 1.0f);
+    static const float gain = std::getenv("RAC1_SUN_RAYS_GAIN") != nullptr ? static_cast<float>(std::atof(std::getenv("RAC1_SUN_RAYS_GAIN"))) : 1.0f;  // (testing)
+    rac::look::RaysIn in;
+    in.level = g_sun_rays;
+    for (int i = 0; i < 4; ++i) in.clip[i] = c[i];
+    for (int i = 0; i < 3; ++i) in.key[i] = g_sh.key[i];
+    in.weight = g_sh.sun_k;
+    in.strength = g_sun_rays_strength;  // (the level's: its file's sun_rays_strength)
+    in.gain = gain;
+    in.w = w, in.h = h;
+    if (!rac::look::rays_pass(in, p)) return false;
+    if (std::getenv("RAC1_SUN_RAYS_TRACE") != nullptr) {
+        static uint64_t n = 0;
+        if (n++ % 60 == 0) std::printf("[rays] sun at %.2f %.2f of the view, fade %.2f, weight %.2f: %.2f\n", p.sun[0], p.sun[1], p.fade, g_sh.sun_k, p.add);
+    }
+    return true;
+}
 // orig: (host) the sun's rays added to the bound framebuffer's 3D (see kRaysMaskFs); the caller saves and restores the GL state
 void sun_rays_pass(GLint fb, const int vp[4]) {
     if (!sun_rays_now()) return;
-    float vpf[16];
-    mrp_world_view_proj(vpf);
-    const glm::mat4 VP = glm::make_mat4(vpf);
-    const glm::vec4 c = VP * glm::vec4(g_sh.cam + g_sh.sun * 2000.0f, 1.0f);
-    if (!(c.w > 0.0f)) return;  // (behind the camera)
-    const glm::vec2 su = glm::vec2(c.x, c.y) / c.w * 0.5f + 0.5f;
-    // (on screen: full; fading out to 0.6 of the view beyond its edge)
-    const float out = std::max({-su.x, su.x - 1.0f, -su.y, su.y - 1.0f, 0.0f});
-    const float fade = std::clamp(1.0f - out / 0.6f, 0.0f, 1.0f);
-    if (!(fade > 0.0f)) return;
+    const int w = vp[2], h = vp[3];
+    rac::look::RaysPass P;
+    if (!rays_now(w, h, P)) return;
+    const int hw = P.w, hh = P.h;  // (a fraction: the shafts are soft)
     Rays& R = g_rays;
-    const RaysStep& step = kRaysSteps[std::clamp(g_sun_rays, 1, 3) - 1];
-    const int w = vp[2], h = vp[3], hw = std::max(1, w / step.div), hh = std::max(1, h / step.div);  // (a fraction: the shafts are soft)
     if (R.mask == 0) {
         R.mask = ao_link(kRaysMaskFs);
         R.blur = ao_link(kRaysBlurFs);
@@ -1700,11 +1585,12 @@ void sun_rays_pass(GLint fb, const int vp[4]) {
         R.last_fb = fb;
     }
     const bool st = fmt == GL_DEPTH24_STENCIL8 || fmt == GL_DEPTH32F_STENCIL8;
-    if (R.w != w || R.h != h || R.dfmt != fmt || R.div != step.div) {
+    if (R.w != w || R.h != h || R.dfmt != fmt || R.hw != hw || R.hh != hh) {
         R.w = w;
         R.h = h;
         R.dfmt = fmt;
-        R.div = step.div;
+        R.hw = hw;
+        R.hh = hh;
         auto tex = [](GLuint t, GLint ifmt, int tw, int th, GLenum f2, GLenum ty, GLint filter) {
             glBindTexture(GL_TEXTURE_2D, t);
             glTexImage2D(GL_TEXTURE_2D, 0, ifmt, tw, th, 0, f2, ty, nullptr);
@@ -1739,8 +1625,6 @@ void sun_rays_pass(GLint fb, const int vp[4]) {
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glBindVertexArray(R.vao);
     glViewport(0, 0, hw, hh);
-    const float tmax = std::max({g_sh.key.x, g_sh.key.y, g_sh.key.z, 1e-3f});
-    const glm::vec3 tint = g_sh.key.x + g_sh.key.y + g_sh.key.z > 0.0f ? glm::vec3(g_sh.key) / tmax : glm::vec3(1.0f, 0.95f, 0.85f);
     // (1) the mask
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, R.mfbo);
     glUseProgram(R.mask);
@@ -1750,9 +1634,9 @@ void sun_rays_pass(GLint fb, const int vp[4]) {
     glBindTexture(GL_TEXTURE_2D, R.ctex);
     glUniform1i(glGetUniformLocation(R.mask, "uDepth"), 0);
     glUniform1i(glGetUniformLocation(R.mask, "uColor"), 1);
-    glUniform2f(glGetUniformLocation(R.mask, "uSun"), su.x, su.y);
-    glUniform2f(glGetUniformLocation(R.mask, "uAspect"), static_cast<float>(w) / static_cast<float>(std::max(h, 1)), 1.0f);
-    glUniform3f(glGetUniformLocation(R.mask, "uTint"), tint.x, tint.y, tint.z);
+    glUniform2f(glGetUniformLocation(R.mask, "uSun"), P.sun[0], P.sun[1]);
+    glUniform2f(glGetUniformLocation(R.mask, "uAspect"), P.aspect, 1.0f);
+    glUniform3f(glGetUniformLocation(R.mask, "uTint"), P.tint[0], P.tint[1], P.tint[2]);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     // (2) the radial blur
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, R.rfbo);
@@ -1760,27 +1644,21 @@ void sun_rays_pass(GLint fb, const int vp[4]) {
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, R.mtex);
     glUniform1i(glGetUniformLocation(R.blur, "uMask"), 0);
-    glUniform2f(glGetUniformLocation(R.blur, "uSun"), su.x, su.y);
-    glUniform1f(glGetUniformLocation(R.blur, "uAspect"), static_cast<float>(w) / static_cast<float>(std::max(h, 1)));
-    // (the taps' decay and weight for the step's count: the reach and the fall-off along it as with 40)
-    const float decay = step.taps == 40 ? 0.945f : static_cast<float>(std::pow(0.945, 40.0 / step.taps));
-    glUniform4f(glGetUniformLocation(R.blur, "uParam"), 0.9f, decay, 1.0f / static_cast<float>(step.taps) * 4.0f, 1.0f);
-    glUniform1i(glGetUniformLocation(R.blur, "uTaps"), step.taps);
+    glUniform2f(glGetUniformLocation(R.blur, "uSun"), P.sun[0], P.sun[1]);
+    glUniform1f(glGetUniformLocation(R.blur, "uAspect"), P.aspect);
+    glUniform4f(glGetUniformLocation(R.blur, "uParam"), P.blur[0], P.blur[1], P.blur[2], P.blur[3]);
+    glUniform1i(glGetUniformLocation(R.blur, "uTaps"), P.taps);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     // (3) the shafts and the broad light taken apart, into the mask's texture (done with)
     const glm::vec3 shape = rays_open_shape();
-    const float aspect = static_cast<float>(w) / static_cast<float>(std::max(h, 1));
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, R.mfbo);
     glUseProgram(R.split);
     glBindTexture(GL_TEXTURE_2D, R.rtex);
     glUniform1i(glGetUniformLocation(R.split, "uRays"), 0);
-    glUniform4f(glGetUniformLocation(R.split, "uA"), su.x, su.y, 0.0f, 0.0f);
-    glUniform4f(glGetUniformLocation(R.split, "uB"), aspect, shape.x, shape.y, shape.z);
+    glUniform4f(glGetUniformLocation(R.split, "uA"), P.sun[0], P.sun[1], 0.0f, 0.0f);
+    glUniform4f(glGetUniformLocation(R.split, "uB"), P.aspect, shape.x, shape.y, shape.z);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     // (4) added to the picture
-    static const float gain_env = std::getenv("RAC1_SUN_RAYS_GAIN") != nullptr ? static_cast<float>(std::atof(std::getenv("RAC1_SUN_RAYS_GAIN"))) : 1.0f;  // (testing)
-    const float k = step.gain * gain_env * g_sun_rays_strength * fade * std::min(g_sh.sun_k, 1.0f);  // (the level's strength: its file's sun_rays_strength)
-    const float cap = step.cap * g_sun_rays_strength * std::max(fade * std::min(g_sh.sun_k, 1.0f), 1e-3f);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(fb));
     glViewport(vp[0], vp[1], w, h);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
@@ -1789,14 +1667,10 @@ void sun_rays_pass(GLint fb, const int vp[4]) {
     glUseProgram(R.add);
     glBindTexture(GL_TEXTURE_2D, R.mtex);
     glUniform1i(glGetUniformLocation(R.add, "uRays"), 0);
-    glUniform1f(glGetUniformLocation(R.add, "uK"), k);
-    glUniform1f(glGetUniformLocation(R.add, "uCap"), cap);
+    glUniform1f(glGetUniformLocation(R.add, "uK"), P.add);
+    glUniform1f(glGetUniformLocation(R.add, "uCap"), P.cap);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     glDisable(GL_BLEND);
-    if (std::getenv("RAC1_SUN_RAYS_TRACE") != nullptr) {
-        static uint64_t n = 0;
-        if (n++ % 60 == 0) std::printf("[rays] sun at %.2f %.2f of the view, fade %.2f, weight %.2f: %.2f\n", su.x, su.y, fade, g_sh.sun_k, k);
-    }
 }
 
 // ---- the view covered from the sun -----------------------------------------------------------------------------------
@@ -2797,141 +2671,116 @@ void vk_ao_and_rays_pass(const int vp[4]) {
 
     rac1::prof::end(prof_zone);
     prof_zone = g_sun_rays > 0 ? rac1::prof::begin(rac1::prof::kSunRays) : -1;
-    if (sun_rays_now()) {
-        float vpf[16];
-        mrp_world_view_proj(vpf);
-        const glm::mat4 VP = glm::make_mat4(vpf);
-        const glm::vec4 c = VP * glm::vec4(g_sh.cam + g_sh.sun * 2000.0f, 1.0f);
-        if (c.w > 0.0f) {
-            const glm::vec2 su = glm::vec2(c.x, c.y) / c.w * 0.5f + 0.5f;
-            const float out = std::max({-su.x, su.x - 1.0f, -su.y, su.y - 1.0f, 0.0f});
-            const float fade = std::clamp(1.0f - out / 0.6f, 0.0f, 1.0f);
-            if (fade > 0.0f) {
-                const RaysStep& step = kRaysSteps[std::clamp(g_sun_rays, 1, 3) - 1];  // (the three steps, as sun_rays_pass)
-                const int w = vp[2], h = vp[3], hw = std::max(1, w / step.div), hh = std::max(1, h / step.div);
-                const VkFormat dfmt = vk::depth_stencil_format();
-                const VkImageAspectFlags daspect = vk::active_depth_image().aspect;
-                (void)dfmt;
-                (void)daspect;
-                if (g_vk_sh.rays_w != w || g_vk_sh.rays_h != h || g_vk_sh.rays_div != step.div || g_vk_sh.rays_mtex.image == VK_NULL_HANDLE) {
-                    g_vk_sh.rays_w = w;
-                    g_vk_sh.rays_h = h;
-                    g_vk_sh.rays_div = step.div;
-                    vk::create_image(static_cast<uint32_t>(hw), static_cast<uint32_t>(hh), VK_FORMAT_R16G16B16A16_SFLOAT,
-                                     VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                                     VK_IMAGE_ASPECT_COLOR_BIT, g_vk_sh.rays_mtex);
-                    vk::create_image(static_cast<uint32_t>(hw), static_cast<uint32_t>(hh), VK_FORMAT_R16G16B16A16_SFLOAT,
-                                     VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                                     VK_IMAGE_ASPECT_COLOR_BIT, g_vk_sh.rays_rtex);
-                }
-                // the 3D's depth (nearest) and colour (linear) sampled where the step's texels fall: what the GL path's blits to
-                // the step's size give, without the copies (a depth blit is not portable in Vulkan either)
-                vk::GpuImage& sdepth = vk::active_depth_image();
-                vk::GpuImage& scolor = vk::active_color_image();
-                vk::transition_image(vk::cmd(), sdepth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-                vk::transition_image(vk::cmd(), scolor, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-                const glm::vec4 src_map(static_cast<float>(vp[0]) / static_cast<float>(scolor.width), static_cast<float>(vp[1]) / static_cast<float>(scolor.height),
-                                        static_cast<float>(w) / static_cast<float>(scolor.width), static_cast<float>(h) / static_cast<float>(scolor.height));
+    rac::look::RaysPass P;
+    if (sun_rays_now() && rays_now(vp[2], vp[3], P)) {
+        const int w = vp[2], h = vp[3], hw = P.w, hh = P.h;
+        if (g_vk_sh.rays_w != w || g_vk_sh.rays_h != h || g_vk_sh.rays_hw != hw || g_vk_sh.rays_hh != hh || g_vk_sh.rays_mtex.image == VK_NULL_HANDLE) {
+            g_vk_sh.rays_w = w;
+            g_vk_sh.rays_h = h;
+            g_vk_sh.rays_hw = hw;
+            g_vk_sh.rays_hh = hh;
+            vk::create_image(static_cast<uint32_t>(hw), static_cast<uint32_t>(hh), VK_FORMAT_R16G16B16A16_SFLOAT,
+                             VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                             VK_IMAGE_ASPECT_COLOR_BIT, g_vk_sh.rays_mtex);
+            vk::create_image(static_cast<uint32_t>(hw), static_cast<uint32_t>(hh), VK_FORMAT_R16G16B16A16_SFLOAT,
+                             VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                             VK_IMAGE_ASPECT_COLOR_BIT, g_vk_sh.rays_rtex);
+        }
+        // the 3D's depth (nearest) and colour (linear) sampled where the step's texels fall: what the GL path's blits to
+        // the step's size give, without the copies (a depth blit is not portable in Vulkan either)
+        vk::GpuImage& sdepth = vk::active_depth_image();
+        vk::GpuImage& scolor = vk::active_color_image();
+        vk::transition_image(vk::cmd(), sdepth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        vk::transition_image(vk::cmd(), scolor, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        const glm::vec4 src_map(static_cast<float>(vp[0]) / static_cast<float>(scolor.width), static_cast<float>(vp[1]) / static_cast<float>(scolor.height),
+                                static_cast<float>(w) / static_cast<float>(scolor.width), static_cast<float>(h) / static_cast<float>(scolor.height));
 
-                const float tmax = std::max({g_sh.key.x, g_sh.key.y, g_sh.key.z, 1e-3f});
-                const glm::vec3 tint = g_sh.key.x + g_sh.key.y + g_sh.key.z > 0.0f ? glm::vec3(g_sh.key) / tmax : glm::vec3(1.0f, 0.95f, 0.85f);
+        // (1) mask
+        vk::transition_image(vk::cmd(), g_vk_sh.rays_mtex, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        vk::RenderTarget rt_m{};
+        rt_m.color_view = g_vk_sh.rays_mtex.view;
+        rt_m.color_format = VK_FORMAT_R16G16B16A16_SFLOAT;
+        rt_m.width = static_cast<uint32_t>(hw);
+        rt_m.height = static_cast<uint32_t>(hh);
+        vk::set_viewport(0, 0, hw, hh);
+        vk::push_target(rt_m);
+        vk::ensure_rendering();
+        {
+            struct MaskPush {
+                glm::vec2 uSun;
+                glm::vec2 uAspect;
+                glm::vec4 uTint;
+                glm::vec4 uSrc;  // (the view's place in the 3D's buffers: offset, size, 0..1)
+            } pc{glm::vec2(P.sun[0], P.sun[1]), glm::vec2(P.aspect, 1.0f), glm::vec4(P.tint[0], P.tint[1], P.tint[2], 1.0f), src_map};
+            VkCommandBuffer cb = vk::cmd();
+            VkDescriptorSet ds = alloc_samp2_ds(sdepth.depth_view != VK_NULL_HANDLE ? sdepth.depth_view : sdepth.view, samp_nearest, scolor.view, samp_linear);
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_vk_sh.rays_mask_pipe);
+            vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_vk_sh.rays_mask_layout, 0, 1, &ds, 0, nullptr);
+            vkCmdPushConstants(cb, g_vk_sh.rays_mask_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
+            vkCmdDraw(cb, 3, 1, 0, 0);
+        }
+        vk::pop_target();
+        vk::transition_image(vk::cmd(), g_vk_sh.rays_mtex, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        vk::transition_image(vk::cmd(), sdepth, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+        vk::transition_image(vk::cmd(), scolor, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 
-                // (1) mask
-                vk::transition_image(vk::cmd(), g_vk_sh.rays_mtex, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-                vk::RenderTarget rt_m{};
-                rt_m.color_view = g_vk_sh.rays_mtex.view;
-                rt_m.color_format = VK_FORMAT_R16G16B16A16_SFLOAT;
-                rt_m.width = static_cast<uint32_t>(hw);
-                rt_m.height = static_cast<uint32_t>(hh);
-                vk::set_viewport(0, 0, hw, hh);
-                vk::push_target(rt_m);
-                vk::ensure_rendering();
-                {
-                    struct MaskPush {
-                        glm::vec2 uSun;
-                        glm::vec2 uAspect;
-                        glm::vec4 uTint;
-                        glm::vec4 uSrc;  // (the view's place in the 3D's buffers: offset, size, 0..1)
-                    } pc{su, glm::vec2(static_cast<float>(w) / static_cast<float>(std::max(h, 1)), 1.0f), glm::vec4(tint, 1.0f), src_map};
-                    VkCommandBuffer cb = vk::cmd();
-                    VkDescriptorSet ds = alloc_samp2_ds(sdepth.depth_view != VK_NULL_HANDLE ? sdepth.depth_view : sdepth.view, samp_nearest, scolor.view, samp_linear);
-                    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_vk_sh.rays_mask_pipe);
-                    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_vk_sh.rays_mask_layout, 0, 1, &ds, 0, nullptr);
-                    vkCmdPushConstants(cb, g_vk_sh.rays_mask_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
-                    vkCmdDraw(cb, 3, 1, 0, 0);
-                }
-                vk::pop_target();
-                vk::transition_image(vk::cmd(), g_vk_sh.rays_mtex, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-                vk::transition_image(vk::cmd(), sdepth, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
-                vk::transition_image(vk::cmd(), scolor, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        // (2) radial blur
+        vk::transition_image(vk::cmd(), g_vk_sh.rays_rtex, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        vk::RenderTarget rt_r{};
+        rt_r.color_view = g_vk_sh.rays_rtex.view;
+        rt_r.color_format = VK_FORMAT_R16G16B16A16_SFLOAT;
+        rt_r.width = static_cast<uint32_t>(hw);
+        rt_r.height = static_cast<uint32_t>(hh);
+        vk::set_viewport(0, 0, hw, hh);
+        vk::push_target(rt_r);
+        vk::ensure_rendering();
+        {
+            struct BlurPush {
+                glm::vec2 uSun;
+                glm::vec2 uTaps;
+                glm::vec4 uParam;
+            };
+            const BlurPush pc{glm::vec2(P.sun[0], P.sun[1]), glm::vec2(static_cast<float>(P.taps), P.aspect), glm::make_vec4(P.blur)};
+            VkCommandBuffer cb = vk::cmd();
+            VkDescriptorSet ds = alloc_samp1_ds(g_vk_sh.rays_mtex.view, samp_linear);
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_vk_sh.rays_blur_pipe);
+            vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_vk_sh.rays_blur_layout, 0, 1, &ds, 0, nullptr);
+            vkCmdPushConstants(cb, g_vk_sh.rays_blur_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
+            vkCmdDraw(cb, 3, 1, 0, 0);
+        }
+        vk::pop_target();
+        vk::transition_image(vk::cmd(), g_vk_sh.rays_rtex, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
-                // (2) radial blur
-                vk::transition_image(vk::cmd(), g_vk_sh.rays_rtex, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-                vk::RenderTarget rt_r{};
-                rt_r.color_view = g_vk_sh.rays_rtex.view;
-                rt_r.color_format = VK_FORMAT_R16G16B16A16_SFLOAT;
-                rt_r.width = static_cast<uint32_t>(hw);
-                rt_r.height = static_cast<uint32_t>(hh);
-                vk::set_viewport(0, 0, hw, hh);
-                vk::push_target(rt_r);
-                vk::ensure_rendering();
-                {
-                    struct BlurPush {
-                        glm::vec2 uSun;
-                        glm::vec2 uTaps;
-                        glm::vec4 uParam;
-                    };
-                    const float decay = step.taps == 40 ? 0.945f : static_cast<float>(std::pow(0.945, 40.0 / step.taps));
-                    const BlurPush pc{su, glm::vec2(static_cast<float>(step.taps), static_cast<float>(w) / static_cast<float>(std::max(h, 1))), glm::vec4(0.9f, decay, 1.0f / static_cast<float>(step.taps) * 4.0f, 1.0f)};
-                    VkCommandBuffer cb = vk::cmd();
-                    VkDescriptorSet ds = alloc_samp1_ds(g_vk_sh.rays_mtex.view, samp_linear);
-                    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_vk_sh.rays_blur_pipe);
-                    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_vk_sh.rays_blur_layout, 0, 1, &ds, 0, nullptr);
-                    vkCmdPushConstants(cb, g_vk_sh.rays_blur_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), &pc);
-                    vkCmdDraw(cb, 3, 1, 0, 0);
-                }
-                vk::pop_target();
-                vk::transition_image(vk::cmd(), g_vk_sh.rays_rtex, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        // (3) the shafts and the broad light taken apart, into the mask's image (done with)
+        vk::transition_image(vk::cmd(), g_vk_sh.rays_mtex, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        vk::set_viewport(0, 0, hw, hh);
+        vk::push_target(rt_m);
+        vk::ensure_rendering();
+        {
+            const glm::vec3 shape = rays_open_shape();
+            const glm::vec4 pc[2] = {glm::vec4(P.sun[0], P.sun[1], 0.0f, 0.0f),
+                                     glm::vec4(P.aspect, shape.x, shape.y, shape.z)};
+            VkCommandBuffer cb = vk::cmd();
+            VkDescriptorSet ds = alloc_samp1_ds(g_vk_sh.rays_rtex.view, samp_linear);
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_vk_sh.rays_split_pipe);
+            vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_vk_sh.rays_split_layout, 0, 1, &ds, 0, nullptr);
+            vkCmdPushConstants(cb, g_vk_sh.rays_split_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), pc);
+            vkCmdDraw(cb, 3, 1, 0, 0);
+        }
+        vk::pop_target();
+        vk::transition_image(vk::cmd(), g_vk_sh.rays_mtex, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
-                // (3) the shafts and the broad light taken apart, into the mask's image (done with)
-                vk::transition_image(vk::cmd(), g_vk_sh.rays_mtex, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-                vk::set_viewport(0, 0, hw, hh);
-                vk::push_target(rt_m);
-                vk::ensure_rendering();
-                {
-                    const glm::vec3 shape = rays_open_shape();
-                    const glm::vec4 pc[2] = {glm::vec4(su.x, su.y, 0.0f, 0.0f),
-                                             glm::vec4(static_cast<float>(w) / static_cast<float>(std::max(h, 1)), shape.x, shape.y, shape.z)};
-                    VkCommandBuffer cb = vk::cmd();
-                    VkDescriptorSet ds = alloc_samp1_ds(g_vk_sh.rays_rtex.view, samp_linear);
-                    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_vk_sh.rays_split_pipe);
-                    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_vk_sh.rays_split_layout, 0, 1, &ds, 0, nullptr);
-                    vkCmdPushConstants(cb, g_vk_sh.rays_split_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), pc);
-                    vkCmdDraw(cb, 3, 1, 0, 0);
-                }
-                vk::pop_target();
-                vk::transition_image(vk::cmd(), g_vk_sh.rays_mtex, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-
-                // (4) add to scene
-                static const float gain_env = std::getenv("RAC1_SUN_RAYS_GAIN") != nullptr ? static_cast<float>(std::atof(std::getenv("RAC1_SUN_RAYS_GAIN"))) : 1.0f;
-                const float k = step.gain * gain_env * g_sun_rays_strength * fade * std::min(g_sh.sun_k, 1.0f);  // (as sun_rays_pass)
-                const float cap = step.cap * g_sun_rays_strength * std::max(fade * std::min(g_sh.sun_k, 1.0f), 1e-3f);
-                if (std::getenv("RAC1_SUN_RAYS_TRACE") != nullptr) {
-                    static uint64_t n = 0;
-                    if (n++ % 60 == 0) std::printf("[rays] sun at %.2f %.2f of the view, fade %.2f, weight %.2f: %.2f\n", su.x, su.y, fade, g_sh.sun_k, k);
-                }
-                vk::set_viewport(vp[0], vp[1], w, h);
-                vk::ensure_rendering();
-                {
-                    const float pc[2] = {k, cap};
-                    VkCommandBuffer cb = vk::cmd();
-                    VkDescriptorSet ds = alloc_samp1_ds(g_vk_sh.rays_mtex.view, samp_linear);
-                    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_vk_sh.rays_add_pipe);
-                    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_vk_sh.rays_add_layout, 0, 1, &ds, 0, nullptr);
-                    vkCmdPushConstants(cb, g_vk_sh.rays_add_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), pc);
-                    vkCmdDraw(cb, 3, 1, 0, 0);
-                }
-            }
+        // (4) add to scene
+        vk::set_viewport(vp[0], vp[1], w, h);
+        vk::ensure_rendering();
+        {
+            const float pc[2] = {P.add, P.cap};
+            VkCommandBuffer cb = vk::cmd();
+            VkDescriptorSet ds = alloc_samp1_ds(g_vk_sh.rays_mtex.view, samp_linear);
+            vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_vk_sh.rays_add_pipe);
+            vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_vk_sh.rays_add_layout, 0, 1, &ds, 0, nullptr);
+            vkCmdPushConstants(cb, g_vk_sh.rays_add_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pc), pc);
+            vkCmdDraw(cb, 3, 1, 0, 0);
         }
     }
 

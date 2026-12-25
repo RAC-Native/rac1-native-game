@@ -219,7 +219,7 @@ where he stands**.
 
 1. **The hero's sets.** Read set A, set B and the weight from the hero's moby (the first one in the
    list, `*(0x15ffd8)`). A set number above 15 means "none" and set 0 is used.
-2. **The sun of one set** (`set_sun`). Of the set's two lights, take the **brightest one that comes
+2. **The sun of one set** (the engine's `rac/look/sun.h`, `set_sun`; the blend after it `level_sun`). Of the set's two lights, take the **brightest one that comes
    from above**, that is, whose direction toward the light is at least about 11.5 degrees above the
    horizon (z >= 0.2). Brightness is the largest of the colour's r, g, b. The shadow's weight is
    that light's brightness divided by the brightest light in the set, so a dim light gives faint
@@ -496,12 +496,12 @@ game's lights first, then emitters that have a moby within reach); a 32 x 18 til
 ## Sun shadows: cascaded shadow maps
 
 **The sun** is the light the game lights the hero with in his current zone, with its weight
-(`sun_direction` and `set_sun` in `mrp_lighting.cpp`); [How a level is analysed](#the-sun) gives the
+(`sun_direction` in `mrp_lighting.cpp`, over the engine's `rac/look/sun.h`); [How a level is analysed](#the-sun) gives the
 steps. It turns at most 1 degree a frame and its weight changes at most 1/30 a frame when the hero
 changes zone, and where there is no sun the cascades are not drawn. `fit_cascades` takes the result
 each frame.
 
-**Cascades** (`fit_cascades`). Three cascades in a `GL_DEPTH_COMPONENT32F` 2D array texture, with
+**Cascades** (`fit_cascades`; the boxes are the engine's `CascadeFit`, `rac/look/cascades.h`). Three cascades in a `GL_DEPTH_COMPONENT32F` 2D array texture, with
 the view split at 18, 60 and 220 units from the camera. Each slice starts at 0.9 times the previous
 one's far distance, so they overlap. Each cascade covers its slice's bounding sphere with an
 orthographic light box whose centre is snapped to whole texels, so the shadows do not shimmer as the
@@ -793,7 +793,7 @@ is the showcase). Screen space, at a fraction of the 3D's resolution (`sun_rays_
    0.6) the broad light is a glare - until then it washed the whole picture out when the sun was in
    front (Aridia's planet, Kerwan's plazas: the picture's mean up by 13 to 60 of 255) and the steps
    all looked the same, burnt to their limit -: it is kept at 0.7 near the sun, falling to 0.12 far
-   from it (`kRaysOpenNear`, `kRaysOpenFar`, `kRaysOpenFall`). The shafts stay everywhere, and in a
+   from it (the engine's `RaysShape`, `rac/look/rays.h`). The shafts stay everywhere, and in a
    covered view (Kerwan's first tunnel, a roof of leaves) the broad light stays too.
 4. Added to the picture with a soft limit (at most +0.28 a texel, Medium +0.36, High +0.45), blended
    as a screen: what is bright already (the sky, a lit wall) gains less, so it does not burn white.
@@ -808,7 +808,7 @@ are too much (or too little) keeps the option's look elsewhere.
 No rays in the ship's flights (game mode 6 but its take-off and landing scenes: leaving a planet, and
 the loading screen's flight between planets), where the sun is still the level's left behind (#66).
 
-The steps (`kRaysSteps`): the mask's and the blur's resolution and the blur's taps (their reach and
+The steps (the engine's `rays_step`, `rac/look/rays.h`): the mask's and the blur's resolution and the blur's taps (their reach and
 fall-off the same: the decay a tap is 0.945 to the power 40 / taps, the weight 4 / taps), and the
 strength: Low has 0.4.x's Low's (gain 3.5, at most +0.28 a texel), High 0.4.x's High's (gain 7, at
 most +0.45), Medium between them (gain 5, at most +0.36). Settings and saves from 0.4.x read Low as
