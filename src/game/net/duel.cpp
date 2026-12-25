@@ -37,14 +37,16 @@ std::array<uint32_t, kMax> answering{};  // Select + a button held since before 
 // mine, the Drone Device's drones, the Glove of Doom's agents (the hand's own mobys and the Visibomb are routed already)
 bool shot_class(int cls) { return cls == 0x131 || cls == 0x99 || cls == 0x79 || cls == 0x4a || cls == 479 || cls == 0xe6; }
 
-// testing: RAC1_MULTIHERO_DUEL_TRIALS=<by>:<item>:<how>@<distance>[,...], on every machine alike. Once the fight is on, one trial
-// after the other, kTrial ticks each: both heroes put face to face at that distance where player 1 stood, health 8, the item in
+// testing: RAC1_MULTIHERO_DUEL_TRIALS=<by>:<item>:<how>@<distance>[/<health>][,...], on every machine alike. Once the fight is on, one trial
+// after the other, kTrial ticks each, none begun while a player is down: both heroes put face to face at that distance where
+// player 1 stood, with that health (8), the item in
 // player <by>'s hand, his buttons pressed as <how> says (s: Square; o: Circle, pressed again and again; h: Circle held; j: Cross
 // then Square, the blow from above; n: nothing). A "[duel] trial" line each: the nanotech each player lost, the hits that counted
 struct Trial {
     int by = 0, item = 0;
     char how = 0;
     float distance = 0.0f;
+    int health = 8;
 };
 constexpr uint32_t kTrial = 360, kTrialFire = 80;
 std::vector<Trial> trials;
@@ -64,7 +66,7 @@ void trial_place(const Trial& t) {
             const float words[8] = {at.x, at.y, at.z, at.w, 0.0f, 0.0f, turned, 0.0f};
             for (uint32_t k = 0; k < 8; ++k) swc1(f + 4 * k, words[k]);
             hero_place(f, f + 0x10, 0, 1);
-            hero_view().health = trial_health[n - 1] = 8;
+            hero_view().health = trial_health[n - 1] = t.health;
             if (n == t.by) {
                 const uint32_t slot = lwu(OV(0x00179ac0) + uint32_t(t.item) * 0x4c + 8);
                 if (slot < 7) hero_view().slot_requests[slot] = t.item;
@@ -75,7 +77,9 @@ void trial_place(const Trial& t) {
 void trial_step() {
     static const bool read = [] {
         const char* p = std::getenv("RAC1_MULTIHERO_DUEL_TRIALS");
-        for (Trial t; p != nullptr && std::sscanf(p, "%d:%i:%c@%f", &t.by, &t.item, &t.how, &t.distance) == 4 && Rules::valid(t.by);) {
+        while (p != nullptr) {
+            Trial t;
+            if (std::sscanf(p, "%d:%i:%c@%f/%d", &t.by, &t.item, &t.how, &t.distance, &t.health) < 4 || t.by < 1 || t.by > 2) break;
             trials.push_back(t);
             p = std::strchr(p, ',');
             if (p != nullptr) ++p;
@@ -84,7 +88,8 @@ void trial_step() {
     }();
     if (!read || !trial_on() || !players_placed(2)) return;
     const Trial& t = trials[trial_now];
-    if (trial_now == 0 && trial_tick == 0) 
+    if (trial_tick == 0 && rules.down != 0) return;
+    if (trial_now == 0 && trial_tick == 0)
         players_run_as(1, [] {
             const auto h = hero_view();
             trial_at = {h.pos.x, h.pos.y, h.pos.z, 1.0f};

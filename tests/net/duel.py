@@ -6,6 +6,7 @@ Needs a build with dev tools and the network lobby. Each process has its own hom
 keeps the logs. A case fails on an out of sync, a network failure, a crash, or when the machines' [duel] lines differ.
 """
 import argparse
+import filecmp
 import os
 from pathlib import Path
 import re
@@ -131,8 +132,106 @@ def weapon(args, name, mode):
     return logs, [] if logs[0].count("[duel] trial by=") == n else ["trials missing"]
 
 
+def score(args, name, mode):
+    """Five defeats, one blow each (health 1): the match ends by itself, with the right winner."""
+    by = 1 if "host" in name else 2
+    trials = ",".join([f"{by}:8:s@1.6/1"] * 5)
+    logs = run(args, name, mode, [{}, {}], dict(FIGHT, MULTIHERO_DUEL_TRIALS=trials, WINDOW="1280x720",
+                                                SHOTS=",".join(str(f) for f in range(3100, 9000, 150))), end=9000)
+    result = f"[duel] phase 4 winner {by} score " + ("5 0" if by == 1 else "0 5")
+    return logs, have(logs, result, "[duel] phase 0 ")
+
+
+def falls(args, name, mode):
+    """Player 2 hit, then lost: a point. Lost again unprovoked, then player 1 too: none. The clock ends it ("draw": no hit at all)."""
+    draw = name == "draw"
+    logs = run(args, name, mode, [{}, {}], dict(FIGHT, MULTIHERO_DUEL_TRIALS=f"1:8:{'n' if draw else 's'}@1.6",
+                                                MULTIHERO_KILL="2:420;2:2200;1:3400"), end=22500)
+    return logs, have(logs, "[duel] phase 4 winner " + ("0 score 0 0" if draw else "1 score 1 0"))
+
+
+def both_down(args, name, mode):
+    """Everyone lost together: the level restarts. The replay's own question at frame 60 after it says what became of the duel."""
+    how = ":die" if "die" in name else ""
+    logs = run(args, name, mode, [{}, {}], dict(FIGHT, MULTIHERO_KILL=f"1:400{how};2:401{how}"), end=7000)
+    return logs, []
+
+
+def again(args, name, mode):
+    ender = 0 if "host" in name else 1
+    options = [dict(SIM_CHAT="3600:/duel"), dict(SIM_EXTRA="3700+4:se+x")]
+    options[ender]["SIM_CHAT"] = ("3600:/duel;" if ender == 0 else "") + "4300:/duel"
+    logs = run(args, name, mode, options, end=5000)
+    return logs, have(logs, "[duel] phase 3", f"[duel] ended by player {ender + 1}")
+
+
+def quits(args, name, mode):
+    gone = 0 if "host" in name else 1
+    options = [{}, {}]
+    options[gone]["LEAVE"] = 4300
+    logs = run(args, name, mode, options, dict(FIGHT), end=5500)
+    return logs, have([logs[1 - gone]], "[duel] phase 3", f"[duel] phase 4 winner {2 - gone}", "[duel] phase 0 ")
+
+
+def third(args, name, mode):
+    """A third player comes in during the duel: nothing changes for the two, and all three agree to the end."""
+    trials = ",".join(["1:8:s@1.6/1"] * 5)
+    logs = run(args, name, mode, [{}, {}, dict(JOIN=4300)], dict(FIGHT, MULTIHERO_DUEL_TRIALS=trials), end=10000)
+    a, c = duel_lines(logs[0]), [line for line in duel_lines(logs[2]) if " trial " not in line]
+    a = [line for line in a if " trial " not in line]
+    bad = [] if duel_lines(logs[0]) == duel_lines(logs[1]) else ["the first two machines' [duel] lines differ"]
+    bad += [] if c and a[-len(c):] == c else ["the third machine's [duel] lines are not the end of the first's"]
+    return logs, bad + have(logs, "[duel] phase 4 winner 1 score 5 0")
+
+
+def resync(args, name, mode):
+    """One machine's world made to part during the duel: repaired, and the duel goes on."""
+    trials = ",".join(["1:8:s@1.6/1"] * 5)
+    logs = run(args, name, mode, [{}, dict(NET_PART_AT=1000)], dict(FIGHT, MULTIHERO_DUEL_TRIALS=trials), end=9500)
+    return logs, have(logs, "[duel] phase 4 winner 1 score 5 0") + have([logs[1]], "RAC1_NET_PART_AT")
+
+
+def no_duel(args, name, mode):
+    """The same run without a duel on this build and on --baseline: the whole RAM, frame by frame. One player, then two."""
+    assert args.baseline, "--baseline required"
+    bad, frames = [], 4200
+    presses = ";".join(f"{f}+4:{b}" for f, b in zip(range(2300, frames - 100, 45), "osxo" * 20))
+    options = {"single": {}, "two": dict(MULTIHERO=2, MULTIHERO_P2="walk"),
+               "mirror-shared": dict(MULTIHERO=2, MULTIHERO_P2="mirror", MULTIHERO_SHARED=1, MULTIHERO_COUNTDOWN=600,
+                                     MULTIHERO_KILL="2:900;1:1700")}
+    for kind, own in options.items():
+        out = {}
+        for tag, binary in (("base", args.baseline), ("new", args.game)):
+            d = args.root / f"{name}-{kind}-{tag}"
+            d.mkdir(parents=True, exist_ok=True)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("RAC1_") or k in ("RAC1_GPU", "RAC1_RENDERER", "RAC1_GPU_WATCH")}
+            env.update(HOME=str(d), XDG_CONFIG_HOME=str(d / "conf"), XDG_DATA_HOME=str(d / "data"))
+            opts = dict(HEADLESS=1, NO_AUDIO=1, NO_MOVIES=1, AUDIO_DEVICE="null", WINDOW="640x360", ASSETS=args.assets, FRAMES=frames, ADVANCED=1,
+                        GOTO="1@100", SIM_INPUT="shipskip", SIM_EXTRA=presses, NET_SERVER="", TEST_SESSION_SLOT=-1, MEMCARD_DIR=d / "card",
+                        SAVES_DIR=d / "saves", RAMHASH=d / "hash", RAMDUMP=f"{frames - 50},{d}/dump", **GIVE, **own)
+            env.update({f"RAC1_{k}": str(v) for k, v in opts.items()})
+            with (d / "log").open("w") as log:
+                rc = subprocess.run([str(binary), "--debug-tools"], cwd=d, env=env, stdout=log, stderr=log, timeout=args.timeout).returncode
+            if rc != 0:
+                bad.append(f"{kind} {tag}: exit {rc}")
+            out[tag] = d
+        for f in ("hash", "dump"):
+            a, b = out["base"] / f, out["new"] / f
+            same = a.exists() and b.exists() and a.stat().st_size > 0 and filecmp.cmp(a, b, shallow=False)
+            print(f"    {kind} {f}: {'same' if same else 'DIFFERENT'} ({a.stat().st_size if a.exists() else 0} bytes)")
+            if same:
+                a.unlink(), b.unlink()  # (hundreds of MB)
+            else:
+                bad.append(f"{kind}: {f} differs")
+    return [(args.root / f"{name}-single-new" / "log").read_text(errors="replace")], bad
+
+
+# (cases whose machines rightly tell different things: judged by the case itself)
+APART = ("quit-host", "quit-guest", "third", "resync")
 CASES = {**{n: invite for n in ("ask-host", "ask-guest", "ask-host-declined", "ask-guest-declined", "ask-host-none", "ask-guest-none")},
-         "alone": alone, **{n: weapon for n in WEAPONS}}
+         "alone": alone, **{n: weapon for n in WEAPONS}, "score-host": score, "score-guest": score, "falls": falls, "draw": falls,
+         "both-down": both_down, "both-down-die": both_down, "again-host": again, "again-guest": again, "quit-host": quits, "quit-guest": quits,
+         "third": third, "resync": resync, "no-duel": no_duel}
 
 
 def main():
@@ -140,7 +239,8 @@ def main():
     parser.add_argument("game", type=Path)
     parser.add_argument("assets", type=Path)
     parser.add_argument("root", type=Path)
-    parser.add_argument("cases", nargs="*", default=list(CASES))
+    parser.add_argument("cases", nargs="*", default=[c for c in CASES if c != "no-duel"])
+    parser.add_argument("--baseline", type=Path, help="no-duel: the build to compare with")
     parser.add_argument("--mode", choices=["coop", "shared", "both"], default="coop")
     parser.add_argument("--timeout", type=int, default=600)
     args = parser.parse_args()
@@ -149,7 +249,7 @@ def main():
     for name in args.cases:
         for mode in ("coop", "shared") if args.mode == "both" else (args.mode,):
             logs, bad = CASES[name](args, name, mode)
-            bad = faults(logs) + bad
+            bad = faults(logs, name not in APART) + bad
             failed += bool(bad)
             print(f"{name} {mode}: {'FAIL ' + '; '.join(bad) if bad else 'pass'}")
             for line in duel_lines(logs[0]):
