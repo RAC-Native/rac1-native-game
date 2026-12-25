@@ -9,6 +9,7 @@
 #define STBTT_STATIC
 #define STB_TRUETYPE_IMPLEMENTATION
 #include <imstb_truetype.h>
+#include "oozla_layout.h"
 
 namespace ui_assets {
 #include "face.h"
@@ -58,13 +59,23 @@ void draw_icon(const Icon& icon, uint32_t* dest, int stride, int scale) {
     }
 }
 
-// Keep advances and the baseline in the game. Fit the outline's ink box
-// inside its existing quad, with transparent padding for linear filtering.
+// Only punctuation and separate accent marks use the bitmap bounds.
 class Face {
     stbtt_fontinfo info{};
     std::vector<unsigned char> mask;
 public:
     Face() { stbtt_InitFont(&info, face, 0); }
+    void letter(oozla::Style style, char32_t cp, bool accented_i, uint32_t* dest, int stride, int scale) {
+        const int cell = 16 * scale;
+        mask.resize(cell * cell);
+        if (!oozla::draw(info, style, cp, accented_i, mask.data(), scale)) return;
+        for (int y = 0; y < cell; ++y) {
+            // Shade by line position, including on the offset descenders.
+            const float light = 1.f - .26f * std::clamp((float(y) / scale + oozla::offset(style, cp) - 2) / 12, 0.f, 1.f);
+            for (int x = 0; x < cell; ++x)
+                dest[y * stride + x] = 0x00808080u | (uint32_t(mask[y * cell + x] * light * .5f + .5f) << 24);
+        }
+    }
     bool glyph(char32_t cp, uint32_t* dest, int stride, int w, int h, float inset, float horizontal) {
         int x0, y0, x1, y1;
         const int id = stbtt_FindGlyphIndex(&info, cp);

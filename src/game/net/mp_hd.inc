@@ -370,9 +370,10 @@ void HdMenu::pad(int &buttons, int press) {
                 if (press & Back)
                     prefs = false, focus = 2;
                 else {
-                    focus = cycle(focus, dy + dx, 3);
+                    focus = cycle(focus, dy + dx, 4);
                     if (target >= 0) focus = target, target = -1, press |= Cross;
-                    if (press & Cross) keyboard(Edit(int(Edit::Name) + focus));
+                    if ((press & Cross) && focus == 3) set_by_address(!g_by_address), prefs_write();  // (Allow Joining by Address)
+                    else if (press & Cross) keyboard(Edit(int(Edit::Name) + focus));
                 }
                 return;
             }
@@ -404,7 +405,7 @@ void HdMenu::pad(int &buttons, int press) {
             }
         } else if (dx && screen != Screen::Pause && focus != 2)
             buttons = dx > 0 ? Down : Up;
-        if (screen == Screen::Settings && (press & Cross)) {
+        if (screen == Screen::Settings && (press & Cross) && row != 3) {  // (row 3, Allow Joining by Address: the menu's Cross)
             keyboard(Edit(int(Edit::Name) + std::clamp(row, 0, 2)));
             buttons = 0;
         }
@@ -533,14 +534,15 @@ void tiles(Txt title, std::initializer_list<std::pair<Txt, Txt>> entries, int se
 void settings(int row) {
     heading(txt(Txt::kSettings));
     const auto &p = lobby();
-    std::string values[] = {p.name, p.server[0] ? plain_server(p.server) : plain_server(p.server_address()), p.relay};
-    Txt fields[] = {Txt::kYourName, Txt::kServer, Txt::kRelay};
-    for (int i = 0; i < 3; ++i) {
-        float y = 88 + i * 94.f;
-        paint.panel({48, y, 416, 81});
-        button({55, y + 7, 402, 30}, i + 1, txt(fields[i]), i == row);
-        paint.label({62, y + 40, 387, 28}, values[i].empty() ? "-" : values[i], Ink::kSystem, .96f);
+    std::string values[] = {p.name, p.server[0] ? plain_server(p.server) : plain_server(p.server_address()), p.relay, yes(g_by_address)};
+    Txt fields[] = {Txt::kYourName, Txt::kServer, Txt::kRelay, Txt::kByAddress};
+    for (int i = 0; i < 4; ++i) {  // (the fourth: Allow Joining by Address, Cross changes it; its help under it when chosen)
+        float y = 78 + i * 72.f;
+        paint.panel({48, y, 416, 66});
+        button({55, y + 5, 402, 28}, i + 1, txt(fields[i]), i == row);
+        paint.label({62, y + 35, 387, 26}, values[i].empty() ? "-" : values[i], Ink::kSystem, .92f);
     }
+    if (row == 3) paint.label({48, 366, 416, 18}, txt(Txt::kByAddressHelp), Ink::kText, .66f);
     standard_hints();
 }
 void split_tiles(bool layouts, int row) {

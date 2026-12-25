@@ -2298,10 +2298,10 @@ void travel_step(unsigned long long game_frame) {
     level_exit_to(level);
 }
 bool travel_there() { return g_travel.level >= 0 && g_travel.quiet >= kTravelQuietFrames; }
-// a host's answer naming its level: go there (true), or not (travel off, or this machine there already). `mod`: a level
+// a host's answer naming its level: go there (true), or not (travel off, or no such level: the title screen's too). `mod`: a level
 // mod's level on it (level_slots_current_key), 0 the game's own
 bool travel_to(int32_t level, uint32_t mod) {
-    if (!travel_on() || level < 0) return false;
+    if (!travel_on() || !membership::level_exists(level)) return false;
     if (g_travel.level != level || g_travel.mod != mod) g_travel = Travel{level, mod};
     return true;
 }
