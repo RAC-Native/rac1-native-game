@@ -148,12 +148,14 @@ void explosions(Waves& S) {
     }
 }
 
-// orig: (host) the heights sent to the GPU
+// orig: (host) the heights and the foam sent to the GPU
 void send(Waves& S) {
     const int n = S.waves.size();
+    static std::vector<float> texels;
+    S.waves.texels(texels);
     if (vk::is_active()) {
         if (S.vk_img.image == VK_NULL_HANDLE) {
-            if (!vk::create_image(static_cast<uint32_t>(n), static_cast<uint32_t>(n), VK_FORMAT_R32_SFLOAT, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+            if (!vk::create_image(static_cast<uint32_t>(n), static_cast<uint32_t>(n), VK_FORMAT_R32G32_SFLOAT, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                                   VK_IMAGE_ASPECT_COLOR_BIT, S.vk_img))
                 return;
             vk::register_shutdown_callback([] {
@@ -163,7 +165,7 @@ void send(Waves& S) {
                 state()->fresh = true;
             });
         }
-        vk::upload_image_2d(S.vk_img, S.waves.heights(), static_cast<size_t>(n) * static_cast<size_t>(n) * sizeof(float));
+        vk::upload_image_2d(S.vk_img, texels.data(), texels.size() * sizeof(float));
         return;
     }
     GLint active = 0;
@@ -173,7 +175,7 @@ void send(Waves& S) {
         glGenTextures(1, &S.gl_tex);
         rac1::prof::gl_track_n(rac1::prof::kGlTexture, 1, &S.gl_tex, "Reactive water: heights");
         glBindTexture(GL_TEXTURE_2D, S.gl_tex);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_R32F, n, n, 0, GL_RED, GL_FLOAT, nullptr);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RG32F, n, n, 0, GL_RG, GL_FLOAT, nullptr);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -187,7 +189,7 @@ void send(Waves& S) {
     glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, n, n, GL_RED, GL_FLOAT, S.waves.heights());
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, n, n, GL_RG, GL_FLOAT, texels.data());
     glPixelStorei(GL_UNPACK_ALIGNMENT, align);
     glPixelStorei(GL_UNPACK_ROW_LENGTH, row);
     glBindBuffer(GL_PIXEL_UNPACK_BUFFER, static_cast<GLuint>(pbo));

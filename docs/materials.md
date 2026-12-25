@@ -451,7 +451,7 @@ Options > Graphics > Reactive Water (Off, On; default Off; `reactive_water` in t
 testing) gives Surface Detail's water the waves of what moves in it. It needs Surface Detail on and Graphics: Enhanced. The idea is
 the water of the Insomniac Museum in Ratchet & Clank 2; the formula is written anew in the engine, nothing of the disc is used.
 
-- **The waves** are the engine's (`rac::water`, its docs/water.md): a square of 256 x 256 heights, 0.125 units a cell, so 32 units
+- **The waves** are the engine's (`rac::water`, its docs/water.md): a square of 256 x 256 heights (and the foam on them), 0.125 units a cell, so 32 units
   a side, around Ratchet (before the camera when he is far from it, in a cutscene). One step a game frame; a paused game's waves
   stand still. A ring spreads at 4 units a second and loses half its height in 0.9 s.
 - **What makes them**: every moby the frame draws, as an upright capsule inside its class's bounding sphere, where the sea's surface
@@ -466,8 +466,9 @@ the water of the Insomniac Museum in Ratchet & Clank 2; the formula is written a
   than 0.08 to 0.3 units, so that far rings do not glitter.
 - **On dark water** (Rilgar's harbour at night) there is nothing to mirror nor to bend, and in the first game pictures the waves
   could hardly be seen. So they show by themselves too: a band of light along the crests, brighter on the side towards the sun or
-  moon, in the colour of the sky or of the light there and never darker than a night's shine; foam in patches where a wave is steep (a
-  splash, a fast walk); and, for the glints and reflections, slopes up to 2.5 times as steep around Ratchet, back to their own some
+  moon, in the colour of the sky or of the light there and never darker than a night's shine; fine foam where a crest is steep (a
+  splash, a fast swim), which builds up, trails behind the wave and fades in about a second, only a little brighter than the water as
+  lit, so dark at night (the first one, hard white patches on and off with each stroke, drew the eye at Rilgar); and, for the glints and reflections, slopes up to 2.5 times as steep around Ratchet, back to their own some
   10 units away. One value moves all three: `RAC1_REACTIVE_WATER_STRENGTH` in percent (100), also in the debug menu.
 - **On every tagged sea, however the GS blends it.** Pokitaru's class 1111 is blended by its texture's alpha (ALPHA 0x44); the
   oceans and rivers (Rilgar's harbour and canals, Novalis's, Hoven's) by a fixed one (0x64), through the GS's own blend state. The
