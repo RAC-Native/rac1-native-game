@@ -8,6 +8,8 @@ What changed in each release. Releases are source only: you build the game with 
 ### Graphics
 - **Dynamic Shadows: Full**: with Per-Pixel Lighting, objects cast shadows from the lamps too, and characters receive them, so a
   lamp's light no longer goes through walls and furniture. On in the preset High. In split screen it acts as On (#238, #256).
+- **Metal and paint on the wrench, the weapons and the gadgets**: with Per-Pixel Lighting, their steel mirrors the sky and the ground,
+  as Clank's does, and their painted parts shine as if lacquered.
 
 ### Settings
 - **A graphics preset keeps its name after an update**: settings saved at Low, Medium or High showed Custom when the new version's

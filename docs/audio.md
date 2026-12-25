@@ -209,7 +209,7 @@ before it is closed (`device_close`): `ma_device_uninit` alone waits for ever fo
 too (`context_renew`): over the dead one a new device gets no format from the server and plays in 8 bits.
 
 Seen once, cause not found (24 December 2026, Linux): one start of 100 s without a sound device had a single stall of 0.65 s before
-a frame, on a machine that was building. Fifteen other starts of the same kind, eight of them on a quieter machine, had none.
+a frame, on a machine that was building. Sixteen other starts of the same kind, eight of them on a quieter machine, had none.
 
 ## Movies
 

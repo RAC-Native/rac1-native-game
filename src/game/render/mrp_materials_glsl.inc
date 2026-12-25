@@ -677,12 +677,17 @@
     "           the ground, darkest right under it - the edge that reads as metal; the brightest part eased, never a flat white */\n"                    \
     "        if (m.z > 0.0) {\n"                                                                                                                         \
     "            float g2 = gloss * gloss, w = mix(0.7, 0.16, g2);\n"                                                                                    \
+    "            /* (paint is no metal: a strong colour keeps itself, with a little of the shine - or, c above 1, under a coat of lacquer that\n"        \
+    "               shines without a colour of its own, `coat`) */\n"                                                                                    \
+    "            float ah = max(A.r, max(A.g, A.b)), al = min(A.r, min(A.g, A.b)), paint = smoothstep(0.45, 0.75, (ah - al) / max(ah, 0.01));\n"         \
+    "            float coat = paint * (m.z - 1.0);\n"                                                                                                    \
+    "            F0 = mix(F0, vec3(0.08), coat);\n"                                                                                                      \
+    "            Fv = F0 + (1.0 - F0) * pow(1.0 - ndv, 5.0);\n"                                                                                          \
     "            vec3 above = uSsrSky.rgb * mix(1.45, 0.8, smoothstep(0.0, 0.9, R.z));\n"                                                                \
     "            vec3 below = uSsrSky.rgb * mix(0.14, 0.5, smoothstep(0.05, 0.95, -R.z));\n"                                                             \
     "            vec3 em = mix(below, above, smoothstep(-w, w, R.z)) * L * Fv * (mix(0.5, 1.5, g2) * mix(0.45, 1.0, sun));\n"                            \
-    "            /* (paint is no metal: a strong colour keeps itself, with a little of the shine) */\n"                                                  \
-    "            float ah = max(A.r, max(A.g, A.b)), al = min(A.r, min(A.g, A.b)), k = m.y * mix(1.0, 0.25, smoothstep(0.45, 0.75, (ah - al) / max(ah, 0.01)));\n"\
-    "            vec3 c = lit * (1.0 - k * mix(0.3, 0.6, gloss)) + k * (sm_spec(N, V, r, F0) + em);\n"                                                   \
+    "            float k = m.y * mix(1.0, 0.25, paint - coat);\n"                                                                                        \
+    "            vec3 c = lit * (1.0 - k * mix(0.3, 0.6, gloss) * (1.0 - coat)) + k * (sm_spec(N, V, r, F0) + em);\n"                                    \
     "            float top = max(c.r, max(c.g, c.b)), ex = max(top - 0.8, 0.0);  /* (the colour kept: one factor) */\n"                                  \
     "            return c * ((min(top, 0.8) + ex / (1.0 + 4.0 * ex)) / max(top, 0.001));\n"                                                              \
     "        }\n"                                                                                                                                        \
