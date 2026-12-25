@@ -437,6 +437,7 @@ The variables are read in `src/` and `runtime/` (search for `"RAC1_` to find the
 | `RAC1_FUR_SHELLS` | integer 4..64; default 24 | The most shells the fur is drawn with, near the camera. |
 | `RAC1_VIEW_ANGLE` | angle in radians as a float; default 0 | With RAC1_VIEW_HERO_FRONT, the angle around the hero (from straight in front) at which the debug camera sits. |
 | `RAC1_VIEW_AT` | six comma-separated floats "ex,ey,ez,ax,ay,az"; unset = game camera | Forces a fixed host debug camera: eye position then target point, in world units. |
+| `RAC1_VIEW_MOBY` | <class>@<frame>,<distance> (several separated by /); unset = off | Testing: from that game frame the host view looks at the first live moby of that class, wherever it goes, with Ratchet put beside it every 20 frames (the game draws only what is near its own camera). |
 | `RAC1_VIEW_DIST` | float; default 1.3 | With RAC1_VIEW_HERO_FRONT, the distance of the debug camera from the hero. |
 | `RAC1_VIEW_HERO_FRONT` | any value = on; default off | Debug camera that gives a close look at the hero's face, placed in front of the hero (see RAC1_VIEW_ANGLE and RAC1_VIEW_DIST). |
 | `RAC1_VIEW_MODE` | integer: 0 = widescreen, 1 = 4:3 with bars, 2 = fit to the window's aspect; default 0 until the Options > Display settings override it | Sets the host's view/aspect mode at start (as the aspect and fit options do). The exact meaning of 0 is inferred from the view code, treat as approximate. |
