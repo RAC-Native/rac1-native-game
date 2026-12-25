@@ -190,20 +190,10 @@ void joint_node_spring(uint32_t m, uint32_t node, uint32_t idx, float k, float d
 // rule on the crossings of the horizontal through p left of it.
 // orig: 0x00259740 (the point by value: a shape's centre read through the level data's read API)
 int32_t point_in_polygon_v(const Vec4& p, uint32_t v, int32_t n) {
-    int32_t in = 0;
-    const float px = p.x, py = p.y;
-    int32_t j = 0;
-    const lvd::PathView pts(v);  // (the polygon's points: one lookup for the loop)
-    for (int32_t i = 0; i < n; ++i) {
-        const uint32_t a = v + static_cast<uint32_t>(i) * 0x10;
-        if (++j == n) j = 0;
-        const uint32_t b = v + static_cast<uint32_t>(j) * 0x10;
-        const float ay = pts.f32(a + 4), by = pts.f32(b + 4);
-        if (!((ay < py && py <= by) || (by < py && py <= ay))) continue;
-        const float x = pts.f32(a) + fpu_div(py - ay, by - ay) * (pts.f32(b) - pts.f32(a));
-        if (x < px) in = in == 0 ? 1 : 0;
-    }
-    return in;
+    const lvd::PathView pts(v);
+    const auto at = [v](int32_t i) { return v + static_cast<uint32_t>(i) * 0x10; };
+    return math::point_in_polygon_xy(as_math(p), n, [&](int32_t i) { return pts.f32(at(i)); },
+                                     [&](int32_t i) { return pts.f32(at(i) + 4); });
 }
 // orig: 0x00259740 (EE-address form)
 int32_t point_in_polygon(uint32_t p, uint32_t v, int32_t n) { return point_in_polygon_v(V(p), v, n); }
