@@ -23,7 +23,7 @@
 #include "progress_map.h"  // (Shared mode's counters in the net state)
 #include "wire_le.h"  // (the network's and the part's bytes in one order on every machine)
 
-#if defined(__linux__) || defined(__APPLE__)
+#if (defined(__linux__) && !defined(__ANDROID__)) || defined(__APPLE__)
 #include <dlfcn.h>
 #include <execinfo.h>
 #define RAC1_QUERY_BACKTRACE 1

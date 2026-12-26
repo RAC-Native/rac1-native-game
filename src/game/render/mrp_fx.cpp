@@ -671,6 +671,7 @@ int atlas_layer(const gs::TexImage& t) {
 struct BKey {
     bool lines = false, blend = false, ztest = false, zwrite = false;
     bool dual = false;  // (the blend kinds 0..2 of the fragment shader: one GL state)
+    uint8_t bk_nodual = 0;  // (single-source fallback when Vulkan lacks dualSrcBlend: 1 add, 2 premultiplied alpha)
     // Z written and the alpha test's fail mode FB_ONLY / RGB_ONLY / ZB_ONLY: the GS writes the colour and the Z of different
     // pixels (every effect seen: TEST 0x5380b, alpha GEQUAL 0x80 failing RGB_ONLY, ZMSK 0: only the opaque texels write Z); drawn in two
     // passes, the colour without Z writes, then the Z alone (uPass)
@@ -1205,9 +1206,21 @@ void key_and_flags(const gs::DrawState& st, bool lines, BKey& k, uint32_t& flags
     else if ((st.alpha & 0xff) == 0x48) bkind = 1;
     else if ((st.alpha & 0xff) == 0x44) bkind = 2;
     if (bkind != 3) {
-        k.dual = true;
-        k.blend = false;
-        k.alpha = 0;
+#if defined(__ANDROID__)
+        const bool dual = !vk::is_active() || vk::has_dual_src_blend();
+#else
+        constexpr bool dual = true;
+#endif
+        if (dual) {
+            k.dual = true;
+            k.blend = false;
+            k.alpha = 0;
+        } else {
+            k.dual = false;
+            k.blend = bkind != 0;
+            k.bk_nodual = static_cast<uint8_t>(bkind);
+            k.alpha = 0;
+        }
     }
     k.ztest = field(st.test, 16, 1) != 0 && ztst != 1;
     k.ztst = ztst;
@@ -1413,8 +1426,14 @@ bool build_vu7(const MrpChainFrame& gs, const gs::Primitive& p) {
                 // same picture. Any other blend is left to the GS's state, without waves)
                 const bool fixed = S.k.blend && (st.alpha & 0xff) == 0x64;
                 if (fixed) {
+#if defined(__ANDROID__)
+                    S.k.dual = !vk::is_active() || vk::has_dual_src_blend();
+                    S.k.blend = !S.k.dual;
+                    S.k.bk_nodual = S.k.dual ? 0 : 2;
+#else
                     S.k.dual = true;
                     S.k.blend = false;
+#endif
                     S.k.alpha = 0;
                     S.flags = (S.flags & ~(3u << 24)) | 2u << 24 | 1u << 29;
                     S.fix = static_cast<uint32_t>(field(st.alpha, 32, 8));
@@ -2127,6 +2146,14 @@ void vk_draw_batches(const std::vector<Batch>& bs, size_t from, size_t to, const
             desc.blend_enable = true;
             desc.src_color_blend = VK_BLEND_FACTOR_ONE;
             desc.dst_color_blend = VK_BLEND_FACTOR_SRC1_COLOR;
+            desc.color_blend_op = VK_BLEND_OP_ADD;
+            desc.src_alpha_blend = VK_BLEND_FACTOR_ONE;
+            desc.dst_alpha_blend = VK_BLEND_FACTOR_ZERO;
+            desc.alpha_blend_op = VK_BLEND_OP_ADD;
+        } else if (k.bk_nodual != 0) {
+            desc.blend_enable = true;
+            desc.src_color_blend = VK_BLEND_FACTOR_ONE;
+            desc.dst_color_blend = k.bk_nodual == 1 ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
             desc.color_blend_op = VK_BLEND_OP_ADD;
             desc.src_alpha_blend = VK_BLEND_FACTOR_ONE;
             desc.dst_alpha_blend = VK_BLEND_FACTOR_ZERO;

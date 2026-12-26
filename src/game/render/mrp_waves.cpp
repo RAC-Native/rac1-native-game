@@ -112,6 +112,12 @@ void splashes(Waves& S) {
     S.splashes.swap(now);
 }
 
+// Engine dev renamed near (a Windows macro). Keep the pinned release buildable too.
+template<class Grid> bool touches_grid(const Grid& grid, float x, float y, float radius) {
+    if constexpr (requires { grid.touches(x, y, radius); }) return grid.touches(x, y, radius);
+    else return grid.near(x, y, radius);
+}
+
 // orig: (host) the frame's drawn mobys near the water: each an upright capsule inside its class's bounding sphere (which is wide: it
 // holds the arms and what the hands carry), the sea's own classes and the large ones left out
 void move_bodies(Waves& S) {
@@ -145,7 +151,7 @@ void move_bodies(Waves& S) {
             if (it != S.splashes.end() && !it->second.hero) continue;
         }
         if (!(b.radius > 0.05f) || b.radius > kBiggest || !std::isfinite(b.centre[0] + b.centre[1] + b.centre[2])) continue;
-        if (!S.waves.near(b.centre[0], b.centre[1], b.radius)) continue;
+        if (!touches_grid(S.waves, b.centre[0], b.centre[1], b.radius)) continue;
         if (S.seas.count(static_cast<uint32_t>(static_cast<uint16_t>(b.class_id))) != 0) continue;
         rac::water::Body q;
         q.x = b.centre[0];
