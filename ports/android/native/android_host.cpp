@@ -1,4 +1,6 @@
 #include "android_host.h"
+#include <host/menu_pointer.h>
+#include <host/pad_choose.h>
 
 #include <runtime/vk/vk_context.h>
 #include <runtime/vk/vk_shaders.h>
@@ -169,7 +171,19 @@ float g_last_mouse_y = 0.0f;
 bool g_has_last_mouse = false;
 float g_wheel_accum = 0.0f;
 uint64_t g_input_seq = 0;
+constexpr int kTouchId = -2;
 std::unordered_map<int32_t, PadDevice> g_pads;
+
+// The EE can run on a switched stack. Attaching that stack to ART aborts
+// the process. Queue UI changes for the NativeActivity looper instead.
+struct UiRequests {
+    int overlay = -1;
+    int menu = -1;
+    std::string clipboard;
+};
+std::mutex g_ui_mu;
+UiRequests g_ui;
+void flush_ui();
 std::vector<ImguiEvent> g_imgui_queue;
 
 // Logcat + file tee state.
@@ -522,7 +536,7 @@ void scan_connected_gamepads() {
     std::lock_guard<std::mutex> lk(g_input_mu);
     // Drop disconnected device IDs.
     for (auto it = g_pads.begin(); it != g_pads.end();) {
-        if (std::find(live_gamepad_ids.begin(), live_gamepad_ids.end(), it->first) == live_gamepad_ids.end()) {
+        if (it->first != kTouchId && std::find(live_gamepad_ids.begin(), live_gamepad_ids.end(), it->first) == live_gamepad_ids.end()) {
             it = g_pads.erase(it);
         } else {
             ++it;
@@ -783,6 +797,15 @@ int32_t handle_motion_event(const AInputEvent* ev) {
     const float px = AMotionEvent_getX(ev, ptr_idx);
     const float py = AMotionEvent_getY(ev, ptr_idx);
 
+    // With no virtual controller popup the Activity receives touches directly.
+    if (menu_pointer::pointer().active() && (action == AMOTION_EVENT_ACTION_DOWN ||
+            action == AMOTION_EVENT_ACTION_UP || action == AMOTION_EVENT_ACTION_MOVE ||
+            action == AMOTION_EVENT_ACTION_CANCEL)) {
+        menu_pointer::pointer().sample(px, py, action == AMOTION_EVENT_ACTION_DOWN ||
+            action == AMOTION_EVENT_ACTION_MOVE, false, action != AMOTION_EVENT_ACTION_CANCEL);
+        return 1;
+    }
+
     std::lock_guard<std::mutex> lk(g_input_mu);
 
     const int32_t source_kind = (tool == AMOTION_EVENT_TOOL_TYPE_MOUSE)
@@ -1041,7 +1064,12 @@ bool poll_events() {
     }
 }
 
-void fill_host_state(rac1::host_input::HostState& st, std::string& pad_name, std::string& pad_guid) {
+bool has_gamepad() {
+    std::lock_guard<std::mutex> lk(g_input_mu);
+    return g_pads.size() > g_pads.count(kTouchId);
+}
+
+void fill_host_state(rac1::host_input::HostState& st, std::string& pad_name, std::string& pad_guid, bool rebinding) {
     st = rac1::host_input::HostState{};
     pad_name.clear();
     pad_guid.clear();
@@ -1066,25 +1094,41 @@ void fill_host_state(rac1::host_input::HostState& st, std::string& pad_name, std
         g_wheel_accum += 1.0f;
     }
 
-    const size_t n = g_pads.size();
-    st.pad_present = n > 0;
-    const PadDevice* best = nullptr;
-    for (const auto& kv : g_pads) {
-        const PadDevice& d = kv.second;
+    // Keep virtual buttons usable even when the chosen hardware is absent.
+    // They must never claim a physical slot or rebind a hardware control.
+    if (auto t = g_pads.find(kTouchId); t != g_pads.end() && !rebinding) {
         bool buttons[15]{};
         float axes[6]{};
-        build_pad_arrays(d, buttons, axes);
-        if (n == 1 || d.has_received_input) {
-            rac1::host_input::merge_pad(st, buttons, axes);
-        }
-        if (best == nullptr || d.last_active_seq > best->last_active_seq) {
-            best = &d;
-        }
+        build_pad_arrays(t->second, buttons, axes);
+        rac1::host_input::merge_pad(st, buttons, axes);
+        st.pad_present = true;
     }
-    if (best != nullptr) {
-        pad_name = best->name;
-        pad_guid = best->guid;
+    std::vector<int32_t> ids;
+    for (const auto& entry : g_pads) if (entry.first != kTouchId) ids.push_back(entry.first);
+    std::sort(ids.begin(), ids.end());
+    std::vector<rac::pad::Present> present;
+    for (const int id : ids) {
+        const auto& d = g_pads.at(id);
+        rac::pad::Present item;
+        item.handle = static_cast<int>(present.size());
+        item.name = d.name;
+        item.guid = d.guid;
+        build_pad_arrays(d, item.buttons, item.axes);
+        present.push_back(std::move(item));
     }
+    rac1::host_input::with_chooser([&](rac::pad::Chooser& chooser) {
+        chooser.update(present);
+        for (const int h : chooser.pads(1)) {
+            if (h < 0 || h >= static_cast<int>(present.size()) || (h < 32 && (rac1::host_input::g_pads_reserved >> h & 1u))) continue;
+            const auto& pad = present[h];
+            st.pad_present = true;
+            rac1::host_input::merge_pad(st, pad.buttons, pad.axes);
+            if (h == chooser.lead(1)) {
+                pad_name = pad.name;
+                pad_guid = pad.guid;
+            }
+        }
+    });
 }
 
 bool is_key_down(int glfw_key) {
@@ -1227,6 +1271,7 @@ extern "C" void android_main(struct android_app* app) {
         } else {
             while (!app->destroyRequested) {
                 pump_looper(-1);
+                if (!app->destroyRequested) flush_ui();
             }
             pthread_join(tid, nullptr);
         }
@@ -1246,7 +1291,7 @@ extern "C" __attribute__((visibility("default"))) int rac_setup(int argc, char**
 namespace rac1::android_host {
 static const PadDevice* controller(int index) {
     std::vector<int32_t> ids;
-    for (const auto& entry : g_pads) ids.push_back(entry.first);
+    for (const auto& entry : g_pads) if (entry.first != kTouchId) ids.push_back(entry.first);
     if (index < 0 || static_cast<size_t>(index) >= ids.size()) return nullptr;
     std::sort(ids.begin(), ids.end());
     return &g_pads.at(ids[index]);
@@ -1277,25 +1322,25 @@ extern "C" const char* glfwGetJoystickGUID(int j) {
     return pad ? (guid = pad->guid).c_str() : nullptr;
 }
 extern "C" void glfwSetClipboardString(GLFWwindow*, const char* text) {
-    if (!g_app || !g_app->activity) return;
-    JniScope jni(g_app->activity->vm);
-    JNIEnv* env = jni.env;
-    if (!env) return;
-    jobject activity = g_app->activity->clazz;
-    jclass cls = env->GetObjectClass(activity);
-    jmethodID copy = env->GetMethodID(cls, "copyLobby", "(Ljava/lang/String;)V");
-    if (copy) {
-        jstring value = env->NewStringUTF(text);
-        env->CallVoidMethod(activity, copy, value);
-        env->DeleteLocalRef(value);
-    }
-    if (env->ExceptionCheck()) env->ExceptionClear();
-    env->DeleteLocalRef(cls);
+    if (!text || !g_app) return;
+    std::lock_guard<std::mutex> lk(g_ui_mu);
+    g_ui.clipboard = text;
+    ALooper_wake(g_app->looper);
 }
-}  // namespace rac1::android_host
 
-namespace rac1::android_host {
-constexpr int kTouchId = -2;
+extern "C" __attribute__((visibility("default")))
+void rac_menu_touch(float x, float y, int action) {
+    // Same physical pixels as the native window. Preserve both edges even
+    // when a short tap starts and ends between two game frames.
+    auto& p = menu_pointer::pointer();
+    if (action == AMOTION_EVENT_ACTION_CANCEL) {
+        p.sample(x, y, false, false, false);
+        p.other_input();
+    } else {
+        p.sample(x, y, action != AMOTION_EVENT_ACTION_UP, false, true);
+    }
+}
+
 extern "C" __attribute__((visibility("default")))
 void rac_touch(int bits, float lx, float ly, float rx, float ry) {
     std::lock_guard<std::mutex> lk(g_input_mu);
@@ -1316,19 +1361,54 @@ void rac_touch(int bits, float lx, float ly, float rx, float ry) {
 }
 
 void show_touch(bool enabled) {
-    if (!g_app || !g_app->activity) return;
+    if (!g_app) return;
+    std::lock_guard<std::mutex> lk(g_ui_mu);
+    g_ui.overlay = enabled;
+    ALooper_wake(g_app->looper);
+}
+
+void menu_active(bool active) {
+    static bool was = false;
+    if (active == was || !g_app) return;
+    was = active;
+    std::lock_guard<std::mutex> lk(g_ui_mu);
+    g_ui.menu = active;
+    ALooper_wake(g_app->looper);
+}
+
+namespace {
+void flush_ui() {
+    UiRequests requests;
+    {
+        std::lock_guard<std::mutex> lk(g_ui_mu);
+        std::swap(requests, g_ui);
+    }
+    if (requests.overlay < 0 && requests.menu < 0 && requests.clipboard.empty()) return;
     JniScope jni(g_app->activity->vm);
     JNIEnv* env = jni.env;
     if (!env) return;
     jobject activity = g_app->activity->clazz;
     jclass cls = env->GetObjectClass(activity);
-    jmethodID set = env->GetMethodID(cls, "setTouch", "(Z)V");
-    if (set) env->CallVoidMethod(activity, set, enabled ? JNI_TRUE : JNI_FALSE);
-    if (env->ExceptionCheck()) env->ExceptionClear();
-    env->DeleteLocalRef(cls);
-    if (!enabled) {
-        std::lock_guard<std::mutex> lk(g_input_mu);
-        g_pads.erase(kTouchId);
+    auto toggle = [&](const char* name, int flag) {
+        if (flag < 0) return;
+        jmethodID set = env->GetMethodID(cls, name, "(Z)V");
+        if (set) env->CallVoidMethod(activity, set, flag ? JNI_TRUE : JNI_FALSE);
+        if (env->ExceptionCheck()) env->ExceptionClear();
+    };
+    toggle("setMenu", requests.menu);
+    toggle("setTouch", requests.overlay);
+    if (!requests.clipboard.empty()) {
+        jmethodID copy = env->GetMethodID(cls, "copyLobby", "(Ljava/lang/String;)V");
+        if (copy) {
+            jstring value = env->NewStringUTF(requests.clipboard.c_str());
+            if (value) {
+                env->CallVoidMethod(activity, copy, value);
+                env->DeleteLocalRef(value);
+            }
+        }
+        if (env->ExceptionCheck()) env->ExceptionClear();
     }
+    env->DeleteLocalRef(cls);
 }
+}  // namespace
 }  // namespace rac1::android_host

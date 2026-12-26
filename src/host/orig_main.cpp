@@ -2077,21 +2077,32 @@ std::string g_pad_name;  // the name of the mapped gamepad last used ("" none), 
 void host_input_init(GLFWwindow* win) {
     (void)win;
     g_bindings = hi::load_or_create(hi::controls_path());
+    pads_load();
     g_input_ready = true;
 }
 
-void host_input_poll(GLFWwindow* win, bool cursor_free, bool) {
+void host_input_poll(GLFWwindow* win, bool cursor_free, bool rebinding) {
     (void)win;
     if (!g_input_ready) return;
     g_cursor_free = cursor_free;
+    auto& p = rac1::menu_pointer::pointer();
+    p.set_enabled(true);  // Touch navigation is independent of the desktop mouse preference.
+    const bool menu = rac1::menu_pointer::open() && !cursor_free;
+    if (menu) {
+        int w, h;
+        rac1::android_host::window_size(&w, &h);
+        p.set_mapping(rac1::menu_pointer::mapping(w, h));
+    }
+    p.set_active(menu && !rebinding);
+    rac1::android_host::menu_active(menu);
 }
 
 hi::HostState host_state(GLFWwindow* win, bool raw = false) {
     (void)win;
-    (void)raw;
     hi::HostState st;
     std::string guid;
-    rac1::android_host::fill_host_state(st, g_pad_name, guid);
+    rac1::android_host::fill_host_state(st, g_pad_name, guid, raw);
+    pads_save();
     {
         std::lock_guard<std::mutex> lock(g_pad_guid_lock);
         g_pad_guid = std::move(guid);
