@@ -12,7 +12,9 @@
 #define RAC1_GAME_RENDER_MRP_MOBY_BACKEND_INC
 
 #include <game/render/mrp_scene.h>
+#include <rac/fur/shells.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
