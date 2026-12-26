@@ -2787,21 +2787,22 @@ bool joins_at(uint32_t tick) {
 // checksum sent; false: the frame held
 // The lead, on a level whose mod runs code: a member that does not know the mod's state is let go (it was in the play before
 // the flight here; one that comes in is stopped at its probe), and the rule, off since such a member's join, comes on again
-// with a repair, which gives every machine the mod's state. So does a flight here together (g_mod_state_shared)
-void mod_state_members() {
-    if (!lead() || g.phase != Phase::kPlaying || !mod_state_active() || tx.barrier.id || g.resync_tick >= 0) return;
+// with a repair, which gives every machine the mod's state. So does a flight here together (g_mod_state_shared). True while
+// that repair is needed: asked anew each frame, since a join under way gives the state too
+bool mod_state_members() {
+    if (!lead() || g.phase != Phase::kPlaying || !mod_state_active() || tx.barrier.id || g.resync_tick >= 0) return false;
     for (const auto& [m, generation] : links.active) {
         if (mod_state_knows(m)) continue;
         std::printf("[net] member %u removed: this level's mod runs code, and its version does not send that code's state\n", static_cast<unsigned>(m));
         std::fflush(stdout);
         drop_peer(m, "no mod-state on a level mod's level");
         say(NetWord::kRemovedVersion);
-        return;  // (links.active changed: the others at the next frame)
+        return false;  // (links.active changed: the others at the next frame)
     }
-    if (!links.active.empty() && !g_fixes_at.set && ((g_session_fixes & kModStateBit) == 0 || !g_mod_state_shared)) g.resync_want = true;
+    return !links.active.empty() && !g_fixes_at.set && ((g_session_fixes & kModStateBit) == 0 || !g_mod_state_shared);
 }
 bool resync_step() {
-    mod_state_members();
+    const bool mods_want = mod_state_members();
     Lockstep& ls = *g.lockstep;
     uint32_t t = 0;
     const uint64_t now = now_us();
@@ -2813,7 +2814,10 @@ bool resync_step() {
         test_repair = false;
         g.resync_want = true;
     }
-    if (lead() && g.resync_want && g.resync_tick < 0 && now >= g.resync_next && quiet && mod_state_wait(false)[0] == 0 && !joining && g.held_all.empty() && ls.resync()) {
+    // (nor at a join's own tick, just served: the newcomer is not among a repair's members there, and would wait for its state)
+    const bool past_joins = g.joins.empty() || ls.tick() > g.joins.back().tick;
+    if (lead() && (g.resync_want || mods_want) && g.resync_tick < 0 && now >= g.resync_next && quiet && mod_state_wait(false)[0] == 0 && !joining &&
+        past_joins && g.held_all.empty() && ls.resync()) {
         g.resync_since = now;
         std::printf("[net] game frame %llu: the host gives its state again (last mismatch: %s)\n", g.game_frame,
                     g.last_desync.empty() ? "none" : g.last_desync.c_str());
