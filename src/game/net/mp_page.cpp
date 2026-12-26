@@ -405,6 +405,12 @@ void script_step(unsigned long long frames) {
             else players_device_set(who, d == "kb" ? 2 : d.rfind("pad", 0) == 0 ? 3 + std::atoi(d.c_str() + 3) : 1);
         }
         else if (pr.action.rfind("join:", 0) == 0) do_join(pr.action.c_str() + 5);
+        else if (pr.action.rfind("menu-join:", 0) == 0) {  // (as the main menu's Join page, join_pick: the lobby before the game goes on)
+            do_join(pr.action.c_str() + 10);
+            lobby().room = true;
+            lobby().starting = false;
+            lobby().room_until = 0;
+        }
         else if (pr.action.rfind("kick:", 0) == 0) do_kick(static_cast<uint8_t>(std::atoi(pr.action.c_str() + 5)));
     }
 }
@@ -1766,6 +1772,7 @@ void page_draw(bool tests) {
             case NetWord::kRemovedAtStart: std::snprintf(b, sizeof b, "%s", txt(Txt::kWordRemovedAtStart)); break;
             case NetWord::kSessionEnded: std::snprintf(b, sizeof b, "%s", txt(Txt::kWordSessionEnded)); break;
             case NetWord::kRemovedPlayer: std::snprintf(b, sizeof b, txt(Txt::kWordRemovedPlayer), txt_level(ps.word_arg)); break;
+            case NetWord::kRemovedVersion: std::snprintf(b, sizeof b, "%s", txt(Txt::kWordRemovedVersion)); break;
             case NetWord::kModeChanged: std::snprintf(b, sizeof b, "%s", txt(ps.word_arg == 2 ? Txt::kWordModeFree : Txt::kWordModeTogether)); break;
             default: std::snprintf(b, sizeof b, "%s", txt(Txt::kWordFailed)); break;
         }

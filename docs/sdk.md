@@ -47,7 +47,8 @@ Contents:
 | 17 | the first with fresh sections | a section put back as at its first entry: `section_reset`; level.txt's `fresh` ([Putting a section back](#putting-a-section-back-abi-17)) |
 | 18 | the first with Giant Clank's energy | Giant Clank's energy: `hero_energy`, `RAC1_GIANT_ENERGY_MAX` ([Hero modes](#hero-modes-abi-12)) |
 | 19 | 0.8.x | the mod's other music: `music_track`, `music_track_now`; level.txt's `music_track` lines ([Music tracks](#music-tracks-abi-19)) |
-| 20 | `native/1.0` (this one) | typed reads and writes of what plugins read through `api->ram`: `moby_pos` .. `level_path`, `RAC1_AXIS_*`, `RAC1_MOBY_HIDDEN`; `RAC1_MOD_DECLARE_ABI_MIN` ([Typed reads and writes](#typed-reads-and-writes-abi-20)) |
+| 20 | `native/1.0` | typed reads and writes of what plugins read through `api->ram`: `moby_pos` .. `level_path`, `RAC1_AXIS_*`, `RAC1_MOBY_HIDDEN`; `RAC1_MOD_DECLARE_ABI_MIN` ([Typed reads and writes](#typed-reads-and-writes-abi-20)) |
+| 21 | (this one) | playing over the network: `sync_declare`, `rac1_sync`, `rac1_sync_block` ([Playing over the network](#playing-over-the-network-abi-21)) |
 
 How compatibility works:
 
@@ -692,6 +693,38 @@ plugin that tests `RAC1_API_HAS` before each newer service and does without it t
 float p[3];
 if (RAC1_API_HAS(api, moby_pos) && api->moby_pos(obj, p)) { p[2] += 1.0f; api->moby_set_pos(obj, p, RAC1_AXIS_Z); api->moby_moved(obj); }
 ```
+
+### Playing over the network (ABI 21)
+
+In a session over the network every machine computes every frame itself, from the same start and the same buttons. A machine
+that joins gets the game's memory, and your level objects, triggers and random numbers with it; your plugin's own variables
+are outside all that. Declare them once, from `rac1_mod_main`:
+
+```c
+static struct { int mode, wave; uint32_t boss; } g;
+static int timer[4];
+
+const rac1_sync_block blocks[] = {{"g", &g, sizeof g}, {"timer", timer, sizeof timer}};
+const rac1_sync sync = {sizeof sync, 1, blocks, 2, NULL, NULL, NULL};
+if (RAC1_API_HAS(api, sync_declare)) api->sync_declare(&sync);
+```
+
+- **Declare every variable that decides what a frame does.** One left out, and the machines part from the join on. They are
+  also compared while the session plays (once a second): a difference shows as an out of sync and is put right.
+- **No pointers**, in them or in your classes' `state_size` bytes: an address means nothing on another machine. Keep an index.
+  Object handles, moby addresses and class, sound and rail handles are fine: they are the same on every machine.
+- **Leave out what is each player's own**: the texts of the HUD (their language), the progress their save keeps. If the progress
+  decides something in play (what a menu offers), keep a copy for the play and declare that one.
+- `version`: another number when what the bytes mean changes. Name, size and version must be the same on both machines, or the
+  join is refused.
+- `ready`: 0 while something you make from the level (a grid, a table) is not finished: a join waits for it.
+- `restored`: the declared bytes were just replaced. Make again what you derive from them; do not call services that change the
+  game. Return 0 when they do not fit: the join is refused and the machine goes back to what it had.
+- At most 32 blocks. Everything a level mod's state takes (your blocks, the objects, the engine's own) must fit in 64 KB.
+- A join waits while the level's sections stream in, while Ratchet is outside main, while `camera_set`'s camera is on, and while a class
+  loaded with `import_load` is in.
+
+A plugin that declares nothing plays as before; a machine that joins its level parts from the others.
 
 ### Saving (ABI 15)
 

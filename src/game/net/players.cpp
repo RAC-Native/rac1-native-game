@@ -1,4 +1,5 @@
 // src/game/net/players.cpp - see players.h. Host code, no game function.
+#include <game/enhance/mod_state.h>
 #include <game/boot/front_end.h>
 #include "players.h"
 #include <game/enhance/session_fix.h>
@@ -28,6 +29,7 @@
 #endif
 
 #include <GLFW/glfw3.h>
+#include <host/level_slots.h>
 #include <host/pad_choose.h>  // (the engine's gamepad chooser, the host's: G3b's choices by GUID, docs/pad-choose.md)
 #if __has_include(<rac/pad/pad_lights.h>)
 #include <rac/pad/pad_lights.h>
@@ -418,6 +420,7 @@ struct State {
     uint32_t respawn_want = 0;            // /respawn (chat_commands.h): players whose hero is flagged lost in the next frame in play (bit = number - 1)
     int32_t goto_level = -1;              // testing: RAC1_MULTIHERO_GOTO=<level>@<n>, the level change at player 2's n-th frame
     unsigned long long goto_at = 0;
+    std::string goto_id;
     int32_t scene_at_id = -1;             // testing: RAC1_MULTIHERO_SCENE_AT=<scene>@<n>, cutscene_start at player 2's n-th frame
     unsigned long long scene_at = 0;
     int movie_at_n = -1;                  // testing: RAC1_MULTIHERO_MOVIE_AT=<movie>@<n>[:2], movie_play(<movie>) at player 2's n-th frame (:2 in its own frame)
@@ -3299,8 +3302,9 @@ void extra_heroes() {
     board_note();  // (F4c: a boarding asked in player 1's own hero frame, after the moby pass: player 1's)
     Player& first = g.ex.front();  // (the testing switches count player 2's frames)
     if (g.goto_level >= 0 && first.moby != 0 && first.since_place == g.goto_at) {  // (testing: a level change on every machine at the same frame, 40)
-        const int32_t level = g.goto_level;
+        const int32_t level = g.goto_id.empty() ? g.goto_level : level_slots_choose_id(g.goto_id);
         g.goto_level = -1;  // (once)
+        if (level < 0) return;
         std::fprintf(stderr, "[multihero] game frame %llu: the level change to %d asked for (RAC1_MULTIHERO_GOTO)\n", g.game_frame, level);
         level_change_request(0, level);  // (as RAC1_GOTO and the debug menu's Levels tab ask it)
         level_exit_to(level);
@@ -5220,6 +5224,7 @@ void players_frame(unsigned long long game_frame) {
         if (const char* v = std::getenv("RAC1_MULTIHERO_SCENE_GATHER")) g.scene_gather = std::atoi(v) != 0;
         if (const char* v = std::getenv("RAC1_MULTIHERO_TARGET")) g.target_nearest = std::strcmp(v, "p1") != 0;
         if (const char* v = std::getenv("RAC1_MULTIHERO_GOTO"); v != nullptr && std::strchr(v, '@') != nullptr) {
+            g.goto_id = *v >= '0' && *v <= '9' ? std::string() : std::string(v, std::strchr(v, '@'));  // (a level mod's level.id)
             g.goto_level = std::atoi(v);
             g.goto_at = std::strtoull(std::strchr(v, '@') + 1, nullptr, 10);
         }
@@ -5892,6 +5897,12 @@ Parts sim_parts(uint32_t moby_groups) {
         feed_bytes(profiles.data(), profiles.size());
     }
 #endif
+    // a level mod's running state (mod_state.h), once the session's machines agreed to give it to each other
+    if (g_net_session && session_fix(SessionFix::kModState) && mod_state_active()) {
+        add("mods");
+        const uint64_t d = mod_state_hash();
+        feed_bytes(reinterpret_cast<const uint8_t*>(&d), sizeof d);
+    }
     if (say_ranges) ranges_said = true;
     return p;
 }

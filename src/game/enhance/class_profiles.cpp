@@ -1,4 +1,5 @@
 // See class_profiles.h.
+#include <game/enhance/mod_state.h>
 #include <game/enhance/class_profiles.h>
 
 #include <game/collision/collision.h>
@@ -786,5 +787,44 @@ int profiles_bind_word(uint32_t moby, const std::string& name, uint32_t value) {
     sw(o->pvars + s->off, value);
     return 1;
 }
+
+// orig: (host) see mod_state.h: the hunting robots, the imported classes' objects with a profile
+template <class A>
+void mod_state_profiles(A& a, bool commit) {
+    const uint32_t base = moby_base();
+    std::vector<Hunter> hunters = g_hunters;
+    a.seq(hunters, 1024, [&](Hunter& u) {
+        a(u.moby), a(u.cls), a(u.pvars);
+        a.need(u.moby != 0 && mod_state_moby_ok(u.moby, base) && u.pvars != 0 && u.pvars < ee_game_ram_end() - 0x400, "a hunter's object");
+        if constexpr (A::reading) {
+            if (!a.ok()) return;
+            const Profile* p = profile_find(lw(0x0015ed84), static_cast<uint32_t>(u.cls));
+            a.need(p != nullptr && !p->hunt.empty(), "a hunter's class");
+            if (a.ok()) u.host = p->hunt_host;
+        }
+    });
+    std::vector<ProfObj> session = g_session;
+    a.seq(session, 1024, [&](ProfObj& o) {
+        a(o.cls), a(o.moby), a(o.pvars), a(o.level);
+        uint32_t cls = o.prof != nullptr ? o.prof->cls : 0;
+        a(cls);
+        a.need(o.moby != 0 && mod_state_moby_ok(o.moby, base) && o.pvars != 0 && o.pvars < ee_game_ram_end() - 0x400 && o.level >= 0 && o.level < 19,
+               "an imported object");
+        if constexpr (A::reading) {
+            if (!a.ok()) return;
+            o.prof = profile_find(o.level, cls);
+            a.need(o.prof != nullptr, "an imported object's profile");
+        }
+        mod_state_prof(a, o, session.size());
+    });
+    uint32_t n = static_cast<uint32_t>(g_world.size());
+    a.same(n, "the world areas' count");
+    for (const auto& [level, slot] : g_world) a.same(level, "a world area's level"), a.same(slot, "a world area's path");
+    a.same(g_any, "the profiled pool");
+    if constexpr (A::reading)
+        if (commit && a.ok()) g_hunters = std::move(hunters), g_session = std::move(session);
+}
+template void mod_state_profiles(ModStateOut&, bool);
+template void mod_state_profiles(ModStateIn&, bool);
 
 }  // namespace rac1
