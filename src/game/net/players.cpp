@@ -2278,6 +2278,94 @@ struct QuerySites {
 QuerySites g_sites[128];
 int g_vendor_asked = 0;  // (this machine's player's own Vendor asked for in the world: 1 a Vendor's, 2 its PDA's)
 int g_frame_player = 0;  // (the extra player whose frame runs, extra_heroes; 0 none)
+// The players' bodies (SessionFix::kPlayerBodies; Daino, 26/12). Clank stops at another Clank because his class has a
+// collision mesh, which the hero's capsule meets; Ratchet's has none, so two Ratchets walked through each other. A mesh for
+// him would be met by every other query too (shots, enemies, cameras), so his body is only this: where the hero's move ends,
+// before its walls are resolved, a hero does not end nearer another one than it was, inside their two radii. Who walks into a
+// standing player stops, who stands is not moved. Two that overlap already (an arrival, a respawn, a scene's end) drift apart
+// by kBodiesEase a frame, on their feet only where there is floor. The walls have the last word. Nothing is hurt
+constexpr float kBodiesReach = 0.8f, kBodiesHeight = 1.0f, kBodiesEase = 0.03f;  // (reach: of the two radii together)
+bool has_body(const Hero& h, int n) {
+    return h.health > 0 && !h.respawn && h.form < 2 && !h.move_mode && !h.half_308 && !h.swinging && !h.byte_20ac && (h.form != 0 || !h.ridden_moby) &&
+           h.state != 0x28 && h.state != 0x2c && h.state != 0x1d && h.state != 0x32 && !g.activities.current(rac::net::coop_player_id(n));
+}
+void player_bodies() {
+    if (g.on == 0 || g.ex.empty() || lw(OV(0x0015f5c4)) != 0 || !session_fix(SessionFix::kPlayerBodies)) return;
+    const int me = g_frame_player != 0 ? g_frame_player : g.upd_player;
+    const Hero& mine = *static_cast<const Hero*>(ee_ram_ptr(kHero));
+    const uint32_t moby = mine.moby;
+    if (moby == 0 || !has_body(mine, me)) return;
+    for (int n = 1; n <= static_cast<int>(kMaxPlayers); ++n) {
+        if (n == me) continue;
+        // (player 1's context is in the slot of the one whose frame this is)
+        const Player* const slot = player(n == 1 ? me : n);
+        if (slot == nullptr || !slot->placed_now() || slot->gone || slot->ctx[1].size() != kHeroSize) continue;
+        const Hero& other = *reinterpret_cast<const Hero*>(slot->ctx[1].data());
+        if (!has_body(other, n) || (mine.form != 0 && other.form != 0)) continue;  // (two Clanks: their own meshes)
+        const Vec4 pos = hero_view().pos.ref();
+        if (!(abs_f(pos.z - other.pos.z) < kBodiesHeight)) continue;
+        float dx = pos.x - other.pos.x, dy = pos.y - other.pos.y;
+        const float reach = (mine.radius + other.radius) * kBodiesReach;
+        const float now = std::sqrt(dx * dx + dy * dy);
+        if (!(now < reach)) continue;
+        const float bx = lwc1(moby + 0x10) - other.pos.x, by = lwc1(moby + 0x14) - other.pos.y;  // (where its last frame ended)
+        const float before = std::sqrt(bx * bx + by * by);
+        if (now < 0.01f) dx = me < n ? 1.f : -1.f, dy = 0.f;  // (one on the other exactly: each its own way)
+        else dx /= now, dy /= now;
+        const auto at = [&](float d) { return Vec4{other.pos.x + dx * d, other.pos.y + dy * d, pos.z, pos.w}; };
+        float want = std::min(reach, before);
+        const Vec4 eased = at(std::min(reach, before + kBodiesEase));
+        Vec4 a{eased.x, eased.y, eased.z + .65f, 1.f}, b{eased.x, eased.y, eased.z - .65f, 1.f};
+        if (mine.half_30e || segment_collide_v(a, b, 2, moby, nullptr)) want = std::min(reach, before + kBodiesEase);
+        if (!(now < want)) continue;
+        const Vec4 to = at(want);
+        hero_view().pos.x = to.x;
+        hero_view().pos.y = to.y;
+    }
+}
+// testing: RAC1_MULTIHERO_BODIES=1: at player 2's frame 60 player 1 is put on open ground of Novalis; once it has walked
+// 4 units there (its pad's script), player 2 is put 3 units in front of it; 150 frames later exactly on player 1. Their distance every 5 frames since the first
+void bodies_replay() {
+    static const bool on = std::getenv("RAC1_MULTIHERO_BODIES") != nullptr;
+    if (!on || g.ex.empty() || !g.ex.front().placed_now() || lw(OV(0x0015f5c4)) != 0) return;
+    static float from[2] = {}, last[2] = {};
+    static unsigned long long met = 0;
+    const auto frame = g.ex.front().since_place;
+    float a[3] = {}, b[3] = {};
+    if (frame < 60 || !hero_alive_pos(1, a) || !hero_alive_pos(2, b)) return;
+    if (frame == 60) {
+        const int before = g.upd_player;
+        upd_switch(1);
+        const auto sp = ee_stack_alloc(32);
+        write_pose(sp, SpawnPose{166.f, 138.3f, 60.05f, 3.14159f});
+        hero_place(sp, sp + 16, -1, 1);
+        ee_stack_free(32);
+        upd_switch(before);
+        from[0] = 166.f, from[1] = 138.3f;
+        return;
+    }
+    if (met == 0 && std::hypot(a[0] - from[0], a[1] - from[1]) > 4.f && std::hypot(a[0] - last[0], a[1] - last[1]) > .08f) met = frame;
+    last[0] = a[0], last[1] = a[1];
+    if (met == 0) return;
+    const auto since = frame - met;
+    if (since == 0 || since == 150) {
+        const int before = g.upd_player;
+        upd_switch(1);
+        SpawnPose at = current_pose();
+        upd_switch(2);
+        if (since == 0) at[0] += 3.f * std::cos(at[3]), at[1] += 3.f * std::sin(at[3]);
+        const auto sp = ee_stack_alloc(32);
+        write_pose(sp, at);
+        hero_place(sp, sp + 16, -1, 1);
+        ee_stack_free(32);
+        upd_switch(before);
+        if (!hero_alive_pos(2, b)) return;
+    }
+    if (since % 5 == 0 && since < 400)
+        std::printf("[bodies] since=%llu distance=%.3f hero1=%.2f,%.2f,%.2f hero2=%.2f,%.2f,%.2f radius=%.3f\n",
+                    since, std::hypot(a[0] - b[0], a[1] - b[1]), a[0], a[1], a[2], b[0], b[1], b[2], float(hero_view().radius));
+}
+
 void coll_query_hook(int kind) {
     if (g_query_tick == ~0u) return;
     const uint32_t m0 = lwu(OV(0x0015ffd8));
@@ -5113,6 +5201,7 @@ void stage_hook_body(FrameStage stage, bool after) {
         projection_of_player_1();
         pokitaru_replay();
         contact_replay(false);
+        bodies_replay();
         lift_replay();
         if (static const char* sw_env = std::getenv("RAC1_MULTIHERO_SAME_WEAPON"); sw_env != nullptr && !g.ex.empty() &&
             g.ex.front().placed_now() && ((g.ex.front().since_place >= 120 && g.ex.front().since_place < 124) || g.ex.front().since_place % 60 == 0)) {
@@ -5252,6 +5341,7 @@ void turn_on(const char* how) {
     };
     g_player_contacts = player_contacts;
     g_vendor_own_hook = [](bool pda) { return vendor_own(pda); };
+    g_player_bodies_hook = player_bodies;
     g_scene_heroes_hook = scene_heroes;
     g_movie_heroes_hook = movie_heroes;
     g_movie_play_hook = room_movie_play;
@@ -6767,6 +6857,7 @@ void players_go_alone(int keep) {
     g_player_checkpoint = nullptr;
     g_player_contacts = nullptr;
     g_vendor_own_hook = nullptr;
+    g_player_bodies_hook = nullptr;
     g_vendor_asked = 0;
     g_scene_busy = false;
     g_scene_heroes_hook = nullptr;

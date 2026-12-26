@@ -1420,3 +1420,18 @@ room of one and the rules without the pause need nothing from the others.
 
 Tests: `tests/net/online_profiles.py --case arrival | arrival-coop | vendor-own | vendor-coop | vendor-pda | vendor-buy | pause-alone |
 pause-before | room-merge`.
+
+## 18. The players' bodies (Daino, 2026-12-26)
+
+Two Clanks stop at each other because Clank's class has a collision mesh (moby +0x94), which the hero's capsule query meets.
+Ratchet's class has none, so two Ratchets passed through each other. A mesh would be met by every query (shots, enemies'
+sight, cameras), so his body is only `player_bodies()` (`players.cpp`, `SessionFix::kPlayerBodies`), called at the head of
+`hero_collide_resolve`, after the hero's move and before the game resolves its walls and floor:
+
+- a hero does not end nearer another than its last frame ended, inside 0.8 of their two radii and 1 unit of height: who
+  walks into a standing player stops, who stands is not moved;
+- two that overlap already (an arrival, a respawn) drift apart by 0.03 units a frame, on the ground only towards floor;
+- heroes on a board, a rail, the Swingshot, Magneboots, in the ship, down, or Giant Clank have no body.
+
+It reads only the simulation's bytes, so every machine moves them alike. Off with a 0.9.x player in the session.
+Test: `tests/net/online_profiles.py --case bodies` (`RAC1_MULTIHERO_BODIES=1`).
