@@ -71,6 +71,8 @@ What changed in each release. Releases are source only: you build the game with 
   failing until `.toolchain` was deleted; an update that needs a new tool installs it.
 - Windows: the update of a game installed from the source ZIP no longer stops with "is not in the subpath of" when it is started from
   an MSYS2 shell or Git Bash.
+- Windows: **double-clicking `build\rac1-native.exe`** starts the game: before, a window flashed and closed, as the game looked for its
+  files in the wrong folder. When the game cannot start, a message says why.
 - Linux: the game's folder can be on an exFAT or FAT32 drive.
 - A mod whose `mod.json` had a mistake is on again once it is corrected.
 
