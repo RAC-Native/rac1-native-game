@@ -264,9 +264,9 @@ def arena(args, name, mode):
                   WINDOW="1280x720", SHOTS="2400,3400,3800,5000,6500")
     if "challenge" in name:
         common["MOD_TEST"] = "arena_hub0"
-        # (the trials are where player 1 stands: the wave can leave him on the hub's edge, player 2 then 1.5 lower and out of reach. On
-        # the flat floor before the guest comes; more trials than points, an enemy may stop a blow)
-        options[0]["HERO_AT"] = "-1@1500,176.0,168.0,104.0,1.57"
+        # (on the flat floor: the wave can leave player 1, where the trials are else, on the hub's edge, and player 2 1.5 lower, out of
+        # reach. More trials than points: an enemy may stop a blow)
+        common["MULTIHERO_DUEL_AT"] = "176.0,168.0,104.0,1.57"
         common["MULTIHERO_DUEL_TRIALS"] = ",".join(["1:8:s@2.2/1"] * 12)
     logs = run(args, name, mode, options, common, end=11000 if "challenge" in name else 9000)
     return logs, have(logs, "player 2 placed:", "[duel] phase 4 winner 1 score 5 0")
