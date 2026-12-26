@@ -1,0 +1,58 @@
+# Tells the maintainers' assistant that there is something new to read: an issue or a comment (on a pull request too), new or
+# edited. It sends a link and nothing else: no text written by anyone leaves GitHub or reaches the shell. It has no
+# permissions and checks nothing out. An alert that is lost does no harm: the same check also runs every hour by itself.
+name: issue-alert
+
+on:
+  issues:
+    types: [opened, edited]
+  issue_comment:
+    types: [created, edited]
+
+permissions: {}
+
+# one at a time; of several waiting only the newest is kept, since each check reads everything that is new
+concurrency:
+  group: issue-alert
+  cancel-in-progress: false
+
+jobs:
+  alert:
+    # what @daino-selvatico writes sets nothing off, except a new comment of theirs that starts with "/claude ". The
+    # assistant's own comments come from the same account and open with "Claude here", so they never do
+    if: >-
+      github.repository_owner == 'RAC-Native' &&
+      github.event.sender.type != 'Bot' &&
+      (github.event.sender.login != 'daino-selvatico' ||
+      (github.event_name == 'issue_comment' && github.event.action == 'created' &&
+      github.event.comment.user.login == 'daino-selvatico' &&
+      startsWith(github.event.comment.body, '/claude ')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Send the link
+        env:
+          ALERT_URL: ${{ secrets.ISSUE_ALERT_URL }}
+          ALERT_TOKEN: ${{ secrets.ISSUE_ALERT_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          ISSUE: ${{ github.event.issue.number }}
+          COMMENT: ${{ github.event.comment.id }}
+        run: |
+          if [ -z "$ALERT_URL" ] || [ -z "$ALERT_TOKEN" ]; then
+            echo "::notice::The alert is not set up (ISSUE_ALERT_URL, ISSUE_ALERT_TOKEN): nothing sent."
+            exit 0
+          fi
+          link="https://github.com/$REPOSITORY/issues/$ISSUE${COMMENT:+#issuecomment-$COMMENT}"
+          # the token goes in by the standard input, and the answer is not shown: these logs are public
+          status=$(printf 'Authorization: Bearer %s\n' "$ALERT_TOKEN" |
+            curl --silent --max-time 60 --output /dev/null --write-out '%{http_code}' --request POST "$ALERT_URL" \
+              --header @- \
+              --header 'anthropic-version: 2023-06-01' \
+              --header 'anthropic-beta: experimental-cc-routine-2026-04-01' \
+              --header 'Content-Type: application/json' \
+              --data "{\"text\": \"$link\"}") || true
+          case "$status" in
+            200) echo "Sent: $link" ;;
+            429) echo "::notice::Too many alerts this hour: the hourly check will read it." ;;
+            *) echo "::error::The alert was not sent (HTTP $status)."; exit 1 ;;
+          esac
