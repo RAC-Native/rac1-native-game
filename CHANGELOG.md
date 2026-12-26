@@ -9,6 +9,12 @@ What changed in each release. Releases are source only: you build the game with 
 - **A mod can borrow a texture from another Ratchet & Clank game** you have installed: it is read from your own disc of that game, and the mod
   holds no picture. Without that game, Options > Mods says what the mod needs.
 
+### Multiplayer
+- **The Multiplayer tab in the chat**: with the chat open (T, or Select held), Tab or Select goes to the list of the players and back,
+  without pausing the game. Select no longer scrolls the chat there: the right stick does.
+- **Share your screen**: from that tab a player can show their screen to the others, who see it in windows they can move, resize and
+  close. Off until you turn it on, in every mode, across planets and discs. Players of 0.9.x still join, without it.
+
 ### Graphics
 - **Dynamic Shadows: Full**: with Per-Pixel Lighting, objects cast shadows from the lamps too, and characters receive them, so a
   lamp's light no longer goes through walls and furniture. On in the preset High. In split screen it acts as On (#238, #256).
