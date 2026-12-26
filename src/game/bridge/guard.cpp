@@ -34,7 +34,7 @@
 #include <thread>
 #include <unordered_set>
 #include <vector>
-#if defined(__linux__)
+#if defined(__linux__) && !defined(__ANDROID__)
 #include <execinfo.h>
 #endif
 
@@ -702,7 +702,7 @@ void taint_log(uint32_t addr) {
     }
     char line[256];
     int at = std::snprintf(line, sizeof line, "[taint] read 0x%08x:", addr);
-#if defined(__linux__)
+#if defined(__linux__) && !defined(__ANDROID__)
     void* frames[12];
     const int n = backtrace(frames, 12);
     const auto anchor = reinterpret_cast<intptr_t>(&rac1_bridge_guard_anchor);

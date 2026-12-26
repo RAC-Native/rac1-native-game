@@ -15,6 +15,10 @@
 //
 // EE RAM block CTL (0xf6000..0xf8000): the end of the Graphics page's block (graphics.cpp: up to
 // 0xf6000 used), in the PS2 kernel's first megabyte: nothing of the game or the runtime lives there.
+#if defined(__ANDROID__)
+#include <cstdlib>
+namespace rac1::android_host { void show_touch(bool enabled); }
+#endif
 #include <game/enhance/options_ui.hpp>
 #include <game/enhance/ee_text.h>  // (the menus' strings as the PS2's bytes)
 #include <game/enhance/controls.h>
@@ -227,6 +231,10 @@ int& device_shown() {
     int first = -1;
     const int player = g_controls_player_hook != nullptr ? g_controls_player_hook(&first) : 1;
     int& d = cs_.devices[player >= 1 && player <= 4 ? player : 1];
+#if defined(__ANDROID__)
+    const char* touch = std::getenv("RAC_ANDROID_TOUCH");
+    if (d < 0 && player == 1 && touch && *touch == '1') d = 2;
+#endif
     if (d < 0) d = first >= 0 ? first : cs_.host != nullptr && !cs_.host->pad_name().empty() ? 0 : 1;
     return d;
 }
@@ -278,7 +286,12 @@ std::string row_name(int row) {
     return control_name(row - R_FIRST_CONTROL, true);
 }
 
-std::string device_name(int d) { return texts()[d == 0 ? T_GAMEPAD : T_KBM]; }
+std::string device_name(int d) {
+#if defined(__ANDROID__)
+    if (d == 2) return "Touchscreen";
+#endif
+    return texts()[d == 0 ? T_GAMEPAD : T_KBM];
+}
 
 // orig: (none) — enhancement: a page row's value
 std::string row_value(int row) {
@@ -311,7 +324,7 @@ std::string help_text(int row) {
     const char* const* t = texts();
     if (cs_.host != nullptr && cs_.waiting_row >= 0) {  // a new input awaited
         const int c = cs_.waiting_row - R_FIRST_CONTROL;
-        const bool group = c >= C_FIRST_GROUP && c <= C_LAST_GROUP, pad = device_shown() == 0;
+        const bool group = c >= C_FIRST_GROUP && c <= C_LAST_GROUP, pad = device_shown() != 1;
         int step = 0;
         cs_.host->rebind_waiting(&step);
         std::string s;
@@ -344,7 +357,7 @@ std::string help_text(int row) {
     const std::string confirm = cs_.host != nullptr ? cs_.host->row_value(0, device_shown()) : "-";  // (what presses Cross now)
     std::string s;
     if (CONTROL_DEF[c].action >= 0) s = std::string(t[CONTROL_DEF[c].action]) + " ";
-    const bool pad = device_shown() == 0;
+    const bool pad = device_shown() != 1;
     if (c >= C_FIRST_GROUP && c <= C_LAST_GROUP) return s + fill(t[pad ? H_GROUP_PAD : H_GROUP_KEY], confirm);
     return s + fill(t[pad ? H_BUTTON : H_KEY], confirm);
 }
@@ -381,7 +394,15 @@ void row_step(int row, int d, bool cross = false) {
     ControlsHost* h = cs_.host;
     cs_.msg_row = -1;
     if (row == R_DEVICE) {
+#if defined(__ANDROID__)
+        int& current = device_shown();
+        current = (current + (d < 0 ? 2 : 1)) % 3;
+        // Selecting touch enables the overlay. Keep it usable while browsing
+        // other bindings when there is no physical controller.
+        if (current == 2) rac1::android_host::show_touch(true);
+#else
         device_shown() ^= 1;
+#endif
         return;
     }
     if (h == nullptr) return;
@@ -411,6 +432,9 @@ void row_step(int row, int d, bool cross = false) {
         else h->set_aim_sensitivity(static_cast<float>(SENS[i]) / 100.0f);
         return;
     }
+#if defined(__ANDROID__)
+    if (device_shown() == 2) return;  // fixed virtual layout
+#endif
     if (d < 0) return;  // (the controls and reset: cross only)
     if (row == R_RESET) {
         h->reset(device_shown());

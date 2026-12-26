@@ -77,7 +77,13 @@ if(WIN32)
     endif()
 endif()
 
-find_package(OpenGL REQUIRED)
+if(ANDROID)
+    include_directories("${CMAKE_CURRENT_SOURCE_DIR}/ports/android/native")
+    add_compile_definitions(__BIONIC_NO_PAGE_SIZE_MACRO)
+    set(RAC_KNOB_VK_GLFW 0)
+else()
+    find_package(OpenGL REQUIRED)
+endif()
 
 # ---- third-party libraries (THIRD_PARTY_NOTICES.md) ----
 # kept in third_party/: glad (a generated loader), 989snd (OpenGOAL's, adapted), gamecontrollerdb (data), stb_vorbis
@@ -161,7 +167,7 @@ set(RAC_KNOB_TRACE_FLUSH 0)         # (the behaviour trace: not flushed at each 
 # when pkg-config finds it (optional), the target ffmpeg_avcodec the engine links (RAC_KNOB_MOVIE_DECODER: 1 when it exists). Without it the game runs and its movies are skipped (logged).
 option(RAC1_MOVIES "Decode the game's movies with libavcodec when found" ON)
 option(RAC1_MOVIES_REQUIRED "Stop the configuration when libavcodec is not found (a package to hand out: its movies must play)" OFF)
-if(RAC1_MOVIES)
+if(RAC1_MOVIES AND NOT ANDROID)
     find_package(PkgConfig QUIET)
     # (Windows, an ' in the folder's path (C:/Users/O'Neil): pkg-config does not escape it, and its flags come out empty)
     if(PkgConfig_FOUND AND NOT (WIN32 AND "${CMAKE_SOURCE_DIR}${CMAKE_CXX_COMPILER}" MATCHES "'"))
@@ -356,7 +362,7 @@ if(Python3_Interpreter_FOUND)
     file(CONFIGURE OUTPUT ${RAC1_VK_COMPILER_STAMP} CONTENT "${_rac1_vk_compiler}\n")
     add_custom_command(
         OUTPUT ${RAC1_VK_SHADERS_CPP} ${RAC1_VK_SHADERS_DIR}/runtime/vk/vk_shaders.h
-        COMMAND ${CMAKE_COMMAND} -E env RAC_ENGINE_DIR=${_rac1_engine_root} ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/gen_vk_shaders.py ${RAC1_VK_SHADERS_DIR} "${_rac1_vk_compiler}"
+        COMMAND ${CMAKE_COMMAND} -E env RAC_ENGINE_DIR=${_rac1_engine_root} RAC_ANDROID_SHADERS=$<BOOL:${ANDROID}> ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/gen_vk_shaders.py ${RAC1_VK_SHADERS_DIR} "${_rac1_vk_compiler}"
         DEPENDS ${CMAKE_SOURCE_DIR}/tools/gen_vk_shaders.py ${CMAKE_SOURCE_DIR}/src/game/render/mrp_materials_glsl.inc ${_rac1_engine_root}/src/rac/fur/shells.h ${CMAKE_SOURCE_DIR}/src/game/render/mrp_pixel_light_glsl.inc ${RAC1_MODEL_LIGHT_GLSL}
                 ${RAC1_LOOK_GLSL}
                 ${RAC1_VK_COMPILER_STAMP}
@@ -395,7 +401,7 @@ add_library(rac1_runtime STATIC
 target_include_directories(rac1_runtime PUBLIC ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src ${RAC1_VK_SHADERS_DIR})
 # (rac::vk: the engine's Vulkan device context, runtime/vk/vk_context.h forwards; rac::verify: the behaviour trace's writer and
 # the bridge guard's core, src/host/behav_trace.cpp and src/game/bridge/guard.cpp have RAC1's parts; their headers on the path)
-target_link_libraries(rac1_runtime PUBLIC rac1_platform rac1_profiler rac1_jobs rac1_formats rac::vk rac::verify rac::ps2 glad glfw glm_headers OpenGL::GL volk imgui opengoal_989snd)
+target_link_libraries(rac1_runtime PUBLIC rac1_platform rac1_profiler rac1_jobs rac1_formats rac::vk rac::verify rac::ps2 glad glfw glm_headers $<$<NOT:$<BOOL:${ANDROID}>>:OpenGL::GL> volk imgui opengoal_989snd)
 # (rac::content, rac::mods: the mods' file lookup and the choices, runtime/kernel/mods.cpp; link only, rac1_runtime's flags unchanged)
 target_link_libraries(rac1_runtime PRIVATE $<LINK_ONLY:rac::content> $<LINK_ONLY:rac::mods>)
 # (what the mods borrow from the player's other games: a library of its own, so that rac1_runtime's flags stay unchanged)
@@ -694,6 +700,17 @@ endif()
 if(RAC1_NO_GENERATED)
     # (no generated code: the host's files compiled, nothing linked)
     add_library(rac1-native OBJECT ${RAC1_HOST_SOURCES})
+elseif(ANDROID)
+    set(_rac1_ndk "${ANDROID_NDK}")
+    if(NOT _rac1_ndk)
+        set(_rac1_ndk "${CMAKE_ANDROID_NDK}")
+    endif()
+    set(_rac1_glue_src "${_rac1_ndk}/sources/android/native_app_glue/android_native_app_glue.c")
+    set_source_files_properties("${_rac1_glue_src}" PROPERTIES COMPILE_OPTIONS "-Wno-unused-parameter")
+    add_library(rac1-native SHARED ${RAC1_HOST_SOURCES} ports/android/native/android_host.cpp "${_rac1_glue_src}")
+    target_link_libraries(rac1-native PRIVATE android log)
+    target_include_directories(rac1-native PRIVATE "${_rac1_ndk}/sources/android/native_app_glue")
+    target_link_options(rac1-native PRIVATE -Wl,-u,ANativeActivity_onCreate -Wl,-z,max-page-size=16384)
 else()
     add_executable(rac1-native ${RAC1_HOST_SOURCES})
 endif()
