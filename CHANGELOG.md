@@ -37,6 +37,8 @@ What changed in each release. Releases are source only: you build the game with 
   other player's place and health. With a player of 0.9.x in the game, the arrival is as in 0.9.x.
 
 ### Graphics
+- **Less delay between the pad and the screen with V-Sync on**, above all on a 60 Hz display: the game waits for the display before it reads
+  the pad, and keeps one picture waiting to be shown. It starts with the engine's next release (`RAC1_FRAME_QUEUE=0`: as before).
 - **Dynamic Shadows: Full**: with Per-Pixel Lighting, objects cast shadows from the lamps too, and characters receive them, so a
   lamp's light no longer goes through walls and furniture. On in the preset High. In split screen it acts as On (#238, #256).
 - **Metal and paint on the wrench, the weapons and the gadgets**: with Per-Pixel Lighting, their steel mirrors the sky and the ground,

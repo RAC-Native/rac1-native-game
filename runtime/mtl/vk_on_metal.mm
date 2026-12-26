@@ -694,5 +694,11 @@ bool present_feedback_supported() { return false; }
 void set_present_feedback(bool) {}
 void poll_presents() {}
 void take_present_times(std::vector<std::chrono::steady_clock::time_point>&) {}
+#if __has_include(<rac/vk/frame_wait_display.h>)  // (src/host/input_wait.h: Metal has no such queue to limit here yet)
+bool limits_queue() { return false; }
+void wait_frame(int) {}
+bool time_shown(double) { return false; }
+void take_shown_times(std::vector<platform::FrameShown>&) {}
+#endif
 
 }  // namespace rac::vk

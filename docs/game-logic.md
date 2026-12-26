@@ -54,7 +54,8 @@ PS2: it advances the EE's timer 1 (`engine/src/rac/ps2/ee_timer.cpp`), runs the 
 advances the sound driver by 800 samples (1/60 s at 48 kHz).
 
 Presentation is paced by `HostPacer` in `orig_main.cpp`, to the frame-rate cap set in Options >
-Graphics (60 by default). The game's frame and the picture can also be pipelined: a frame's scene is
+Graphics (60 by default). With V-Sync on the loop first waits for the display, then reads the pad
+(`src/host/input_wait.h`), so that no more than one picture waits in front of a 60 Hz display. The game's frame and the picture can also be pipelined: a frame's scene is
 captured right after its update and drawn while the next update runs.
 
 ### The game frame on a coroutine
