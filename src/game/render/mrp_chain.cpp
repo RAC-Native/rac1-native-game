@@ -1037,11 +1037,12 @@ void Reader::before(vu1::Vu1& vu, uint32_t start, uint64_t hash) {
     frame.vu7_batches.push_back(std::move(b));
     vu7_drop_ = true;
 #if RAC1_WIIU_VIEW
-    // (RAC1_WIIU_VU7_HOST: 0 off - the default until checked on the console -, 1 the flags on the host and the program on the last
-    // three vertices, 2 both and compared: shadows_vu1.h)
+    // (RAC1_WIIU_VU7_HOST: 0 off, 1 - the default since 2026-12-26: Aridia's effects 9.9 -> 4.2 ms of the reader's a frame on the console,
+    // Blarg's and Novalis' as before, mode 2 without a difference - the flags on the host and the program on the last three vertices, 2 both
+    // and compared: shadows_vu1.h)
     static const int host_mode = [] {
         const char* e = std::getenv("RAC1_WIIU_VU7_HOST");
-        return e != nullptr ? std::atoi(e) : 0;
+        return e != nullptr ? std::atoi(e) : 1;
     }();
     if (host_mode != 0) {
         vu7_req_.mode = host_mode;

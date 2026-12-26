@@ -936,7 +936,7 @@ void gx2_shader_mode(GX2ShaderMode m, int who) {
         const char* e = std::getenv("RAC1_WIIU_VS_GPRS");
         const char* f = std::getenv("RAC1_WIIU_MOBY_VS_GPRS");
         const char* t = std::getenv("RAC1_WIIU_TFRAG_VS_GPRS");
-        gprs[0] = e != nullptr ? std::atoi(e) : 0;
+        gprs[0] = e != nullptr ? std::atoi(e) : 96;  // ((2026-12-26) 96 by default: Kerwan 37.4 -> 32.7 ms a frame, the same picture)
         gprs[1] = f != nullptr ? std::atoi(f) : gprs[0];
         gprs[2] = t != nullptr ? std::atoi(t) : e != nullptr ? gprs[0] : 128;  // (the tfrags' vertex shader: 128 by default, measured)
         for (int k = 0; k < 3; ++k)
