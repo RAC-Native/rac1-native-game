@@ -190,6 +190,7 @@ void prefs_write() {
     o << "public " << (p.listed ? 1 : 0) << "\n";
     o << "by_address " << (g_by_address ? 1 : 0) << "\n";
     if (!g_screens_layout.empty()) o << "screens " << g_screens_layout << "\n";
+    o << "game_chat " << game_chat()->settings() << "\n";
     for (const Recent& r : g_recent) o << "recent " << (r.code ? "code " : "address ") << r.what << "\n";
 }
 void prefs_read() {
@@ -208,6 +209,7 @@ void prefs_read() {
         else if (key == "relay" && std::getenv("RAC1_NET_RELAY") == nullptr) std::snprintf(p.relay, sizeof p.relay, "%s", value.c_str());
         else if (key == "server") std::snprintf(p.server, sizeof p.server, "%s", value.c_str());
         else if (key == "screens") g_screens_layout = value, screens_set_layout(value);
+        else if (key == "game_chat") game_chat()->set_settings(value);
         else if (key == "public") p.listed = value == "1";
         else if (key == "by_address") g_by_address = value == "1";
         else if (key == "recent" && g_recent.size() < 5) {

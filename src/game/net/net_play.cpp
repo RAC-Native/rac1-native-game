@@ -304,9 +304,7 @@ struct Play {
     std::unique_ptr<Progress> progress;  // free (NetDriver::kFree): the campaign's progress, no lockstep
     std::unique_ptr<Chat> chat;          // the players' messages, as long as the session (the lobby's: it outlives the play)
     Session* chat_session = nullptr;     // the session the chat was made for
-#if RAC1_SCREEN_SHARE
     std::unique_ptr<rac::net::ScreenShare> screens;  // the players' screens: made and dropped with the chat (screens_with_chat_locked)
-#endif
     const void* chat_owner = nullptr;    // the lobby's model when the chat is the lobby's (net_play_chat_session); null: the play's own
     Session* (*chat_probe)() = nullptr;  // the lobby's session as it is now (a lobby's chat is checked against it before it is used)
     std::unique_ptr<Presence> presence;  // free: where everyone is (multiplayer-modes.md 12.5)
@@ -1610,9 +1608,7 @@ void on_event(SessionEvent e) {
     if (g.free_mode && g.progress && g.progress->on_event(e)) return;
     if (g.free_mode && g.presence && g.presence->on_event(e)) return;
     if (g.chat && g.chat->on_event(e)) return;
-#if RAC1_SCREEN_SHARE
     if (g.screens && g.screens->on_event(e)) return;
-#endif
     switch (e.kind) {
         case SessionEvent::Kind::kMessage:
             if (scoped(e.type)) {
@@ -4699,7 +4695,6 @@ void chat_archive_update_locked(uint64_t now) {
 }
 }  // namespace
 // ---- the players' screens (mp_screens.h, docs/multiplayer-screens.md) ----
-#if RAC1_SCREEN_SHARE
 namespace {
 std::shared_ptr<rac::net::ScreenFeed> screen_feed() {
     static const auto feed = std::make_shared<rac::net::ScreenFeed>();
@@ -4725,45 +4720,15 @@ void screens_update_locked() {
 }
 }  // namespace
 rac::net::ScreenFeed& net_play_screen_feed() { return *screen_feed(); }
-ScreensNow net_play_screens() {
+void net_play_with_screens(const std::function<void(rac::net::ScreenShare*, bool)>& with) {
     std::lock_guard<std::mutex> lock(g.mutex);
-    ScreensNow now;
-    if (!chat_valid_locked() || g.screens == nullptr || g.chat_session->ended()) return now;
-    now.offered = g.screens->available();
-    now.host_lacks = !now.offered && g.chat_session->member() != kNoMember;
-    now.sharing = g.screens->offering();
-    if (const rac::net::ScreenShared* mine = g.screens->shared_by(g.chat_session->member())) now.watchers = static_cast<int>(mine->watchers.size());
-    for (const rac::net::ScreenShared& s : g.screens->shared()) {
-        if (s.member == g.chat_session->member()) continue;
-        now.shared.push_back(s.member);
-        if (g.screens->watching(s.member)) now.watched.push_back(s.member);
-    }
-    return now;
-}
-void net_play_screen_offer(bool on) {
-    std::lock_guard<std::mutex> lock(g.mutex);
-    if (!chat_valid_locked() || g.screens == nullptr || (on && !g.screens->available())) return;
-    g.screens->offer(on);
-    std::printf("[mp] screen: %s\n", on ? "shared with the other players" : "no longer shared");
+    if (!chat_valid_locked() || g.screens == nullptr || g.chat_session->ended()) return with(nullptr, false);
+    const bool was = g.screens->offering();
+    with(g.screens.get(), !g.screens->available() && g.chat_session->member() != kNoMember);
+    if (g.screens->offering() == was) return;
+    std::printf("[mp] screen: %s\n", was ? "no longer shared" : "shared with the other players");
     std::fflush(stdout);
 }
-void net_play_screen_watch(uint8_t member, bool on) {
-    std::lock_guard<std::mutex> lock(g.mutex);
-    if (!chat_valid_locked() || g.screens == nullptr) return;
-    g.screens->watch(member, on);
-    std::printf("[mp] screen: member %u's %s\n", static_cast<unsigned>(member), on ? "watched" : "closed");
-    std::fflush(stdout);
-}
-bool net_play_screen_watching(uint8_t member) {
-    std::lock_guard<std::mutex> lock(g.mutex);
-    return chat_valid_locked() && g.screens != nullptr && g.screens->watching(member);
-}
-#else
-namespace {
-void screens_with_chat_locked() {}
-void screens_update_locked() {}
-}  // namespace
-#endif
 
 bool net_play_chat_say(const std::string& text) {
     std::lock_guard<std::mutex> lock(g.mutex);
@@ -4823,9 +4788,7 @@ bool net_play_chat_event(const SessionEvent& e) {
     std::lock_guard<std::mutex> lock(g.mutex);
     if (g.phase != Phase::kOff || !chat_valid_locked()) return false;
     if (g.chat->on_event(e)) return true;
-#if RAC1_SCREEN_SHARE
     if (g.screens && g.screens->on_event(e)) return true;
-#endif
     return false;
 }
 void net_play_chat_update(uint64_t now) {

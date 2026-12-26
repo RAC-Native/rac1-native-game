@@ -54,6 +54,10 @@ void chat_keys(host_input::HostState& devices, bool may_open);
 void page_overlay_draw();
 // Composite the immutable host panel after the game picture, before screenshots.
 void page_present(int w, int h, int x, int y, int vw, int vh);
+// the menus' mouse while the game chat has a part of the window (mp_screens.h): where the menu is in it, x, y, width and height in parts of
+// the window, and its canvas's (menu_pointer::view). false: where it always is
+bool page_place(float (&view)[4], float& xscale);
+bool screens_beside();
 void mix_menu_audio(int16_t* out, float* hp, int channels, int frames);
 // inside the host's ImGui frame: the page, when open
 void page_draw(bool tests);  // (tests: the debug tools are on, F4 opens it)
