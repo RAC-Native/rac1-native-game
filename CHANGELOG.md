@@ -11,7 +11,7 @@ What changed in each release. Releases are source only: you build the game with 
 
 ### Multiplayer
 - **Duels**: `/duel` in the chat asks the players in your world for a fight; whoever accepts can be hurt by the others' weapons.
-  First to five (#283).
+  First to five (#283). Not with a player of 0.9.x in the game: `/duel` is refused then, and a duel ends if one joins.
 - **The Multiplayer tab in the chat**: with the chat open (T, or Select held), Tab or Select goes to the list of the players and back,
   without pausing the game. Select no longer scrolls the chat there: the right stick does.
 - **Share your screen**: from that tab a player can show their screen to the others, who see it in windows they can move, resize and
