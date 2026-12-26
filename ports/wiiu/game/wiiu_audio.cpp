@@ -37,6 +37,7 @@ int g_iop_core = 0;
 alignas(16) unsigned char g_iop_stack[256 * 1024];
 std::atomic<bool> g_iop_run{false};
 std::atomic<bool> g_alone_ok{true};
+std::atomic<bool> g_slowed{false};  // (the game runs fewer vsyncs a second than the voices play: audio_out_set_slowed)
 std::atomic<uint64_t> g_alone_total{0};
 std::atomic<double> g_step_t0_ms{0.0};  // (the game step the game's thread is in: its start, 0 between steps)
 uint64_t g_alone_runs = 0;
@@ -155,7 +156,10 @@ int iop_main(int, const char**) {
         // Between steps (a load's host work: step_t0 0) after 34 ms without a vsync - two frames; the voices hold kAhead, 50 ms: at
         // 100 ms they ran dry (the sound stalled right before a load, a landing's); with a movie open still 100 ms
         const bool stalled = (!movie_open && step_t0 != 0.0 && t - step_t0 > 20.0 && t - last > 20.0) || t - last > (movie_open ? 100.0 : 34.0);
-        if (g_alone_ok.load(std::memory_order_relaxed) && last != 0.0 && stalled && lead() < static_cast<uint32_t>(kFrame + kFrame / 2)) {
+        // slowed (Options > Display > Game Speed): not a stall, but every gap filled up to the voices' target: the music and the voices at
+        // their own speed
+        const bool slowed = g_slowed.load(std::memory_order_relaxed);
+        if (g_alone_ok.load(std::memory_order_relaxed) && last != 0.0 && (stalled || slowed) && lead() < static_cast<uint32_t>(slowed ? kAhead : kFrame + kFrame / 2)) {
             ++run;
             rac1::snd989_mirror_alone(buf, nullptr, 2);
             write_frame(buf, kFrame);
@@ -240,6 +244,8 @@ void audio_out_set_hp(bool) {}
 
 void audio_out_set_channels(int) {}
 void audio_out_set_alone(bool ok) { g_alone_ok.store(ok, std::memory_order_relaxed); }
+void audio_out_set_slowed(bool on) { g_slowed.store(on, std::memory_order_relaxed); }
+void audio_out_watch() {}  // (the console's sound is never unplugged)
 void audio_out_step(bool in_step) { g_step_t0_ms.store(in_step ? now_ms() : 0.0, std::memory_order_relaxed); }
 int audio_out_channels() { return 2; }
 uint64_t audio_out_alone_total() { return g_alone_total.load(std::memory_order_relaxed); }
