@@ -16,6 +16,10 @@ What changed in each release. Releases are source only: you build the game with 
   close. Off until you turn it on, in every mode, across planets and discs. Players of 0.9.x still join, without it.
 - **Joining a player on a mod's level** takes you to that level: before, you landed on the original planet it is built on and never met.
   On a mod's level every player needs this version.
+- **Playing together on a mod's level with code of its own** (Daino's Arena) stays in step: the mod's running state, its waves and
+  challenges too, goes to each player that joins and is compared while you play. A player whose version cannot do it is removed
+  there, and the host is told why. In Shared the session's host needs this version too. Who joins during a wave with
+  enemies from other planets, or a challenge on the hoverboard or as Giant Clank, plays on alone until it ends. For mod makers: `sync_declare`, SDK ABI 21 (docs/sdk.md).
 
 ### Graphics
 - **Dynamic Shadows: Full**: with Per-Pixel Lighting, objects cast shadows from the lamps too, and characters receive them, so a

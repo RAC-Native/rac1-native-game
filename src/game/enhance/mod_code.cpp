@@ -1,5 +1,6 @@
 // See mod_code.h and sdk/rac1_mod.h. Not a port: the host's plugin loader and the services of its C interface, written on
 // top of the game's own functions.
+#include <game/enhance/mod_state.h>
 #include <game/ovl/mobys_state.h>
 #include <game/camera/cameras.h>
 #include <game/hero/hero.h>
@@ -119,6 +120,14 @@ struct Plugin {
     rac1_mod cb{};
     uint64_t rng = 0;
     bool loaded_item = false;  // (a save's .pc read) it had an item of this plugin
+    // (ABI 21) sync_declare's: the variables a joining machine gets, none declared: version 0 and no block
+    struct SyncBlock {
+        std::string name;
+        void* data = nullptr;
+        uint32_t size = 0;
+    };
+    std::vector<SyncBlock> sync;
+    rac1_sync sync_cb{};
     std::vector<ClassDef> classes;
 };
 
@@ -402,6 +411,24 @@ int32_t api_level_path_count() { return static_cast<int32_t>(rd_w(api_ov(0x00160
 int32_t api_level_path(int32_t i, float* pts, int32_t max) {
     if (i < 0 || i >= api_level_path_count()) return -1;
     return points_of(rd_w(api_ov(0x001b04b0) + 4u * static_cast<uint32_t>(i)), pts, max);
+}
+
+// (ABI 21) the plugin's variables for a session over the network (mod_state.h)
+int api_sync_declare(const rac1_sync* d) {
+    if (g_cur == nullptr || d == nullptr || d->size < offsetof(rac1_sync, restored) + sizeof d->restored || d->blocks == nullptr || d->count < 1 || d->count > 32) return 0;
+    std::vector<Plugin::SyncBlock> v;
+    size_t total = 0;
+    for (int32_t i = 0; i < d->count; ++i) {
+        const rac1_sync_block& b = d->blocks[i];
+        if (b.name == nullptr || b.name[0] == 0 || std::strlen(b.name) > 31 || b.data == nullptr || b.size == 0 || (total += b.size) > kModStateMax) return 0;
+        for (const Plugin::SyncBlock& o : v)
+            if (o.name == b.name) return 0;
+        v.push_back({b.name, b.data, b.size});
+    }
+    g_cur->sync = std::move(v);
+    g_cur->sync_cb = *d;
+    g_cur->sync_cb.blocks = nullptr;  // (copied above)
+    return 1;
 }
 
 uint32_t api_ee_alloc(uint32_t size) {
@@ -1308,7 +1335,7 @@ int32_t api_section_policy(const char* name, int32_t policy) { return name != nu
 
 // ---- (ABI 12) hero contexts and modes (hero_modes.h) ----
 int api_hero_build(int32_t level) {
-    const bool ok = hero_build_set(level, "the plugin's hero_build");
+    const bool ok = hero_build_set(level, "the plugin's hero_build", false);
     hero_state_flush();  // (the calling plugin may read the hero through api->ram next, hero_state.h)
     return ok ? 1 : 0;
 }
@@ -2004,6 +2031,7 @@ void load_all() {
     g_api.grind_rail = api_grind_rail;
     g_api.level_path_count = api_level_path_count;
     g_api.level_path = api_level_path;
+    g_api.sync_declare = api_sync_declare;
     {
         SetpiecesHost h;
         h.hero_damage = api_hero_damage;
@@ -2716,6 +2744,210 @@ bool mod_code_edit_place(const EditEntity& e, const float pos[3], const float* y
     if (yaw != nullptr) api_moby_set_yaw(e.moby, *yaw);
     api_moby_moved(e.moby);
     return true;
+}
+
+// ---- the level mod's running state for a machine that joins (mod_state.h) ----
+namespace {
+// the block's part of this file: the plugins, the level's objects and triggers, the spawn pool, the services' state
+template <class A>
+void state_code(A& a, bool commit) {
+    a.same(kModStateVersion, "the block's version");
+    a.same(level_slots_current_key(), "the level mod");
+    if (!a.ok()) return;
+    const uint32_t base = moby_base();
+    uint64_t frames = g_frames, save_at = g_game_save_at;
+    uint32_t heap = g_heap, plat_block = g_plat_block, plat_used = g_plat_used, bank = g_sdk.bank;
+    a(frames), a(save_at), a(heap), a(plat_block), a(plat_used), a(bank);
+    a.same(g_coll_block, "the collision meshes' block");
+    a.need(heap >= HEAP && heap <= HEAP_END && (plat_block == 0 || (plat_block >= HEAP && plat_block < HEAP_END)) && plat_used < 1u << PLAT_MAX, "the mods' memory");
+    // the pad as the plugins read it, input_hold
+    bool hold = g_hold, masked = g_pad_masked, seen = g_pad_seen;
+    uint32_t pad[6] = {g_hold_sticky, g_pad_real_1a0, g_pad_real_1b0, g_pad_real_348, g_pad_held, g_pad_pressed};
+    a(hold), a(masked), a(seen), a(pad);
+    // weapon_allow
+    bool limited = g_mod_weapons_limited;
+    uint8_t allow[sizeof g_allow];
+    std::memcpy(allow, g_allow, sizeof allow);
+    uint32_t w_last = g_w_last, w_wait = g_w_wait;
+    a(limited), a(allow), a(w_last), a(w_wait);
+    a.need(w_last < 0x25, "the last weapon");
+    // music_track
+    MusicTrackState mt = g_mt;
+    a(mt.name), a(mt.on), a(mt.saved), a(mt.saved_track), a(mt.to), a(mt.to_saved), a(mt.fade_total), a(mt.fade_left), a(mt.fade_vol);
+    // the level's own content
+    a.same(g_sdk.on, "the level's content"), a.same(g_sdk.spawned, "the level's objects placed");
+    a.same(static_cast<uint32_t>(g_sdk.classes.size()), "the classes"), a.same(static_cast<uint32_t>(g_sdk.placed.size()), "the object lines");
+    a.same(static_cast<uint32_t>(g_sdk.triggers.size()), "the triggers");
+    std::vector<uint8_t> inside;
+    for (const SdkTrigger& t : g_sdk.triggers) inside.push_back(t.inside ? 1 : 0);
+    for (uint8_t& v : inside) a(v);
+    std::vector<SdkPath> paths = g_plugin_paths;
+    a.seq(paths, 4096, [&](SdkPath& p) {
+        a.seq(p.pts, 64, [&](std::array<float, 3>& v) { a(v); });
+        a.need(!p.pts.empty(), "a path of no points");
+    });
+    std::vector<Obj> objs = g_sdk.objs;
+    a.seq(objs, MAX_OBJECTS, [&](Obj& o) {
+        a(o.live), a(o.gen), a(o.cls), a(o.moby), a(o.coll), a(o.shown), a(o.solid), a(o.scale), a(o.placed);
+        a(o.fspeed), a(o.fat), a(o.fmode), a(o.fdir), a(o.plat), a(o.plat_pvars), a(o.last), a(o.last_rot), a(o.section), a(o.away);
+        a.need(o.cls >= -1 && o.cls < static_cast<int32_t>(g_sdk.classes.size()) && (!o.live || o.cls >= 0) && o.placed >= -1 &&
+                   o.placed < static_cast<int32_t>(g_sdk.placed.size()) && mod_state_moby_ok(o.moby, base) && (!o.live || o.moby != 0) &&
+                   (o.plat == 0 || (plat_block != 0 && o.plat >= plat_block + 0x20 && (o.plat - 0x20 - plat_block) % PLAT_SIZE == 0 &&
+                                    (o.plat - 0x20 - plat_block) / PLAT_SIZE < PLAT_MAX)),
+               "a level object");
+        if (!a.ok()) return;
+        a.seq(o.fpath, 2048, [&](std::array<float, 3>& v) { a(v); });
+        a.seq(o.fcum, 2048, [&](float& v) { a(v); });
+        a.need(o.fpath.size() == o.fcum.size(), "an object's path");
+        // (its class's own bytes: the size its class says here; a class of a plugin that declares nothing keeps this machine's)
+        const SdkClass* c = o.live ? &g_sdk.classes[static_cast<size_t>(o.cls)] : nullptr;
+        const uint32_t size = c != nullptr && c->def != nullptr ? c->def->d.state_size : 0;
+        const bool given = c != nullptr && c->owner != nullptr && !c->owner->sync.empty();
+        if constexpr (A::reading) o.state.resize(size);
+        a.same(size, "an object's class state");
+        if (given && a.ok() && o.state.size() == size && size != 0) a.raw(o.state.data(), size);
+    });
+    // the spawn pool
+    a.same(static_cast<uint32_t>(g_pool.size()), "the spawn pool");
+    std::vector<PoolObj> pool = g_pool;
+    ModStateDigest kept;
+    for (PoolObj& o : pool) kept.u32(static_cast<uint32_t>(o.cls)), kept.u32(o.moby), kept.u32(o.pvars), mod_state_prof(a, o, pool.size());
+    a.same(kept.h, "the spawn pool's objects");
+    // the plugins: their random numbers, their variables
+    uint32_t n = 0;
+    for (const Plugin& p : g_plugins) n += p.sync.empty() ? 0 : 1;
+    a.same(n, "the plugins with variables of their own");
+    std::vector<std::vector<uint8_t>> bytes;
+    std::vector<uint64_t> rng;
+    for (Plugin& p : g_plugins) {
+        if (p.sync.empty() || !a.ok()) continue;
+        a.same(p.mod->folder, "a plugin's name"), a.same(p.sync_cb.version, "a plugin's version of its variables");
+        uint64_t r = p.rng;
+        a(r);
+        rng.push_back(r);
+        a.same(static_cast<uint32_t>(p.sync.size()), "a plugin's blocks");
+        for (const Plugin::SyncBlock& b : p.sync) {
+            if (!a.ok()) return;
+            a.same(b.name, "a plugin's block"), a.same(b.size, "the size of a plugin's block");
+            if constexpr (A::reading) {
+                std::vector<uint8_t> v(b.size);
+                a.raw(v.data(), v.size());
+                bytes.push_back(std::move(v));
+            } else {
+                a.raw(b.data, b.size);
+            }
+        }
+    }
+    if constexpr (A::reading) {
+        if (!commit || !a.ok()) return;
+        g_frames = frames, g_game_save_at = save_at, g_heap = heap, g_plat_block = plat_block, g_plat_used = plat_used, g_sdk.bank = bank;
+        g_hold = hold, g_pad_masked = masked, g_pad_seen = seen;
+        g_hold_sticky = pad[0], g_pad_real_1a0 = pad[1], g_pad_real_1b0 = pad[2], g_pad_real_348 = pad[3], g_pad_held = pad[4], g_pad_pressed = pad[5];
+        g_mod_weapons_limited = limited;
+        std::memcpy(g_allow, allow, sizeof g_allow);
+        g_w_last = w_last, g_w_wait = w_wait;
+        g_mt = std::move(mt);
+        for (size_t i = 0; i < inside.size(); ++i) g_sdk.triggers[i].inside = inside[i] != 0;
+        g_plugin_paths = std::move(paths);
+        objs.reserve(MAX_OBJECTS);  // (as at the level's start: the references stay)
+        g_sdk.objs = std::move(objs);
+        g_sdk.of_slot.assign(g_sdk.of_slot.size(), 0);
+        for (size_t i = 0; i < g_sdk.objs.size(); ++i) {
+            if (!g_sdk.objs[i].live) continue;
+            const uint32_t slot = (g_sdk.objs[i].moby - base) >> 8;
+            if (slot >= g_sdk.of_slot.size()) g_sdk.of_slot.resize(slot + 1, 0);
+            g_sdk.of_slot[slot] = static_cast<int16_t>(i + 1);
+        }
+        g_pool = std::move(pool);
+        size_t k = 0, b = 0;
+        for (Plugin& p : g_plugins) {
+            if (p.sync.empty()) continue;
+            p.rng = rng[k++];
+            for (const Plugin::SyncBlock& s : p.sync) std::memcpy(s.data, bytes[b++].data(), s.size);
+        }
+    }
+}
+
+template <class A>
+void state_all(A& a, bool commit) {
+    // (each part checks itself and is copied before anything is changed: mod_state_put runs a whole check first, so a part
+    // that does not fit stops it before the first one is taken)
+    state_code(a, commit);
+    if (a.ok()) mod_state_heap(a, commit);
+    if (a.ok()) mod_state_paths(a, commit);
+    if (a.ok()) mod_state_profiles(a, commit);
+    if (a.ok()) mod_state_setpieces(a, commit);
+    if (a.ok()) mod_state_session_rt(a, commit);
+    if (a.ok()) mod_state_sections(a, commit);
+    if (a.ok()) mod_state_hero_modes(a, commit);
+}
+}  // namespace
+
+// orig: (host) see mod_state.h
+bool mod_state_active() { return g_mod_code_any && level_slot_current() >= kFirstLevelSlot; }
+
+// orig: (host) see mod_state.h
+const char* mod_state_wait(bool fresh) {
+    if (!mod_state_active()) return "";
+    if (!g_started || (g_sdk.on && !g_sdk.spawned)) return "the level's start";
+    if (!mod_state_sections_settled()) return "the level's sections";
+    if (session_rt_placing()) return "a loaded save";
+    if (fresh && !mod_state_heap_settled()) return "a wave's own enemies";
+    if (fresh && !mod_state_hero_home()) return "a ride of the mod's";
+    if (!mod_state_camera_free()) return "the mod's camera";
+    for (Plugin& p : g_plugins) {
+        int r = 1;
+        if (!p.sync.empty() && p.sync_cb.ready != nullptr) with(p, [&] { r = p.sync_cb.ready(p.sync_cb.user); });
+        if (r == 0) return "the mod's own data";
+    }
+    return "";
+}
+
+// orig: (host) see mod_state.h
+std::vector<uint8_t> mod_state_take() {
+    if (!mod_state_active()) return {};
+    ModStateOut a;
+    state_all(a, false);
+    if (a.d.size() > kModStateMax) {
+        std::fprintf(stderr, "[mods] the level mod's state is %zu bytes: more than the %zu that can go to another machine\n", a.d.size(), kModStateMax);
+        return {};
+    }
+    return std::move(a.d);
+}
+
+// orig: (host) see mod_state.h
+std::string mod_state_check(const std::vector<uint8_t>& d) {
+    if (d.size() > kModStateMax) return "it is too large";
+    if (!mod_state_active()) return "no level mod runs here";
+    ModStateIn a(d.data(), d.size());
+    state_all(a, false);
+    if (a.ok() && a.left() != 0) return "bytes after its end";
+    return a.why;
+}
+
+// orig: (host) see mod_state.h
+std::string mod_state_put(const std::vector<uint8_t>& d) {
+    if (std::string why = mod_state_check(d); !why.empty()) return why;
+    ModStateIn a(d.data(), d.size());
+    state_all(a, true);
+    if (!a.ok()) return a.why;  // (cannot happen: the same bytes were checked)
+    std::string why;
+    for (Plugin& p : g_plugins)
+        if (!p.sync.empty() && p.sync_cb.restored != nullptr)
+            with(p, [&] {
+                if (p.sync_cb.restored(p.sync_cb.user) == 0 && why.empty()) why = "what " + p.mod->folder + " makes from the level";
+            });
+    return why;
+}
+
+// orig: (host) see mod_state.h
+uint64_t mod_state_hash() {
+    if (!mod_state_active()) return 0;
+    ModStateOut a;
+    state_all(a, false);
+    ModStateDigest h;
+    h.bytes(a.d.data(), a.d.size());
+    return h.h;
 }
 
 }  // namespace rac1

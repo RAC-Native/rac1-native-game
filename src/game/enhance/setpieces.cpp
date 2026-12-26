@@ -1,6 +1,7 @@
 // See setpieces.h. Not a port: the open engine's stage 7 (rails, items for the visit, the set-piece kit), on the game's own rail
 // code (find_rail_v 0x20cd08, hero_rail_land_check 0x20cf58, grind_rail_update 0x217970) and camera (camera_update 0x1ed0a8:
 // the view the renderer reads, 0x166dc0 / 0x166dd0 / 0x166fd0).
+#include <game/enhance/mod_state.h>
 #include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/hero/hero_state.h>
@@ -677,5 +678,33 @@ int sp_rail_info(int32_t rail, char* name, int32_t cap, float* length, int32_t* 
     if (section != nullptr) *section = r->section;
     return 1;
 }
+
+// orig: (host) see mod_state.h: the rails taken out of the search, the ride's events, the fade, the hazards. The items given for
+// the visit stay this machine's (what its player owned); the plugin's camera is waited out (mod_state_wait)
+template <class A>
+void mod_state_setpieces(A& a, bool commit) {
+    State n = g_sp;
+    a.same(static_cast<uint32_t>(n.rails.size()), "the rails' count");
+    for (Rail& r : n.rails) {
+        a.same(r.name, "a rail's name");
+        a(r.enabled), a(r.radius), a(r.speed);
+    }
+    a(n.cur_rail), a(n.ended), a(n.attach_rail), a(n.attach_frames), a(n.attach_dir), a(n.attach_at);
+    const auto rail_ok = [&](int h) { return h >= 0 && static_cast<size_t>(h) <= n.rails.size(); };
+    a.need(rail_ok(n.cur_rail) && rail_ok(n.attach_rail), "a rail's handle");
+    a(n.f_out), a(n.f_hold), a(n.f_in), a(n.f_k), a(n.f_phase), a(n.f_rgb), a(n.f_alpha);
+    a.seq(n.hazards, kHazards, [&](Hazard& z) {
+        a(z.live), a(z.on);
+        a(z.h.shape), a(z.h.lo), a(z.h.hi), a(z.h.damage), a(z.h.on_frames), a(z.h.off_frames), a(z.h.phase), a(z.h.object);
+        z.h.size = sizeof z.h;
+    });
+    a(n.frames);
+    if constexpr (A::reading)
+        if (commit && a.ok()) g_sp = std::move(n);
+}
+template void mod_state_setpieces(ModStateOut&, bool);
+template void mod_state_setpieces(ModStateIn&, bool);
+// orig: (host) see mod_state.h
+bool mod_state_camera_free() { return !g_sp.cam.on && !g_sp.cam.releasing; }
 
 }  // namespace rac1

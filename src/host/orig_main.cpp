@@ -4545,6 +4545,10 @@ int main(int argc, char** argv) {
                                 !ee_thread_suspended() ? "resumed: the caller went on, the game frame ended" : ee_thread_frame() == rac1::EeVsyncFrame::Held ? "suspended (held)" : "suspended (kicked)",
                                 lwu(OV(0x0015f3f8)), lw(OV(0x0015f5c4)));
                 was_suspended = ee_thread_suspended();
+    #if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+                rac1::g_session_steps = rac1::mp::net_play_stepping();
+                if (rac1::g_session_steps && !exiting && !ee_thread_suspended()) rac1::session_frame(frame);
+    #endif
                 if (ee_thread_suspended()) break;  // (a blocking loop's frame: shown before the game goes on, ADR 0012)
             }
             rac1::prof::end(prof_game);
@@ -4638,7 +4642,7 @@ int main(int argc, char** argv) {
             // testing: RAC1_SESSION_TWIN (the open engine's twin run: game/enhance/twin.h)
             if (!exiting && !ee_thread_suspended()) {
                 rac1::twin_frame(frame);
-                rac1::session_frame(frame);  // (a session's unloads and tests: nothing unless a session's memory is on)
+                if (!rac1::g_session_steps) rac1::session_frame(frame);  // (a session's unloads and tests: nothing unless a session's memory is on)
                 rac1::world_probe_frame(frame);  // (testing: RAC1_COLL_PROBE, the collision probed on a grid)
                 rac1::lvd::registry_verify_frame(frame);  // (debugging: RAC1_LD_VERIFY, the native level registries against the EE tables)
             }
