@@ -695,8 +695,6 @@ def nonstop(root, case):
             options[0].update(SIM_EXTRA="2700+4:t;3300+4:x;3400+4:x;3700+4:t")
             if case == "vendor-buy":
                 options[0].update(BOLTS=5000, GIVE_FRAME=2600)
-                for o in options:
-                    o.update(SEQ_TRACE=50)
     elif case == "pause-alone":
         # Real Start alone in Shared, then the guest.
         scripts = [f"2550:{host}", f"3000:{join}"]
@@ -755,7 +753,7 @@ def nonstop(root, case):
             for log in logs:
                 got = re.findall(r"player 1's Vendor purchase: item (\d+), weapon x\d+: (.*)", log)
                 check(len(got) == 1 and got[0][1] == "the weapon", f"purchases {got}", log)
-                left = [int(b) for b in re.findall(r"\[seq\] frame \d+ .* bolts (\d+)", log)]
+                left = [int(b) for b in re.findall(r"\[free\] game frame \d+: shared bolts (\d+)", log)]
                 print(f"  item {got[0][0]}, bolts {max(left)} then {left[-1]}")
                 check(left[-1] == 2500, "the shared bolts did not pay the weapon", log)
     elif case.startswith("pause") or case == "arrival":
