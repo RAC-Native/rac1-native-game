@@ -153,6 +153,7 @@ every addition. None of them changes the game's state.
 | Surface Detail | Off, Low, High (materials: shiny metal, wet ground and puddles, water - without the shores' steps -, lava, mud; High adds the puddles' and polished metals' reflections and the lava's heat shimmer; see [Materials](materials.md)) | High |
 | Per-Pixel Lighting | Off, On: the light worked out on each pixel, so it turns smoothly over the models instead of showing their triangles; same lights and colours ([Per-pixel lighting](lighting.md#per-pixel-lighting)) | On |
 | Water Reflections | Low, Medium, Medium (RT), High (RT): what Surface Detail's water mirrors. Low cube maps of the sky and the far scenery from fixed probes (one per zone of the level and body of water; nothing near, nothing that moves, never moving on its own); Medium the scene drawn again mirrored about the water at half resolution each frame (unlit, only where the water is), Ratchet and every moving object in it, the cube maps where it has nothing; Medium (RT) the reflection ray traced through the level's static world (ties, shrubs, terrain) and shaded from what it hits, at half resolution: no planar view's hole or cut and the least flicker, but no characters or objects, about 1 ms more than Medium at 5120 x 1440 on a Radeon 890M; High (RT) the same with Ratchet, the ships and every moving object traced too (see [Materials](materials.md#water-reflections), [Rendering](rendering.md#ray-tracing-phase-3-the-mobys); `water_reflections` in the preferences: 0 Low, 1 Medium, 2 Medium (RT), 3 High (RT)). The RT values are shown only with the Vulkan renderer on a GPU with ray queries and non-uniform sampled-image indexing; saved and played elsewhere (OpenGL, another GPU) they play as Medium, said once in the log | Medium |
+| Reactive Water | Off, On: Surface Detail's water takes the waves of what moves in it: Ratchet, the enemies, the crates, a bomb falling in, an explosion over it; what lies under is seen bent through them, and less of it at a flat angle ([Reactive water](materials.md#reactive-water); `reactive_water` in the preferences). Drawing only: the game and online play are the same | Off |
 | Grass | Off, Low, High: the ground a level's light file tags as grass gets a fine relief of blades (Low, no geometry), and on High also a few very low layers of blades near the camera (`grass` in the preferences) | High |
 | Ambient Particles | Off, Low, High: our own dust, embers, fireflies, rain and snow on some levels, not in the original (see [Ambient particles](particles.md); `ambient_particles` in the preferences) | High |
 | Ratchet's Fur | Off, On: short fur over Ratchet's skin, on his ears, head, body and tail (`ratchet_fur` in the preferences). It shows close to the camera and fades out with the distance. Greyed and not drawn on DirectX 12 and Metal, where it is untested (`RAC1_FUR=1` draws it there) | On |
@@ -172,6 +173,8 @@ every addition. None of them changes the game's state.
 - **Water Reflections** is a row of its own, not Surface Detail's levels: Surface Detail's High still gives the puddles and the
   polished metals the last frame's picture (and the lava its shimmer), which the water no longer uses, and a player may want the water's
   reflections without that cost or the other way round; it acts only with Surface Detail on (its water material draws them).
+- **Reactive Water** is in no preset, and changing it leaves the preset's name: it is new and still to be judged. It acts only
+  with Surface Detail on.
 - **Water** (Off, Low, High: our own water over or in place of the game's) was a row until 2026-11-02: Surface Detail's water
   over the game's own looked better. Its `water` key is read and ignored; what it fixed is
   Surface Detail's now (the water held still, Pokitaru's clear trapezoids: [Materials](materials.md#the-water-held-still)).
@@ -190,6 +193,7 @@ of it:
 | Ambient Occlusion, AO Intensity | work |
 | Surface Detail | works (metal, wet ground, puddles, water, lava); the sun's own highlights on metal and its light on the grass's relief are gone with the sun, the point lights' highlights and the reflections stay |
 | Water Reflections | works (Low, Medium and the RT values) |
+| Reactive Water | works |
 | Grass | works (Low's relief, High's shells) |
 | Ratchet's Fur | works, lit as Ratchet is |
 | Ambient Particles | works |
@@ -211,7 +215,7 @@ What every Enhanced row's own Off is:
 | Lighting | Original (the sun off) |
 | Shadow Strength | none: a strength (50 to 100 %); Lighting: Original is the sun's shadows off |
 | Shadow Distance | none: Low (40 units) is the shortest; an Off would leave the mobys out of the sun's shadows, the world still casting (not added) |
-| Dynamic Shadows, Secondary Lights, Ambient Occlusion, Sun Rays, Surface Detail, Grass, Ambient Particles, Ratchet's Fur | Off |
+| Dynamic Shadows, Secondary Lights, Ambient Occlusion, Sun Rays, Surface Detail, Reactive Water, Grass, Ambient Particles, Ratchet's Fur | Off |
 | AO Intensity | none: a strength; Ambient Occlusion: Off |
 | Water Reflections | none on the page (the debug menu has Off, saved as Low): Surface Detail's water without reflections (not added: a new value for `water_reflections`) |
 

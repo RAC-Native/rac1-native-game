@@ -9,6 +9,7 @@ What changed in each release. Releases are source only: you build the game with 
 - **Duels**: `/duel` in the chat asks the players in your world for a fight; whoever accepts can be hurt by the others' weapons.
   First to five (#283).
 - **Joining a player on a mod's level** takes you to that level: before, you landed on the original planet it is built on and never met.
+  On a mod's level every player needs this version.
 
 ### Graphics
 - **Dynamic Shadows: Full**: with Per-Pixel Lighting, objects cast shadows from the lamps too, and characters receive them, so a
@@ -18,6 +19,12 @@ What changed in each release. Releases are source only: you build the game with 
 - **The same on the robots, the ships, the metal crates, the ammo cans and the mines** of every level.
 - **Rilgar's and Pokitaru's seas rise and fall again with Surface Detail**, smoothly: they were held still, and every few seconds
   Ratchet, his wake and the rings on the water went under them.
+- **Reactive Water** (Options > Graphics, off by default): the water around Ratchet takes real waves from what moves in it, from
+  bombs and from explosions; what lies under is seen bent through them. With Surface Detail on.
+- **Ratchet's gloves, boots, straps and helmet look like leather**: with Per-Pixel Lighting they catch the light, along the creases
+  painted on them. His fur and his trousers stay as they were.
+- **Glass looks like glass**: with Per-Pixel Lighting, the domes, the tubes and the panes of the levels (Kalebo III's most of all)
+  reflect the sky, catch the sun and are easier to see at their edges.
 
 ### Settings
 - **Pause on Focus Loss** (Options > Display, Off by default): the game waits, without sound, while you use another window, as in

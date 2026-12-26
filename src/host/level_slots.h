@@ -81,6 +81,10 @@ bool level_slots_travel(int32_t planet);
 // change to, -1 when no level mod on has that id
 int32_t level_slots_choose_id(const std::string& id);
 
+// orig: (none) — enhancement: online: the game's own level chosen for the next level change. The chosen slot stays chosen (a death
+// loads it again): without this a level mod's level left for its own base level would load again
+void level_slots_choose_own();
+
 // orig: (none) — enhancement: online: which level mod's level is current, by a number every machine makes alike from its
 // level.id (0: the game's own level), and the level mod on with that number ("" none). A level mod's level has its base
 // level's number in the game's memory, so the number alone does not tell the two apart
