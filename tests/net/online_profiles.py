@@ -908,7 +908,8 @@ def offline(d):
         assert filecmp.cmp(d / "dev" / name, d / "new" / name, shallow=False), name
 
 
-with tempfile.TemporaryDirectory(prefix="rac1-profiles-") as tmp:
+# (NET_TEST_KEEP=1: the machines' folders and logs are left in TMPDIR)
+with tempfile.TemporaryDirectory(prefix="rac1-profiles-", delete="NET_TEST_KEEP" not in os.environ) as tmp:
     cases = CASES + (["offline"] if args.baseline else [])
     for case in [args.case] if args.case else cases:
         root = Path(tmp) / case
