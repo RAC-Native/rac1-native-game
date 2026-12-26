@@ -18,6 +18,8 @@ What changed in each release. Releases are source only: you build the game with 
   close. Off until you turn it on, in every mode, across planets and discs. Players of 0.9.x still join, without it.
 - **Joining a player on a mod's level** takes you to that level: before, you landed on the original planet it is built on and never met.
   On a mod's level every player needs this version.
+- **Flying to a mod's level from the ship** works in an online game too (Daino's Arena): the map closed and nothing happened. In Co-op the
+  others see the level's name and vote, and all of them need the mod; in Shared you go alone. A flight that cannot leave is now said in the chat.
 - **Playing together on a mod's level with code of its own** (Daino's Arena) stays in step: the mod's running state, its waves and
   challenges too, goes to each player that joins and is compared while you play. A player whose version cannot do it is removed
   there, and the host is told why. In Shared the session's host needs this version too. Who joins during a wave with

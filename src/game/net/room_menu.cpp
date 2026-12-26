@@ -21,6 +21,7 @@
 #include <game/ovl/pause_menu.h>
 #include "profile.h"
 #include <game/sound/sound_slots.h>
+#include <host/level_slots.h>
 #include <runtime/gs/gs_memory.h>
 #include <runtime/iop/snd989_iop.h>
 #include <runtime/kernel/ee_memory.h>
@@ -220,8 +221,12 @@ void room_menu_frame_end() {
         g.quit = quit;
         if (g.screen == kShipMap) {
             const int to = lw(OV(0x00184414));
-            if (!quit && lw(OV(0x001b9cf0) + 0xc) == 2 && to != lw(0x15ed84) && to > 0 && to < 19)
-                net_play_room_action(kTripOffer, (uint32_t(g.player) << 16) | uint32_t(to), lwu(0x15ed84));
+            const uint32_t mod = level_slots_list_take(), here = level_slots_current_key();
+            if (!quit && lw(OV(0x001b9cf0) + 0xc) == 2 && (to != lw(0x15ed84) || mod != here) && to >= (mod != 0 ? 0 : 1) && to < 19) {
+                const uint32_t id = (uint32_t(g.player) << 16) | uint32_t(to);
+                if (mod == 0 && here == 0) net_play_room_action(kTripOffer, id, lwu(0x15ed84));
+                else net_play_room_action(kTripLevelOffer, id, lwu(0x15ed84) | uint64_t(mod) << 32);
+            }
         } else if (g.screen != kSessionSlots) changes_send();
     }
     sounds_send();

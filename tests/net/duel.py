@@ -259,13 +259,44 @@ def arena(args, name, mode):
     return logs, have(logs, "player 2 placed:", "[duel] phase 4 winner 1 score 5 0")
 
 
+def fly(args, name, mode):
+    """The ship's own map, by simulated pads: from Novalis to the Arena, whose base level (16) the save has not unlocked. "guest":
+    player 2 chooses it; "nomod": the other machine has no mods on, so
+    nobody leaves in Co-op; "off": the other answers no. In Shared only the one who chose it goes."""
+    assert args.mods, "--mods required"
+    who = 1 if "guest" in name else 0
+    shared, stay = mode == "shared", mode == "coop" and ("nomod" in name or "off" in name)
+    common = dict(MODS=1, MOD_CODE=1, MODS_DIR=args.mods.resolve(strict=True), UNLOCK_PLANETS="1,2", WINDOW="1280x720",
+                  FREE_BOARD_AT=f"{who + 1}@650", SHOTS="3440,3540,3700,4600,5600,7000")
+    options = [{}, {}]
+    # (host frames differ by hundreds between the machines: the guest's map opens earlier in its own count, tests/net/online_profiles.py)
+    at = 3390 if who else 3900
+    options[who]["SIM_EXTRA"] = f"{at}+3:d;{at + 40}+3:d;{at + 90}+3:x;{at + 180}+3:x"
+    if not shared and "nomod" not in name:
+        options[1 - who]["SIM_EXTRA"] = ";".join(f"{t}+4:se+{'o' if 'off' in name else 'x'}" for t in (4300, 4530))
+    if "nomod" in name:
+        options[1 - who]["MODS"] = 0
+    logs = run(args, name, mode, options, common, end=9000)
+    bad = []
+    for i, log in enumerate(logs):
+        there = "Daino's Arena" in "".join(re.findall(r"^\[levels\] level 16's header.*", log, re.M))
+        if there != (not stay and (not shared or i == who)):
+            bad.append(f"peer{i}: {'in the Arena' if there else 'not in the Arena'}")
+        if re.search(r"world: level 16 entered", log) and not there:
+            bad.append(f"peer{i}: on Kalebo III")
+        if stay and "[flight] said here: " not in log:
+            bad.append(f"peer{i}: no word that the flight is off")
+    return logs, bad
+
+
 # (cases whose machines rightly tell different things: judged by the case itself)
 APART = ("quit-host", "quit-guest", "third", "resync")
 CASES = {**{n: invite for n in ("ask-host", "ask-guest", "ask-host-declined", "ask-guest-declined", "ask-host-none", "ask-guest-none")},
          "alone": alone, **{n: weapon for n in WEAPONS}, "score-host": score, "score-guest": score, "falls": falls, "draw": falls,
          "both-down": both_down, "both-down-die": both_down, "again-host": again, "again-guest": again, "quit-host": quits, "quit-guest": quits,
          "third": third, "resync": resync, "no-duel": no_duel,
-         **{n: arena for n in ("arena", "arena-far", "arena-challenge")}}
+         **{n: arena for n in ("arena", "arena-far", "arena-challenge")},
+         **{n: fly for n in ("fly-arena-host", "fly-arena-guest", "fly-arena-nomod", "fly-arena-off")}}
 
 
 def main():
@@ -274,7 +305,7 @@ def main():
     parser.add_argument("assets", type=Path)
     parser.add_argument("root", type=Path)
     parser.add_argument("cases", nargs="*", default=[c for c in CASES if c != "no-duel" and "arena" not in c])
-    parser.add_argument("--mods", type=Path, help="arena: the mods folder (its composed data in <assets>/generated/mods)")
+    parser.add_argument("--mods", type=Path, help="arena, fly-arena: the mods folder (its composed data in <assets>/generated/mods)")
     parser.add_argument("--baseline", type=Path, help="no-duel: the build to compare with")
     parser.add_argument("--mode", choices=["coop", "shared", "both"], default="coop")
     parser.add_argument("--timeout", type=int, default=600)
