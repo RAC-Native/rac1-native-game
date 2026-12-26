@@ -157,6 +157,9 @@ RAC1_MP_TXT(kCmdNoGame, "Not in a game with the others", "Pas en partie avec les
 RAC1_MP_TXT(kCmdNotNow, "Not now: wait for the scene to end", "Pas maintenant : attendez la fin de la scène", "Jetzt nicht: Szene abwarten", "Ahora no: espera a que acabe la escena", "Non ora: aspetta la fine della scena")
 // (its %s: the player's name)
 RAC1_MP_TXT(kCmdReloaded, "%s reloaded the planet", "%s a rechargé la planète", "%s hat den Planeten neu geladen", "%s ha recargado el planeta", "%s ha ricaricato il pianeta")
+RAC1_MP_TXT(kCmdHelpDuel, "fight the others here, or stop", "affronter les autres, ou arrêter", "gegen die anderen, oder Ende", "luchar con los demás, o parar", "sfida gli altri qui, o smetti")
+RAC1_MP_TXT(kCmdNoRival, "Nobody here to duel now", "Personne à affronter ici", "Hier ist gerade kein Gegner", "No hay rival aquí ahora", "Nessuno da sfidare qui, ora")
+RAC1_MP_TXT(kCmdOldRival, "A player's version has no duels", "La version d'un joueur n'a pas de duels", "Die Version eines Spielers kennt keine Duelle", "La versión de un jugador no tiene duelos", "La versione di un giocatore non ha i duelli")
 // the on-screen keyboard
 RAC1_MP_TXT(kKeysCode, "Code", "Code", "Code", "Codigo", "Codice")
 RAC1_MP_TXT(kKeysAddress, "Address", "Adresse", "Adresse", "Direccion", "Indirizzo")

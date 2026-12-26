@@ -4,6 +4,8 @@
 #include <game/collision/collide_common.h>
 #include <game/collision/collide_hit.h>
 #include <game/bridge/guard.h>
+#include <game/ovl/hit_hook.h>
+#include <bit>
 #include <cstdio>
 #include <vector>
 
@@ -279,6 +281,7 @@ int32_t segment_collide_v(const Vec4& start, const Vec4& end, uint32_t flags, ui
     // the joint positions a primitive record reads through s0: while s0 is still the scratchpad and no moby_pose_matrices of
     // this query ran (a moby without joints in the selected set), the original reads the chunk buffers' words there
     bool posed = false;
+    const uint32_t heroes = rec != nullptr || (flags & ~0x10u) == 0 ? g_hit_heroes.count : 0;
     auto jword = [&](uint32_t a) { return !posed ? bufs.spr_word(a) : lwu(a); };
     auto jl3 = [&](uint32_t a) { return L3{u2f(jword(a)), u2f(jword(a + 4)), u2f(jword(a + 8))}; };
     for (uint32_t ce = SPR + 0x3800;; ce += 4) {
@@ -288,8 +291,10 @@ int32_t segment_collide_v(const Vec4& start, const Vec4& end, uint32_t flags, ui
         uint32_t id = (static_cast<uint32_t>(lhu(c)) << 5) + GRID + 0x4000;
         const uint32_t cend = id + static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(lbu(c + 2))) * 2);
         img.sw(ce, cend);
-        for (; id != cend; id += 2) {
-            const uint32_t m = (static_cast<uint32_t>(lhu(id)) << 8) + mobys;
+        for (uint32_t other = 0; id != cend || other != heroes;) {
+            uint32_t m;
+            if (id != cend) m = (static_cast<uint32_t>(lhu(id)) << 8) + mobys, id += 2;
+            else m = g_hit_heroes.moby[other++];  // (a duel's: hit_hook.h)
             if (m == ignore) continue;
             const L3 cm = l3(m);
             const float rr = qmul(lwc1(m + 0xc), lwc1(m + 0xc));
@@ -542,6 +547,7 @@ int32_t segment_collide_v(const Vec4& start, const Vec4& end, uint32_t flags, ui
     coll_hit_mirror(out, kHitMoby | kHitFlags | kHitPoint | kHitNormal | kHitTri);  // (+0x30 as it was: segment_collide leaves it)
     g_vu = VuContact{v25, v26, v27, v28, v29};
     if (s5 == 0 || rec == nullptr || (lhu(s5 + 0x34) & 0x4000) == 0) return 1;
+    if (g_hit_hook && g_hit_hook(s5, rec[5], std::bit_cast<float>(rec[7]))) return 1;
     const uint32_t next = lwu(OUTB + 0x14);
     const int32_t old = static_cast<int8_t>(lbu(s5 + 0xa4));
     if (old >= 0) {

@@ -43,6 +43,9 @@ go over, a wave with enemies of its own or a ride with another level's hero code
 entries say that both can. In Shared the offers pass through the session's host: with a host before the rule nobody shares a room there. While playing together `session_frame`
 runs at the end of each game step, not once a host frame: a machine that waits for the others has more host frames than they do).
 
+`duel` is not a fix but goes the same way: `/duel` is refused while a machine in the play does not know duels, and a duel going on
+ends at the tick such a machine joins. The players' state is version 15 only while there is a duel, else 14, 0.9.2's.
+
 ## Discs
 
 The handshake's `x.disc:ntsc-u` / `x.disc:other` (as in 0.9.0): Co-op and Shared need the same class; Separate takes any

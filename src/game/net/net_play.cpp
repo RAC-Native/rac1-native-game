@@ -1,6 +1,7 @@
 // src/game/net/net_play.cpp - rac1 over the network (net_play.h). Host code, no game function.
 #include <game/net/net_play.h>
 #include "players.h"
+#include "duel.h"
 #include "race.h"
 #include "profile.h"
 #include "rac1_sim_id.h"
@@ -875,6 +876,12 @@ void fixes_at(uint32_t tick) {
     // (said on every machine, the host's too, whether or not the set changes: a support log shows each machine's rules)
     g_session_fixes = g_fixes_at.mask;
     fixes_say(tick, g_session_fixes);
+    if (!duel::known()) duel::close();
+}
+// the same rules at a join, before the newcomer's state is taken and before the tick's inputs are read: a duel that they no
+// longer allow ends here, as a machine that does not know duels cannot read a state with one in it
+void fixes_end_duel(uint32_t tick) {
+    if (g_fixes_at.set && g_fixes_at.tick <= tick && (g_fixes_at.mask >> static_cast<int>(SessionFix::kDuel) & 1u) == 0) duel::close();
 }
 // Co-op over the network (Daino, 18/12): each player's pause menu and Vendor are its own and the world goes on, as in a free
 // room; what they change reaches every machine as a room's events do, the session's host numbering them (lead) and its
@@ -2672,6 +2679,7 @@ bool joins_at(uint32_t tick) {
                 // (never on again within a play: a fix off stays off to its end. But mod-state, no behaviour of the game's:
                 // on again with the state that goes over, here when nobody else is in, else at a repair: mod_state_members)
                 fixes_give(tick, members, g_session_fixes | (members.size() == 1 ? kModStateBit : 0u));
+                fixes_end_duel(tick);
             }
             begin_transfer(tick);
             tx.newcomer = j.member;
@@ -3656,6 +3664,9 @@ public:
             case Say::kNoGame: t = Txt::kCmdNoGame; break;
             case Say::kNotNow: t = Txt::kCmdNotNow; break;
             case Say::kReloaded: t = Txt::kCmdReloaded; break;
+            case Say::kHelpDuel: t = Txt::kCmdHelpDuel; break;
+            case Say::kNoRival: t = Txt::kCmdNoRival; break;
+            case Say::kOldRival: t = Txt::kCmdOldRival; break;
             case Say::kNone: return {};
         }
         std::string s = txt(t);
@@ -3687,7 +3698,13 @@ public:
     }
     Say respawn_check() override { return world_check(); }
     Say reload_check() override { return reload_world_check(); }
+    Say duel_check(const Origin& who) override {
+        if (const Say why = world_check(); why != Say::kNone) return why;
+        const bool in = duel::rules.fights(who.hero) && duel::rules.phase != duel::Phase::kResult;
+        return in || duel::possible() ? Say::kNone : duel::known() ? Say::kNoRival : Say::kOldRival;
+    }
     // (from here on at a tick, under the lock, on every machine of the world alike)
+    void duel(const Origin& who) override { duel::toggle(who.hero); }
     void respawn(const Origin& who) override {
         std::printf("[cmd] game frame %llu: hero %d (%s) respawns\n", g.game_frame, who.hero, who.name.c_str());
         std::fflush(stdout);
@@ -3850,7 +3867,7 @@ void trip_pad(int hero, uint8_t* pad) {
     const uint8_t buttons = ~pad[1] & 0x60;
     const uint8_t pressed = buttons & ~g.held_votes[hero];
     g.held_votes[hero] = buttons;
-    if (!g.trip.serial() || race::invited(hero) || (pad[0] & 1)) return;
+    if (!g.trip.serial() || race::invited(hero) || duel::rules.asked(hero) || (pad[0] & 1)) return;
     pad[0] |= 1;
     pad[1] |= 0x60;
     if (pressed)
@@ -4358,6 +4375,7 @@ bool net_game_frame(unsigned long long game_frame) {
         std::this_thread::sleep_for(std::chrono::microseconds(500));
         return false;
     }
+    fixes_end_duel(ls.tick());  // (every machine at the same point of the tick)
     if (ls.needs_input()) {
         std::vector<uint8_t> mine(ls.local_count() * kRecord, 0);
         if (!mine.empty() && coop_events()) trip_pad(my_player(), g_host_pad_packet);
@@ -4568,6 +4586,8 @@ public:
     void respawn(const Origin&) override {}
     Say reload_check() override { return Say::kNoGame; }
     void reload(const Origin&) override {}
+    Say duel_check(const Origin&) override { return Say::kNoGame; }
+    void duel(const Origin&) override {}
 };
 }  // namespace
 
