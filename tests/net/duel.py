@@ -271,12 +271,12 @@ def arena(args, name, mode):
 def fly(args, name, mode):
     """The ship's own map, by simulated pads: from Novalis to the Arena, whose base level (16) the save has not unlocked. "guest":
     player 2 chooses it; "nomod": the other machine has no mods on, so
-    nobody leaves in Co-op; "off": the other answers no. In Shared only the one who chose it goes."""
+    it cannot join in Co-op; "off": the other answers no. In Shared only the one who chose it goes."""
     assert args.mods, "--mods required"
     who = 1 if "guest" in name else 0
     shared, stay = mode == "shared", mode == "coop" and ("nomod" in name or "off" in name)
     common = dict(MODS=1, MOD_CODE=1, MODS_DIR=args.mods.resolve(strict=True), UNLOCK_PLANETS="1,2", WINDOW="1280x720",
-                  FREE_BOARD_AT=f"{who + 1}@650", SHOTS="3440,3540,3700,4600,5600,7000")
+                  FREE_BOARD_AT=f"{who + 1}@650", SHOTS="3440,3540,3620,3700,4000,4100,4200,4320,4600,5600,7000")
     options = [{}, {}]
     # (host frames differ by hundreds between the machines: the guest's map opens earlier in its own count, tests/net/online_profiles.py)
     at = 3390 if who else 3900
@@ -286,6 +286,8 @@ def fly(args, name, mode):
     if "nomod" in name:
         options[1 - who]["MODS"] = 0
     logs = run(args, name, mode, options, common, end=9000)
+    if "nomod" in name and not shared:  # (never in the play: Co-op asks for the same mods as the host's at the join)
+        return logs, have(logs[1:], "missing capability: x.mods")
     bad = []
     for i, log in enumerate(logs):
         there = "Daino's Arena" in "".join(re.findall(r"^\[levels\] level 16's header.*", log, re.M))
@@ -295,6 +297,8 @@ def fly(args, name, mode):
             bad.append(f"peer{i}: on Kalebo III")
         if stay and "[flight] said here: " not in log:
             bad.append(f"peer{i}: no word that the flight is off")
+    if not shared and not stay:  # (once, as they arrive: each loaded the level with its own past)
+        bad += have(logs[1:], "the level mod's state taken:")
     return logs, bad
 
 

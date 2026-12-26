@@ -865,8 +865,9 @@ def flight(root, case):
         for i, (proc, d) in enumerate(procs):
             log = finish(proc, d)
             mine = traveller == i + 1
+            # (the guest the host left is player 1 of a room of its own then, and RAC1_FREE_BOARD_AT is every room's: it boards there)
             check("out of sync" not in log and "failed:" not in log and "player 2 placed:" in log and
-                  ("own ship map opened" in log) == mine and "executed=1000 " in log,
+                  (("own ship map opened" in log) == mine or (case == "shared-flight-host" and not mine)) and "executed=1000 " in log,
                   "ship selection disrupted the room", log)
             events = re.findall(r"^\[trip\].*", log, re.M)
             if back:

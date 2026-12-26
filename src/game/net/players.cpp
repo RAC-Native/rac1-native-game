@@ -6128,7 +6128,7 @@ Parts sim_parts(uint32_t moby_groups) {
     }
 #endif
     // a level mod's running state (mod_state.h), once the session's machines agreed to give it to each other
-    if (g_net_session && session_fix(SessionFix::kModState) && mod_state_active()) {
+    if (g_net_session && session_fix(SessionFix::kModState) && mod_state_active() && g_mod_state_shared) {
         add("mods");
         const uint64_t d = mod_state_hash();
         feed_bytes(reinterpret_cast<const uint8_t*>(&d), sizeof d);
