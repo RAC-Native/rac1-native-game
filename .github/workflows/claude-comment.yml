@@ -1,0 +1,62 @@
+# Publishes what the maintainers' assistant (Claude) writes, as github-actions[bot] and never from a person's account. It is
+# started by hand only, and only by @daino-selvatico's account, which the assistant uses to start it. Two uses:
+#   - a new comment on an issue: the first line, which says who writes, is added here, so it can't be forgotten
+#   - with a comment id: harmful content (malware, phishing) in that comment is replaced; it never deletes a comment
+# Not for pull requests: GitHub wants pull-requests: write for those, and this has issues: write only.
+# The text is data: it goes from an environment variable to a file to the API, and never into a shell line.
+name: claude-comment
+run-name: "claude-comment: ${{ inputs.edit_comment && 'redact a comment' || format('comment on #{0}', inputs.issue) }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: "Number of the issue (not a pull request)"
+        required: true
+        type: string
+      text:
+        description: "The comment, or the whole redacted text when a comment is edited"
+        required: true
+        type: string
+      edit_comment:
+        description: "Only to redact harmful content: id of the comment to edit"
+        required: false
+        type: string
+
+permissions:
+  issues: write
+
+jobs:
+  comment:
+    if: github.repository_owner == 'RAC-Native' && github.actor == 'daino-selvatico'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Publish the text
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          ISSUE: ${{ inputs.issue }}
+          TEXT: ${{ inputs.text }}
+          EDIT_COMMENT: ${{ inputs.edit_comment }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          [[ "$ISSUE" =~ ^[0-9]+$ ]] || fail "The issue is not a number."
+          [[ "$TEXT" =~ [^[:space:]] ]] || fail "The text is empty."
+          body="$RUNNER_TEMP/body.md"
+
+          if [ -z "$EDIT_COMMENT" ]; then
+            printf '**Claude here (AI assistant), not Daino.**\n\n%s\n' "$TEXT" > "$body"
+            method=POST
+            path="repos/$REPOSITORY/issues/$ISSUE/comments"
+          else
+            [[ "$EDIT_COMMENT" =~ ^[0-9]+$ ]] || fail "The comment id is not a number."
+            [[ "$TEXT" == *"[REDACTED: "* ]] || fail "A comment is edited only to redact it: the text has no [REDACTED: ...]."
+            path="repos/$REPOSITORY/issues/comments/$EDIT_COMMENT"
+            on=$(gh api "$path" --jq .issue_url)
+            [ "${on##*/}" = "$ISSUE" ] || fail "That comment is not on #$ISSUE."
+            printf '%s\n' "$TEXT" > "$body"
+            method=PATCH
+          fi
+          jq --null-input --rawfile body "$body" '{body: $body}' |
+            gh api --method "$method" "$path" --input - --jq .html_url
