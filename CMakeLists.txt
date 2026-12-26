@@ -505,6 +505,11 @@ if(RAC1_UNIT_TESTS)
     add_executable(options_layout_test tests/unit/options_layout_test.cpp)
     target_include_directories(options_layout_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
     add_test(NAME options_layout_test COMMAND options_layout_test)
+    add_executable(start_folder_test tests/unit/start_folder_test.cpp src/host/start_folder.cpp src/io/asset_paths.cpp)
+    target_include_directories(start_folder_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    target_link_libraries(start_folder_test PRIVATE rac::platform)
+    set_target_properties(start_folder_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tests)
+    add_test(NAME start_folder_test COMMAND start_folder_test ${CMAKE_BINARY_DIR}/tests/start_folder)
     add_executable(quick_tap_test tests/unit/quick_tap_test.cpp)
     target_include_directories(quick_tap_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
     add_test(NAME quick_tap_test COMMAND quick_tap_test)
@@ -677,6 +682,7 @@ set(RAC1_HOST_SOURCES
     src/host/behav_trace.cpp
     src/host/sim_state.cpp
     src/host/host_window.cpp
+    src/host/start_folder.cpp
     src/host/host_gpu_watch.cpp
 )
 if(WIN32)
