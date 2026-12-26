@@ -14,6 +14,7 @@
 #include <game/level/level_read.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/shared_mobys.h>
+#include <rac/moby/colour.h>
 #include <runtime/kernel/bootstrap.h>
 #include <cstdio>
 #include <cstdlib>
@@ -38,32 +39,24 @@ int32_t sub_0024f698(uint32_t v) {
 
 // orig: 0x002502d0 — 64-bit OR of the (sign-extended) register arguments.
 void moby_set_color_packed(uint32_t moby, int64_t a, int64_t b, int64_t c, int64_t d) {
-    const uint64_t v = (static_cast<uint64_t>(a) << 32) | static_cast<uint64_t>(b) |
-                       (static_cast<uint64_t>(c) << 8) | (static_cast<uint64_t>(d) << 16);
-    sd(moby + 0x38, v);
+    moby::moby_set_color_packed(moby::Moby<MobyLayout>(moby).colour(), a, b, c, d);
 }
 
 // orig: 0x002502f0 — keep the low word of +0x38, replace the high one.
 void moby_set_color_hi(uint32_t moby, int64_t a, int64_t b, int64_t c) {
-    const uint64_t v = (ld(moby + 0x38) & 0xffffffffull) | (static_cast<uint64_t>(a) << 32) |
-                       (static_cast<uint64_t>(b) << 40) | (static_cast<uint64_t>(c) << 48);
-    sd(moby + 0x38, v);
+    moby::moby_set_color_hi(moby::Moby<MobyLayout>(moby).colour(), a, b, c);
 }
 
 // orig: 0x00250320
 void moby_get_color_hi_v(uint32_t moby, uint32_t* out_a, uint32_t* out_b, uint32_t* out_c) {
-    const uint64_t v = ld(moby + 0x38);
-    *out_a = static_cast<uint32_t>(v >> 32) & 0xffu;
-    *out_b = static_cast<uint32_t>(v >> 40) & 0xffu;
-    *out_c = static_cast<uint32_t>(v >> 48) & 0xffu;
+    const auto hi = moby::moby_get_color_hi(moby::Moby<MobyLayout>(moby).colour());
+    *out_a = hi.first();
+    *out_b = hi.second();
+    *out_c = hi.third();
 }
 // orig: 0x00250320 (EE-address form)
 void moby_get_color_hi(uint32_t moby, uint32_t out_a, uint32_t out_b, uint32_t out_c) {
-    uint32_t a, b, c;
-    moby_get_color_hi_v(moby, &a, &b, &c);
-    sw(out_a, a);
-    sw(out_b, b);
-    sw(out_c, c);
+    moby::moby_get_color_hi(moby::Moby<MobyLayout>(moby).colour()).store(out_a, out_b, out_c);
 }
 
 // orig: 0x00250a40 — clear `count` consecutive bits starting at `bit` in the
