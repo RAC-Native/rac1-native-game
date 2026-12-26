@@ -98,6 +98,9 @@ using SceneHeroesHook = void (*)();
 extern SceneHeroesHook g_scene_heroes_hook;
 // (the scene's frame updated the mobys before the hook: a held hero on a moving platform goes with it, players.cpp)
 extern bool g_scene_mobys_moved;
+// the hero's move done and its collisions about to be resolved (hero_collide_resolve): the players' code keeps the players'
+// bodies apart there, so that the walls and the floor are resolved after it. Null with one player
+inline void (*g_player_bodies_hook)() = nullptr;
 // Called around the existing visible-object pass, never a second world pass.
 // A second conversation cannot overwrite the active script's continuation.
 inline bool (*g_scene_world_hook)(bool begin) = nullptr;

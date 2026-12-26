@@ -39,6 +39,7 @@ enum class SessionFix : uint8_t {
                    // players.cpp arrive())
     kOwnVendor,    // (26/12, Daino: a Vendor the world would open for everybody, from a PDA or a late Triangle, is its player's own
                    // page instead, and the world goes on: players.cpp vendor_own())
+    kPlayerBodies, // (26/12, Daino: the players' Ratchets do not walk through each other: players.cpp player_bodies())
     kCount
 };
 struct SessionFixInfo {
@@ -53,6 +54,7 @@ inline constexpr SessionFixInfo kSessionFixes[] = {
     {"duel", "89ff9d9b263e3795"},          // 0.9.0
     {"arrival-start", "89ff9d9b263e3795"},  // 0.9.0
     {"own-vendor", "89ff9d9b263e3795"},     // 0.9.0
+    {"player-bodies", "89ff9d9b263e3795"},  // 0.9.0
 };
 static_assert(sizeof kSessionFixes / sizeof kSessionFixes[0] == static_cast<int>(SessionFix::kCount));
 
