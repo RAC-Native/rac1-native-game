@@ -14,6 +14,7 @@
 #include <game/level/level_read.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/shared_mobys.h>
+#include <rac/moby/animation.h>
 #include <rac/moby/colour.h>
 #include <rac/moby/palette.h>
 #include <bit>
@@ -351,25 +352,7 @@ void sub_0024f0e8(uint32_t moby, uint32_t slot) {
 // orig: 0x0024ebc0 — refresh the moby's current/next animation frame pointers (+0x68/+0x6c)
 // from its class's animation sets (0xff in +0x52 = the default set at 0x18ecc0).
 void sub_0024ebc0(uint32_t m) {
-    const uint32_t a = lbu(m + 0x52);
-    if (a == 0xff) {
-        const uint32_t f = lbu(m + 0x50);
-        sb(m + 0x7c, a);
-        sb(m + 0x7e, 0);
-        sw(m + 0x68, (f << 11) + OV(0x0018ecc0u));
-    } else {
-        const uint32_t sets = lwu(m + 0x24) + 0x48;
-        const uint32_t set_a = sets + lbu(m + 0x52) * 4u;
-        const uint32_t f4 = lbu(m + 0x50) * 4u;
-        const uint32_t set_b = sets + lbu(m + 0x52) * 4u;
-        const uint32_t frame = lwu(lwu(set_a) + f4 + 0x1c);
-        const uint32_t set_c = sets + lbu(m + 0x52) * 4u;
-        sw(m + 0x68, frame);
-        sb(m + 0x7e, lbu(lwu(set_b) + 0x12));
-        sb(m + 0x7c, lbu(lwu(set_c) + 0x11));
-    }
-    const uint32_t set = lwu(lwu(m + 0x24) + lbu(m + 0x53) * 4u + 0x48);
-    sw(m + 0x6c, lwu(set + lbu(m + 0x51) * 4u + 0x1c));
+    moby::moby_anim_frames(moby::Moby<MobyLayout>(m), MobyLayout::at(MobyLayout::kCaptures));
 }
 
 // orig: 0x0024f028 — take a slot of the 6-entry pool at 0x18eb40 (first with byte +4 clear;
