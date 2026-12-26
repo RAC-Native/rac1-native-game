@@ -21,3 +21,4 @@ c84087413b6210bc 89ff9d9b263e3795  # dev with PR 298 (a double-click on the Wind
 fa95bfb5abc36493 89ff9d9b263e3795  # PR 289 (the duel, /duel: offered only when every machine knows it, ended when one that does not joins) on dev 4bd03e51: single player as 0.9.2; pairs with 0.9.2 both ways, Co-op and Shared
 d9ff77ed474fd8d4 89ff9d9b263e3795  # dev, 26/12: arrival at the start, own Vendor, a world that never stops (session_fix.h: arrival-start, own-vendor off with a 0.9.x player)
 eed87c7bba61828d 89ff9d9b263e3795  # dev, 26/12, with the players' bodies (session_fix.h: player-bodies off with a 0.9.x player)
+a90896a675d794da 89ff9d9b263e3795  # PR 303 (joining in a level mod's level: the planet's level data never through the mod's files, the pool's and placed objects' records go over) on dev 02f3b226: single player as dev 02f3b226; pairs with 0.9.2 both ways, Co-op and Shared
