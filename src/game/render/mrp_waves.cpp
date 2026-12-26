@@ -37,6 +37,14 @@ int g_reactive_water_strength = [] {
 }();
 
 namespace {
+// Whether a circle touches the waves' grid: Waves::near up to engine 0.1.29, Waves::touches after it (the pin and a newer engine
+// both build; once the pin is past 0.1.29, call touches)
+template <class W>
+bool on_grid(const W& waves, float x, float y, float radius) {
+    if constexpr (requires { waves.touches(x, y, radius); }) return waves.touches(x, y, radius);
+    else return waves.near(x, y, radius);
+}
+
 constexpr int kWavesUnit = 31;           // (OpenGL: its texture unit, mrp_materials_glsl.inc RAC1_WAVES_FS)
 constexpr float kStrength = 1.0f;        // the waves' slope as it is seen
 constexpr float kBend = 0.6f;            // what lies under: bent a little less than by water (1), which tore the ground apart near a splash
@@ -145,7 +153,7 @@ void move_bodies(Waves& S) {
             if (it != S.splashes.end() && !it->second.hero) continue;
         }
         if (!(b.radius > 0.05f) || b.radius > kBiggest || !std::isfinite(b.centre[0] + b.centre[1] + b.centre[2])) continue;
-        if (!S.waves.near(b.centre[0], b.centre[1], b.radius)) continue;
+        if (!on_grid(S.waves, b.centre[0], b.centre[1], b.radius)) continue;
         if (S.seas.count(static_cast<uint32_t>(static_cast<uint16_t>(b.class_id))) != 0) continue;
         rac::water::Body q;
         q.x = b.centre[0];
