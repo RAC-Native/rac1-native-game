@@ -1048,7 +1048,7 @@ float angle_seek_rate(uint32_t v, float cur, float target, float k, float damp, 
 void blaster_bolt_end(uint32_t o, int32_t sparks);                           // orig: 0x002cbcc0
 void blaster_bolt_update(uint32_t o);                                        // orig: 0x002cb418
 uint32_t blaster_bolt_spawn(uint32_t from, uint32_t pos, uint32_t target, float yaw, float pitch, float gyaw, float gpitch);  // orig: 0x002caf70
-uint32_t blaster_auto_aim(uint32_t m, uint32_t pos, uint32_t yaw, uint32_t pitch);  // orig: 0x002b46a8
+uint32_t blaster_auto_aim(uint32_t m, uint32_t pos, uint32_t yaw, uint32_t pitch, bool rivals = false);  // orig: 0x002b46a8
 void blaster_update(uint32_t m);                                             // orig: 0x002b49a8
 void blaster_fns_register();                                                 // orig: (none)
 void particles_update();                                                     // orig: 0x00267c08

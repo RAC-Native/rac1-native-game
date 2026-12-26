@@ -1,4 +1,5 @@
 // Ported overlay code 0x00240000..0x0025ffff.
+#include <game/ovl/hit_hook.h>
 #include <game/ovl/race_hooks.h>
 #include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
@@ -906,6 +907,7 @@ int32_t sub_00256de0_v(const Vec4& pos, float* t, int32_t* idx) {
 // instructions, proved by batch 410.)
 void sub_00259bc8_vv(uint32_t moby, uint32_t a, uint32_t b, const Vec4& pos, const Vec4& dir, float strength) {
     if (g_race_hooks && !g_race_hooks->hit(moby, a)) return;
+    if (g_hit_hook && g_hit_hook(moby, b, strength)) return;
     const uint32_t s = coll_contact_next();
     const uint32_t cur = lbu(moby + 0xa4);
     if (cur != 0xff) {
@@ -3798,6 +3800,13 @@ void moby_hit_record_v(uint32_t m, const uint8_t* rec) {
         uint32_t source;
         std::memcpy(&source, rec + 0x10, 4);
         if (!g_race_hooks->hit(m, source)) return;
+    }
+    if (g_hit_hook) {
+        uint32_t kinds;
+        float strength;
+        std::memcpy(&kinds, rec + 0x14, 4);
+        std::memcpy(&strength, rec + 0x1c, 4);
+        if (g_hit_hook(m, kinds, strength)) return;
     }
     const int32_t slot = static_cast<int32_t>(coll_contact_next());
     const uint32_t cur = lbu(m + 0xa4);

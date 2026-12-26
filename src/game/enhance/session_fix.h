@@ -32,6 +32,8 @@ enum class SessionFix : uint8_t {
                    // again: four-player Co-op, 0.9.0 too)
     kModState,     // (25/12: a level mod's running state outside the game's memory, its plugins' and the open engine's, given to a
                    // machine that joins or is repaired, and a part of the session's hash: src/game/enhance/mod_state.h)
+    kDuel,         // (25/12: not a fix, a duel (src/game/net/duel.h): offered only in a play whose machines all know it, and ended
+                   // at the tick one that does not joins. Without a duel the frames and the state sent are the released ones)
     kCount
 };
 struct SessionFixInfo {
@@ -43,6 +45,7 @@ inline constexpr SessionFixInfo kSessionFixes[] = {
     {"hud-sound", "89ff9d9b263e3795"},     // 0.9.0
     {"zones-local", "89ff9d9b263e3795"},   // 0.9.0
     {"mod-state", "89ff9d9b263e3795"},     // 0.9.0
+    {"duel", "89ff9d9b263e3795"},          // 0.9.0
 };
 static_assert(sizeof kSessionFixes / sizeof kSessionFixes[0] == static_cast<int>(SessionFix::kCount));
 

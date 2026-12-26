@@ -1349,11 +1349,12 @@ void hd_frame(unsigned long long frame, uint8_t *packet, int game_mode) {
         stick = dir ? stick + 1 : 0;
         if (dir && (stick == 1 || (stick > 15 && stick % 4 == 0))) hd.chat.scroll(dir);
     }
-    // A vote needs the physical Select state. Deferring it to release for
+    // A vote or an invitation (a race, a duel) needs the physical Select state. Deferring it to release for
     // chat splits the chord into two unrelated inputs. On completion wait
     // for the chord to be released before passing it to gameplay or chat.
-    if (hd.voting && !ps.trip && (hd.held & Select)) hd.released |= hd.held & (Select | Cross | 0x20);
-    hd.voting = ps.trip != 0;
+    const bool voting = ps.trip || race::invited(ps.my_player) || duel::rules.asked(ps.my_player);
+    if (hd.voting && !voting && (hd.held & Select)) hd.released |= hd.held & (Select | Cross | 0x20);
+    hd.voting = voting;
     hd.released &= raw;
     raw &= ~hd.released;
     int buttons = raw;
