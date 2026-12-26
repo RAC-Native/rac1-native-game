@@ -262,6 +262,8 @@ def arena(args, name, mode):
     options = [dict(GOTO="night-arena@100"), dict(GOTO="1@100" if "far" in name else "night-arena@100")]
     common = dict(FIGHT, MODS=1, MOD_CODE=1, MODS_DIR=args.mods.resolve(strict=True), MULTIHERO_DUEL_TRIALS=",".join(["1:8:s@2.2/1"] * 5),
                   WINDOW="1280x720", SHOTS="2400,3400,3800,5000,6500")
+    if "far" in name:  # (the host, alone in there, runs hundreds of frames a second: it must still be there when the guest joins)
+        options[0].update(LEAVE=29900, FRAMES=30000)
     if "challenge" in name:
         common["MOD_TEST"] = "arena_hub0"
         # (on the flat floor: the wave can leave player 1, where the trials are else, on the hub's edge, and player 2 1.5 lower, out of
