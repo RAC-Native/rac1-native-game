@@ -5,7 +5,7 @@ total, in three groups.
 
 | Group | Count | Who it is for |
 |---|---|---|
-| [Player](#player-variables) | 34 | Settings a player may want to change: files, window, audio, the ISO |
+| [Player](#player-variables) | 37 | Settings a player may want to change: files, window, audio, the ISO |
 | [Debugging](#debugging-variables) | 399 | Developers: profilers, overlays, switching a renderer or an optimisation on or off to compare |
 | [Automated testing](#automated-testing-variables) | 166 | Scripted and headless runs: frame counts, screenshots, simulated input, self-checks |
 
@@ -42,6 +42,9 @@ The variables are read in `src/` and `runtime/` (search for `"RAC1_` to find the
 | `RAC1_AUDIO_PERIODS` | integer N; default 3 | Number of periods in the audio device's buffer; with RAC1_AUDIO_PERIOD_MS it sets the output latency and can be raised if sound crackles. |
 | `RAC1_AUDIO_PERIOD_MS` | integer milliseconds; default 10 | Length of one period of the audio device's buffer; raise it together with or instead of the period count if sound crackles. |
 | `RAC1_CONTROLS_FILE` | path; default $XDG_CONFIG_HOME/rac1-native/controls.txt, else ~/.config/rac1-native/controls.txt (%APPDATA%\rac1-native\controls.txt on Windows) | Overrides the location of the controls (key and pad bindings) file; in a headless run, setting it also makes control changes get saved there. |
+| `RAC1_CRASH_DIR` | directory path; default the `crash-reports` folder in the player's data folder (~/.local/share/rac1-native, %APPDATA%\rac1-native on Windows) | Where a crash writes its report (the engine's [docs/crash-reports.md](../engine/docs/crash-reports.md)). |
+| `RAC1_CRASH_MESSAGE` | 0 = off; default on in a player's window, off headless and in a test's run | The message a crash shows, with the place of its report. |
+| `RAC1_CRASH_TEST` | seconds; unset = off | The game crashes on purpose after that time, to try the report and the message. (`RAC1_CRASH_FILE` and `RAC1_CRASH_SHOWN` are the crash reports' own.) |
 | `RAC1_DEBUG_TOOLS` | 1 = on; default off (same as the --debug-tools option) | Enables the developer tools (debug menu, hand-move Ratchet, and the other RAC1_* switches that a windowed run otherwise ignores). |
 | `RAC1_DUALSENSE_BT` | 0 = off; default on | Windows: 0 leaves a DualSense on Bluetooth to DirectInput: the game neither reads its HID device nor sends it anything (no vibration, no adaptive triggers over Bluetooth). Turn the pad off and on first, if it was in use (#191). See [Input](input.md#vibration-the-dualsenses-triggers-and-light-bar). |
 | `RAC1_FPS_CAP` | integer frames per second, 0 = unlimited; default from Options > Display (a headless run is not paced unless this is greater than 0) | Overrides the frame-rate cap of the display settings; in a headless run it paces the run to that rate. |
@@ -517,6 +520,7 @@ The variables are read in `src/` and `runtime/` (search for `"RAC1_` to find the
 | `RAC1_FIXES102` | comma-separated fix numbers (1, 2, 3, 5, 6, 7, 11, 15, 16, 17, 18, 19, 20, 22, 26, 27, 28, 29, 30, 32, 33, 34, 35, 36, 37, 38, 39, 43, 44, 45, 46, 49; `f1` also accepted), `all`; `none` or empty = none; unset = the 1.02 Fixes row (main menu > Options > Advanced) | Turns the listed 1.02 fixes on whatever the row holds, for one run (each fix: [Advanced options](advanced.md#102-fixes)). Needs the settings kept in a headless run (`RAC1_ADVANCED=1`): with every enhancement off (the headless default, the oracle) none runs. |
 | `RAC1_GAMEPLAY102` | comma-separated fix numbers (4, 8, 9, 10, 12, 13, 14, 21, 23, 24, 25, 31, 48; `f4` also accepted), `all`; `none` or empty = none; unset = the 1.02 Gameplay row (main menu > Options > Advanced) | Turns the listed 1.02 Gameplay fixes on whatever the row holds, for one run (each fix: [Advanced options](advanced.md#102-gameplay)). Needs the settings kept in a headless run (`RAC1_ADVANCED=1`): with every enhancement off (the headless default, the oracle) none runs. |
 | `RAC1_FRAMES` | integer N; default 300 headless, 0 = run until closed in a window | Number of game frames to run before the program exits (screenshot.ppm is written at the last frame of a headless run). |
+| `RAC1_FXAA` | 0 or 1; default: Options > Display > Anti-Aliasing | Turns FXAA over the 3D off or on for this run, over the row's choice. |
 | `RAC1_GIVE_FRAME` | game frame number; default 60 | The frame at which RAC1_GIVE_ITEMS, RAC1_BOLTS and the related item or ammo settings are applied (counted after a RAC1_GOTO level change). |
 | `RAC1_GIVE_ITEMS` | comma-separated item ids; unset = none | Gives Ratchet those items at the item-giving frame (RAC1_GIVE_FRAME), through the game's own item function. |
 | `RAC1_GOTO` | N@F[,N@F...] (level number @ game frame; the frame defaults to 60 if only N is given), or a level mod's level.id in place of N (`night-arena@60`); unset = off | At game frame F triggers the game's own level change to level N, as the debug menu's Levels tab does; several, comma-separated, change level in turn. A level.id chooses that level mod's level first, as its row on the ship's list (docs/mods.md, "Level mods"; needs the mod on: RAC1_MODS=1 in a headless run). During a movie (game mode 1) the movie is stopped first, as its skip stops it, and the change made at the next frame. |

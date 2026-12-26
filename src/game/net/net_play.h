@@ -23,6 +23,12 @@
 // menu's "Game update on its own thread" is turned off) and the game's speed is 1. Close the debug menu while playing:
 // with "pause when open" it holds the frames on this machine, and so on every machine.
 #include <rac/net/chat.h>
+#if __has_include(<rac/net/screen_share.h>)
+#include <rac/net/screen_share.h>  // (the players' screens; an engine before it: not offered)
+#define RAC1_SCREEN_SHARE 1
+#else
+#define RAC1_SCREEN_SHARE 0
+#endif
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -172,6 +178,15 @@ std::string net_play_chat_archive_state();
 bool net_play_chat_session(rac::net::Session* session, const void* owner, rac::net::Session* (*probe)());
 bool net_play_chat_event(const rac::net::SessionEvent& e);  // true: it was the chat's own
 void net_play_chat_update(uint64_t now_us);
+#if RAC1_SCREEN_SHARE
+// the players' screens (mp_screens.h; engine rac/net/screen_share.h): as long as the chat, with its session
+struct ScreensNow;
+ScreensNow net_play_screens();
+void net_play_screen_offer(bool on);
+void net_play_screen_watch(uint8_t member, bool on);
+bool net_play_screen_watching(uint8_t member);
+rac::net::ScreenFeed& net_play_screen_feed();  // (any thread; it stays from session to session)
+#endif
 // a typed chat line that starts with "/" (chat_commands.h): run as a command here and, for the lockstep ones, on every machine of this
 // machine's world at one tick. True: it was a command (answered or done: not said to the others). Main thread, no lock held
 bool net_play_chat_command(const std::string& text);

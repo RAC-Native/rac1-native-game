@@ -3,6 +3,7 @@
 #include <game/ovl/level_change.h>  // (testing: level_exit_busy, RAC1_MP_PAGE_SCRIPT leave-in-load)
 #include <game/save/save_system.h>
 #include "mp_painter.h"
+#include "mp_screens.h"
 #include <game/enhance/options_ui.hpp>
 #include <game/enhance/online_labels.h>
 #include <host/menu_pointer.h>
@@ -174,6 +175,7 @@ std::filesystem::path prefs_file() {
     if (const std::filesystem::path d = platform::config_dir(); !d.empty()) return d / "multiplayer.txt";
     return "multiplayer.txt";
 }
+std::string g_screens_layout;  // the others' screens' places (mp_screens.h), as the file has them
 void prefs_write() {
     const Lobby& p = lobby();
     const std::filesystem::path f = prefs_file();
@@ -187,6 +189,7 @@ void prefs_write() {
     if (p.server[0] != 0) o << "server " << p.server << "\n";
     o << "public " << (p.listed ? 1 : 0) << "\n";
     o << "by_address " << (g_by_address ? 1 : 0) << "\n";
+    if (!g_screens_layout.empty()) o << "screens " << g_screens_layout << "\n";
     for (const Recent& r : g_recent) o << "recent " << (r.code ? "code " : "address ") << r.what << "\n";
 }
 void prefs_read() {
@@ -204,6 +207,7 @@ void prefs_read() {
         if (key == "name" && std::getenv("RAC1_NET_NAME") == nullptr && !value.empty()) std::snprintf(p.name, sizeof p.name, "%s", value.c_str());
         else if (key == "relay" && std::getenv("RAC1_NET_RELAY") == nullptr) std::snprintf(p.relay, sizeof p.relay, "%s", value.c_str());
         else if (key == "server") std::snprintf(p.server, sizeof p.server, "%s", value.c_str());
+        else if (key == "screens") g_screens_layout = value, screens_set_layout(value);
         else if (key == "public") p.listed = value == "1";
         else if (key == "by_address") g_by_address = value == "1";
         else if (key == "recent" && g_recent.size() < 5) {
@@ -1000,8 +1004,9 @@ void menu_choice_apply() {
     do_open();
 }
 std::atomic<bool> g_cursor_wanted{false}, g_session_on{false};
+std::atomic<bool> g_quick_mouse{false};  // (the chat's Multiplayer panel, or others' screens while writing: mp_hd.inc)
 }  // namespace
-bool page_wants_cursor() { return g_cursor_wanted.load(std::memory_order_relaxed); }
+bool page_wants_cursor() { return g_cursor_wanted.load(std::memory_order_relaxed) || g_quick_mouse.load(std::memory_order_relaxed); }
 bool session_active() { return g_session_on.load(std::memory_order_relaxed); }
 
 namespace {
