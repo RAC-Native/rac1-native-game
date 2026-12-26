@@ -41,6 +41,13 @@ def port():
         return s.getsockname()[1]
 
 
+def with_data(d):
+    """The game reads its own data (the enemies' profiles, the lights) from data/ in the folder it is started in."""
+    if not (d / "data" / "pool").exists():
+        (d / "data").symlink_to(Path(__file__).resolve().parents[2] / "data")
+    return d
+
+
 def run(args, name, mode, peers, common=None, end=6000, binary=None):
     """`peers`: each process's own options (OPEN: the host's opening frame, JOIN: a guest's join's, LEAVE: its leave's). Returns the logs."""
     root = args.root / f"{name}-{mode}"
@@ -52,7 +59,7 @@ def run(args, name, mode, peers, common=None, end=6000, binary=None):
             d = root / str(i)
             d.mkdir(exist_ok=True)
             env = {k: v for k, v in os.environ.items() if not k.startswith("RAC1_") or k in ("RAC1_GPU", "RAC1_RENDERER", "RAC1_GPU_WATCH")}
-            env.update(HOME=str(d), XDG_CONFIG_HOME=str(d / "conf"), XDG_DATA_HOME=str(d / "data"))
+            env.update(HOME=str(d), XDG_CONFIG_HOME=str(d / "conf"), XDG_DATA_HOME=str(d / "share"))
             join = own.pop("JOIN", 2750 + 300 * (i - 1))
             leave = own.pop("LEAVE", end - 100 - 80 * i)
             opened = own.pop("OPEN", 2550)
@@ -63,7 +70,7 @@ def run(args, name, mode, peers, common=None, end=6000, binary=None):
                         MP_PAGE_SCRIPT=f"{script},{leave}:leave") | (common or {}) | own
             env.update({f"RAC1_{k}": str(v) for k, v in opts.items()})
             log = (d / "log").open("w")
-            procs.append((subprocess.Popen([str(binary or args.game), "--debug-tools"], cwd=d, env=env, stdout=log, stderr=log), d))
+            procs.append((subprocess.Popen([str(binary or args.game), "--debug-tools"], cwd=with_data(d), env=env, stdout=log, stderr=log), d))
             time.sleep(0.65)
         logs = []
         for p, d in procs:
@@ -227,13 +234,13 @@ def no_duel(args, name, mode):
             d = args.root / f"{name}-{kind}-{tag}"
             d.mkdir(parents=True, exist_ok=True)
             env = {k: v for k, v in os.environ.items() if not k.startswith("RAC1_") or k in ("RAC1_GPU", "RAC1_RENDERER", "RAC1_GPU_WATCH")}
-            env.update(HOME=str(d), XDG_CONFIG_HOME=str(d / "conf"), XDG_DATA_HOME=str(d / "data"))
+            env.update(HOME=str(d), XDG_CONFIG_HOME=str(d / "conf"), XDG_DATA_HOME=str(d / "share"))
             opts = dict(HEADLESS=1, NO_AUDIO=1, NO_MOVIES=1, AUDIO_DEVICE="null", WINDOW="640x360", ASSETS=args.assets, FRAMES=frames, ADVANCED=1,
                         GOTO="1@100", SIM_INPUT="shipskip", SIM_EXTRA=presses, NET_SERVER="", TEST_SESSION_SLOT=-1, MEMCARD_DIR=d / "card",
                         SAVES_DIR=d / "saves", RAMHASH=d / "hash", RAMDUMP=f"{frames - 50},{d}/dump", **GIVE, **own)
             env.update({f"RAC1_{k}": str(v) for k, v in opts.items()})
             with (d / "log").open("w") as log:
-                rc = subprocess.run([str(binary), "--debug-tools"], cwd=d, env=env, stdout=log, stderr=log, timeout=args.timeout).returncode
+                rc = subprocess.run([str(binary), "--debug-tools"], cwd=with_data(d), env=env, stdout=log, stderr=log, timeout=args.timeout).returncode
             if rc != 0:
                 bad.append(f"{kind} {tag}: exit {rc}")
             out[tag] = d
