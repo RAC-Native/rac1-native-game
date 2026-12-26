@@ -901,6 +901,11 @@ void vendor_mode_draw_tr(uint32_t) {
         return;
     }
     gs_upload_rows(lwu(VS + SCENE_A), lw(0x0015ee84), lw(0x0013e504) << 11);
+    if (g_vendor_private) {  // enhancement: the world goes on behind, with the hero in it: darker, so that the screens read
+        sub_002a0ba8(GS_ALPHA, 0x8000000044ull);
+        sub_001fa050(0, 0, 0, 0x48);
+        sub_002a0ba8(GS_ALPHA, ALPHA_BLEND);
+    }
     texture_block_begin(0);
     render_view_setup();
     render_static_packets();
