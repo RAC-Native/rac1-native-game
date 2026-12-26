@@ -125,7 +125,7 @@ repository and never shared, like every generated file.
 | `sounds/levelNN.bnk` | the level's sound bank as its data file holds it (an imported class's sounds, as a host bank) |
 | `placements/levelNN.bin` | each class's first placement in the level's gameplay file (its record and its pvars, the pvar words that are offsets into its own pvars, name other mobys or point into the level's shared pvar data): a session spawns an imported class from it |
 | `deps/levelNN.txt` | each class's dependencies (below), written by `tools/overlay_match/deps.py` |
-| `leveldata/levelNN.bin` | the level's gameplay file, unpacked (the disc's region's): its paths, groups, cameras, volumes, rails and placements, for a context's registry (below); made from the disc the first time a session needs that level's |
+| `leveldata/levelNN.gp` | the level's gameplay file, unpacked (the disc's region's): its paths, groups, cameras, volumes, rails and placements, for a context's registry (below); made from the disc the first time a session needs that level's, or just before a level mod's files take that level's place |
 | `sites/levelNN.txt` | the sites report (below), written by `tools/overlay_match/sites.py` |
 | `pool.json` | the stamp: the version (5) and the disc; a pool made from another disc or by an older version is made again |
 
@@ -396,7 +396,7 @@ watch, a box that wakes them, a group of mobys they act with. The engine keeps t
 rails (0x15f70c / 0x15f710). In a session each context has its own copy, a **registry** (`src/game/enhance/leveldata.cpp`):
 
 - **Made with the context** (the first import of a level), in the session heap (owner `level data N`): the level's own
-  paths, cameras, volumes and rails as its load lays them out, from the pool's `leveldata/levelNN.bin`, at the same indices
+  paths, cameras, volumes and rails as its load lays them out, from the pool's `leveldata/levelNN.gp`, at the same indices
   as on the level; its groups none (they name the level's own mobys); its shared pvar data (below) copied.
   `[ld] level 17's registry at 04088b00 (0x118d0 bytes): 43 paths, 9 cameras, 0 volumes, 0 rails of its own ...`
 - **Its sites see it.** Views of the context (`ctx_view`) for each object: level A's code naming the path table reads A's.

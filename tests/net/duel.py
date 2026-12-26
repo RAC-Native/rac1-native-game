@@ -10,6 +10,7 @@ import filecmp
 import os
 from pathlib import Path
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -40,8 +41,15 @@ def port():
         return s.getsockname()[1]
 
 
+def with_data(d):
+    """The game reads its own data (the enemies' profiles, the lights) from data/ in the folder it is started in."""
+    if not (d / "data" / "pool").exists():
+        (d / "data").symlink_to(Path(__file__).resolve().parents[2] / "data")
+    return d
+
+
 def run(args, name, mode, peers, common=None, end=6000, binary=None):
-    """`peers`: each process's own options (JOIN: its join's frame, LEAVE: its leave's). Returns the logs."""
+    """`peers`: each process's own options (OPEN: the host's opening frame, JOIN: a guest's join's, LEAVE: its leave's). Returns the logs."""
     root = args.root / f"{name}-{mode}"
     root.mkdir(parents=True, exist_ok=True)
     udp, procs = port(), []
@@ -51,17 +59,18 @@ def run(args, name, mode, peers, common=None, end=6000, binary=None):
             d = root / str(i)
             d.mkdir(exist_ok=True)
             env = {k: v for k, v in os.environ.items() if not k.startswith("RAC1_") or k in ("RAC1_GPU", "RAC1_RENDERER", "RAC1_GPU_WATCH")}
-            env.update(HOME=str(d), XDG_CONFIG_HOME=str(d / "conf"), XDG_DATA_HOME=str(d / "data"))
+            env.update(HOME=str(d), XDG_CONFIG_HOME=str(d / "conf"), XDG_DATA_HOME=str(d / "share"))
             join = own.pop("JOIN", 2750 + 300 * (i - 1))
             leave = own.pop("LEAVE", end - 100 - 80 * i)
-            script = f"2550:{'host-free' if mode == 'shared' else 'host'}" if i == 0 else f"{join}:join:127.0.0.1:{udp}"
+            opened = own.pop("OPEN", 2550)
+            script = f"{opened}:{'host-free' if mode == 'shared' else 'host'}" if i == 0 else f"{join}:join:127.0.0.1:{udp}"
             opts = dict(HEADLESS=1, NO_AUDIO=1, NO_MOVIES=1, AUDIO_DEVICE="null", WINDOW="640x360", ASSETS=args.assets, FRAMES=end, ADVANCED=1,
                         GOTO="1@100", SIM_INPUT="shipskip", NET_SERVER="", NET_PUNCH=0, NET_PORTMAP=0, TEST_SESSION_SLOT=-1,
                         MEMCARD_DIR=d / "card", SAVES_DIR=d / "saves", SESSION_MEM=1, NET_TEST_PORT=udp, NET_NAME=f"peer{i}",
                         MP_PAGE_SCRIPT=f"{script},{leave}:leave") | (common or {}) | own
             env.update({f"RAC1_{k}": str(v) for k, v in opts.items()})
             log = (d / "log").open("w")
-            procs.append((subprocess.Popen([str(binary or args.game), "--debug-tools"], cwd=d, env=env, stdout=log, stderr=log), d))
+            procs.append((subprocess.Popen([str(binary or args.game), "--debug-tools"], cwd=with_data(d), env=env, stdout=log, stderr=log), d))
             time.sleep(0.65)
         logs = []
         for p, d in procs:
@@ -225,13 +234,13 @@ def no_duel(args, name, mode):
             d = args.root / f"{name}-{kind}-{tag}"
             d.mkdir(parents=True, exist_ok=True)
             env = {k: v for k, v in os.environ.items() if not k.startswith("RAC1_") or k in ("RAC1_GPU", "RAC1_RENDERER", "RAC1_GPU_WATCH")}
-            env.update(HOME=str(d), XDG_CONFIG_HOME=str(d / "conf"), XDG_DATA_HOME=str(d / "data"))
+            env.update(HOME=str(d), XDG_CONFIG_HOME=str(d / "conf"), XDG_DATA_HOME=str(d / "share"))
             opts = dict(HEADLESS=1, NO_AUDIO=1, NO_MOVIES=1, AUDIO_DEVICE="null", WINDOW="640x360", ASSETS=args.assets, FRAMES=frames, ADVANCED=1,
                         GOTO="1@100", SIM_INPUT="shipskip", SIM_EXTRA=presses, NET_SERVER="", TEST_SESSION_SLOT=-1, MEMCARD_DIR=d / "card",
                         SAVES_DIR=d / "saves", RAMHASH=d / "hash", RAMDUMP=f"{frames - 50},{d}/dump", **GIVE, **own)
             env.update({f"RAC1_{k}": str(v) for k, v in opts.items()})
             with (d / "log").open("w") as log:
-                rc = subprocess.run([str(binary), "--debug-tools"], cwd=d, env=env, stdout=log, stderr=log, timeout=args.timeout).returncode
+                rc = subprocess.run([str(binary), "--debug-tools"], cwd=with_data(d), env=env, stdout=log, stderr=log, timeout=args.timeout).returncode
             if rc != 0:
                 bad.append(f"{kind} {tag}: exit {rc}")
             out[tag] = d
@@ -259,13 +268,54 @@ def arena(args, name, mode):
     return logs, have(logs, "player 2 placed:", "[duel] phase 4 winner 1 score 5 0")
 
 
+def fresh_assets(assets, to):
+    """`assets` through links, as a machine that never played there has them: without the planets' level data the game makes (pool/leveldata)."""
+    shutil.rmtree(to, ignore_errors=True)
+    here, out = assets, to
+    for deeper in ("generated", "pool", None):
+        out.mkdir(parents=True)
+        for f in here.iterdir():
+            if f.name not in (deeper, "leveldata" if deeper is None else None):
+                (out / f.name).symlink_to(f.resolve())
+        if deeper:
+            here, out = here / deeper, out / deeper
+    return to
+
+
+def arena_join(args, name, mode):
+    """Two machines that do not have the same behind them meet in the Arena: "fresh": the guest never played there; "late": the host was
+    alone there for long; "crates-host", "crates-guest": that one loads slot 1 of --crates-card, a save made there with its crates broken."""
+    assert args.mods, "--mods required"
+    options, end = [dict(GOTO="night-arena@100"), dict(GOTO="night-arena@100")], 6000
+    if "late" in name:
+        options[0]["OPEN"], options[1]["JOIN"], end = 9500, 9900, 14000
+    elif "fresh" in name:
+        options[1]["ASSETS"] = fresh_assets(args.assets, args.root / f"{name}-{mode}" / "assets")
+    else:
+        assert args.crates_card, "--crates-card required"
+        card = args.root / f"{name}-{mode}" / "card-crates"  # (a copy: the game writes in it)
+        shutil.rmtree(card, ignore_errors=True)
+        shutil.copytree(args.crates_card, card)
+        options["guest" in name].update(MEMCARD_DIR=card, SESSION_LOAD_AT="900:1")
+    logs = run(args, name, mode, options, dict(MODS=1, MOD_CODE=1, MODS_DIR=args.mods.resolve(strict=True)), end=end)
+    bad = have(logs[1:], "the level mod's state taken:")
+    bad += [f"peer{i}: {line[:160]}" for i, log in enumerate(logs) for line in log.splitlines() if "does not fit" in line]
+    if "crates" in name:
+        kept = [re.findall(r"the arrival: (\d+) placed objects kept", log)[-1:] for log in logs]
+        print("    placed objects kept at the arrival:", kept)
+        if kept[0] == kept[1]:
+            bad.append("both machines placed the same objects: nothing tried")
+    return logs, bad
+
+
 # (cases whose machines rightly tell different things: judged by the case itself)
 APART = ("quit-host", "quit-guest", "third", "resync")
 CASES = {**{n: invite for n in ("ask-host", "ask-guest", "ask-host-declined", "ask-guest-declined", "ask-host-none", "ask-guest-none")},
          "alone": alone, **{n: weapon for n in WEAPONS}, "score-host": score, "score-guest": score, "falls": falls, "draw": falls,
          "both-down": both_down, "both-down-die": both_down, "again-host": again, "again-guest": again, "quit-host": quits, "quit-guest": quits,
          "third": third, "resync": resync, "no-duel": no_duel,
-         **{n: arena for n in ("arena", "arena-far", "arena-challenge")}}
+         **{n: arena for n in ("arena", "arena-far", "arena-challenge")},
+         **{n: arena_join for n in ("arena-fresh", "arena-late", "arena-crates-host", "arena-crates-guest")}}
 
 
 def main():
@@ -275,6 +325,7 @@ def main():
     parser.add_argument("root", type=Path)
     parser.add_argument("cases", nargs="*", default=[c for c in CASES if c != "no-duel" and "arena" not in c])
     parser.add_argument("--mods", type=Path, help="arena: the mods folder (its composed data in <assets>/generated/mods)")
+    parser.add_argument("--crates-card", type=Path, help="arena-crates-*: a memory card folder (it holds BASCUS-97199RATCHET), its save 1 made in the Arena, crates broken")
     parser.add_argument("--baseline", type=Path, help="no-duel: the build to compare with")
     parser.add_argument("--mode", choices=["coop", "shared", "both"], default="coop")
     parser.add_argument("--timeout", type=int, default=600)

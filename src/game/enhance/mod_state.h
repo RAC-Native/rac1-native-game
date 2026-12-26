@@ -20,8 +20,9 @@
 
 namespace rac1 {
 
-constexpr uint32_t kModStateVersion = 1;
-constexpr size_t kModStateMax = 64 * 1024;
+constexpr uint32_t kModStateVersion = 2;  // (2: the spawn pool's and the placed objects' records go over)
+constexpr size_t kModStateMax = 512 * 1024;
+constexpr size_t kModStatePluginMax = 64 * 1024;  // a plugin's declared blocks (sync_declare)
 
 // one description of a part's fields serves the writing and the reading: a(x), a.seq(vector, limit, f), a.same(value, what)
 class ModStateOut {
