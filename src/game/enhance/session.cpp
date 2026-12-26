@@ -805,6 +805,8 @@ void cycle_check() {
 }
 }  // namespace
 
+bool g_session_steps = false;
+
 // orig: (host) see session.h
 void session_frame(uint64_t frame) {
     g_frame = frame;
@@ -1040,7 +1042,11 @@ uint64_t session_heap_hash() {
 // orig: (host) see mod_state.h: the session heap's map. What the level's load made of it (the classes, the sections, the
 // levels' contexts) lies at the same place on every machine: compared; a spawn's pvars and the paths come and go
 namespace {
-bool heap_passing(const std::string& owner) { return owner == "spawn" || owner.rfind("level data ", 0) == 0; }
+bool heap_passing(const std::string& owner) {
+    const std::string objects = " objects";  // (a section's objects' blocks: gone once it is left, sections.cpp owner_objects)
+    return owner == "spawn" || owner.rfind("level data ", 0) == 0 ||
+           (owner.rfind("section ", 0) == 0 && owner.size() > objects.size() && owner.compare(owner.size() - objects.size(), objects.size(), objects) == 0);
+}
 }  // namespace
 bool mod_state_heap_settled() {
     if (!g_unload_pending.empty()) return false;
@@ -1061,7 +1067,7 @@ void mod_state_heap(A& a, bool commit) {
         if (heap_passing(b.owner)) pass.emplace_back(at, b);
     a.seq(pass, 4096, [&](std::pair<uint32_t, Block>& b) {
         a(b.first), a(b.second.size), a(b.second.owner);
-        a.need(heap_passing(b.second.owner) && b.second.owner.size() < 32, "a block's owner");
+        a.need(heap_passing(b.second.owner) && b.second.owner.size() < 128, "a block's owner");
     });
     // (the map made again: this machine's fixed blocks with the passing ones, the rest free; an overlap is refused)
     std::map<uint32_t, Block> blocks;
