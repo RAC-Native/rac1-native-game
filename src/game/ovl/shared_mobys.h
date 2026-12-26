@@ -9,8 +9,10 @@ namespace rac1 {
 // and the two transforms (250df8 / 250f98). Each OV site caches its own
 // translation until the next overlay or region change.
 struct MobyLayout : moby::Rac1 {
+    static constexpr uint32_t kLightPalette = 0x0017fec0;  // 250350, 2503c0
     static uint32_t at(uint32_t address) {
         switch (address) {
+        case kLightPalette: return OV(kLightPalette);
         case kMobysPtr: return OV(kMobysPtr);
         case kGrid: return OV(kGrid);
         case kBlocksUsed: return OV(kBlocksUsed);

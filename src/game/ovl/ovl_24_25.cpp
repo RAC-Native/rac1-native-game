@@ -15,6 +15,8 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/shared_mobys.h>
 #include <rac/moby/colour.h>
+#include <rac/moby/palette.h>
+#include <bit>
 #include <runtime/kernel/bootstrap.h>
 #include <cstdio>
 #include <cstdlib>
@@ -217,22 +219,10 @@ void sub_0024f608(uint32_t moby, uint32_t node) {
 }
 
 namespace {
-// orig: 0x00250350 (shared body with 0x002503c0) — colour from the palette at 0x17fec0:
-// entries a and b (bytes 0/1 of moby+0x38), blended by byte 2 (t/256) with vitof12/vmula/vmadd.
-Vec4 palette_blend(uint32_t moby, uint32_t lane) {
-    constexpr OvConst<0x0017fec0u> PAL{};
-    const uint32_t lo = static_cast<uint32_t>(ld(moby + 0x38));
-    const uint32_t a = lo & 0xffu, b = (lo >> 8) & 0xffu, t = (lo >> 16) & 0xffu;
-    const Vec4 va = V(PAL + (a << 6) + lane);
-    if (t == 0) return va;
-    const Vec4 vb = V(PAL + (b << 6) + lane);
-    const float x = static_cast<float>(static_cast<int32_t>(t << 4)) * (1.0f / 4096.0f);  // VITOF12
-    const float w = vuc(1.0f - x);                                                          // vsubx.w vf3, vf0, vf3
-    Vec4 r = va;  // w lane keeps the loaded value
-    r.x = vuc(vuc(vuc(va.x) * w) + vuc(vb.x) * x);  // vmulaw.xyz ACC ; vmaddx.xyz
-    r.y = vuc(vuc(vuc(va.y) * w) + vuc(vb.y) * x);
-    r.z = vuc(vuc(vuc(va.z) * w) + vuc(vb.z) * x);
-    return r;
+// orig: 0x00250350 and 0x002503c0
+Vec4 palette_blend(uint32_t address, uint32_t lane) {
+    const moby::Moby<MobyLayout> m(address);
+    return std::bit_cast<Vec4>(moby::palette_blend(m.colour(), MobyLayout::at(MobyLayout::kLightPalette), lane));
 }
 }  // namespace
 
