@@ -2376,6 +2376,7 @@ bool mod_code_music_defer(const uint32_t w[15]) {
 // orig: (none) — enhancement (mod_code.h)
 void mod_code_level_load() {
     if (!g_tried) load_all();
+    if (level_slot() < kFirstLevelSlot) g_mod_state_shared = false;
     g_mt = MusicTrackState{};  // (a music_track: stops when the level is left)
     {  // (stage 7) the items of the last level's visit taken back; this level's rails and items (setpieces.h)
         const int slot = level_slot();

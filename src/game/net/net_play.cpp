@@ -618,6 +618,7 @@ struct Transfer {
     membership::Manifest stage;
     StateJournal journal;
     Bytes prior_players, prior_sound, prior_card, prior_mods;
+    bool prior_mods_shared = false;
     uint64_t prior_clock = 0, prior_cursor = 0, prior_hash = 0;
     bool prior_joined = false;
     uint64_t checksum = 0, since = 0, progress = 0, retry = 0;
@@ -752,6 +753,7 @@ void reset_locked() {
     g.resync_tick = -1;
     g.resync_since = g.resync_next = g.resync_last = 0;
     g.resync_close = g.resyncs = 0;
+    g_mod_state_shared = false;
     g.at_resync.clear();
     g.joins.clear();
     g.join_bodies.clear();
@@ -1221,6 +1223,8 @@ bool mod_state_knows(uint8_t m) {
 bool mod_state_hold(const char* who) {
     static std::string said;
     const char* why = mod_state_wait(true);
+    // (the others flew here with this machine and have not its state yet, mod_state_members: them first)
+    if (why[0] == 0 && mod_state_active() && !g_mod_state_shared && !links.active.empty()) why = "the players that flew here";
     if (why[0] != 0 && said != why) std::printf("[net] game frame %llu: %s waits for the level mod: %s\n", g.game_frame, who, why), std::fflush(stdout);
     said = why;
     return why[0] != 0;
@@ -1254,11 +1258,13 @@ void backup_install() {
     tx.prior_sound = snd989_iop_net_table();
     if (g.driver == NetDriver::kHeroes) tx.prior_players = players_net_state();
     tx.prior_mods = mod_state_take();
+    tx.prior_mods_shared = g_mod_state_shared;
     tx.installed = true;
 }
 void discard_transfer() {
     if (tx.installed && tx.barrier.decision != membership::Decision::commit) {
         std::printf("[net] reverting transfer before tick %u (%s)\n", tx.barrier.tick, tx.barrier.reason.c_str());
+        g_mod_state_shared = tx.prior_mods_shared;
         // Joining profiles and sound on continuing peers are staged
         // until commit, so withdrawing a slot needs no destructive reset.
         if (tx.newcomer != kNoMember) {
@@ -2503,6 +2509,7 @@ Serving serving_now() {
         s.mods = mod_state_take();
         std::printf("[net] the level mod's state: %zu bytes\n", s.mods.size());
     }
+    g_mod_state_shared = !s.mods.empty();
     return s;
 }
 // Only the roster can assign a joining profile to a hero. Secondary local pads
@@ -2780,7 +2787,7 @@ bool joins_at(uint32_t tick) {
 // checksum sent; false: the frame held
 // The lead, on a level whose mod runs code: a member that does not know the mod's state is let go (it was in the play before
 // the flight here; one that comes in is stopped at its probe), and the rule, off since such a member's join, comes on again
-// with a repair, which gives every machine the mod's state
+// with a repair, which gives every machine the mod's state. So does a flight here together (g_mod_state_shared)
 void mod_state_members() {
     if (!lead() || g.phase != Phase::kPlaying || !mod_state_active() || tx.barrier.id || g.resync_tick >= 0) return;
     for (const auto& [m, generation] : links.active) {
@@ -2791,7 +2798,7 @@ void mod_state_members() {
         say(NetWord::kRemovedVersion);
         return;  // (links.active changed: the others at the next frame)
     }
-    if (!links.active.empty() && !g_fixes_at.set && (g_session_fixes & kModStateBit) == 0) g.resync_want = true;
+    if (!links.active.empty() && !g_fixes_at.set && ((g_session_fixes & kModStateBit) == 0 || !g_mod_state_shared)) g.resync_want = true;
 }
 bool resync_step() {
     mod_state_members();
@@ -2856,6 +2863,7 @@ bool resync_step() {
         fixes_give(ls.tick(), members, g_session_fixes | kModStateBit);
     begin_transfer(ls.tick());
     backup_install();
+    const bool shared_before = g_mod_state_shared;
     for (const auto& f : g.at_resync) f();
     g.at_resync.clear();
     Serving s = serving_now();
@@ -2889,7 +2897,7 @@ bool resync_step() {
         return false;
     }
     g.resync_want = false;
-    ++g.resyncs;
+    if (shared_before || !g_mod_state_shared) ++g.resyncs;  // (else the first giving after a flight together: guest_apply)
     const uint64_t done = now_us();
     g.resync_close = g.resync_last != 0 && done - g.resync_last < 60'000'000 ? std::min(g.resync_close + 1, 6u) : 0;
     g.resync_last = done;
@@ -2930,6 +2938,8 @@ void guest_apply() {
         if (const auto why = mod_state_put(m.mods); !why.empty()) return tx.barrier.cancel("the level mod's state does not fit: " + why);
         std::printf("[net] the level mod's state taken: %zu bytes\n", m.mods.size());
     }
+    const bool first_mods = g.last_tick >= 0 && !g_mod_state_shared && !m.mods.empty();
+    g_mod_state_shared = !m.mods.empty();
     g.clock_base = m.clock;
     g.seq_applied = m.cursor;
     g.room_events.erase(g.room_events.begin(), g.room_events.upper_bound(m.cursor));
@@ -2943,6 +2953,7 @@ void guest_apply() {
     g.controls_state = std::move(m.controls);
     enter_playing();
     if (g.phase != Phase::kPlaying) return;
+    if (first_mods) --g.resyncs;  // (after a flight together: nothing had drifted apart, nothing to say)
     if (newcomer) install_join(m.parts);
     if (state_hash() != m.hash) return tx.barrier.cancel("final canonical state mismatch");
     test_gate("installed");
@@ -3606,6 +3617,7 @@ void room_end_now(unsigned long long game_frame) {
     g.resync_tick = -1;
     g.resync_since = g.resync_next = g.resync_last = 0;
     g.resync_close = 0;
+    g_mod_state_shared = false;
     g.at_resync.clear();
     g.refused_at.clear();
     g.room_end_why.clear();
