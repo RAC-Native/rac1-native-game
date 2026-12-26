@@ -70,8 +70,14 @@ inline std::atomic<int> g_prep_core{-1};  // (the core the world's first half ra
 inline std::atomic<int> g_tail_core{-1};  // (and its second half)
 inline std::atomic<int> g_side_core{-1};  // ((2026-10-31) and the side job)
 inline uint64_t now() { return static_cast<uint64_t>(OSGetTime()); }
+// ((2026-12-26) the cores' hardware counters over the marks' zones, RAC1_WIIU_PMC=1: ports/wiiu/game/wiiu_pmc.cpp)
+extern bool g_pmc_on;
+void pmc_mark(Ev e);
+void pmc_cycle();
 inline void mark(Ev e) {
-    if (on()) g_ev[e].store(now(), std::memory_order_relaxed);
+    if (!on()) return;
+    g_ev[e].store(now(), std::memory_order_relaxed);
+    if (__builtin_expect(g_pmc_on, 0)) pmc_mark(e);
 }
 
 // the chain reader's (one reading at a time: its thread, or the main thread's synchronous reading - joined before taken)
@@ -98,6 +104,7 @@ inline void chain_begin() {
     g_cp.t = now();
     g_cp.cur = kCatVif;
     g_ev[kChain0].store(g_cp.t, std::memory_order_relaxed);
+    if (__builtin_expect(g_pmc_on, 0)) pmc_mark(kChain0);
 }
 inline void chain_end() {
     if (!on()) return;
@@ -105,6 +112,7 @@ inline void chain_end() {
     g_cp.acc[g_cp.cur] += n - g_cp.t;
     g_cp.t = n;
     g_ev[kChain1].store(n, std::memory_order_relaxed);
+    if (__builtin_expect(g_pmc_on, 0)) pmc_mark(kChain1);
 }
 // a kind's time starts (the one before paused): what to give cat_pop
 inline int cat_push(int c) {

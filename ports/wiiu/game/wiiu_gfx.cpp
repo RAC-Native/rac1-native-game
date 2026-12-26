@@ -332,6 +332,7 @@ uint64_t g_cw_tex_memo = 0;
 void rac1_wiiu_cycle() {
     namespace ctl = rac1::ctl;
     if (!ctl::on()) return;
+    ctl::pmc_cycle();
     const uint64_t now = ctl::now();
     const uint64_t c0 = ctl::g_ev[ctl::kCycle].load(std::memory_order_relaxed);
     const double tick_ms = 1000.0 / static_cast<double>(OSTimerClockSpeed);

@@ -81,6 +81,7 @@ set(HOST_SRC
     wiiu_desktop_stubs.cpp
     wiiu_net_probe.cpp
     wiiu_main.cpp
+    wiiu_pmc.cpp
     wiiu_sampler.cpp
     wiiu_input.cpp
     wiiu_audio.cpp
