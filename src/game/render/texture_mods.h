@@ -3,6 +3,8 @@
 // textures (the mobys', the world's tfrag / tie / shrub, the sky's) and its 2D (the HUD, the menus, the fonts: the GS's
 // textures as the frame samples them). The faithful renderer (RAC1_MRP=0) draws the original.
 //
+// A mod may name a texture of another of the player's games instead of a PNG (docs/mods.md, "Borrowing from another game").
+//
 // The hash: FNV-1a 64 over 32-bit words - the width, the height, then the pixels, RGBA (R in the low byte) as the game's
 // palette gives them, the GS's alpha (0..0x80) - written as 16 lower-case hex digits. A PNG's alpha 0..255 is taken as the
 // GS's 0..0x80 (255: 0x80, opaque), as the dump writes it.
