@@ -15,6 +15,11 @@ void vendor_screen_start_tr(uint32_t vendor);  // orig: 0x0029a6b0
 // enhancement: a play over the network where each player's Vendor is its own (players.cpp vendor_own): asked first when the
 // screens would open for the whole world (`pda`: with no Vendor moby); true: they do not, the player's own page does
 inline bool (*g_vendor_own_hook)(bool pda) = nullptr;
+// enhancement: the screens run on a private copy of the memory for one player (net/room_menu.cpp): placed as the PDA's, the
+// Vendor made in front of the camera, with no picture of the world stored (the host draws the live one behind), no voice, no
+// weapon's demo; what is bought is told to the hook (`count` rounds, or 1 weapon)
+inline bool g_vendor_private = false;
+inline void (*g_vendor_bought_hook)(int32_t item, bool ammo, int32_t count) = nullptr;
 // what the Vendor `m` offers a hero at `pos` turned `yaw`, in sub-state, state and form: bit 0 its prompt, bit 1 Triangle
 // opens it (the test of the Vendor's own update, state 2; reads only)
 enum : uint32_t { kVendorPrompt = 1, kVendorOpen = 2 };

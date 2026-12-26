@@ -19,6 +19,12 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/pause_menu.h>
+#include <game/ovl/vendor_screens.h>
+#include <game/ovl/vendor_tr.h>
+#include <game/enhance/vendor_buy_all.h>
+#include <game/hero/inventory.h>
+#include <game/net/free_vendor.h>
+#include <host/menu_pointer.h>  // (enhancement: the mouse in the menus)
 #include "profile.h"
 #include <game/sound/sound_slots.h>
 #include <runtime/gs/gs_memory.h>
@@ -58,7 +64,62 @@ struct Menu {
     gs::LocalMemory::Snapshot video;
     std::vector<Run> runs;
     std::any states[std::size(kStates)];
+    int asked = 0, waited = 0;  // (the Vendor's: purchases sent and not yet done by the room, the updates since)
+    bool vendor() const { return screen == kVendorScreens || screen == kVendorPda; }
+    int32_t mode() const { return vendor() ? 5 : 3; }  // (the game mode it runs in)
 } g;
+
+// --- the Vendor's screens: what the player has in the game now, read before the copy is put in place
+constexpr uint32_t kForSale = 0x0015edd0;  // (12 bytes: free_vendor.cpp)
+constexpr int32_t kItems = 0x25;
+struct Has {
+    uint32_t bolts = 0, sale[3] = {};
+    int32_t ammo[kItems] = {};
+    uint8_t owned[kItems] = {};
+};
+Has has_now(int player) {
+    Has h;
+    h.bolts = players_word(player, vendor::BOLTS);
+    for (uint32_t i = 0; i < 3; ++i) h.sale[i] = players_word(player, kForSale + i * 4);
+    for (int32_t i = 0; i < kItems; ++i) {
+        h.ammo[i] = static_cast<int32_t>(players_word(player, inventory_view().ammo[i].ee_addr()));
+        const uint32_t a = inventory_view().owned[i].ee_addr();
+        h.owned[i] = static_cast<uint8_t>(players_word(player, a & ~3u) >> (a & 3u) * 8);
+    }
+    return h;
+}
+// The same put in the copy: a partner's purchase from the shared bolts, a refused one given back
+void has_put(const Has& h) {
+    using namespace vendor;
+    if (lw(VS + STATE) != 1 || lw(VS + STEP) != 0 || lw(CLOSING) != 0) return;
+    if (g.asked > 0 && ++g.waited < 180) return;
+    g.asked = g.waited = 0;
+    bool list = false;
+    sw(BOLTS, h.bolts);
+    for (uint32_t i = 0; i < 3; ++i) {
+        list = list || lwu(kForSale + i * 4) != h.sale[i];
+        sw(kForSale + i * 4, h.sale[i]);
+    }
+    for (int32_t i = 0; i < kItems; ++i) {
+        if (inventory_view().ammo[i] != h.ammo[i]) inventory_view().ammo[i] = static_cast<uint32_t>(h.ammo[i]);
+        if (inventory_view().owned[i] == h.owned[i]) continue;
+        inventory_view().owned[i] = h.owned[i];
+        list = true;
+    }
+    if (!list) return;
+    item_list_build(lw(VS + PDA) > 0 ? 1 : 0);
+    if (const int32_t last = lw(VS + COUNT) - 1; last < lw(VS + CURSOR)) sw(VS + CURSOR, static_cast<uint32_t>(last < 0 ? 0 : last));
+    if (lw(VS + DRAW_MODE) == 1) sw(CURSOR_MOVED, 1);  // (the hologram made again)
+}
+void bought(int32_t item, bool ammo, int32_t count) {
+    const uint32_t id = static_cast<uint32_t>(g.player) << 16 | static_cast<uint32_t>(item & 0xff) << 8 |
+                        (lw(vendor::VS + vendor::PDA) != 0 ? 2u : 0u) | (ammo ? 1u : 0u);
+    const bool sent = net_play_room_action(kVendorAction, id, static_cast<uint64_t>(count));
+    if (sent) ++g.asked, g.waited = 0;
+    std::printf("[menu] player %d's Vendor: item %d %s x%d asked%s\n", g.player, item, ammo ? "ammo" : "weapon", count,
+                sent ? "" : " (not sent: not in a room)");
+    std::fflush(stdout);
+}
 
 // Only equipment requests and the primary inventory ring use numbered actions.
 std::vector<Run> runs_make() {
@@ -100,6 +161,7 @@ void finish() {
     for (std::any& s : g.states) s.reset();
     g.open = false;
     g.player = 0;
+    g.asked = g.waited = 0;
 }
 void sounds_send() {  // (its commands to the IOP now: a disc read among them lands in the menu's buffers)
     snd_release();
@@ -116,7 +178,12 @@ bool start() {
     players_context_copy(g.player);
     for (uint32_t i = 0; i < 30; ++i) sound_view().slots[i].state = 0;  // (the world's sounds are the world's)
     profile::menu_begin(true);
-    if (g.screen == kSessionSlots) {
+    if (g.vendor()) {
+        sh(vendor::STREAM_BUSY, 0);  // (a read of the world's under way ends in the world's memory)
+        g_vendor_private = true;
+        vendor_screen_start_tr(g.screen == kVendorPda ? 0u : 1u);
+        g_vendor_private = false;
+    } else if (g.screen == kSessionSlots) {
         // Use the stock Options list's Save Game destination and the same
         // return-to-page route the game uses after a movie.
         const auto ms = OV(0x1b9cf0);
@@ -130,10 +197,10 @@ bool start() {
         sw(ms + 0xf4, 2);
         std::printf("[menu] personal Save Game page=%x player=%d\n", page, g.player);
     } else menu_open(g.screen);
-    g.runs = runs_make();
+    if (!g.vendor()) g.runs = runs_make();
     for (Run& r : g.runs) words_read(r.at, r.size, r.before);
     g.open = true;
-    std::printf("[menu] player %d's own %s opened: the world goes on\n", g.player, g.screen == kSessionSlots ? "slot choice" : g.screen == kShipMap ? "ship map" : g.screen == 0xa ? "map" : "pause menu");
+    std::printf("[menu] player %d's own %s opened: the world goes on\n", g.player, g.vendor() ? (g.screen == kVendorPda ? "PDA" : "Vendor") : g.screen == kSessionSlots ? "slot choice" : g.screen == kShipMap ? "ship map" : g.screen == 0xa ? "map" : "pause menu");
     std::fflush(stdout);
     return true;
 }
@@ -144,8 +211,19 @@ void pass(const std::vector<uint8_t>& pad) {
     packet_call_151b60();
     packet_call_display();
     pad_read_packet(0x0013c940, pad.data(), 6);
-    menu_update();
-    menu_draw_mode3();
+    if (g.vendor()) {
+        g_vendor_private = true;
+        g_vendor_bought_hook = bought;
+        menu_pointer::vendor_frame();
+        vendor_buy_all_input();
+        vendor_mode_update_tr(0);
+        vendor_mode_draw_tr(0);
+        g_vendor_bought_hook = nullptr;
+        g_vendor_private = false;
+    } else {
+        menu_update();
+        menu_draw_mode3();
+    }
     sw(OV(0x0015f5c8), lwu(OV(0x0015f5c8)) + 1);
     sw(OV(0x0015f3f8), lwu(OV(0x0015f3f8)) + 1);
     sounds_send();
@@ -162,6 +240,10 @@ bool room_menu_open(int player, int32_t screen) {
 bool room_menu_on() { return g.player != 0; }
 bool room_menu_ready() { return g.player != 0 && !g.in && (g.open || !g.pads.empty()); }
 bool room_menu_in() { return g.in || g.starting; }
+bool room_vendor_in() { return g.in && g.vendor(); }
+void room_vendor_answer(int player) {
+    if (player == g.player && g.asked > 0) --g.asked;
+}
 bool room_menu_quit_taken() { return std::exchange(g.quit, false); }
 
 void room_menu_drop(const char* why) {
@@ -179,6 +261,8 @@ void room_menu_pad(const uint8_t packet[6]) {
 bool room_menu_frame() {
     if (g.player == 0 || g.in || (!g.open && g.pads.empty())) return false;
     gs::memory_join();
+    Has has;
+    if (g.vendor()) has = has_now(g.player);
     snd989_menu_commands(true);
     if (!g.open) {
         g.starting = true;
@@ -204,7 +288,8 @@ bool room_menu_frame() {
     }
     g_menu_room = true;
     g.in = true;
-    while (!g.pads.empty() && lw(OV(0x0015f5c4)) == 3 && lw(OV(0x0015f570)) == 0) {
+    if (g.vendor()) has_put(has);
+    while (!g.pads.empty() && lw(OV(0x0015f5c4)) == g.mode() && lw(OV(0x0015f570)) == 0) {
         pass(g.pads.front());
         g.pads.pop_front();
         if (g.screen == kSessionSlots && !save_system::choosing_slot()) break;
@@ -214,7 +299,7 @@ bool room_menu_frame() {
 void room_menu_frame_end() {
     if (!g.in) return;
     profile::menu_end();
-    const bool quit = lw(OV(0x0015f570)) != 0, over = quit || lw(OV(0x0015f5c4)) != 3 ||
+    const bool quit = lw(OV(0x0015f570)) != 0, over = quit || lw(OV(0x0015f5c4)) != g.mode() ||
         (g.screen == kSessionSlots && !save_system::choosing_slot());
     if (over) {
         g.quit = quit;
@@ -222,6 +307,9 @@ void room_menu_frame_end() {
             const int to = lw(OV(0x00184414));
             if (!quit && lw(OV(0x001b9cf0) + 0xc) == 2 && to != lw(0x15ed84) && to > 0 && to < 19)
                 net_play_room_action(kTripOffer, (uint32_t(g.player) << 16) | uint32_t(to), lwu(0x15ed84));
+        } else if (g.vendor()) {
+            std::printf("[menu] player %d's Vendor closed\n", g.player);
+            std::fflush(stdout);
         } else if (g.screen != kSessionSlots) changes_send();
     }
     sounds_send();

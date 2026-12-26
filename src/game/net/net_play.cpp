@@ -3955,6 +3955,7 @@ bool room_seq_take(const std::vector<uint8_t>& all, unsigned long long game_fram
         } else if (x.kind == kVendorAction) {
             free_vendor_buy(static_cast<int>(x.id >> 16), static_cast<int32_t>((x.id >> 8) & 0xff), (x.id & 1) != 0,
                             static_cast<int32_t>(x.value), game_frame, (x.id & 2) != 0);
+            room_vendor_answer(static_cast<int>(x.id >> 16));
         } else if (x.kind == kMenuAction) {
             room_menu_apply(x.id, x.value, game_frame);
         } else if (x.kind == kCommandAction) {

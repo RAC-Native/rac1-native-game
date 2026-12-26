@@ -271,7 +271,7 @@ void vendor_head_anim(uint32_t head) {
 // 360 frames, while idle), 1 the greeting, 2 / 3 after a purchase (the idle count restarted).
 // orig: 0x0029b4d8
 void vendor_remark(int32_t kind) {
-    if (lw(HEAD_UP) == 0) return;
+    if (lw(HEAD_UP) == 0 || g_vendor_private) return;  // (enhancement: a private Vendor has no voice: its streams are the world's)
     const uint32_t head = lwu(VS + HEAD);
     if (kind == 1) {
         const int32_t r = rand_mod(2);
@@ -415,11 +415,11 @@ void pad_before_set(uint32_t buttons) {
 // rows 0x180240..0x18027f, and the Vendor's arms (its joint nodes).
 // orig: 0x0029a6b0
 void vendor_screen_start_tr(uint32_t a0) {
-    if (g_vendor_own_hook != nullptr && g_vendor_own_hook(a0 == 0)) return;  // enhancement: vendor_tr.h
+    if (!g_vendor_private && g_vendor_own_hook != nullptr && g_vendor_own_hook(a0 == 0)) return;  // enhancement: vendor_tr.h
     mem_fill32(VS, 0, 0x220);
     mem_fill32(BIG_HEAD_NODE, 0, 0x40);
     uint32_t v = a0;
-    if (v == 0) {
+    if (v == 0 || g_vendor_private) {
         v = moby_spawn(0xb);
         sh(v + 0x32, 0x40);
         swc1(v + 0x10, fpu_add(camera_view().position.x, lwc1(OV(0x00161060))));
@@ -429,7 +429,7 @@ void vendor_screen_start_tr(uint32_t a0) {
         swc1(v + 0x48, PI);
         moby_update_transform(v);
         sb(v + 0x20, 3);
-        sw(VS + PDA, 1);
+        sw(VS + PDA, a0 == 0 ? 1u : 0u);
     }
     const int32_t voice = lw(LANGUAGE) - 1;
     sw(VS + VOICE, voice < 0 ? 0u : static_cast<uint32_t>(voice));
@@ -463,18 +463,20 @@ void vendor_screen_start_tr(uint32_t a0) {
     sw(VS + DRAW_MODE, 0);
     sw(VS + VENDOR, v);
     moby_sound_start(3, 0, v);
-    if (lw(VS + PDA) == 0) screen_fade(4);
+    if (lw(VS + PDA) == 0 && !g_vendor_private) screen_fade(4);
     sub_002039a0();
     swc1(FADE, 1.0f);
     sw(GAME_MODE, 5);
     sw(OV(0x0015f400), 0);
-    hero_set_state(0x64, 1);
-    hero_view().byte_20a5 = 1;
-    hero_view().byte_20ac = 1;
-    sub_00232fe8();
-    moby_set_anim(v, lw(VS + PDA) != 0 ? 3u : 2u, 0);
+    if (!g_vendor_private) {
+        hero_set_state(0x64, 1);
+        hero_view().byte_20a5 = 1;
+        hero_view().byte_20ac = 1;
+        sub_00232fe8();
+    }
+    moby_set_anim(v, lw(VS + PDA) != 0 || g_vendor_private ? 3u : 2u, 0);
     swc1(v + 0x58, fpu_mul(lwc1(FRAME_TIME), 0.5f));
-    if (lw(VS + PDA) == 0) {
+    if (lw(VS + PDA) == 0 && !g_vendor_private) {
         mat3_transform(V(VS + CAM_POS), V(OV(0x00161060)), M(lwu(VS + VENDOR) + 0xc0));
         vec3_add(V(VS + CAM_POS), V(VS + CAM_POS), V(lwu(VS + VENDOR) + 0x10));
         swc1(VS + CAM_ANGLE, angle_add(lwc1(lwu(VS + VENDOR) + 0x48), PI));

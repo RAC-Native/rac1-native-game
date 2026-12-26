@@ -1406,6 +1406,15 @@ made; `vendor_reach` is the Vendor's own test, so the page opens exactly where t
 reaches the world anyway, and the PDA, are answered by `g_vendor_own_hook`: no game mode 5, the page opens on the
 player's machine (the PDA's with ammo only, at its prices). Purchases go through `kVendorAction` as before.
 
+What opens are the game's own Vendor screens, run as the private pause menu is (`room_menu.cpp`, `kVendorScreens` /
+`kVendorPda`): game mode 5's start, update and draw on the private copy of the memory (`g_vendor_private`). They are placed as
+the PDA's screens are, a Vendor made in front of the camera, over the world's live picture instead of a stored one. A
+purchase is done in the copy at once and asked of the room (`g_vendor_bought_hook`); once the room has done it, or refused
+it, the copy takes the player's bolts, ammo and weapons again before each update, so a partner's spending from the shared
+bolts shows too. Left out: the Vendor's voice (a stream, which the private memory's sound commands cannot start), the opening
+and closing at the Vendor (the world's passes run in them) and the weapon's demo after a purchase. The plain list page stays
+for scripted tests (`vendor-open`).
+
 With a 0.9.x player in the session both fixes are off (their simulation has neither); the private page at a Vendor, the
 room of one and the rules without the pause need nothing from the others.
 

@@ -1661,8 +1661,7 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
         const int asked = players_vendor_asked();  // (a PDA, or a Triangle that reached the world: this player's page)
         if (asked != 0 && allow_menu && !g_vendor_open && !g_room_pause && !room_menu_on()) {
             g_room_held = ~0u;
-            vendor_set(true, asked == 2 ? "PDA" : "a Vendor in the world");
-            g_vendor_pda = asked == 2;
+            room_menu_open(ps.my_player, asked == 2 ? kVendorPda : kVendorScreens);
         }
         if (g_vendor_open && g_vendor_level != lw(0x0015ed84)) vendor_set(false, "another planet");
         if (g_menu_wanted && allow_menu && ps.my_player != 0 && !room_menu_on() && !g_vendor_open && !g_room_pause) {
@@ -1693,7 +1692,7 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
             if (triangle && !g_triangle_was && !g_vendor_open && !g_room_pause && ps.my_player != 0 &&
                 players_hero_at_vendor(ps.my_player)) {
                 g_room_held = ~0u;
-                vendor_set(true, "Triangle at a Vendor");
+                room_menu_open(ps.my_player, kVendorScreens);
             }
             if (triangle && (g_vendor_open || players_hero_at_vendor(ps.my_player))) packet[1] |= 0x10;  // (never the world's Vendor)
             g_triangle_was = triangle;

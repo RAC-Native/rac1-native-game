@@ -1638,6 +1638,22 @@ struct ScenePicture {
             match_id = 0;
         }
     }
+    // a whole picture of the window's size over the frame being drawn (a private Vendor's background: the world's, just drawn)
+    static void put_whole(FrozenFrame& f) {
+        if (rac1::vk::is_active()) {
+            int win[4] = {0, 0, 0, 0};
+            rac1::vk::get_viewport(win);
+            rac1::vk::blit_image(f.vk_tex, 0, 0, f.w, f.h, rac1::vk::active_color_image(), 0, 0, f.w, f.h, VK_FILTER_NEAREST,
+                                 VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            rac1::vk::set_viewport(win[0], win[1], win[2], win[3]);
+            return;
+        }
+        GLint screen = 0;
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &screen);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, f.fbo);
+        glBlitFramebuffer(0, 0, f.w, f.h, 0, 0, f.w, f.h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(screen));
+    }
     // the replica's frame after the game put a picture back (gs_draw's Viewport::screen_picture)
     void draw(const rac1::gs::TexImage& img, const rac1::gs::Viewport& vp) {
         const bool same_view = view[0] == vp.x && view[1] == vp.y && view[2] == vp.w && view[3] == vp.h;
@@ -1680,6 +1696,7 @@ struct ScenePicture {
     }
 };
 ScenePicture g_scene_pic;
+FrozenFrame* g_room_vendor_bg = nullptr;  // (a player's own Vendor online: the world's picture behind it)
 // the game mode (0x15f5c4) when the last game update began: the mode whose code built the frame's packets
 int32_t g_mode_at_update = 0;
 
@@ -4266,7 +4283,7 @@ int main(int argc, char** argv) {
             // a frame of the game a blocking loop renders and shows (EeVsyncFrame::Scene: the Vendor's screens before they
             // store its picture): drawn as a main loop's frame, its picture kept (g_scene_pic); `vendor_pic`: the screens draw over
             // the picture they stored (the GS's type-7 primitive drawn by g_scene_pic, the MRP's mobys left to the GS path)
-            bool scene = false, vendor_pic = false;
+            bool scene = false, vendor_pic = false, room_vendor = false;
             bool prev_chain = false;  // the chain walked is the frame before's (a frame that built none of its own)
             const std::vector<uint8_t>* movie_pic = nullptr;
             bool movie_hold = false;  // (free mode, F7 part 5: a movie that is another player's: this frame is a movie's in every way but the picture, the last world one kept)
@@ -4720,7 +4737,7 @@ int main(int argc, char** argv) {
             // in is the gameplay frame's chain: drawn as one, not as a menu frame - that was a frame of partial pictures)
             fd.menu_mode = lw(OV(0x0015f5c4)) == 3 && g_mode_at_update == 3;
 #if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
-            fd.menu_mode = fd.menu_mode || rac1::mp::room_menu_in();  // (its closing frame too: its memory has no world's chain)
+            fd.menu_mode = fd.menu_mode || (rac1::mp::room_menu_in() && !rac1::mp::room_vendor_in());  // (its closing frame too: its memory has no world's chain)
 #endif
             fd.movie_pic = movie_hw_shown(fd.mw, fd.mh);
             // (free mode, F7 part 5, docs/multiplayer-modes.md 15.17: a movie that belongs to another player of the room is not shown
@@ -4745,6 +4762,10 @@ int main(int argc, char** argv) {
             fd.fade_held = fd.fade && ee_thread_frame() == rac1::EeVsyncFrame::Held;
             // (the credits' slides too: the whole picture sent into the frame each frame, 0x1fc558; from their first own frame on)
             fd.vendor_pic = !fd.title && !fd.scene && (vendor_picture_frame() || (credits_picture_frame() && g_mode_at_update == 7));
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+            fd.room_vendor = rac1::mp::room_vendor_in();
+            fd.vendor_pic = fd.vendor_pic || fd.room_vendor;
+#endif
             const bool fade = fd.fade;
             const bool menu_mode = fd.menu_mode, title = fd.title;
             const std::vector<uint8_t>* movie_pic = fd.movie_pic;
@@ -5018,6 +5039,11 @@ int main(int argc, char** argv) {
             // the mobys the game draws into a render target (the menus' item models, 0x24ff08): the MRP draws them into it
             if (mrp_moby_active()) fd.gv.host_3d = [](const rac1::gs::Primitive& p, int tw, int th, bool) { mrp_moby_draw_target(p.fx_id, p.st.xyoffset, p.st.zbuf, tw, th); };
             if (fd.vendor_pic) fd.gv.screen_picture = [](const rac1::gs::TexImage& img, const rac1::gs::Viewport& vp) { g_scene_pic.draw(img, vp); };  // (the fade's black sprite over the render buffer, not shown)
+            // (a player's own Vendor online: the world's picture of this host frame behind, not one the game stored)
+            if (fd.room_vendor && last_shown.valid() && last_shown.w == w && last_shown.h == h) {
+                g_room_vendor_bg = &last_shown;
+                fd.gv.screen_picture = [](const rac1::gs::TexImage&, const rac1::gs::Viewport&) { ScenePicture::put_whole(*g_room_vendor_bg); };
+            }
             // the game's projected 3D over the window (its projection widened), but in the menu:
             // there the game draws with the menu's own 4:3 view (0x276368)
             // (with the MRP world the 3D is drawn wider than the game projected its own 3D during the update - the 4:3

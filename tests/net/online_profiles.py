@@ -680,12 +680,14 @@ def nonstop(root, case):
         scripts = [f"2550:{host},2580:hurt,2600:room-menu", f"2900:{join}"]
     elif case.startswith("vendor"):
         # Real Triangle at a real Vendor, with the guest coming in while the page is open.
-        scripts = [f"2550:{host},3700:vendor-close", f"3000:{join}"]
-        options[0].update(HERO_AT=NOVALIS_VENDOR, SIM_INPUT="shipskip")
+        scripts = [f"2550:{host}", f"3000:{join}"]
+        options[0].update(HERO_AT=NOVALIS_VENDOR, SIM_INPUT="shipskip", SHOTS="2800,3200,3360,3500")
         if case == "vendor-pda":
-            scripts[0] = f"2550:{host},2700:pda,3700:vendor-close"
+            scripts[0] = f"2550:{host},2700:pda"
+            options[0].update(SIM_EXTRA="3700+4:t")
         else:
-            options[0].update(SIM_EXTRA="2700+4:t")
+            # The next entry, bought (Cross, then Cross in its box), and Triangle to leave.
+            options[0].update(SIM_EXTRA="2700+4:t;3300+4:x;3400+4:x;3700+4:t")
     elif case == "pause-alone":
         # Real Start alone in Shared, then the guest.
         scripts = [f"2550:{host}", f"3000:{join}"]
@@ -730,10 +732,11 @@ def nonstop(root, case):
         return
     assert args.old or len({tuple(ARRIVAL.findall(log)[0]) for log in logs}) == 1
     if case.startswith("vendor"):
-        check(logs[0].count("the room's Vendor page opened") == 1 and "the room's Vendor page opened" not in logs[1],
+        opening = "own PDA opened" if case == "vendor-pda" else "own Vendor opened"
+        check(logs[0].count(opening) == 1 and opening not in logs[1],
               "the Vendor did not open for its player alone", logs[0])
-        opened, placed = logs[0].index("the room's Vendor page opened"), logs[0].index("player 2 placed:")
-        check(opened < placed < logs[0].index("the room's Vendor page closed"), "nobody could come in with the Vendor open", logs[0])
+        opened, placed = logs[0].index(opening), logs[0].index("player 2 placed:")
+        check(opened < placed < logs[0].index("'s Vendor closed"), "nobody could come in with the Vendor open", logs[0])
     elif case.startswith("pause") or case == "arrival":
         check(logs[0].index("own pause menu opened") < logs[0].index("player 2 placed:"), "nobody could come in with the menu open", logs[0])
     elif case == "room-merge":

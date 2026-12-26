@@ -25,7 +25,8 @@ What changed in each release. Releases are source only: you build the game with 
 
 - **Online the game never stops, in Co-op and in Shared**: not for the pause menu, the map, the Vendor or Quick Select, and not when you
   are alone on a planet either. A friend who arrives comes in at once, whatever you are doing. Offline and on one computer nothing changes.
-- **The Vendor opens only for the player who uses it**, as the pause menu does, and the others play on. The PDA too.
+- **The Vendor opens only for the player who uses it**, as the pause menu does, and the others play on. The PDA too. They are the
+  game's own screens, over the world that goes on; the Vendor says nothing and a new weapon's demo is not shown.
 - **Who arrives on a planet where someone already is starts at the planet's own starting point, with full health**: before, it took the
   other player's place and health. With a player of 0.9.x in the game, the arrival is as in 0.9.x.
 
