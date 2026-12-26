@@ -43,6 +43,8 @@ void advance_camera_input();
 inline bool session = false, host = false, wheel_pause = false;
 inline uint8_t original = 0, desired = 0, applied = 0;
 uint8_t read_rules();
+// `rules` without the quick select's pause (bit 3): a session's host never gives it, the world goes on for everybody
+constexpr uint8_t never_paused(uint8_t rules) { return rules & 7; }
 void write_rules(uint8_t rules);
 bool locked(uint32_t address);
 bool rules_locked();

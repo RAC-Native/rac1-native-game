@@ -141,6 +141,7 @@ struct NetPlayStatus {
     uint32_t destination_mod = 0;  // (the level mod's level there: level_slots.h; 0 the game's own)
     bool coop_own = false;     // Co-op over the network: each player's pause menu and Vendor its own (the session as a room)
     uint64_t pages_moved = 0;  // the state transfer's pages
+    bool arriving = false;     // Shared, alone on a planet it has just come to: its room is made in a moment (room_step)
     bool playing = false;      // the lockstep made (tick valid)
     uint32_t tick = 0;
     uint64_t frames = 0, stalls = 0, desyncs = 0;

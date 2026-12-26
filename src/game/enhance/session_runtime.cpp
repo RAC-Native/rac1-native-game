@@ -898,8 +898,8 @@ bool session_rt_pc_item(uint32_t id, const uint8_t* p, uint32_t size) {
     return true;
 }
 
-// orig: (host) see mod_state.h: the checkpoint, the policy, what the hero spawned, the hero's arrival record. The placed
-// objects' records are this machine's own arrival's, compared
+// orig: (host) see mod_state.h: the checkpoint, the policy, what the hero spawned, the arrival's records (the hero's, the
+// placed objects')
 template <class A>
 void mod_state_session_rt(A& a, bool commit) {
     a.same(g_session_rt, "a session");
@@ -918,12 +918,14 @@ void mod_state_session_rt(A& a, bool commit) {
     a(hero_ok), a(hero.moby), a(hero.rec);
     a.seq(hero.pv, 0x2000, [&](uint8_t& b) { a(b); });
     a.need(mod_state_moby_ok(hero.moby, base), "the hero's record");
-    a.same(static_cast<uint32_t>(g_rt.placed.size()), "the placed objects' count");
-    ModStateDigest arrival;
-    for (const Placed& p : g_rt.placed) arrival.u32(p.moby), arrival.u32(static_cast<uint32_t>(p.uid)), arrival.u32(p.flags), arrival.u32(p.wl);
-    a.same(arrival.h, "the placed objects of the arrival");
+    // (the giver's own arrival's: a crate its save keeps broken was not placed there, one this machine's keeps was)
     std::vector<Placed> placed = g_rt.placed;
-    for (Placed& p : placed) a(p.left_alive), a(p.flags34);
+    a.seq(placed, 2048, [&](Placed& p) {
+        a(p.moby), a(p.uid), a(p.flags), a(p.wl), a(p.rec);
+        a.seq(p.pv, 0x2000, [&](uint8_t& b) { a(b); });
+        a(p.left_alive), a(p.flags34);
+        a.need(p.moby != 0 && mod_state_moby_ok(p.moby, base) && p.uid >= -1 && p.uid < 0x800, "a placed object");
+    });
     std::vector<std::pair<uint32_t, Kid>> kids(g_kids.begin(), g_kids.end());
     a.seq(kids, 4096, [&](std::pair<uint32_t, Kid>& k) {
         a(k.first), a(k.second.cptr), a(k.second.cls);

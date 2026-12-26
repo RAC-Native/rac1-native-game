@@ -720,7 +720,7 @@ if (RAC1_API_HAS(api, sync_declare)) api->sync_declare(&sync);
 - `ready`: 0 while something you make from the level (a grid, a table) is not finished: a join waits for it.
 - `restored`: the declared bytes were just replaced. Make again what you derive from them; do not call services that change the
   game. Return 0 when they do not fit: the join is refused and the machine goes back to what it had.
-- At most 32 blocks. Everything a level mod's state takes (your blocks, the objects, the engine's own) must fit in 64 KB.
+- At most 32 blocks. They must fit in 64 KB, and everything a level mod's state takes (your blocks, the objects, the engine's own) in 512 KB.
 - A join waits while the level's sections stream in, while Ratchet is outside main, while `camera_set`'s camera is on, and while a class
   loaded with `import_load` is in.
 

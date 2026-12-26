@@ -420,7 +420,7 @@ int api_sync_declare(const rac1_sync* d) {
     size_t total = 0;
     for (int32_t i = 0; i < d->count; ++i) {
         const rac1_sync_block& b = d->blocks[i];
-        if (b.name == nullptr || b.name[0] == 0 || std::strlen(b.name) > 31 || b.data == nullptr || b.size == 0 || (total += b.size) > kModStateMax) return 0;
+        if (b.name == nullptr || b.name[0] == 0 || std::strlen(b.name) > 31 || b.data == nullptr || b.size == 0 || (total += b.size) > kModStatePluginMax) return 0;
         for (const Plugin::SyncBlock& o : v)
             if (o.name == b.name) return 0;
         v.push_back({b.name, b.data, b.size});
@@ -2810,9 +2810,18 @@ void state_code(A& a, bool commit) {
     // the spawn pool
     a.same(static_cast<uint32_t>(g_pool.size()), "the spawn pool");
     std::vector<PoolObj> pool = g_pool;
-    ModStateDigest kept;
-    for (PoolObj& o : pool) kept.u32(static_cast<uint32_t>(o.cls)), kept.u32(o.moby), kept.u32(o.pvars), mod_state_prof(a, o, pool.size());
-    a.same(kept.h, "the spawn pool's objects");
+    // (where its objects lie and the records the load gave them, pointers in them included: the giver's. A save with a crate
+    // broken for good places fewer objects, and every later one lies elsewhere)
+    for (PoolObj& o : pool) {
+        a.same(o.cls, "the spawn pool's objects"), a.same(static_cast<uint32_t>(o.m.size()), "a pool object's record"),
+            a.same(static_cast<uint32_t>(o.pv.size()), "a pool object's variables");
+        if (!a.ok()) return;
+        a(o.moby), a(o.pvars);
+        a.raw(o.m.data(), o.m.size()), a.raw(o.pv.data(), o.pv.size());
+        a.need(o.moby != 0 && mod_state_moby_ok(o.moby, base) && (o.pv.empty() || addr_ok(o.pvars, static_cast<uint32_t>(o.pv.size()))), "a pool object's place");
+        mod_state_prof(a, o, pool.size());
+        if (!a.ok()) return;
+    }
     // the plugins: their random numbers, their variables
     uint32_t n = 0;
     for (const Plugin& p : g_plugins) n += p.sync.empty() ? 0 : 1;

@@ -48,6 +48,17 @@ void vendor_holo_step(uint32_t m, uint32_t pv) {
 }
 }  // namespace
 
+// orig: (helper) the hero's tests of 0x002a57a8's state 2
+uint32_t vendor_reach(uint32_t m, const Vec4& pos, float yaw, uint32_t sub, uint32_t state, uint32_t form) {
+    if (sub != 0 && state != 3 && sub != 1) return 0;
+    if (state == 0x1d || state == 0x32) return 0;
+    if (form != 0) return 0;
+    if (4.0f < vec2_distance(V(m + 0x10), pos) || 2.0f < abs_f(fpu_sub(lwc1(m + 0x18), pos.z))) return 0;
+    const float bearing = atan2_f(fpu_sub(lwc1(m + 0x10), pos.x), fpu_sub(lwc1(m + 0x14), pos.y));
+    if (u2f(0x3fc90fdbu) < angle_dist(yaw, bearing)) return 0;
+    return lbu(m + 0x52) != 1 ? kVendorPrompt : kVendorPrompt | kVendorOpen;
+}
+
 // Class 11 (Vendor): pulses glow colour, manages hologram moby (0x477), opens purchase screen on Triangle.
 // orig: 0x002a57a8
 void vendor_update_tr(uint32_t m) {
@@ -124,36 +135,10 @@ void vendor_update_tr(uint32_t m) {
         }
         vendor_holo_step(m, pv);
 
-        bool can_open = true;
-        bool can_prompt = true;
-        const uint32_t sub = hero_view().substate.as<uint32_t>();
-        if (sub != 0 && hero_view().state.as<uint32_t>() != 3 && sub != 1) {
-            can_open = false;
-            can_prompt = false;
-        }
-        const uint32_t hs = hero_view().state.as<uint32_t>();
-        if (hs == 0x1d || hs == 0x32) {
-            can_open = false;
-            can_prompt = false;
-        }
-        if (hero_view().form != 0) {
-            can_open = false;
-            can_prompt = false;
-        }
-        if (lbu(m + 0x52) != 1) {
-            can_open = false;
-        }
-        if (4.0f < dxy || 2.0f < dz) {
-            can_open = false;
-            can_prompt = false;
-        }
-        const float bearing = atan2_f(
-            fpu_sub(lwc1(m + 0x10), hero_view().pos.x),
-            fpu_sub(lwc1(m + 0x14), hero_view().pos.y));
-        if (u2f(0x3fc90fdbu) < angle_dist(hero_view().rot.z, bearing)) {
-            can_open = false;
-            can_prompt = false;
-        }
+        const uint32_t reach = vendor_reach(m, hero_view().pos.ref(), hero_view().rot.z, hero_view().substate.as<uint32_t>(),
+                                            hero_view().state.as<uint32_t>(), hero_view().form);
+        const bool can_open = (reach & kVendorOpen) != 0;
+        const bool can_prompt = (reach & kVendorPrompt) != 0;
 
         bool msg_ok = false;
         if (can_prompt) {
@@ -161,7 +146,8 @@ void vendor_update_tr(uint32_t m) {
         }
         if ((lwu(0x0013cae4) & 0x10u) != 0 && can_open && msg_ok) {
             vendor_screen_start_tr(m);
-            sb(m + 0x20, 3);
+            // (enhancement: not when the player's own page opened instead of the world's screens, g_vendor_own_hook)
+            if (lw(OV(0x0015f5c4)) == 5) sb(m + 0x20, 3);
         }
         break;
     }

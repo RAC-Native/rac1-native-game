@@ -4,6 +4,7 @@
 #include <array>
 #include <host/level_slots.h>
 
+#include <game/enhance/pool.h>
 #include <game/enhance/session.h>
 #include <game/enhance/session_runtime.h>
 #include <host/mod_code.h>
@@ -297,6 +298,7 @@ void choose(int slot) {
     const ModInfo* m = slot_mod(slot);
     if (m == nullptr) return;
     g_s.pending = slot;
+    pool_leveldata_keep(m->level_base);  // (its base's own level data, which a section of that world reads: pool.h)
     disc_level_redirect(m->level_base, slot);
     std::printf("[levels] \"%s\" chosen (level slot %d, on level %d)\n", names(slot).names[0].c_str(), slot, m->level_base);
 }
@@ -528,6 +530,7 @@ void level_slots_header_read(int32_t level) {
                 return;
             }
         }
+        pool_leveldata_keep(level);
         disc_level_redirect(level, slot);
         sw(HEADER + 0x08, dl);
         sw(HEADER + 0x0c, dn);
