@@ -40,6 +40,7 @@
 #include <game/enhance/graphics.h>
 #include <platform/gpu_select.h>
 #include <game/render/mrp_reflect.h>
+#include <game/render/mrp_waves.h>
 #include <game/render/mrp_lod.h>
 #include <game/net/players.h>
 #if defined(RAC1_NET_LOBBY)
@@ -1210,7 +1211,7 @@ void sun_particles() {
     const glm::mat4 iv = glm::inverse(render_view_matrix());
     const glm::vec3 cam(iv[3][0], iv[3][1], iv[3][2]);
     const char* kinds[kPartKinds];
-    for (int k = 0; k < kPartKinds; ++k) kinds[k] = mrp_particle_kind_name(k);
+    for (int k = 0; k < kPartKinds; ++k) kinds[k] = rac::look::particle_kind_name(k);
     for (size_t i = 0; i < P.size(); ++i) {
         ParticleSpec& p = P[i];
         ImGui::PushID(static_cast<int>(2000 + i));
@@ -1525,6 +1526,21 @@ void tab_enhancements() {
         }
     }
     {
+        bool on = g_reactive_water != 0;
+        if (ImGui::Checkbox("Reactive water##en", &on)) g_reactive_water = on ? 1 : 0;
+    }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Waves on the water around what moves in it, from shots and explosions; what lies under bent through them.\nWith Surface Detail on.");
+    if (g_reactive_water != 0) {
+        ImGui::SetNextItemWidth(150.0f);
+        ImGui::SliderInt("Waves' own light and foam (percent)##en", &g_reactive_water_strength, 0, 300);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("0: only what the water mirrors and bends (this run only, not saved)");
+        int bodies = 0, triangles = 0;
+        float cpu = 0.0f;
+        mrp_waves_stats(&bodies, &triangles, &cpu);
+        ImGui::TextDisabled("  near the water: %d, its triangles: %d, waves %.2f ms", bodies, triangles, cpu);
+    }
+    {
         bool on = g_emissive != 0;
         if (ImGui::Checkbox("Emissive surfaces##en", &on)) g_emissive = on ? 1 : 0;
         in_world();
@@ -1548,7 +1564,7 @@ void tab_enhancements() {
         if (k > 0) ImGui::SameLine();
         bool on = ((g_particles_kinds >> k) & 1u) != 0;
         char lab[32];
-        std::snprintf(lab, sizeof lab, "%s##enk", mrp_particle_kind_name(k));
+        std::snprintf(lab, sizeof lab, "%s##enk", rac::look::particle_kind_name(k));
         if (ImGui::Checkbox(lab, &on)) g_particles_kinds = on ? (g_particles_kinds | (1u << k)) : (g_particles_kinds & ~(1u << k));
     }
     {
@@ -1587,7 +1603,7 @@ void tab_particles() {
         for (size_t i = 0; i < P.size(); ++i) {
             ImGui::SameLine();
             char t[48];
-            std::snprintf(t, sizeof t, "%zu %s##solo%zu", i + 1, mrp_particle_kind_name(P[i].kind), i);
+            std::snprintf(t, sizeof t, "%zu %s##solo%zu", i + 1, rac::look::particle_kind_name(P[i].kind), i);
             if (ImGui::Selectable(t, solo == static_cast<int>(i), 0, ImVec2(ImGui::CalcTextSize(t, nullptr, true).x, 0.0f))) {
                 if (solo == static_cast<int>(i)) {
                     unsolo();
@@ -1771,9 +1787,9 @@ void emis_in_hand() {
     auto type_combo = [](const char* label, int* type) {
         bool ch = false;
         ImGui::SetNextItemWidth(140.0f);
-        if (ImGui::BeginCombo(label, mrp_material_name(*type))) {
+        if (ImGui::BeginCombo(label, rac::look::material_name(*type))) {
             for (int t = 0; t < MAT_COUNT; ++t)
-                if (ImGui::Selectable(mrp_material_name(t), t == *type)) {
+                if (ImGui::Selectable(rac::look::material_name(t), t == *type)) {
                     *type = t;
                     ch = true;
                 }
@@ -1782,7 +1798,7 @@ void emis_in_hand() {
         return ch;
     };
     auto set_defaults = [](EmissiveSurface& e) {
-        const MatParam* mp = mrp_material_params(e.type);
+        const rac::look::MatParam* mp = rac::look::material_params(e.type);
         for (int i = 0; i < 3; ++i) e.p[i] = mp[i].name != nullptr ? mp[i].def : 0.0f;
         if (e.type == MAT_EMISSIVE) {
             e.strength = 1.0f;
@@ -1793,7 +1809,7 @@ void emis_in_hand() {
         ImGui::TextDisabled("No surface in hand: aim at one, or pick one below.");
         mrp_emissive_preview(-1, 0, 0);
     } else {
-        const char* marked = idx >= 0 ? mrp_material_name(E[static_cast<size_t>(idx)].type) : nullptr;
+        const char* marked = idx >= 0 ? rac::look::material_name(E[static_cast<size_t>(idx)].type) : nullptr;
         if (cur.kind == 4) {  // (a sea, VU1 program 7's: one texture, no class's textures to step through)
             ImGui::Text("In hand: surface %d tex %d (a sea: water, lava or sand - VU1 program 7)%s%s", cur.o_class, cur.tex, marked ? "  - " : "", marked ? marked : "");
         } else {
@@ -1821,7 +1837,7 @@ void emis_in_hand() {
             if (ImGui::ArrowButton("##emis_next", ImGuiDir_Right)) step(1);
             ImGui::SameLine();
             if (cur.kind == 3) ImGui::Text("In hand: moby %d tex %d (its textures: mask %08x)%s%s", cur.o_class, cur.tex, moby_bits, marked ? "  - " : "", marked ? marked : "");
-            else ImGui::Text("In hand: %s %d tex %d of %d (the level's texture %d)%s%s", mrp_emissive_kind_name(cur.kind), cur.o_class, cur.tex, ntex, level_tex, marked ? "  - " : "", marked ? marked : "");
+            else ImGui::Text("In hand: %s %d tex %d of %d (the level's texture %d)%s%s", rac::look::kind_name(cur.kind), cur.o_class, cur.tex, ntex, level_tex, marked ? "  - " : "", marked ? marked : "");
         }
         mrp_emissive_preview(preview ? cur.kind : -1, cur.o_class, cur.tex);
         if (idx < 0) {
@@ -1863,13 +1879,28 @@ void emis_in_hand() {
                     ch |= ImGui::SliderFloat("Threshold##emis", &e.threshold, 0.0f, 1.0f, "%.2f");
                     ImGui::TextDisabled("Strength: the original lighting's colour x this; threshold: the texels whose brightest channel is below it stay lit as before.");
                 } else {
-                    const MatParam* mp = mrp_material_params(e.type);
+                    const rac::look::MatParam* mp = rac::look::material_params(e.type);
                     for (int i = 0; i < 3; ++i)
                         if (mp[i].name != nullptr) {
                             char lab[48];
                             std::snprintf(lab, sizeof lab, "%s##matp%d", mp[i].name, i);
                             ch |= ImGui::SliderFloat(lab, &e.p[i], mp[i].lo, mp[i].hi, "%.2f");
                         }
+                    if (e.type == MAT_METAL && e.kind == 3 && e.px_rough < 0.0f) {  // (a "pixel" line has its own metal: no leather)
+                        bool hide = e.hide_rough >= 0.0f;
+                        if (ImGui::Checkbox("Leather##mathide", &hide)) {
+                            e.hide_rough = hide ? 0.42f : -1.0f;
+                            e.hide_strength = hide ? 1.2f : 0.0f;
+                            ch = true;
+                        }
+                        if (ImGui::IsItemHovered())
+                            ImGui::SetTooltip("The texture's dark, nearly colourless parts as leather and rubber, with Per-Pixel Lighting on; the rest stays this metal.\n"
+                                              "Saved as \"leather <roughness> <strength>\" at the end of the material line.");
+                        if (hide) {
+                            ch |= ImGui::SliderFloat("Leather roughness##mathide", &e.hide_rough, mp[0].lo, mp[0].hi, "%.2f");
+                            ch |= ImGui::SliderFloat("Leather strength##mathide", &e.hide_strength, mp[1].lo, mp[1].hi, "%.2f");
+                        }
+                    }
                     if (e.type != MAT_LAVA) {  // (a metal lamp with a lit bulb: the material and an emissive glow on the same texture)
                         const bool had = e.glow > 0.0f;
                         ch |= ImGui::SliderFloat("Glow##matglow", &e.glow, 0.0f, 4.0f, e.glow > 0.0f ? "%.2f" : "none");
@@ -1883,8 +1914,10 @@ void emis_in_hand() {
                         ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "Grass is Off (Options > Graphics, or the Enhancements tab; Graphics: Original turns it off): the material is not drawn.");
                     else if (e.type == MAT_GRASS && e.kind != 0)
                         ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "Grass grows on tfrag textures only (the terrain).");
-                    else if (g_surface_detail == 0 && e.type < MAT_GRASS)
+                    else if (g_surface_detail == 0 && e.type != MAT_GRASS)
                         ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "Surface Detail is Off: the material is not drawn.");
+                    else if (e.type == rac::look::MAT_GLASS && e.kind != 3)
+                        ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "Glass is for mobys only.");
                 }
                 if (ch) g_light_dirty = true;
             }
@@ -1936,8 +1969,8 @@ void tab_emissive() {
         ImGui::TextDisabled("%s: nothing (the sky, or the lighting off)", where);
     } else {
         if (sp.kind >= 0)
-            ImGui::Text("%s: %s %d tex %d (the level's %s texture %d), %.2f from the point", where, mrp_emissive_kind_name(sp.kind), sp.o_class, sp.tex,
-                        mrp_emissive_kind_name(sp.kind), sp.texture, sp.dist);
+            ImGui::Text("%s: %s %d tex %d (the level's %s texture %d), %.2f from the point", where, rac::look::kind_name(sp.kind), sp.o_class, sp.tex,
+                        rac::look::kind_name(sp.kind), sp.texture, sp.dist);
         else
             ImGui::TextDisabled("%s: no tfrag, tie or shrub triangle within 0.5 units", where);
         if (moby_near) {
@@ -1979,10 +2012,10 @@ void tab_emissive() {
     for (size_t i = 0; i < E.size(); ++i) {
         char t[160];
         if (E[i].type == MAT_EMISSIVE)
-            std::snprintf(t, sizeof t, "%s %d tex %d  x%.2f  threshold %.2f%s##em%zu", mrp_emissive_kind_name(E[i].kind), E[i].o_class, E[i].tex, E[i].strength, E[i].threshold,
+            std::snprintf(t, sizeof t, "%s %d tex %d  x%.2f  threshold %.2f%s##em%zu", rac::look::kind_name(E[i].kind), E[i].o_class, E[i].tex, E[i].strength, E[i].threshold,
                           E[i].global ? "  (every level)" : "", i);
         else
-            std::snprintf(t, sizeof t, "%s %d tex %d  %s %.2f %.2f %.2f%s%s##em%zu", mrp_emissive_kind_name(E[i].kind), E[i].o_class, E[i].tex, mrp_material_name(E[i].type), E[i].p[0],
+            std::snprintf(t, sizeof t, "%s %d tex %d  %s %.2f %.2f %.2f%s%s##em%zu", rac::look::kind_name(E[i].kind), E[i].o_class, E[i].tex, rac::look::material_name(E[i].type), E[i].p[0],
                           E[i].p[1], E[i].p[2], E[i].glow > 0.0f ? "  + glow" : "", E[i].global ? "  (every level)" : "", i);
         if (ImGui::Selectable(t, static_cast<int>(i) == idx)) {
             cur = E[i];
@@ -2000,7 +2033,7 @@ void tab_emissive() {
         for (size_t i = 0; i < cands.size(); ++i) {
             const EmissiveCandidate& c = cands[i];
             char t[128];
-            std::snprintf(t, sizeof t, "%s %d tex %d (texture %d): %.0f %% glowing, %.0f %% near white##ec%zu", mrp_emissive_kind_name(c.kind), c.o_class, c.tex, c.texture,
+            std::snprintf(t, sizeof t, "%s %d tex %d (texture %d): %.0f %% glowing, %.0f %% near white##ec%zu", rac::look::kind_name(c.kind), c.o_class, c.tex, c.texture,
                           100.0f * c.glow, 100.0f * c.white, i);
             if (ImGui::Selectable(t, cur.kind == c.kind && cur.o_class == c.o_class && cur.tex == c.tex)) {
                 cur = EmissiveSurface{c.kind, c.o_class, c.tex, 1.0f, 0.0f};
@@ -2412,7 +2445,7 @@ void tab_textures() {
             for (size_t k = 0; k < E.size(); ++k)
                 if (E[k].kind == 4 && E[k].o_class == su.o_class && E[k].tex == su.tex) mk = static_cast<int>(k);
             char t[96];
-            std::snprintf(t, sizeof t, "surface %d tex %d%s%s##sea%zu", su.o_class, su.tex, mk >= 0 ? " - " : "", mk >= 0 ? mrp_material_name(E[static_cast<size_t>(mk)].type) : "", i);
+            std::snprintf(t, sizeof t, "surface %d tex %d%s%s##sea%zu", su.o_class, su.tex, mk >= 0 ? " - " : "", mk >= 0 ? rac::look::material_name(E[static_cast<size_t>(mk)].type) : "", i);
             ImGui::SameLine();
             const bool in_hand = g_emis_cur.kind == 4 && g_emis_cur.o_class == su.o_class && g_emis_cur.tex == su.tex;
             if (ImGui::Selectable(t, in_hand, 0, ImVec2(ImGui::CalcTextSize(t, nullptr, true).x, 0.0f))) {
@@ -2508,7 +2541,7 @@ void tab_textures() {
             for (size_t k = 0; k < e.users.size() && k < 12; ++k) u += std::string(k ? ", " : "") + kn[e.kind] + " " + std::to_string(e.users[k].first) + " tex " + std::to_string(e.users[k].second);
             if (e.users.size() > 12) u += ", ...";
             ImGui::SetTooltip("%s texture %d (%dx%d)\n%s%s", kn[e.kind], e.texture, e.w, e.h, u.empty() ? "(no class found)" : u.c_str(),
-                              mk >= 0 ? (std::string("\nmarked: ") + mrp_material_name(mrp_user_emissive()[static_cast<size_t>(mk)].type)).c_str() : "");
+                              mk >= 0 ? (std::string("\nmarked: ") + rac::look::material_name(mrp_user_emissive()[static_cast<size_t>(mk)].type)).c_str() : "");
         }
         ImGui::PopID();
     }

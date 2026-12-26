@@ -143,6 +143,7 @@
 #include <game/render/mrp_lighting.h>
 #include <game/render/mrp_particles.h>
 #include <game/render/mrp_reflect.h>
+#include <game/render/mrp_waves.h>
 #include <game/render/mrp_rt.h>
 #include <game/render/mrp_moby_renderer.h>
 #include <game/render/mrp_shadows.h>
@@ -5249,6 +5250,7 @@ int main(int argc, char** argv) {
                         RAC1_PROF_ZONE(kMobyLists);
                         if (mrp_moby_active()) mrp_moby_prepare(&fd.gv);  // (the modern lighting: the mobys cast too)
                     }
+                    mrp_waves_frame(fd.frame);  // (Reactive Water: nothing unless asked)
                     mrp_lighting_shadow_pass();
                     {
                         RAC1_PROF_ZONE(kWorld);
