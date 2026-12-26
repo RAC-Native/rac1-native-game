@@ -1101,7 +1101,7 @@ constexpr float AIM_SPEED = 1.0f;              // the move speed while aiming, o
 constexpr float LEG_TWIST_SIGN = 1.0f;         // the turn's sense in the joints' space (see advanced_pose_hook)
 constexpr float AIM_SNAP = 0.6f;               // within this of the aim (radians) Ratchet is put on it
 constexpr float AIM_DISTANCE = 80.0f;          // the screen's centre ray, this far from the camera
-bool g_aim_button = false;                     // L2 held (taken from the game's view)
+bool g_aim_button = false;                     // strafe held (trigger or touchscreen cross)
 bool g_aim_turned = false;                     // the hero's turn spring ran this frame
 bool g_strafe_flip = false;                    // the flip 0xb under way came from the strafe
 bool g_aim_was = false;                        // aiming (as of the camera's update)
@@ -1227,7 +1227,8 @@ bool lock_weapon() { return hero_view().slots[0].item != 8 && hero_view().slots[
 // orig: (none) — enhancement: the mode strafes: in force, a weapon in hand, and a state whose heading is the player's to
 // hold (not the wrench's attacks, the skid, the side flips, a moby carried, the flight, whose own strafe the pad remap holds)
 bool lock_strafing() {
-    if (!g_lock.frame.active || !lock_wanted() || !lock_weapon()) return false;
+    // The touch cross can hold the heading with the wrench too. Keep targeting weapon-only.
+    if (!g_lock.frame.active || !lock_wanted() || (!lock_weapon() && !g_aim_button)) return false;
     const int32_t st = hero_view().state;
     if ((0x13 <= st && st <= 0x16) || (0x20 <= st && st <= 0x22)) return false;
     return st != 0x1d && st != 0x40 && st != 0x41 && st != 0x51 && st != 0x72 && st != 0x7a && st != 0x81;
@@ -1289,7 +1290,12 @@ uint32_t advanced_pad_remap(uint32_t pad, uint32_t held) {
     g_aim_button = false;
     // only with Movement = RAC 3, in gameplay (circle confirms Quit Game in the menus)
     if (lbu(MOVEMENT) == 0 || lw(OV(0x0015f5c4)) != 0) return held;
-    if (lock_mode()) return lock_pad(held);
+    // Only actual digital directions count. pad_build also derives directions from the left stick later.
+    const bool touch_strafe = g_host_in.touch_dpad && (held & 0xf000u);
+    if (lock_mode()) {
+        g_aim_button = touch_strafe;
+        return lock_pad(held);
+    }
     // as Ratchet, Clank and Giant Clank (the hero's form +0x20a4: 1 / 2; #129: their stand and walk are aim_state's too,
     // L1 keeps their first-person view 1, R2 is Giant Clank's missiles); not in the Hologuise (3), whose states have no strafe
     if (2 < hero_view().form) return held;
@@ -1307,7 +1313,7 @@ uint32_t advanced_pad_remap(uint32_t pad, uint32_t held) {
     }
     if (modern_aim()) {                     // Aiming = Modern: L2 aims (strafing), R2 fires (circle)
         const rac::control::Remapped m = rac::control::remap(held, true, control_settings());
-        g_aim_button = m.aim;
+        g_aim_button = m.aim || touch_strafe;
         return m.held;
     }
     g_aim_button = (held & 0x3u) != 0;      // R&C 3's strafe on L2 or R2 (UYA hero_tick 0x4ea708: pad & 3)

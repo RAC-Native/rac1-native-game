@@ -40,8 +40,13 @@ std::recursive_mutex& render_mutex();
 // Waits out background/surface loss, resumes Vulkan surface if recreated, and updates window dimensions.
 bool poll_events();
 
+// Keep the virtual direction source alongside its packet, including pre-sampled frames.
+struct PadSample : rac1::host_input::HostState {
+    bool touch_dpad = false;
+};
+
 // Fills host input state (controller + keyboard + mouse) and reports active gamepad metadata.
-void fill_host_state(rac1::host_input::HostState& st, std::string& pad_name, std::string& pad_guid, bool rebinding);
+void fill_host_state(PadSample& st, std::string& pad_name, std::string& pad_guid, bool rebinding);
 
 // Reads key and primary gamepad state for dev_menu.
 bool is_key_down(int glfw_key);

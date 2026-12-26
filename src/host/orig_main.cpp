@@ -2097,9 +2097,10 @@ void host_input_poll(GLFWwindow* win, bool cursor_free, bool rebinding) {
     rac1::android_host::menu_active(menu);
 }
 
-hi::HostState host_state(GLFWwindow* win, bool raw = false) {
+using PadSample = rac1::android_host::PadSample;
+PadSample host_state(GLFWwindow* win, bool raw = false) {
     (void)win;
-    hi::HostState st;
+    PadSample st;
     std::string guid;
     rac1::android_host::fill_host_state(st, g_pad_name, guid, raw);
     pads_save();
@@ -2449,7 +2450,8 @@ int dualsense_slot() {
 #endif
     return slot;
 }
-hi::HostState host_state(GLFWwindow* win, bool raw = false) {
+using PadSample = hi::HostState;
+PadSample host_state(GLFWwindow* win, bool raw = false) {
     hi::HostState st;
     for (int k = GLFW_KEY_SPACE; k <= GLFW_KEY_LAST; ++k) st.keys[k] = glfwGetKey(win, k) == GLFW_PRESS;
     if (!g_cursor_free) {  // (the debug menu's clicks are not the game's)
@@ -2812,7 +2814,7 @@ void draw_memory_take() {
 uint64_t g_overlapped = 0;  // (the host frames whose game frames ran on the game thread: reported at the end)
 // The devices read for the game frames the game thread runs (pad_presample): GLFW's input is the main thread's. One state per
 // game frame, read as pad_packet would have read them one after the other (the mouse's motion in the first).
-std::vector<hi::HostState> g_pad_pre;
+std::vector<PadSample> g_pad_pre;
 // orig: (host) the devices' states for the host frame's `steps` game frames, read now (main thread)
 void pad_presample(GLFWwindow* win, int steps) {
     g_pad_pre.clear();
@@ -2828,7 +2830,7 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
     static const bool simulated = std::getenv("RAC1_SIM_INPUT") != nullptr;
     g_sim_host = hi::HostState{};
     g_sim_host.pad_present = true;
-    hi::HostState devices;  // (what the Controls page's rebinding reads)
+    PadSample devices;  // (what the Controls page's rebinding reads)
     bool have_devices = false;
     // the Direct mouse (#117) when the game takes it this frame (the follow camera in gameplay; asked once a game frame),
     // and the PC's weapon actions: given to the game beside the packet
@@ -2876,6 +2878,9 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
         rx = o.rx;
         ry = o.ry;
         extra = {o.look_x, o.look_y, o.aim_x, o.aim_y, o.next_item, o.prev_item};
+#if defined(__ANDROID__)
+        extra.touch_dpad = devices.touch_dpad && (held & 0xf000u) && !rac1::menu_pointer::open();
+#endif
     }
     // (testing) RAC1_SIM_MOUSE=<from>:<to>:<dx>:<dy>[;...]: the mouse moved dx, dy pixels a game frame in the game frames
     // from..to-1 (Direct when the game takes it, else as the stick), as the default bindings take the mouse;
