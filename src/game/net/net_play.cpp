@@ -234,13 +234,19 @@ void pace(LockstepConfig& c) {
     c.max_lead = 6;
 }
 
+// RAC1 uses a spare flag in the existing record. Each peer applies the source player's
+// control style when simulating this tick, including when a desktop hosts a touch player.
+constexpr uint8_t kTouchDpad = 0x04;
+static_assert(!(kTouchDpad & (kPadRecordNext | kPadRecordPrev | kPadRecordPresent)));
+
 void make_record(uint8_t* r, bool heroes) {
     PadRecord rec;
     pad_record_from_packet(rec, g_host_pad_packet);  // (pressed bits, the centre zero: an idle pad is zero)
     const AdvancedHostInput in = advanced_host_input_now();
     rec.flags = static_cast<uint8_t>((in.next_item ? kPadRecordNext : 0) | (in.prev_item ? kPadRecordPrev : 0));
+    if (in.touch_dpad) rec.flags |= kTouchDpad;
     // (heroes: the presence bit. A machine that left gets the host's zeros from the tick it chose: its hero leaves at
-    // that tick on every machine, docs/multi-hero-n.md 11. Other drivers read bits 0 and 1 only)
+    // that tick on every machine, docs/multi-hero-n.md 11. Other drivers ignore the presence bit)
     if (heroes) rec.flags |= kPadRecordPresent;
     rec.look[0] = pad_record_quantise(in.look_x);
     rec.look[1] = pad_record_quantise(in.look_y);
@@ -263,7 +269,7 @@ void make_record_of_packet(uint8_t* r, const uint8_t pk[6]) {
 AdvancedHostInput extra_input(const PadRecord& rec) {
     return {pad_record_unquantise(rec.look[0]), pad_record_unquantise(rec.look[1]),
             pad_record_unquantise(rec.look[2]), pad_record_unquantise(rec.look[3]),
-            (rec.flags & kPadRecordNext) != 0, (rec.flags & kPadRecordPrev) != 0};
+            (rec.flags & kPadRecordNext) != 0, (rec.flags & kPadRecordPrev) != 0, (rec.flags & kTouchDpad) != 0};
 }
 void apply_records(const std::vector<uint8_t>& all, size_t slots, NetDriver driver) {
     const size_t n = driver == NetDriver::kCopilot ? slots : std::min<size_t>(slots, 1);

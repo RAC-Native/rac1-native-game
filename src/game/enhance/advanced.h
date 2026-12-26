@@ -215,6 +215,7 @@ struct AdvancedHostInput {
     float look_x = 0.0f, look_y = 0.0f;  // at the look sensitivity: the follow camera, the strafe's heading
     float aim_x = 0.0f, aim_y = 0.0f;    // at the aim sensitivity: the modern aim
     bool next_item = false, prev_item = false;
+    bool touch_dpad = false;  // a direction held on the touchscreen cross, before merging physical pads
 };
 // orig: (none) — enhancement: the host's input of the game frame about to run (pad_packet)
 void advanced_host_input(const AdvancedHostInput& in);

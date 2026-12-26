@@ -1069,8 +1069,8 @@ bool has_gamepad() {
     return g_pads.size() > g_pads.count(kTouchId);
 }
 
-void fill_host_state(rac1::host_input::HostState& st, std::string& pad_name, std::string& pad_guid, bool rebinding) {
-    st = rac1::host_input::HostState{};
+void fill_host_state(PadSample& st, std::string& pad_name, std::string& pad_guid, bool rebinding) {
+    st = PadSample{};
     pad_name.clear();
     pad_guid.clear();
 
@@ -1100,6 +1100,8 @@ void fill_host_state(rac1::host_input::HostState& st, std::string& pad_name, std
         bool buttons[15]{};
         float axes[6]{};
         build_pad_arrays(t->second, buttons, axes);
+        st.touch_dpad = buttons[GLFW_GAMEPAD_BUTTON_DPAD_UP] || buttons[GLFW_GAMEPAD_BUTTON_DPAD_RIGHT] ||
+                        buttons[GLFW_GAMEPAD_BUTTON_DPAD_DOWN] || buttons[GLFW_GAMEPAD_BUTTON_DPAD_LEFT];
         rac1::host_input::merge_pad(st, buttons, axes);
         st.pad_present = true;
     }

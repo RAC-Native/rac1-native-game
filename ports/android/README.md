@@ -22,3 +22,9 @@ On Android, choose Multiplayer → Online → Join → LAN. Check the actual ses
 ## Current scope
 
 ARM64, Android 10 or later, Vulkan 1.3. Vulkan-only launch uses the existing graphics settings and safety hooks. Review the small Android guards when rebasing the display and safe-mode work. Movies are skipped while the MPEG-2 decoder is unavailable. Direct Linux HID access and thread affinity are disabled on Android.
+
+## Touch movement in RAC1
+
+Preview 4 uses the virtual cross for automatic strafe during normal gameplay. The left stick remains independent. In Modern the cross holds the existing aim action until release, using the player's camera configuration. In Lock-Strafe the cross also keeps the heading with the wrench, without turning on weapon targeting. Third Person and menu navigation use the original directions. Physical pads and keyboard directions do not request automatic strafe.
+
+The Android host samples the cross before merging hardware input. RAC1 carries its source in bit 2 of the existing pad record flags, alongside the directional buttons. This keeps the record at 15 bytes. Each peer evaluates the action under that hero's own controls. Rebuild the desktop peer from the same sources for LAN testing. With the tablet as player 2, hold and release the cross on Veldin, compare the player's facing on both peers, then check both logs for desyncs.
