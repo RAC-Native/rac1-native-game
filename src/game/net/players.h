@@ -183,6 +183,9 @@ std::vector<uint8_t> players_own_part();
 bool players_part_of_slot(int slot, std::vector<uint8_t>& out, std::string& why);
 // the part this machine brings at its next join instead of the bytes in place (empty: the bytes in place again)
 void players_set_own_part(const std::vector<uint8_t>& part);
+// players_own_part() as a joining machine gives it: with `stay` (it was playing on this planet already in this session) its
+// hero's place too, so that it is not taken to the planet's start (players.cpp arrive())
+std::vector<uint8_t> players_own_part_joining(bool stay);
 // free mode's rooms (docs/multiplayer-modes.md 14, F4b/F4c): this machine leaves a room and plays alone again, at a game
 // frame boundary with player 1 in place. `keep` is this machine's own hero: 1 (the room's host) keeps player 1; an extra
 // player's number takes player 1's place for good (its context and moby record exchanged in, as swap_player does, and
@@ -203,9 +206,14 @@ bool players_placed(int number);
 // player 1's, the players' own state as it is
 void players_context_copy(int number);
 bool players_private_menu_allowed(int number, int mode);
-// F5b: player `number`'s hero stands at a Vendor (the test of game_frame.cpp: sub-state 9, state 0x32, its +0x15f0 moby
-// a Vendor's class 0x45 / 0x563 / 0x4da), read from its context (player 1's from memory)
+// F5b: Triangle would open a Vendor for player `number`'s hero now (vendor_reach, the Vendor's own test), read from its
+// context (player 1's from memory), nothing written
 bool players_hero_at_vendor(int number);
+// the EE word at `at` as player `number` has it: its context's when the address is one of its own ranges, else the memory's.
+// Between game frames; reads only
+uint32_t players_word(int number, uint32_t at);
+// this machine's player asked for a Vendor in the world since the last call: 1 at a Vendor, 2 with its PDA, 0 no
+int players_vendor_asked();
 bool players_part_valid(const std::vector<uint8_t>& part);
 // player `player` (2..) starts from `part` (the network: on every machine, before the first played frame)
 void players_set_part(int player, const std::vector<uint8_t>& part);

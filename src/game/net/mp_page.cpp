@@ -27,6 +27,8 @@
 #include <game/render/render_view.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
+#include <game/ovl/vendor_tr.h>
+#include <game/hero/hero.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/boot/front_end.h>  // (boot_active: the title's page, U5)
 #include <game/enhance/mp_menu.h>    // (the game's own menus: G1-G4)
@@ -79,6 +81,9 @@ bool g_map_was = false;  // (Select or R3 in a room: this player's own map)
 // F5b (15.4): the room's Vendor page: opened by Start at a Vendor; its list made at each game frame boundary (the game's
 // thread) and drawn by the host's (a copy under the lock); a purchase asked by the page goes out at the next boundary
 bool g_vendor_open = false;
+bool g_vendor_pda = false;     // (opened by the PDA: ammo only, at its prices)
+int32_t g_vendor_level = 0;    // (the planet it was opened on)
+bool g_menu_wanted = false;    // (Start pressed before the room was there: this player's menu as soon as it is)
 // the title's Host: the game opened to friends at the first frame in play (game mode 0), with the mode chosen there
 bool g_host_on_play = false;
 void host_on_play(bool on) {
@@ -97,6 +102,13 @@ struct VendorAsk {
 void vendor_set(bool on, const char* why) {
     if (g_vendor_open == on) return;
     g_vendor_open = on;
+    g_vendor_pda = false;
+    g_vendor_level = lw(0x0015ed84);
+    {
+        std::lock_guard<std::mutex> lock(g_vendor_mutex);
+        g_vendor_list = {};
+        g_vendor_ask = {};
+    }
     std::printf("[mp] the room's Vendor page %s (%s)\n", on ? "opened" : "closed", why);
     std::fflush(stdout);
 }
@@ -358,6 +370,8 @@ void script_step(unsigned long long frames) {
             if (action == "yes" || action == "no") net_play_room_action(kTripVote, id | (action == "yes"), ps.trip);
             else net_play_room_action(kTripOffer, id | std::atoi(action.c_str()), lwu(0x15ed84));
         }
+        else if (pr.action == "pda") vendor_screen_start_tr(0);  // (as the PDA's button, by player 1: while alone)
+        else if (pr.action == "hurt") hero_view().health = 1;  // (while alone: this machine's copy only)
         else if (pr.action == "room-map") room_menu_open(net_play_status().my_player, 0xa);
         else if (pr.action == "room-resume") room_pause_set(false, "script");
         else if (pr.action == "vendor-open") vendor_set(true, "script");
@@ -1277,6 +1291,7 @@ void room_vendor_page(Overlay& o, uint32_t pressed) {
     constexpr int32_t kRows = 10;
     std::lock_guard<std::mutex> lock(g_vendor_mutex);
     const VendorList& v = g_vendor_list;
+    if (v.player == 0) return;  // (opened this frame: its list comes at the next boundary)
     const int32_t n = static_cast<int32_t>(v.rows.size());
     if ((pressed & 1) != 0) --g_vendor_sel;
     if ((pressed & 2) != 0) ++g_vendor_sel;
@@ -1607,6 +1622,23 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
         const bool start = (packet[0] & 0x08) == 0;
         const NetPlayStatus ps = net_play_status();
         const bool in_room = (ps.free_mode && ps.room != 0) || ps.coop_own;  // (Co-op over the network: the session is one room)
+        {  // The original's pause menu open since before the session: it holds this machine's world, and nobody could come in.
+           // Closed as its Start closes it; the player that hosts finds its own menu open instead, with the world going on
+            static bool was_online = false, closing = false;
+            const bool online = ps.active && !ps.independent && (ps.free_mode || ps.coop_own);
+            if (online && !was_online && game_mode == 3) closing = true;
+            was_online = online;
+            if (closing && (!online || game_mode != 3)) {
+                closing = false;
+                g_menu_wanted = online && lobby().lobby->is_host();
+                std::printf("[mp] game frame %llu: the pause menu from before the session closed\n", game_frame);
+                std::fflush(stdout);
+            }
+            if (closing) {
+                packet[0] = packet[1] = 0xff;
+                if (game_frame % 20 < 2) packet[0] &= static_cast<uint8_t>(~0x08);
+            }
+        }
         // (Circle backs out of the room's page on top, read from this machine's pad as Start is: also with no window,
         // where the ImGui page reads no pad, run g7 on b94fdd6)
         const bool circle = (packet[1] & 0x20) == 0;
@@ -1626,6 +1658,18 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
         const bool allow_menu = own_card || (in_room && !movie && players_private_menu_allowed(ps.my_player, game_mode));
         if (choosing && allow_menu && !room_menu_on()) room_menu_open(own_card ? 1 : ps.my_player, kSessionSlots);
         if (room_menu_on() && !allow_menu) room_menu_drop(in_room ? "the world is in a scene or a menu" : "not in a room");
+        const int asked = players_vendor_asked();  // (a PDA, or a Triangle that reached the world: this player's page)
+        if (asked != 0 && allow_menu && !g_vendor_open && !g_room_pause && !room_menu_on()) {
+            g_room_held = ~0u;
+            room_menu_open(ps.my_player, asked == 2 ? kVendorPda : kVendorScreens);
+        }
+        if (g_vendor_open && g_vendor_level != lw(0x0015ed84)) vendor_set(false, "another planet");
+        if (g_menu_wanted && allow_menu && ps.my_player != 0 && !room_menu_on() && !g_vendor_open && !g_room_pause) {
+            g_menu_wanted = false;
+            room_menu_open(ps.my_player);
+        } else if (!ps.active) {
+            g_menu_wanted = false;
+        }
         if (room_menu_on()) {  // (15.16: the game's own pause menu, this machine's; the world gets an idle pad)
             room_menu_pad(packet);
             packet[0] = packet[1] = 0xff;
@@ -1639,7 +1683,7 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
             if (start && !g_start_was) {
                 g_room_held = ~0u;  // (what is held when a page opens does nothing on it)
                 if (g_vendor_open) vendor_set(false, "Start");
-                else if (!g_room_pause && ps.my_player != 0 && players_hero_at_vendor(ps.my_player)) vendor_set(true, "Start at a Vendor");
+                else if (ps.free_mode && ps.my_player == 0) g_menu_wanted = true;  // (coming into the room: once it is in)
                 else if (g_room_pause || !room_menu_open(ps.my_player)) room_pause_set(!g_room_pause, "Start");
             }
             // (Triangle at a Vendor, the game's own way to open it, opens this player's Vendor too: the world's (game mode 5)
@@ -1648,7 +1692,7 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
             if (triangle && !g_triangle_was && !g_vendor_open && !g_room_pause && ps.my_player != 0 &&
                 players_hero_at_vendor(ps.my_player)) {
                 g_room_held = ~0u;
-                vendor_set(true, "Triangle at a Vendor");
+                room_menu_open(ps.my_player, kVendorScreens);
             }
             if (triangle && (g_vendor_open || players_hero_at_vendor(ps.my_player))) packet[1] |= 0x10;  // (never the world's Vendor)
             g_triangle_was = triangle;
@@ -1673,18 +1717,23 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
             g_map_was = map;
             packet[0] |= (ps.trip || invitation) ? 0x0c : 0x0d;  // (Start, Select and R3 never reach the room's world)
         } else if (!in_room) {
+            if (ps.arriving && game_mode == 0) {  // (its room comes in a moment: nothing that would stop the game until then)
+                if (start && !g_start_was) g_menu_wanted = true;
+                packet[0] |= 0x0d;
+                if ((packet[1] & 0x10) == 0 && players_hero_at_vendor(1)) packet[1] |= 0x10;
+            }
             room_pause_set(false, "not in a room");
             vendor_set(false, "not in a room");
         }
         g_start_was = start;
         if (g_vendor_open && ps.my_player != 0) {  // (F5b: the list now, and a purchase asked: to the room's tick)
-            VendorList v = free_vendor_list(ps.my_player);
+            VendorList v = free_vendor_list(ps.my_player, g_vendor_pda);
             std::lock_guard<std::mutex> lock(g_vendor_mutex);
             g_vendor_list = std::move(v);
             if (g_vendor_ask.on) {
                 g_vendor_ask.on = false;
                 const uint32_t id = static_cast<uint32_t>(ps.my_player) << 16 | static_cast<uint32_t>(g_vendor_ask.item & 0xff) << 8 |
-                                    (g_vendor_ask.ammo ? 1u : 0u);
+                                    (g_vendor_pda ? 2u : 0u) | (g_vendor_ask.ammo ? 1u : 0u);
                 const bool sent = net_play_room_action(kVendorAction, id, static_cast<uint64_t>(g_vendor_ask.count));
                 std::printf("[mp] game frame %llu: Vendor purchase asked: item %d %s x%d%s\n", game_frame, g_vendor_ask.item,
                             g_vendor_ask.ammo ? "ammo" : "weapon", g_vendor_ask.count, sent ? "" : " (not sent: not in a room)");

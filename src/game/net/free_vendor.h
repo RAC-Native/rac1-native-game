@@ -20,18 +20,20 @@ struct VendorRow {
 };
 struct VendorList {
     int player = 0;
+    bool pda = false;     // its PDA's: ammo only, at the PDA's prices
     int32_t bolts = 0;
     std::vector<VendorRow> rows;
 };
 
-// the list for player `player` now (its context read in place: players_run_as), at a frame boundary
-VendorList free_vendor_list(int player);
+// the list for player `player` now, at a frame boundary: read from its context, nothing written (this machine alone asks)
+VendorList free_vendor_list(int player, bool pda = false);
 // the purchase, as the original's: a weapon (its price, item_give equipped, the drone device's flag) or `count` rounds
 // of its ammo (up to the most, paid by the rounds got); nothing when the bolts fall short. In player `player`'s context,
 // at a tick on every machine of the room (net_play: kind kVendorAction)
-void free_vendor_buy(int player, int32_t item, bool ammo, int32_t count, unsigned long long game_frame);
+void free_vendor_buy(int player, int32_t item, bool ammo, int32_t count, unsigned long long game_frame, bool pda = false);
 
-// a room's action numbered with the progress events (F4d): this kind, id = player << 16 | item << 8 | ammo, value = count
+// a room's action numbered with the progress events (F4d): this kind, id = player << 16 | item << 8 | pda << 1 | ammo, value = count
+// (pda: only where SessionFix::kOwnVendor is agreed, the only way a PDA opens the page; 0.9.2 reads bit 0 alone)
 constexpr uint16_t kVendorAction = 0x100;
 
 }  // namespace rac1::mp

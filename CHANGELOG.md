@@ -23,6 +23,13 @@ What changed in each release. Releases are source only: you build the game with 
   there, and the host is told why. In Shared the session's host needs this version too. Who joins during a wave with
   enemies from other planets, or a challenge on the hoverboard or as Giant Clank, plays on alone until it ends. For mod makers: `sync_declare`, SDK ABI 21 (docs/sdk.md).
 
+- **Online the game never stops, in Co-op and in Shared**: not for the pause menu, the map, the Vendor or Quick Select, and not when you
+  are alone on a planet either. A friend who arrives comes in at once, whatever you are doing. Offline and on one computer nothing changes.
+- **The Vendor opens only for the player who uses it**, as the pause menu does, and the others play on. The PDA too. They are the
+  game's own screens, over the world that goes on; the Vendor says nothing and a new weapon's demo is not shown.
+- **Who arrives on a planet where someone already is starts at the planet's own starting point, with full health**: before, it took the
+  other player's place and health. With a player of 0.9.x in the game, the arrival is as in 0.9.x.
+
 ### Graphics
 - **Dynamic Shadows: Full**: with Per-Pixel Lighting, objects cast shadows from the lamps too, and characters receive them, so a
   lamp's light no longer goes through walls and furniture. On in the preset High. In split screen it acts as On (#238, #256).
