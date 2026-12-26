@@ -2,6 +2,7 @@
 // level's collected things. Header checkpoint.h.
 #include <game/hero/hero.h>
 #include <game/ovl/checkpoint.h>
+#include <game/ovl/checkpoint_observer.h>
 
 #include <game/enhance/session_runtime.h>
 #include <game/level/level_read.h>
@@ -67,6 +68,7 @@ void checkpoint_save_body(const Vec4& pos, uint32_t pos_a, uint32_t rot) {
     sb(C + 0x41, sv.reverb_delay);
     sb(C + 0x42, sv.reverb_feedback);
     sw(C + 0xc54, t5 == -1 ? static_cast<uint32_t>(static_cast<int32_t>(lh(0x001516d0 + 0x38))) : static_cast<uint32_t>(t5));
+    if (g_player_checkpoint) g_player_checkpoint(C);
     if (g_session_rt) {  // (enhancement: a session's checkpoint, src/game/enhance/session_runtime.h)
         if constexpr (kShape) {
             const float at[3] = {lvd::shape_f32(pos_a), lvd::shape_f32(pos_a + 4), lvd::shape_f32(pos_a + 8)};

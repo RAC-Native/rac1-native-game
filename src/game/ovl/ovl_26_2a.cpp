@@ -1,9 +1,13 @@
 // Ported overlay code 0x00260000..0x002affff.
 #include <game/ovl/moby_fields.h>
+#include <game/enhance/session_fix.h>
+#include <game/ovl/frame_stages.h>
 #include <host/sound_listeners.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <algorithm>
+#include <string>
+#include <cstdio>
 #include <game/collision/collision.h>
 #include <game/enhance/vendor_buy_all.h>
 #include <game/ovl/ovl_reloc.h>
@@ -1053,7 +1057,16 @@ void spark_pairs(uint32_t pos, int32_t n) { spark_pairs_v(V(pos), n); }
 // orig: 0x0028d970 — start sound `snd` (flags; on moby, or at pos, or global) in a free slot
 // of 0x13e550 (26 slots, 30 for the hero's own sounds); -1 when no slot, when the flag-4 / +0x18
 // rule rejects it, or when it is too quiet (volume below 0x20 at the listener).
+int32_t sound_start_body(uint32_t snd, uint32_t flags, uint32_t moby, uint32_t pos, int32_t volume, void* caller);
+// (testing, RAC1_NET_IOP_TRACE: each start's caller, sound, moby, volume at the listener, and the listener it took; net_play.cpp)
+std::string* g_sound_start_trace = nullptr;
 int32_t sound_start(uint32_t snd, uint32_t flags, uint32_t moby, uint32_t pos, int32_t volume) {
+    const int32_t r = sound_start_body(snd, flags, moby, pos, volume, __builtin_return_address(0));
+    return r;
+}
+int32_t sound_start_body(uint32_t snd, uint32_t flags, uint32_t moby, uint32_t pos, int32_t volume, void* caller) {
+    // (host, over the network: a start by the HUD's drawing is this machine's player's alone; kept out of the shared state)
+    if (g_hud_drawing > 0 && g_net_session && session_fix(SessionFix::kHudSound)) return -1;
     const bool unique = lbu(snd + 0x18) == 0;
     if (((flags & 4) != 0) == unique) return -1;
     int32_t limit = 0x1a;
@@ -1084,6 +1097,15 @@ int32_t sound_start(uint32_t snd, uint32_t flags, uint32_t moby, uint32_t pos, i
         e.pos.copy_from_ee(pos);
     }
     const int32_t v = (flags & 0x10) == 0 ? sub_0028c9a0(e.ee_addr(), e.ee_addr() + offsetof(SoundSlot, pos)) : volume;
+    if (g_sound_start_trace != nullptr) {
+        float d = vec3_distance(e.pos.ref(), camera_view().position.ref());
+        const int ear = sound_nearest_listener(e.pos.ref(), &d);
+        char b[160];
+        std::snprintf(b, sizeof b, " S%x:%x:m%x/%x:v%x:e%d:d%08x:c%08x@%lx", lhu(snd + 0x1a), flags, moby, moby != 0 ? lhu(moby + 0xa6) : 0u,
+                      static_cast<unsigned>(v), ear, f2u(d), f2u(camera_view().position.x),
+                      static_cast<long>(reinterpret_cast<intptr_t>(caller) - reinterpret_cast<intptr_t>(&sound_start)));
+        g_sound_start_trace->append(b);
+    }
     if (v < 0x20) return -1;
     e.flags = flags;
     e.state = 7;

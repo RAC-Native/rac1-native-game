@@ -252,6 +252,7 @@ void hud_box(int32_t x, int32_t y, int32_t w, int32_t h, uint64_t a) {
 // character: u, v, y offset, advance).
 // orig: 0x001fb040
 int32_t text_width(uint32_t s, int32_t n, uint32_t t) {
+    s = text_shown(s);  // enhancement (null: the original)
     int32_t w = 0;
     if (n == 0 || lbu(s) == 0) return 0;
     int32_t k = 0;
@@ -338,6 +339,7 @@ uint64_t effect_tex0(int32_t i) {
 // below 0x20 a wide grey one (24 x 16); the colour is kept in 0x16c838 unless 0x15f460.
 // orig: 0x001fb0f0
 void text_draw(int32_t x, int32_t y, uint64_t colour, uint32_t s, int32_t n, uint64_t tex0, uint32_t t) {
+    s = text_shown(s);  // enhancement (null: the original)
     if (lw(OV(0x0015f460)) == 0) sw(OV(0x0016c838), static_cast<uint32_t>(colour));
     if (n == 0 || lbu(s) == 0) return;
     int32_t k = 0;
@@ -400,10 +402,11 @@ void hud_message_box(int32_t x, int32_t y, uint64_t colour, uint32_t s) {
 // 0x179168 while 0x15f640 is above 1000) fading in while 0x15f640 runs (alpha 0x15f644, y
 // 0x15f648, 100 when none).
 // orig: 0x0023af48
+int g_hud_drawing = 0;
 void hud_draw() {
     struct HudDrawScope {  // (host: the shown player's HUD in place, frame_stages.h; nothing unless set)
-        HudDrawScope() { if (g_hud_draw_hook != nullptr) g_hud_draw_hook(true); }
-        ~HudDrawScope() { if (g_hud_draw_hook != nullptr) g_hud_draw_hook(false); }
+        HudDrawScope() { ++g_hud_drawing; if (g_hud_draw_hook != nullptr) g_hud_draw_hook(true); }
+        ~HudDrawScope() { if (g_hud_draw_hook != nullptr) g_hud_draw_hook(false); --g_hud_drawing; }
     } const hud_draw_scope;
     if (lw(H + 0x30) != 0 || lw(OV(0x0015f404)) != 0) {
         sw(H + 0x30, 0);

@@ -22,6 +22,14 @@
 
 namespace rac1 {
 
+struct HostFont {
+    bool ok = false;
+    uint8_t glyph[256][4] = {};   // u, v, y offset (s8), advance (s8)
+    int tw = 0, th = 0;
+    std::vector<uint32_t> rgba;   // the texture, CT32 (alpha 0..0x80)
+};
+bool read_host_font(HostFont& font);
+
 // orig: (none) — enhancement: the setting (Options > Language > Movie Subtitles); RAC1_MOVIE_SUBTITLES (on / off) over
 // it, also in the headless runs. Off while every enhancement is off unless RAC1_MOVIE_SUBTITLES says on.
 bool movie_subtitles_on();
@@ -37,23 +45,6 @@ void movie_subtitles_close();
 // orig: (none) — enhancement: the picture to show at `seconds` of the movie: `rgba` itself (no cue then), or a copy with
 // the cue drawn over it
 const std::vector<uint8_t>& movie_subtitles_picture(const std::vector<uint8_t>& rgba, int w, int h, double seconds);
-
-// orig: (none) — host, network play: more text over the movies, the players' chat (mp_page.cpp: it is drawn by the HUD,
-// which a movie does not draw). The hook fills what to draw now, at the game's screen (512 x height): a dark box and lines
-// in the small font at `scale`, colour 0xAABBGGRR as text_draw's (alpha 0x80 = whole); false: nothing. Asked at every
-// picture; the movie's font is read at its open while a hook is set, subtitles on or not
-struct MovieText {
-    struct Line {
-        float x = 0, y = 0;
-        std::string text;  // the game's characters
-        uint32_t colour = 0x80808080u;
-    };
-    int32_t box_x = 0, box_y = 0, box_w = 0, box_h = 0;  // (w 0: none)
-    uint32_t box_alpha = 0;                              // 0x80 = opaque
-    float scale = 1.0f;
-    std::vector<Line> lines;
-};
-extern bool (*g_movie_text_hook)(MovieText& out, int (*width)(const std::string& text));
 
 // --- the files (also for the tests) ---
 struct MovieCue {

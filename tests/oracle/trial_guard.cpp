@@ -102,11 +102,12 @@ bool run_trial(void (*port)(uint32_t), uint32_t moby, unsigned timeout_seconds) 
     TrialTimer timer(timeout_seconds);
     return guarded_call(port, moby);
 #else
-    struct sigaction action {}, old_segv {}, old_alarm {};
+    struct sigaction action {}, old_segv {}, old_bus {}, old_alarm {};
     action.sa_handler = trial_signal;
     sigemptyset(&action.sa_mask);
     action.sa_flags = SA_NODEFER;
     sigaction(SIGSEGV, &action, &old_segv);
+    sigaction(SIGBUS, &action, &old_bus);  // (macOS: an access the page's protection refuses is a SIGBUS)
     if (timeout_seconds) sigaction(SIGALRM, &action, &old_alarm);
     bool ok = true;
     // The thread's float mode (the EE's: toward zero, flush to zero, denormals are zero, set by enter_ee_rounding) is saved
@@ -129,6 +130,7 @@ bool run_trial(void (*port)(uint32_t), uint32_t moby, unsigned timeout_seconds) 
         setitimer(ITIMER_REAL, &off, nullptr);
         sigaction(SIGALRM, &old_alarm, nullptr);
     }
+    sigaction(SIGBUS, &old_bus, nullptr);
     sigaction(SIGSEGV, &old_segv, nullptr);
     fesetenv(&fpu_env);
     return ok;

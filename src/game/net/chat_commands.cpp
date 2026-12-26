@@ -43,6 +43,7 @@ char lower(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + '
 
 }  // namespace
 
+const Command* chat_command_at(size_t i) { return i < chat_command_count() ? &kCommands[i] : nullptr; }
 size_t chat_command_count() { return sizeof(kCommands) / sizeof(kCommands[0]); }
 
 const Command* chat_command_find(const std::string& name, uint8_t* code) {

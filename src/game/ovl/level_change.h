@@ -31,6 +31,7 @@ void flight_sequence_update();                                                //
 // left (Quit).
 enum class LevelExit { Load, Movie, Quit };
 LevelExit level_exit_start();                                                 // orig: 0x00292e08 (up to its loops)
+bool level_exit_busy();                                                       // orig: (none) — between a level exit's start and its end
 bool level_exit_frame();                                                      // orig: 0x00292e08 (one pass of its loops)
 void level_exit_finish();                                                     // orig: 0x00292e08 (its end)
 bool level_exit_files_read();                                                 // orig: (helper) a part of 0x00292e08

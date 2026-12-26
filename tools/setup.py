@@ -584,6 +584,12 @@ def check_system_macos():
 
 
 def check_system_windows():
+    # (tools/windows/toolchain.ps1 says the same before it downloads the tools: this is for a shell with its own)
+    bad = re.search(r"[&^;]" if " " in str(ROOT) else r"[&^;(,=]", str(ROOT))
+    if bad:
+        fail(f"The game's folder has a character the build tools cannot handle: {bad.group()}\n"
+             f"    {ROOT}\n"
+             f"  Move the game to a folder without it in its path, for example C:\\Games\\rac1-native, then run {SETUP_CMD} again.")
     # (#185: the build's tools live in the game's folder, .toolchain\msys64, and CMake's downloads cannot read their
     # certificates from a path with accents or other non-ASCII letters: "error adding trust anchors from file")
     if not str(ROOT).isascii():
@@ -813,9 +819,9 @@ def find_iso(arg):
     while True:
         try:
             val = input("  Path to the .iso file: ").strip().strip("'\"")
-        except (EOFError, KeyboardInterrupt):
+        except (EOFError, KeyboardInterrupt):  # (no one there after all: Windows takes NUL for a terminal)
             print()
-            sys.exit(1)
+            fail(f"No disc image given. Run {SETUP_CMD} --iso <path-to-your-iso>")
         if val:
             p = Path(val).expanduser().resolve()
             if p.is_file():
@@ -1113,6 +1119,13 @@ def disc_boot(iso):
     return load_state().get("disc_image", "").split(":")[0] or None
 
 
+def recorded_release():
+    """The release of the disc that was extracted, from its record ("<boot executable>:<image size>"), for when its image
+    is gone: both PAL discs boot SCES_509.16, and a good dump's size tells them apart. None when nothing is recorded."""
+    boot, _, size = load_state().get("disc_image", "").partition(":")
+    return next((r for r in KNOWN_DISCS if r.boot == boot and str(r.good_size) == size), None) or release_by_boot(boot)
+
+
 def iso_root_file(path, name):
     """(start, size) in bytes of a file in the disc image's root directory, or None."""
     with open(path, "rb") as f:
@@ -1206,7 +1219,12 @@ def boot_elf(iso):
 def region_table(iso):
     """The region table of another region's disc (data/regions/<serial>.txt, <serial>-<version>.txt for a later version
     of the same serial: SCES-50916-2.00.txt), None for the NTSC-U disc."""
-    rel = identify_disc(iso)[0] or release_by_boot(disc_boot(iso))
+    if iso is not None and Path(iso).is_file():
+        rel = identify_disc(iso)[0] or release_by_boot(disc_boot(iso))
+    else:
+        rel = recorded_release()
+    if rel is None:
+        fail(f"The disc the game was set up with is not known any more: run {SETUP_CMD} --iso <path-to-your-iso>.")
     serial, region = rel.serial, rel.region
     if region == "NTSC-U":
         return None
@@ -1628,6 +1646,26 @@ def compiler_change():
     return f"the compiler changed ({ident} {version} then, {now} now)"
 
 
+def build_folder_moved():
+    """The folder build/ was configured in, when it is not this one (the game's folder moved, renamed or copied), or None.
+    CMake writes whole paths: it refuses a moved folder, and in a copied one it would build the first folder's sources."""
+    try:
+        cache = (BUILD_DIR / "CMakeCache.txt").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    for key, now in (("CMAKE_CACHEFILE_DIR", BUILD_DIR), ("CMAKE_HOME_DIRECTORY", ROOT)):
+        m = re.search(rf"^{key}:\w+=(.*)$", cache, re.M)
+        if not m:
+            continue
+        try:
+            same = os.path.samefile(m.group(1).strip(), now)  # (another way to the same folder, a link, is not a move)
+        except OSError:
+            same = False
+        if not same:
+            return m.group(1).strip()
+    return None
+
+
 def vulkan_reconfigure():
     """True when the build folder's configuration has no Vulkan shaders the setup can now have: RAC1_VULKAN not REQUIRED
     (a folder configured before it, or by hand) or no compiler found then while one is installed now. Not on macOS."""
@@ -1675,6 +1713,13 @@ def build(jobs, native_arch=None, retry=True, kept=()):
     if change:
         print(f"  The build folder was configured for another compiler: {change}. Configuring it afresh...", flush=True)
         kept = fresh_build_config()
+    moved = build_folder_moved()
+    if moved:
+        print(f"  The build folder was configured in another place ({moved}). Configuring it afresh...", flush=True)
+        kept = fresh_build_config()
+        for p in (BUILD_DIR / "_deps").glob("*-subbuild"):  # (they hold the old paths too; what they downloaded stays)
+            (p / "CMakeCache.txt").unlink(missing_ok=True)
+            shutil.rmtree(p / "CMakeFiles", ignore_errors=True)
     configured = (BUILD_DIR / "CMakeCache.txt").exists()
     # --native-arch on / off: the game compiled for this machine's CPU or not (CMakeLists.txt RAC1_NATIVE_ARCH), kept in the
     # build's CMake cache for the next builds (a change rebuilds everything)
@@ -1719,7 +1764,44 @@ def build(jobs, native_arch=None, retry=True, kept=()):
         fail(f"{EXE} is missing after the build, although the build finished.\n"
              "         An antivirus (Windows Security too) may have removed it: look in its protection history, allow\n"
              f"         the file (or exclude this folder: {ROOT}), then run {SETUP_CMD} again.")
+    if WINDOWS:
+        runtime_dlls()
     ok(f"Built {EXE.relative_to(ROOT)}")
+
+
+def cmake_error_detail(log):
+    """The last CMake error of the log's last command as one line: its message is wrapped over several indented lines,
+    and the one that names the file ("Failed to run objdump on: ...avcodec-63.dll") is not the first."""
+    try:
+        lines = log.read_text(errors="replace").splitlines()
+    except OSError:
+        return ""
+    start = max((i for i, l in enumerate(lines) if l.startswith("$ ")), default=0)
+    at = max((i for i in range(start, len(lines)) if lines[i].startswith("CMake Error")), default=None)
+    if at is None:
+        return ""
+    body = []
+    for l in lines[at + 1:]:
+        if not l.strip():  # (CMake leaves a blank line before a path it quotes)
+            continue
+        if not l[:1].isspace():
+            break
+        body.append(l.strip())
+    return " ".join(body)
+
+
+def runtime_dlls():
+    """Windows: the DLLs the program needs copied beside it again and checked (CMakeLists.txt rac1-runtime-dlls), also
+    when the program was up to date: a copy that failed after the link leaves a program that closes at its start with
+    0xC0000135 and writes no log (#251)."""
+    if run_logged(["cmake", "--build", str(BUILD_DIR), "--target", "rac1-runtime-dlls"], BUILD_LOG):
+        return
+    detail = cmake_error_detail(BUILD_LOG)
+    if detail:
+        print(f"    {detail}")
+    fail(f"{EXE.name} was built, but the DLLs it needs could not all be put beside it (see above): it would close at\n"
+         "         its start. An antivirus (Windows Security too) may hold one of them: allow the files (or exclude this\n"
+         f"         folder: {ROOT}), then run {SETUP_CMD} again.")
 
 
 # --- 5. The game's data -------------------------------------------------------------------------
@@ -1926,6 +2008,25 @@ def generate(iso, forced):
     level_mods()
 
 
+def allow_plugins():
+    """The mods whose code (plugin/) the player has not allowed yet: each one asked about, since building it runs its build
+    files and the plugin then runs with the player's rights (the audit of 2026-12-22). Not asked, it is not built: the game
+    lists the mod as needing the setup. The answers are kept by the game (assets/generated/mods/plugins-allowed.txt), with
+    the stamp of the code, so a mod whose code changes is asked about again."""
+    r = subprocess.run([str(EXE), "--setup", "--plugins-waiting", *setup_args()], cwd=ROOT, env=game_env(),
+                       capture_output=True, text=True)
+    if r.returncode:
+        return
+    for folder in [line[len("waiting: "):].strip() for line in r.stdout.splitlines() if line.startswith("waiting: ")]:
+        print(f"  The mod {folder} comes with code of its own (mods/{folder}/plugin): it is built on this computer and runs "
+              "with the game, able to do anything your user can. Allow it only for a mod you trust.", flush=True)
+        if ask(f"Build and run the code of {folder}?", False):
+            subprocess.run([str(EXE), "--setup", "--allow-plugin", folder, *setup_args()], cwd=ROOT, env=game_env())
+        else:
+            warn(f"The code of {folder} is not built (to allow it later: {SETUP_CMD} again, or rac1-native --setup "
+                 f"--allow-plugin {folder}).")
+
+
 def level_mods():
     """The level mods in mods/ (docs/mods.md, "Level mods"): each one whose build is missing or old composed with the disc's
     files into assets/generated/mods/<folder>/, and the mods' plugins (their code, docs/custom-levels.md) built from their
@@ -1949,6 +2050,7 @@ def level_mods():
             pass
     if not found:
         return
+    allow_plugins()
     if subprocess.run([str(EXE), "--setup", "--level-mods", *setup_args()], cwd=ROOT, env=game_env()).returncode:
         warn("A level mod could not be composed or a mod's code built (see the [compose] / [plugin] lines above); the game lists it "
              "as needing the setup.")
@@ -1960,6 +2062,10 @@ def level_mods():
 # download over the old one) that was not built yet. (engine/: the submodule rac-engine, its files checked out again when
 # its pin moves)
 BUILD_INPUTS = ["CMakeLists.txt", "cmake", "src", "runtime", "third_party", "assets/generated/src", "engine"]
+
+
+# What a file manager leaves in the folders it shows: not a change to the engine
+FILE_MANAGER_FILES = {".DS_Store", "Thumbs.db", "desktop.ini"}
 
 
 def engine_check():
@@ -1987,7 +2093,9 @@ def engine_check():
         return False, f"engine/ is at {commit[:12]}, not the commit this checkout pins: run {SETUP_CMD} (git submodule update)"
     if state == "U":
         return False, "engine/ has merge conflicts"
-    if dirty.strip():
+    changes = [l for l in dirty.splitlines()
+               if not (l.startswith("?? ") and l[3:].strip('"').rsplit("/", 1)[-1] in FILE_MANAGER_FILES)]
+    if changes:
         return False, f"engine/ at {commit[:12]} has local changes (engine work belongs in rac-engine: -DRAC_ENGINE_DIR)"
     # (docs/branches.md: the pin is a release of rac-engine; a warning only, a player cannot change it)
     pin = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "check_engine_pin.py")], cwd=ROOT,
@@ -2432,9 +2540,11 @@ def update_zip(channel, over_git=False):
     over a clone: when git tracks it), so files of the player's own are never removed."""
     state = load_state()
     recorded = state.get("source_hashes") or {}
+    # (an update stopped while it copied its files, the window closed or the power gone: those are not the player's changes)
+    begun = state.get("source_hashes_begun") or {}
     tracked = git_index_paths(ROOT) if over_git and not recorded else None
     if recorded:
-        changed = [rel for rel, h in recorded.items() if file_sha256(ROOT / rel) not in (None, h)]
+        changed = [rel for rel, h in recorded.items() if file_sha256(ROOT / rel) not in (None, h, begun.get(rel))]
     else:  # (the first time over a clone: the files that look edited since git last wrote them)
         changed = []
         for rel, (mtime, size) in sorted((tracked or {}).items()):
@@ -2443,7 +2553,8 @@ def update_zip(channel, over_git=False):
             except OSError:
                 continue
             if st.st_size & 0xffffffff != size or int(st.st_mtime) & 0xffffffff != mtime:
-                changed.append(rel)
+                if rel not in begun or file_sha256(ROOT / rel) != begun[rel]:
+                    changed.append(rel)
     if changed and not ask(f"{len(changed)} source file(s) have local changes (e.g. {changed[0]}). Overwrite them?", False):
         fail("Local changes were kept; the update was cancelled.")
     if channel == "stable":
@@ -2485,7 +2596,9 @@ def update_zip(channel, over_git=False):
         shutil.rmtree(unpack_dir, ignore_errors=True)
         fail(f"Could not download or unpack {label} ({e}). Your current build was not changed.")
     archive.unlink(missing_ok=True)
-    subdirs = [d for d in unpack_dir.iterdir() if d.is_dir()]
+    # (each by its name: MSYS2's Python writes paths with / when MSYSTEM is set, in an MSYS2 shell or in Git Bash, but iterdir()'s
+    # own hold a \, and relative_to() then finds none of the files inside)
+    subdirs = [unpack_dir / d.name for d in unpack_dir.iterdir() if d.is_dir()]
     src_root = subdirs[0] if len(subdirs) == 1 else unpack_dir
 
     # Back up the source files about to be replaced or removed
@@ -2516,17 +2629,25 @@ def update_zip(channel, over_git=False):
             if rel not in old_set:
                 (ROOT / rel).unlink(missing_ok=True)
         for rel in old_files:
-            src = backup_dir / rel
-            if src.is_file():
-                dst = ROOT / rel
+            src, dst = backup_dir / rel, ROOT / rel
+            if src.is_file() and file_sha256(src) != file_sha256(dst):
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(src, dst)
+                os.utime(dst)  # (now, not its old time: the build may have compiled the new version's meanwhile)
         if old_ver is None:
             UPDATE_VERSION_FILE.unlink(missing_ok=True)
         else:
             UPDATE_VERSION_FILE.write_bytes(old_ver)
         shutil.rmtree(backup_dir, ignore_errors=True)
 
+    def note_begun(hashes):
+        state = load_state()
+        state.pop("source_hashes_begun", None)
+        if hashes:
+            state["source_hashes_begun"] = hashes
+        save_state(state)
+
+    note_begun(new_hashes)
     try:
         for rel in removed:
             (ROOT / rel).unlink(missing_ok=True)
@@ -2545,9 +2666,11 @@ def update_zip(channel, over_git=False):
     except OSError as e:
         shutil.rmtree(unpack_dir, ignore_errors=True)
         restore()
+        note_begun(None)
         fail(f"Could not unpack the new sources ({e}). Your current build was not changed.")
     shutil.rmtree(unpack_dir, ignore_errors=True)
     state = load_state()
+    state.pop("source_hashes_begun", None)
     state["source_hashes"] = {rel: file_sha256(ROOT / rel) for rel in new_files}
     if over_git:
         state["zip_over_git"] = True
@@ -2569,6 +2692,7 @@ def run_update(args):
     exe_bak.unlink(missing_ok=True)
     state_bak.unlink(missing_ok=True)
     shutil.rmtree(gen_bak, ignore_errors=True)
+    exe_current = EXE.is_file() and newest_mtime(BUILD_INPUTS) <= EXE.stat().st_mtime
     if EXE.is_file():
         shutil.copy2(EXE, exe_bak)
     had_state = STATE_FILE.is_file()
@@ -2586,7 +2710,7 @@ def run_update(args):
         state_bak.unlink(missing_ok=True)
         shutil.rmtree(gen_bak, ignore_errors=True)
         raise
-    finish_update(args, restore_sources, exe_bak, state_bak, gen_bak, had_state)
+    finish_update(args, restore_sources, exe_bak, state_bak, gen_bak, had_state, exe_current)
 
 
 def fetch_update(channel):
@@ -2620,8 +2744,19 @@ def fetch_update(channel):
     return restore_sources
 
 
-def finish_update(args, restore_sources, exe_bak, state_bak, gen_bak, had_state):
-    """The updated setup, in a child process; on failure, the previous sources, program and generated code back."""
+def restore_generated(gen_bak):
+    """The generated sources of before the update put back. The files that differ get today's time, not their old one: the
+    build may have compiled the update's meanwhile, and would take those objects for newer than the sources."""
+    for p in gen_bak.rglob("*"):
+        if p.is_file() and file_sha256(p) != file_sha256(GEN_SRC / p.relative_to(gen_bak)):
+            os.utime(p)
+    shutil.rmtree(GEN_SRC, ignore_errors=True)
+    gen_bak.replace(GEN_SRC)
+
+
+def finish_update(args, restore_sources, exe_bak, state_bak, gen_bak, had_state, exe_current=False):
+    """The updated setup, in a child process; on failure, the previous sources, program and generated code back.
+    `exe_current`: the program was built from the sources there before."""
     step(2, 2, "Rebuilding and updating the game's data")
     child_cmd = [sys.executable, str(ROOT / "tools/setup.py"), "--no-play"]
     if args.iso:
@@ -2632,20 +2767,22 @@ def finish_update(args, restore_sources, exe_bak, state_bak, gen_bak, had_state)
         child_cmd += ["--force", ",".join(sorted(args.force))]
     if args.native_arch:
         child_cmd += ["--native-arch", args.native_arch]
+    child_cmd += setup_args()  # (--output-dir, when the data is elsewhere)
     rc = subprocess.run(child_cmd, cwd=ROOT).returncode
     if rc != 0:
         warn("The update failed: restoring the previous build and sources...")
         if restore_sources is not None:
             restore_sources()
         if gen_bak.is_dir():
-            shutil.rmtree(GEN_SRC, ignore_errors=True)
-            gen_bak.replace(GEN_SRC)
+            restore_generated(gen_bak)
         if state_bak.is_file():
             state_bak.replace(STATE_FILE)
         elif not had_state:  # (no record before: none after, not the one the source zip's unpacking wrote)
             STATE_FILE.unlink(missing_ok=True)
         if exe_bak.is_file():
             exe_bak.replace(EXE)
+            if exe_current:  # (still the one of the sources put back: not older than them for setup_due())
+                os.utime(EXE)
         fail("The update did not succeed; your previous build was kept as it was.")
 
     exe_bak.unlink(missing_ok=True)
@@ -2665,6 +2802,30 @@ def parse_force(value):
     if bad:
         raise argparse.ArgumentTypeError(f"unknown step {', '.join(bad)} (steps: {', '.join(STEP_NAMES)})")
     return set(groups)
+
+
+def windows_tools():
+    """Windows, with setup.cmd's own tools (.toolchain): the script that installs them run again when it is not the one that
+    installed these. That is an update's setup: the previous version's setup.cmd ran the previous version's script, and the
+    new one may need a package that is not there. Then this setup starts again, as the packages may have replaced Python."""
+    tools, script = ROOT / ".toolchain", ROOT / "tools/windows/toolchain.ps1"
+    checked = os.environ.pop("RAC1_TOOLS_CHECKED", None)  # (this run is the one started again, below)
+    if not WINDOWS or checked or tools.resolve() not in Path(sys.executable).resolve().parents:
+        return
+    try:
+        done = (tools / "toolchain-done.txt").read_text(encoding="ascii", errors="replace").strip().lower()
+    except OSError:
+        done = ""
+    if done == file_sha256(script):
+        return
+    print("  Checking the tools that build the game (this version may need new ones)...", flush=True)
+    r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)], cwd=ROOT)
+    if r.returncode:
+        fail(f"The tools that build the game could not be brought up to date (see above). Run {SETUP_CMD} again.")
+    env = dict(os.environ, RAC1_TOOLS_CHECKED="1")
+    again = subprocess.run([sys.executable, str(ROOT / "tools/setup.py"), *sys.argv[1:], *setup_args()], env=env)
+    sys.stdout.flush()
+    os._exit(again.returncode)  # (at once: this Python's own files may be another version's by now)
 
 
 def check_disc(arg, pick=None):
@@ -3008,7 +3169,16 @@ def print_code_inputs():
         print(p)
 
 
+def utf8_output():
+    """What the setup prints, in UTF-8 when it goes to a pipe or a file (the launcher's): Windows gives those its old code
+    page, which cannot hold every folder's name, and printing one stopped the setup."""
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None and not stream.isatty():
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
 def main():
+    utf8_output()
     if sys.argv[1:] == ["--code-inputs"]:
         print_code_inputs()
         return
@@ -3081,6 +3251,8 @@ def main():
     args = ap.parse_args()
     if args.remember and OUTPUT_DIR is None:
         fail("--remember needs --output-dir <dir>.")
+    if not (args.update or args.discs or args.remove_data_disc):
+        windows_tools()
     if args.iso:
         args.iso = str(Path(args.iso).expanduser().resolve())  # (relative to where the user ran the setup)
     os.chdir(ROOT)
@@ -3150,6 +3322,8 @@ def main():
     if args.no_build:
         if not EXE.exists():
             fail(f"--no-build, but {EXE.relative_to(ROOT)} does not exist yet.")
+        if WINDOWS:
+            runtime_dlls()
         ok("Skipped (--no-build)")
     else:
         build(jobs, args.native_arch)
@@ -3164,6 +3338,8 @@ def main():
         check_space(iso, args.force, disc=False, code=False, build=False)
         generate(iso, args.force)
         check_disc_files(iso)
+    else:  # (the mods are made from the disc's files, not from its image: a mod added since, or a newer one we ship)
+        level_mods()
     if not args.build_only:
         movie_subtitles_step(args)
     if args.remember:

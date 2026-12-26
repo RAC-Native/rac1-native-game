@@ -4,6 +4,7 @@
 // its memory, 0x2010b0) then copied to the screen as a sprite; the menu mobys' panels (2D) over
 // them. The menu mobys themselves are 3D (the VU moby draw 0x24ff08 / 0x24ff88: TODO_PORT,
 // the host draws mobys). See pause_menu.h
+#include <game/enhance/mp_menu.h>
 #include <host/menu_pointer.h>  // (enhancement: the mouse in the menus)
 #include <game/camera/cameras.h>
 #include <game/lib/libgraph.h>
@@ -20,6 +21,7 @@
 namespace rac1 {
 // (pause_menu.cpp's, declared here: the headers of src/game are the generated code's fingerprint)
 bool menu_entry_refused(uint32_t e);
+bool session_slot_legend(uint32_t w);
 bool mp_menu_keys_draw(uint32_t w);  // (mp_menu.cpp's)
 
 namespace {
@@ -332,6 +334,7 @@ uint32_t menu_highlight_colour(int32_t t, int32_t c0, int32_t c1) {
 // (action 0) dark; each text with its shadow. 2 (1 when the box is too narrow: flag 8 set).
 // orig: 0x00278e10
 int32_t menu_button_draw(uint32_t w) {
+    if (session_slot_legend(w)) return 2;
     if (mp_menu_keys_draw(w)) return 2;  // enhancement: the on-screen keyboard in the list's place
     const bool focused = lwu(lwu(MS + 4) + 0x40) == w;
     const uint32_t fl0 = lwu(w + 0x30);
@@ -480,6 +483,33 @@ void options_ui::surface(int x, int y, int w, int h, uint32_t d, int pulse) {
     glyph_sprite(x + 1, y + 1, w + dw, h + dh, 1, 1, 0x3e, 0x3e, 0x80808080ull, effect_tex0(0x19));
 }
 
+// orig: (none) — enhancement: widget `w` with a model (the Skins page's Ratchet) drawn in the box (x, y, bw, bh) of a page
+// the grid menus draw: menu_draw's first pass for that one alone, its texture's middle in the box's shape (the draw's 4)
+void menu_model_box(uint32_t w, int32_t x, int32_t y, int32_t bw, int32_t bh) {
+    sub_002a0ba8(0x47, 0x5360b);
+    moby_pass_start();
+    spr_moby_fill();
+    spr_moby_save();
+    const int32_t sx = log2_from_128(bw);
+    int32_t sy = log2_from_128(bh);
+    while (!(sx + sy < 0x12)) --sy;
+    render_to_texture_begin(sx, sy, 0, 1.0f);
+    const int32_t tw = 1 << sx, th = 1 << sy;
+    gs_flat_rect_z(0, 0, tw, th, 0x801a1212ull, 0, 0);
+    menu_widget_call(lwu(w + 4), w, 0);
+    render_to_texture_end();
+    sub_002a0ba8(0x42, 0x8000000064ull);
+    sub_002a0ba8(0x47, 0x43);
+    int32_t u0 = 0, v0 = 0;
+    if (bw < bh) u0 = tw / 2 - bw * tw / (bh * 2);
+    else v0 = th / 2 - bh * th / (bw * 2);
+    glyph_sprite(x, y, bw, bh, u0, v0, tw - 2 * u0, th - 2 * v0, 0x80808080ull, ld(0x0015eed0));
+    spr_moby_load();
+    moby_pass_end();
+    dma_wait(0x10);
+    moby_texture_slots();
+}
+
 // The menu's frame drawing: the captured frame back to the GS (0x2a0fc8), then (not skipped,
 // not closing) the menu mobys (3D), each widget's box from its moby, the widgets drawn into
 // textures and copied (flag 2 before the mobys' flush, the others after), the panels.
@@ -492,7 +522,7 @@ void menu_draw(int32_t skip) {
     render_static_packets();
     sub_001fa050(0, 0, 0, 0x30);
     if (lw(MS) == 0x14) return;
-    if (options_ui::draw(MS)) {
+    if (mp_menu_surface(MS) || options_ui::draw(MS)) {
         texture_block_begin(0);
         mods_notice_draw();
         texture_block_end();

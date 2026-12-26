@@ -85,6 +85,7 @@ void net_play_hold_host(uint64_t us);
 uint32_t net_play_quiet_frames();
 // true once when a game joined is over here (left, or the host is gone) and this machine's game goes on alone with what it has
 bool net_play_left();
+bool net_play_abort_pending();
 // why the last session ended by itself (rac::net::Reason), once; -1: it did not (this machine left)
 int net_play_end_reason();
 // free, joined: the level the host plays on, -1 not known (no word yet, or it is loading)
@@ -126,6 +127,8 @@ struct NetPlayStatus {
     bool free_mode = false;    // free mode (docs/multiplayer-modes.md 12)
     bool independent = false;  // its independent form (16): nothing shared, no rooms
     uint8_t room = 0;          // free: this machine's room (14), 0 alone
+    uint64_t trip = 0;
+    int destination = 0, accepted = 0, voters = 0;
     bool coop_own = false;     // Co-op over the network: each player's pause menu and Vendor its own (the session as a room)
     uint64_t pages_moved = 0;  // the state transfer's pages
     bool playing = false;      // the lockstep made (tick valid)

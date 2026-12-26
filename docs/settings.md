@@ -73,7 +73,9 @@ row changes only what the host draws, never the game's state.
 | Level of Detail | Original, Low, Medium, High, Maximum | Original |
 | Texture Detail | Full, Original (PS2) | Full |
 | Detail layers | Off, On after restart with a [local pack](mods.md#optional-local-detail-layers) | Off |
-| HD Menus | On, Off: the [new menus](options-ui.md), or the original lists after a restart. This machine's choice, `grid_menus` in graphics_options.txt | On |
+| Grid Menu | On, Off: the [new menus](options-ui.md), or the original lists after a restart. This machine's choice, `grid_menus` in graphics_options.txt | On |
+| Pause on Focus Loss | Off, On: the game waits, silent, while another window has the focus, and goes on when you come back. Never while a multiplayer lobby or game is on. `focus_pause` in graphics_options.txt | Off |
+| Game Speed | x1.00, x0.90, x0.80, x0.70, x0.60, x0.50: the game slower in play, for who wants more time. The menus, the vendor, the cutscenes, the movies and the loads at full speed; the music and the voices keep their pitch. Never while a multiplayer lobby or game is on. `game_speed` (percent) in graphics_options.txt | x1.00 |
 
 - **The frame-rate cap** only paces the picture. The game itself always runs at 60 frames a second,
   and the port draws one picture per game frame (there is no interpolation between them): a host
@@ -143,15 +145,17 @@ every addition. None of them changes the game's state.
 | Lighting | Low, Medium, High: the modern lighting's sun shadows, their maps at 1024, 2048, 4096; Original: the original game's lighting and drop shadows, no sun, with the rows below still on top (see [Lighting Original](#lighting-original), [Lighting](lighting.md)) | High |
 | Shadow Strength | 50, 60, 70, 80, 90, 100 (%) | 70 |
 | Shadow Distance | Low, Medium, High, Maximum | Maximum |
-| Dynamic Shadows | Off, On | On |
+| Dynamic Shadows | Off, On, Full: with Per-Pixel Lighting, objects cast shadows from the lamps too and characters receive them ([Point-light shadows](lighting.md#point-light-shadows)) | Full |
 | Secondary Lights | Off, Game's, All | All |
 | Ambient Occlusion | Off, SSAO, SSAO+, HBAO, GTAO, GTAO 1/2, SSAO 1/2, SSAO+ 1/2, HBAO 1/2, MXAO, MXAO 1/2 (the 1/2 ones at half resolution; MXAO with smooth normals, see [Lighting](lighting.md#mxao)) | MXAO |
 | AO Intensity | 25, 50, 75, 100, 125 (%) | 75 |
 | Sun Rays | Off, Low, Medium, High (more quality, strength and cost each step; Low has the strength of 0.4.x's Low, High of its High) | Low |
-| Surface Detail | Off, Low, High (materials: shiny metal, wet ground and puddles, water - held still, without the game's rise and fall -, lava, mud; High adds the puddles' and polished metals' reflections and the lava's heat shimmer; see [Materials](materials.md)) | High |
+| Surface Detail | Off, Low, High (materials: shiny metal, wet ground and puddles, water - without the shores' steps -, lava, mud; High adds the puddles' and polished metals' reflections and the lava's heat shimmer; see [Materials](materials.md)) | High |
+| Per-Pixel Lighting | Off, On: the light worked out on each pixel, so it turns smoothly over the models instead of showing their triangles; same lights and colours ([Per-pixel lighting](lighting.md#per-pixel-lighting)) | On |
 | Water Reflections | Low, Medium, Medium (RT), High (RT): what Surface Detail's water mirrors. Low cube maps of the sky and the far scenery from fixed probes (one per zone of the level and body of water; nothing near, nothing that moves, never moving on its own); Medium the scene drawn again mirrored about the water at half resolution each frame (unlit, only where the water is), Ratchet and every moving object in it, the cube maps where it has nothing; Medium (RT) the reflection ray traced through the level's static world (ties, shrubs, terrain) and shaded from what it hits, at half resolution: no planar view's hole or cut and the least flicker, but no characters or objects, about 1 ms more than Medium at 5120 x 1440 on a Radeon 890M; High (RT) the same with Ratchet, the ships and every moving object traced too (see [Materials](materials.md#water-reflections), [Rendering](rendering.md#ray-tracing-phase-3-the-mobys); `water_reflections` in the preferences: 0 Low, 1 Medium, 2 Medium (RT), 3 High (RT)). The RT values are shown only with the Vulkan renderer on a GPU with ray queries and non-uniform sampled-image indexing; saved and played elsewhere (OpenGL, another GPU) they play as Medium, said once in the log | Medium |
 | Grass | Off, Low, High: the ground a level's light file tags as grass gets a fine relief of blades (Low, no geometry), and on High also a few very low layers of blades near the camera (`grass` in the preferences) | High |
 | Ambient Particles | Off, Low, High: our own dust, embers, fireflies, rain and snow on some levels, not in the original (see [Ambient particles](particles.md); `ambient_particles` in the preferences) | High |
+| Ratchet's Fur | Off, On: short fur over Ratchet's skin, on his ears, head, body and tail (`ratchet_fur` in the preferences). It shows close to the camera and fades out with the distance. Greyed and not drawn on DirectX 12 and Metal, where it is untested (`RAC1_FUR=1` draws it there) | On |
 
 - **Graphics: Original** draws the original's picture, byte for byte the same as with every addition off, whatever the rows
   under it hold: they are hidden (the page shows the switch alone) and ignored, not reset. **Enhanced** shows them and they
@@ -187,6 +191,7 @@ of it:
 | Surface Detail | works (metal, wet ground, puddles, water, lava); the sun's own highlights on metal and its light on the grass's relief are gone with the sun, the point lights' highlights and the reflections stay |
 | Water Reflections | works (Low, Medium and the RT values) |
 | Grass | works (Low's relief, High's shells) |
+| Ratchet's Fur | works, lit as Ratchet is |
 | Ambient Particles | works |
 | Shadow Strength, Shadow Distance, Dynamic Shadows, Sun Rays | greyed: they need the sun. Their help says so, their values are kept and they cannot be stepped until Lighting is Low, Medium or High again |
 
@@ -206,7 +211,7 @@ What every Enhanced row's own Off is:
 | Lighting | Original (the sun off) |
 | Shadow Strength | none: a strength (50 to 100 %); Lighting: Original is the sun's shadows off |
 | Shadow Distance | none: Low (40 units) is the shortest; an Off would leave the mobys out of the sun's shadows, the world still casting (not added) |
-| Dynamic Shadows, Secondary Lights, Ambient Occlusion, Sun Rays, Surface Detail, Grass, Ambient Particles | Off |
+| Dynamic Shadows, Secondary Lights, Ambient Occlusion, Sun Rays, Surface Detail, Grass, Ambient Particles, Ratchet's Fur | Off |
 | AO Intensity | none: a strength; Ambient Occlusion: Off |
 | Water Reflections | none on the page (the debug menu has Off, saved as Low): Surface Detail's water without reflections (not added: a new value for `water_reflections`) |
 
@@ -220,7 +225,7 @@ Chosen for their cost at 5120 x 1440 (the GPU times in [Lighting](lighting.md): 
 | Lighting | Low (1024) | Medium (2048) | High (4096) |
 | Shadow Strength | 70 | 70 | 70 |
 | Shadow Distance | Medium | High | Maximum |
-| Dynamic Shadows | Off | Off | On |
+| Dynamic Shadows | Off | Off | Full |
 | Secondary Lights | Game's | All | All |
 | Ambient Occlusion | Off | GTAO 1/2 | MXAO |
 | AO Intensity | 75 | 75 | 75 |
@@ -229,10 +234,18 @@ Chosen for their cost at 5120 x 1440 (the GPU times in [Lighting](lighting.md): 
 | Grass | Off | Low | High |
 | Ambient Particles | Low | High | High |
 | Water Reflections | Low | Medium | Medium |
+| Per-Pixel Lighting | Off | On | On |
+| Ratchet's Fur | Off | On | On |
 
-High: Lighting High, Dynamic Shadows, all the lights, Shadow Distance Maximum, MXAO, Sun Rays
+High: Lighting High, Dynamic Shadows Full, all the lights, Shadow Distance Maximum, MXAO, Sun Rays
 Low, Surface Detail, Grass and Ambient Particles High, Water Reflections Medium. Until 2026-11-02 it had GTAO and Sun Rays High (Daino: the rays too strong;
 stronger ones are picked by hand); rows set to that old High now show Custom.
+
+Rows joined the presets after 0.7.0: Ratchet's Fur on 2026-12-22, Per-Pixel Lighting on 2026-12-23, Dynamic Shadows: Full (High) on
+2026-12-24 (`lamp_shadows` in the preferences, beside `dynamic_shadows`). Preferences saved before a row joined
+(`presets_fill_missing`, `src/game/enhance/graphics_presets.h`): when their other rows are a preset's, the player changed nothing and
+the preset is kept by name, with its new rows; when any was changed by hand the picture is kept as it was (the new rows off, Dynamic
+Shadows On) and the Preset row shows Custom.
 
 #### Before the switch: the preferences
 
@@ -250,6 +263,22 @@ is Original, else the Lighting row + 1) for the versions before the switch, whic
 written again in the new form at the first frame. (The saves held the same as items 38, 55 and 56 until the graphics became
 the machine's, 2026-11-02: read and ignored now.)
 
+### Skins
+
+Which look each player's Ratchet wears. The page is in Options on the title screen (one row for each of the four local players) and in the
+pause menu (yours, with Ratchet beside it wearing the choice at once).
+
+| Value | What it does |
+|---|---|
+| Automatic (default) | Alone: the original Ratchet. With other players: player 1 wears the original and each of the others a skin nobody else has, while there are enough |
+| Original | The original Ratchet, always |
+| Pseudo-Rivet, Toasty, Faded | A skin by Anya-Thoughtmane, alone and with other players |
+| a mod's skin | The skins of the mods that are on ([Mods](mods.md)) follow in the same list |
+
+Online the others see your choice too, also when it changes during the session. A machine that does not have a skin (a mod's) shows
+the original Ratchet in its place. A skin changes only what is drawn: never the game's memory, the saves or the session's sync.
+The skins need the modern renderer (the default). The armours have textures of their own, which these skins do not change.
+
 ### Controls
 
 The controller and keyboard bindings (with the PC's Next / Previous Weapon and the mouse wheel), look inversion, the
@@ -260,8 +289,8 @@ the machine's, kept in `controls.txt`, not with the saves, and no New Game mode 
 
 ### Advanced
 
-With the original lists (Options > Display > HD Menus: Off), **Advanced** in pause holds the gameplay rows. With
-[HD Menus](options-ui.md) on (the default), **Gameplay** appears in pause and on the title screen.
+With the original lists (Options > Display > Grid Menu: Off), **Advanced** in pause holds the gameplay rows. With
+[Grid Menu](options-ui.md) on (the default), **Gameplay** appears in pause and on the title screen.
 Aiming and Movement move to Controls → Style. Vibration and Adaptive Triggers move to
 Controls → Feedback. Global preferences are under Game Version.
 
@@ -483,6 +512,7 @@ To try the panel without a new release: `RAC1_UPDATE_FAKE=0.9.0` (or `dev:12`) w
 |---|---|
 | Display and Graphics pages | `~/.config/rac1-native/graphics_options.txt` |
 | Advanced and Bug Fixes pages, the Language page's Voice and Subtitles (and the update check's Skip Version, the Sound page's 5.1 / 7.1 and Mix) | `~/.config/rac1-native/advanced_options.txt` |
+| The Skins page (each local player's skin) | `~/.config/rac1-native/skins.txt` |
 | The Mods page (which mods are on) | `~/.config/rac1-native/mods.txt` (see [Mods](mods.md)) |
 | The update check's last answer | `~/.config/rac1-native/update_check.txt` |
 | Controls | `~/.config/rac1-native/controls.txt` (see [Input](input.md#the-bindings-file-controlstxt)) |

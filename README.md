@@ -1,22 +1,18 @@
 # rac1-native
 
-> **Current state (0.8.3):** every planet of the game is ported, from Veldin to the final fight with
-> Drek, the credits and the end menu, and of the game's code the game runs, one function is left to
-> port. **The whole game has been played through to the end** on 0.4.0. 0.8.0 brings mods (a `mods/`
-> folder with texture and sound swaps, new levels, and a native plugin SDK, with Daino's Arena as the
-> complete example), Vulkan as the default renderer, Anya-Thoughtmane's lighting batch 4, a shorter
-> frame at the default 4:3 and in widescreen, Quick Select Rings, movie subtitles, a Bug Fixes page,
-> a high precision sound mix, and the fixes from the 0.7.0 reports: see the
-> [Changelog](CHANGELOG.md#080). Windows is no longer experimental: players have played through the
-> game on it. Expect some bugs and glitches. 1.0 will make the game fully native and change the mod
-> SDK (#145). 0.8.1 adds new music for Daino's Arena, "Awaiting Challenge" by Anya-Thoughtmane, and a
-> shorter frame in the widened view; 0.8.2 brings Windows and arena fixes (0.8.3: a Windows hotfix). See [Status](docs/status.md).
+> **Current state (0.9.0):** every planet of the game is ported, from Veldin to the final fight with Drek, the credits and
+> the end menu, and **the whole game has been played through to the end**. 0.9.0 moves the game onto
+> [rac-engine](https://github.com/RAC-Native/rac-engine), the engine shared by the native ports, and brings
+> **multiplayer** (Co-op, Shared and Separate, up to four players in split screen, on a local network or online), the HD
+> menus with the mouse, Per-Pixel Lighting, Ratchet's fur, skins by Anya-Thoughtmane, and many fixes: see the
+> [Changelog](CHANGELOG.md). 0.8.0 brought mods (a `mods/` folder with texture and sound swaps, new levels, and a native
+> plugin SDK, with Daino's Arena as the complete example). Expect some bugs and glitches. See [Status](docs/status.md).
 
-**This branch, `native/1.0`,** is the work toward 1.0: the game built on [rac-engine](https://github.com/RAC-Native/rac-engine),
-the engine the native ports share, as the git submodule `engine/` (clone with `--recurse-submodules`; for a zip download
-the setup fetches it). The platform, the profiler, the job pool, the Vulkan device, the pad and the whole PS2 runtime come from the
-engine now; the game, the renderer and the setup stay here. See [The shared engine](docs/engine.md). The releases
-(0.8.x) are built from `main`, without the engine.
+**Install it with the [RAC Native Launcher](https://github.com/RAC-Native/rac-native-launcher)**, or from source: the game
+uses the git submodule `engine/` (clone with `--recurse-submodules`; for a zip download the setup fetches it). The
+platform, the profiler, the job pool, the Vulkan device, the pad, the whole PS2 runtime and the online and split screen
+play come from the engine; the game, the renderer and the setup stay here. See [The shared engine](docs/engine.md) and
+[Branches](docs/branches.md): the releases are built from `main`, the work goes to `dev` first.
 
 A native PC port of **Ratchet & Clank** (PlayStation 2, 2002), for Linux and Windows, and macOS on
 Apple Silicon.
@@ -251,7 +247,7 @@ For contributors, and for reverse-engineering and decompilation people:
 - [Decisions](docs/decisions.md): the project's architectural decisions.
 - [Architecture](docs/architecture.md): the source tree, the layers, the `// orig:` annotations, the
   per-level overlays.
-- [The shared engine](docs/engine.md): `native/1.0` on rac-engine: the modules and PS2 groups taken, what stays here,
+- [The shared engine](docs/engine.md): `dev` on rac-engine: the modules and PS2 groups taken, what stays here,
   getting and updating `engine/`, how a change moves between the two.
 - [Port inventory](docs/port-inventory.md): what is ported, what is left, what the game never runs.
 - [The emulated memory](docs/emulated-memory.md): which of the game's state is native data now, what still
@@ -276,9 +272,13 @@ For contributors, and for reverse-engineering and decompilation people:
 - [Environment variables](docs/env-vars.md): every `RAC1_*` variable, for players, debugging and
   automated tests.
 
+## How we use AI
+
+RAC Native is a fan project led by people and built with heavy use of AI coding tools, mainly Claude. AI writes much of the code. We decide what to build, set the direction and playtest the games. The code is public, so you can judge it for yourself.
+
 ## Licence
 
-The project's own code is under the [MIT licence](LICENSE). The third-party components it uses are
+The project's own code is under the [MIT licence](LICENSE) (RAC-Native contributors, see [CREDITS.md](CREDITS.md)). The third-party components it uses are
 listed, with their licences, in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Daino's Arena's music,
 "Awaiting Challenge" by Anya-Thoughtmane and "Arena Fight" by Daino Selvatico (`examples/night-arena/music/`), is under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), not MIT.

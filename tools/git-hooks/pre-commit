@@ -48,6 +48,9 @@ while IFS= read -r -d '' path; do
         bundled-mods/*/level/*.obj | bundled-mods/*/level/*.png) bundled=1 ;;
         *) bundled=0 ;;
     esac
+    # The skins the game ships (data/skins/, engine/docs/skins.md): the recipes' flat zone masks and Pseudo-Rivet's noise,
+    # drawn by us, by their exact names. Never a skin's painted picture: it would carry the game's texture.
+    [[ "$path" =~ ^data/skins/(faded|pseudo-rivet|toasty)/[0-9a-f]{16}\.mask\.png$ || "$path" = data/skins/pseudo-rivet/strokes.png ]] && bundled=1
 
     [ "$bundled" -eq 1 ] || case "$lower" in
         *.iso | *.chd | *.cso | *.zso | *.bin | *.cue | *.img | *.elf | *.irx | *.wad | *.vag | *.pss \

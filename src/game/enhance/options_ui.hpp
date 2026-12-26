@@ -3,7 +3,8 @@
 #include <string>
 
 namespace rac1::options_ui {
-bool enabled();
+bool enabled();  // the new pages (Controls, Display, Graphics, Gameplay, the questions)
+bool grid();     // the Options page as a grid (the Grid Menu row), else the game's list
 bool asking();
 uint32_t screen_answer(uint32_t key, uint32_t affirmative);
 void screen_choices(uint32_t key, int y);
@@ -52,6 +53,9 @@ constexpr int spread(int w, int h) {
 // inside the list while the side margins expand on a wide viewport.
 constexpr Box value_list(int extra) { return {30 - extra, 72, 452 + 2 * extra, 213}; }
 constexpr Box value_help(int extra) { return {30 - extra, 291, 452 + 2 * extra, 55}; }
+// The Skins page of the pause menu: its card, and Ratchet beside it.
+constexpr Box skin_card(int extra) { return {30 - extra, 72, 246 + extra, 213}; }
+constexpr Box skin_model(int extra) { return {282, 72, 200 + extra, 213}; }
 constexpr Box value_row(Box list, int i) { return {list.x + 8, list.y + 12 + i * 19, list.w - 16, 19}; }
 constexpr Box tile(int i, int n, int extra) {
     int cols = n < 3 ? n : 3;

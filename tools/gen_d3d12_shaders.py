@@ -27,7 +27,7 @@ UMUL_EXT = re.compile(r"\bumulExtended\((.+), (.+), hi, lo\);")
 
 
 def d3d_source(name: str, stage: str, src: str) -> str:
-    if name == "kMrpTfragCs":
+    if name in ("kMrpTfragCs", "kMrpTfragNormalsCs"):
         out = mtl.metal_tfrag(src)
         if TFRAG_TRI_MTL not in out:
             raise SystemExit("gen_d3d12_shaders: the tfrag shader's triangle write not found (gen_metal_shaders.py changed?)")
@@ -53,7 +53,7 @@ def main():
     import gen_shaders
 
     gen_shaders.generate(out_dir, vk.SHADERS, spirv_header="runtime/vk/vk_shaders.h", spirv_namespace="rac1::vk::shaders",
-                         namespace="rac1", source=d3d_source, wide={"kMrpTfragCs"}, tools=sys.argv[3:6])
+                         namespace="rac1", source=d3d_source, wide={"kMrpTfragCs", "kMrpTfragNormalsCs"}, tools=sys.argv[3:6])
 
 
 if __name__ == "__main__":

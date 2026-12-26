@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="180" height="120" viewBox="0 0 180 120">
+  <title>L1</title>
+  <defs>
+    <linearGradient id="rim" x2="0" y2="1"><stop offset="0%" stop-color="#f1fcff"/><stop offset="26%" stop-color="#acbfd3"/><stop offset="57%" stop-color="#516780"/><stop offset="83%" stop-color="#788ba0"/><stop offset="100%" stop-color="#c8e1ef"/></linearGradient>
+    <linearGradient id="cap" x2="0" y2="1"><stop offset="0%" stop-color="#536275"/><stop offset="32%" stop-color="#2e3b4e"/><stop offset="60%" stop-color="#192232"/><stop offset="100%" stop-color="#0a101d"/></linearGradient>
+    <linearGradient id="glass" x2="0" y2="1"><stop offset="0%" stop-color="#ffffff"/><stop offset="100%" stop-color="#a3c4eb"/></linearGradient>
+  </defs>
+  <path d="M24 16H156Q169 16 169 30V90Q169 104 156 104H24Q11 104 11 90V30Q11 16 24 16Z" fill="none" stroke="#030812" stroke-width="15" stroke-linejoin="round"/>
+  <path d="M24 16H156Q169 16 169 30V90Q169 104 156 104H24Q11 104 11 90V30Q11 16 24 16Z" fill="none" stroke="url(#rim)" stroke-width="11" stroke-linejoin="round"/>
+  <path d="M24 16H156Q169 16 169 30V90Q169 104 156 104H24Q11 104 11 90V30Q11 16 24 16Z" fill="url(#cap)" stroke="#0b1422" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M25 42Q28 23 39 23H141Q153 23 155 42Q88 34 25 42" fill="url(#glass)" opacity=".2"/>
+  <g transform="translate(90 60) scale(1.2768 1.14) translate(-42.0 -23)" fill="none" stroke-linejoin="round" stroke-linecap="square" stroke-width="10" stroke="#f4fbff"><path transform="translate(0)" d="M2 0V46H34"/><path transform="translate(50)" d="M6 9L19 0V46M5 46H33"/></g>
+</svg>

@@ -16,7 +16,7 @@
 //
 // Testing: RAC1_MP_PAGE_SCRIPT=<game frame>:<action>[,...] presses the page's buttons at game frames (headless too) (PC runs on Wayland
 // cannot click): open, close, host (Open to friends), join:<address>, leave, kick:<member>.
-// RAC1_SIM_CHAT=<game frame>:<text>[;...]: a line written and sent at that frame, its field opened 60 frames before ("_": a space).
+// RAC1_SIM_CHAT=<game frame>:<text>[;...]: a line sent at that frame ("_": a space).
 #include <cstdint>
 
 #include <host/host_input.h>
@@ -34,6 +34,8 @@ bool session_active();
 // before each game frame, with the packet built for pad 1 (g_host_pad_packet) and the game mode (0x15f5c4): Select in the
 // pause menu opens or closes the page; while it is open the packet is made idle
 void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mode);
+// the chat alone, while a blocking loop of the game (a load, a movie) keeps page_pad from running
+void page_held(unsigned long long game_frame, uint8_t packet[6], bool boot);
 // the window's typed characters and keys (GLFW's callbacks, the main thread), for a text field of the game's menus: true
 // while one takes them
 bool page_typing();
@@ -46,6 +48,9 @@ void chat_keys(host_input::HostState& devices, bool may_open);
 // what is said over the game (who joined, who paused, free mode's pause and Vendor), in the HUD's boxes and letters: called in
 // the frame's 2D pass through g_frame_overlay_hook (frame_stages.h)
 void page_overlay_draw();
+// Composite the immutable host panel after the game picture, before screenshots.
+void page_present(int w, int h, int x, int y, int vw, int vh);
+void mix_menu_audio(int16_t* out, float* hp, int channels, int frames);
 // inside the host's ImGui frame: the page, when open
 void page_draw(bool tests);  // (tests: the debug tools are on, F4 opens it)
 

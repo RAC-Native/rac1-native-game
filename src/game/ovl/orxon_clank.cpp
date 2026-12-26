@@ -8,6 +8,7 @@
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/cutscene.h>
+#include <game/ovl/frame_stages.h>
 #include <game/ovl/helmet_tr.h>
 #include <game/ovl/level_change.h>
 #include <game/ovl/checkpoint.h>
@@ -141,6 +142,42 @@ void sparks_about(uint32_t pos, uint32_t vel, uint32_t centre, bool reset_vel) {
         spawn_particle_35(pos, static_cast<uint32_t>(life), colour, 0, turn, vel, small, big, fpu_mul(dt2(), 15.0f));
     }
 }
+
+void pad_transfer(uint32_t m, uint32_t frame) {
+    const uint32_t pv = lwu(m + 0x78), vel = frame, pos = frame + 0x10;
+    if (hero_view().form == 1 && lw(pv) != -1 && vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 0.5f) {
+        sparks_about(pos, vel, hero_view().pos.ee_addr(), false);
+        moby_sound_start(0, 0, m);
+        const uint32_t partner = moby_at(lw(pv));
+        hero_place(partner + 0x10, partner + 0x40, 0x43, 0);
+        sw(L10_ADDR(0x001618a8), lwu(L10_ADDR(0x001618a0)));
+        const uint32_t cam = camera_view().active;
+        if (camera_at(cam).type == 0) {
+            sh(camera_at(cam).work + 0x20, static_cast<uint32_t>(frame_scale_i(0x5a)));
+            camera_at(cam).v_40.copy_from_ee(cam);
+        }
+        sparks_about(pos, vel, partner + 0x10, true);
+    }
+}
+
+void pad_camera() {
+    tick32(L10_ADDR(0x001618a8));
+    const int32_t left = lw(L10_ADDR(0x001618a8));
+    if (left != 0) {
+        const int32_t total = lw(L10_ADDR(0x001618a4));
+        float rate = u2f(0x3b03126fu);
+        if (!(total < left)) rate = fpu_add(fpu_mul(fpu_div(int_to_float(left), int_to_float(total)), u2f(0x3c03126eu)), u2f(0x3b03126fu));
+        cam0_set_rates(rate, u2f(0x3e4ccccdu));
+        cam0_set_flags3();
+        cam0_set_flag116();
+        cam0_set_mode(0);
+    }
+}
+
+void pad_contact(uint32_t m, uint32_t frame) {
+    pad_transfer(m, frame);
+    pad_camera();
+}
 }  // namespace
 
 // Class 351: a pad that carries Clank (the hero in form 1, within half a unit) to its partner pad (pvar +0: the
@@ -159,20 +196,9 @@ void orx_class351_update_l10(uint32_t m) {
         sb(m + 0x20, 1);
     }
     const uint32_t frame = ee_stack_alloc(0x100);
-    const uint32_t vel = frame, pos = frame + 0x10;
-    if (hero_view().form == 1 && lw(pv) != -1 && vec2_distance(V(m + 0x10), hero_view().pos.ref()) < 0.5f) {
-        sparks_about(pos, vel, hero_view().pos.ee_addr(), false);
-        moby_sound_start(0, 0, m);
-        const uint32_t partner = moby_at(lw(pv));
-        hero_place(partner + 0x10, partner + 0x40, 0x43, 0);
-        sw(L10_ADDR(0x001618a8), lwu(L10_ADDR(0x001618a0)));
-        const uint32_t cam = camera_view().active;
-        if (camera_at(cam).type == 0) {
-            sh(camera_at(cam).work + 0x20, static_cast<uint32_t>(frame_scale_i(0x5a)));
-            camera_at(cam).v_40.copy_from_ee(cam);
-        }
-        sparks_about(pos, vel, partner + 0x10, true);
-    }
+    const uint32_t vel = frame;
+    const bool handled = g_player_contacts && g_player_contacts(PlayerContact::ClankPad, m, frame, pad_contact);
+    if (!handled) pad_transfer(m, frame);
     const int32_t clock = lw(OV(0x0015f5cc));
     if (ee_rem(clock, frame_scale_i(0x3c)) == 0 && lw(pv) != -1) {
         const int32_t count = float_to_int(16.0f);
@@ -193,17 +219,7 @@ void orx_class351_update_l10(uint32_t m) {
         if (u2f(0x40490fdbu) < angle) angle = fpu_sub(angle, u2f(0x40c90fdbu));
         sw(m + 0x90, rgba_lerp(0x80464646u, 0x80828282u, fpu_mul(fpu_add(sin_vu(angle), 1.0f), 0.5f)));
     }
-    tick32(L10_ADDR(0x001618a8));
-    const int32_t left = lw(L10_ADDR(0x001618a8));
-    if (left != 0) {
-        const int32_t total = lw(L10_ADDR(0x001618a4));
-        float rate = u2f(0x3b03126fu);
-        if (!(total < left)) rate = fpu_add(fpu_mul(fpu_div(int_to_float(left), int_to_float(total)), u2f(0x3c03126eu)), u2f(0x3b03126fu));
-        cam0_set_rates(rate, u2f(0x3e4ccccdu));
-        cam0_set_flags3();
-        cam0_set_flag116();
-        cam0_set_mode(0);
-    }
+    if (!handled) pad_camera();
     ee_stack_free(0x100);
 }
 

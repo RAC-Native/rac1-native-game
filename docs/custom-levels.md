@@ -47,6 +47,12 @@ plugin whose build is missing or older than its sources; `--mod-plugins` builds 
 the compiler's output; the build tree in `plugin-build/`). A plugin whose sources changed since is not loaded ("Needs
 setup" in Options > Mods) until the setup builds it again.
 
+A mod's code is built only once you allowed it: building it runs its `CMakeLists.txt`, and the plugin then runs with your
+user's rights. The setup asks about each mod whose code you have not allowed (`./setup.sh`, `setup.cmd`); a mod whose
+sources changed is asked about again. The answers are kept in `assets/generated/mods/plugins-allowed.txt` (outside
+`mods/`: a mod cannot bring its own). `--allow-plugin <folder>` allows one, `--plugins-waiting` lists those not
+allowed, and `--mod-plugin <folder>`, typed by you, allows and builds it.
+
 A mod may instead ship `plugin/prebuilt/rac1_mod.so` (or `.dll`) and no `CMakeLists.txt`: the setup copies it. Prefer
 the source: a prebuilt library is the author's machine's, and nobody can see what it is made from.
 

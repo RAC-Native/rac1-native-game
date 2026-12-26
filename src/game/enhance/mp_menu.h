@@ -34,11 +34,21 @@ struct MpKeysView {
     char help[160] = {};
 };
 
+enum class MpSurface { None, Main, Online, Host, Browser, Room, Pause, Game, Local, Split, Settings, Players, Controllers };
+bool mp_menu_surface(uint32_t ms);
+void mp_menu_pointer(uint32_t action);
+
 struct MpMenuHooks {
+    void (*surface)(MpSurface screen, int row, uint32_t owner) = nullptr;
+    void (*pointer)(uint32_t action) = nullptr;
+    int (*host_mode)(int original) = nullptr;
+
     MpMenuState (*state)() = nullptr;  // (game thread)
     // the choice made in the page: 0 off (close to friends), 1 open together, 2 open free, 3 leave (a guest); applied by
     // the multiplayer code at its next game frame
     void (*choose)(int32_t choice) = nullptr;
+    // the pause page's Reload level (a stuck game, 22/12): this planet loaded again for everyone in the game (the chat's /reload)
+    void (*reload)() = nullptr;
     // the main menu's Multiplayer > Online (G2): host (together, free or independent: the game opened to friends at the first frame
     // in play), or join (the Multiplayer page opened on the title: recent, LAN, code, address), bringing the save `slot`'s
     // player (title_save; -1 a new player); title_single: alone, whatever was chosen before
@@ -73,6 +83,8 @@ struct MpMenuHooks {
     int32_t (*keys_frame)(uint32_t pressed, MpKeysView* out) = nullptr;
     // the Settings page (Online): its title (row -1, `name` alone) and rows 0..2, as keys_open's 1..3, with what each is now
     void (*settings_text)(int32_t row, char* name, char* help) = nullptr;
+    // the Settings page's row 3: Allow Joining by Address (rac-engine online.md 9.34). `set` 0 / 1 chooses, -1 only reads
+    int32_t (*by_address)(int32_t set) = nullptr;
     // the Online page's last row: a game opened from here is on the online list (1: anyone joins) or not (0: friends, with
     // its code). `set` 0 / 1 chooses, -1 only reads; -1 back: no online list here, no row
     int32_t (*listed)(int32_t set) = nullptr;

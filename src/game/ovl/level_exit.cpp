@@ -656,6 +656,10 @@ void exit_to_loading_screen() {
 }
 }  // namespace
 
+// orig: (none) — a level exit between its start and its end (its cards, movies, loading screen and load): the network's
+// going alone waits for it (players_go_alone)
+bool level_exit_busy() { return !g_exit_done && (!g_exit_steps.empty() || g_exit_loops); }
+
 // The level exit up to its loops: the next level's armor (0x13e056: 1 / 2 after the story's
 // points 0x13dd48 / 0x13dd4e or from level 8 / 14 on), the level's sounds, music and bank
 // released, the fog of the hero data cleared, the background black. Leaving the game (next level

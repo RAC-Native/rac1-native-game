@@ -1,9 +1,11 @@
 // The MRP's modern lighting: the sun's cascaded shadow maps (see mrp_lighting.h). Host code, an enhancement: none of it is the game's.
 #include <game/hero/hero.h>
 #include <game/render/mrp_lighting.h>
+#include <rac/look/glsl.h>  // (the occlusion's and the sun's rays' GLSL bodies: the engine's, docs/graphics.md G1)
 #include <game/render/mrp_fx.h>
 #include <game/render/mrp_reflect.h>
 
+#include <game/ovl/frame_stages.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/render/mrp_lod.h>
@@ -71,6 +73,7 @@ int g_ao = env_int("RAC1_AO", 0);
 int g_sun_rays = env_int("RAC1_SUN_RAYS", 0);
 int g_emissive = env_int("RAC1_EMISSIVE", 1);
 int g_surface_detail = std::clamp(env_int("RAC1_SURFACE_DETAIL", 0), 0, 2);
+int g_pixel_light = std::clamp(env_int("RAC1_PIXEL_LIGHT", 0), 0, 1);
 int g_grass = std::clamp(env_int("RAC1_GRASS", 0), 0, 2);
 int g_grass_shells = std::clamp(env_int("RAC1_GRASS_SHELLS", 0), 0, 32);
 float g_grass_distance = [] {
@@ -89,7 +92,12 @@ constexpr int kSsrColUnit = 27, kSsrDepthUnit = 29;  // the materials' High step
 constexpr int kTilesX = 32, kTilesY = 18;  // (the view's clip square cut into tiles: per tile the lights whose sphere reaches it)
 constexpr int kPtShadows = 4;  // the point lights with a shadow at most (the nearest)
 constexpr int kPtRes = 512;    // their cube faces' resolution
-constexpr float kPtNear = 0.3f;  // (an automatic emitter sits on its lamp's surface: the lamp itself not its occluder)
+// Dynamic Shadows: Full (g_point_shadows 2, issue 238), with Per-Pixel Lighting: the still world casts from the lamps too, and the mobys
+// receive the point lights' shadows. One view only: a split screen's views would take each other's kept cubes, Full is On there
+bool lamp_shadows() { return g_point_shadows >= 2 && g_pixel_light != 0 && g_split_views < 2; }
+// the cubes' near plane: an automatic emitter sits on its lamp's surface, the lamp itself not its occluder (with the world casting the
+// lamp's whole head is left out)
+float pt_near() { return lamp_shadows() ? 1.2f : 0.3f; }
 constexpr int kMaxPts = 96;  // the point lights lit per pixel at most (the shaders' arrays): the game's 8, then the automatic emitters
 // how far toward the sun (from a cascade's centre) the casters reach, units: the light box's near plane, the same for the frame's casters
 // and the added ones (no depth clamp: a far caster the camera sees would cast, one it does not would not - its shadow came and went)
@@ -352,6 +360,7 @@ struct State {
     bool refresh[kCascades] = {};
     uint64_t cache_key = 0;  // (the level, the sun, the LOD, the quality: any change empties the caches)
     uint64_t refreshes = 0, frames_cached = 0, built = 0;
+    GLuint ptex_still = 0;            // the lamps' cubes with the still world alone, copied under the mobys
     GLuint ptex = 0;                  // the point lights' cube shadow maps (a cube map array, kPtShadows cubes)
     glm::vec3 cam{0.0f};
     glm::mat4 view_proj{1.0f};  // the view's world -> clip (the point lights' tiles)
@@ -621,6 +630,8 @@ struct VkLighting {
     int stex_res[kCascades] = {};
     vk::GpuImage ptex{};
     VkImageView ptex_faces[6 * kPtShadows] = {};
+    vk::GpuImage ptex_still{};
+    VkImageView ptex_still_faces[6 * kPtShadows] = {};
     vk::GpuImage tiles{};
     uint64_t ubo_gen = 1;
     uint64_t off_gen = 0;
@@ -691,6 +702,7 @@ void vk_lighting_shutdown() {
         }
         for (int i = 0; i < 6 * kPtShadows; ++i) {
             if (g_vk_sh.ptex_faces[i] != VK_NULL_HANDLE) vkDestroyImageView(dev, g_vk_sh.ptex_faces[i], nullptr);
+            if (g_vk_sh.ptex_still_faces[i] != VK_NULL_HANDLE) vkDestroyImageView(dev, g_vk_sh.ptex_still_faces[i], nullptr);
         }
         for (VkPipeline p : {g_vk_sh.ao_pipe, g_vk_sh.blur_pipe, g_vk_sh.blur_sep_h_pipe, g_vk_sh.blur_sep_v_pipe, g_vk_sh.blur_nd_pipe, g_vk_sh.blur_sep_v_nd_pipe,
                              g_vk_sh.mx_pyr_pipe, g_vk_sh.mx_pipe, g_vk_sh.rays_mask_pipe, g_vk_sh.rays_blur_pipe, g_vk_sh.rays_split_pipe, g_vk_sh.rays_add_pipe}) {
@@ -719,6 +731,7 @@ void vk_lighting_shutdown() {
     vk::destroy_image_now(g_vk_sh.tex);
     for (int k = 0; k < kCascades; ++k) vk::destroy_image_now(g_vk_sh.stex[k]);
     vk::destroy_image_now(g_vk_sh.ptex);
+    vk::destroy_image_now(g_vk_sh.ptex_still);
     vk::destroy_image_now(g_vk_sh.tiles);
     vk::destroy_image_now(g_vk_sh.ao_dtex);
     vk::destroy_image_now(g_vk_sh.ao_atex);
@@ -954,7 +967,10 @@ void fit_cascades() {
         C.tex = bias * C.vp;
         C.part = part;
         C.res = cres;
-        C.texel = texel;
+        // (what the receivers are moved by, sh_prepare: a texel, but never less than the near cascade's at 2048 px. At 4096 the move was
+        // too short for the shrubs casting close to the ground: stripes on it)
+        static const float bias_min = std::getenv("RAC1_SHADOW_BIAS_MIN") != nullptr ? static_cast<float>(std::atof(std::getenv("RAC1_SHADOW_BIAS_MIN"))) : 0.018f;  // (testing: the least, in units)
+        C.texel = std::max(texel, bias_min);
         C.range = back + R;
         near_d = far_d * 0.9f;  // (the slices overlap a little: the blend band)
     }
@@ -1051,15 +1067,77 @@ void point_tiles_update() {
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, kTilesX, kTilesY, GL_RGBA_INTEGER, GL_UNSIGNED_INT, m.data());
 }
 
+// orig: (host) (Dynamic Shadows: Full) the lamps' cubes of the still world: drawn once per lamp from casters built for its own
+// sphere (not from what the camera sees), kept while the lamp stays, copied under the mobys every frame. A lamp's entry is its place in
+// `e`, its layers and its casters' view (11 + place). RAC1_PT_CACHE=0: asked and drawn again every frame (testing: the same picture).
+struct LampCubes {
+    struct Entry {
+        glm::vec4 lamp{0.0f};   // position, radius; radius 0: free
+        float dist = 0.0f;      // the camera's distance when drawn (its casters' models are by distance: drawn again when half as far)
+        bool ready = false;     // the still cube holds this lamp's world
+        bool used = false;
+        int waited = 0;         // frames asked for and not built
+    } e[kPtShadows];
+    std::mutex m;               // (`ask` is read on the scene's worker)
+    float ask[kPtShadows][4] = {};
+    int level = -1, lod = -1;
+    uint64_t drawn = 0;
+} g_lamps;
+constexpr int kLampView = 11, kLampWait = 30;
+bool lamp_cache() {
+    static const bool on = std::getenv("RAC1_PT_CACHE") == nullptr || std::atoi(std::getenv("RAC1_PT_CACHE")) != 0;
+    return on;
+}
+// orig: (host) a lamp's entry (-1: none); taken when `take`
+int lamp_entry(const glm::vec4& l, bool take) {
+    for (int j = 0; j < kPtShadows; ++j)
+        if (g_lamps.e[j].lamp.w > 0.0f && g_lamps.e[j].lamp == l) return j;
+    if (!take) return -1;
+    for (int j = 0; j < kPtShadows; ++j)
+        if (!(g_lamps.e[j].lamp.w > 0.0f)) {
+            g_lamps.e[j] = {};
+            g_lamps.e[j].lamp = l;
+            return j;
+        }
+    return -1;
+}
+// orig: (host) the still cubes made: a cube map array as the live one's
+void lamp_cubes_make() {
+    if (vk::is_active()) {
+        if (g_vk_sh.ptex_still.image != VK_NULL_HANDLE) return;
+        vk::create_image(kPtRes, kPtRes, VK_FORMAT_D32_SFLOAT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_DEPTH_BIT,
+                         g_vk_sh.ptex_still, 6 * kPtShadows, VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT, VK_IMAGE_VIEW_TYPE_CUBE_ARRAY);
+        for (int l = 0; l < 6 * kPtShadows; ++l) {
+            VkImageViewCreateInfo vci{};
+            vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+            vci.image = g_vk_sh.ptex_still.image;
+            vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
+            vci.format = VK_FORMAT_D32_SFLOAT;
+            vci.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, static_cast<uint32_t>(l), 1};
+            vkCreateImageView(vk::device(), &vci, nullptr, &g_vk_sh.ptex_still_faces[l]);
+        }
+        for (auto& e : g_lamps.e) e.ready = false;
+    } else if (g_sh.ptex_still == 0) {
+        glGenTextures(1, &g_sh.ptex_still);
+        rac1::prof::gl_track_n(rac1::prof::kGlTexture, 1, &g_sh.ptex_still, "Shadows: point cubes");
+        glBindTexture(kGlCubeMapArray, g_sh.ptex_still);
+        glTexImage3D(kGlCubeMapArray, 0, GL_DEPTH_COMPONENT32F, kPtRes, kPtRes, 6 * kPtShadows, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+        glTexParameteri(kGlCubeMapArray, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(kGlCubeMapArray, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glBindTexture(kGlCubeMapArray, 0);
+        for (auto& e : g_lamps.e) e.ready = false;
+    }
+}
+
 // orig: (host) the point lights' shadows: the nearest lit ones (up to kPtShadows, within the cascades' reach) each drawn into a
-// cube of depth maps (6 views of 90 degrees from the light, near kPtNear, far its radius) with the frame's casters, world and mobys;
+// cube of depth maps (6 views of 90 degrees from the light, near pt_near(), far its radius) with the frame's casters, world and mobys;
 // the light's pt_col.w names its cube (the fragment shader's sh_points compares against it). The shadow pass's framebuffer bound.
 void point_shadows_pass() {
     if (g_point_shadows == 0 || g_lighting_original != 0 || g_modern_points == 0 || g_sh.npts == 0) return;  // (Lighting: Original: none)
     if (vk::is_active()) {
         if (g_vk_sh.ptex.image == VK_NULL_HANDLE) {
             vk::create_image(kPtRes, kPtRes, VK_FORMAT_D32_SFLOAT,
-                             VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                             VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                              VK_IMAGE_ASPECT_DEPTH_BIT, g_vk_sh.ptex, 6 * kPtShadows,
                              VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT, VK_IMAGE_VIEW_TYPE_CUBE_ARRAY);
             VkDevice dev = vk::device();
@@ -1115,6 +1193,12 @@ void point_shadows_pass() {
     static Fading fade[kPtShadows];
     static int nfade = 0;
     constexpr float kStep = 0.125f;  // (8 frames in, 8 out)
+    const bool lamps = lamp_shadows();
+    auto lamp_ready = [](const glm::vec3& q) {
+        for (const auto& e : g_lamps.e)
+            if (e.lamp.w > 0.0f && glm::vec3(e.lamp) == q) return e.ready || e.waited >= kLampWait;
+        return false;
+    };
     if (g_auto_lights != 0) {
         // the wanted: the emitters with a moby part within their reach, by the part's distance over the reach
         std::pair<float, int> want[kMaxPts];
@@ -1138,7 +1222,8 @@ void point_shadows_pass() {
         for (int j = 0; j < nfade; ++j) {
             bool wanted = false;
             for (int w = 0; w < nwant; ++w) wanted = wanted || glm::vec3(g_sh.pt_pos[want[w].second]) == fade[j].pos;
-            fade[j].k = std::clamp(fade[j].k + (wanted ? kStep : -kStep), 0.0f, 1.0f);
+            const bool hold = wanted && lamps && fade[j].k <= kStep && !lamp_ready(fade[j].pos);  // (its still world on its way: no shadow yet)
+            if (!hold) fade[j].k = std::clamp(fade[j].k + (wanted ? kStep : -kStep), 0.0f, 1.0f);
             if (fade[j].k > 0.0f && find(fade[j].pos) >= 0) fade[kept++] = fade[j];
         }
         nfade = std::min(kept, room);  // (a game light taking a cube: the weakest dropped)
@@ -1153,6 +1238,128 @@ void point_shadows_pass() {
         nfade = 0;
     }
     int cube = 0;
+    // the faces the camera can see (their 90-degree pyramid, apex the light, not outside one plane of the view)
+    auto face_seen = [&](const glm::vec3& lp, float r, int f) {
+        const glm::vec3 right = glm::cross(dirs[f], ups[f]);
+        const glm::vec4 c[5] = {g_sh.view_proj * glm::vec4(lp, 1.0f),
+                                g_sh.view_proj * glm::vec4(lp + r * (dirs[f] - right - ups[f]), 1.0f),
+                                g_sh.view_proj * glm::vec4(lp + r * (dirs[f] + right - ups[f]), 1.0f),
+                                g_sh.view_proj * glm::vec4(lp + r * (dirs[f] - right + ups[f]), 1.0f),
+                                g_sh.view_proj * glm::vec4(lp + r * (dirs[f] + right + ups[f]), 1.0f)};
+        for (int a = 0; a < 3; ++a) {
+            int lo = 0, hi = 0;
+            for (const glm::vec4& v : c) {
+                lo += v[a] < -v.w ? 1 : 0;
+                hi += v[a] > v.w ? 1 : 0;
+            }
+            if (lo == 5 || hi == 5) return false;
+        }
+        return true;
+    };
+    int entry_of[kPtShadows];
+    std::fill(std::begin(entry_of), std::end(entry_of), -1);
+    if (lamps) {
+        lamp_cubes_make();
+        const int level = static_cast<int>(draw_lw(0x0015ed84));
+        if (level != g_lamps.level || g_mrp_lod != g_lamps.lod) {  // (another level, or the casters' models changed)
+            for (auto& e : g_lamps.e) e = {};
+            g_lamps.level = level;
+            g_lamps.lod = g_mrp_lod;
+        }
+        for (auto& e : g_lamps.e) e.used = false;
+        for (int pi = 0; pi < npick; ++pi)
+            if (g_sh.pt_slot[pick[pi]] < 0 && (entry_of[pi] = lamp_entry(g_sh.pt_pos[pick[pi]], false)) >= 0) g_lamps.e[entry_of[pi]].used = true;
+        for (auto& e : g_lamps.e)
+            if (!e.used) e = {};
+        for (int pi = 0; pi < npick; ++pi)
+            if (g_sh.pt_slot[pick[pi]] < 0 && entry_of[pi] < 0) entry_of[pi] = lamp_entry(g_sh.pt_pos[pick[pi]], true);
+        if (!vk::is_active()) {
+            glViewport(0, 0, kPtRes, kPtRes);
+            glDepthMask(GL_TRUE);
+            glEnable(GL_DEPTH_TEST);
+            glDepthFunc(GL_LESS);
+        }
+        float ask[kPtShadows][4] = {};
+        for (int j = 0; j < kPtShadows; ++j) {
+            LampCubes::Entry& e = g_lamps.e[j];
+            if (!(e.lamp.w > 0.0f)) continue;
+            const glm::vec3 lp(e.lamp);
+            const float dist = glm::length(lp - g_sh.cam);
+            const float* built = mrp_world_lamp_built(j);
+            const bool here = built[0] == e.lamp.x && built[1] == e.lamp.y && built[2] == e.lamp.z && built[3] == e.lamp.w;
+            const bool nearer = e.ready && dist < 0.5f * e.dist && e.dist > 10.0f;
+            if (here && (!e.ready || nearer || !lamp_cache())) {
+                const glm::mat4 proj = glm::perspective(glm::radians(90.0f), 1.0f, pt_near(), e.lamp.w);
+                if (vk::is_active()) vk::transition_image(vk::cmd(), g_vk_sh.ptex_still, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+                for (int f = 0; f < 6; ++f) {
+                    if (vk::is_active()) {
+                        vk::RenderTarget rt{};
+                        rt.depth_view = g_vk_sh.ptex_still_faces[6 * j + f];
+                        rt.depth_format = VK_FORMAT_D32_SFLOAT;
+                        rt.width = rt.height = kPtRes;
+                        vk::set_viewport(0, 0, kPtRes, kPtRes);
+                        vk::set_scissor(false);
+                        vk::push_target(rt, false, nullptr, true, 1.0f, false, 0);
+                    } else {
+                        glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, g_sh.ptex_still, 0, 6 * j + f);
+                        glClear(GL_DEPTH_BUFFER_BIT);
+                    }
+                    const glm::mat4 vp = proj * glm::lookAt(lp, lp + dirs[f], ups[f]);
+                    mrp_world_draw_casters(glm::value_ptr(vp), kLampView + j);
+                    if (vk::is_active()) vk::pop_target();
+                }
+                e.ready = true;
+                e.dist = dist;
+                e.waited = 0;
+                ++g_lamps.drawn;
+            } else if (!e.ready) {
+                ++e.waited;
+            }
+            if (!e.ready || nearer || !lamp_cache())
+                for (int k = 0; k < 4; ++k) ask[j][k] = e.lamp[k];
+        }
+        {
+            const std::lock_guard<std::mutex> lock(g_lamps.m);
+            std::memcpy(g_lamps.ask, ask, sizeof ask);
+        }
+        // the still cubes copied into the live ones (the faces seen)
+        using PfnCopy = void(APIENTRYP)(GLuint, GLenum, GLint, GLint, GLint, GLint, GLuint, GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei);
+        static const PfnCopy copy = reinterpret_cast<PfnCopy>(glfwGetProcAddress("glCopyImageSubData"));
+        VkImageCopy ics[6 * kPtShadows];
+        uint32_t nics = 0;
+        int at = 0;
+        for (int pi = 0; pi < npick; ++pi) {
+            const glm::vec4& l = g_sh.pt_pos[pick[pi]];
+            if (glm::length(glm::vec3(l) - g_sh.cam) - l.w > g_sh.splits[1]) continue;  // (as below: no cube)
+            const int j = entry_of[pi];
+            if (j >= 0 && g_lamps.e[j].ready)
+                for (int f = 0; f < 6; ++f) {
+                    if (!face_seen(glm::vec3(l), l.w, f)) continue;
+                    if (!vk::is_active()) {
+                        if (copy != nullptr) copy(g_sh.ptex_still, kGlCubeMapArray, 0, 0, 0, 6 * j + f, g_sh.ptex, kGlCubeMapArray, 0, 0, 0, 6 * at + f, kPtRes, kPtRes, 1);
+                        continue;
+                    }
+                    VkImageCopy& ic = ics[nics++];
+                    ic = VkImageCopy{};
+                    ic.srcSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, static_cast<uint32_t>(6 * j + f), 1};
+                    ic.dstSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, static_cast<uint32_t>(6 * at + f), 1};
+                    ic.extent = {static_cast<uint32_t>(kPtRes), static_cast<uint32_t>(kPtRes), 1};
+                }
+            ++at;
+        }
+        if (nics > 0) {
+            vk::end_rendering();
+            vk::transition_image(vk::cmd(), g_vk_sh.ptex_still, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+            vk::transition_image(vk::cmd(), g_vk_sh.ptex, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+            vkCmdCopyImage(vk::cmd(), g_vk_sh.ptex_still.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, g_vk_sh.ptex.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, nics, ics);
+        }
+        static const bool trace = std::getenv("RAC1_LIGHTS_TRACE") != nullptr;
+        static uint64_t said = 0;
+        if (trace && g_lamps.drawn != said) {
+            said = g_lamps.drawn;
+            std::printf("[lamps] frame %llu: %llu still cubes drawn so far, %d lamps\n", static_cast<unsigned long long>(g_sh.frame), static_cast<unsigned long long>(said), npick - game_cubes);
+        }
+    }
     if (!vk::is_active()) {
         glViewport(0, 0, kPtRes, kPtRes);
         glDepthMask(GL_TRUE);
@@ -1166,8 +1373,10 @@ void point_shadows_pass() {
         const glm::vec3 lp(g_sh.pt_pos[i]);
         const float r = g_sh.pt_pos[i].w;
         if (glm::length(lp - g_sh.cam) - r > g_sh.splits[1]) continue;  // (beyond the middle cascade: not worth a cube)
-        const glm::mat4 proj = glm::perspective(glm::radians(90.0f), 1.0f, kPtNear, r);
+        const glm::mat4 proj = glm::perspective(glm::radians(90.0f), 1.0f, pt_near(), r);
         for (int f = 0; f < 6; ++f) {
+            const bool seen = face_seen(lp, r, f);
+            const bool still = entry_of[pi] >= 0 && g_lamps.e[entry_of[pi]].ready && seen;  // (copied: the mobys over it)
             if (vk::is_active()) {
                 vk::RenderTarget rt{};
                 rt.depth_view = g_vk_sh.ptex_faces[6 * cube + f];
@@ -1176,29 +1385,12 @@ void point_shadows_pass() {
                 rt.height = kPtRes;
                 vk::set_viewport(0, 0, kPtRes, kPtRes);
                 vk::set_scissor(false);
-                vk::push_target(rt, false, nullptr, true, 1.0f, false, 0);
+                vk::push_target(rt, false, nullptr, !still, 1.0f, false, 0);
             } else {
                 glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, g_sh.ptex, 0, 6 * cube + f);
-                glClear(GL_DEPTH_BUFFER_BIT);
+                if (!still) glClear(GL_DEPTH_BUFFER_BIT);
             }
-            // cull faces whose 90-degree pyramid (apex lp, base corners at distance r) lies outside a camera frustum plane
-            const glm::vec3 right = glm::cross(dirs[f], ups[f]);
-            glm::vec4 c[5];
-            c[0] = g_sh.view_proj * glm::vec4(lp, 1.0f);
-            c[1] = g_sh.view_proj * glm::vec4(lp + r * (dirs[f] - right - ups[f]), 1.0f);
-            c[2] = g_sh.view_proj * glm::vec4(lp + r * (dirs[f] + right - ups[f]), 1.0f);
-            c[3] = g_sh.view_proj * glm::vec4(lp + r * (dirs[f] - right + ups[f]), 1.0f);
-            c[4] = g_sh.view_proj * glm::vec4(lp + r * (dirs[f] + right + ups[f]), 1.0f);
-            int out_l = 0, out_r = 0, out_b = 0, out_t = 0, out_n = 0, out_f = 0;
-            for (int v = 0; v < 5; ++v) {
-                out_l += c[v].x < -c[v].w ? 1 : 0;
-                out_r += c[v].x >  c[v].w ? 1 : 0;
-                out_b += c[v].y < -c[v].w ? 1 : 0;
-                out_t += c[v].y >  c[v].w ? 1 : 0;
-                out_n += c[v].z < -c[v].w ? 1 : 0;
-                out_f += c[v].z >  c[v].w ? 1 : 0;
-            }
-            if (!(out_l == 5 || out_r == 5 || out_b == 5 || out_t == 5 || out_n == 5 || out_f == 5)) {
+            if (seen) {
                 const glm::mat4 vp = proj * glm::lookAt(lp, lp + dirs[f], ups[f]);
                 if (g_sh.pt_slot[i] >= 0) mrp_world_draw_casters(glm::value_ptr(vp), 3 + g_sh.pt_slot[i]);
                 mrp_moby_draw_casters(glm::value_ptr(vp), glm::value_ptr(g_sh.pt_pos[i]));
@@ -1268,225 +1460,35 @@ void main() {
     gl_Position = vec4(p, 0.0, 1.0);
 }
 )";
-const char* kAoFs = R"(#version 460 core
+const std::string kAoFs_s = std::string(R"(#version 460 core
 in vec2 vUv;
 uniform sampler2D uDepth;
 uniform mat4 uInvVP, uVP;
 uniform vec3 uCam;
 uniform vec4 uParam;  // radius (units), strength, bias, mode (1=SSAO, 2=SSAO+, 3=HBAO, 4=GTAO)
 out float FragAo;
-vec3 world(vec2 uv, float d) {
-    vec4 p = uInvVP * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
-    return p.xyz / p.w;
-}
-void main() {
-    float d = texture(uDepth, vUv).r;
-    vec3 P = world(vUv, d);
-    vec3 dPdx = dFdx(P), dPdy = dFdy(P);  // (before any return: derivatives in non-uniform control flow are undefined)
-    if (d >= 1.0) { FragAo = 1.0; return; }
-    int mode = int(uParam.w + 0.5);
-    vec3 N;
-    if (mode <= 1) {
-        N = cross(dPdx, dPdy);
-    } else {
-        vec2 texel = 1.0 / vec2(textureSize(uDepth, 0));
-        float dr = texture(uDepth, vUv + vec2(texel.x, 0.0)).r;
-        float dl = texture(uDepth, vUv - vec2(texel.x, 0.0)).r;
-        float du = texture(uDepth, vUv + vec2(0.0, texel.y)).r;
-        float dd = texture(uDepth, vUv - vec2(0.0, texel.y)).r;
-        vec3 dPx = (abs(dr - d) < abs(d - dl) && dr < 1.0) ? (world(vUv + vec2(texel.x, 0.0), dr) - P)
-                                                            : (dl < 1.0 ? (P - world(vUv - vec2(texel.x, 0.0), dl)) : dPdx);
-        vec3 dPy = (abs(du - d) < abs(d - dd) && du < 1.0) ? (world(vUv + vec2(0.0, texel.y), du) - P)
-                                                            : (dd < 1.0 ? (P - world(vUv - vec2(0.0, texel.y), dd)) : dPdy);
-        N = cross(dPx, dPy);
-    }
-    if (dot(N, N) < 1e-12) { FragAo = 1.0; return; }
-    N = normalize(N);
-    vec3 V = uCam - P;
-    float vlen = length(V);
-    V /= max(vlen, 1e-5);
-    if (dot(N, V) < 0.0) N = -N;
-    float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-    float noise2 = fract(52.9829189 * fract(dot(gl_FragCoord.xy + vec2(17.0, 31.0), vec2(0.06711056, 0.00583715))));
-    vec3 t = normalize(abs(N.z) < 0.9 ? cross(N, vec3(0.0, 0.0, 1.0)) : cross(N, vec3(1.0, 0.0, 0.0)));
-    vec3 b = cross(N, t);
-    float R = uParam.x;
-    {  // (the reach capped on the screen: a surface near the camera looks no further than 4 % of the view's height - the taps
-       // far apart on the screen were most of the cost, for an occlusion that hardly changes)
-        vec4 c0 = uVP * vec4(P, 1.0), c1 = uVP * vec4(P + b * R, 1.0);
-        if (c0.w > 0.0 && c1.w > 0.0) {
-            float px = length(c1.xy / c1.w - c0.xy / c0.w) * 0.5;
-            if (px > 0.04) R *= 0.04 / px;
-        }
-    }
-    float invR2 = 1.0 / max(R * R, 1e-4);
-
-    if (mode <= 2) {
-        float a = 6.2831853 * noise;
-        vec3 T = t * cos(a) + b * sin(a), B = cross(N, T);
-        float occ = 0.0;
-        const int K = 12;
-        for (int i = 0; i < K; ++i) {
-            float fi = (float(i) + 0.5) / float(K);
-            float z = sqrt(1.0 - fi);
-            float r = sqrt(fi), ph = float(i) * 2.3999632;
-            vec3 h = T * (r * cos(ph)) + B * (r * sin(ph)) + N * z;
-            float s = mix(0.15, 1.0, fi * fi) * R;
-            vec3 S = P + N * uParam.z + h * s;
-            vec4 c = uVP * vec4(S, 1.0);
-            if (c.w <= 0.0) continue;
-            vec2 suv = c.xy / c.w * 0.5 + 0.5;
-            if (any(lessThan(suv, vec2(0.0))) || any(greaterThan(suv, vec2(1.0)))) continue;
-            float sd = texture(uDepth, suv).r;
-            float zs = c.z / c.w * 0.5 + 0.5;
-            if (sd < zs - 0.00002) {
-                float dist = length(world(suv, sd) - S);
-                occ += smoothstep(0.0, 1.0, R * 1.5 / max(dist, 1e-3) - 0.5);
-            }
-        }
-        FragAo = 1.0 - uParam.y * occ / float(K);
-        return;
-    }
-
-    if (mode == 3) {
-        // HBAO: 4 directions x 3 steps (12 taps), horizon angle sin(h) with quadratic distance attenuation
-        const int D = 4, S = 3;
-        float occ = 0.0;
-        for (int d_i = 0; d_i < D; ++d_i) {
-            float phi = (float(d_i) + noise) * (6.2831853 / float(D));
-            vec3 dir = t * cos(phi) + b * sin(phi);
-            float max_sin_h = 0.12;
-            float best_att = 0.0;
-            for (int s_i = 1; s_i <= S; ++s_i) {
-                float frac_r = (float(s_i) - 0.5 + 0.5 * noise2) / float(S);
-                vec3 Q = P + N * uParam.z + dir * (frac_r * R);
-                vec4 c = uVP * vec4(Q, 1.0);
-                if (c.w <= 0.0) continue;
-                vec2 suv = c.xy / c.w * 0.5 + 0.5;
-                if (any(lessThan(suv, vec2(0.0))) || any(greaterThan(suv, vec2(1.0)))) continue;
-                float sd = texture(uDepth, suv).r;
-                if (sd >= 1.0) continue;
-                vec3 H = world(suv, sd) - P;
-                float d2 = dot(H, H);
-                if (d2 < 1e-5 || d2 > R * R * 1.44) continue;
-                float sin_h = dot(H, N) * inversesqrt(d2);
-                if (sin_h > max_sin_h) {
-                    float att = clamp(1.0 - d2 * invR2, 0.0, 1.0);
-                    best_att += (sin_h - max_sin_h) * att;
-                    max_sin_h = sin_h;
-                }
-            }
-            occ += clamp(best_att, 0.0, 1.0);
-        }
-        FragAo = clamp(1.0 - uParam.y * 1.25 * (occ / float(D)), 0.0, 1.0);
-        return;
-    }
-
-    // GTAO (mode 4 & 5): 3 slice directions x 2 sides x 3 steps (18 taps), cosine-weighted horizon integral
-    const int D = 3, S = 3;
-    float vis = 0.0;
-    for (int d_i = 0; d_i < D; ++d_i) {
-        float phi = (float(d_i) + noise) * (3.14159265 / float(D));
-        vec3 dir = t * cos(phi) + b * sin(phi);
-        float h1 = -1.0, h2 = -1.0;
-        for (int s_i = 1; s_i <= S; ++s_i) {
-            float step_r = ((float(s_i) - 0.5 + 0.5 * noise2) / float(S)) * R;
-            vec4 cp = uVP * vec4(P + N * uParam.z + dir * step_r, 1.0);
-            if (cp.w > 0.0) {
-                vec2 uvp = cp.xy / cp.w * 0.5 + 0.5;
-                if (all(greaterThanEqual(uvp, vec2(0.0))) && all(lessThanEqual(uvp, vec2(1.0)))) {
-                    float sdp = texture(uDepth, uvp).r;
-                    if (sdp < 1.0) {
-                        vec3 Hp = world(uvp, sdp) - P;
-                        float d2 = dot(Hp, Hp);
-                        if (d2 > 1e-5) {
-                            float c_h = dot(Hp, N) * inversesqrt(d2);
-                            float falloff = clamp(1.0 - d2 * invR2, 0.0, 1.0);
-                            h1 = max(h1, mix(-1.0, c_h, falloff));
-                        }
-                    }
-                }
-            }
-            vec4 cn = uVP * vec4(P + N * uParam.z - dir * step_r, 1.0);
-            if (cn.w > 0.0) {
-                vec2 uvn = cn.xy / cn.w * 0.5 + 0.5;
-                if (all(greaterThanEqual(uvn, vec2(0.0))) && all(lessThanEqual(uvn, vec2(1.0)))) {
-                    float sdn = texture(uDepth, uvn).r;
-                    if (sdn < 1.0) {
-                        vec3 Hn = world(uvn, sdn) - P;
-                        float d2 = dot(Hn, Hn);
-                        if (d2 > 1e-5) {
-                            float c_h = dot(Hn, N) * inversesqrt(d2);
-                            float falloff = clamp(1.0 - d2 * invR2, 0.0, 1.0);
-                            h2 = max(h2, mix(-1.0, c_h, falloff));
-                        }
-                    }
-                }
-            }
-        }
-        // (h: the sine of each side's horizon's elevation over the surface's plane; the cosine-weighted share of a side's quarter
-        // circle above its horizon is 1 - sin(elevation): a free side 1, a wall up to the normal 0)
-        float slice_vis = 0.5 * ((1.0 - max(h1, 0.0)) + (1.0 - max(h2, 0.0)));
-        vis += clamp(slice_vis, 0.0, 1.0);
-    }
-    vis /= float(D);
-    // Multi-bounce approximation (Jimenez et al. 2016)
-    float mb = vis / (vis * 0.6 + 0.4);
-    FragAo = clamp(mix(1.0, mix(vis, mb, 0.35), uParam.y * 1.15), 0.0, 1.0);
-}
-)";
-const char* kAoBlurFs = R"(#version 460 core
+)") + rac::look::glsl::kAoBody;
+const char* kAoFs = kAoFs_s.c_str();
+const std::string kAoBlurFs_s = std::string(R"(#version 460 core
 in vec2 vUv;
 uniform sampler2D uAo, uDepth;
 uniform vec2 uTexel;
 uniform usampler2D uStencil;  // (the depth's stencil: bit 0 the mobys' pixels, mrp_lighting_ao_moby_mark)
 uniform float uMoby;          // (the share of the occlusion the mobys' pixels keep; 1: all, the stencil not read)
 out vec4 FragColor;
-void main() {
-    float d0 = texture(uDepth, vUv).r;
-    if (d0 >= 1.0) discard;
-    float sum = 0.0, w = 0.0;
-    for (int y = -2; y <= 2; ++y)
-        for (int x = -2; x <= 2; ++x) {
-            vec2 uv = vUv + vec2(x, y) * uTexel;
-            float d = texture(uDepth, uv).r;
-            float k = abs(d - d0) < 0.0005 ? 1.0 : 0.0;
-            sum += texture(uAo, uv).r * k;
-            w += k;
-        }
-    float ao = w > 0.0 ? sum / w : 1.0;
-    float k = 1.0;
-    if (uMoby < 1.0 && (texture(uStencil, vUv).r & 1u) != 0u) k = uMoby;
-    FragColor = vec4(vec3(mix(1.0, ao, k)), 1.0);
-}
-)";
-const char* kAoBlurSepFs = R"(#version 460 core
+#define RAC_LOOK_STENCIL_UV vUv
+)") + rac::look::glsl::kAoBlurBody;
+const char* kAoBlurFs = kAoBlurFs_s.c_str();
+const std::string kAoBlurSepFs_s = std::string(R"(#version 460 core
 in vec2 vUv;
 uniform sampler2D uAo, uDepth;
 uniform vec2 uTexel;
 uniform usampler2D uStencil;  // (the depth's stencil: bit 0 the mobys' pixels, mrp_lighting_ao_moby_mark)
 uniform float uMoby;          // (the share of the occlusion the mobys' pixels keep; 1: all, the stencil not read)
 out vec4 FragColor;
-void main() {
-    float d0 = texture(uDepth, vUv).r;
-    if (d0 >= 1.0) { FragColor = vec4(1.0); return; }
-    const float gw[5] = float[5](0.227027, 0.1945946, 0.1216216, 0.054054, 0.016216);
-    float sum = texture(uAo, vUv).r * gw[0], w = gw[0];
-    for (int i = 1; i <= 4; ++i) {
-        vec2 off = uTexel * float(i);
-        vec2 uv1 = vUv + off, uv2 = vUv - off;
-        float d1 = texture(uDepth, uv1).r, d2 = texture(uDepth, uv2).r;
-        float k1 = gw[i] * exp(-abs(d1 - d0) * 3500.0);
-        float k2 = gw[i] * exp(-abs(d2 - d0) * 3500.0);
-        sum += texture(uAo, uv1).r * k1 + texture(uAo, uv2).r * k2;
-        w += k1 + k2;
-    }
-    float ao = w > 1e-5 ? sum / w : 1.0;
-    float k = 1.0;
-    if (uMoby < 1.0 && (texture(uStencil, vUv).r & 1u) != 0u) k = uMoby;
-    FragColor = vec4(vec3(mix(1.0, ao, k)), 1.0);
-}
-)";
+#define RAC_LOOK_STENCIL_UV vUv
+)") + rac::look::glsl::kAoBlurSepBody;
+const char* kAoBlurSepFs = kAoBlurSepFs_s.c_str();
 // MXAO (Options > Graphics > Ambient Occlusion "MXAO", "MXAO 1/2"): written for this game from the published idea (no shader of
 // another project used). Per pixel of the occlusion's size (its "level 0") the face's normal and its distance from the camera, both
 // from the depth; a pyramid of their averages over 2 x 2, 4 x 4 ... (levels 1 to 4, RGBA16F); then the occlusion: a smooth normal
@@ -1506,177 +1508,12 @@ uniform vec4 uParam;   // radius (units), strength, bias (the cosine a tap must 
 uniform vec4 uParam2;  // the bounce (0 to 1), the pyramid's last level, level 0's texel (1 / width, 1 / height)
 uniform vec4 uLin;     // a ray's length to a depth d: 1 / (y + x * (d - 1)); zw level 0's size (width, height)
 )";
-const char* kMxaoCommon = R"(
-// the camera's rays: the ray through a point of the view affine on the screen, scaled so that the view's centre has length 1 - a
-// point is the eye + ray * t, t its depth along the view's axis in those units (mxao_rays: from the inverted view-projection)
-vec3 ray(vec2 uv) { return uR0.xyz + uv.x * uRx.xyz + uv.y * uRy.xyz; }
-// t from the depth: its inverse is affine in the depth (a perspective), taken from the far plane's (no cancellation near it)
-float ray_t(float d) { return 1.0 / max(uLin.y + uLin.x * (d - 1.0), 1e-7); }
-// the depth's view in texels (Vulkan: its place in a bigger image, uDMap), its texel, and its texels per pixel of level 0
-vec2 g_dsz, g_dtx, g_dpp;
-void depth_init() {
-    g_dsz = vec2(textureSize(uDepth, 0));
-    g_dtx = 1.0 / g_dsz;
-    g_dpp = g_dsz / uLin.zw;
-}
-// level 0's pixel p: the depth's texel under its centre (at half resolution the pixel's centre is a corner of four: the first of
-// them, as the rasterizer's interpolated coordinate mostly gave the earlier passes) - its depth,
-// its four neighbours' (two gathers: the texel and the ones after it, the ones before it and the texel), its uv and its point P
-// from the eye
-struct L0 { vec2 uv; float d, dr, dl, du, dd; vec3 P; };
-L0 l0_read(vec2 p) {
-    L0 s;
-    vec2 c = floor((p + 0.5) * g_dpp - 0.25);
-    vec4 g1 = textureGather(uDepth, (c + 1.0) * g_dtx), g0 = textureGather(uDepth, c * g_dtx);
-    s.d = g1.w;
-    s.dr = g1.z;
-    s.du = g1.x;
-    s.dl = g0.x;
-    s.dd = g0.z;
-    s.uv = (c + 0.5) * g_dtx;
-    s.P = ray(s.uv) * ray_t(s.d);
-    return s;
-}
-// (level 0 as RGBA16F kept it: the averages and the occlusion see the same values as from a texture)
-vec4 q16(vec4 v) { return vec4(unpackHalf2x16(packHalf2x16(v.xy)), unpackHalf2x16(packHalf2x16(v.zw))); }
-float q16(float x) { return unpackHalf2x16(packHalf2x16(vec2(x, 0.0))).x; }
-// level 0's normal and distance: the face's normal from the depth, per axis the neighbour with the smaller depth step (as SSAO+: no
-// false ridges at silhouettes; fdx / fdy the step to the pixel beside when both neighbours are sky), toward the camera. The sky and
-// a degenerate face: no normal, far away
-vec4 face(L0 s, vec3 fdx, vec3 fdy) {
-    if (s.d >= 1.0) return vec4(0.0, 0.0, 0.0, 60000.0);
-    vec2 tx = g_dtx, uv = s.uv;
-    float d = s.d;
-    // (per axis the side taken first, then its one point: the step toward it, turned to point along the axis)
-    bool r = abs(s.dr - d) < abs(d - s.dl) && s.dr < 1.0, u = abs(s.du - d) < abs(d - s.dd) && s.du < 1.0;
-    float sx = r ? 1.0 : -1.0, sy = u ? 1.0 : -1.0, nx = r ? s.dr : s.dl, ny = u ? s.du : s.dd;
-    vec3 dPx = nx < 1.0 ? (ray(uv + vec2(sx * tx.x, 0.0)) * ray_t(nx) - s.P) * sx : fdx;
-    vec3 dPy = ny < 1.0 ? (ray(uv + vec2(0.0, sy * tx.y)) * ray_t(ny) - s.P) * sy : fdy;
-    vec3 N = cross(dPx, dPy);
-    if (dot(N, N) < 1e-12) return vec4(0.0, 0.0, 0.0, 60000.0);
-    N = normalize(N);
-    if (dot(N, ray(uv)) > 0.0) N = -N;  // (toward the camera)
-    return vec4(N, ray_t(d));
-}
-)";
+const char* kMxaoCommon = rac::look::glsl::kMxaoCommon;
 // the pyramid's level 1 (its texel the average of level 0's 2 x 2, the four computed here; levels 2 to 4 its mips)
-const char* kMxaoPyrBody = R"(
-out vec4 FragPyr;
-void main() {
-    depth_init();
-    vec2 p = floor(vUv * floor(uLin.zw * 0.5)) * 2.0;  // (level 0's first pixel of the four)
-    L0 s[4];
-    for (int i = 0; i < 4; ++i) s[i] = l0_read(p + vec2(i & 1, i >> 1));
-    // (the steps to the pixel beside, as a fragment's derivatives within its 2 x 2: the four are one)
-    vec3 fdx0 = s[1].P - s[0].P, fdx1 = s[3].P - s[2].P, fdy0 = s[2].P - s[0].P, fdy1 = s[3].P - s[1].P;
-    FragPyr = (q16(face(s[0], fdx0, fdy0)) + q16(face(s[1], fdx0, fdy1)) + q16(face(s[2], fdx1, fdy0)) + q16(face(s[3], fdx1, fdy1))) * 0.25;
-}
-)";
-const char* kMxaoBody = R"(
-out float FragAo;
-// level 0's distance from a depth (as its texture held it), and bilinear at uv (as a texture's tap): at full resolution the four
-// depths one gather, at half resolution four texels apart
-float l0_dist(float d) { return d >= 1.0 ? 60000.0 : q16(ray_t(d)); }
-float l0_dist_at(vec2 uv) {
-    vec2 f = uv * uLin.zw - 0.5, i0 = floor(f), fr = f - i0;
-    vec4 g;
-    if (g_dpp.x == 1.0 && g_dpp.y == 1.0) {
-        g = textureGather(uDepth, (i0 + 1.0) * g_dtx);
-    } else {
-        vec2 hi = uLin.zw - 1.0, a = clamp(i0, vec2(0.0), hi), b = clamp(i0 + 1.0, vec2(0.0), hi);
-        a = (floor((a + 0.5) * g_dpp - 0.25) + 0.5) * g_dtx;
-        b = (floor((b + 0.5) * g_dpp - 0.25) + 0.5) * g_dtx;
-        g = vec4(texture(uDepth, vec2(a.x, b.y)).r, texture(uDepth, b).r, texture(uDepth, vec2(b.x, a.y)).r, texture(uDepth, a).r);
-    }
-    return mix(mix(l0_dist(g.w), l0_dist(g.z), fr.x), mix(l0_dist(g.x), l0_dist(g.y), fr.x), fr.y);
-}
-#define uBias (uParam.z)
-void main() {
-    depth_init();
-    // this pixel's level 0: the face's normal and its distance
-    L0 s0 = l0_read(floor(vUv * uLin.zw));
-    vec3 fdx = dFdx(s0.P), fdy = dFdy(s0.P);  // (before any return: derivatives in non-uniform control flow are undefined)
-    vec4 c0 = q16(face(s0, fdx, fdy));
-    float dist = c0.a;
-    if (dist > 50000.0 || dot(c0.rgb, c0.rgb) < 0.25) { FragAo = 1.0; return; }
-    vec3 Nf = normalize(c0.rgb);  // (the face's own normal)
-    vec3 dir0 = ray(vUv);
-    vec3 P = dir0 * dist;  // (from the eye)
-    dir0 = normalize(dir0);
-    float R = uParam.x * mix(1.0, 2.0, clamp(dist / 120.0, 0.0, 1.0));  // (the reach in world units, wider far away)
-    vec2 tx = uParam2.zw;  // (one texel of level 0)
-
-    // the reach on the screen, in pixels of level 0 (capped: 12 % of the view's height)
-    vec3 side = normalize(cross(dir0, abs(dir0.z) < 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0)));
-    vec3 Pw = uEye.xyz + P;
-    vec4 a0 = uVP * vec4(Pw, 1.0), a1 = a0 + uVP * vec4(side * R, 0.0);
-    float rpx = a1.w > 0.0 ? length((a1.xy / a1.w - a0.xy / a0.w) * 0.5 / tx) : 0.0;
-    rpx = min(rpx, 0.12 / tx.y);
-    if (rpx < 1.5) { FragAo = 1.0; return; }
-    // The smooth normal: the face's normal averaged with the pyramid's coarser levels around the point (4 diagonal taps at a
-    // quarter of the reach on the screen, 4 straight ones at half of it, each from a level whose texel is about half that distance:
-    // a wider footprint up close, where a low-poly surface's facets are large), each weighted by how well it continues this
-    // surface - its normal within about 60 degrees of the face's, its point near the face's plane and within the reach - so a
-    // low-poly shrub's or terrain's facets blend into one curved surface while a box's corner or an object in front stays apart.
-    float s1 = clamp(rpx * 0.25, 4.0, 64.0);
-    float lod1 = clamp(floor(log2(s1)) - 1.0, 1.0, max(uParam2.y - 1.0, 1.0));  // (level 1 at least: s1 is 4 pixels or more)
-    vec3 Ns = Nf;
-    float R2 = R * R;
-    for (int i = 0; i < 8; ++i) {
-        float lod = i < 4 ? lod1 : lod1 + 1.0;
-        float o1 = i < 4 ? s1 * 0.7071 : s1 * 2.0;
-        vec2 o = i < 4 ? vec2((i & 1) != 0 ? o1 : -o1, (i & 2) != 0 ? o1 : -o1)
-                       : vec2(i == 4 ? o1 : i == 5 ? -o1 : 0.0, i == 6 ? o1 : i == 7 ? -o1 : 0.0);
-        vec2 uv = vUv + o * tx;
-        // (the weight times the average's length, as the normal's: its share where the level mixed sky or other faces in; the
-        // lengths' square roots and divisions folded away)
-        vec4 s = textureLod(uPyr, uv, lod - 1.0);  // (uPyr's level 0 is level 1)
-        float ls2 = dot(s.rgb, s.rgb);
-        if (ls2 < 0.09 || s.a > 50000.0) continue;
-        vec3 v = ray(uv) * s.a - P;
-        float lv2 = dot(v, v);
-        float off_plane = abs(dot(v, Nf)) * inversesqrt(max(lv2, 1e-8));
-        float w = smoothstep(0.45, 0.85, dot(s.rgb, Nf) * inversesqrt(ls2)) * (1.0 - smoothstep(0.35, 0.6, off_plane)) * step(lv2, R2);
-        Ns += s.rgb * w;
-    }
-    Ns = normalize(Ns);
-
-    // more taps for a reach that covers more of the view (near), fewer far: 4 to 12 (by its share of the view's height, so a higher
-    // resolution does not take more taps)
-    int K = clamp(int(rpx * tx.y * 135.0), 4, 12);
-    float rot = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-    float inv_r2 = 1.0 / (R * R);
-    // a surface seen edge-on (a far ceiling or floor) carries the depth buffer's steps, which would read as rows of small ridges: a
-    // higher bias there
-    float bias = mix(uBias, 0.65, smoothstep(0.3, 0.05, abs(dot(Ns, dir0))));
-    float occ = 0.0, wsum = 0.0, ib = 1.0 / (1.0 - bias);
-    for (int i = 0; i < 12; ++i) {
-        if (i >= K) break;
-        // a Vogel disc: the i-th tap at the golden angle from the last, its distance the square root of its share (even over the
-        // disc's area), the whole disc turned per pixel
-        float r = sqrt((float(i) + 0.5) / float(K)) * rpx;
-        float a = float(i) * 2.3999632 + rot;
-        vec2 uv = vUv + vec2(cos(a), sin(a)) * r * tx;
-        if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) continue;
-        // the pyramid's level by the tap's distance on the screen: one level per doubling past 4 pixels (far taps read averages),
-        // the nearest level as a texture's nearest mip would take it (level 0 from the depth)
-        float lod = clamp(log2(r) - 2.0, 0.0, uParam2.y);
-        float sd = lod <= 0.5 ? l0_dist_at(uv) : textureLod(uPyr, uv, ceil(lod + 0.5) - 2.0).a;
-        wsum += 1.0;
-        if (sd > 50000.0) continue;
-        vec3 v = ray(uv) * sd - P;
-        float l2 = dot(v, v);
-        float il = inversesqrt(max(l2, 1e-6));
-        // occluded by the cosine of the tap's direction to the smooth normal past a bias (the smooth surface's own gentle bends,
-        // its facets and its depth noise occlude nothing), fading out to the reach
-        occ += clamp((dot(v, Ns) * il - bias) * ib, 0.0, 1.0) * clamp(1.0 - l2 * inv_r2, 0.0, 1.0);
-    }
-    float vis = clamp(1.0 - uParam.y * occ / max(wsum, 1.0), 0.0, 1.0);
-    // the optional bounce: the light the surroundings send back (a grey approximation, as GTAO's), off unless RAC1_AO_BOUNCE
-    vis = mix(vis, vis / (vis * 0.6 + 0.4), uParam2.x);
-    FragAo = vis;
-}
-)";
+const std::string kMxaoPyrBody_s = std::string("\nout vec4 FragPyr;") + rac::look::glsl::kMxaoPyrBody;
+const char* kMxaoPyrBody = kMxaoPyrBody_s.c_str();
+const std::string kMxaoBody_s = std::string("\nout float FragAo;") + rac::look::glsl::kMxaoBody;
+const char* kMxaoBody = kMxaoBody_s.c_str();
 GLuint ao_compile(GLenum type, const char* src) {
     const GLuint s = glCreateShader(type);
     glShaderSource(s, 1, &src, nullptr);
@@ -1756,24 +1593,17 @@ constexpr RaysStep kRaysSteps[3] = {{8, 24, 3.5f, 0.28f}, {4, 40, 5.0f, 0.36f}, 
 // the glare in front of an open sky (see kRaysAddFs): the added light where the sky around the sun is all open, near the sun and far
 // from it (of the shafts' own), and how fast it falls from the one to the other (exp(-d^2 x), d in the view's heights from the sun)
 constexpr float kRaysOpenNear = 0.7f, kRaysOpenFar = 0.12f, kRaysOpenFall = 5.0f;
-const char* kRaysMaskFs = R"(#version 460 core
+const std::string kRaysMaskFs_s = std::string(R"(#version 460 core
 in vec2 vUv;
 uniform sampler2D uDepth, uColor;
 uniform vec2 uSun;      // the sun's place, 0..1 of the view
 uniform vec2 uAspect;   // (the view's width / height, 1: distances in the screen's proportions)
 uniform vec3 uTint;     // the key light's colour, its largest channel 1
 out vec4 FragColor;
-void main() {
-    float d = texture(uDepth, vUv).r;
-    if (d < 1.0) { FragColor = vec4(0.0); return; }
-    vec3 c = texture(uColor, vUv).rgb;
-    vec2 v = (vUv - uSun) * uAspect;
-    float k = exp(-dot(v, v) * 6.0);  // (the sky near the sun)
-    float lum = dot(c, vec3(0.299, 0.587, 0.114));
-    FragColor = vec4(mix(c, uTint * lum, 0.5) * k, 1.0);
-}
-)";
-const char* kRaysBlurFs = R"(#version 460 core
+#define RAC_LOOK_SRC_UV vUv
+)") + rac::look::glsl::kRaysMaskBody;
+const char* kRaysMaskFs = kRaysMaskFs_s.c_str();
+const std::string kRaysBlurFs_s = std::string(R"(#version 460 core
 in vec2 vUv;
 uniform sampler2D uMask;
 uniform vec2 uSun;
@@ -1781,65 +1611,24 @@ uniform float uAspect;  // (the view's width / height)
 uniform vec4 uParam;  // x density (how far toward the sun the taps reach), y decay, z weight, w exposure
 uniform int uTaps;
 out vec4 FragColor;
-void main() {
-    int N = uTaps;
-    vec2 delta = (vUv - uSun) * (uParam.x / float(N));
-    float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-    vec2 uv = vUv - delta * noise;  // (dithered start: no rings)
-    vec3 sum = vec3(0.0);
-    float decay = 1.0;
-    for (int i = 0; i < N; ++i) {
-        uv -= delta;
-        sum += texture(uMask, uv).rgb * decay * uParam.z;
-        decay *= uParam.y;
-    }
-    // how open the sky around the sun is, 0..1: the mask's sky on a 6 x 6 grid around the sun's place (the view's heights), weighted
-    // as the mask weights the sky; in the texel (0, 0) alone, where the add reads it
-    float os = 0.0, ow = 1e-6;
-    if (gl_FragCoord.x < 1.0 && gl_FragCoord.y < 1.0) {
-        for (int j = 0; j < 6; ++j) {
-            for (int i = 0; i < 6; ++i) {
-                vec2 o = (vec2(float(i), float(j)) - 2.5) * 0.12;
-                vec2 q = clamp(uSun + vec2(o.x / uAspect, o.y), 0.0, 1.0);  // (a sun off the view: the sky at the view's edge)
-                float w = exp(-dot(o, o) * 6.0);
-                os += texture(uMask, q).a * w;
-                ow += w;
-            }
-        }
-    }
-    FragColor = vec4(sum * uParam.w, os / ow);
-}
-)";
-const char* kRaysSplitFs = R"(#version 460 core
+#define RAC_LOOK_ASPECT uAspect
+)") + rac::look::glsl::kRaysBlurBody;
+const char* kRaysBlurFs = kRaysBlurFs_s.c_str();
+const std::string kRaysSplitFs_s = std::string(R"(#version 460 core
 in vec2 vUv;
 uniform sampler2D uRays;
 uniform vec4 uA;  // xy the sun's place (0..1 of the view)
 uniform vec4 uB;  // x the view's width / height; the open sky's glare: y near the sun, z far from it, w its fall-off
 out vec4 FragColor;
-void main() {
-    // the rays here and across them (to the sides, square to the way toward the sun): what they share is the broad light of the
-    // sky, what this texel has above it a shaft
-    vec2 asp = vec2(uB.x, 1.0);
-    vec2 v = (vUv - uA.xy) * asp;
-    vec2 side = normalize(vec2(-v.y, v.x) + vec2(1e-6, 0.0)) / asp;
-    vec3 r = texture(uRays, vUv).rgb;
-    vec3 across = 0.25 * (texture(uRays, vUv + side * 0.05).rgb + texture(uRays, vUv - side * 0.05).rgb +
-                          texture(uRays, vUv + side * 0.11).rgb + texture(uRays, vUv - side * 0.11).rgb);
-    vec3 broad = min(r, across), shaft = r - broad;
-    // an open sky around the sun (the blur's texel (0, 0)'s alpha toward 1): its broad light is a glare, kept mostly near the sun; in
-    // a covered view (toward 0: a tunnel's mouth, the gaps in a roof of leaves) all of it stays
-    float glare = uB.y * mix(uB.z, 1.0, exp(-dot(v, v) * uB.w));
-    float open = smoothstep(0.2, 0.6, texelFetch(uRays, ivec2(0), 0).a);
-    FragColor = vec4(shaft + broad * mix(1.0, glare, open), 1.0);
-}
-)";
-const char* kRaysAddFs = R"(#version 460 core
+)") + rac::look::glsl::kRaysSplitBody;
+const char* kRaysSplitFs = kRaysSplitFs_s.c_str();
+const std::string kRaysAddFs_s = std::string(R"(#version 460 core
 in vec2 vUv;
 uniform sampler2D uRays;
 uniform float uK, uCap;  // (the gain, and the most a texel gets: a soft limit)
 out vec4 FragColor;
-void main() { FragColor = vec4(uCap * (1.0 - exp(-texture(uRays, vUv).rgb * uK / uCap)), 0.0); }  // (blended as a screen)
-)";
+)") + rac::look::glsl::kRaysAddBody;
+const char* kRaysAddFs = kRaysAddFs_s.c_str();
 // orig: (host) kRaysOpenNear / Far / Fall; RAC1_SUN_RAYS_SHAPE="near,far,fall" (testing) overrides them
 glm::vec3 rays_open_shape() {
     static const glm::vec3 v = [] {
@@ -3918,7 +3707,7 @@ std::string emit_line(const ClassLight& cl) {
     return out;
 }
 // orig: (host) an "emissive <tfrag|tie|shrub|moby|surface> <class> tex <n> [strength] [threshold]" or "material <kind> <class> tex <n>
-// <type> [a] [b] [c] [glow <strength> [threshold]]" line read (false: neither)
+// <type> [a] [b] [c] [pixel <roughness> <strength> [lacquer]] [glow <strength> [threshold]]" line read (false: neither)
 bool emis_parse(const char* line, EmissiveSurface& out) {
     {
         EmissiveSurface es;
@@ -3960,6 +3749,14 @@ bool emis_parse(const char* line, EmissiveSurface& out) {
             es.glow_threshold = n >= 2 ? std::clamp(gt, 0.0f, 1.0f) : 0.0f;
         }
     }
+    if (const char* g = at > 0 && ty == MAT_METAL && k == 3 ? std::strstr(line + at, " pixel ") : nullptr; g != nullptr) {  // (with Per-Pixel Lighting)
+        float r = 0.0f, st = 0.0f, coat = 0.0f;
+        if (std::sscanf(g, " pixel %f %f %f", &r, &st, &coat) >= 2) {
+            es.px_rough = std::clamp(r, mp[0].lo, mp[0].hi);
+            es.px_strength = std::clamp(st, mp[1].lo, mp[1].hi);
+            es.px_coat = std::clamp(coat, 0.0f, 1.0f);
+        }
+    }
     out = es;
     return true;
 }
@@ -3999,6 +3796,14 @@ std::string emis_line(const EmissiveSurface& es) {
             std::snprintf(b, sizeof b, " %g", static_cast<double>(es.p[i]));
             out += b;
         }
+    if (es.px_rough >= 0.0f) {
+        std::snprintf(b, sizeof b, "  pixel %g %g", static_cast<double>(es.px_rough), static_cast<double>(es.px_strength));
+        out += b;
+        if (es.px_coat > 0.0f) {
+            std::snprintf(b, sizeof b, " %g", static_cast<double>(es.px_coat));
+            out += b;
+        }
+    }
     if (es.glow > 0.0f && es.type != MAT_LAVA) {
         std::snprintf(b, sizeof b, "  glow %.2f %.2f", static_cast<double>(es.glow), static_cast<double>(es.glow_threshold));
         out += b;
@@ -4011,7 +3816,7 @@ bool same_emit(const ClassLight& a, const ClassLight& b) {
            a.cone == b.cone && (a.cone == 0.0f || std::memcmp(a.aim, b.aim, sizeof a.aim) == 0);
 }
 bool same_emis(const EmissiveSurface& a, const EmissiveSurface& b) {
-    return a.kind == b.kind && a.o_class == b.o_class && a.tex == b.tex && a.strength == b.strength && a.threshold == b.threshold && a.type == b.type &&
+    return a.kind == b.kind && a.o_class == b.o_class && a.tex == b.tex && a.strength == b.strength && a.threshold == b.threshold && a.type == b.type && a.px_rough == b.px_rough && a.px_strength == b.px_strength && a.px_coat == b.px_coat &&
            std::memcmp(a.p, b.p, sizeof a.p) == 0 && a.glow == b.glow && a.glow_threshold == b.glow_threshold;
 }
 
@@ -4520,6 +4325,8 @@ namespace {
 void emissive_uniforms(glm::vec4 out[kEmissivePreviewSlot + 1]) {
     for (int i = 0; i <= kEmissivePreviewSlot; ++i) out[i] = glm::vec4(0.0f);
     out[0].x = g_emissive != 0 ? 1.0f : 0.0f;
+    out[0].z = lamp_shadows() ? 0.08f : 0.0f;  // (the mobys read the cubes, off their surface by this)
+    out[0].w = lamp_shadows() ? 1.0f : 0.0f;  // (the world casts from the lamps: a steady normal and no shadow at grazing light)
     out[0].y = static_cast<float>(g_sh.ngame);  // (the mobys' point lights per pixel start after the game's own: sh_points_moby)
     const size_t n = std::min<size_t>(g_emissive_list.size(), kEmissiveSlots);
     for (size_t i = 0; i < n; ++i) {
@@ -4549,6 +4356,7 @@ void material_uniforms(MatUniforms& u) {
         any = true;
         ssr = ssr || e.type == MAT_PUDDLE || e.type == MAT_WATER || e.type == MAT_LAVA || (e.type == MAT_METAL && e.p[0] < 0.45f);  // (a polished metal mirrors too: roughness under 0.45, sh_material)
         u.mat[i + 1] = glm::vec4(e.p[0], e.p[1], e.p[2], 0.0f);
+        if (e.px_rough >= 0.0f && g_pixel_light != 0) u.mat[i + 1] = glm::vec4(e.px_rough, e.px_strength, 1.0f + e.px_coat, 0.0f);  // (c 1: the polished metal; above, its lacquer)
         water = water || e.type == MAT_WATER;
     }
     g_mat_ssr_wanted = ssr;
@@ -4788,6 +4596,12 @@ void mrp_lighting_point_casters(float pts[8][4]) {
         pts[i][2] = draw_lwc1(rec + 0x18);
         pts[i][3] = draw_lwc1(rec + 0x1c);
     }
+}
+
+// orig: (host) see mrp_lighting.h
+void mrp_lighting_lamp_casters(float pts[4][4]) {
+    const std::lock_guard<std::mutex> lock(g_lamps.m);
+    std::memcpy(pts, g_lamps.ask, sizeof g_lamps.ask);
 }
 
 // orig: (host) see mrp_lighting.h
@@ -5969,7 +5783,7 @@ void mrp_lighting_bind_receiver(const ShadowLocs& l, bool sky) {
     }
     glUniform1i(l.debug, g_shadow_debug);
     glUniform1i(l.pt_n, g_modern_points != 0 ? g_sh.npts : -1);
-    glUniform1f(l.pt_near, kPtNear);
+    glUniform1f(l.pt_near, pt_near());
     glUniformMatrix4fv(l.pt_vp, 1, GL_FALSE, glm::value_ptr(g_sh.view_proj));
     if (g_sh.npts > 0) {
         glUniform4fv(l.pt_pos, g_sh.npts, glm::value_ptr(g_sh.pt_pos[0]));
@@ -6047,7 +5861,7 @@ struct ShadowVkUbo {
     glm::vec4 uShTexel_SunK{0.0f, 0.0f, 0.0f, 1.0f};
     glm::vec4 uShKey{0.0f, 0.0f, 0.0f, -1.0f};
     glm::vec4 uShKeyDir_Str{0.0f, 0.0f, 1.0f, 0.0f};
-    glm::vec4 uShPart_Near{1.0f, 1.0f, 1.0f, kPtNear};
+    glm::vec4 uShPart_Near{1.0f, 1.0f, 1.0f, 0.3f};
     glm::vec2 uShProj{1.0f, 1.0f};
     int32_t uShDebug = 0;
     int32_t uPtN = -1;
@@ -6188,7 +6002,7 @@ void receiver_ubo(ShadowVkUbo& ubo, MatTable& table, bool lit_variant) {
     ubo.uShParam = glm::vec4(lit_variant ? 1.0f : static_cast<float>(g_shadow_strength) / 100.0f,
                              g_has_sun.load() ? static_cast<float>(kCascades) : 0.0f, 0.08f, 1.0f);
     ubo.uShTexel_SunK = glm::vec4(g_sh.casc[0].texel, g_sh.casc[1].texel, g_sh.casc[2].texel, g_sh.sun_k);
-    ubo.uShPart_Near = glm::vec4(g_sh.casc[0].part, g_sh.casc[1].part, g_sh.casc[2].part, kPtNear);
+    ubo.uShPart_Near = glm::vec4(g_sh.casc[0].part, g_sh.casc[1].part, g_sh.casc[2].part, pt_near());
     ubo.uShKeyDir_Str = glm::vec4(g_sh.key_dir, static_cast<float>(g_shadow_strength) / 100.0f);
     static const bool share = std::getenv("RAC1_WORLD_SHADOW") != nullptr &&
                               std::strcmp(std::getenv("RAC1_WORLD_SHADOW"), "share") == 0;

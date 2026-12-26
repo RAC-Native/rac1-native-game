@@ -72,7 +72,9 @@ void print_usage(const char* prog) {
               << "  --level-mods       compose the level mods in mods/ whose build is missing or old (with --force: all), and build\n"
               << "                     the mods' plugins (their code) likewise\n"
               << "  --mod-plugins      build the mods' plugins whose build is missing or old (with --force: all)\n"
-              << "  --mod-plugin <folder>   build that mod's plugin\n"
+              << "  --mod-plugin <folder>   allow and build that mod's plugin\n"
+              << "  --allow-plugin <folder> allow that mod's code to be built (asked again when its code changes)\n"
+              << "  --plugins-waiting  list the mods whose code you have not allowed\n"
               << "                     into <data>/generated/mods/<folder>/ (docs/mods.md, \"Level mods\")\n"
               << "  --level-mod <folder>  compose that level mod, whatever its build\n"
               << "  --pool             make the asset pool (<data>/generated/pool/: every level's moby classes, for custom-level\n"
@@ -122,7 +124,7 @@ void print_status(const fs::path& root) {
 // image when it is elsewhere (the game reads the disc's files; the image only with RAC1_READ_ISO=1). A file the
 // player put there is never replaced. The other region's link is removed when it is broken; a live one stays (the
 // setup picks among every image in assets/iso/, tools/setup.py pick_discs; disc_path() takes the one the disc's files
-// were extracted from). Where a link cannot be made (Windows, without Developer Mode or the administrator's right),
+// were extracted from). Where a link cannot be made (Windows, without Developer Mode or the administrator's right; an exFAT or FAT32 drive),
 // the image's path goes into assets/iso/disc-path.txt instead, which the setup and RAC1_READ_ISO read
 // (runtime/kernel/disc.cpp).
 bool link_iso(const fs::path& assets, const fs::path& iso, const KnownDisc* disc) {
@@ -143,7 +145,6 @@ bool link_iso(const fs::path& assets, const fs::path& iso, const KnownDisc* disc
     const fs::path path_file = dest.parent_path() / "disc-path.txt";
     fs::create_symlink(target, dest, ec);
     if (ec) {
-#if defined(_WIN32)
         // no link: the path in a text file (UTF-8, the program's code page: its manifest)
         std::ofstream f(path_file, std::ios::binary | std::ios::trunc);
         f << target.string() << "\n";
@@ -151,7 +152,6 @@ bool link_iso(const fs::path& assets, const fs::path& iso, const KnownDisc* disc
             std::cout << "[setup] Your disc image: " << target.string() << " (noted in " << path_file.string() << ")\n";
             return true;
         }
-#endif
         std::cerr << "[setup] Error: cannot create " << dest.string() << ": " << ec.message() << "\n";
         return false;
     }
@@ -359,7 +359,8 @@ int run_setup(int argc, char** argv) {
     std::string movie_tracks_of, movie_audio_of, wav;
     int track = -1;
     bool level_mods = false, mod_plugins = false, pool = false, pool_report_only = false;
-    std::string mod_plugin;
+    std::string mod_plugin, allow;
+    bool waiting = false;
     std::string level_mod;
 
     if (const char* env_iso = std::getenv("RAC1_ISO")) iso_path = env_iso;
@@ -408,6 +409,10 @@ int run_setup(int argc, char** argv) {
             mod_plugins = true;
         } else if (a == "--mod-plugin" && i + 1 < argc) {
             mod_plugin = argv[++i];
+        } else if (a == "--allow-plugin" && i + 1 < argc) {
+            allow = argv[++i];
+        } else if (a == "--plugins-waiting") {
+            waiting = true;
         } else if (a == "--help" || a == "-h") {
             print_usage(argv[0]);
             return 0;
@@ -472,7 +477,12 @@ int run_setup(int argc, char** argv) {
         if (pool_report_only) pool_report();
         return 0;
     }
-    if (!mod_plugin.empty()) return build_mod_plugin(mod_plugin, true) ? 0 : 1;
+    if (!allow.empty()) return allow_plugin(allow) ? 0 : 1;
+    if (waiting) {
+        for (const std::string& f : plugins_waiting()) std::cout << "waiting: " << f << "\n";  // (tools/setup.py reads these lines)
+        return 0;
+    }
+    if (!mod_plugin.empty()) return allow_plugin(mod_plugin) && build_mod_plugin(mod_plugin, true) ? 0 : 1;  // (typed by the player)
     if (mod_plugins) return build_mod_plugins(force) ? 0 : 1;
     if (level_mods) {
         const bool levels = compose_level_mods(force);

@@ -44,6 +44,7 @@
 // RAC1_UNLOCK_PLANETS=<l>,.. (testing: planets the ship can fly to); RAC1_HERO_AT=<class>@<frame>[,dx,dy,dz[,yaw]] (testing: the hero put next to the first moby of that class by the game's placement 0x216f90; 834 = Veldin's ship;
 //   class -1: at x,y,z itself)
 //   RAC1_VIEW_AT=ex,ey,ez,ax,ay,az (testing: the host view fixed at that eye looking at that point)
+//   RAC1_VIEW_MOBY=<class>@<frame>,<distance>/.. (testing: from that frame the host view on the first live moby of that class)
 //   RAC1_MRP=1 (the Modern Rendering Pipeline for the mobys, the world and the sky: RAC1_MOBY_MRP=1 + RAC1_WORLD_MRP=1; either set
 // explicitly decides for its part)
 #include <game/ovl/mobys_state.h>
@@ -223,6 +224,7 @@ bool graphics_d3d12_chosen();   // (src/game/enhance/graphics.cpp)
 #include "host_priority.h"
 #include <host/menu_pointer.h>
 #include <rac/ui/cursor.h>
+#include <rac/ui/focus.h>
 #include "host_input.h"
 #if defined(__WIIU__)
 #if defined(__WIIU__)
@@ -315,6 +317,8 @@ bool exit_menu_take();  // exit_menu.cpp: the main menu's Exit confirmed (once)
 void audio_out_set_channels(int channels);
 void audio_out_set_hp(bool hp);
 void audio_out_set_alone(bool ok);
+void audio_out_set_slowed(bool on);
+void audio_out_watch();
 uint64_t audio_out_alone_total();
 #if defined(__WIIU__)
 // orig: (host) a level started: the sound's mirror not left alone through the host's preparation of it (the MRP's classes,
@@ -355,6 +359,7 @@ constexpr const char* PLAYER_ENV[] = {
     "RAC1_AUDIO_PERIOD_MS", "RAC1_AUDIO_PERIODS", "RAC1_MOVIE_VOLUME", "RAC1_PRIORITY", "RAC1_IOP_MIRROR",
     "RAC1_DUALSENSE_BT",  // (0: Windows, a Bluetooth DualSense left to DirectInput: docs/input.md)
     "RAC1_PROGRESS",  // (where progress.json goes for the launcher, or 0: docs/launcher.md)
+    "RAC1_HD_TEXT",  // (0 keeps the disc sheets and the original Options masks)
     "RAC1_MODS", "RAC1_MODS_FILE",  // (0: every mod off; the Mods menu's choices file: docs/mods.md)
     "RAC1_PYTHON",  // (set by tools/setup.py for the setup mode: the Python it runs the overlay matcher with)
     "RAC1_ASSETS",  // (the game's data elsewhere: src/io/asset_paths.h, docs/setup.md)
@@ -2444,6 +2449,7 @@ void host_input_poll(GLFWwindow* win, bool cursor_free, bool rebinding) {
     for (const auto& v : g_bindings.map)
         for (const auto& in : v) mouse_bound |= in.kind == hi::InputKind::kMouseAxis;
     const bool focused = glfwGetWindowAttrib(win, GLFW_FOCUSED) != 0;
+    rac1::menu_pointer::pointer().set_enabled(g_bindings.menu_mouse);  // (the window's one mouse: player 1's option)
     const bool menu = rac1::menu_pointer::open() && !cursor_free;
     if (menu && !g_menu_was) g_menu_resume = g_cursor_captured;
     if (g_cursor_captured && (!focused || cursor_free || menu || !g_bindings.mouse_look)) cursor_capture(win, false);
@@ -2825,6 +2831,12 @@ public:
     void set_mouse_direct(bool on) override {
         controls_edited().mouse_mode = on ? hi::MouseMode::kDirect : hi::MouseMode::kStick;
         controls_save(controls_player());
+    }
+    bool menu_mouse() override { return g_bindings.menu_mouse; }  // (one mouse, whoever's page it is: player 1's file)
+    void set_menu_mouse(bool on) override {
+        g_bindings.menu_mouse = on;
+        rac1::menu_pointer::pointer().set_enabled(on);
+        controls_save(1);
     }
     float aim_sensitivity() override { return controls_shown().aim_sensitivity; }
     void set_aim_sensitivity(float s) override {
@@ -3500,6 +3512,59 @@ void check_mrp_assets(bool moby, bool world) {
                  missing, want.size(), first.c_str(), setup);
 }
 
+
+// orig: (host) Options > Display > Game Speed (accessibility, as R&C 2's): the game's speed for the next host frame, 1 .. 0.5. In
+// play only (game mode 0): the menus, the vendor, the cutscenes, the movies, the landing, the title, the loads and the game's
+// own waits (a fade, a dialogue's blocking loop) at full speed. Never while a multiplayer lobby or game is on: the machines
+// keep one pace. Called between two host frames, the game thread joined.
+// RAC1_SPEED_LOG=1 (testing): each change printed
+double game_speed_now(bool exiting, uint64_t turn_frame) {
+    const int pc = rac1::graphics_game_speed();
+    bool on = pc != 100 && !exiting && !boot_active() && !ee_thread_suspended() && lw(OV(0x0015f5c4)) == 0;
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+    on = on && !rac1::mp::session_active();
+#endif
+    static const bool log = std::getenv("RAC1_SPEED_LOG") != nullptr;
+    static int last = 100;
+    const int now = on ? pc : 100;
+    if (log && now != last) std::printf("[speed] frame %llu: %d %%\n", static_cast<unsigned long long>(turn_frame), now);
+    last = now;
+    return static_cast<double>(now) / 100.0;
+}
+
+// orig: (host) Options > Display > Pause on Focus Loss: true while the game is to be held because the window (`win`; none in a
+// headless run) does not have the focus. Once a turn of the main loop, `turn_frame` its frame number. Never while a multiplayer
+// lobby or game is on: the other machines would wait for this one.
+// RAC1_TEST_UNFOCUSED=<frame>,<turns> (testing): from that frame, that many turns of the loop without the focus
+bool focus_paused(GLFWwindow* win, uint64_t turn_frame) {
+    static uint64_t test_at = 0, test_turns = 0;
+    static const bool test = [] {
+        const char* const e = std::getenv("RAC1_TEST_UNFOCUSED");
+        unsigned long long at = 0, turns = 0;
+        if (e == nullptr || std::sscanf(e, "%llu,%llu", &at, &turns) != 2) return false;
+        test_at = at;
+        test_turns = turns;
+        return true;
+    }();
+    bool focused = win == nullptr || glfwGetWindowAttrib(win, GLFW_FOCUSED) != 0;
+    if (test && test_turns != 0 && turn_frame >= test_at) {
+        --test_turns;
+        focused = false;
+    }
+    bool on = rac1::graphics_focus_pause();
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+    on = on && !rac1::mp::session_active();
+#endif
+    static rac::ui::FocusHold hold;  // (held only once the window has had the focus: rac/ui/focus.h)
+    const bool held = hold.step(on, focused);
+    if (hold.changed()) {
+        if (held) std::printf("[host] frame %llu: the window lost the focus, the game held (Pause on Focus Loss)\n", static_cast<unsigned long long>(turn_frame));
+        else std::printf("[host] frame %llu: the game goes on after %llu turns (Pause on Focus Loss)\n", static_cast<unsigned long long>(turn_frame),
+                         static_cast<unsigned long long>(hold.turns()));
+        std::fflush(stdout);
+    }
+    return held;
+}
 }  // namespace
 
 namespace rac1 {
@@ -4461,6 +4526,7 @@ int main(int argc, char** argv) {
         static const int host_delay_ms = std::getenv("RAC1_HOST_DELAY_MS") != nullptr ? std::atoi(std::getenv("RAC1_HOST_DELAY_MS")) : 0;
         if (host_delay_ms > 0) std::this_thread::sleep_for(std::chrono::milliseconds(host_delay_ms));  // (testing: a slow host frame)
         bool iop_alone = true;  // (the IOP's mirror may play alone while the game's thread stalls; not while the host holds the game)
+        double game_speed = 1.0;  // (Game Speed, in a window: game_speed_now)
         bool host_paused = false;  // (the debug menu holds the game: its frames still drawn, the menu over them)
         // (testing) RAC1_REALTIME=1: a headless run steps the game as a window does (60 game frames a second of the wall
         // clock, the stalls not caught up), with RAC1_FPS_CAP its host frames' rate and RAC1_AUDIO_DEVICE=null the sound's queue
@@ -4480,6 +4546,8 @@ int main(int argc, char** argv) {
             if (paused) dt::dev_settings().step_once = false;
 #endif
             iop_alone = !paused && speed == 1.0;
+            game_speed = game_speed_now(exiting, frame);  // (Options > Display: the sound's own pace kept, audio_out_set_slowed)
+            speed *= game_speed;
 #if defined(__WIIU__)
             // ((2026-10-31) RAC1_SCENE_NO_ALONE, default 1: in a scene played to the picture - a cutscene (game mode 2), a ship's
             // landing (game mode 6 but the level exit's flight) - the IOP's mirror does not play on alone while the game is late. A
@@ -4513,7 +4581,8 @@ int main(int argc, char** argv) {
                 // the game never stops for it (a game frame not run would leave the IOP alone again)
                 static uint64_t alone_seen = 0;
                 const uint64_t alone_now = audio_out_alone_total();
-                game_time = std::max(game_time - static_cast<double>(alone_now - alone_seen), std::min(game_time, 1.0));
+                if (game_speed == 1.0)  // (slowed by Game Speed the mirror plays alone between the vsyncs by design: nothing to take off)
+                    game_time = std::max(game_time - static_cast<double>(alone_now - alone_seen), std::min(game_time, 1.0));
 #if defined(__WIIU__)
                 {  // testing: RAC1_STALL_LOG: the frames the IOP's mirror played alone, and the game mode they were played in
                     static const double stall_log_ms = std::getenv("RAC1_STALL_LOG") != nullptr ? std::atof(std::getenv("RAC1_STALL_LOG")) : -1.0;
@@ -4556,7 +4625,15 @@ int main(int argc, char** argv) {
                 game_time = 0.0;
             }
         }
+        if (focus_paused(headless ? nullptr : window, frame)) {  // (Pause on Focus Loss: held, as the debug menu's pause)
+            steps = 0;
+            host_paused = true;
+            iop_alone = false;
+            game_time = 0.0;
+        }
         audio_out_set_alone(iop_alone);
+        audio_out_set_slowed(iop_alone && game_speed < 1.0);
+        audio_out_watch();  // (the sound back after the device was unplugged, or was not there)
         g_last_steps_ms = 0.0;
         fprof.begin();
         fprof.steps(steps);
@@ -4666,6 +4743,7 @@ int main(int argc, char** argv) {
     #if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
                 // (the Multiplayer page, mp_page.h: Select in the pause menu opens it; pad 1 idle while it is open)
                 if (!ee_thread_suspended()) rac1::mp::page_pad(game_frame, g_host_pad_packet, boot_active() ? -1 : lw(OV(0x0015f5c4)));
+                else rac1::mp::page_held(game_frame, g_host_pad_packet, boot_active());
                 // (testing: online play, net_play.h: the frame held until every player's record for it is here; the
                 // packet then every machine's same)
                 if (!rac1::mp::net_game_frame(game_frame)) break;
@@ -4810,7 +4888,10 @@ int main(int argc, char** argv) {
                 // the game's frame on the EE thread's coroutine (ADR 0012): a vsync wait inside a blocking loop (the screen fade
                 // 0x1f9838) suspends it, this host frame shows that frame and the next one resumes it (the lambda not called again)
                 if (!ee_thread_suspended()) g_mode_at_update = boot_active() ? -100 : lw(OV(0x0015f5c4));
-                rac1::host_language::note(lwu(0x0015ed88));  // (a language chosen in the game: kept as the console's)
+                {  // (a language chosen in the game: kept as the console's; in a session the host's is in the word, this machine's own is kept)
+                    const int32_t own = rac1::voice_session_own_language();
+                    rac1::host_language::note(own >= 0 ? static_cast<uint32_t>(own) : lwu(0x0015ed88));
+                }
 #if defined(__WIIU__)
 #if defined(__WIIU__)
                 hero_at_step();  // (testing: its frame path does not reach the host frame's testing hooks)
@@ -5366,6 +5447,41 @@ int main(int argc, char** argv) {
             const float dist = std::getenv("RAC1_VIEW_DIST") ? std::atof(std::getenv("RAC1_VIEW_DIST")) : 1.3f;
             g_view_debug_eye = hp + (f * std::cos(ang) + side * std::sin(ang)) * dist + glm::vec3(0.0f, 0.0f, 0.15f);
         }
+        if (const char* vm = std::getenv("RAC1_VIEW_MOBY"); vm != nullptr && !exiting && !ee_thread_suspended() && lw(OV(0x0015f5c4)) == 0) {
+            // testing: "<class>@<frame>,<distance>/..": from that frame the host view on the first live moby of the class, wherever it
+            // goes, the hero put beside it every 20 frames (the game draws only what is near its own camera)
+            int cls = -1;
+            unsigned long long from = 0;
+            float dist = 4.0f;
+            for (const char* e = vm; e != nullptr; e = std::strchr(e, '/') != nullptr ? std::strchr(e, '/') + 1 : nullptr) {
+                int c = -1;
+                unsigned long long f = 0;
+                float d = 4.0f;
+                if (std::sscanf(e, "%d@%llu,%f", &c, &f, &d) >= 2 && frame >= f) cls = c, from = f, dist = d;
+            }
+            for (uint32_t m = lwu(OV(0x0015ffd8)); cls >= 0 && m <= lwu(OV(0x0015ffe0)) && lbu(m + 0x20) != 0xff; m += 0x100) {
+                if (lh(m + 0xa6) != cls || static_cast<int8_t>(lbu(m + 0x20)) < 0) continue;
+                const glm::vec3 at(lwc1(m + 0x10), lwc1(m + 0x14), lwc1(m + 0x18));
+                if ((frame - from) % 20 == 0) {
+                    const uint32_t buf = ee_stack_alloc(0x20);
+                    swc1(buf, at.x - 0.8f * dist);
+                    swc1(buf + 4, at.y);
+                    swc1(buf + 8, at.z + 1.0f);
+                    swc1(buf + 0xc, 0.0f);
+                    sw(buf + 0x10, 0);
+                    sw(buf + 0x14, 0);
+                    swc1(buf + 0x18, 0.0f);
+                    sw(buf + 0x1c, 0);
+                    rac1::hero_place(buf, buf + 0x10, -1, 1);
+                    ee_stack_free(0x20);
+                }
+                if (frame == from) std::printf("[view-moby] class %d at %.1f %.1f %.1f, frame %llu\n", cls, at.x, at.y, at.z, from);
+                g_view_debug = true;
+                g_view_debug_at = at + glm::vec3(0.0f, 0.0f, 0.12f * dist);
+                g_view_debug_eye = at + glm::vec3(0.55f, -0.75f, 0.45f) * dist;
+                break;
+            }
+        }
         if (const char* va = std::getenv("RAC1_VIEW_AT")) {  // testing: a fixed host view "ex,ey,ez,ax,ay,az" (eye, target)
             float e[6] = {};
             if (std::sscanf(va, "%f,%f,%f,%f,%f,%f", &e[0], &e[1], &e[2], &e[3], &e[4], &e[5]) == 6) {
@@ -5376,6 +5492,20 @@ int main(int argc, char** argv) {
         }
         int w, h;
         fprof.mark(0);
+        // A private pause may prepare two pictures for one game frame.
+        // Session commands (including card I/O) belong to the world alone.
+        bool world_prepared = false;
+        auto world_hooks = [&] {
+            if (world_prepared) return;
+            world_prepared = true;
+            // testing: RAC1_SESSION_TWIN (the open engine's twin run: game/enhance/twin.h)
+            if (!exiting && !ee_thread_suspended()) {
+                rac1::twin_frame(frame);
+                rac1::session_frame(frame);  // (a session's unloads and tests: nothing unless a session's memory is on)
+                rac1::world_probe_frame(frame);  // (testing: RAC1_COLL_PROBE, the collision probed on a grid)
+                rac1::lvd::registry_verify_frame(frame);  // (debugging: RAC1_LD_VERIFY, the native level registries against the EE tables)
+            }
+        };
         auto prepare = [&](FrameDraw& fd, bool snapshot) {
             RAC1_PROF_ZONE(kPrepare);
             {  // a level change: the textures decoded for the old level forgotten (the chain's walk and the drawing idle here)
@@ -5868,13 +5998,7 @@ int main(int argc, char** argv) {
                 }
             }
 #endif
-            // testing: RAC1_SESSION_TWIN (the open engine's twin run: game/enhance/twin.h)
-            if (!exiting && !ee_thread_suspended()) {
-                rac1::twin_frame(frame);
-                rac1::session_frame(frame);  // (a session's unloads and tests: nothing unless a session's memory is on)
-                rac1::world_probe_frame(frame);  // (testing: RAC1_COLL_PROBE, the collision probed on a grid)
-                rac1::lvd::registry_verify_frame(frame);  // (debugging: RAC1_LD_VERIFY, the native level registries against the EE tables)
-            }
+            world_hooks();
             // testing: RAC1_UNLOCK_PLANETS=<l>,<l>..: at the first gameplay frame those planets made reachable by
             // the ship (the game's own 0x2607d0, as a level's infobot does: 0x13dd40[l], the list 0x13d510 the galactic map shows)
             if (const char* up = std::getenv("RAC1_UNLOCK_PLANETS"); up != nullptr && !unlock_done && !exiting && !ee_thread_suspended() && lw(OV(0x0015f5c4)) == 0) {
@@ -6015,13 +6139,13 @@ int main(int argc, char** argv) {
             if (rac1::vk::is_active()) {
                 RAC1_PROF_ZONE(kFrameBegin);
                 // (colour, depth and stencil cleared; a split screen's view: a frame of its own, not shown, SplitCompose)
-                if (g_split_overlay_off) rac1::vk::begin_view_frame(w, h, 0.02f, 0.02f, 0.04f, 1.0f);
-                else rac1::vk::begin_frame(w, h, 0.02f, 0.02f, 0.04f, 1.0f);
+                if (g_split_overlay_off) rac1::vk::begin_view_frame(w, h, 0.0f, 0.0f, 0.0f, 1.0f);
+                else rac1::vk::begin_frame(w, h, 0.0f, 0.0f, 0.0f, 1.0f);
                 mrp_rt_frame_begin();  // (a level's ray tracing structures changed here, nothing bound yet: mrp_rt.h)
                 rac1::vk::set_viewport(vx, vy, vw, vh);
             } else {
                 glViewport(0, 0, w, h);
-                glClearColor(0.02f, 0.02f, 0.04f, 1.0f);
+                glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
                 glClearStencil(0);
                 glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);  // (the stencil with the depth: free; the ambient occlusion's moby mark starts at 0)
                 glViewport(vx, vy, vw, vh);
@@ -6349,6 +6473,9 @@ int main(int argc, char** argv) {
                 g_scene_pic.prefetch(g_scene_pic.pic, vx, vy, vw, vh);
             }
             rac1::prof::end(prof_capture);
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+            if (!g_split_overlay_off) rac1::mp::page_present(w, h, vx, vy, vw, vh);
+#endif
 #ifdef RAC1_DEVTOOLS
             if ((menu_imgui || menu_shot) && !g_split_overlay_off) {
                 RAC1_PROF_ZONE(kDebugMenu);
@@ -6426,6 +6553,7 @@ int main(int argc, char** argv) {
 #ifdef RAC1_DEVTOOLS
             if (!headless && dt::dev_settings().speed != 1.0f) extrap_k = 1;
 #endif
+            if (game_speed < 1.0) extrap_k = 1;
         }
         {  // (Vulkan: the frames' GPU times and, in a window, the present feedback while extrapolating; FIFO when asked)
             static bool timing = false;
@@ -6681,6 +6809,10 @@ int main(int argc, char** argv) {
         };
         // (the composed picture's extras: the debug menu over it, the shots)
         auto split_over = [&](uint64_t shown) {
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+            // One shared menu above the composed views, before captures.
+            rac1::mp::page_present(w, h, 0, 0, w, h);
+#endif
 #ifdef RAC1_DEVTOOLS
             if (!headless || menu_shot) {
                 RAC1_PROF_ZONE(kDebugMenu);
@@ -6773,7 +6905,14 @@ int main(int argc, char** argv) {
         // memory before the menu's frame swaps its own in, drawn as a view frame that is not shown and kept as `last_shown`, which the
         // menu's frame then draws over. Not pipelined, not extrapolated. A local split screen keeps the still picture)
         static const bool room_live_on = std::getenv("RAC1_ROOM_MENU_LIVE") == nullptr || std::atoi(std::getenv("RAC1_ROOM_MENU_LIVE")) != 0;
-        if (room_live_on && rac1::g_split_views < 2 && rac1::mp::room_menu_ready() && !ee_thread_suspended() && !exiting && !boot_active()) {
+        // A held network tick has no new world packets. The previous prepare
+        // consumed the draw lists, so a second pass could capture sky alone.
+        static uint64_t captured_world = ~uint64_t{0};
+        const bool want_live = room_live_on && rac1::g_split_views < 2 && rac1::mp::room_menu_ready() &&
+                               !ee_thread_suspended() && !exiting && !boot_active();
+        if (want_live && captured_world == game_frame && last_shown.valid() && last_shown.w == w && last_shown.h == h) {
+            room_live = true;
+        } else if (want_live) {
             if (presented) {  // (a pipelined picture drawn this host frame: shown before this one's frames begin)
                 fprof.mark(7);
                 RAC1_PROF_ZONE(kPresent);
@@ -6808,11 +6947,13 @@ int main(int argc, char** argv) {
             mrp_shadows_begin_frame(false);
             mrp_scene_begin_frame();
             rac1::mrpw::scene_begin_update();
+            world_hooks();  // still background or split screen: before swapping in the menu's private RAM
             room_menu = rac1::mp::room_menu_frame();
             mrp_scene_end_frame();
             if (room_menu) g_mode_at_update = 3;
         }
         g_room_live_bg = room_live && room_menu;
+        captured_world = g_room_live_bg ? game_frame : ~uint64_t{0};
         if (!room_menu)
 #endif
         rac1::frame_view_swap(true);  // (testing: two heroes, another player's view in place for the picture; frame_stages.h)
@@ -7062,7 +7203,8 @@ int main(int argc, char** argv) {
             // that ran no game frame"), and without a slot the presents came at the end of each frame's variable work (the
             // jitter HostPacer removes: 3 or 5 refreshes of a 240 Hz display for one game frame)
             static const bool pace_game = std::getenv("RAC1_PACE_GAME") == nullptr || std::atoi(std::getenv("RAC1_PACE_GAME")) != 0;
-            if (pace_game && !game_held && speed >= 1.0) pace_hz = cap > 0 ? std::min(pace_hz, 60.0 * speed) : 60.0 * speed;
+            // (slowed by Game Speed: at the slower rate, one host frame a game frame, evenly spaced)
+            if (pace_game && !game_held && speed >= 1.0) pace_hz = cap > 0 ? std::min(pace_hz, 60.0 * speed * game_speed) : 60.0 * speed * game_speed;
             static const bool wayland = glfwGetPlatform() == GLFW_PLATFORM_WAYLAND;
             if (pace_hz <= 0.0 && vsync && wayland) pace_hz = host_refresh_hz(window);  // (no swap interval there: the display's rate; the game held, cap Unlimited)
         }

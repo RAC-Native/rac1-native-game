@@ -20,6 +20,7 @@
 // - 1.02 Gameplay, fix 10: talk_update (and the race's start) skipped while the hero is in the state 0x1d, and his input
 //   locked (+0x20ac) as the race starts. The PAL 2.00 disc's own code (0x3180a8, 0x318150): taken there whatever the row
 //   (region_core_moved), as kalebo_race_organiser.cpp's class 1455; the PAL 1.00 disc does not have it.
+#include <game/ovl/race_hooks.h>
 #include <game/hero/hero.h>
 #include <game/enhance/fixes102.h>
 #include <game/math/vecmath.h>
@@ -126,10 +127,11 @@ void ril_class918_update_l5(uint32_t m) {
     } else if (st == 1) {  // (0x00316be0) waiting to be talked to; the race's start
         if (!(fix10 && hero_view().state == 0x1d)) {
             if (talk_update(m, pv) != 0) {
+                if (g_race_hooks) g_race_hooks->talk();
                 hero_walk_to_l1(2.0f, m);
                 sb(m + 0x20, 3);
             }
-            if (lh(pv + 0x36) == 3) {
+            if (lh(pv + 0x36) == 3 && (!g_race_hooks || g_race_hooks->ready(m))) {
                 sh(pv + 4, lhu(pv + 0x36));
                 sw(pv + 0x38, lwu(L5_ADDR(0x0015f5cc)));
                 sh(pv + 0x36, 2);

@@ -5,13 +5,144 @@ What changed in each release. Releases are source only: you build the game with 
 
 ## Unreleased
 
+### Graphics
+- **Dynamic Shadows: Full**: with Per-Pixel Lighting, objects cast shadows from the lamps too, and characters receive them, so a
+  lamp's light no longer goes through walls and furniture. On in the preset High. In split screen it acts as On (#238, #256).
+- **Metal and paint on the wrench, the weapons and the gadgets**: with Per-Pixel Lighting, their steel mirrors the sky and the ground,
+  as Clank's does, and their painted parts shine as if lacquered.
+- **The same on the robots, the ships, the metal crates, the ammo cans and the mines** of every level.
+- **Rilgar's and Pokitaru's seas rise and fall again with Surface Detail**, smoothly: they were held still, and every few seconds
+  Ratchet, his wake and the rings on the water went under them.
+
+### Settings
+- **Pause on Focus Loss** (Options > Display, Off by default): the game waits, without sound, while you use another window, as in
+  R&C 2 and 3. It never holds an online game or a lobby.
+- **Game Speed** (Options > Display, x1.00 by default): play slower, down to x0.50, as in R&C 2. The menus, the cutscenes, the movies
+  and the loads stay at full speed, and the music and the voices keep their pitch. Not while playing online.
+- **A graphics preset keeps its name after an update**: settings saved at Low, Medium or High showed Custom when the new version's
+  presets had gained a row. They now stay at that preset and get what it gained; settings changed by hand keep their picture.
+- **The Italian, French, German and Spanish menus have their accents** (Display, Graphics, Controls, Language, Updates, Bug Fixes,
+  Mods, Multiplayer): many texts were written without them.
+- **"Mods on: 2" is no longer half hidden** in the Options: on those pages it is drawn under the box of the buttons.
+
+### Sound
+- **The sound comes back** when the audio device is unplugged and another is there, when the game was started without one, and
+  on Linux when the sound server (PulseAudio, PipeWire) restarts. Quitting the game after the server went away no longer hangs.
+
+### Setup and updates
+- **The disc image can be gone**: with the image moved or deleted after the first setup, the setup, an update and the launcher's
+  Repair no longer stop with an error (the game does not need it).
+- **A moved or copied game folder** builds again, from its own sources.
+- **A failed update** no longer leaves parts of the new version in the next build, and one interrupted while it copied its files
+  no longer stops the next with "local changes".
+- Windows: a damaged or outdated DLL beside the program is replaced (#251); **Update** in the menu works in a folder with
+  parentheses in its path.
+- Windows: a setup stopped while it installed its tools (the window closed, the power gone) is finished by the next one, instead of
+  failing until `.toolchain` was deleted; an update that needs a new tool installs it.
+- Windows: the update of a game installed from the source ZIP no longer stops with "is not in the subpath of" when it is started from
+  an MSYS2 shell or Git Bash.
+- Linux: the game's folder can be on an exFAT or FAT32 drive.
+- A mod whose `mod.json` had a mistake is on again once it is corrected.
+
+## 0.9.2
+
+A small update. It protects your saves in two cases where they could be lost, and joining a game by address is now the
+host's choice: please update.
+
+### Saves
+- **Creating save data keeps the saves that are there.** When the first slot's file was missing, empty, cut short or could not be
+  read, the game said there was no save data and offered to create it, and saying yes reset all five slots. Now only the slots
+  without a save are made, and the others stay as they are.
+- **A save the game cannot read when it starts is never written over** (held by another program, no permission, or in a folder
+  that is a link): before, the slot looked empty and the next save replaced the good file. Now it is tried again when it is
+  needed, and until it can be read, saving there fails with the game's own message.
+
+### Multiplayer
+- **New setting: Allow Joining by Address** (Online, Settings), off by default. While it is off, a player on the internet needs your
+  game's code, or finds it in the list of games; typing your address alone no longer works. If friends join you by address
+  (a port opened by hand on your router), turn it on: the game remembers it. Codes, the list of games and your home network work as
+  before, whatever you choose. A player whose address gets no answer is told to ask for the code.
+
+### Setup
+- **Windows: a folder the game cannot be built in is refused at once**, before the tools are downloaded (#251): one with accents, or
+  with `&`, `^`, `;` or `[` in its path (`(`, `,` and `=` only when the path has no space). The message says what to change. An
+  apostrophe in the path works.
+
+## 0.9.1
+
+A multiplayer update. 0.9.1 and 0.9.0 players can still play together: a game with a 0.9.0 player in it simply keeps
+0.9.0's behaviour for the fixes below that change the game itself.
+
+### Multiplayer
+- **The list of games says more**: each game shows its version, its disc (NTSC-U, PAL 1.00, PAL 2.00, Japanese) and its mods,
+  and a game you can't join says why (for example "needs the same disc version") instead of failing after you pick it.
+- **Separate mode works between different discs.** Co-op and Shared still need the same disc version: playing them across
+  discs is being worked on.
+- **Long sessions no longer go out of sync** after a while underwater: the low air warning's beep was started by each
+  player's own screen and slowly pulled the machines apart.
+- **Leaving during a planet change**: the player who leaves keeps their own inventory, bolts and settings (before, they went
+  on with the host's).
+- **Four players in Co-op**: a player who rejoined away from the others no longer makes the game resync once (a short hitch
+  for everyone): the part of the screen each computer draws was counted as game state.
+- The log says which of these fixes a game is using, on every player's computer (useful for bug reports).
+
+### Gameplay
+- **Crates**: a counter the crates use was read from the wrong place in memory (the disc's region setting), so crates could
+  behave differently on PAL and NTSC-U discs. It is now read where the original game keeps it. (In a game with a 0.9.0
+  player, the old behaviour stays, so that both computers agree.)
+
+### Graphics
+- **Per-Pixel Lighting**: a slight flicker of the ground and its metal parts while the camera moves is gone (#252).
+
+### Windows
+- The setup copies and checks the game's DLLs after every build, also when nothing had to be rebuilt (#251).
+
+## 0.9.0
+
+The game now runs on [rac-engine](https://github.com/RAC-Native/rac-engine), the engine shared by the native ports of
+Ratchet & Clank 1, 2 and 3 (the git submodule `engine/`; a zip download fetches it at setup), and it can be played
+together, on one computer and online. Install and update it with the
+[RAC Native Launcher](https://github.com/RAC-Native/rac-native-launcher): from 0.9 the old `rac1-launcher` files are no
+longer attached to the releases. A 0.8 launcher still updates the game, but not itself.
+
+### Multiplayer (new)
+- **Play together, up to four players**: in split screen on one computer, on your local network, or over the internet.
+  **Multiplayer** on the main menu: **Online** (Host, then a New Game or a save; or Join) or **Local** ([guide](docs/multiplayer.md)).
+- **Three modes.** **Co-op**: one world and one planet at a time, the same progress, weapons, ammo and bolts (each player
+  keeps their own health). **Shared**: the progress is shared (gold bolts, planets, gadgets, skill points) and each player
+  goes where they like, with their own pause menu and Vendor. **Separate**: each keeps their own game, and sees the others in
+  the player list.
+- **Finding a game**: games on your network and the open games online are listed (the host can keep a game to Friends only);
+  a code joins through a relay when two computers cannot reach each other directly. Every player needs the same version.
+- **Joining and leaving at any time**: a newcomer waits for the end of a scene, gets the world as it is and plays at once;
+  a player who leaves can keep their progress.
+- **A chat in the game** (T, or Select held for the large window), the same box everywhere online.
+- **The story in two**: Giant Clank is boarded by one player at a time, and so is each Co-op weapon; a player held by another's
+  scene rides its moving platform (#202); each player has their own camera and control options, and hears the sounds near them.
+
+### Skins
+- **Skins for Ratchet**: Pseudo-Rivet, Toasty and Faded, by Anya-Thoughtmane, in the new Options > Skins page (title and pause, HD Menus
+  and original lists). Ratchet stands beside the choice in the pause menu and wears it at once. Each local player has a choice of their
+  own; in split screen and online the players without one get different skins, and the others see yours. The original look stays the
+  default when playing alone. The skins are recipes over the textures of your own disc: no texture of the game is in the repository
+  ([details](docs/settings.md#skins)).
+
 ### Menus
+- **Grid Menu** (Options > Display) only chooses the Options page as a grid or as the original list. The new pages (Controls,
+  Display, Graphics, Gameplay) are always used, and the list reaches all of them.
 - **HD Menus** matches the name in RAC2 and RAC3. The switch covers Display and Graphics. Both layouts keep the original equipment icons. Existing `grid_menus` preferences are preserved.
 - **The new grid menus are on by default** in Options > Display > HD Menus (On, Off for
   the original lists; after a restart). It was a row of Advanced on the title screen, off by default: that old setting is
   ignored, so everyone starts on the grids ([details](docs/options-ui.md)).
 - **The grid menus in multiplayer too**: the pause menu of a split screen's players, of Shared rooms and of Co-op online now has
   the grids instead of the original lists. Online every machine follows the host's choice, taken when the session starts.
+
+- **One chat everywhere online**: the HD box at the window's resolution in the play, the loads, the lobby and the movies, whatever
+  menus you or the host use. The older chat in the HUD and the low resolution one in the movies are gone.
+- **The large chat window stays open** after a message is sent: Esc or Triangle closes it. Older messages scroll with the mouse
+  wheel and the right stick too.
+- **The chat in the play**: a tap on T writes under the small box at the bottom left; T (or Select) held opens the large window, now
+  without the darker area behind it. "+ Chat" shows only with the small box. Esc or Enter in the chat no longer opens the pause menu.
 
 ### Controls
 - **The mouse works in the menus.** The main menu, the pause menu and its pages, Options, the save slots and the Vendor: the
@@ -25,6 +156,20 @@ What changed in each release. Releases are source only: you build the game with 
   (`pads.txt` beside controls.txt); a chosen pad that is unplugged shows "not connected" and the others play until it is back.
 
 ### Graphics
+- **Per-Pixel Lighting** (Options > Graphics, with Graphics: Enhanced): the light turns smoothly over characters,
+  enemies, weapons, vehicles and the world instead of showing their triangles. The game's own lights and colours, worked out on
+  each pixel. On in the presets Medium and High; settings already saved keep it off until you choose a preset or turn it on
+  ([details](docs/lighting.md#per-pixel-lighting)).
+- **Clank and his packs in polished metal**, with Per-Pixel Lighting and Surface Detail on: they mirror the sky and the ground of
+  the level; painted parts keep their colour ([details](docs/materials.md)).
+- **Ratchet's Fur** (Options > Graphics, with Graphics: Enhanced): short, fine fur on Ratchet's ears, head, body and tail, seen
+  when the camera is close. His textures and his look stay the same. On in the presets Medium and High; settings already saved
+  keep it off until you choose a preset. OpenGL and Vulkan only for now ([details](docs/enhancements.md)).
+- **True black where the game draws nothing.** The frame was cleared to a dark navy (5, 5, 10 of 255), a leftover of the
+  first host renderer: the bars around a picture narrower than the window, the frames between two screens and any gap showed it,
+  lit on an OLED where RAC2, RAC3 and the movies are off. It is black (0, 0, 0) now, in OpenGL, Vulkan and Metal, and behind a
+  level with no sky yet; the render scale's
+  target comes from the engine (rac-engine's same fix).
 - **Options > Display > Renderer: DirectX 12, on Windows (in testing).** Beside OpenGL and Vulkan, which stays the default; from the
   next start. The same picture as Vulkan, slower in heavy levels for now. When it cannot start the game uses Vulkan and the row says so.
 - **Options > Display > GPU: choose the graphics card Vulkan runs on**, for a laptop's integrated and discrete GPU or an
@@ -38,6 +183,8 @@ What changed in each release. Releases are source only: you build the game with 
   menu's Rendering tab has the GPU choice too, with "In use: <GPU>" and a Restart now button.
 
 ### Fixes
+- **Thin stripes on the ground in close-ups with Lighting: High** (seen in Novalis' opening scene) are gone: the shadows of
+  low shrubs were striping it.
 - **Modern shadows no longer draw from outside their buffer** (#210; the likely cause of the GPU resets on a Radeon RX 5700 XT, not
   yet confirmed by the reporter). The objects out of view that still cast a shadow kept their place in a list that is made anew
   when a weapon is taken in hand or a vendor opens. Radeon RX 5000 cards can hang on such a draw. They are now forgotten with the
@@ -101,6 +248,13 @@ What changed in each release. Releases are source only: you build the game with 
   plain path such as `C:\Games\rac1-native`. The build tools live in the game's folder and CMake could not read their
   certificates from such a path: the build failed after the tools' download with "error adding trust anchors from
   file".
+
+### Known issues
+- **Leaving during a planet change** (multiplayer): the player who leaves plays on alone with the host's data, and a quick
+  rejoin can cause a brief desync that repairs itself.
+- The DualSense over Bluetooth fix on Windows (#191) and the Radeon RX 5700 XT fix (#210) wait for a confirmation on the
+  reporters' hardware. DirectX 12 is in testing. Everything else is in the
+  [issues](https://github.com/RAC-Native/rac1-native-game/issues).
 
 ## 0.8.3
 

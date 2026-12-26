@@ -37,6 +37,8 @@
 #include <game/level/level_read.h>
 
 namespace rac1 {
+void (*g_visibomb_zones)(uint32_t) = nullptr;
+uint32_t (*g_visibomb_noise)() = nullptr;
 
 namespace {
 constexpr uint32_t BOMB_CLASS = 0xac;  // class 172, the Visibomb's missile
@@ -71,6 +73,7 @@ uint32_t class832_draw_addr() {
 // orig: L1:0x00302438 L2:0x002e4838 L3:0x002d3ed8 L4:0x002dbf58 L5:0x0030d8b8 L6:0x002ea830 L7:0x00304c40 L8:0x002fb948 L9:0x002fb078 L10:0x002ce868 L11:0x00302e60 L12:0x002fa028 L13:0x002fcc08 L14:0x002f6128 L15:0x002de080 L18:0x002e3f58
 void class832_draw(uint32_t m) {
     const uint32_t pv = lwu(m + 0x78);
+    const int32_t ticks = g_visibomb_noise ? int32_t(g_visibomb_noise()) : lw(pv + 0x140);
     const uint64_t tex0 = effect_tex0(0x1e);
     const int32_t cols = lw(0x0013e500) / 32 + 1;
     const int32_t rows = lw(0x0013e504) / 32 + 1;
@@ -79,7 +82,7 @@ void class832_draw(uint32_t m) {
         const float x = int_to_float(c << 5);
         for (int32_t r = 0; r < rows; ++r) {
             const float y = int_to_float(r << 5);
-            const float count = int_to_float(lw(pv + 0x140));
+            const float count = int_to_float(ticks);
             const float most = int_to_float(frame_scale_i(0x5a));
             const int32_t alpha = float_to_int(fpu_div(fpu_mul(count, u2f(0x42ff0000u)), most));
             const uint32_t colour = (static_cast<uint32_t>(alpha) << 24) + 0xff7f7fu;
@@ -98,6 +101,7 @@ void class832_draw(uint32_t m) {
 // orig: L1:0x00302648 L2:0x002e4a48 L3:0x002d40e8 L4:0x002dc168 L5:0x0030dac8 L6:0x002eaa40 L7:0x00304e50 L8:0x002fbb58 L9:0x002fb288 L10:0x002cea78 L11:0x00303070 L12:0x002fa238 L13:0x002fce18 L14:0x002f6338 L15:0x002de290 L18:0x002e4168
 void class832_update(uint32_t m) {
     sb(m + 0x30, 0xff);
+    if (g_visibomb_zones) return g_visibomb_zones(m);
     const uint32_t pv = lwu(m + 0x78);
     uint32_t bomb = 0;
     if (hero_view().state == 0x1d) {
@@ -107,28 +111,37 @@ void class832_update(uint32_t m) {
                 break;
             }
     }
+    uint32_t outside = lwu(pv + 0x140);
+    const bool draw = class832_check(m, bomb, outside);
+    sw(pv + 0x140, outside);
+    if (draw) draw_callback_add(class832_draw_addr(), m);
+}
+
+bool class832_check(uint32_t m, uint32_t bomb, uint32_t& outside) {
+    const uint32_t pv = lwu(m + 0x78);
     if (bomb == 0) {
-        sw(pv + 0x140, 0);
-        return;
+        outside = 0;
+        return false;
     }
-    sw(pv + 0x140, lwu(pv + 0x140) + 1u);
+    ++outside;
     for (uint32_t rec = pv; rec < pv + RECORDS; rec += 0x10) {
         const int32_t poly_idx = lw(rec);
         if (poly_idx != -1 && lwc1(rec + 4) < lwc1(bomb + 0x18) && lwc1(bomb + 0x18) < lwc1(rec + 8)) {
             const uint32_t poly = lvd::path(poly_idx);
             if (point_in_polygon(bomb + 0x10, poly + 0x10, lvd::path_n(poly)) != 0) {
-                sw(pv + 0x140, 0);
+                outside = 0;
                 break;
             }
         }
         if (point_in_box(bomb + 0x10, lw(rec + 0xc)) != 0) {
-            sw(pv + 0x140, 0);
+            outside = 0;
             break;
         }
     }
-    if (lw(pv + 0x140) <= 0) return;
-    if (lwu(OV(0x0015f30c)) != 0) draw_callback_add(class832_draw_addr(), m);
-    if (frame_scale_i(0x5a) < lw(pv + 0x140)) visibomb_ball_2b5b20(bomb, lwu(bomb + 0x78));
+    if (int32_t(outside) <= 0) return false;
+    const bool draw = lwu(OV(0x0015f30c)) != 0;
+    if (frame_scale_i(0x5a) < int32_t(outside)) visibomb_ball_2b5b20(bomb, lwu(bomb + 0x78));
+    return draw;
 }
 
 }  // namespace rac1

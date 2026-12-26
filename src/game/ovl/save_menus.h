@@ -18,6 +18,7 @@ int32_t question_focus_in(uint32_t w);       // orig: 0x0027f690
 int32_t question_focus_out(uint32_t w);      // orig: 0x0027f6d0
 int32_t question_update(uint32_t w);         // orig: 0x0027f700
 int32_t question_draw(uint32_t w);           // orig: 0x0027f798
+bool menu_session_save();
 void save_game_image(uint32_t buf, int32_t n);       // orig: 0x00284808
 void new_game_image(uint32_t buf, int32_t n);        // orig: 0x002848b8
 void challenge_game_image(int32_t n);                // orig: 0x00284950

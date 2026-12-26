@@ -58,14 +58,10 @@ constexpr uint32_t PAD = 0x0013c940;          // g_pad_state (+0x1c4 the buttons
 #if defined(__WIIU__)
 // The page's rows: the device, the controller, the host's 17 remap rows and the chat's key, then five settings (the Wii U:
 // the GamePad alone, no device, controller or mouse rows)
-#if defined(__WIIU__)
-enum : int { R_FIRST_CONTROL = 0, CONTROL_ROWS = 18, R_INVERT = R_FIRST_CONTROL + CONTROL_ROWS, R_RESET, ROW_COUNT, R_DEVICE = -1, R_MOUSE_MODE = -2, R_SENS = -3, R_AIM_SENS = -4, R_CONTROLLER = -5 };
+enum : int { R_FIRST_CONTROL = 0, CONTROL_ROWS = 18, R_INVERT = R_FIRST_CONTROL + CONTROL_ROWS, R_RESET, ROW_COUNT, R_DEVICE = -1, R_MOUSE_MODE = -2, R_SENS = -3, R_AIM_SENS = -4, R_CONTROLLER = -5, R_MENU_MOUSE = -6 };
 #else
-enum : int { R_DEVICE = 0, R_CONTROLLER = 1, R_FIRST_CONTROL = 2, CONTROL_ROWS = 18, R_INVERT = R_FIRST_CONTROL + CONTROL_ROWS, R_MOUSE_MODE, R_SENS, R_AIM_SENS, R_RESET, ROW_COUNT };
-#endif
-#else
-// The page's rows: the device, the host's 17 remap rows and the chat's key, then five settings
-enum : int { R_DEVICE = 0, R_CONTROLLER = 1, R_FIRST_CONTROL = 2, CONTROL_ROWS = 18, R_INVERT = R_FIRST_CONTROL + CONTROL_ROWS, R_MOUSE_MODE, R_SENS, R_AIM_SENS, R_RESET, ROW_COUNT };
+// The page's rows: the device, the host's 17 remap rows and the chat's key, then six settings
+enum : int { R_DEVICE = 0, R_CONTROLLER = 1, R_FIRST_CONTROL = 2, CONTROL_ROWS = 18, R_INVERT = R_FIRST_CONTROL + CONTROL_ROWS, R_MOUSE_MODE, R_SENS, R_AIM_SENS, R_MENU_MOUSE, R_RESET, ROW_COUNT };
 #endif
 constexpr int C_FIRST_GROUP = 12, C_LAST_GROUP = 14;  // the remap rows of four (the D-pad, the sticks)
 constexpr int VISIBLE = 10;  // the rows the box shows at once (the widget spreads its rows over the box's height)
@@ -84,13 +80,14 @@ enum : int32_t {
     M_DONE, M_SWAPPED, M_CANCELLED, M_RESET,
     T_CONTROLLER, T_AUTO, T_PRESS, T_AWAY, H_CONTROLLER, H_LISTEN,  // (2026-12-15: the Controller row)
     T_CHAT, A_CHAT,  // (2026-12-17: the multiplayer chat's key)
+    T_MENU_MOUSE, H_MENU_MOUSE,  // (2026-12-21: Mouse in Menus)
     T_COUNT
 };
 // (the ids of the page's own strings: the title, the Options help, the shown rows' names and values, the help), from ID_FIRST:
 // 0x7fdf..0x7ff5 (TEXT_FIRST + the 63 texts the page had until the Controller row's six: the ids kept where they were, under
 // 0x8000 and after the Language page's 0x7fc0..)
 constexpr int32_t ID_FIRST = TEXT_FIRST + 63;
-static_assert(T_COUNT == 63 + 8, "the texts' table grew: ID_FIRST stays (the ids are not the texts' indexes)");
+static_assert(T_COUNT == 63 + 10, "the texts' table grew: ID_FIRST stays (the ids are not the texts' indexes)");
 enum : int32_t { I_TITLE = 0, I_OPTIONS_HELP = 1, I_NAME = 2, I_VALUE = I_NAME + VISIBLE, I_HELP = I_VALUE + VISIBLE, I_COUNT };
 constexpr uint32_t STRING_SIZE[] = {0x40, 0x80, 0x40, 0x80, 0x200};  // title, Options help, names, values, help
 
@@ -112,75 +109,80 @@ constexpr const char* TEXTS[5][T_COUNT] = {
      "%1: %2.", " Swapped with %1.", "Nothing pressed: unchanged.", "Default controls back for the %1.",
      "Controller", "Auto", "Press a button", "away",
      "The gamepad that plays. Left / right: Auto (every pad you play with) or one pad. %1: press a button on the pad you want.",
-     "Press a button on the gamepad that should play.", "Chat", "Multiplayer: write to the other players on the keyboard."},
-    {"Steuerung", "Tasten, Maus und Gamepad fur jede PS2-Taste andern",
-     "Gerat", "Gamepad", "Tastatur / Maus", "Blick umkehren", "Mausempfindlichkeit", "Standard", "Aus", "An",
-     "Kreuz", "Kreis", "Quadrat", "Dreieck", "Start", "Select", "Steuerkreuz", "Linker Stick", "Rechter Stick", "Nachste Waffe", "Vorherige Waffe",
+     "Press a button on the gamepad that should play.", "Chat", "Multiplayer: write to the other players on the keyboard.",
+     "Mouse in Menus", "The mouse's pointer in the menus. Off: the menus by gamepad and keyboard only."},
+    {"Steuerung", "Tasten, Maus und Gamepad f\xa7r jede PS2-Taste \x87ndern",
+     "Ger\x87t", "Gamepad", "Tastatur / Maus", "Blick umkehren", "Mausempfindlichkeit", "Standard", "Aus", "An",
+     "Kreuz", "Kreis", "Quadrat", "Dreieck", "Start", "Select", "Steuerkreuz", "Linker Stick", "Rechter Stick", "N\x87" "chste Waffe", "Vorherige Waffe",
      "Mausmodus", "Direkt", "Stick", "Zielempfindlichkeit",
      "Direkt: die Maus dreht Kamera und Zielen mit ihrer Bewegung. Stick: die Maus als rechter Stick.",
-     "Wie weit die Maus beim modernen Zielen dreht, von der Mausempfindlichkeit.", "Das nachste Objekt der Schnellauswahl.", "Das vorherige Objekt der Schnellauswahl.",
-     "Springen.", "Ausgeruestetes benutzen.", "Schraubenschlussel.", "Schnellauswahl.", "Ego-Ansicht.", "Ducken.", "HUD zeigen.", "Pausenmenu.", "Karte.", "Bewegen.", "Kamera.",
-     "Das Gerat, dessen Steuerung gezeigt und geandert wird.", "Kein Gamepad verbunden.",
-     "%1 zum Andern, dann die neue Taste drucken.", "%1 zum Andern, dann die neue Taste oder Maustaste drucken.",
-     "%1 zum Andern, dann einen Stick bewegen oder das Steuerkreuz drucken.", "%1 zum Andern, dann die Tasten fur oben, unten, links und rechts drucken oder die Maus bewegen.",
-     "Kamera oben und unten vertauscht (rechter Stick und Maus).", "Wie weit die Maus die Kamera dreht.", "Die Standardsteuerung dieses Gerats.",
-     "Die neue Taste fur %1 drucken.", "Die neue Taste oder Maustaste fur %1 drucken.", "Einen Stick bewegen oder das Steuerkreuz drucken fur %1.", "Die Taste fur %1 drucken: %2.",
+     "Wie weit die Maus beim modernen Zielen dreht, von der Mausempfindlichkeit.", "Das n\x87" "chste Objekt der Schnellauswahl.", "Das vorherige Objekt der Schnellauswahl.",
+     "Springen.", "Ausger\xa7stetes benutzen.", "Schraubenschl\xa7ssel.", "Schnellauswahl.", "Ego-Ansicht.", "Ducken.", "HUD zeigen.", "Pausenmen\xa7.", "Karte.", "Bewegen.", "Kamera.",
+     "Das Ger\x87t, dessen Steuerung gezeigt und ge\x87ndert wird.", "Kein Gamepad verbunden.",
+     "%1 zum \x83ndern, dann die neue Taste dr\xa7" "cken.", "%1 zum \x83ndern, dann die neue Taste oder Maustaste dr\xa7" "cken.",
+     "%1 zum \x83ndern, dann einen Stick bewegen oder das Steuerkreuz dr\xa7" "cken.", "%1 zum \x83ndern, dann die Tasten f\xa7r oben, unten, links und rechts dr\xa7" "cken oder die Maus bewegen.",
+     "Kamera oben und unten vertauscht (rechter Stick und Maus).", "Wie weit die Maus die Kamera dreht.", "Die Standardsteuerung dieses Ger\x87ts.",
+     "Die neue Taste f\xa7r %1 dr\xa7" "cken.", "Die neue Taste oder Maustaste f\xa7r %1 dr\xa7" "cken.", "Einen Stick bewegen oder das Steuerkreuz dr\xa7" "cken f\xa7r %1.", "Die Taste f\xa7r %1 dr\xa7" "cken: %2.",
      " Oder die Maus bewegen.", " 5 Sekunden nichts: Abbruch.", "oben", "unten", "links", "rechts",
-     "%1: %2.", " Getauscht mit %1.", "Nichts gedruckt: unverandert.", "Standardsteuerung fur %1 zuruck.",
-     "Controller", "Auto", "Taste drucken", "weg",
-     "Das Gamepad, das spielt. Links / rechts: Auto (jedes benutzte Gamepad) oder eines. %1: eine Taste auf dem gewunschten drucken.",
-     "Eine Taste auf dem Gamepad drucken, das spielen soll.", "Chat", "Mehrspieler: den anderen mit der Tastatur schreiben."},
-    {"Controles", "Botones, teclas y raton para cada control de PS2",
-     "Dispositivo", "Mando", "Teclado / Raton", "Invertir vista", "Sensibilidad del raton", "Restablecer", "No", "Si",
-     "Equis", "Circulo", "Cuadrado", "Triangulo", "Start", "Select", "Cruceta", "Stick izquierdo", "Stick derecho", "Arma siguiente", "Arma anterior",
-     "Modo del raton", "Directo", "Stick", "Sensibilidad al apuntar",
-     "Directo: el raton gira la camara y la mira con su movimiento. Stick: el raton como stick derecho.",
-     "Cuanto gira la mira el raton con el apuntado moderno, de la sensibilidad del raton.", "El objeto siguiente de la seleccion rapida.", "El objeto anterior de la seleccion rapida.",
-     "Saltar.", "Usar lo equipado.", "Llave.", "Seleccion rapida.", "Vista en primera persona.", "Agacharse.", "Mostrar el HUD.", "Menu de pausa.", "Mapa.", "Moverse.", "Camara.",
+     "%1: %2.", " Getauscht mit %1.", "Nichts gedr\xa7" "ckt: unver\x87ndert.", "Standardsteuerung f\xa7r %1 zur\xa7" "ck.",
+     "Controller", "Auto", "Taste dr\xa7" "cken", "weg",
+     "Das Gamepad, das spielt. Links / rechts: Auto (jedes benutzte Gamepad) oder eines. %1: eine Taste auf dem gew\xa7nschten dr\xa7" "cken.",
+     "Eine Taste auf dem Gamepad dr\xa7" "cken, das spielen soll.", "Chat", "Mehrspieler: den anderen mit der Tastatur schreiben.",
+     "Maus in Men\xa7s", "Der Mauszeiger in den Men\xa7s. Aus: nur Gamepad und Tastatur."},
+    {"Controles", "Botones, teclas y rat\x9cn para cada control de PS2",
+     "Dispositivo", "Mando", "Teclado / Rat\x9cn", "Invertir vista", "Sensibilidad del rat\x9cn", "Restablecer", "No", "S\x94",
+     "Equis", "C\x94rculo", "Cuadrado", "Tri\x84ngulo", "Start", "Select", "Cruceta", "Stick izquierdo", "Stick derecho", "Arma siguiente", "Arma anterior",
+     "Modo del rat\x9cn", "Directo", "Stick", "Sensibilidad al apuntar",
+     "Directo: el rat\x9cn gira la c\x84mara y la mira con su movimiento. Stick: el rat\x9cn como stick derecho.",
+     "Cu\x84nto gira la mira el rat\x9cn con el apuntado moderno, de la sensibilidad del rat\x9cn.", "El objeto siguiente de la selecci\x9cn r\x84pida.", "El objeto anterior de la selecci\x9cn r\x84pida.",
+     "Saltar.", "Usar lo equipado.", "Llave.", "Selecci\x9cn r\x84pida.", "Vista en primera persona.", "Agacharse.", "Mostrar el HUD.", "Men\xa4 de pausa.", "Mapa.", "Moverse.", "C\x84mara.",
      "El dispositivo cuyos controles se muestran y cambian.", "No hay mando conectado.",
-     "Pulsa %1 para cambiarlo y luego el nuevo boton.", "Pulsa %1 para cambiarlo y luego la nueva tecla o boton del raton.",
-     "Pulsa %1 para cambiarlo y luego mueve un stick o pulsa la cruceta.", "Pulsa %1 para cambiarlo y luego las teclas de arriba, abajo, izquierda y derecha, o mueve el raton.",
-     "Arriba y abajo de la camara invertidos (stick derecho y raton).", "Cuanto gira la camara el raton.", "Vuelven los controles por defecto de este dispositivo.",
-     "Pulsa el nuevo boton para %1.", "Pulsa la nueva tecla o boton del raton para %1.", "Mueve un stick o pulsa la cruceta para %1.", "Pulsa la tecla para %1: %2.",
-     " O mueve el raton.", " 5 segundos sin nada: se cancela.", "arriba", "abajo", "izquierda", "derecha",
+     "Pulsa %1 para cambiarlo y luego el nuevo bot\x9cn.", "Pulsa %1 para cambiarlo y luego la nueva tecla o bot\x9cn del rat\x9cn.",
+     "Pulsa %1 para cambiarlo y luego mueve un stick o pulsa la cruceta.", "Pulsa %1 para cambiarlo y luego las teclas de arriba, abajo, izquierda y derecha, o mueve el rat\x9cn.",
+     "Arriba y abajo de la c\x84mara invertidos (stick derecho y rat\x9cn).", "Cu\x84nto gira la c\x84mara el rat\x9cn.", "Vuelven los controles por defecto de este dispositivo.",
+     "Pulsa el nuevo bot\x9cn para %1.", "Pulsa la nueva tecla o bot\x9cn del rat\x9cn para %1.", "Mueve un stick o pulsa la cruceta para %1.", "Pulsa la tecla para %1: %2.",
+     " O mueve el rat\x9cn.", " 5 segundos sin nada: se cancela.", "arriba", "abajo", "izquierda", "derecha",
      "%1: %2.", " Intercambiado con %1.", "Nada pulsado: sin cambios.", "Controles por defecto para %1.",
-     "Mando", "Auto", "Pulsa un boton", "fuera",
-     "El mando que juega. Izquierda / derecha: Auto (cada mando que usas) o uno. %1: pulsa un boton en el que quieras.",
-     "Pulsa un boton en el mando que debe jugar.", "Chat", "Multijugador: escribe a los demas con el teclado."},
+     "Mando", "Auto", "Pulsa un bot\x9cn", "fuera",
+     "El mando que juega. Izquierda / derecha: Auto (cada mando que usas) o uno. %1: pulsa un bot\x9cn en el que quieras.",
+     "Pulsa un bot\x9cn en el mando que debe jugar.", "Chat", "Multijugador: escribe a los dem\x84s con el teclado.",
+     "Rat\x9cn en men\xa4s", "El puntero del rat\x9cn en los men\xa4s. No: solo mando y teclado."},
     {"Controlli", "Tasti, mouse e gamepad per ogni comando della PS2",
-     "Dispositivo", "Gamepad", "Tastiera / Mouse", "Inverti visuale", "Sensibilita mouse", "Ripristina", "No", "Si",
+     "Dispositivo", "Gamepad", "Tastiera / Mouse", "Inverti visuale", "Sensibilit\x85 mouse", "Ripristina", "No", "S\x95",
      "Croce", "Cerchio", "Quadrato", "Triangolo", "Start", "Select", "Croce direzionale", "Levetta sinistra", "Levetta destra", "Arma successiva", "Arma precedente",
-     "Modo mouse", "Diretto", "Levetta", "Sensibilita mira",
+     "Modo mouse", "Diretto", "Levetta", "Sensibilit\x85 mira",
      "Diretto: il mouse gira telecamera e mira col suo movimento. Levetta: il mouse come levetta destra.",
-     "Quanto il mouse gira la mira moderna, della sensibilita del mouse.", "L'oggetto successivo della selezione rapida.", "L'oggetto precedente della selezione rapida.",
+     "Quanto il mouse gira la mira moderna, della sensibilit\x85 del mouse.", "L'oggetto successivo della selezione rapida.", "L'oggetto precedente della selezione rapida.",
      "Salto.", "Usa l'oggetto equipaggiato.", "Chiave inglese.", "Selezione rapida.", "Visuale in prima persona.", "Accucciati.", "Mostra l'HUD.", "Menu di pausa.", "Mappa.", "Movimento.", "Telecamera.",
      "Il dispositivo di cui si vedono e cambiano i controlli.", "Nessun gamepad collegato.",
      "Premi %1 per cambiarlo, poi il nuovo tasto.", "Premi %1 per cambiarlo, poi il nuovo tasto o tasto del mouse.",
-     "Premi %1 per cambiarlo, poi muovi una levetta o premi la croce direzionale.", "Premi %1 per cambiarlo, poi i tasti per su, giu, sinistra e destra, o muovi il mouse.",
-     "Su e giu della telecamera invertiti (levetta destra e mouse).", "Quanto il mouse gira la telecamera.", "Rimette i controlli predefiniti di questo dispositivo.",
+     "Premi %1 per cambiarlo, poi muovi una levetta o premi la croce direzionale.", "Premi %1 per cambiarlo, poi i tasti per su, gi\xa5, sinistra e destra, o muovi il mouse.",
+     "Su e gi\xa5 della telecamera invertiti (levetta destra e mouse).", "Quanto il mouse gira la telecamera.", "Rimette i controlli predefiniti di questo dispositivo.",
      "Premi il nuovo tasto per %1.", "Premi il nuovo tasto o tasto del mouse per %1.", "Muovi una levetta o premi la croce direzionale per %1.", "Premi il tasto per %1: %2.",
-     " Oppure muovi il mouse.", " 5 secondi senza nulla: annulla.", "su", "giu", "sinistra", "destra",
+     " Oppure muovi il mouse.", " 5 secondi senza nulla: annulla.", "su", "gi\xa5", "sinistra", "destra",
      "%1: %2.", " Scambiato con %1.", "Niente premuto: invariato.", "Controlli predefiniti per %1.",
      "Controller", "Auto", "Premi un tasto", "assente",
      "Usa sinistra e destra per scegliere il controller. Premi %1 per rilevarlo con un tasto.",
-     "Premi un tasto sul controller da usare.", "Chat", "Multigiocatore: scrivi agli altri con la tastiera."},
+     "Premi un tasto sul controller da usare.", "Chat", "Multigiocatore: scrivi agli altri con la tastiera.",
+     "Mouse nei menu", "Il puntatore del mouse nei menu. No: solo gamepad e tastiera."},
     {"Commandes", "Configurer les commandes de jeu.",
-     "Appareil", "Manette", "Clavier / Souris", "Inverser la vue", "Sensibilite", "Retablir", "Non", "Oui",
-     "Croix", "Rond", "Carre", "Triangle", "Start", "Select", "Croix directionnelle", "Stick gauche", "Stick droit", "Arme suivante", "Arme precedente",
-     "Mode souris", "Direct", "Stick", "Visee",
-     "Direct fait tourner la camera. Stick simule le stick droit.",
-     "Vitesse de la souris en visee moderne.", "Objet suivant du menu rapide.", "Objet precedent du menu rapide.",
-     "Saut.", "Utiliser.", "Cle.", "Menu rapide.", "Vue subjective.", "Se baisser.", "Afficher le HUD.", "Pause.", "Carte.", "Mouvement.", "Camera.",
-     "Choisir les commandes a modifier.", "Aucune manette.",
+     "Appareil", "Manette", "Clavier / Souris", "Inverser la vue", "Sensibilit\x8c", "R\x8ctablir", "Non", "Oui",
+     "Croix", "Rond", "Carr\x8c", "Triangle", "Start", "Select", "Croix directionnelle", "Stick gauche", "Stick droit", "Arme suivante", "Arme pr\x8c" "c\x8c" "dente",
+     "Mode souris", "Direct", "Stick", "Vis\x8c" "e",
+     "Direct fait tourner la cam\x8cra. Stick simule le stick droit.",
+     "Vitesse de la souris en vis\x8c" "e moderne.", "Objet suivant du menu rapide.", "Objet pr\x8c" "c\x8c" "dent du menu rapide.",
+     "Saut.", "Utiliser.", "Cl\x8c.", "Menu rapide.", "Vue subjective.", "Se baisser.", "Afficher le HUD.", "Pause.", "Carte.", "Mouvement.", "Cam\x8cra.",
+     "Choisir les commandes \x85 modifier.", "Aucune manette.",
      "Appuie sur %1 puis sur le nouveau bouton.", "Appuie sur %1 puis sur la nouvelle touche.",
      "Appuie sur %1 puis utilise un stick ou la croix.", "Appuie sur %1 puis indique les quatre directions.",
-     "Inverser la camera sur son axe vertical.", "Vitesse de la camera.", "Retablir les commandes de cet appareil.",
+     "Inverser la cam\x8cra sur son axe vertical.", "Vitesse de la cam\x8cra.", "R\x8ctablir les commandes de cet appareil.",
      "Nouveau bouton pour %1.", "Nouvelle touche pour %1.", "Utilise un stick ou la croix pour %1.", "Touche pour %1 vers %2.",
-     " Ou bouge la souris.", " Annulation apres 5 secondes.", "le haut", "le bas", "la gauche", "la droite",
-     "%1 - %2.", " Echange avec %1.", "Aucun changement.", "Commandes de %1 retablies.",
+     " Ou bouge la souris.", " Annulation apr\x8ds 5 secondes.", "le haut", "le bas", "la gauche", "la droite",
+     "%1 - %2.", " \x88" "chang\x8c avec %1.", "Aucun changement.", "Commandes de %1 r\x8ctablies.",
      "Manette", "Auto", "Appuie sur un bouton", "hors ligne",
      "Gauche ou droite pour choisir une manette. %1 pour la choisir en appuyant sur un bouton.",
-     "Appuie sur un bouton de la manette voulue.", "Chat", "Multijoueur. Ecris aux autres au clavier."},
+     "Appuie sur un bouton de la manette voulue.", "Chat", "Multijoueur. \x88" "cris aux autres au clavier.",
+     "Souris dans les menus", "Le pointeur dans les menus. Non pour la manette et le clavier seuls."},
 };
 
 // The PS2 controls' names (the host's remap rows) and what the game does with them (-1: no one action), the game font's
@@ -277,6 +279,7 @@ std::string row_name(int row) {
     if (row == R_SENS) return t[T_SENS];
     if (row == R_MOUSE_MODE) return t[T_MOUSE_MODE];
     if (row == R_AIM_SENS) return t[T_AIM_SENS];
+    if (row == R_MENU_MOUSE) return t[T_MENU_MOUSE];
     if (row == R_RESET) return t[T_RESET];
     return control_name(row - R_FIRST_CONTROL, true);
 }
@@ -297,6 +300,7 @@ std::string row_value(int row) {
         return k == 1 ? label : label + " (" + t[T_AWAY] + ")";
     }
     if (row == R_INVERT) return t[cs_.host->invert_look() ? T_ON : T_OFF];
+    if (row == R_MENU_MOUSE) return t[cs_.host->menu_mouse() ? T_ON : T_OFF];
     if (row == R_MOUSE_MODE) return t[cs_.host->mouse_direct() ? T_DIRECT : T_STICK];
     if (row == R_SENS || row == R_AIM_SENS) {
         const int p = static_cast<int>((row == R_SENS ? cs_.host->mouse_sensitivity() : cs_.host->aim_sensitivity()) * 100.0f + 0.5f);
@@ -338,6 +342,7 @@ std::string help_text(int row) {
         case R_SENS: return t[H_SENS];
         case R_MOUSE_MODE: return t[H_MOUSE_MODE];
         case R_AIM_SENS: return t[H_AIM_SENS];
+        case R_MENU_MOUSE: return t[H_MENU_MOUSE];
         case R_RESET: return t[H_RESET];
         default: break;
     }
@@ -396,6 +401,10 @@ void row_step(int row, int d, bool cross = false) {
     }
     if (row == R_MOUSE_MODE) {
         h->set_mouse_direct(!h->mouse_direct());
+        return;
+    }
+    if (row == R_MENU_MOUSE) {
+        h->set_menu_mouse(!h->menu_mouse());
         return;
     }
     if (row == R_SENS || row == R_AIM_SENS) {

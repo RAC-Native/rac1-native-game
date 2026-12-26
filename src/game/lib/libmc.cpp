@@ -8,11 +8,11 @@
 #include <platform/platform.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
-#include <fstream>
 #include <map>
 #include <vector>
 
@@ -31,6 +31,9 @@ struct Entry {
     std::vector<uint8_t> data;
     uint64_t order = 0;     // creation order (a directory's listing order)
     std::time_t created = 0, modified = 0;
+    bool unread = false;    // on the host, but it could not be read: shown, never written over nor deleted
+    uint64_t host_size = 0;  // (unread) the file's size there
+    uint64_t size() const { return unread ? host_size : data.size(); }
 };
 
 struct OpenFile {
@@ -45,6 +48,7 @@ struct Card {
     bool seen = false;       // GetInfo answered once since it was inserted
     bool formatted = true;
     std::string host;        // the backing directory ("" in memory only)
+    bool unread = false;     // the backing directory itself could not be read: nothing is made in it
     std::map<std::string, Entry> entries;  // "DIR/FILE" (no leading '/')
     std::string cwd;         // the current directory ("" the root)
     uint64_t next_order = 1;
@@ -62,6 +66,7 @@ Card g_card;
 Pending g_mc;
 // the network's card (mc_net_*): the card this machine had, put back at the session's end
 Card g_net_saved;
+Pending g_net_pending;
 bool g_net_mounted = false;
 
 // orig: (host) the time a file is stamped with: the console clock's (the network's, the same on every machine) when fixed
@@ -99,6 +104,7 @@ bool resolve(const std::string& name, std::string& out) {
         while (i <= s.size()) {
             const size_t j = s.find('/', i);
             const std::string p = s.substr(i, j == std::string::npos ? std::string::npos : j - i);
+            if (p.find_first_of("\\:") != std::string::npos) return false;
             if (p == "..") {
                 if (parts.empty()) return false;
                 parts.pop_back();
@@ -137,7 +143,7 @@ int32_t used_clusters() {
     int32_t n = 0;
     std::map<std::string, int32_t> in_dir;
     for (const auto& [k, e] : g_card.entries) {
-        if (!e.dir) n += static_cast<int32_t>((e.data.size() + 1023) / 1024);
+        if (!e.dir) n += static_cast<int32_t>((e.size() + 1023) / 1024);
         ++in_dir[parent_of(k)];
     }
     for (const auto& [k, e] : g_card.entries)
@@ -149,77 +155,124 @@ int32_t used_clusters() {
 fs::path host_path(const std::string& p) { return fs::path(g_card.host) / p; }
 
 // orig: (host) the file as the card has it
-void host_write(const std::string& p) {
-    if (g_card.host.empty()) return;
-    const Entry& e = g_card.entries[p];
+bool host_write(const std::string& p, const Entry& e) {
+    if (g_card.host.empty()) return true;
     // (through a temporary file renamed over the old one: a crash or a full disk during a save never leaves half a file)
-    if (!platform::write_file_replace(host_path(p), e.data.data(), e.data.size()))
+    if (!platform::write_file_replace(host_path(p), e.data.data(), e.data.size())) {
         std::fprintf(stderr, "[memcard] cannot write %s\n", host_path(p).string().c_str());
+        return false;
+    }
+    return true;
 }
 
 // orig: (host)
-void host_mkdir(const std::string& p) {
-    if (g_card.host.empty()) return;
+bool host_mkdir(const std::string& p) {
+    if (g_card.host.empty()) return true;
     std::error_code ec;
     fs::create_directories(host_path(p), ec);
+    if (!ec) return true;
+    std::fprintf(stderr, "[memcard] cannot make %s\n", host_path(p).string().c_str());
+    return false;
 }
 
-// orig: (host)
-void host_remove(const std::string& p) {
-    if (g_card.host.empty()) return;
+// orig: (host) false when it is still there (a file held by another program, a directory that cannot be written)
+bool host_remove(const std::string& p) {
+    if (g_card.host.empty()) return true;
     std::error_code ec;
-    fs::remove(host_path(p), ec);
+    if (const auto it = g_card.entries.find(p); it != g_card.entries.end() && it->second.dir) {
+        std::vector<fs::path> left;  // (writes that never finished, which the card does not show: host_write's temporary files)
+        for (fs::directory_iterator f(host_path(p), ec); !ec && f != fs::directory_iterator(); f.increment(ec))
+            if (f->path().extension() == ".tmp") left.push_back(f->path());
+        for (const fs::path& f : left) fs::remove(f, ec);
+    }
+    fs::remove(host_path(p), ec);  // (not there: no error)
+    if (!ec) return true;
+    std::fprintf(stderr, "[memcard] cannot delete %s\n", host_path(p).string().c_str());
+    return false;
 }
 
-// orig: (host) the card's tree read from the directory
-void host_load(const fs::path& root) {
+// orig: (host) a file read whole; false when any of it could not be
+bool read_whole(const fs::path& path, std::vector<uint8_t>& out) {
+    out.clear();
+    std::FILE* f = platform::open_file(path, "rb");
+    if (f == nullptr) return false;
+    uint8_t part[16384];
+    for (size_t n; (n = std::fread(part, 1, sizeof part, f)) != 0;) out.insert(out.end(), part, part + n);
+    const bool ok = std::ferror(f) == 0;
+    std::fclose(f);
+    if (!ok) out.clear();
+    return ok;
+}
+
+// orig: (host) an entry there but not read at the insert, tried again (another program may have held the file for a moment);
+// false while it still cannot be: the good save on the host must not be written over from the empty one here
+bool readable(const std::string& p, Entry& e) {
+    if (!e.unread) return true;
+    if (e.dir || g_card.host.empty() || !read_whole(host_path(p), e.data)) return false;
+    e.unread = false;
+    return true;
+}
+
+// orig: (host) whether the directory `p` ("" the card's own) was read: in one that was not, a new file could be written over one
+// that is there
+bool dir_read(const std::string& p) {
+    if (p.empty()) return !g_card.unread;
+    const auto it = g_card.entries.find(p);
+    return it == g_card.entries.end() || !it->second.unread;
+}
+
+// orig: (host) the directory `at` ("" + its files' names under `prefix`) read into `found`, and those in it. A link to a folder is
+// followed at the card's top only (a game's folder kept elsewhere, a synced one): one further down could lead back up. False when
+// it could not be read to its end
+bool load_dir(const fs::path& at, const std::string& prefix, bool top, std::vector<std::pair<std::string, Entry>>& found) {
     std::error_code ec;
-    std::vector<std::pair<std::string, Entry>> found;
-    for (auto it = fs::recursive_directory_iterator(root, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-#if defined(__WIIU__)
-        const std::string rel = it->path().lexically_relative(root).generic_string();
-        if (rel.empty() || rel == "." || rel.rfind("..", 0) == 0) continue;
-        std::error_code item_ec;
+    fs::directory_iterator it(at, ec);
+    for (; !ec && it != fs::directory_iterator(); it.increment(ec)) {
+        const fs::path& path = it->path();
+        const std::string name = prefix + path.filename().generic_string();
+        std::error_code e1, e2;
         Entry e;
-        e.dir = it->is_directory(item_ec);
-        if (item_ec) continue;
-#else
-        const std::string rel = fs::relative(it->path(), root, ec).generic_string();
-        if (ec || rel.empty()) continue;
-        Entry e;
-        e.dir = it->is_directory(ec);
-#endif
-        if (!e.dir && it->path().extension() == ".tmp") continue;  // (a write that never finished: host_write's temporary file)
-        if (!e.dir) {
-            std::ifstream f(it->path(), std::ios::binary);
-            e.data.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
-#if defined(__WIIU__)
-#if defined(__WIIU__)
-            if (e.data.empty()) continue;
-#endif
-        }
-        std::error_code time_ec;
-        const auto t = fs::last_write_time(it->path(), time_ec);
-        if (!time_ec) {
+        e.dir = it->is_directory(e1);
+        if (e.dir && !top && it->is_symlink(e2)) continue;
+        if (!e.dir && path.extension() == ".tmp") continue;  // (a write that never finished: host_write's temporary file)
+        const auto t = fs::last_write_time(path, e1);
+        if (e1) {
+            e.created = e.modified = std::time(nullptr);
+        } else {
             const auto sys = std::chrono::time_point_cast<std::chrono::system_clock::duration>(t - fs::file_time_type::clock::now() + std::chrono::system_clock::now());
             e.created = e.modified = std::chrono::system_clock::to_time_t(sys);
-        } else {
-            e.created = e.modified = std::time(nullptr);
         }
-#else
+        const size_t mine = found.size();
+        found.emplace_back(name, std::move(e));
+        const bool read = found[mine].second.dir ? load_dir(path, name + "/", false, found) : read_whole(path, found[mine].second.data);
+#if defined(__WIIU__)
+        if (read && !found[mine].second.dir && found[mine].second.data.empty()) {  // (the SD card: an empty file is a write cut short)
+            found.pop_back();
+            continue;
         }
-        const auto t = fs::last_write_time(it->path(), ec);
-        const auto sys = std::chrono::time_point_cast<std::chrono::system_clock::duration>(t - fs::file_time_type::clock::now() + std::chrono::system_clock::now());
-        e.created = e.modified = std::chrono::system_clock::to_time_t(sys);
 #endif
-        found.emplace_back(rel, std::move(e));
+        if (read) continue;
+        found[mine].second.unread = true;
+        if (!found[mine].second.dir) {
+            const auto size = fs::file_size(path, e2);
+            found[mine].second.host_size = e2 ? 0 : size;
+        }
+        std::fprintf(stderr, "[memcard] cannot read %s: it is left as it is\n", path.string().c_str());
     }
+    return !ec;
+}
+
+// orig: (host) the card's tree read from the directory; false when the directory itself could not be read
+bool host_load(const fs::path& root) {
+    std::vector<std::pair<std::string, Entry>> found;
+    const bool read = load_dir(root, std::string(), true, found);
     std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     for (auto& [k, e] : found) {
         e.order = g_card.next_order++;
         g_card.entries[k] = std::move(e);
     }
 #if defined(__WIIU__)
+    // (the SD card: a folder without its save0.bin is no save - a write cut short -: not shown to the game, left on the card)
     std::vector<std::string> bad_dirs;
     for (const auto& [k, e] : g_card.entries) {
         if (e.dir && g_card.entries.find(k + "/save0.bin") == g_card.entries.end()) bad_dirs.push_back(k);
@@ -235,6 +288,7 @@ void host_load(const fs::path& root) {
     }
     std::printf("[memcard] loaded %zu entries from %s\n", g_card.entries.size(), root.string().c_str());
 #endif
+    return read;
 }
 
 // orig: (host) a sceMcStDateTime (the card keeps Japan's time: the host's own)
@@ -290,30 +344,33 @@ int32_t do_open(int32_t port, int32_t slot, const std::string& name, int32_t mod
     auto it = g_card.entries.find(p);
     if ((mode & 0x40) != 0) {  // a directory made
         if (it != g_card.entries.end()) return NOT_FOUND;
+        if (!dir_read(parent_of(p))) return DENIED;
         if (used_clusters() + 1 > CLUSTERS) return NO_ROOM;
+        if (!host_mkdir(p)) return DENIED;
         Entry e;
         e.dir = true;
         e.order = g_card.next_order++;
         e.created = e.modified = card_now();
         g_card.entries[p] = e;
-        host_mkdir(p);
         return 0;
     }
     if (it == g_card.entries.end()) {
         if ((mode & 0x200) == 0) return NOT_FOUND;
+        if (!dir_read(parent_of(p))) return DENIED;
         Entry e;
-        e.order = g_card.next_order++;
+        e.order = g_card.next_order;
         e.created = e.modified = card_now();
-        it = g_card.entries.emplace(p, e).first;
 #if defined(__WIIU__)
-#if !defined(__WIIU__)
-        host_write(p);
-#endif
+        // (the SD card: the file made by its first write, so that a console switched off meanwhile never leaves an empty one)
 #else
-        host_write(p);
+        if (!host_write(p, e)) return DENIED;
 #endif
+        ++g_card.next_order;
+        it = g_card.entries.emplace(p, std::move(e)).first;
     } else if (it->second.dir) {
         return DENIED;
+    } else {
+        (void)readable(p, it->second);  // (still not: opened, as an empty file; mc_write refuses it)
     }
     for (int32_t fd = 0; fd < MAX_FDS; ++fd) {
         if (g_card.fds[fd].used) continue;
@@ -403,7 +460,13 @@ int32_t mc_write(int32_t fd, uint32_t buf, int32_t size) {
     OpenFile* f = file_of(fd);
     if (f == nullptr) return post(6, g_card.present ? NOT_FOUND : NO_CARD);
     if ((f->mode & 2) == 0) return post(6, DENIED);
-    Entry& e = g_card.entries[f->path];
+    // Stage disk-backed changes until replacement succeeds. A virtual
+    // session card has no fallible host operation and can write in place.
+    Entry& file = g_card.entries[f->path];
+    if (file.unread) return post(6, DENIED);
+    Entry staged;
+    if (!g_card.host.empty()) staged = file;
+    Entry& e = g_card.host.empty() ? file : staged;
     const uint32_t n = size <= 0 ? 0u : static_cast<uint32_t>(size);
     const size_t end = static_cast<size_t>(f->pos) + n;
     if (end > e.data.size()) {
@@ -417,9 +480,10 @@ int32_t mc_write(int32_t fd, uint32_t buf, int32_t size) {
         for (uint32_t i = 0; i < n; ++i) h = (h ^ e.data[f->pos + i]) * 0x01000193u;
         trace(0x60, h);
     }
-    f->pos += n;
     e.modified = card_now();
-    host_write(f->path);
+    if (!host_write(f->path, e)) return post(6, DENIED);
+    if (!g_card.host.empty()) file = std::move(staged);
+    f->pos += n;
     return post(6, static_cast<int32_t>(n));
 }
 
@@ -452,7 +516,7 @@ int32_t mc_get_dir(int32_t port, int32_t slot, uint32_t name, int32_t mode, int3
         for (uint32_t i = 0; i < 0x40; i += 4) ee_write<uint32_t>(t + i, 0);
         date(t, it->second.created);
         date(t + 8, it->second.modified);
-        ee_write<uint32_t>(t + 0x10, static_cast<uint32_t>(it->second.data.size()));
+        ee_write<uint32_t>(t + 0x10, static_cast<uint32_t>(it->second.size()));
         ee_write<uint16_t>(t + 0x14, it->second.dir ? 0x8427 : 0x8497);
         const std::string leaf = p.substr(p.rfind('/') == std::string::npos ? 0 : p.rfind('/') + 1);
         for (size_t i = 0; i < leaf.size() && i < 31; ++i) ee_write<uint8_t>(t + 0x20 + static_cast<uint32_t>(i), static_cast<uint8_t>(leaf[i]));
@@ -482,12 +546,14 @@ int32_t mc_format(int32_t port, int32_t slot) {
     if (g_mc.on) return BUSY;
     trace(0x10, static_cast<uint32_t>(port), static_cast<uint32_t>(slot));
     if (port != 0 || slot != 0 || !g_card.present) return post(0x10, NO_CARD);
-    for (auto it = g_card.entries.rbegin(); it != g_card.entries.rend(); ++it) host_remove(it->first);
-    g_card.entries.clear();
+    std::map<std::string, Entry> kept;  // (still on the host: still on the card)
+    for (auto it = g_card.entries.rbegin(); it != g_card.entries.rend(); ++it)
+        if (it->second.unread || !host_remove(it->first)) kept.insert(*it);
+    g_card.entries = std::move(kept);
     g_card.cwd.clear();
     g_card.formatted = true;
     for (OpenFile& f : g_card.fds) f.used = false;
-    return post(0x10, 0);
+    return post(0x10, g_card.entries.empty() ? 0 : DENIED);
 }
 
 // orig: (host) stands in for 0x001242d0 (sceMcDelete, command 0xf)
@@ -505,8 +571,9 @@ int32_t mc_delete(int32_t port, int32_t slot, uint32_t name) {
             if (parent_of(k) == p) return post(0xf, NOT_EMPTY);
     for (const OpenFile& f : g_card.fds)
         if (f.used && f.path == p) return post(0xf, DENIED);
+    if (it->second.unread) return post(0xf, DENIED);
+    if (!host_remove(p)) return post(0xf, DENIED);  // (still on the host: still on the card)
     g_card.entries.erase(it);
-    host_remove(p);
     return post(0xf, 0);
 }
 
@@ -541,7 +608,8 @@ void mc_card_insert(const std::string& dir) {
     if (!dir.empty()) {
         std::error_code ec;
         fs::create_directories(dir, ec);
-        host_load(dir);
+        g_card.unread = !host_load(dir);
+        if (g_card.unread) std::fprintf(stderr, "[memcard] cannot read %s\n", dir.c_str());
     }
 }
 
@@ -617,15 +685,16 @@ bool mc_card_file_write(const std::string& path, const std::vector<uint8_t>& dat
     if (!g_card.present || !g_card.formatted) return false;
     std::string p;
     if (!resolve("/" + path, p) || p.empty() || !dir_exists(parent_of(p))) return false;
-    Entry& e = g_card.entries[p];
-    if (e.dir) return false;
-    if (e.order == 0) {
-        e.order = g_card.next_order++;
-        e.created = card_now();
-    }
-    e.modified = card_now();
-    e.data = data;
-    host_write(p);
+    const auto it = g_card.entries.find(p);
+    if (it == g_card.entries.end() ? !dir_read(parent_of(p)) : it->second.dir || !readable(p, it->second)) return false;
+    Entry next;
+    next.modified = card_now();
+    next.created = it == g_card.entries.end() ? next.modified : it->second.created;
+    next.order = it == g_card.entries.end() ? g_card.next_order : it->second.order;
+    next.data = data;
+    if (!host_write(p, next)) return false;
+    if (it == g_card.entries.end()) ++g_card.next_order;
+    g_card.entries[p] = std::move(next);
     return true;
 }
 
@@ -635,9 +704,18 @@ bool mc_card_file_read(const std::string& path, std::vector<uint8_t>& out) {
     std::string p;
     if (!resolve("/" + path, p)) return false;
     const auto it = g_card.entries.find(p);
-    if (it == g_card.entries.end() || it->second.dir) return false;
+    if (it == g_card.entries.end() || it->second.dir || !readable(p, it->second)) return false;
     out = it->second.data;
     return true;
+}
+
+// orig: (host) see libmc.h
+bool mc_card_keeps(uint32_t name, bool unread_too) {
+    std::string p;
+    if (g_card.host.empty() || !resolve(ee_string(name), p)) return false;
+    const auto it = g_card.entries.find(p);
+    if (it == g_card.entries.end() || it->second.dir) return false;
+    return readable(p, it->second) ? it->second.data.size() > 8 : unread_too;
 }
 
 // orig: (host) testing
@@ -718,7 +796,41 @@ std::vector<uint8_t> mc_net_image() {
 }
 
 // orig: (host)
-bool mc_net_mount(const std::vector<uint8_t>& image) {
+void mc_net_isolate() {
+    if (g_net_mounted) return;
+    g_net_saved = g_card;
+    g_net_pending = g_mc;
+    g_card.host.clear();
+    for (auto& [k, e] : g_card.entries) e.unread = false;  // (in memory only now, and the same on every machine: empty, as its image has it)
+    g_card.unread = false;
+    g_net_mounted = true;
+}
+
+// Commit only the local player's completed pair. Never flush a mounted
+// room image, including its filenames, deletes or other slots, to disk.
+bool mc_card_store_slot(const std::string& dir, int slot, const std::vector<uint8_t>& bin, const std::vector<uint8_t>& pc) {
+    if (dir.empty() || dir == "." || dir == ".." ||
+        dir.find_first_of("/\\:") != std::string::npos || slot < 0 || slot >= 5) return false;
+    if (!dir_exists(dir) && !g_card.entries.count(dir)) {
+        if (g_card.unread || !host_mkdir(dir)) return false;
+        auto& e = g_card.entries[dir];
+        e.dir = true;
+        e.order = g_card.next_order++;
+        e.created = e.modified = card_now();
+    }
+    const auto base = dir + "/save" + std::to_string(slot);
+    return mc_card_file_write(base + ".bin", bin) && mc_card_file_write(base + ".pc", pc);
+}
+
+bool mc_net_store(const std::string& dir, int slot, const std::vector<uint8_t>& bin, const std::vector<uint8_t>& pc) {
+    if (!g_net_mounted) return false;
+    std::swap(g_card, g_net_saved);
+    const bool ok = mc_card_store_slot(dir, slot, bin, pc);
+    std::swap(g_card, g_net_saved);
+    return ok;
+}
+
+static bool read_net_card(const std::vector<uint8_t>& image, bool install) {
     Reader r{image};
     if (r.u32() != kNetCardMagic) return false;
     Card c;
@@ -738,7 +850,7 @@ bool mc_net_mount(const std::vector<uint8_t>& image) {
         if (!r.ok || r.at + size > image.size()) return false;
         e.data.assign(image.begin() + static_cast<long>(r.at), image.begin() + static_cast<long>(r.at + size));
         r.at += size;
-        c.entries[path] = std::move(e);
+        if (!c.entries.emplace(path, std::move(e)).second) return false;
     }
     for (OpenFile& f : c.fds) {
         f.used = r.u32() != 0;
@@ -753,22 +865,27 @@ bool mc_net_mount(const std::vector<uint8_t>& image) {
     p.on = r.u32() != 0;
     p.cmd = static_cast<int32_t>(r.u32());
     p.result = static_cast<int32_t>(r.u32());
-    if (!r.ok) return false;
+    if (!r.ok || r.at != image.size() || (flags & ~7u)) return false;
+    if (!install) return true;
     c.host.clear();  // (in memory only: nothing written to this machine's card folder)
-    if (!g_net_mounted) g_net_saved = g_card;
-    g_net_mounted = true;
+    mc_net_isolate();
     g_card = std::move(c);
     g_mc = p;
     return true;
 }
+bool mc_net_validate(const std::vector<uint8_t>& image) { return read_net_card(image, false); }
+bool mc_net_mount(const std::vector<uint8_t>& image) { return read_net_card(image, true); }
 
 // orig: (host)
-void mc_net_unmount() {
+void mc_net_unmount(bool resume) {
     if (!g_net_mounted) return;
     g_card = std::move(g_net_saved);
-    g_card.seen = false;  // (a card put in again: the game reads its slots, instead of the host's it knows)
+    // A resumed solo game has just selected this machine's own card.
+    // Reporting CHANGED would invalidate that selection at the next poll.
+    g_card.seen = resume;
     g_net_saved = Card{};
-    g_mc = Pending{};
+    g_mc = g_net_pending;
+    if (resume) g_mc = {};
     g_net_mounted = false;
 }
 

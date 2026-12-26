@@ -3,45 +3,66 @@
 A guide for players. It says what each mode is and how to start it from the game's menus. The design and the code
 behind it are in the technical documents listed at the end.
 
-> **Work in progress.** Multiplayer is not in a release yet: it is built only from the development branch named below,
-> and it changes often. This page follows that branch: state of **2026-12-12**, with the menu flow of rac1 `65355fcd`
-> (multiplayer chosen after New Game or Load Game; the main menu's own Multiplayer button is gone). Builds older than
-> that still have the Multiplayer button on the main menu.
+> **New in 0.9.0.** Multiplayer is part of the game from 0.9.0 on. Some sections below were written while it was built
+> (their dates say so) and may name development branches; the menus are as described.
 
-**Where multiplayer starts.** There is no separate Multiplayer entry on the main menu. You start a game as usual, and
-the last choice is how to play:
-- **New Game**: pick a save slot, **Original** or **Modern**, the graphics preset, then **Multiplayer**.
-- **Load Game**: pick the save, then **Multiplayer**.
+**Where multiplayer starts.** The main menu has its own **Multiplayer** entry, between Load Game and Options (New Game
+and Load Game there are for one player). It opens **Online** or **Local**:
+- **Online > Host**: choose the mode, then **New Game** or **Load Game**: the game opens to friends once you play.
+- **Online > Join**: pick a game from the list, or type its code; you go straight to the host's lobby and choose no game.
+  When you leave, you choose whether to keep the progress in a slot of your own.
+- **Local**: 2, 3 or 4 players, then **New Game** or **Load Game**, which starts it.
 
-Then **Online** or **Local**, and the game starts at your last choice. When you **join** someone, the save you picked is
-the player you bring (your weapons, bolts, health); New Game brings a new player.
+A game already in play opens to friends from the pause menu too: **Options** > **Multiplayer**.
 
 ## The modes
 
 | Mode | In the menus | What is shared | Best for |
 |------|--------------|----------------|----------|
-| **Co-op** (synced) | Host co-op | Everything except health: one world, one planet at a time, the same progress, weapons, ammo and bolts. On one computer one player's pause menu or Vendor is shown to everyone; online each player's pause menu and Vendor are their own and the game goes on. | Split screen, or friends playing the story side by side |
-| **Free** | Host free | The progress only: gold bolts, planets, gadgets, items, skill points and cheats unlocked by one are unlocked for all. Each player can be on a different planet; nothing pauses the others (pause menu, Vendor, quick select). A cutscene does not stop anyone: players nearby watch it in the world. | Online, each at their own pace |
-| **Independent** | Independent | Nothing: each player keeps their own game and progress. Players see each other in the player list (who is on which planet). | Playing "next to" a friend |
+| **Co-op** (synced) | Host > Co-op | Everything except health: one world, one planet at a time, the same progress, weapons, ammo and bolts. On one computer one player's pause menu or Vendor is shown to everyone; online each player's pause menu and Vendor are their own and the game goes on. | Split screen, or friends playing the story side by side |
+| **Shared** | Host > Shared | The progress only: gold bolts, planets, gadgets, items, skill points and cheats unlocked by one are unlocked for all. Players can visit different planets. Pause menus and the Vendor are private. Quick Select can pause the current room. A cutscene does not stop anyone: players nearby watch it in the world. | Online, each at their own pace |
+| **Separate** | Host > Separate | Nothing: each player keeps their own game and progress. Players see each other in the player list (who is on which planet). | Playing "next to" a friend |
 
-Joining a **Free** game: the host's campaign (its unlocks and progress) replaces yours for that game. Each player
+Joining a **Shared** game: the host's campaign (its unlocks and progress) replaces yours for that game. Each player
 keeps their own health.
+
+## Online settings and recovery
+
+Your aim, movement, lock-on, camera and quick-select choices follow your hero. You can change them
+in your own pause menu while playing Co-op or sharing a planet. HD Menus, device bindings, vibration,
+adaptive triggers and the volume mix stay on your machine. Use matching game builds on both PCs.
+
+If the game is waiting for another player, press **Ctrl+Shift+F12** or **Start+Select+L1+R1** together
+to leave. This also closes a game you host. The shortcut works while the game can still sample input,
+including a held network tick.
+
+The session host sets Skip Cutscenes, Buy All, Fades, Quick Select pause and mono/stereo.
+Guests see these choices as locked. In Co-op the host can pause the world whenever
+a player opens Quick Select. In Shared the world keeps running.
+
+At the start of Co-op or Shared, pick your own destination with Up or Down and press
+**Cross** twice to allow overwriting it. **Circle** plays without writing any files.
+Each player chooses independently. **Options → Save Game** writes your local hero
+to this slot immediately. Completed automatic saves use the same destination.
+Every saved slot has a second copy under
+`<saves directory>/multiplayer-recovery/saveN.r1s`.
+
+To recover after a crash, open **Load Game**, highlight the corresponding slot and press
+**Square** when the recovery hint appears. **Cross** still loads the normal save.
+The recovery starts with autosave off. Use **Save Game** to choose a destination.
+Recovery covers completed saves only. Joining, leaving and repairing a desync do not create checkpoints.
 
 ## Getting a build with multiplayer
 
-Multiplayer is built only from a development branch of this repository, with the CMake option `-DRAC1_NET_LOBBY=ON`
-and `RAC_ENGINE_DIR` pointing to a checkout of rac-engine. Today (2026-12-12) the newest is `local/split-screen` (the new
-menu flow, split screen in Vulkan), with rac-engine's branch `split-views` (`e91e221` or later); the older
-`claude/project-thread-hm1caj` builds with rac-engine's `net`. A normal build has no Multiplayer menu.
+Every build of 0.9.0 and later has it (the CMake option `RAC1_NET_LOBBY`, on by default, with the engine's `net` module).
 
 Every player must use **the same build**: a game from another version is shown greyed in the list ("Another
-version"). Builds from before `local/split-screen` cannot play with builds from it, because the data kept for each
-player changed.
+version").
 
 ## Playing on one computer (split screen)
 
-1. New Game or Load Game (above) > **Multiplayer** > **Local** > 2, 3 or 4 players. With 2 players choose **Side by side**, **Top/bottom** or
-   **Grid**; 3 and 4 players always use the grid. The game starts.
+1. **Multiplayer** (main menu) > **Local** > 2, 3 or 4 players. With 2 players choose **Side by side**, **Top/bottom** or
+   **Grid**; 3 and 4 players always use the grid. Then New Game or Load Game: the game starts.
 
 Split screen works with both renderers, Vulkan and OpenGL.
 
@@ -50,20 +71,24 @@ free controllers. To change: pause > **Options** > **Multiplayer** > **Controlle
 button on the controller that player should use (or a key, to give them the keyboard). It works at any time while
 playing. A DualSense or DualShock 4 lights up in its player's colour: 1 blue, 2 red, 3 green, 4 pink.
 
-**Chat** (online). T (the **Chat** row of Options > Controls, Keyboard / Mouse) opens a line at the left of the HUD; Enter
-sends it, Escape drops it, and the keyboard does not move Ratchet meanwhile. The chat shows when a message comes and fades
-after 8 seconds; over the pause menu the new messages are under its buttons. It stays inside the HUD's width (Options >
-Graphics > HUD). The messages go through the host's game (rac-engine `docs/net-game.md` 2b): no server keeps them, nothing
-is saved, and who joins later gets the last 20. The game's font has no `& * = [ ] { } | \ ^ ~ # $ % @`: the nearest
-letters are drawn. Not yet: writing with a pad, a side to choose, sounds.
+**Chat** (online). One chat everywhere: the box at the bottom left, drawn over the finished picture at the window's
+resolution, in the play, the loads, the menus, the lobby and the movies. It does not depend on Options > Display > HD Menus,
+neither this machine's nor the host's. T (the **Chat** row of Options > Controls, Keyboard / Mouse) writes under the box, held it
+opens the large window; Select held opens the one for the pad ([controls](multiplayer-hd.md)). Enter sends, Escape drops the line,
+and the keyboard does not move Ratchet meanwhile. A message shows for 8 seconds. The messages go through the host's game
+(rac-engine `docs/net-game.md` 2b): no server keeps them unless the host asks for it (below), nothing is saved, and who joins
+later gets the last 20.
+
+*21 December 2026, one chat instead of three.* There were an HD chat (only with the HD menus on; a guest follows the host's
+menus, so it changed on entering a room), the older one in the HUD, and one drawn into the movie's 512 x 416 picture before it
+was scaled. The last two are gone. While a load or a movie keeps the game in a blocking loop, `page_held` runs the chat alone.
 
 *18 December 2026, the chat in Co-op.* The chat exists in every online mode from `net_play_start` (T works at once); only local
 play (split screen, no session) has none: `net_play_chat_on()` is false without `g.chat` and a live session. Its hint ("T: write
 to the others", 8 s) was shown on the first frame, which in Co-op is before the state transfer (seconds of a held game), so the
 player never saw it. It now waits until this machine plays with the others (Co-op: phase "playing"; Shared and Separate: free
 mode; not while a guest travels to the host's level or waits for a quiet frame) and is armed again when a machine joins while
-nobody has written. The log says it: `[mp] chat: on (mode, host|guest)`, `hint shown`, `box opened by its key`, `key refused
-(reason)`, `a line sent|not sent`, `box closed (Escape)`.
+nobody has written. The log says it: `[mp] chat: on (mode, host|guest)`, `hint shown`, `HD chat: small|large`.
 
 *19 December 2026, the chat in the lobby.* The chat now lives as long as the lobby's session, not as long as the play: it is
 made as soon as the lobby has a session (hosting, in the lobby as a guest, connecting) and dropped when that session ends or is
@@ -73,11 +98,9 @@ stopping no longer drops it. Until the play starts the lobby does the polling (`
 update, its events to the chat, the others as `GameLobby::frame` takes them); from the play's start `pump_locked` does, never
 both. T opens the box on the lobby page (not on another page of the title, not while a text field of the Multiplayer pages is
 typed); the lobby's hint ("press T to write") is shown once a session, when the page is shown with another machine in it. The
-title screen's 2D pass has no overlay hook (its fonts are the front end's), so on the lobby page the chat is shown in the page's
-own help line: the last two lines, then the field (an arriving line covers the page's help for 8 seconds). Commands: `/help`
+box of the play shows there too. Commands: `/help`
 works; `/respawn` and `/reload` answer "Not in a game with the others". The log says `[mp] chat: on (lobby, host|guest)`, then,
-when the play starts, the play's own `[mp] chat: on (mode, host|guest)`. Not yet: the pane of the play on the lobby page (it
-needs a one-line hook in the title menu's draw and the front end's font addresses).
+when the play starts, the play's own `[mp] chat: on (mode, host|guest)`.
 
 **Each player's own menu and settings.** Any player's Start opens the pause menu on every view. Players 2-4 can open
 their own **Help**, **Camera**, **Controls** and **Advanced** pages; the other entries belong to player 1 and are shown
@@ -92,11 +115,11 @@ dark.
 ## Playing on a local network (LAN)
 
 **Host**
-1. New Game or Load Game > **Multiplayer** > **Online** > **Host co-op**, **Host free** or **Independent**.
+1. **Multiplayer** (main menu) > **Online** > **Host**, then **Co-op**, **Shared** or **Separate**, then New Game or Load Game.
 2. The game starts and is open to friends as soon as you are playing.
 
 **Join**
-1. New Game or Load Game (the save is the player you bring) > **Multiplayer** > **Online** > **Join**.
+1. **Multiplayer** (main menu) > **Online** > **Join**.
 2. Pick the host's game in the list (games on your network first, then your recent games).
 3. If you are on another planet, your game travels to the host's planet and joins by itself. In Co-op your hero
    appears beside the host's.
@@ -109,7 +132,8 @@ On one network no code is needed. **Code / IP** on the Join page also takes the 
 Over the internet two computers usually cannot reach each other directly (routers, NAT). They meet at a **relay**: a
 small server anyone can run. It gives the host a **code** (like `K7QM-2XA`) and passes the game's data between players
 who cannot reach each other. Once connected, the game tries a direct path between the players and uses the relay only
-when that fails. There is no public relay of the project yet, so for now one of you runs it.
+when that fails. The project's server (`rac.daino.dev`, the game's default) lists the open games online and relays; the
+steps below are for running a relay of your own.
 
 1. **Someone runs the relay** on a machine everyone can reach (a small rented server, or a home PC with UDP port
    47110 forwarded on its router): `rac-net-server --relay` (from rac-engine, `tools/net_server`; `--port N` for
@@ -126,11 +150,11 @@ If a router blocks the direct path, playing still works through the relay, with 
 
 - **Pause (Co-op on one computer).** Any player's Start pauses the game for everyone ("Paused by player N") and that
   player drives the menu. If it stays open more than 5 seconds, the host's Start can take it over and close it.
-- **Pause (Co-op online, Free / Independent).** Your pause menu and the Vendor (Start or Triangle at it) are yours: the
+- **Pause (Co-op online, Shared / Separate).** Your pause menu and the Vendor (Start or Triangle at it) are yours: the
   others keep playing, and your settings (graphics, sound) change on your computer only.
 - **Sound online.** Each computer hears the world from its own player and camera.
 - **The host's options**, pause > **Options** > **Multiplayer**: **Off** closes the game to friends; **Co-op** /
-  **Free** switch the mode (friends are carried over and join again by themselves); **Players** shows the code and the
+  **Shared** switch the mode (friends are carried over and join again by themselves); **Players** shows the code and the
   players, and Cross on a player removes them.
 - **A friend's options**: pause > **Options** > **Multiplayer** > **Leave**: your game goes on alone.
 - **Details**: Select in the pause menu opens the Multiplayer page (the connection's state, ping, the join's progress);

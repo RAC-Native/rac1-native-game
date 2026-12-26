@@ -12,6 +12,10 @@
 #include <game/lib/libc.h>
 #include <game/lib/snd989.h>
 #include <game/ovl/ovl_common.h>
+#include <game/ovl/ovl.h>
+#include <game/enhance/online_options.hpp>
+#include <game/enhance/online_labels.h>
+#include <game/enhance/ee_text.h>
 #include <game/ovl/pause_menu.h>
 #include <game/ovl/pause_menu_pages.h>
 #include <game/ovl/screen_fade.h>
@@ -293,6 +297,30 @@ int32_t menu_settings_update(uint32_t w) {
 
 // The settings: each one's name (the selected one highlighted) and its value's text right
 // aligned, on lines sharing the box's height.
+// A guest has a third column between the setting and its value. Reserve
+// space for each translation even if the native panel is narrow.
+static void locked_row(int right, int y, uint32_t name, uint32_t value, uint64_t label_colour, uint64_t value_colour) {
+    constexpr int left = 12, gap = 8;
+    const int available = right - left - 2 * gap;
+    if (available <= 0) return;
+    const int name_width = available * 46 / 100;
+    const int state_width = available * 26 / 100;
+    const auto draw = [y](int x, int width, uint32_t text, uint64_t colour, bool align_right) {
+        const int natural = text_width_small(text, -1);
+        if (natural <= 0 || width <= 0) return;
+        const float scale = natural > width ? float(width) / natural : 1.f;
+        const float start = align_right ? x + width - natural * scale : float(x);
+        text_draw_f(colour, text, -1, effect_tex0(1), OV(0x001c3150), start, y + 8.f * (1.f - scale), scale);
+    };
+    const auto state = ee_stack_alloc(16);
+    ee_put_text(state, online::locked_text(), 16);
+    draw(left, name_width, name, label_colour, false);
+    draw(left + name_width + gap, state_width, state, 0x80e0d090ull, false);
+    const int start = left + name_width + state_width + 2 * gap;
+    draw(start, right - start, value, value_colour, true);
+    ee_stack_free(16);
+}
+
 // orig: 0x0027f0a8
 int32_t menu_settings_draw(uint32_t w) {
     sub_002a0ba8(0x47, 0x2004b);
@@ -314,11 +342,15 @@ int32_t menu_settings_draw(uint32_t w) {
             }
             off += 0x18;
             menu_pointer::item(w, i, 0.0f, static_cast<float>(y + 8 - step / 2), static_cast<float>(lw(w + 0x20)), static_cast<float>(step));  // enhancement: the mouse's
-            text_small(0xc, y, c, sub_00203ad8(lw(e)), -1);
             ++i;
             const int32_t xr = lw(w + 0x20) - 0xc;
             const uint32_t t = e + static_cast<uint32_t>(lbu(lwu(e + 4))) * 4;
-            text_right(xr, y, cv, sub_00203ad8(lw(t + 8)), -1);
+            if (online::locked(lwu(e + 4))) {
+                locked_row(xr, y, sub_00203ad8(lw(e)), sub_00203ad8(lw(t + 8)), c, cv);
+            } else {
+                text_small(0xc, y, c, sub_00203ad8(lw(e)), -1);
+                text_right(xr, y, cv, sub_00203ad8(lw(t + 8)), -1);
+            }
             y += step;
         } while (lwu(lwu(w + 0x34) + off) != 0);
     }

@@ -98,6 +98,7 @@ namespace rac1 {
 extern int g_particles_sky;
 // (mrp_lighting.cpp: Lighting: Original, the modern lighting without its sun - #138; declared here for the same reason)
 extern int g_lighting_original;
+extern int g_fur;
 }  // namespace rac1
 
 namespace rac1::devtools {
@@ -1473,6 +1474,9 @@ void tab_enhancements() {
     {
         bool on = g_point_shadows != 0;
         if (ImGui::Checkbox("Dynamic shadows##en", &on)) g_point_shadows = on ? 1 : 0;
+        ImGui::SameLine();
+        bool full = g_point_shadows >= 2;  // (the world casts from the lamps, the mobys receive: with Per-Pixel Lighting)
+        if (ImGui::Checkbox("full##dynshadows", &full)) g_point_shadows = full ? 2 : 1;
         ms(prof::kPointCubes);
     }
     ImGui::EndDisabled();
@@ -1524,6 +1528,10 @@ void tab_enhancements() {
         bool on = g_emissive != 0;
         if (ImGui::Checkbox("Emissive surfaces##en", &on)) g_emissive = on ? 1 : 0;
         in_world();
+    }
+    {
+        bool on = g_fur != 0;
+        if (ImGui::Checkbox("Ratchet's fur##en", &on)) g_fur = on ? 1 : 0;
     }
     combo("Grass##en", &g_grass, olh, 3);
     ms(prof::kGrass);

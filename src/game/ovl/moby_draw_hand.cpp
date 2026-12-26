@@ -7,6 +7,8 @@
 // were most of the loop's time. Switch and check mode: moby_draw_fast.cpp (RAC1_PERF_MOBY_DRAW).
 // orig: (host)
 #include <bit>
+#include <cstdio>
+#include <set>
 #include <game/ovl/moby_draw_hand.h>
 
 #include <game/camera/cameras.h>
@@ -443,6 +445,15 @@ L_255fd0:
     }
     t5 = lhu(s8 + 0x34) & 0x10;
     v1 = (static_cast<uint32_t>(t2) >> 16) & 0xff;
+    if ((t2 & 0xff) >= 0x7f) {  // enhancement: a light set past the scratchpad's 127: set 0, told once a class. Seen in multiplayer on Quartu: a moby slot
+        // reused whose +0x38 still holds moby_retire's mark (frame counter + 2, 0x11xx), drawn before its lighting is set
+        static std::set<int> told;  // (once a class: Anya's logs show it)
+        if (told.insert(lh(s8 + 0xa6)).second) {
+            std::fprintf(stderr, "[draw] moby 0x%08x class %d: light set %u past the scratchpad (+0x38 %016llx): set 0\n", s8,
+                         lh(s8 + 0xa6), unsigned(t2 & 0xff), static_cast<unsigned long long>(t2));
+        }
+        t2 &= ~0xffull;
+    }
     at = ((t2 & 0xff) << 6) + SPR;
     if (v1 == 0) {  // one directional light set (+0x38)
         const uint32_t l = static_cast<uint32_t>(at);

@@ -152,7 +152,7 @@ def metal_tfrag(src: str) -> str:
 
 
 def metal_source(name: str, stage: str, src: str) -> str:
-    if name == "kMrpTfragCs":
+    if name in ("kMrpTfragCs", "kMrpTfragNormalsCs"):
         return metal_tfrag(src)
     if WORLD_TEXS_GL in src:
         return src.replace(WORLD_TEXS_GL, WORLD_TEXS_MTL)

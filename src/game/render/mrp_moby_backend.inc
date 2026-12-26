@@ -74,6 +74,10 @@ struct Key {
 struct Batch {
     Key key;
     uint32_t first = 0, count = 0;  // into the frame's draw commands
+    // (the fur's, fur.h: made by no Wii U build yet, always empty - the desktop's drawing below reads them)
+    std::array<uint32_t, rac::fur::kLengthClasses> fur_first{}, fur_count{};
+    float fur_px = 0.0f;
+    bool furred = false;
 };
 
 // The frame mrp_moby_prepare built (valid until the next mrp_moby_begin_frame / mrp_moby_prepare)

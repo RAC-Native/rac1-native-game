@@ -1,0 +1,90 @@
+# Ratchet's fur, by hand (rac-engine docs/fur.md): class 0's bind pose, x forward, y to his left, z up; 2500 units across the
+# cheeks. Our own work: nothing here comes from the game's files.
+mirror y
+
+box -1200 -1450 6690  1700 1450 9000    # the head
+box -2200 -3100 7500      0 3100 10000   # the ears
+box  -775 -2700 4235  1050 2700 6690    # the arms, the chest, the back
+box -3700  -260 3000  -850  260 3500    # the tail
+box -5600  -600 2650 -3600  600 3850    # its tuft
+box  -750 -1300   40  2200 1300  640    # the feet, not their soles
+
+uv 0  0.00 0.00  0.452 0.50             # the face, the cheeks, the back of the head
+uv 0  0.70 0.285 1.00  0.615            # the ears, both sides
+uv 0  0.645 0.00  0.945 0.315           # the chest and the back
+uv 0  0.840 0.00  0.990 0.115           # the tail's tuft
+uv 0  0.490 0.950 0.755 0.995           # the tail
+uv 0  0.000 0.785 0.320 1.000           # the feet
+bare 0  0.008 0.055  0.050 0.124        # the harness's buckle
+bare 0  0.896 0.243  0.975 0.333        # inside the gloves' cuffs
+bare 0  0.225 0.785  0.320 0.865        # the claws
+bare 0  0.245 0.905  0.320 0.975
+bare 0  0.200 0.955  0.260 1.000
+bare 0  0.690 0.430  0.716 0.530        # the eyes' edge
+bare 0  0.340 0.120  0.412 0.205        # behind the eyes
+bare 0  0.403 0.262  0.452 0.305        # the nose
+
+#      position             direction          length
+# the muzzle: short
+guide  1500    0  7760    -1.0  0.3  0.3      10
+guide  1500  120  7430    -0.6  1.0 -0.2      14
+guide  1200  500  7480    -1.0  0.5 -0.1      22
+guide  1050    0  8020    -0.5  0.3  1.0      20
+# the lips
+guide  1450   80  7180    -0.5  1.0 -0.1       5
+guide  1300  450  7180    -0.8  0.8 -0.1       5
+guide  1000  750  7190    -1.0  0.5 -0.1       6
+guide   700  950  7210    -1.0  0.3 -0.1      13
+# around the eyes
+guide   950  200  8050    -0.3  0.3  1.0      13
+guide   900  500  7700    -0.8  0.6 -0.2      16
+guide   700  850  8050    -1.0  0.3  0.1      16
+guide   800  500  8480    -0.4  0.5  0.7      16
+# the forehead, the temples
+guide   850  200  8650    -0.5  0.3  1.0      23
+guide   450  900  8550    -0.8  0.4  0.5      23
+guide   300 1100  8100    -1.0  0.2  0.0      26
+# the cheeks, longer going back
+guide   750 1000  7600    -1.0  0.3 -0.2      25
+guide   300 1300  7400    -1.0  0.2 -0.4      39
+guide  -250 1330  7200    -1.0  0.0 -0.4      48
+guide  -850  850  7150    -0.6 -0.5 -0.7      48
+guide -1100    0  7100     0.0  0.0 -1.0      46
+# the chin and under the jaw
+guide  1250  150  6880    -0.8  0.3 -0.5     15
+guide   800  650  6850    -1.0  0.4 -0.3     22
+guide   200  600  6700    -1.0  0.2  0.0     26
+# the ears: short at the base, long at the edges and the tip
+guide  -300 1150  8300    -0.5  0.8  0.3     24
+guide  -950 1750  8650    -0.5  0.7  0.4     36
+guide  -950 1950  7950    -0.5  0.8 -0.4     84
+guide -1000 1750  9150    -0.5  0.7  0.6     72
+guide -1650 2650  8700    -0.4  0.9 -0.1    110
+guide -1600 2300  9500    -0.4  0.7  0.7    100
+guide -2000 2980  9900    -0.4  0.6  0.7    127
+# the neck, the chest, the back: down
+guide   450    0  6600    -0.1  0.0 -1.0     20
+guide  -350    0  6600     0.0  0.0 -1.0     24
+guide   900  250  6150     0.0  0.3 -1.0     20
+guide   850  250  4800     0.0  0.1 -1.0     22
+guide     0  900  5000    -0.3  0.0 -1.0     28
+guide  -650  300  5700     0.0  0.2 -1.0     26
+guide  -600  250  4700     0.0  0.0 -1.0     26
+# the shoulders, the arms: to the gloves
+guide     0 1050  6550     0.0  1.0 -0.2     26
+guide     0 1800  6550    -0.3  1.0 -0.1     28
+guide     0 1700  5800    -0.3  1.0 -0.1     30
+guide     0 2550  6100    -0.2  1.0 -0.2     28
+# the tail, its tuft
+guide  -900    0  3250    -1.0  0.0 -0.2     26
+guide -2200    0  3250    -1.0  0.0 -0.2     34
+guide -3400    0  3250    -1.0  0.0  0.0     50
+guide -4400  400  3250    -1.0  0.3  0.0     80
+guide -4400    0  3750    -1.0  0.0  0.3     80
+guide -4400    0  2700    -1.0  0.0 -0.3     80
+guide -5400    0  3250    -1.0  0.0  0.0    110
+# the feet
+guide  -600  700   250    -0.4  0.2 -1.0     20
+guide   300  700   450     1.0  0.1 -0.2     18
+guide  1200  700   600     1.0  0.0 -0.2     15
+guide  1900  700   250     1.0  0.0 -0.5      8

@@ -21,6 +21,7 @@
 namespace rac1::mrpw {
 
 // Where the level's lit colours are (EE addresses read on the game's thread: the tables' pointers and counts).
+struct StaticLevel;
 struct ColourSource {
     uint32_t tie_data = 0, tie_count = 0;      // *(0x160fc8): 0x1c0-byte instance data, *(0x160fcc) of them (colours at +0x40)
     uint32_t shrub_cols = 0, shrub_count = 0;  // *(0x1604a0): 0x60 bytes of colours per instance, *(0x160490) of them
@@ -172,6 +173,17 @@ struct StaticFrame {
 // game's own distances and frustum whatever the switches, for RAC1_MRPW_STATIC_CHECK)
 void static_frame_build(const StaticLevel& L, const ResidentColours& rc, StaticFrame& f, bool check);
 
+// ---- Per-Pixel Lighting: the vertices' normals ----------------------------------------------------------------------------------
+//
+// The normals the world's lighting routines light the vertices with, in the world, for the shaders to interpolate: the tables they
+// read stay in the level's data. Fixed as the level is: made once, when the option first asks for them in a level.
+
+// A normal as a word: x, y, z in 10 signed bits each; 0: none.
+uint32_t pack_normal(float x, float y, float z);
+// orig: (host) a word per resident colour, in ResidentColours' order (the ties' 64 each, the shrubs' 24): the class's normals through
+// the instance's rows (0x297728, 0x288908)
+void resident_normals_build(std::vector<uint32_t>& out, const ColourSource& src, const StaticLevel& L);
+
 // ---- the modern lighting's casters: the ties / shrubs whose shadow can fall into the view ----------------------------
 //
 // The frame's own draws are what the camera sees; a tie or shrub outside the view (behind the camera, above it) can still cast into
@@ -183,7 +195,7 @@ struct ShadowCull {
     float sun[3] = {0.0f, 0.0f, 1.0f};  // toward the sun
     float splits[3] = {};               // the cascades' far distances
     float back = 300.0f;                // how far toward the sun the casters are looked for
-    float pts[8][4] = {};               // the point lights with a shadow, by slot: position, radius (0: none)
+    float pts[12][4] = {};              // the point lights with a shadow, by slot: position, radius (0: none); 8 + j: the lamps asked for (LampCasters)
     float tan_x = 0.0f, tan_y = 0.0f;   // the drawn view's half-angle tangents (the renderer's projection: widened, its field of view
                                         // scaled); 0: the passes' own (the snapshot's)
     float grow = 1.0f;                  // the slices' spheres scaled (the cached cascades' boxes are larger)
@@ -193,7 +205,7 @@ struct ShadowCull {
 struct CasterVolume {
     bool ok = false;
     float cen[3][3] = {}, rad[3] = {}, sun[3] = {0.0f, 0.0f, 1.0f}, back[3] = {};  // (per cascade: to the cut plane, kBack from the camera)
-    float pts[8][4] = {};  // the point lights' spheres by slot (radius 0: none)
+    float pts[12][4] = {};  // the point lights' spheres by slot (radius 0: none), then the lamps'
     bool casc = true;      // the cascades' capsules looked at (false: the point lights' spheres alone)
     // orig: (host) the shadow views a sphere reaches (bit k: cascade k's capsule; bit 3 + i: point light slot i's sphere)
     uint16_t views(const float sph[4]) const;

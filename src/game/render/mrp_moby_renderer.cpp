@@ -33,6 +33,7 @@
 #include <game/render/frame_extrap.inc>
 #include <game/render/texture_mods.h>
 #include <game/render/skins.h>
+#include <game/render/fur.h>
 #include <runtime/level/host_layout.h>
 #include <runtime/gs/gs_draw.h>
 #include <runtime/gs/gs_emu.h>
@@ -190,6 +191,9 @@ struct PrimInfo {
 struct Run {
     uint32_t first_index = 0, count = 0;  // into the level's index buffer (absolute vertex indices)
     int prim = -1;                        // the packet's texture prim (-1: the one in force before the packet)
+#if !defined(__WIIU__)  // (the Wii U: no fur yet)
+    std::array<uint32_t, rac::fur::kLengthClasses> fur_first{}, fur_count{};  // its furred triangles again by length class, for the shells (fur.h; 0: none)
+#endif
 };
 
 struct PacketGpu {
@@ -256,6 +260,8 @@ struct Level {
     std::unordered_map<uint64_t, int> miss;  // (header, id) with no asset (counted once)
     std::vector<GpuVertex> verts;
     std::vector<uint32_t> indices;
+    std::vector<std::array<int8_t, 4>> fur;  // per vertex: its hair (rac::fur::pack), empty without a furred class
+    GLuint fur_vbo = 0;
     bool dirty = false;
     bool vk_dirty = false;
     uint64_t table_hash = 0;
@@ -263,6 +269,7 @@ struct Level {
     size_t vbo_cap = 0, ibo_cap = 0;
     vk::GpuBuffer vk_vbo{};
     vk::GpuBuffer vk_ibo{};
+    vk::GpuBuffer vk_fur{};
 };
 Level g_level;
 #if defined(__WIIU__)
@@ -487,6 +494,52 @@ PrimInfo prim_info(const mrp::TexturePrim& t, uint32_t mem_prim, bool& from_memo
     return pi;
 }
 
+#if !defined(__WIIU__)  // (the Wii U: no fur yet)
+// orig: (none) — enhancement: the class's hair (fur.h): each vertex's from the class's groom, and the triangles with some
+// listed again after the class's own, a run each. Nothing without a groom
+void build_fur(const mrp::MobyClass& c, ClassGpu& cg) {
+    const rac::fur::Groom* groom = fur::groom_of(c.o_class);
+    if (groom == nullptr) return;
+    Level& L = g_level;
+    L.fur.resize(L.verts.size());
+    std::array<size_t, rac::fur::kLengthClasses> tris{};
+    int local = -1;  // (the texture in force, from packet to packet)
+    for (size_t pi = 0; pi < c.packets.size(); ++pi) {
+        if (c.packets[pi].lod != 0) continue;
+        PacketGpu& pg = cg.packets[pi];
+        for (Run& run : pg.runs) {
+            if (run.prim >= 0 && static_cast<size_t>(run.prim) < pg.prims.size()) local = pg.prims[static_cast<size_t>(run.prim)].local;
+            std::array<std::vector<uint32_t>, rac::fur::kLengthClasses> by_length;
+            for (uint32_t i = run.first_index; i + 2 < run.first_index + run.count; i += 3) {
+                const std::array<uint32_t, 3> t = {L.indices[i], L.indices[i + 1], L.indices[i + 2]};
+                int longest = 0;
+                for (const uint32_t v : t) {
+                    const GpuVertex& g = L.verts[v];
+                    const uint32_t a = OV(0x00166080) + 8 * (g.normal & 0xffu), e = OV(0x00166080) + 8 * (g.normal >> 8);  // (the normal table)
+                    const rac::fur::Vec3 n = {lwc1(a) * lwc1(e), lwc1(a + 4) * lwc1(e), lwc1(e + 4)};
+                    const rac::fur::Hair h = groom->at({static_cast<float>(g.pos[0]), static_cast<float>(g.pos[1]), static_cast<float>(g.pos[2])}, n, local,
+                                                       static_cast<float>(g.uv[0]) / 4096.0f, static_cast<float>(g.uv[1]) / 4096.0f);
+                    L.fur[v] = rac::fur::pack(h, groom->max_length());
+                    longest = std::max<int>(longest, L.fur[v][3]);
+                }
+                if (longest > 0) {
+                    std::vector<uint32_t>& to = by_length[static_cast<size_t>(rac::fur::length_class(static_cast<float>(longest) / 127.0f))];
+                    to.insert(to.end(), t.begin(), t.end());
+                }
+            }
+            for (size_t k = 0; k < by_length.size(); ++k) {
+                run.fur_first[k] = static_cast<uint32_t>(L.indices.size());
+                run.fur_count[k] = static_cast<uint32_t>(by_length[k].size());
+                L.indices.insert(L.indices.end(), by_length[k].begin(), by_length[k].end());
+                tris[k] += by_length[k].size() / 3;
+            }
+        }
+        if (pg.last_prim >= 0 && static_cast<size_t>(pg.last_prim) < pg.prims.size()) local = pg.prims[static_cast<size_t>(pg.last_prim)].local;
+    }
+    std::printf("[fur] class %d: furred triangles by length %zu %zu %zu %zu\n", c.o_class, tris[0], tris[1], tris[2], tris[3]);
+}
+#endif
+
 // orig: (host) the class converted to GPU vertices / triangle runs (appended to the level's buffers)
 std::unique_ptr<ClassGpu> build_class(std::unique_ptr<mrp::MobyClass> asset, uint32_t class_ptr) {
     auto cg = std::make_unique<ClassGpu>();
@@ -625,6 +678,9 @@ std::unique_ptr<ClassGpu> build_class(std::unique_ptr<mrp::MobyClass> asset, uin
             if (!same) ++g_st.tri_check_bad;
         }
     }
+#if !defined(__WIIU__)  // (the Wii U: no fur yet)
+    build_fur(c, *cg);
+#endif
     g_level.dirty = true;
     g_level.vk_dirty = true;
     ++g_st.classes;
@@ -823,9 +879,9 @@ void upload_skins(Level& L) {
         if (t.width == 0 || t.height == 0 || t.mips.empty() || t.mips[0].size() < static_cast<size_t>(t.width) * t.height) continue;
         px.resize(static_cast<size_t>(t.width) * t.height);
         for (size_t k = 0; k < px.size(); ++k) px[k] = t.palette[csm1(t.mips[0][k])];
-        for (int slot = 0; slot < skins::count(); ++slot)
-            if (auto img = skins::texture(slot, t.width, t.height, px.data()))
-                made.push_back({static_cast<uint64_t>(slot) << 32 | static_cast<uint32_t>(i), static_cast<int>(i), std::move(img)});
+        auto looks = skins::textures(t.width, t.height, px.data());
+        for (size_t slot = 0; slot < looks.size(); ++slot)
+            if (looks[slot]) made.push_back({static_cast<uint64_t>(slot) << 32 | static_cast<uint32_t>(i), static_cast<int>(i), std::move(looks[slot])});
     }
     std::map<std::pair<uint32_t, uint32_t>, int> by_size;
     for (const Made& m : made) {
@@ -998,9 +1054,11 @@ void free_level(Level& L) {
         if (L.vao != 0) glDeleteVertexArrays(1, &L.vao);
         if (L.vbo != 0) glDeleteBuffers(1, &L.vbo);
         if (L.ibo != 0) glDeleteBuffers(1, &L.ibo);
+        if (L.fur_vbo != 0) glDeleteBuffers(1, &L.fur_vbo);
     } else {
         if (L.vk_vbo.buffer != VK_NULL_HANDLE) vk::destroy_buffer(L.vk_vbo);
         if (L.vk_ibo.buffer != VK_NULL_HANDLE) vk::destroy_buffer(L.vk_ibo);
+        if (L.vk_fur.buffer != VK_NULL_HANDLE) vk::destroy_buffer(L.vk_fur);
     }
     L = Level{};
 }
@@ -1313,6 +1371,19 @@ flat out ivec4 tfXyz;
 #ifdef SH_SPLIT
 noperspective out vec4 vColorNoKey;
 #endif
+#ifdef SH_FUR  // (the fur's shells, fur.h)
+layout(location = 9) in vec4 aFur;  // the hair's direction, its length / the groom's longest
+uniform vec4 uFur;                  // the shell's height 0..1, the longest hair, the lean, the hairs' spacing
+smooth out vec3 vFurPos;
+smooth out float vFurLen;
+smooth out vec3 vFurFlow;
+FUR_VERTEX
+#endif
+#ifdef SH_PIXEL  // (the lighting per pixel, docs/lighting.md: the normal in the record's space and in the world, the vertex's own colour)
+smooth out vec3 vNormal;
+smooth out vec3 vShNormal;
+noperspective out vec3 vTint;
+#endif
 
 vec4 joint_row(uint j, int r, int first, int count) {
     return int(j) < count ? J[(first + int(j)) * 4 + r] : vec4(0.0);
@@ -1406,6 +1477,12 @@ void main() {
         vColorNoKey = vec4(cn) / 255.0;
     }
 #endif
+#ifdef SH_PIXEL
+    vNormal = len2 > 0.0 ? n.xyz * qn : vec3(0.0);
+    vec4 nc = mat4(P.clip[0], P.clip[1], P.clip[2], P.clip[3]) * vec4(vNormal, 0.0);
+    vShNormal = uShOn != 0 ? (uShInvView * vec4(nc.x / uShProj.x, nc.y / uShProj.y, -nc.w, 0.0)).xyz : vec3(0.0);  // (as sh_clip's point, a direction)
+    vTint = vec3(aRgba.rgb) / 128.0;
+#endif
 
     // the VU1 program (micro 0x22d, mrp::vu1_vertex / kick_triangles)
     precise vec4 p = P.rows[3];
@@ -1444,6 +1521,17 @@ void main() {
         float zc = (2.0 * (uXyOff.z + uXyOff.w * uOffset.z) - 1.0) * wq + 2.0 * uXyOff.w * p.z;  // (2 (a + b Z) - 1) w, Z = p.z Q + offset.z
         gl_Position = vec4((xy.x - c.x * wq) * sx, (uFrame.w != 0.0 ? 1.0 : -1.0) * (xy.y - c.y * wq) * sy, zc, wq);  // (uFrame.w: a render target's rows)
     }
+#ifdef SH_FUR
+    {
+        vec3 fd = m[0].xyz * aFur.x + m[1].xyz * aFur.y + m[2].xyz * aFur.z;
+        float fl = length(fd);
+        vec3 fo = fur_offset(n.xyz * qn, fl > 1e-6 ? fd / fl : vec3(0.0), max(aFur.w, 0.0) * uFur.y, uFur.x, uFur.z);
+        gl_Position = sh_clip(mat4(P.clip[0], P.clip[1], P.clip[2], P.clip[3]) * vec4(vec3(q) + fo, 1.0));
+        vFurPos = vec3(aPosN.xyz);
+        vFurFlow = aFur.xyz;
+        vFurLen = max(aFur.w, 0.0) * uFur.y;
+    }
+#endif
     // the fog: the VU1 program's F = min(max(T.w + offset.w, floor), 255) (the moby's, micro 0x22d) or, in the clipping program (0x00a: info.w bit 0),
     // min(max(p.w + offset.w, floor), 255) per vertex; the XYZF2's F is the integer part
     vFog = floor(min(max(((P.info.w & 1) != 0 ? p.w : P.rows[3].w) + uOffset.w, uFogMin), 255.0));
@@ -1457,6 +1545,8 @@ void main() {
 }
 )";
 
+#include "mrp_pixel_light_glsl.inc"
+
 // the GS's texture functions and alpha test (as runtime/gs/gs_draw.cpp's), the texture level by the
 // GS's rule from Q (TEX1 LCM / L / K, MXL) or the GPU's trilinear choice over every mip
 const char* kFs = R"(#version 460 core
@@ -1467,6 +1557,22 @@ flat in uvec4 vCmd;
 #ifdef SH_SPLIT
 noperspective in vec4 vColorNoKey;  // (last)
 #endif
+#ifdef SH_FUR
+smooth in vec3 vFurPos;
+smooth in float vFurLen;
+smooth in vec3 vFurFlow;
+uniform vec4 uFur;
+uniform sampler3D uFurVol;  // the hairs (rac::fur::hair_volume)
+uniform vec4 uFurLook;  // the colour at the root, at the tip, its variation; w how much of the fur is there (far away: less)
+FUR_FRAGMENT
+#endif
+#ifdef SH_PIXEL
+smooth in vec3 vNormal;
+smooth in vec3 vShNormal;
+noperspective in vec3 vTint;
+struct Part { vec4 clip[4]; vec4 rows[4]; vec4 light[8]; vec4 sub; ivec4 info; };  // (the vertex shader's)
+layout(std430, binding = 1) readonly buffer Parts { Part parts[]; };
+#endif
 uniform sampler2DArray uTex;
 uniform int uTme, uAte, uAtst, uAref, uAfail, uMipMode, uShade, uFge;
 // a batch with Z writes whose alpha test's fail mode writes one of colour / Z only (AFAIL FB_ONLY / RGB_ONLY / ZB_ONLY) is
@@ -1474,13 +1580,31 @@ uniform int uTme, uAte, uAtst, uAref, uAfail, uMipMode, uShade, uFge;
 uniform int uPass;
 uniform vec3 uFogCol;    // FOGCOL (the GS register), 0..1
 )" RAC1_SHADOW_FS R"(
+#ifdef SH_PIXEL
+)"
+// (the lights per pixel, Options > Graphics > Per-Pixel Lighting: the engine's src/rac/scene/shaders/model_light.glsl, made a string by
+// CMakeLists.txt, then the record's; gen_vk_shaders.py takes the same two texts for Vulkan)
+#include <model_light_glsl.inc>
+RAC1_MOBY_PIXEL_FS R"(
+#endif
 out vec4 FragColor;
 void main() {
+#ifdef SH_FUR
+    vec2 hair = fur_coverage(uFurVol, vFurPos, vFurFlow, vFurLen, uFur.w, uFur.x);
+    if (hair.x < 0.04) discard;
+#endif
     sh_prepare();
     vec4 c = vColor;
 #ifdef SH_SPLIT
+#ifdef SH_PIXEL
+    vec3 c_nokey = vColorNoKey.rgb;
+    px_light(c.rgb, c_nokey);
+    vec3 c_game = c.rgb;
+    c.rgb = sh_apply_split(c.rgb, c_nokey);
+#else
     vec3 c_game = c.rgb;  // (the game's colour: an emissive texel's, sh_emissive)
     c.rgb = sh_apply_split(c.rgb, vColorNoKey.rgb);  // the key light's term where the sun is hidden
+#endif
     // (the mobys keep the game's point lights - the record's third direction, per vertex: small meshes, and the effects'
     // shells - explosions - are coloured by them; the world takes them per pixel, sh_points). Ours (placed by hand, per
     // class, the emitters) per pixel as the world's: sh_points_moby leaves the game's out (#110)
@@ -1528,6 +1652,9 @@ void main() {
     }
     if (uShade == 1) o.rgb = c.rgb;
     else if (uShade == 3) o.rgb = vec3(0.8);
+#ifdef SH_FUR
+    o.rgb = fur_tint(o.rgb, uFur.x, hair.y, uFurLook);
+#endif
     o = clamp(o, 0.0, 1.0);
     if (uFge != 0) {  // the GS's fogging (PRIM FGE) after the texture function: Cv F + FOGCOL (1 - F), F the byte / 255
         float f = vFog / 255.0;
@@ -1548,6 +1675,9 @@ void main() {
         if (!pass && uPass == 1 && uAfail != 2) discard;
     }
     FragColor = vec4(o.rgb, min(o.a * (255.0 / 128.0), 1.0));
+#ifdef SH_FUR
+    FragColor.a *= hair.x * uFurLook.w;
+#endif
 }
 )";
 
@@ -1555,15 +1685,29 @@ GLuint g_prog = 0, g_tf_prog = 0;
 // the modern lighting's variant (SH_SPLIT: the colour without the key light too, a varying more): only while the lighting is
 // on, so that the original's program - its interpolation - stays as it was
 GLuint g_prog_split = 0;
+// the same with the lights per pixel (SH_PIXEL, Per-Pixel Lighting): made when first asked for
+GLuint g_prog_pixel = 0;
+bool g_prog_pixel_tried = false;
 GLuint g_ssbo[4] = {}, g_indirect = 0, g_tf_buf = 0;
 GLuint g_samplers[2][16] = {};  // [mip mode][sampler bits]
 struct Loc {
     GLint mode, proj, offset, frame, xyoff, tex, tme, ate, atst, aref, afail, mip, shade, fogmin, fge, fogcol, pass;
     ShadowLocs sh;  // (the modern lighting, mrp_lighting.h)
-} g_loc{}, g_tf_loc{}, g_loc_split{};
+} g_loc{}, g_tf_loc{}, g_loc_split{}, g_loc_pixel{};
+// orig: (none) — enhancement: the fur's shells' programs (fur.h; [1] with the modern lighting's variant), made at the first
+// furred draw; 0 when one did not build
+struct FurProg {
+    GLuint prog = 0;
+    bool tried = false;
+    Loc loc{};
+    GLint fur = -1, look = -1, vol = -1;
+} g_fur_prog[2];
+constexpr GLint kFurUnit = 17;  // the hairs' volume's texture unit (the world's samplers use 0..16, the lighting's 22 on)
+GLuint g_fur_volume = 0;
 // orig: (host) the draw's program and locations swapped for the lighting's variant while it is on (restored at the scope's end)
 struct SplitScope {
-    bool on = false;
+    GLuint* prog = nullptr;  // (the variant's, null: the original's program)
+    Loc* loc = nullptr;
     SplitScope();
     ~SplitScope();
 };
@@ -1604,6 +1748,85 @@ Loc locs(GLuint p) {
     return l;
 }
 
+// orig: (none) — enhancement: see g_fur_prog
+FurProg& fur_prog(bool split) {
+    FurProg& p = g_fur_prog[split ? 1 : 0];
+    if (p.tried) return p;
+    p.tried = true;
+    auto make = [split](const char* src) {
+        std::string t = src;
+        const std::string v = "#version 460 core\n";
+        t.insert(v.size(), split ? "#define SH_SPLIT 1\n#define SH_MOBY 1\n#define SH_FUR 1\n" : "#define SH_FUR 1\n");
+        for (const auto& [name, code] : {std::pair<std::string, const char*>{"FUR_VERTEX\n", rac::fur::kVertexGlsl}, {"FUR_FRAGMENT\n", rac::fur::kFragmentGlsl}})
+            if (const size_t at = t.find(name); at != std::string::npos) t.replace(at, name.size(), code);
+        return t;
+    };
+    const std::string vs = make(kVs), fs = make(kFs);
+    const GLuint v = compile(GL_VERTEX_SHADER, vs.c_str()), f = compile(GL_FRAGMENT_SHADER, fs.c_str());
+    p.prog = glCreateProgram();
+    glAttachShader(p.prog, v);
+    glAttachShader(p.prog, f);
+    glLinkProgram(p.prog);
+    glDeleteShader(v);
+    glDeleteShader(f);
+    GLint ok = 0;
+    glGetProgramiv(p.prog, GL_LINK_STATUS, &ok);
+    if (!ok) {
+        char log[8192];
+        glGetProgramInfoLog(p.prog, sizeof log, nullptr, log);
+        std::fprintf(stderr, "[fur] the shells' program did not link, no fur: %s\n", log);
+        glDeleteProgram(p.prog);
+        p.prog = 0;
+        return p;
+    }
+    p.loc = locs(p.prog);
+    if (g_fur_volume == 0) {
+        const std::vector<uint8_t> texels = rac::fur::hair_volume();
+        glActiveTexture(GL_TEXTURE0 + kFurUnit);
+        glGenTextures(1, &g_fur_volume);
+        glBindTexture(GL_TEXTURE_3D, g_fur_volume);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        glTexImage3D(GL_TEXTURE_3D, 0, GL_RGBA8, rac::fur::kVolume, rac::fur::kVolume, rac::fur::kVolume, 0, GL_RGBA, GL_UNSIGNED_BYTE, texels.data());
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAX_LEVEL, 0);
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        for (const GLenum w : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_WRAP_R}) glTexParameteri(GL_TEXTURE_3D, w, GL_REPEAT);
+        glActiveTexture(GL_TEXTURE0);
+    }
+    p.vol = glGetUniformLocation(p.prog, "uFurVol");
+    p.fur = glGetUniformLocation(p.prog, "uFur");
+    p.look = glGetUniformLocation(p.prog, "uFurLook");
+    return p;
+}
+
+// orig: (host) a variant of the mobys' program: the same shaders after `defines` (0: it did not link, the mobys drawn without it)
+GLuint variant_prog(const char* defines, const char* what) {
+    auto with = [defines](const char* src) {
+        std::string t = src;
+        const std::string v = "#version 460 core\n";
+        if (t.compare(0, v.size(), v) == 0) t.insert(v.size(), defines);
+        return t;
+    };
+    const std::string vss = with(kVs), fss = with(kFs);
+    const GLuint v3 = compile(GL_VERTEX_SHADER, vss.c_str()), f3 = compile(GL_FRAGMENT_SHADER, fss.c_str());
+    GLuint p = glCreateProgram();
+    glAttachShader(p, v3);
+    glAttachShader(p, f3);
+    glLinkProgram(p);
+    GLint ok = 0;
+    glGetProgramiv(p, GL_LINK_STATUS, &ok);
+    if (!ok) {
+        char log[8192];
+        glGetProgramInfoLog(p, sizeof log, nullptr, log);
+        std::fprintf(stderr, "[mrp] the mobys' %s program did not link, the mobys drawn without it: %s\n", what, log);
+        glDeleteProgram(p);
+        p = 0;
+    }
+    glDeleteShader(v3);
+    glDeleteShader(f3);
+    return p;
+}
+
 bool init_gl() {
     if (g_prog != 0) return true;
     p_multi_draw_elements_indirect = reinterpret_cast<PfnMultiDrawElementsIndirect>(glfwGetProcAddress("glMultiDrawElementsIndirect"));
@@ -1629,30 +1852,8 @@ bool init_gl() {
         return false;
     }
     g_loc = locs(g_prog);
-    {  // the lighting's variant
-        auto split = [](const char* src) {
-            std::string t = src;
-            const std::string v = "#version 460 core\n";
-            if (t.compare(0, v.size(), v) == 0) t.insert(v.size(), "#define SH_SPLIT 1\n#define SH_MOBY 1\n");  // (SH_MOBY: no reflections of the last frame on a moby, sh_material)
-            return t;
-        };
-        const std::string vss = split(kVs), fss = split(kFs);
-        const GLuint v3 = compile(GL_VERTEX_SHADER, vss.c_str()), f3 = compile(GL_FRAGMENT_SHADER, fss.c_str());
-        g_prog_split = glCreateProgram();
-        glAttachShader(g_prog_split, v3);
-        glAttachShader(g_prog_split, f3);
-        glLinkProgram(g_prog_split);
-        GLint ok3 = 0;
-        glGetProgramiv(g_prog_split, GL_LINK_STATUS, &ok3);
-        if (!ok3) {
-            char log[8192];
-            glGetProgramInfoLog(g_prog_split, sizeof log, nullptr, log);
-            std::fprintf(stderr, "[mrp] the mobys' modern lighting program did not link, the mobys drawn without it: %s\n", log);
-            g_prog_split = 0;
-        } else {
-            g_loc_split = locs(g_prog_split);
-        }
-    }
+    g_prog_split = variant_prog("#define SH_SPLIT 1\n#define SH_MOBY 1\n", "modern lighting");  // (SH_MOBY: no reflections of the last frame on a moby, sh_material)
+    if (g_prog_split != 0) g_loc_split = locs(g_prog_split);
     // the shader check's program: the same vertex shader, its outputs captured
     const GLuint vs2 = compile(GL_VERTEX_SHADER, kVs);
     g_tf_prog = glCreateProgram();
@@ -1710,7 +1911,8 @@ struct MobyVkPush {
 static_assert(sizeof(MobyVkPush) == 112);
 
 struct MobyVkPipeKey {
-    bool split_prog = false;
+    uint8_t split_prog = 0;  // (0 the original's shaders, 1 the modern lighting's, 2 those with the lights per pixel)
+    bool fur = false;  // (the fur's shells, fur.h)
     bool caster = false;
     bool depth_clamp = false;
     bool depth_test = false;
@@ -1735,6 +1937,10 @@ struct MobyVkState {
     VkShaderModule fs = VK_NULL_HANDLE;
     VkShaderModule split_vs = VK_NULL_HANDLE;
     VkShaderModule split_fs = VK_NULL_HANDLE;
+    std::array<VkShaderModule, 4> fur{};  // the fur's shells' (fur.h): vs, fs, the lighting's variant's; made at the first furred draw
+    vk::GpuImage fur_volume{};            // rac::fur::hair_volume, an array of its slices
+    VkShaderModule pixel_vs = VK_NULL_HANDLE;
+    VkShaderModule pixel_fs = VK_NULL_HANDLE;
     std::vector<std::pair<MobyVkPipeKey, VkPipeline>> pipes;
     vk::RingAlloc joints_alloc{};
     vk::RingAlloc parts_alloc{};
@@ -1750,6 +1956,8 @@ void moby_vk_shutdown() {
     }
     if (g_level.vk_vbo.buffer != VK_NULL_HANDLE) vk::destroy_buffer_now(g_level.vk_vbo);
     if (g_level.vk_ibo.buffer != VK_NULL_HANDLE) vk::destroy_buffer_now(g_level.vk_ibo);
+    if (g_level.vk_fur.buffer != VK_NULL_HANDLE) vk::destroy_buffer_now(g_level.vk_fur);
+    if (g_vk_moby.fur_volume.image != VK_NULL_HANDLE) vk::destroy_image_now(g_vk_moby.fur_volume);
     g_level.vk_loaded = false;
     if (g_level.id >= 0 && !g_level.gl_loaded) g_level.id = -1;
 
@@ -1761,6 +1969,10 @@ void moby_vk_shutdown() {
     if (g_vk_moby.fs != VK_NULL_HANDLE) vkDestroyShaderModule(dev, g_vk_moby.fs, nullptr);
     if (g_vk_moby.split_vs != VK_NULL_HANDLE) vkDestroyShaderModule(dev, g_vk_moby.split_vs, nullptr);
     if (g_vk_moby.split_fs != VK_NULL_HANDLE) vkDestroyShaderModule(dev, g_vk_moby.split_fs, nullptr);
+    for (VkShaderModule m : g_vk_moby.fur)
+        if (m != VK_NULL_HANDLE) vkDestroyShaderModule(dev, m, nullptr);
+    if (g_vk_moby.pixel_vs != VK_NULL_HANDLE) vkDestroyShaderModule(dev, g_vk_moby.pixel_vs, nullptr);
+    if (g_vk_moby.pixel_fs != VK_NULL_HANDLE) vkDestroyShaderModule(dev, g_vk_moby.pixel_fs, nullptr);
     if (g_vk_moby.pipe_layout != VK_NULL_HANDLE) vkDestroyPipelineLayout(dev, g_vk_moby.pipe_layout, nullptr);
     if (g_vk_moby.set_layout != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(dev, g_vk_moby.set_layout, nullptr);
     const bool reg = g_vk_moby.shutdown_reg;
@@ -1777,7 +1989,7 @@ bool init_vk() {
         g_vk_moby.shutdown_reg = true;
     }
 
-    VkDescriptorSetLayoutBinding bindings[5]{};
+    VkDescriptorSetLayoutBinding bindings[6]{};
     for (uint32_t i = 0; i < 4; ++i) {
         bindings[i].binding = i;
         bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
@@ -1788,10 +2000,12 @@ bool init_vk() {
     bindings[4].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     bindings[4].descriptorCount = 1;
     bindings[4].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    bindings[5] = bindings[4];  // (the fur's hairs, fur.h)
+    bindings[5].binding = 5;
 
     VkDescriptorSetLayoutCreateInfo dslci{};
     dslci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    dslci.bindingCount = 5;
+    dslci.bindingCount = 6;
     dslci.pBindings = bindings;
     vkCreateDescriptorSetLayout(dev, &dslci, nullptr, &g_vk_moby.set_layout);
 
@@ -1816,6 +2030,8 @@ bool init_vk() {
     g_vk_moby.fs = vk::create_shader_module(vk::shaders::kMrpMobyFs, sizeof(vk::shaders::kMrpMobyFs));
     g_vk_moby.split_vs = vk::create_shader_module(vk::shaders::kMrpMobySplitVs, sizeof(vk::shaders::kMrpMobySplitVs));
     g_vk_moby.split_fs = vk::create_shader_module(vk::shaders::kMrpMobySplitFs, sizeof(vk::shaders::kMrpMobySplitFs));
+    g_vk_moby.pixel_vs = vk::create_shader_module(vk::shaders::kMrpMobyPixelVs, sizeof(vk::shaders::kMrpMobyPixelVs));
+    g_vk_moby.pixel_fs = vk::create_shader_module(vk::shaders::kMrpMobyPixelFs, sizeof(vk::shaders::kMrpMobyPixelFs));
     g_vk_moby.inited = true;
     return true;
 }
@@ -1826,8 +2042,12 @@ VkPipeline get_moby_vk_pipeline(const MobyVkPipeKey& key) {
     }
     vk::GraphicsPipelineDesc desc{};
     desc.layout = g_vk_moby.pipe_layout;
-    desc.vs = key.split_prog ? g_vk_moby.split_vs : g_vk_moby.vs;
-    desc.fs = key.split_prog ? g_vk_moby.split_fs : g_vk_moby.fs;
+    desc.vs = key.split_prog == 2 ? g_vk_moby.pixel_vs : key.split_prog != 0 ? g_vk_moby.split_vs : g_vk_moby.vs;
+    desc.fs = key.split_prog == 2 ? g_vk_moby.pixel_fs : key.split_prog != 0 ? g_vk_moby.split_fs : g_vk_moby.fs;
+    if (key.fur) {
+        desc.vs = g_vk_moby.fur[key.split_prog ? 2 : 0];
+        desc.fs = g_vk_moby.fur[key.split_prog ? 3 : 1];
+    }
     desc.vertex_bindings = {
         {0, sizeof(GpuVertex), VK_VERTEX_INPUT_RATE_VERTEX},
     };
@@ -1841,6 +2061,10 @@ VkPipeline get_moby_vk_pipeline(const MobyVkPipeKey& key) {
         {6, 0, VK_FORMAT_R8G8B8A8_UINT, static_cast<uint32_t>(offsetof(GpuVertex, q2joint))},
         {7, 0, VK_FORMAT_R8G8B8A8_UINT, static_cast<uint32_t>(offsetof(GpuVertex, q2weight))},
     };
+    if (key.fur) {  // (its signed bytes as the shader takes them: not every back end has the SNORM vertex format)
+        desc.vertex_bindings.push_back({1, 4, VK_VERTEX_INPUT_RATE_VERTEX});
+        desc.vertex_attribs.push_back({9, 1, VK_FORMAT_R8G8B8A8_UINT, 0});
+    }
     desc.cull_mode = VK_CULL_MODE_NONE;
     desc.depth_clamp = key.depth_clamp;
     desc.depth_test = key.depth_test;
@@ -1860,6 +2084,10 @@ VkPipeline get_moby_vk_pipeline(const MobyVkPipeKey& key) {
         desc.depth_bias_enable = true;  // (OpenGL's glPolygonOffset(1.5, 2.0) in mrp_lighting, as the world's casters)
         desc.depth_bias_constant = 2.0f;
         desc.depth_bias_slope = 1.5f;
+    } else if (key.fur) {
+        desc.blend_enable = true;
+        desc.src_alpha_blend = VK_BLEND_FACTOR_ZERO;
+        desc.dst_alpha_blend = VK_BLEND_FACTOR_ONE;
     } else {
         gs::DrawState ds{};
         ds.prim = key.prim;
@@ -1870,6 +2098,17 @@ VkPipeline get_moby_vk_pipeline(const MobyVkPipeKey& key) {
     VkPipeline pipe = vk::create_graphics_pipeline(desc);
     g_vk_moby.pipes.emplace_back(key, pipe);
     return pipe;
+}
+
+// orig: (none) — enhancement: the fur's hairs (rac::fur::hair_volume) on the GPU, a layer a slice (FUR_ARRAY, fur.h)
+void make_fur_volume_vk() {
+    constexpr uint32_t kN = rac::fur::kVolume;
+    if (!vk::create_image(kN, kN, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT, g_vk_moby.fur_volume, kN, 0,
+                          VK_IMAGE_VIEW_TYPE_2D_ARRAY, 1))
+        return;
+    const std::vector<uint8_t> texels = rac::fur::hair_volume();
+    constexpr size_t kSlice = static_cast<size_t>(kN) * kN * 4;
+    for (uint32_t z = 0; z < kN; ++z) vk::upload_image_2d(g_vk_moby.fur_volume, texels.data() + z * kSlice, kSlice, 0, 0, static_cast<int>(kN), static_cast<int>(kN), 0, z);
 }
 
 void bind_moby_vk_set0(VkCommandBuffer cb, int bucket, uint32_t sampler_bits, int mm) {
@@ -1917,7 +2156,13 @@ void bind_moby_vk_set0(VkCommandBuffer cb, int bucket, uint32_t sampler_bits, in
     }
     iinfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
-    VkWriteDescriptorSet writes[5]{};
+    VkDescriptorImageInfo finfo{};
+    const bool hairs = g_vk_moby.fur_volume.view != VK_NULL_HANDLE;
+    finfo.sampler = hairs ? vk::get_sampler(VK_FILTER_LINEAR, VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT, VK_SAMPLER_ADDRESS_MODE_REPEAT) : iinfo.sampler;
+    finfo.imageView = hairs ? g_vk_moby.fur_volume.view : vk::white_texture_array().view;
+    finfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+
+    VkWriteDescriptorSet writes[6]{};
     for (uint32_t i = 0; i < 4; ++i) {
         writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         writes[i].dstSet = set;
@@ -1932,7 +2177,10 @@ void bind_moby_vk_set0(VkCommandBuffer cb, int bucket, uint32_t sampler_bits, in
     writes[4].descriptorCount = 1;
     writes[4].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     writes[4].pImageInfo = &iinfo;
-    vkUpdateDescriptorSets(vk::device(), 5, writes, 0, nullptr);
+    writes[5] = writes[4];
+    writes[5].dstBinding = 5;
+    writes[5].pImageInfo = &finfo;
+    vkUpdateDescriptorSets(vk::device(), 6, writes, 0, nullptr);
     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_vk_moby.pipe_layout, 0, 1, &set, 0, nullptr);
 }
 
@@ -1971,6 +2219,9 @@ struct Key {
 struct Batch {
     Key key;
     uint32_t first = 0, count = 0;  // into the frame's draw commands
+    std::array<uint32_t, rac::fur::kLengthClasses> fur_first{}, fur_count{};  // its shells' draws by length class (Frame::fur_draws)
+    float fur_px = 0.0f;  // a model unit there, in half screen heights
+    bool furred = false;
 };
 
 #endif
@@ -1980,6 +2231,8 @@ struct Frame {
     std::vector<PartGpu> parts;
     std::vector<uint32_t> cmds;  // 4 words each
     std::vector<DrawCmd> draws;
+    std::array<std::vector<DrawCmd>, rac::fur::kLengthClasses> fur_draws;  // the furred triangles' (fur.h), put after `draws` at the upload
+    std::array<uint32_t, rac::fur::kLengthClasses> fur_base{};             // (where; 0 before it)
     std::vector<Batch> batches;
     // per part: the moby, the class, the packet (the shader check)
     struct PartRef {
@@ -2179,6 +2432,7 @@ void mrp_moby_begin_frame(bool title, bool menu_mode, bool title_menu) {
         if (!init_gl()) return;
     }
 #endif
+    const bool fur_new = false;  // (no fur yet)
     const int id = moby_level_id();
     MRP_WIIU_ONCE("begin_frame");
 #else
@@ -2187,6 +2441,7 @@ void mrp_moby_begin_frame(bool title, bool menu_mode, bool title_menu) {
     } else {
         if (!init_gl()) return;
     }
+    const bool fur_new = fur::begin_frame();  // (Ratchet's Fur turned on or off: the classes made again below)
     const int id = moby_level_id();
 #endif
     const int guest = g_mrp_guest_class.load();  // (the free hoverboard's class asked for after the level's load: loaded again with it)
@@ -2204,7 +2459,7 @@ void mrp_moby_begin_frame(bool title, bool menu_mode, bool title_menu) {
         mix(lwu(OV(0x00197300) + cb * 4));
         mix(lhu(OV(0x00197a00) + cb * 2));
     }
-    if (g_level.loaded && h != g_level.table_hash) {
+    if (g_level.loaded && (h != g_level.table_hash || fur_new)) {
         g_level.table_hash = h;
         g_level.by_ptr.clear();
         g_level.miss.clear();
@@ -2212,6 +2467,7 @@ void mrp_moby_begin_frame(bool title, bool menu_mode, bool title_menu) {
         g_mcache.clear();  // (the casters kept out of the view: their parts and indices are of the classes dropped here)
         g_level.verts.clear();
         g_level.indices.clear();
+        g_level.fur.clear();
         g_level.dirty = true;
         g_level.vk_dirty = true;
     }
@@ -2401,6 +2657,8 @@ void build_frame() {
     F.part_moby.clear();
     F.cmds.clear();
     F.draws.clear();
+    for (std::vector<DrawCmd>& d : F.fur_draws) d.clear();
+    F.fur_base = {};
     F.batches.clear();
     F.refs.clear();
     F.xf.clear();
@@ -2495,7 +2753,8 @@ void build_frame() {
     for (uint32_t mi = 0; mi < f.mobys.size(); ++mi) {
         const MrpMoby& m = f.mobys[mi];
         const bool own_view = F.title_menu && m.other_view && !m.rt;
-        const int skin_slot = skins::on() ? skins::worn_slot(skins::hero_of(m.moby)) : -1;  // (a hero wearing a skin: skins.h)
+        // (a hero wearing a skin: skins.h; the Ratchet of the menus' panels, as the hero of the menu's player; a cutscene's, as this machine's)
+        const int skin_slot = !skins::on() ? -1 : skins::worn_slot(m.menu_hero != 0 ? m.menu_hero : skins::hero_of(m.moby, m.class_id));
         CachedMoby* cm = nullptr;
         size_t cm_used = 0;  // (the moby's cached parts kept as they are, each one's room reused: no allocations frame after frame)
         struct Trim {
@@ -2727,6 +2986,21 @@ void build_frame() {
                 F.draws.push_back(DrawCmd{run.count, 1, run.first_index, 0, ci});
                 ++b->count;
                 ++g_st.draws;
+#if !defined(__WIIU__)  // (the Wii U: no fur yet)
+                for (size_t fk = 0; fk < run.fur_count.size() && F.mode == 0 && !own_view && !m.rt; ++fk) {
+                    if (run.fur_count[fk] == 0) continue;
+                    if (b->fur_count[fk] == 0) b->fur_first[fk] = static_cast<uint32_t>(F.fur_draws[fk].size());
+                    ++b->fur_count[fk];
+                    b->furred = true;
+                    F.fur_draws[fk].push_back(DrawCmd{run.fur_count[fk], 1, run.fur_first[fk], 0, ci});
+                    // (a model unit's height on the screen where the furred part is, its first vertex)
+                    const GpuVertex& gv = g_level.verts[g_level.indices[run.fur_first[fk]]];
+                    const float* k = P.clip;
+                    const float cw = k[3] * static_cast<float>(gv.pos[0]) + k[7] * static_cast<float>(gv.pos[1]) + k[11] * static_cast<float>(gv.pos[2]) + k[15];
+                    const float up = std::sqrt(k[1] * k[1] + k[5] * k[5] + k[9] * k[9]);
+                    if (cw > 0.0f) b->fur_px = std::max(b->fur_px, up / cw);
+                }
+#endif
                 if (cp != nullptr) cp->runs.push_back({run.count, run.first_index, word, pi.layer, key});
             }
             if (pg.last_prim >= 0 && static_cast<size_t>(pg.last_prim) < pg.prims.size()) cur_tex = pg.prims[static_cast<size_t>(pg.last_prim)];
@@ -2808,8 +3082,19 @@ void upload_frame() {
     g_frame.uploaded = true;
     if (vk::is_active()) g_frame.uploaded_at = vk::frame_number();
     Level& L = g_level;
+    for (size_t k = 0; k < g_frame.fur_draws.size(); ++k) {
+        Frame& F = g_frame;
+        if (F.fur_draws[k].empty() || F.fur_base[k] != 0) continue;
+        F.fur_base[k] = static_cast<uint32_t>(F.draws.size());
+        F.draws.insert(F.draws.end(), F.fur_draws[k].begin(), F.fur_draws[k].end());
+    }
 
     if (vk::is_active()) {
+        if (!L.fur.empty() && (L.vk_dirty || L.vk_fur.buffer == VK_NULL_HANDLE)) {
+            L.fur.resize(L.verts.size());
+            vk::upload_buffer(L.vk_fur, L.fur.data(), L.fur.size() * 4, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+        }
+        if (!L.fur.empty() && g_vk_moby.fur_volume.image == VK_NULL_HANDLE) make_fur_volume_vk();
         if (L.vk_dirty || L.vk_vbo.buffer == VK_NULL_HANDLE || L.vk_ibo.buffer == VK_NULL_HANDLE) {
             GpuVertex dummy_v{};
             uint32_t dummy_i = 0;
@@ -2837,6 +3122,18 @@ void upload_frame() {
         return;
     }
 
+    if (L.dirty && !L.fur.empty()) {
+        L.fur.resize(L.verts.size());
+        if (L.fur_vbo == 0) {
+            glGenBuffers(1, &L.fur_vbo);
+            rac1::prof::gl_track_n(rac1::prof::kGlBuffer, 1, &L.fur_vbo, "MRP mobys: meshes");
+        }
+        glBindVertexArray(L.vao);
+        glBindBuffer(GL_ARRAY_BUFFER, L.fur_vbo);
+        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(L.fur.size() * 4), L.fur.data(), GL_STATIC_DRAW);
+        glVertexAttribPointer(9, 4, GL_BYTE, GL_TRUE, 4, nullptr);
+        glEnableVertexAttribArray(9);
+    }
     if (L.dirty) {
         glBindVertexArray(L.vao);
         glBindBuffer(GL_ARRAY_BUFFER, L.vbo);
@@ -2949,21 +3246,153 @@ void fill_common_vk_push(MobyVkPush& push, const gs::Viewport* vp) {
 }
 
 SplitScope::SplitScope() {
-    if (!vk::is_active() && mrp_lighting_active() && g_prog_split != 0) {
-        on = true;
-        std::swap(g_prog, g_prog_split);
-        std::swap(g_loc, g_loc_split);
+    if (vk::is_active() || !mrp_lighting_active()) return;
+    if (g_pixel_light != 0 && !g_prog_pixel_tried) {
+        g_prog_pixel_tried = true;
+        g_prog_pixel = variant_prog("#define SH_SPLIT 1\n#define SH_MOBY 1\n#define SH_PIXEL 1\n", "per-pixel lighting");
+        if (g_prog_pixel != 0) g_loc_pixel = locs(g_prog_pixel);
     }
+    if (g_pixel_light != 0 && g_prog_pixel != 0) prog = &g_prog_pixel, loc = &g_loc_pixel;
+    else if (g_prog_split != 0) prog = &g_prog_split, loc = &g_loc_split;
+    if (prog == nullptr) return;
+    std::swap(g_prog, *prog);
+    std::swap(g_loc, *loc);
 }
 SplitScope::~SplitScope() {
-    if (on) {
-        std::swap(g_prog, g_prog_split);
-        std::swap(g_loc, g_loc_split);
+    if (prog == nullptr) return;
+    std::swap(g_prog, *prog);
+    std::swap(g_loc, *loc);
+}
+
+void set_batch_push(MobyVkPush& push, const Key& k) {
+    push.uTme = gs::field(k.prim, 4, 1) != 0 ? 1 : 0;
+    push.uFge = g_mrp_moby_fog != 0 && gs::field(k.prim, 5, 1) != 0 ? 1 : 0;
+    push.uAte = static_cast<int32_t>(gs::field(k.test, 0, 1));
+    push.uAtst = static_cast<int32_t>(gs::field(k.test, 1, 3));
+    push.uAref = static_cast<int32_t>(gs::field(k.test, 4, 8));
+    push.uAfail = static_cast<int32_t>(gs::field(k.test, 12, 2));
+}
+
+// orig: (none) — enhancement: draw_fur's Vulkan draws (`px` the longest hair on the screen, `push` the frame's). The view (set 1) and
+// the vertices are bound; the pipeline, the push constants and set 0 are left to set again
+void draw_fur_vk(const std::vector<const Batch*>& batches, bool split, float px, float longest, MobyVkPush push) {
+    if (g_level.vk_fur.buffer == VK_NULL_HANDLE || g_vk_moby.fur_volume.view == VK_NULL_HANDLE) return;
+    if (g_vk_moby.fur[0] == VK_NULL_HANDLE) {
+        g_vk_moby.fur = {vk::create_shader_module(vk::shaders::kMrpMobyFurVs, sizeof(vk::shaders::kMrpMobyFurVs)),
+                         vk::create_shader_module(vk::shaders::kMrpMobyFurFs, sizeof(vk::shaders::kMrpMobyFurFs)),
+                         vk::create_shader_module(vk::shaders::kMrpMobyFurSplitVs, sizeof(vk::shaders::kMrpMobyFurSplitVs)),
+                         vk::create_shader_module(vk::shaders::kMrpMobyFurSplitFs, sizeof(vk::shaders::kMrpMobyFurSplitFs))};
     }
+    const fur::Settings& s = fur::settings();
+    const Frame& F = g_frame;
+    const auto& target = vk::current_target();
+    MobyVkPipeKey pk{};
+    pk.fur = true;
+    pk.split_prog = split;
+    pk.depth_test = true;
+    pk.depth_write = true;
+    pk.color_fmt = target.color_view != VK_NULL_HANDLE ? target.color_format : VK_FORMAT_UNDEFINED;
+    pk.depth_fmt = target.depth_view != VK_NULL_HANDLE ? target.depth_format : VK_FORMAT_UNDEFINED;
+    pk.has_stencil = target.stencil_view != VK_NULL_HANDLE;
+    pk.ao_mark = pk.has_stencil && mrp_lighting_vk_ao_marking();
+    VkCommandBuffer cb = vk::cmd();
+    const VkBuffer buffers[2] = {g_level.vk_vbo.buffer, g_level.vk_fur.buffer};
+    const VkDeviceSize offsets[2] = {0, 0};
+    vkCmdBindVertexBuffers(cb, 0, 2, buffers, offsets);
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, get_moby_vk_pipeline(pk));
+    push.uPass = 0;
+    const Batch* last = nullptr;
+    rac::fur::each_shell(px, s.most, [&](int shell_class, float h, float fade) {
+        const size_t c = static_cast<size_t>(shell_class);
+        // (the shader's uFur and uFurLook in the two vectors the world's projection leaves unused: 128 bytes are all there may be)
+        const float shell[4] = {h, longest, s.look.lean, s.look.cell}, look[4] = {s.look.root, s.look.tip, s.look.vary, fade};
+        std::memcpy(push.uFrame, shell, sizeof shell);
+        std::memcpy(push.uXyOff, look, sizeof look);
+        for (const Batch* b : batches) {
+            if (b->fur_count[c] == 0) continue;
+            if (b != last) {
+                bind_moby_vk_set0(cb, b->key.bucket, b->key.sampler, g_mrp_moby_mip != 0 ? 1 : 0);
+                set_batch_push(push, b->key);
+                last = b;
+            }
+            vkCmdPushConstants(cb, g_vk_moby.pipe_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
+            vkCmdDrawIndexedIndirect(cb, g_vk_moby.indirect_alloc.buffer,
+                                     g_vk_moby.indirect_alloc.offset + static_cast<VkDeviceSize>(F.fur_base[c] + b->fur_first[c]) * sizeof(DrawCmd), b->fur_count[c], sizeof(DrawCmd));
+            ++g_st.gl_calls;
+        }
+    });
+}
+
+// orig: (none) — enhancement: the fur (fur.h) of some batches over them, shell by shell from the skin out, each over the ones
+// below. After all of them: a part drawn after its neighbour's shells would be hidden at the seam behind their see-through
+// edges. The depth's test is these batches' own; the program, the texture and the state are left to set again
+void draw_fur(const std::vector<const Batch*>& batches, bool split, int win_w, int win_h, const gs::Viewport* vp, const MobyVkPush* vk_push = nullptr) {
+    const fur::Settings& s = fur::settings();
+    const rac::fur::Groom* groom = fur::groom_of(0);
+    if (groom == nullptr) return;
+    float unit = 0.0f;
+    for (const Batch* b : batches) unit = std::max(unit, b->fur_px);
+    const float longest = groom->max_length() * s.length;
+    const float px = longest * unit * 0.5f * static_cast<float>(vp != nullptr ? vp->h : win_h);
+    if (rac::fur::shell_count(px, s.most) == 0) return;
+    const Frame& F = g_frame;
+    if (vk::is_active()) {
+        draw_fur_vk(batches, split, px, longest, *vk_push);
+        return;
+    }
+    const FurProg& p = fur_prog(split);
+    if (p.prog == 0) return;
+    glUseProgram(p.prog);
+    set_common_uniforms(p.loc, win_w, win_h, vp);
+    glUniform1i(p.loc.tex, 0);
+    glUniform1i(p.loc.mip, g_mrp_moby_mip);
+    glUniform1i(p.loc.shade, g_render_shade);
+    glUniform1i(p.loc.pass, 0);
+    glUniform1i(p.vol, kFurUnit);
+    glActiveTexture(GL_TEXTURE0 + kFurUnit);
+    glBindTexture(GL_TEXTURE_3D, g_fur_volume);
+    glBindSampler(static_cast<GLuint>(kFurUnit), 0);
+    glActiveTexture(GL_TEXTURE0);
+    glEnable(GL_BLEND);
+    glBlendEquation(GL_FUNC_ADD);
+    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glDepthMask(GL_TRUE);
+    const Batch* last = nullptr;
+    rac::fur::each_shell(px, s.most, [&](int shell_class, float h, float fade) {
+        const size_t c = static_cast<size_t>(shell_class);
+        glUniform4f(p.look, s.look.root, s.look.tip, s.look.vary, fade);
+        glUniform4f(p.fur, h, longest, s.look.lean, s.look.cell);
+        for (const Batch* b : batches) {
+            if (b->fur_count[c] == 0) continue;
+            if (b != last) {
+                const Key& k = b->key;
+                glBindTexture(GL_TEXTURE_2D_ARRAY, k.bucket >= 0 ? g_level.buckets[static_cast<size_t>(k.bucket)].tex : 0);
+                glBindSampler(0, g_samplers[g_mrp_moby_mip != 0 ? 1 : 0][k.sampler & 15]);
+                glUniform1i(p.loc.tme, gs::field(k.prim, 4, 1) != 0 ? 1 : 0);
+                glUniform1i(p.loc.fge, g_mrp_moby_fog != 0 && gs::field(k.prim, 5, 1) != 0 ? 1 : 0);
+                glUniform1i(p.loc.ate, static_cast<GLint>(gs::field(k.test, 0, 1)));
+                glUniform1i(p.loc.atst, static_cast<GLint>(gs::field(k.test, 1, 3)));
+                glUniform1i(p.loc.aref, static_cast<GLint>(gs::field(k.test, 4, 8)));
+                glUniform1i(p.loc.afail, static_cast<GLint>(gs::field(k.test, 12, 2)));
+                last = b;
+            }
+            gl_multi_draw_elements(F.draws.data(), F.fur_base[c] + b->fur_first[c], b->fur_count[c]);
+            ++g_st.gl_calls;
+        }
+    });
+    glActiveTexture(GL_TEXTURE0 + kFurUnit);
+    glBindTexture(GL_TEXTURE_3D, 0);
+    glActiveTexture(GL_TEXTURE0);
 }
 
 // orig: (host) the draw itself (the bound framebuffer, the viewport set by the caller)
 // `rt`: only the batches of the moby at that address drawn into a render target (0: the frame's own, those never)
+// (the furred batches' shells drawn before the batch of `k`: one that is blended, writes no depth or comes after the drop shadows)
+bool fur_before(const Key& k, const Key& furred, bool shadows_to_come) {
+    return gs::field(k.zbuf, 32, 1) != 0 || k.own_view || (shadows_to_come && k.deferred) || k.prim != furred.prim || k.alpha != furred.alpha;
+}
 void draw_batches(int win_w, int win_h, const gs::Viewport* vp, bool shadows = false, uint32_t rt = 0) {
     if (vk::is_active()) {
         if (!frame_uploaded()) upload_frame();
@@ -2977,12 +3406,12 @@ void draw_batches(int win_w, int win_h, const gs::Viewport* vp, bool shadows = f
         if (!g_mrp_moby_keep_scissor) vk::set_scissor(false);
         bool cur_depth_clamp = (F.mode == 1 || rt != 0);
         const int mm = g_mrp_moby_mip != 0 ? 1 : 0;
-        const bool split_prog = mrp_lighting_active();
+        const uint8_t split_prog = !mrp_lighting_active() ? 0 : g_pixel_light != 0 ? 2 : 1;
         const uint64_t pl = reinterpret_cast<uint64_t>(g_vk_moby.pipe_layout);
         bool light_off = !(F.mode == 0 && g_rt_draw == nullptr);
         auto bind_light = [&] {
             if (light_off) mrp_lighting_vk_bind_off(pl);
-            else mrp_lighting_vk_bind_receiver(pl, false, split_prog);
+            else mrp_lighting_vk_bind_receiver(pl, false, split_prog != 0);
         };
 
         vk::ensure_rendering();
@@ -3039,10 +3468,19 @@ void draw_batches(int win_w, int win_h, const gs::Viewport* vp, bool shadows = f
         const VkFormat dfmt = rt_info.depth_view != VK_NULL_HANDLE ? rt_info.depth_format : VK_FORMAT_UNDEFINED;
         const bool has_stencil = rt_info.stencil_view != VK_NULL_HANDLE;
 
+        static std::vector<const Batch*> furred;  // (as OpenGL's below)
+        furred.clear();
+        auto draw_furred = [&] {
+            if (furred.empty()) return;
+            draw_fur(furred, split_prog, win_w, win_h, vp, &push);
+            furred.clear();
+            have = false;
+        };
         for (const Batch& b : F.batches) {
             const Key& k = b.key;
             if (k.caster_only) continue;
             if (k.rt != rt) continue;
+            if (!furred.empty() && fur_before(k, furred[0]->key, !shadows_done)) draw_furred();
             if (rt == 0) own_view(k.own_view);
             if (!shadows_done && k.deferred) draw_shadows();
             {
@@ -3065,12 +3503,7 @@ void draw_batches(int win_w, int win_h, const gs::Viewport* vp, bool shadows = f
                 bind_moby_vk_set0(cb, k.bucket, k.sampler, mm);
             }
             if (!have || k.prim != cur.prim || k.test != cur.test || k.alpha != cur.alpha || k.zbuf != cur.zbuf) {
-                push.uTme = gs::field(k.prim, 4, 1) != 0 ? 1 : 0;
-                push.uFge = g_mrp_moby_fog != 0 && gs::field(k.prim, 5, 1) != 0 ? 1 : 0;
-                push.uAte = static_cast<int32_t>(gs::field(k.test, 0, 1));
-                push.uAtst = static_cast<int32_t>(gs::field(k.test, 1, 3));
-                push.uAref = static_cast<int32_t>(gs::field(k.test, 4, 8));
-                push.uAfail = static_cast<int32_t>(gs::field(k.test, 12, 2));
+                set_batch_push(push, k);
                 gs::DrawState ds{};
                 ds.prim = k.prim;
                 ds.alpha = k.alpha;
@@ -3117,7 +3550,9 @@ void draw_batches(int win_w, int win_h, const gs::Viewport* vp, bool shadows = f
             vkCmdDrawIndexedIndirect(cb, g_vk_moby.indirect_alloc.buffer, g_vk_moby.indirect_alloc.offset + static_cast<VkDeviceSize>(b.first) * sizeof(DrawCmd), b.count,
                                      sizeof(DrawCmd));
             ++g_st.gl_calls;
+            if (b.furred && rt == 0 && zwrite) furred.push_back(&b);
         }
+        draw_furred();
         if (!shadows_done) draw_shadows();
         own_view(false);
         return;
@@ -3190,10 +3625,21 @@ void draw_batches(int win_w, int win_h, const gs::Viewport* vp, bool shadows = f
             glDisable(GL_SCISSOR_TEST);
         }
     };
+    // the fur (fur.h) of the batches since the last call: before one that is blended or writes no depth, and at the end
+    static std::vector<const Batch*> furred;
+    furred.clear();
+    auto draw_furred = [&] {
+        if (furred.empty()) return;
+        draw_fur(furred, split_scope.prog != nullptr, win_w, win_h, vp);
+        furred.clear();
+        glUseProgram(g_prog);
+        have = false;  // (the state of the batches is set again)
+    };
     for (const Batch& b : F.batches) {
         const Key& k = b.key;
         if (k.caster_only) continue;  // (the cached mobys outside the view: the shadow maps' only)
         if (k.rt != rt) continue;     // (a render target's mobys, drawn there)
+        if (!furred.empty() && fur_before(k, furred[0]->key, !shadows_done)) draw_furred();
         if (rt == 0) own_view(k.own_view);
         if (!shadows_done && k.deferred) draw_shadows();
         {  // the batch's draw commands checked against the buffers they read: one outside them is refused (logged)
@@ -3259,7 +3705,9 @@ void draw_batches(int win_w, int win_h, const gs::Viewport* vp, bool shadows = f
             glDepthMask(GL_TRUE);
             glDepthFunc(kztst == 0 ? GL_NEVER : kztst == 2 ? GL_LEQUAL : GL_LESS);
         }
+        if (b.furred && rt == 0 && zwrite) furred.push_back(&b);
     }
+    draw_furred();
     if (!shadows_done) draw_shadows();
     own_view(false);
     glBindSampler(0, 0);
@@ -3389,7 +3837,7 @@ void draw_casters(const float* light_vp, const float* sphere, const float* withi
         push.uFge = 0;
 
         MobyVkPipeKey pk{};
-        pk.split_prog = false;
+        pk.split_prog = 0;
         pk.caster = true;
         pk.depth_clamp = false;
         pk.depth_test = true;

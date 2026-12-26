@@ -19,6 +19,8 @@
 #include <set>
 #include <string>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace rac1::texture_mods {
 
@@ -27,7 +29,15 @@ std::mutex g_lock;
 bool g_indexed = false;
 bool g_details = false;
 std::unordered_map<uint64_t, std::filesystem::path> g_pngs;                 // the mods' textures by hash
-std::unordered_map<uint64_t, std::shared_ptr<const Image>> g_loaded;        // decoded (null: the PNG could not be read)
+// decoded (null: the PNG could not be read), those used last kept: find
+struct Loaded {
+    std::shared_ptr<const Image> img;
+    size_t bytes = 0;
+    uint64_t used = 0;
+};
+std::unordered_map<uint64_t, Loaded> g_loaded;
+size_t g_loaded_bytes = 0;
+uint64_t g_uses = 0;
 std::atomic<bool> g_dump{false};
 std::atomic<int> g_on{-1};  // -1: not decided yet
 std::set<uint64_t> g_dumped;
@@ -119,6 +129,28 @@ std::shared_ptr<const Image> load(const std::filesystem::path& path, bool genera
     return img;
 }
 
+// orig: (none) — enhancement: the replacements used least recently forgotten while those held pass 256 MB (RAC1_TEX_MODS_MB, testing),
+// but the last one (g_lock held). A level's textures and the 2D's are asked for once each and then live on the GPU; who still holds an
+// image keeps it, and one asked for again is read from its PNG again
+void trim() {
+    static const size_t kMost = [] {
+        const char* e = std::getenv("RAC1_TEX_MODS_MB");
+        const int mb = e != nullptr ? std::atoi(e) : 0;
+        return static_cast<size_t>(mb > 0 ? mb : 256) << 20;
+    }();
+    if (g_loaded_bytes <= kMost) return;
+    std::vector<std::pair<uint64_t, uint64_t>> order;  // (last use, hash)
+    for (const auto& [h, l] : g_loaded)
+        if (l.img != nullptr && l.used != g_uses) order.emplace_back(l.used, h);
+    std::sort(order.begin(), order.end());
+    for (const auto& [used, h] : order) {
+        if (g_loaded_bytes <= kMost) break;
+        const auto it = g_loaded.find(h);
+        g_loaded_bytes -= it->second.bytes;
+        g_loaded.erase(it);
+    }
+}
+
 // orig: (none) — enhancement: a texture written to the dump (g_lock held)
 void dump(uint64_t hsh, uint32_t w, uint32_t h, const uint32_t* px, const char* kind) {
     if (g_dumped.size() >= kMaxDumps || !g_dumped.insert(hsh).second) return;
@@ -198,13 +230,21 @@ std::shared_ptr<const Image> find(uint32_t w, uint32_t h, const uint32_t* px, co
     const auto it = g_pngs.find(hsh);
     if (it == g_pngs.end()) return nullptr;
     auto [l, fresh] = g_loaded.try_emplace(hsh);
-    if (fresh) l->second = load(it->second, g_generated.contains(hsh));
-    if (l->second != nullptr && g_replaced_seen.insert(hsh).second) {
+    l->second.used = ++g_uses;
+    if (fresh) {
+        l->second.img = load(it->second, g_generated.contains(hsh));
+        if (l->second.img != nullptr)
+            for (const auto& m : l->second.img->mips) l->second.bytes += m.size() * sizeof m[0];
+        g_loaded_bytes += l->second.bytes;
+    }
+    const std::shared_ptr<const Image> img = l->second.img;
+    if (fresh) trim();
+    if (img != nullptr && g_replaced_seen.insert(hsh).second) {
         ++g_replaced;
         std::printf("[mods] texture %016llx (%s %ux%u) replaced: %s (%ux%u)\n", static_cast<unsigned long long>(hsh), kind != nullptr ? kind : "2d", w, h, it->second.string().c_str(),
-                    l->second->w, l->second->h);
+                    img->w, img->h);
     }
-    return l->second;
+    return img;
 }
 
 // orig: (none) — box filter at upload time. A destination pixel spans k

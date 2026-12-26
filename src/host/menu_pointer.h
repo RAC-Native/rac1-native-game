@@ -13,7 +13,7 @@ namespace rac1::menu_pointer {
 
 // --- the host's thread ---
 rac::ui::Pointer& pointer();
-bool open();       // a menu the pointer works in has run lately
+bool open();       // a menu the pointer works in has run lately (never with Mouse in Menus off: the Controls page, menu_mouse in controls.txt)
 bool over_item();  // (the cursor's look)
 // Where the frame is in the window, as parts of it (0..1), the menus' width in it and the frame's lines
 void view(float x, float y, float w, float h, float xscale, float lines);
@@ -42,6 +42,7 @@ float dragged(uint32_t w, int32_t index);
 constexpr uint32_t kOwn = 0x80000000u;        // an action that is not the pad's
 constexpr uint32_t kRing = kOwn | 0x10000u;   // + a place of the quick select's ring
 constexpr uint32_t kStyle = kOwn | 0x20000u;  // + a tab of Controls > Style
+constexpr uint32_t kMultiplayer = kOwn | 0x40000u;  // + a host-side action
 constexpr uint32_t kVendor = kOwn | 0x30000u; // + an entry of the Vendor's list
 
 }  // namespace rac1::menu_pointer

@@ -145,7 +145,8 @@
     "            vec3 H = normalize(L + V);\n"                                                                                                           \
     "            float ndh = max(dot(N, H), 0.0), vdh = max(dot(V, H), 0.0);\n"                                                                          \
     "            vec3 F = F0 + (1.0 - F0) * pow(1.0 - vdh, 5.0);\n"                                                                                      \
-    "            sum += uPtCol[i].rgb * (0.5 * att * att * norm * pow(ndh, pw) * ndl) * F;\n"                                                            \
+    "            float sv = uEmis[0].w > 0.0 && uPtCol[i].w >= 0.0 ? sh_ptv[int(uPtCol[i].w) & 3] : 1.0;\n"  \
+    "            sum += uPtCol[i].rgb * (sv * 0.5 * att * att * norm * pow(ndh, pw) * ndl) * F;\n"                                                            \
     "        }\n"                                                                                                                                        \
     "    }\n"                                                                                                                                            \
     "    return sum;\n"                                                                                                                                  \
@@ -510,7 +511,17 @@
     "        float att = 1.0 - d / r;\n"                                                                                                                 \
     "        att = mix(att, att * att * max(L.z * inv_d, 0.0), uPtDown[i >> 2][i & 3]);\n"                                                               \
     "        att *= sh_aim(i, L * inv_d);\n"                                                                                                             \
-    "        add += uPtCol[i].rgb * (ndl_p * att * 0.5);\n"                                                                                              \
+    "        float sv = 1.0;\n"                                                                                                                            \
+    "        if (uEmis[0].z > 0.0 && uPtCol[i].w >= 0.0) {  /* (Dynamic Shadows: Full: the mobys in the point lights' shadows) */\n"                             \
+    "            float layer = floor(uPtCol[i].w), kw = clamp((fract(uPtCol[i].w) - 0.05) / 0.9, 0.0, 1.0);\n"                                             \
+    "            vec3 v = vShWorld + sh_n * (uEmis[0].z + 0.03 * d) - uPtPos[i].xyz, a = abs(v);\n"                                                        \
+    "            float z = max(max(a.x, a.y), a.z), o = 0.015 * z, nn = uPtNear;\n"                                                                        \
+    "            float ref = 0.5 * ((r + nn) / (r - nn) - (2.0 * r * nn) / ((r - nn) * z)) + 0.5 - 0.0002;\n"                                              \
+    "            sv = 0.25 * (texture(uPtMap, vec4(v + vec3(o, o, 0.0), layer), ref) + texture(uPtMap, vec4(v + vec3(-o, 0.0, o), layer), ref)\n"          \
+    "                 + texture(uPtMap, vec4(v + vec3(0.0, -o, -o), layer), ref) + texture(uPtMap, vec4(v + vec3(o, -o, o), layer), ref));\n"              \
+    "            sv = mix(1.0, sv, kw);\n"                                                                                                                 \
+    "        }\n"                                                                                                                                          \
+    "        add += uPtCol[i].rgb * (ndl_p * att * 0.5 * sv);\n"                                                                                           \
     "    }\n"                                                                                                                                            \
     "    return c + add;\n"                                                                                                                              \
     "}\n"                                                                                                                                                \
@@ -661,6 +672,26 @@
     "           the occlusion drawn after: the metals stayed as bright in the shadow as in the sun, #102 batch 1) */\n"                                  \
     "        float sun = sh_state.w > 0.0 ? sh_state.x : 1.0;\n"                                                                                         \
     "        sun *= mix(1.0, smoothstep(-0.2, 0.2, dot(N, uShSun)), uShKey.w >= 0.0 ? uShSunK : 0.0);  /* (and on the faces turned from the sun) */\n"   \
+    "#if defined(SH_MOBY) && defined(SH_PIXEL)\n"                                                                                                        \
+    "        /* (c 1: a line's pixel metal, on the smooth normal) what a polished metal mirrors: the sky, brightest toward the horizon, over\n"          \
+    "           the ground, darkest right under it - the edge that reads as metal; the brightest part eased, never a flat white */\n"                    \
+    "        if (m.z > 0.0) {\n"                                                                                                                         \
+    "            float g2 = gloss * gloss, w = mix(0.7, 0.16, g2);\n"                                                                                    \
+    "            /* (paint is no metal: a strong colour keeps itself, with a little of the shine - or, c above 1, under a coat of lacquer that\n"        \
+    "               shines without a colour of its own, `coat`) */\n"                                                                                    \
+    "            float ah = max(A.r, max(A.g, A.b)), al = min(A.r, min(A.g, A.b)), paint = smoothstep(0.45, 0.75, (ah - al) / max(ah, 0.01));\n"         \
+    "            float coat = paint * (m.z - 1.0);\n"                                                                                                    \
+    "            F0 = mix(F0, vec3(0.08), coat);\n"                                                                                                      \
+    "            Fv = F0 + (1.0 - F0) * pow(1.0 - ndv, 5.0);\n"                                                                                          \
+    "            vec3 above = uSsrSky.rgb * mix(1.45, 0.8, smoothstep(0.0, 0.9, R.z));\n"                                                                \
+    "            vec3 below = uSsrSky.rgb * mix(0.14, 0.5, smoothstep(0.05, 0.95, -R.z));\n"                                                             \
+    "            vec3 em = mix(below, above, smoothstep(-w, w, R.z)) * L * Fv * (mix(0.5, 1.5, g2) * mix(0.45, 1.0, sun));\n"                            \
+    "            float k = m.y * mix(1.0, 0.25, paint - coat);\n"                                                                                        \
+    "            vec3 c = lit * (1.0 - k * mix(0.3, 0.6, gloss) * (1.0 - coat)) + k * (sm_spec(N, V, r, F0) + em);\n"                                    \
+    "            float top = max(c.r, max(c.g, c.b)), ex = max(top - 0.8, 0.0);  /* (the colour kept: one factor) */\n"                                  \
+    "            return c * ((min(top, 0.8) + ex / (1.0 + 4.0 * ex)) / max(top, 0.001));\n"                                                              \
+    "        }\n"                                                                                                                                        \
+    "#endif\n"                                                                                                                                           \
     "        vec3 mirror = env * Fv * mix(0.35, 1.5, gloss * gloss) * mix(0.35, 1.0, sun);\n"                                                            \
     "        return lit * (1.0 - m.y * mix(0.25, 0.55, gloss)) + m.y * (sm_spec(N, V, r, F0) + mirror);\n"                                               \
     "    }\n"                                                                                                                                            \

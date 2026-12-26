@@ -38,8 +38,11 @@ player is on the host's level (multi-hero.md 2). It already has:
 - an extra player's pause menu and Vendor, full screen for them, the world held for everyone (S4);
 - scenes started in an extra player's context, the others hidden (M4, 12.24).
 
-This is close to **synced** already. It differs in one rule: today each player has their own weapons, ammo and bolts.
-Synced wants them shared.
+(This section is the state of 11 December 2026. Since then, 22 December 2026, ac7a7b5f: in **Co-op** (synced) weapons,
+ammo and bolts are one inventory, `items_shared`, section 8; in **Shared** (free) they are shared too, live and between
+planets, by progress events: weapons and gold weapons OR-ed, bolts and ammo kept by each member's gain and spend
+counters, `progress_map.cpp`, Daino, 20 December 2026. Only health, the hero and the quick-select ring stay each
+player's.)
 
 ## 3. The state, split in three
 
@@ -49,7 +52,7 @@ travels.
 | part | what it is in RAC1 | synced | free |
 |---|---|---|---|
 | **Progress** | the campaign: gold bolts, planets and their coordinates, gadgets and items got, infobots, story and level flags (what the level change writes into the save game, 0x24d430), skill points, unlocked options | one copy, in the world | one copy per machine, kept equal by merging events (section 5) |
-| **Player** | position and hero state; health; with free also weapons, ammo, bolts (the R1PP part) | the player's context; weapons, ammo and bolts shared (one inventory) | the player's own, in their own save |
+| **Player** | position and hero state; health; the quick-select ring | the player's context; weapons, ammo and bolts shared (one inventory) | the player's own, in their own save; weapons, ammo and bolts shared by progress events (section 5) |
 | **World** | the level being played: mobys, enemies, particles, the camera's scene, sound | one world, lockstep | one world per level that has players (a room, section 4) |
 
 The first probe (F0) writes this table down byte by byte: which EE ranges are progress. The save game's block
@@ -92,9 +95,11 @@ anyone waiting:
   record), so the room stays in sync.
 - A machine that joins the session gets the log (or its merged state) before its first frame, like the card today.
 
-**What the player keeps.** Weapons, ammo, bolts, health and the player's own options stay theirs (the R1PP part,
-written to their own save at the end). Gadgets (the Swingshot, the Hydrodisplacer...) are progress: once one player
-gets one, everyone has it (Daino, 2026-12-11). Weapons bought are the player's. F0 sorts each item.
+**What the player keeps.** Health and the player's own options stay theirs (the R1PP part, written to their own save
+at the end). Gadgets (the Swingshot, the Hydrodisplacer...) are progress: once one player gets one, everyone has it
+(Daino, 2026-12-11). Since 20 December 2026 (Daino) weapons, ammo and bolts are everyone's too, also between planets:
+`progress_map.cpp` kinds kWeapons and kGold (OR) and kGain/kSpend (each member's counters of bolts and ammo[slot] that
+came in and went out, applied by every machine). Two players may hold the same weapon; they draw on the one count.
 
 ## 6. Free mode: nothing pauses
 
@@ -160,8 +165,8 @@ beside them (today's revive). If every player is dead before it ends, the level 
 from the last checkpoint, as the original's death does with one hero. Free mode keeps today's rules (a dead player
 comes back beside another player in the room, or at the checkpoint when alone).
 
-The quick select's pause (Advanced > Quick Select = Pause) is not applied in synced mode either (18 December 2026): with
-more than one player on it never pauses the world, as in free mode. The pause menu and the Vendor are the shared menus above.
+In Co-op the session host controls Quick Select pause. A wheel held open by any hero can pause
+the room. Shared and Independent always keep running. Local split screen keeps its existing behavior.
 
 ## 9. Milestones
 
@@ -321,8 +326,8 @@ The game list has 47 items, the level list 11 (each in 20 level copies). What ch
 | game 20, level[n] 3001, level[n] 3004 (00>ff) | set on arrival | visited / the planet's own flags: progress |
 | game 5 +f, game 12 +1 (ff>10) | on Novalis | to read |
 | level[0] 3002 (0x800 bytes) | filled 0xff at the start, ~77 bytes rewritten when Veldin is left | the level's map or a mask of what is done: world state saved per planet (progress) |
-| game 1004, level[0] 4001 | a Veldin event at frame 1224 | a story event: progress |
-| game 16 +1f 80>00, game 1005, level[2] 4002, level[2] 3005 | a scripted Aridia event (the same in both runs) | a story event: progress |
+| game 1004, level[0] 4001 | a Veldin event at frame 1224 | hit counts, confirmed in hero_input.cpp |
+| game 16 +1f 80>00, game 1005, level[2] 4002, level[2] 3005 | a scripted Aridia event (the same in both runs) | 1005 and 4002 count deaths, 3005 tracks objects |
 | level[2] 3006 +e4..+fc | set on arrival | the planet's state: progress |
 | game 4, game 15 | written once at the start | the new game's settings |
 
@@ -371,7 +376,7 @@ writes each). Every kind below only grows in the original, so its rule is OR (a 
 | 3 goodies | 0x13d388[i] (Zoomerator 0, Raritanium 1, CodeBot 2; the nanotech 4, 5 is the player's: its health maximum) | i | OR | shared |
 | 4 skill points | 0x13d408[0..29] | point | OR | shared |
 | 5 cheats unlocked | 0x15edc0[n] | n | OR | shared |
-| 6 story and level flags | the F0 rows that only grow: game 16, 20, 1004, 1005; level[n] 3001, 3004, 3005, 3006, 4001, 4002 | (item, level, byte) | OR | shared |
+| 6 story and level flags (initial proposal) | See section 15.23 for the current classification of items 3001, 3004, 3005 and 3006 | by row | by row | shared |
 | 7 gold weapons | 0x13e520[item] | item | OR | the player's (a weapon is the player's); listed to keep it out |
 
 Not progress: the bolts, the weapons and their ammo, the health maximum (the player's part, R1PP); the timers and
@@ -471,18 +476,60 @@ preferences file not read); a windowed one reads `~/.config/rac1-native/advanced
 headless guest (or two players with different files) played two different games: the "P1 freeze" runs (w1 / w2) showed
 the difference between windowed and headless was the settings, not split screen.
 
-### 13.2 The rule: the host's settings are the session's
+### 13.2 Online ownership and diagnostics
 
-- The settings' bytes live in the game's memory (0xf0000.., the Bug Fixes' 0xf1000..), so the state transfer already
-  brings the host's to every guest; what was missing was the switch outside memory and the file.
-- The lobby's game settings get byte 2: the host's "every enhancement off" (`settings_of`, net_lobby.cpp). A host now
-  always sends three bytes (byte 1 drop-in 0 / 1); a guest of an older build reads bytes 0 and 1 as before.
-- A synced guest (every driver but Free) calls `advanced_net_begin(byte 2)` at `net_play_start`: it takes the host's
-  switch, does not read its own preferences over the transferred bytes, and does not write them to its file (a row
-  changed in its menu while online is the session's only). `advanced_net_end` at the session's end puts back its own
-  switch and reads its own file again.
-- Free mode keeps each machine's own settings: each plays its own world (section 12).
-- Single player and the host: unchanged.
+Co-op and Shared rooms use three distinct sources of settings.
+
+| Source | Contents | Lifetime |
+| --- | --- | --- |
+| Local device | HD Menus, physical bindings, vibration, adaptive triggers, music and effects | Stays on this machine. Only the resulting inputs cross the network. The audio mirror scales the reference mix. |
+| Hero | Aim style and offsets, movement, ring count, lock layout, speed, inversion and assist, both camera axes and camera speed, rings two and three | Joining and profile edits send 14 choice bytes and 16 ring slots. The primary ring is part of the player's inventory. |
+| World | Skip Cutscenes, Buy All, Fades, Quick Select pause and mono/stereo | The session host changes these. Guests see locked rows. Independent games have separate worlds. |
+
+`src/game/net/profile.cpp` captures the owner before accepting pages. A private menu updates the
+owner each frame. `apply_records` maps each confirmed input slot to a hero using the current room
+leader. The slot exchange also moves direct mouse input and weapon key edges. The lock camera's
+spring state travels with its hero.
+
+The required `rac1.devplay` capability is now version 2. A pad is 15 bytes. With four slots,
+16 ticks fit in a 1,024-byte message after the 10-byte header. A joining member supplies one
+profile per local pad. The roster assigns the heroes. A changed profile travels reliably to the
+leader, which includes it in a numbered event. The lead pad's sequence selects the first tick
+that uses it. A peer missing the event holds that tick. A join includes the last applied sequence
+and pending events. The confirmed profiles enter the simulation checksum and version 8 join
+snapshots. Repair compares a checksum of confirmed profiles and omits the profile block when
+they agree. A private edit waiting for its tick stays with its owner.
+
+In Shared the session host sends the rule mask to each member. Each room leader schedules
+that value on its own clock. A player outside a room takes it at a frame boundary. During
+Quick Select pause the HUD and pad handlers keep running for all heroes so any wheel can close.
+
+The temporary card answers simulation reads. Each machine pins its own local destination
+at session start. A completed write exports the local profile, including the console
+language, to this slot and its recovery copy. Circle opts out of both. The private
+pause menu serializes its local hero directly. A room leader change never changes
+the physical destination. On exit both machines disarm automatic saves.
+Loading recovery temporarily uses the existing R1S loader, including its backup handling,
+and leaves autosave disabled until the player chooses a slot.
+
+On a held tick the input loop remains live. The playing watchdog allows 15 seconds without tick progress,
+the transfer phases 60 seconds each, and travel or lobby holds 90 seconds. A room can leave earlier when
+its existing presence check detects a missing leader. These limits operate between frames. A blocked
+driver call or a process crash still requires relaunch. See [online recovery](multiplayer.md#online-settings-and-recovery).
+A completed local card operation is the durability boundary. A recovery copy has no distributed commit or
+automatic host election.
+
+The log records required capabilities, game version, commit, simulation ID, room leader, member, slot map
+and phase duration. Set `RAC1_NET_EXEC_TRACE=1` for executed ticks and `RAC1_NET_PROFILE_TRACE=1` for
+applied hero settings. On a mismatch each side sends the components for the reported tick as reliable
+blocks. The default comparison interval is 60 ticks.
+
+Run `python3 tests/net/online_profiles.py BUILD/rac1-native ASSETS --baseline DEV_BINARY` from the
+game checkout with local game data and debug tools. The paired cases start two processes on loopback,
+force a mismatch at tick 780, and swap hosting roles in a new session. The edit fixture exercises the
+private menu's state capture directly. The Gaspar case sends hero two's Pilot's Helmet request through
+the ordinary numbered action path. Use `--case` to run a single case. See the
+[validation log](net-player-validation.md) for the commands, baselines and coverage.
 
 ### 13.3 Each hero's own controls state
 
@@ -646,26 +693,28 @@ Run f4b (two headless machines, free mode): host `RAC1_NET_AUTO=host RAC1_NET_AU
 room 1` on the guest, the heroes' join, two heroes on both, 0 desync to the end. A second run with
 `RAC1_FREE_ROOMS=0`: both alone as in F3.
 
-### 14.5 Built: F4c, leaving on the ship (rac1)
+### 14.5 Boarding and travelling in a room
 
-- The trip starts at the ship's boarding: a moby update (the ship's) sets 0x15f630, and the next frame's start
-  (game_frame.cpp) runs `ship_takeoff_start`. With the heroes on, `players.cpp` notes whose context was in place when the
-  flag came (`board_note`: in the moby pass, in player 1's hero frame, or in an extra player's frame): `players_boarder()`.
-- In a room, at the frame boundary after that tick (after the tick's hash, so every machine hashes the same moment),
-  every machine clears the flag: the room's world never boards. Then (`room_board`):
-  - the boarder's own machine leaves the room (`room_end_now`: its hero becomes player 1, the others retired, its
-    Lockstep dropped) and sets the flag again: it boards alone at its next frame;
-  - the room's host boarding ends the room for everyone (each keeps its own hero, as F4b's end), and the ones left on
-    the planet form a new room by the arrival rule (60 quiet frames, the lowest member hosts);
-  - any other member's hero: the room host `dismiss`es its member (its records zeros from the tick it chooses, the
-    presence bit off: the hero leaves at the same tick everywhere, N4's leaving) and drops it from its member list, so it
-    can be admitted again when it comes back.
-- Not covered: other level changes inside a room (the story's own exits, the debug menu's GOTO) still move the whole
-  room, as before.
-- Testing: `RAC1_FREE_BOARD_AT=<hero>@<tick>` on every machine of the room: that hero boards at that tick, as if it had
-  asked at the ship.
-- Logs: `[free] game frame N: hero H boards the ship: this machine leaves room R for another planet`, `hero H (member M)
-  left room R on the ship[: dismissed]`, F4b's `room R left (the room's host left on the ship)`.
+The ship sets 0x15f630. `players_boarder()` identifies the hero whose
+context was active. After hashing that tick all peers clear the request.
+The traveller opens a private copy of the stock galactic map while the
+simulation continues. Returning to the current planet closes the map
+and keeps the room intact.
+
+* In Co-op, a different destination requires a unanimous vote. See
+  [player activities](net-player-activities.md).
+* In Shared, only the traveller queues a destination locally. At a frame
+  boundary after any transfer, check the current planet, play mode and
+  unlocks again in live RAM. Only then leave the room and load the planet.
+  The existing room teardown restores the departing player's hero and
+  notifies the other members. If the leader travels, the remaining
+  members continue on their planet and form a new room by the arrival rule.
+* Story exits and developer level changes follow their existing routes.
+  `RAC1_FREE_BOARD_AT=<hero>@<tick>` requests the private map. A flight
+  test also needs to select and confirm a destination. See
+  `tests/net/online_profiles.py` for the controller sequence.
+
+#### Earlier tests with immediate departure on boarding
 
 Runs: (f4c1) f4b's two machines plus `RAC1_FREE_BOARD_AT=2@1500` on both: the guest leaves and its ship takes off, the
 host plays on with one hero, 0 desync until the guest left; (f4c2) the same with `1@1500`: the host boards, the guest
@@ -722,8 +771,7 @@ hold it; alone the world is only that player's.
 - **In a room**: Start and Select never reach the world (each machine strips them from its own pad before its record
   is made, so the room's world never opens the pause menu or the map). Start opens this machine's own pause page (F5a);
   the Vendor gets a native page whose purchases reach every machine at one tick (F5b); saving in a room (F5c).
-- **The quick select**: the game's own wheel does not stop the world; the Advanced option "pause in the quick select"
-  is not applied in free mode (every machine of the session alike).
+- **Quick Select** never pauses Shared play.
 - Other menus the world can open by itself (the card's screen 0x15eeb4, the tutorial page menu(5), the level 15
   ship's menu(4)) still hold the room as in synced mode: rare, left for later.
 
@@ -1206,12 +1254,10 @@ Section 5's "what the player keeps" no longer holds in Shared (Independent, 16, 
   applied of every member's count travels with the room's state (players net state 7, `progress_map_state`).
 - `RAC1_SHARED_OWN_ITEMS=1`: the old way. Testing: `RAC1_BOLTS_POKE=<frame>:<delta>,...`; rac1-scratch/mp-audit/tests/sharedinv.sh
   (apart: two planets; room: a room of two and a third machine on Aridia). Both: equal bolts everywhere, the weapon on all, 0 desyncs.
-- The story and level flags (same day): kind 10, a byte each of the save's rows F0 saw only set (12.1's kind 6 rows: the game's
-  20, 1004, 1005; each level's 3001, 3004, 3005, 3006, 4001, 4002; 3002 and the statistics left out), found in the save's lists
-  once a level is in play (10828 bytes on the NTSC disc), OR. A flag of the level played here waits until this machine leaves
-  it (the level's live state is written over its row then), then goes on the row. Test: tests/sharedflags.sh (game, another
-  level, the host's own level held then applied, a room's tick). Live effects on the level played (a door opening while there)
-  are not made: the level shows them at its next load.
+- The initial kind 10 experiment used OR on bytes from several save rows.
+  The original external `sharedflags.sh` used hit counters as test data.
+  Section 15.23 describes the revised rules. Run `planet-order` and
+  `shared-flight-host` / `shared-flight-guest` for the current behaviour.
 
 ## 16. A later mode: independent (Daino, 2026-12-11)
 
@@ -1268,3 +1314,70 @@ during the flight would replace a load still in progress, so the transfer stays 
   356 pages in 574 KB, where 465 pages took 1861 KB raw.
 - Not changed: the room's host still spends about 50 to 170 ms of one frame serving the state. That time goes to the
   pages' hashes and the packing.
+
+### 15.23 Built: the levels' rows as the world's facts (rac1, 20 December 2026)
+
+Phase 2 of the shared world (the engine's docs/world.md; phase 0's scan in rac1-scratch/flag-readers). Rows 3004, 3005 and 3006
+of every level are no longer kind 10's bytes. They are `rac::world::Facts` rows, one Progress kind each:
+
+| Kind | Row | Rule | What |
+| --- | --- | --- | --- |
+| 11 | 3004 at 0x14c050, 16 B a level | kGrow | a level's doors, items, checkpoints (0xff: done) |
+| 12 | 3005 at 0x14c190, 256 B a level | kBits | a bit a placement uid: gone for good. 655, 1038 and Quartu's 233 / 491 clear bits again |
+| 13 | 3006 at 0x14d590, 256 B a level | kGrow | a level's group counts |
+
+**Planet progress, 22 December.** Kind 1 carries unlocks (game item 14).
+Item 20 holds an ordered, zero-terminated list of planet IDs. A guest
+rebuilds the list when taking the session campaign, keeping the relative
+order of surviving destinations and the planet currently occupied.
+Subsequent unlocks use `level_mark_visited`. Combining list entries with
+bitwise OR could turn IDs 1 and 2 into an unrelated destination 3.
+
+Kind 10 retains the existing IDs of level item 3001 and uses maximum.
+A planet can be unseen (0), reached (1) or complete (2). The active
+planet receives remote completion at departure. In particular, reloading
+an older stage must never combine 1 and 2 into 3. Umbris tests for 2
+explicitly in `level_exit.cpp`.
+
+Game items 1004/1005 and level items 4001/4002 count hits and deaths.
+See `hero_input.cpp`. They stay out of interplanetary progress events.
+A room still shares its simulation snapshot. The save format is unchanged.
+
+- **No working copy in the store.** The game writes all three rows in their save place at once. 0x15fc88 is 3004's slice as
+  it was when the level loaded: level_setup_body copies it, and class 830, the doors and the infobot compare it with the
+  row to tell "done during this visit". 0x1ba4d0 holds the 3005 bits set during this visit: the level's setup clears it, and
+  moby_drop_bolts, the checkpoints and the floor switches set it with the row. So a fact from elsewhere is written in the
+  row alone. On the loaded level, the readers that compare take it as done during this visit, and a 3005 bit goes to
+  0x1ba4d0 as well (`world_live`).
+- **When.** Alone, a fact is applied when it is polled. In a room, it is applied at the room's tick (F4d), and only the
+  room's host records the room's own facts. A state taken from another machine (a join, a room, a resync) rebases the store
+  (`progress_map_state_taken`), so the rows that came with it are no one's new facts.
+- **The session's start.** The host gives every word it has. A joining guest takes the session's words (F3e), its own that
+  the session lacks cleared.
+- **Leaving a level.** `Leave::kKeep`: the store's words stay in the row.
+- **Classes that read their row only when they spawn** (phase 0's 12). Now, on the loaded level, the Veldin finale's
+  breakable 885 and Umbris's lava platform 1069 are retired when their byte becomes 0xff elsewhere. The others show it at
+  the next visit: the Blarg bridge 1028, the cut ships, the Batalia shuttle, Rilgar 855, Clank's pad, switch 1038, pickup 437,
+  the sandmouse, mover 631 and walker 857. Their spawn code builds children or picks a route, so doing it again live needs
+  each class's own reaction.
+- **Testing:** `RAC1_WORLD_POKE=<frame>:<row>:<level>:<n>:<value>` writes a row as the game would. tests/worldfacts.sh: three
+  players on Novalis, Kerwan and Aridia.
+
+### 15.24 Fixed: a guest left waiting when the room's host leaves (rac1, 21 December 2026)
+
+Daino and Anya, 21 December: the host boarded the ship on Rilgar, the guest left the room, joined the same room again 2 frames
+later and waited for its state for ever. The directory still showed the room: the host's own entry was one round trip away
+(about 67 ms, against 33 ms of `room_join_after`). An earlier boarding in the same game went well: a race.
+
+- `room_stale`: the entry of the room just left is not trusted until it changes, or for 10 s (`kRoomGoneUs`).
+- `room_wait_check`: a guest waiting for a room's state goes on alone when the directory says that the host is not in that room
+  any more, or when nothing came from it for 20 s (`kRoomAnswerUs`; the host lets it go at `kMsgRoomGone`).
+- A machine asked for a room it does not host, or on another planet, answers with `kMsgRetry` at once.
+- A guest that leaves the room while it waits in a resync keeps its own hero (`players_go_alone` by the ticks played).
+- An out of sync names its parts in both logs: each side sends its hashes by part at that tick (`kMsgParts2`), "the parts that
+  differ: ...". The lines before were taken when the report arrived, not at the tick, and could not be compared.
+- tests/hostleave.sh: the host boards over a network with 40 ms each way (udpdelay.py).
+- Each machine's own camera options (0x15eddc / 0x15ede0) back at the room's end (`own_options_restore`): the room's state held the
+  room host's, and alone they were taken from it as this machine's own (Daino's camera Normal again after each room, 21/12).
+- `fail` writes its reason in the log (`[net] ... failed: ...`): on Batalia (21/12) a resync's apply failed with no line, the guest
+  joined the room again and waited 148 s for a host whose game had stopped.

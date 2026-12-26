@@ -27,13 +27,16 @@ if errorlevel 1 (
     goto done
 )
 set "PATH=%DIR%.toolchain\msys64\clang64\bin;%PATH%"
-if defined DROPPED (
-    "%DIR%.toolchain\msys64\clang64\bin\python.exe" "%DIR%tools\setup.py" --iso "%~1"
-) else (
-    "%DIR%.toolchain\msys64\clang64\bin\python.exe" "%DIR%tools\setup.py" %*
+rem (one block, read whole before it runs: an update replaces this file meanwhile, and cmd would read on in the new
+rem one from the old one's offset; a goto finds its label by name, in the new file)
+(
+    if defined DROPPED (
+        "%DIR%.toolchain\msys64\clang64\bin\python.exe" "%DIR%tools\setup.py" --iso "%~1"
+    ) else (
+        "%DIR%.toolchain\msys64\clang64\bin\python.exe" "%DIR%tools\setup.py" %*
+    )
+    goto setup_ran
 )
-set "RESULT=%errorlevel%"
-goto done
 
 :own_tools
 set "RESULT=1"
@@ -43,11 +46,16 @@ if errorlevel 1 (
     echo     pacman -S --needed mingw-w64-clang-x86_64-python
     goto done
 )
-if defined DROPPED (
-    python "%DIR%tools\setup.py" --iso "%~1"
-) else (
-    python "%DIR%tools\setup.py" %*
+(
+    if defined DROPPED (
+        python "%DIR%tools\setup.py" --iso "%~1"
+    ) else (
+        python "%DIR%tools\setup.py" %*
+    )
+    goto setup_ran
 )
+
+:setup_ran
 set "RESULT=%errorlevel%"
 
 :done

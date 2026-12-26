@@ -2,6 +2,7 @@
 // handle, +4 the state (7 to start, 1 started, 2 playing, 4 to stop, 6 stopping, 0 free), +8 the
 // sound's definition (+0x1a the sound, +0x1c the bank), +0x18 the moby it follows, +0x20 the
 // position; their per-frame update 0x28cc08 sends them to 989snd.
+#include <rac/core/players.h>
 #include <algorithm>
 #include <cstdio>
 
@@ -81,18 +82,50 @@ void snd_set_reply(int32_t reply, uint64_t data) {
 int (*g_sound_listeners_hook)(SoundListener* out, int max) = nullptr;
 
 // orig: (none) the nearest listener (sound_listeners.h)
+namespace {
+// the listeners as the engine's players (rac/core/players.h): listener i player i, its camera's eye the listener's point, each
+// present; this machine's own (the network's `own`) its local player
+using Ears = rac::PlayersT<kSoundListenersMax, kSoundListenersMax>;
+Ears ears_as_players(const SoundListener* l, int n, rac::LocalPlayers* local) {
+    Ears ps;
+    ps.count = static_cast<uint8_t>(n);
+    ps.present = n >= 32 ? ~0u : (1u << n) - 1u;
+    if (local != nullptr) local->mask = 0;
+    for (int i = 0; i < n; ++i) {
+        rac::CameraPose& c = ps.view[static_cast<rac::ViewId>(i)];
+        c.eye[0] = l[i].pos.x, c.eye[1] = l[i].pos.y, c.eye[2] = l[i].pos.z;
+        if (l[i].under != 0) c.flags |= rac::kViewUnderwater;
+        if (local != nullptr && l[i].own) local->mask |= 1u << i;
+    }
+    return ps;
+}
+}  // namespace
+
+// (the session's ear: the nearest of every present player, the same on every machine: rac::nearest_present)
 int sound_nearest_listener(const Vec4& p, float* distance) {
     if (g_sound_listeners_hook == nullptr) return -1;
     SoundListener l[kSoundListenersMax];
     const int n = g_sound_listeners_hook(l, kSoundListenersMax);
     if (n < 2) return -1;
-    int best = 0;
-    for (int i = 0; i < n; ++i) {
-        const float d = vec3_distance(p, l[i].pos);
-        if (i == 0 || d < *distance) best = i, *distance = d;
-    }
-    return best;
+    const Ears ps = ears_as_players(l, n, nullptr);
+    const float at[3] = {p.x, p.y, p.z};
+    rac::PlayerId who{};
+    if (!rac::nearest_present(ps, at, &who, distance)) return -1;
+    return static_cast<int>(rac::index(who));
 }
+
+namespace {
+// (this machine's own ear: its local player (LocalPlayers), presentation only; -1 when none is here. Its last, as before)
+int sound_own_listener(const SoundListener* l, int n) {
+    if (n < 2) return -1;
+    rac::LocalPlayers local;
+    (void)ears_as_players(l, n, &local);
+    int own = -1;
+    for (int i = 0; i < n; ++i)
+        if (local.has(static_cast<rac::PlayerId>(i))) own = i;
+    return own;
+}
+}  // namespace
 
 namespace {
 // orig: (helper) 0x0028c760's body, from the camera at `cam`
@@ -267,9 +300,7 @@ int32_t sound_frame() {
     SoundListener ear_of[kSoundListenersMax];
     const int ears = g_sound_listeners_hook != nullptr ? g_sound_listeners_hook(ear_of, kSoundListenersMax) : 0;
     // (host, network play: this machine's own listener, what it hears; -1 the session's own, as the original)
-    int own = -1;
-    for (int k = 0; k < ears; ++k)
-        if (ear_of[k].own) own = k;
+    const int own = sound_own_listener(ear_of, ears);
     snd_own_feed(own >= 0);
     if (own >= 0) {  // (testing: how much this machine's own hearing changed, every 30 s)
         static unsigned frames = 0;

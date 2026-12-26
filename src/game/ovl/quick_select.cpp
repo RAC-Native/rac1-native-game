@@ -4,6 +4,7 @@
 // triangle is let go. Its pages 0x15fac0 (the current 0x15f72c) of 0x1c-byte slots at
 // 0x17dac0 (+0 the icon's animation, +8 / +0xc / +0x10 / +0x14 the d-pad neighbours, +0x18 the
 // item); the slot shown +0x74, the stick's hold timer +0x78.
+#include <game/net/players.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/lib/libc.h>
@@ -251,7 +252,9 @@ int32_t quick_select_draw(uint32_t e) {
             const int32_t ia = quick_rings_icon_alpha(i == lw(e + 0x74) ? alpha : float_to_int(static_cast<float>(alpha) * lwc1(OV(0x0015f7c0))));  // (enhancement: faded in after a ring switch)
             const uint32_t item = lwu(qs_slot(i) + 0x18);
             const int32_t f = hud_frame(lwu(qs_slot(i)), inventory_view().gold[item] != 0 ? 4 : 0);
-            hud_sprite_at(e, f, sx, sy, 1, static_cast<uint64_t>(static_cast<int64_t>(ia)));
+            // enhancement: multiplayer Co-op: a weapon another player holds, dimmed (players_weapon_holder; drawing only)
+            const int32_t shown = mp::players_weapon_holder(static_cast<int>(item)) != 0 ? ia / 4 : ia;
+            hud_sprite_at(e, f, sx, sy, 1, static_cast<uint64_t>(static_cast<int64_t>(shown)));
         }
     }
     const int32_t sel = lw(e + 0x74);

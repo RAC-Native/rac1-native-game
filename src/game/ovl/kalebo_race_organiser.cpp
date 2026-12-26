@@ -13,6 +13,7 @@
 // 1.02 Gameplay, fix 10 (the PAL 2.00 disc's own build of this function: L16:0x2e7dc0 / 0x2e7f70): talk_update not run
 // while the hero is in the state 0x1d, and the hero's input locked (+0x20ac) as the race's scene ends; always taken on
 // the PAL 2.00 disc (region_core_moved), as gemlik_ship.cpp's class 69 does.
+#include <game/ovl/race_hooks.h>
 #include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
@@ -183,12 +184,13 @@ void kal_class1455_update_l16(uint32_t m) {
     case 1: {  // (0x002e6928) waiting to be talked to
         swc1(L16_ADDR(0x0015f638), hero_view().substate == 0xf ? 100.0f : 115.0f);  // (the death height)
         if (!(fix10 && hero_view().state == 0x1d) && talk_update(m, talk) != 0) {
+            if (g_race_hooks) g_race_hooks->talk();
             swc1(m + 0x48, lwc1(pv + 0xc4));
             hero_walk_to_l1(3.5f, m);  // (the hero walked to 3.5 in front of him: the level's copy L16:0x25e948 of the shared walk-to)
             sb(m + 0x20, 2);
         }
         race_help(m);
-        if (lh(talk + 0x36) == 3) {  // (the race's scene played: the race starts)
+        if (lh(talk + 0x36) == 3 && (!g_race_hooks || g_race_hooks->ready(m))) {  // (the race's scene played: the race starts)
             sh(talk + 4, lhu(talk + 0x36));
             sh(talk + 0x36, 2);
             sw(talk + 0x38, lwu(L16_ADDR(0x0015f5cc)));

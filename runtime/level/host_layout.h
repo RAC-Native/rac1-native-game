@@ -18,6 +18,10 @@ inline constexpr std::uint32_t DEV_BOARD_SEQS = 0x02300000;
 // Cut Content's Kerwan citizens (src/game/enhance/cut_content.cpp): the idle of another level's class, one sequence for
 // each of the three Fred classes, 64 KB each
 inline constexpr std::uint32_t CUT_CONTENT_SEQS = 0x02340000;
+// a network game in another language than this machine's own (src/game/net/net_play.cpp own_text): this machine's own texts
+// written for its drawing, a ring of 64 KB after Cut Content's three
+inline constexpr std::uint32_t OWN_TEXTS = 0x02370000;
+inline constexpr std::uint32_t OWN_TEXTS_SIZE = 0x00010000;
 // the extra heroes' testing tools (src/_devtools/dev_multi_hero.cpp): each extra player's context (its hero block, bone
 // nodes, cameras, animation layers...) laid here for the drawing, its mobys' links pointed at it (docs/multi-hero.md
 // 33-35), 64 KB each: player 2 at MULTIHERO_FX, players 3 and 4 after it (docs/multi-hero-n.md 3), up to 0x023b0000

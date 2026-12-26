@@ -53,6 +53,9 @@ public:
     // the mouse's mode: Direct (the movement turns the camera and the aim) or Stick (a simulated right stick)
     virtual bool mouse_direct() = 0;
     virtual void set_mouse_direct(bool on) = 0;
+    // Mouse in Menus: the menus' pointer (src/host/menu_pointer.h), or the menus by pad and keyboard only
+    virtual bool menu_mouse() = 0;
+    virtual void set_menu_mouse(bool on) = 0;
     // Direct while aiming: a factor of the mouse's sensitivity
     virtual float aim_sensitivity() = 0;
     virtual void set_aim_sensitivity(float s) = 0;

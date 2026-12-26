@@ -27,6 +27,8 @@ hides the pointer until the mouse moves.
 - The host (`host_input_poll`) frees the mouse while `open()` (a menu ran in the last 200 ms), and takes it again when the menu
   closes if the game had it or if it was clicked there. Left, right and the wheel are then the pointer's, not their
   bindings; during a rebinding they are the rebinding's. The other mouse buttons keep their bindings.
+- Options > Controls > Mouse > **Mouse in Menus** (On; `menu_mouse` in `controls.txt`, player 1's) turns all of it off: `open()` is
+  then false, no pointer shows, and the mouse keeps its capture and its bindings in the menus, as before.
 - Off with several players (`mp::players_on()`): net play's menus are pages of their own, already clickable.
 
 Nothing is written to the game's memory while the mouse is not used, so the traces of a run are the same.

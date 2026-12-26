@@ -459,7 +459,7 @@ directories; see [Settings](settings.md) and [Saves](saves.md).
 `tools/git-hooks/pre-commit` refuses a commit that would add the game's code or data: anything
 under `assets/` or a build directory, the sources `tools/codegen` generates (by the list
 `generate_all.py --files` prints), disc images, executables, the game's file types, images
-outside `docs/`, and files over 1 MiB. Contributors enable it once per clone:
+outside `docs/` (but the bundled mods' own and the zone masks of `data/skins/`, by name), and files over 1 MiB. Contributors enable it once per clone:
 
 ```bash
 git config core.hooksPath tools/git-hooks

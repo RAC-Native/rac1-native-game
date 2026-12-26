@@ -20,6 +20,7 @@
 // EE RAM block MPM (0xda000..0xdf000; 0xdb000.. until the Online page's Independent entry needed two more texts): below the level mods' block (0xdf000, leveldata.cpp), in the PS2 kernel's first
 // megabyte, where nothing of the game or the runtime lives (docs/multiplayer-menus.md 6).
 #include <game/enhance/mp_menu.h>
+#include <game/enhance/options_ui.hpp>
 #include <game/enhance/ee_text.h>  // (the menus' strings as the PS2's bytes)
 
 #include <game/enhance/advanced.h>
@@ -85,6 +86,7 @@ enum : int32_t {
     I_PLAYERS_NET, I_HELP_PLAYERS_NET, I_EMPTY_SLOT, I_HELP_REMOVE, I_CODE_FMT, I_HOST, I_HELP_HOST,
     I_GAME, I_HELP_NEW, I_HELP_LOAD, I_KEEP, I_SAVE, I_DROP, I_HELP_SAVE, I_HELP_DROP,
     I_FRIENDS_ONLY, I_PUBLIC, I_HELP_FRIENDS_ONLY, I_HELP_PUBLIC, I_HELP_NET, I_HOST_SEPARATE, I_HELP_HOST_SEPARATE,
+    I_RELOAD, I_HELP_RELOAD,
     I_STATIC_COUNT,
     I_DYN = I_STATIC_COUNT,  // (the entries made at each showing: games to join, players' devices; their text from g_dyn)
     I_PDYN = I_DYN + static_cast<int32_t>(MAX_ENTRIES),  // (the Players page's rows, this machine's words: g_pdyn)
@@ -92,7 +94,7 @@ enum : int32_t {
     I_LTITLE, I_LROW, I_LHELP = I_LROW + 5,                 // (the Lobby page's: g_lobby)
     I_NOTE, I_HELP_NOTE,                                    // (the Join page's row while it has no game: g_note)
     I_KTITLE, I_KTEXT, I_KROW, I_KHELP = I_KROW + 4,        // (the on-screen keyboard's: g_keys)
-    I_STITLE, I_SROW, I_SHELP = I_SROW + 3, I_SEND = I_SHELP + 2,  // (the Settings page's: g_set)
+    I_STITLE, I_SROW, I_SHELP = I_SROW + 4, I_SEND = I_SHELP + 3,  // (the Settings page's: g_set)
     I_OVER,                                                 // (mp_menu_overlay_text's)
     I_COUNT
 };
@@ -122,81 +124,81 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
      "Players", "Who plays in this game, and the game's code.", "-", "Cross removes that player from the game.", "Code %s. ", "Host", "Make a game for your friends: the mode, then a new game or a save, then the lobby.",
      "Game", "A new game to play together.", "Go on together from one of your saves.", "Save?", "Save game", "Don't save", "Keep the progress in one of your own saves, then back to the main menu.", "Back to the main menu, keeping nothing.",
      "Friends only", "Public", "A game you open is joined with its code. Cross: show it to everyone.", "A game you open is on the online list: anyone can join. Cross: friends only.", "A game open to everyone, from the online list.", "Separate",
-     "Each plays their own game with their own progress. You see who is on which planet."},
-    {"Multijoueur", "Ouvrir cette partie aux amis, ou la fermer", "Multijoueur", "Ferme", "Coop", "Partagee",
-     "Quitter", "Personne ne peut rejoindre. Les joueurs deja la continuent seuls.",
-     "Les amis rejoignent cette partie : un seul monde, tout partage sauf la sante.",
-     "Les amis rejoignent avec leur partie : progression partagee, chacun sur sa planete.",
-     "Quitter la partie de l'hote : vous choisissez de garder ou non la progression. Les autres continuent.",
-     "En ligne", "Local", "Jouer avec des amis sur internet ou le reseau local.",
-     "Jouer ensemble sur cet ordinateur, ecran partage.",
-     "Coop", "Partagee", "Rejoindre",
-     "Les amis rejoignent cette partie. Un seul monde, tout partage sauf la sante.",
-     "Une seule progression pour tous, mais chacun sur la planete de son choix.",
-     "Rejoindre la partie d'un ami : parties recentes, reseau local, code ou adresse.",
+     "Each plays their own game with their own progress. You see who is on which planet.", "Reload level", "This planet loaded again for everyone in the game, the progress kept. For a game that is stuck."},
+    {"Multijoueur", "Ouvrir cette partie aux amis, ou la fermer", "Multijoueur", "Ferm\x8c", "Coop", "Partag\x8c" "e",
+     "Quitter", "Personne ne peut rejoindre. Les joueurs d\x8cj\x85 l\x85 continuent seuls.",
+     "Les amis rejoignent cette partie : un seul monde, tout partag\x8c sauf la sant\x8c.",
+     "Les amis rejoignent avec leur partie : progression partag\x8c" "e, chacun sur sa plan\x8dte.",
+     "Quitter la partie de l'h\x9ete : vous choisissez de garder ou non la progression. Les autres continuent.",
+     "En ligne", "Local", "Jouer avec des amis sur internet ou le r\x8cseau local.",
+     "Jouer ensemble sur cet ordinateur, \x8c" "cran partag\x8c.",
+     "Coop", "Partag\x8c" "e", "Rejoindre",
+     "Les amis rejoignent cette partie. Un seul monde, tout partag\x8c sauf la sant\x8c.",
+     "Une seule progression pour tous, mais chacun sur la plan\x8dte de son choix.",
+     "Rejoindre la partie d'un ami : parties r\x8c" "centes, r\x8cseau local, code ou adresse.",
      "2 joueurs", "3 joueurs", "4 joueurs", "Joueurs sur cet ordinateur, chacun avec une manette ou le clavier.",
-     "Ecran partage", "Cote a cote", "Haut/bas", "Grille",
-     "L'ecran partage a gauche et a droite : pour les ecrans larges.",
-     "L'ecran partage en haut et en bas : pour les ecrans hauts.", "Quatre parties, deux par deux.",
-     "Code / IP", "Tapez le code d'une partie ou l'adresse d'un hote.", "Une partie deja rejointe.",
-     "Une partie sur votre reseau local.", "Manettes", "Choisissez l'appareil de chaque joueur sur cet ordinateur.",
+     "\x88" "cran partag\x8c", "C\x9ete \x85 c\x9ete", "Haut/bas", "Grille",
+     "L'\x8c" "cran partag\x8c \x85 gauche et \x85 droite : pour les \x8c" "crans larges.",
+     "L'\x8c" "cran partag\x8c en haut et en bas : pour les \x8c" "crans hauts.", "Quatre parties, deux par deux.",
+     "Code / IP", "Tapez le code d'une partie ou l'adresse d'un h\x9ete.", "Une partie d\x8cj\x85 rejointe.",
+     "Une partie sur votre r\x8cseau local.", "Manettes", "Choisissez l'appareil de chaque joueur sur cet ordinateur.",
      "Choisissez, puis appuyez sur un bouton de la manette du joueur, ou une touche pour le clavier.", "J%d: %s",
      "Clavier", "Auto", "Appuyez...",
-     "Continuer", "Ouverte", "Retour au jeu.", "Seul l'hote ouvre ou ferme la partie aux amis.",
-     "Joueurs", "Qui joue dans cette partie, et son code.", "-", "Croix retire ce joueur de la partie.", "Code %s. ", "Creer", "Creer une partie pour vos amis : le mode, puis nouvelle ou sauvegarde, puis le salon.",
-     "Partie", "Une nouvelle partie a jouer ensemble.", "Continuer ensemble une de vos sauvegardes.", "Sauver ?", "Sauvegarder", "Ne pas sauver", "Garder la progression dans une de vos sauvegardes, puis retour au menu principal.", "Retour au menu principal sans rien garder.",
-     "Amis", "Publique", "On rejoint votre partie avec son code. Croix : la montrer a tous.", "Votre partie est dans la liste en ligne : tous peuvent la rejoindre. Croix : amis seulement.", "Une partie ouverte a tous, de la liste en ligne.", "Separee",
-     "Chacun joue sa partie avec sa progression. Vous voyez qui est sur quelle planete."},
-    {"Mehrspieler", "Dieses Spiel fuer Freunde oeffnen oder schliessen", "Mehrspieler", "Aus", "Koop", "Geteilt",
+     "Continuer", "Ouverte", "Retour au jeu.", "Seul l'h\x9ete ouvre ou ferme la partie aux amis.",
+     "Joueurs", "Qui joue dans cette partie, et son code.", "-", "Croix retire ce joueur de la partie.", "Code %s. ", "Cr\x8c" "er", "Cr\x8c" "er une partie pour vos amis : le mode, puis nouvelle ou sauvegarde, puis le salon.",
+     "Partie", "Une nouvelle partie \x85 jouer ensemble.", "Continuer ensemble une de vos sauvegardes.", "Sauver ?", "Sauvegarder", "Ne pas sauver", "Garder la progression dans une de vos sauvegardes, puis retour au menu principal.", "Retour au menu principal sans rien garder.",
+     "Amis", "Publique", "On rejoint votre partie avec son code. Croix : la montrer \x85 tous.", "Votre partie est dans la liste en ligne : tous peuvent la rejoindre. Croix : amis seulement.", "Une partie ouverte \x85 tous, de la liste en ligne.", "S\x8cpar\x8c" "e",
+     "Chacun joue sa partie avec sa progression. Vous voyez qui est sur quelle plan\x8dte.", "Recharger le niveau", "Cette plan\x8dte recharg\x8c" "e pour tous les joueurs, la progression gard\x8c" "e. Pour une partie bloqu\x8c" "e."},
+    {"Mehrspieler", "Dieses Spiel f\xa7r Freunde \x9f" "ffnen oder schliessen", "Mehrspieler", "Aus", "Koop", "Geteilt",
      "Verlassen", "Niemand kann beitreten. Wer schon da ist, spielt allein weiter.",
      "Freunde treten diesem Spiel bei: eine Welt, alles geteilt ausser Gesundheit.",
      "Freunde treten mit ihrem Spiel bei: Fortschritt geteilt, jeder auf jedem Planeten.",
      "Das Spiel des Hosts verlassen: du entscheidest, ob der Fortschritt bleibt. Die anderen spielen weiter.",
-     "Online", "Lokal", "Mit Freunden ueber das Internet oder das lokale Netz spielen.",
+     "Online", "Lokal", "Mit Freunden \xa7" "ber das Internet oder das lokale Netz spielen.",
      "Zusammen an diesem Computer spielen, der Bildschirm geteilt.",
      "Koop", "Geteilt", "Beitreten",
      "Freunde treten diesem Spiel bei. Eine Welt, alles geteilt ausser Gesundheit.",
-     "Ein Fortschritt fuer alle, aber jeder auf dem Planeten seiner Wahl.",
+     "Ein Fortschritt f\xa7r alle, aber jeder auf dem Planeten seiner Wahl.",
      "Dem Spiel eines Freundes beitreten: letzte Spiele, lokales Netz, Code oder Adresse.",
      "2 Spieler", "3 Spieler", "4 Spieler", "Spieler an diesem Computer, jeder mit Controller oder Tastatur.",
      "Geteilter Bildschirm", "Seitlich", "Oben/unten", "Raster",
-     "Der Bildschirm links und rechts geteilt: fuer breite Bildschirme.",
-     "Der Bildschirm oben und unten geteilt: fuer hohe Bildschirme.", "Vier Teile, zwei mal zwei.",
+     "Der Bildschirm links und rechts geteilt: f\xa7r breite Bildschirme.",
+     "Der Bildschirm oben und unten geteilt: f\xa7r hohe Bildschirme.", "Vier Teile, zwei mal zwei.",
      "Code / IP", "Den Code eines Spiels oder die Adresse eines Hosts eingeben.", "Ein Spiel, dem du schon beigetreten bist.",
-     "Ein Spiel in deinem lokalen Netz.", "Controller", "Waehle das Geraet jedes Spielers an diesem Computer.",
-     "Waehlen, dann eine Taste am Controller des Spielers druecken, oder eine Taste der Tastatur.", "S%d: %s",
-     "Tastatur", "Auto", "Druecken...",
-     "Weiter", "Spiel offen", "Zurueck zum Spiel.", "Nur der Host oeffnet oder schliesst das Spiel fuer Freunde.",
-     "Spieler", "Wer in diesem Spiel spielt, und sein Code.", "-", "Kreuz entfernt diesen Spieler aus dem Spiel.", "Code %s. ", "Erstellen", "Ein Spiel fuer Freunde: der Modus, dann neu oder ein Spielstand, dann die Lobby.",
-     "Spiel", "Ein neues Spiel, zusammen gespielt.", "Einen deiner Spielstaende zusammen weiterspielen.", "Speichern?", "Speichern", "Verwerfen", "Den Fortschritt in einem eigenen Spielstand behalten, dann zum Hauptmenue.", "Zum Hauptmenue, ohne etwas zu behalten.",
+     "Ein Spiel in deinem lokalen Netz.", "Controller", "W\x87hle das Ger\x87t jedes Spielers an diesem Computer.",
+     "W\x87hlen, dann eine Taste am Controller des Spielers dr\xa7" "cken, oder eine Taste der Tastatur.", "S%d: %s",
+     "Tastatur", "Auto", "Dr\xa7" "cken...",
+     "Weiter", "Spiel offen", "Zur\xa7" "ck zum Spiel.", "Nur der Host \x9f" "ffnet oder schliesst das Spiel f\xa7r Freunde.",
+     "Spieler", "Wer in diesem Spiel spielt, und sein Code.", "-", "Kreuz entfernt diesen Spieler aus dem Spiel.", "Code %s. ", "Erstellen", "Ein Spiel f\xa7r Freunde: der Modus, dann neu oder ein Spielstand, dann die Lobby.",
+     "Spiel", "Ein neues Spiel, zusammen gespielt.", "Einen deiner Spielst\x87nde zusammen weiterspielen.", "Speichern?", "Speichern", "Verwerfen", "Den Fortschritt in einem eigenen Spielstand behalten, dann zum Hauptmen\xa7.", "Zum Hauptmen\xa7, ohne etwas zu behalten.",
      "Nur Freunde", "Offen", "Deinem Spiel tritt man mit dem Code bei. Kreuz: allen zeigen.", "Dein Spiel steht in der Online-Liste: jeder kann beitreten. Kreuz: nur Freunde.", "Ein offenes Spiel aus der Online-Liste.", "Getrennt",
-     "Jeder spielt sein eigenes Spiel mit eigenem Stand. Ihr seht, wer auf welchem Planeten ist."},
+     "Jeder spielt sein eigenes Spiel mit eigenem Stand. Ihr seht, wer auf welchem Planeten ist.", "Level neu laden", "Dieser Planet wird f\xa7r alle Spieler neu geladen, der Fortschritt bleibt. F\xa7r ein h\x87ngendes Spiel."},
     {"Multijugador", "Abrir esta partida a amigos, o cerrarla", "Multijugador", "Cerrada", "Coop", "Compartida",
-     "Salir", "Nadie puede unirse. Los que ya estan siguen solos.",
+     "Salir", "Nadie puede unirse. Los que ya est\x84n siguen solos.",
      "Los amigos se unen a esta partida: un mundo, todo compartido menos la salud.",
      "Los amigos se unen con su partida: progreso compartido, cada uno en cualquier planeta.",
-     "Salir de la partida del anfitrion: eliges si guardar el progreso. Los demas siguen jugando.",
-     "En linea", "Local", "Jugar con amigos por internet o la red local.",
+     "Salir de la partida del anfitri\x9cn: eliges si guardar el progreso. Los dem\x84s siguen jugando.",
+     "En l\x94nea", "Local", "Jugar con amigos por internet o la red local.",
      "Jugar juntos en este ordenador, con la pantalla dividida.",
      "Coop", "Compartida", "Unirse",
      "Los amigos se unen a esta partida. Un mundo, todo compartido menos la salud.",
      "Un solo progreso para todos, pero cada uno en el planeta que quiera.",
-     "Unirse a la partida de un amigo: recientes, red local, codigo o direccion.",
+     "Unirse a la partida de un amigo: recientes, red local, c\x9c" "digo o direcci\x9cn.",
      "2 jugadores", "3 jugadores", "4 jugadores", "Jugadores en este ordenador, cada uno con un mando o el teclado.",
-     "Pantalla dividida", "Lado a lado", "Arriba/abajo", "Cuadricula",
+     "Pantalla dividida", "Lado a lado", "Arriba/abajo", "Cuadr\x94" "cula",
      "La pantalla dividida a izquierda y derecha: para pantallas anchas.",
      "La pantalla dividida arriba y abajo: para pantallas altas.", "Cuatro partes, dos por dos.",
-     "Codigo / IP", "Escribe el codigo de una partida o la direccion de un anfitrion.", "Una partida a la que ya te uniste.",
+     "C\x9c" "digo / IP", "Escribe el c\x9c" "digo de una partida o la direcci\x9cn de un anfitri\x9cn.", "Una partida a la que ya te uniste.",
      "Una partida en tu red local.", "Mandos", "Elige el dispositivo de cada jugador en este ordenador.",
-     "Elige y pulsa un boton del mando del jugador, o una tecla para el teclado.", "J%d: %s",
+     "Elige y pulsa un bot\x9cn del mando del jugador, o una tecla para el teclado.", "J%d: %s",
      "Teclado", "Auto", "Pulsa...",
-     "Seguir", "Abierta", "Volver al juego.", "Solo el anfitrion abre o cierra la partida a los amigos.",
-     "Jugadores", "Quien juega en esta partida, y su codigo.", "-", "Equis quita a ese jugador de la partida.", "Codigo %s. ", "Crear", "Crea una partida para tus amigos: el modo, nueva o guardada, y luego la sala.",
-     "Partida", "Una partida nueva para jugar juntos.", "Seguir juntos una de tus partidas guardadas.", "Guardar?", "Guardar", "No guardar", "Guarda el progreso en una de tus partidas y vuelve al menu principal.", "Vuelve al menu principal sin guardar nada.",
-     "Solo amigos", "Publica", "A tu partida se entra con su codigo. Equis: mostrarla a todos.", "Tu partida esta en la lista en linea: cualquiera puede entrar. Equis: solo amigos.", "Una partida abierta a todos, de la lista en linea.", "Separada",
-     "Cada uno juega su partida con su progreso. Veis quien esta en que planeta."},
+     "Seguir", "Abierta", "Volver al juego.", "Solo el anfitri\x9cn abre o cierra la partida a los amigos.",
+     "Jugadores", "Qui\x8cn juega en esta partida, y su c\x9c" "digo.", "-", "Equis quita a ese jugador de la partida.", "C\x9c" "digo %s. ", "Crear", "Crea una partida para tus amigos: el modo, nueva o guardada, y luego la sala.",
+     "Partida", "Una partida nueva para jugar juntos.", "Seguir juntos una de tus partidas guardadas.", "Guardar?", "Guardar", "No guardar", "Guarda el progreso en una de tus partidas y vuelve al men\xa4 principal.", "Vuelve al men\xa4 principal sin guardar nada.",
+     "Solo amigos", "P\xa4" "blica", "A tu partida se entra con su c\x9c" "digo. Equis: mostrarla a todos.", "Tu partida est\x84 en la lista en l\x94nea: cualquiera puede entrar. Equis: solo amigos.", "Una partida abierta a todos, de la lista en l\x94nea.", "Separada",
+     "Cada uno juega su partida con su progreso. Veis qui\x8cn est\x84 en qu\x8c planeta.", "Recargar nivel", "Este planeta se carga de nuevo para todos, el progreso se mantiene. Para una partida bloqueada."},
     {"Multiplayer", "Apri questa partita agli amici, o chiudila", "Multigiocatore", "Chiusa", "Coop",
-     "Condivisa", "Esci", "Nessuno puo entrare. Chi c'e gia continua da solo.",
+     "Condivisa", "Esci", "Nessuno pu\x9d entrare. Chi c'\x8d gi\x85 continua da solo.",
      "Gli amici entrano in questa partita: un mondo, tutto condiviso tranne la salute.",
      "Gli amici entrano con la loro partita: progressi condivisi, ognuno su qualsiasi pianeta.",
      "Esci dalla partita dell'host: scegli tu se tenere i progressi. Gli altri continuano.",
@@ -210,15 +212,15 @@ constexpr const char* TEXTS[5][I_STATIC_COUNT] = {
      "Schermo diviso", "Affiancati", "Sopra/sotto", "Griglia",
      "Lo schermo diviso a sinistra e a destra: per schermi larghi.",
      "Lo schermo diviso sopra e sotto: per schermi verticali.", "Quattro parti, due per due.",
-     "Codice / IP", "Scrivi il codice di una partita o l'indirizzo di un host.", "Una partita in cui sei gia entrato.",
+     "Codice / IP", "Scrivi il codice di una partita o l'indirizzo di un host.", "Una partita in cui sei gi\x85 entrato.",
      "Una partita sulla tua rete locale.", "Controller", "Scegli il dispositivo di ogni giocatore su questo computer.",
      "Scegli, poi premi un tasto sul controller del giocatore, o un tasto per la tastiera.", "G%d: %s",
      "Tastiera", "Auto", "Premi...",
      "Continua", "Aperta", "Torna al gioco.", "Solo l'host apre o chiude la partita agli amici.",
-     "Giocatori", "Chi gioca in questa partita, e il suo codice.", "-", "Croce rimuove quel giocatore dalla partita.", "Codice %s. ", "Crea", "Crea una partita per gli amici: la modalita, poi nuova o salvata, poi la sala d'attesa.",
+     "Giocatori", "Chi gioca in questa partita, e il suo codice.", "-", "Croce rimuove quel giocatore dalla partita.", "Codice %s. ", "Crea", "Crea una partita per gli amici: la modalit\x85, poi nuova o salvata, poi la sala d'attesa.",
      "Partita", "Una nuova partita da giocare insieme.", "Continuate insieme un tuo salvataggio.", "Salvare?", "Salva", "Non salvare", "Tieni i progressi in uno dei tuoi salvataggi, poi torni al menu principale.", "Torni al menu principale senza tenere nulla.",
-     "Solo amici", "Pubblica", "Nella partita che apri si entra con il codice. Croce: mostrala a tutti.", "La partita che apri e nella lista online: puo entrare chiunque. Croce: solo amici.", "Una partita aperta a tutti, dalla lista online.", "Separata",
-     "Ognuno gioca la sua partita con i suoi progressi. Vedete chi e su quale pianeta."},
+     "Solo amici", "Pubblica", "Nella partita che apri si entra con il codice. Croce: mostrala a tutti.", "La partita che apri \x8d nella lista online: pu\x9d entrare chiunque. Croce: solo amici.", "Una partita aperta a tutti, dalla lista online.", "Separata",
+     "Ognuno gioca la sua partita con i suoi progressi. Vedete chi \x8d su quale pianeta.", "Ricarica livello", "Questo pianeta ricaricato per tutti i giocatori, i progressi restano. Per una partita bloccata."},
 };
 
 // Each text's place: as long as its longest language, 16 bytes at least (they filled the block at 0xa0 each)
@@ -259,6 +261,7 @@ bool g_built[P_COUNT] = {};
 int32_t g_shown = -1;   // the pause page's entries: the state they were made for (-1 none yet)
 int32_t g_players = 2;  // Local: the players chosen (its split chosen next)
 char g_dyn[MAX_ENTRIES][64] = {};  // G6: the texts of the entries made at each showing (I_DYN..)
+int32_t g_pause_actions = 0, g_pause_reload = -1;  // (the pause page's rows that act, and Reload level's: -1 none)
 char g_pdyn[4][64] = {};           // the Players page's rows (I_PDYN..), this machine's words
 int32_t g_dyn_count = 0;
 uint32_t g_dyn_sum[P_COUNT] = {};  // (each dynamic page's entries as last made: made again when they change)
@@ -266,7 +269,7 @@ int32_t g_join_kinds[MAX_ENTRIES] = {};
 char g_note[64] = {}, g_note_help[160] = {};  // (the Join page's row while it has no game)
 bool g_noted = false;
 MpLobbyView g_lobby;               // (the Lobby page as last read)
-char g_set[4][64] = {}, g_set_help[3][160] = {};  // (the Settings page: its title and rows, their helps)
+char g_set[5][64] = {}, g_set_help[4][160] = {};  // (the Settings page: its title and rows, their helps)
 int32_t g_keys_what = 0;           // (what the on-screen keyboard is for: keys_open's)
 MpKeysView g_keys;                 // (the on-screen keyboard as last read)
 // what the main menu's pages are choosing a game for: 0 nothing (New Game and Load Game of the root page: alone), 1 Local, 2
@@ -364,9 +367,11 @@ void pause_entries(MpMenuState st) {
     const uint32_t back = OPTIONS_PAGE;
     if (shared_pause()) {
         shared_texts(st);
+        // (enhancement, 22/12: Reload level after the three, for a stuck game: the world's rows, the same on every machine)
         const Entry e[] = {{I_DYN, I_DYN + SHARED_ROWS, back}, {I_DYN + 1, I_DYN + SHARED_ROWS + 1, back}, {I_DYN + 2, I_DYN + SHARED_ROWS + 2, back},
-                           {I_PLAYERS_NET, I_HELP_PLAYERS_NET, page_at(P_NETPLAYERS)}};
-        entries_make(P_PAUSE, e, page_in_ee(P_NETPLAYERS) ? 4 : 3, 0);
+                           {I_RELOAD, I_HELP_RELOAD, back}, {I_PLAYERS_NET, I_HELP_PLAYERS_NET, page_at(P_NETPLAYERS)}};
+        entries_make(P_PAUSE, e, page_in_ee(P_NETPLAYERS) ? 5 : 4, 0);
+        g_pause_actions = 3, g_pause_reload = 3;
         g_shown = 0x100 + static_cast<int32_t>(st);
         return;
     }
@@ -384,6 +389,8 @@ void pause_entries(MpMenuState st) {
         e[n++] = {I_TOGETHER, I_HELP_TOGETHER, back};
         e[n++] = {I_FREE, I_HELP_FREE, back};
     }
+    g_pause_actions = static_cast<int32_t>(n), g_pause_reload = -1;
+    if (st != MpMenuState::kOff) g_pause_reload = static_cast<int32_t>(n), e[n++] = {I_RELOAD, I_HELP_RELOAD, back};  // (a stuck game: 22/12)
     if (net) e[n++] = people;
     if (local) e[n++] = pads;
     entries_make(P_PAUSE, e, n, st == MpMenuState::kGuest ? 0 : static_cast<int32_t>(st));
@@ -412,7 +419,7 @@ void game_entries(uint32_t parent) {
 // orig: (none) — enhancement: the Settings page's words, as they are now
 void settings_words() {
     g_hooks.settings_text(-1, g_set[0], g_set_help[0]);
-    for (int32_t i = 0; i < 3; ++i) g_hooks.settings_text(i, g_set[i + 1], g_set_help[i]);
+    for (int32_t i = 0; i < 4; ++i) g_hooks.settings_text(i, g_set[i + 1], g_set_help[i]);
 }
 // orig: (none) — enhancement: G6, the Join page's entries: the games to join (recent, the local network's), then "Code or
 // address..." (the Multiplayer page, to type it); made again when the games change (`force`: at once)
@@ -631,6 +638,27 @@ void mp_menu_saved() {
 // host's game (the Save? page follows), the others playing on
 bool mp_menu_quit() { return mp_menu_available() && g_hooks.quit != nullptr && g_hooks.quit(); }
 
+// Observe the existing widget without creating an EE page or changing its selection.
+bool mp_menu_surface(uint32_t ms) {
+    if (!g_hooks.surface) return false;  // (the HD Multiplayer pages for everyone, whatever HD Menus: Daino, 22/12)
+    const auto p = lwu(ms + 4);
+    MpSurface screen = MpSurface::None;
+    if (p) {
+        for (auto [k, id] : {std::pair{P_MAIN, MpSurface::Main}, {P_ONLINE, MpSurface::Online},
+                             {P_HOST, MpSurface::Host}, {P_JOIN, MpSurface::Browser}, {P_LOBBY, MpSurface::Room},
+                             {P_PAUSE, MpSurface::Pause}, {P_GAME, MpSurface::Game}, {P_PLAYERS, MpSurface::Local},
+                             {P_SPLIT, MpSurface::Split}, {P_SETTINGS, MpSurface::Settings},
+                             {P_CONTROLLERS, MpSurface::Controllers}, {P_NETPLAYERS, MpSurface::Players}})
+            if (p == page_at(k) && page_in_ee(k)) screen = id;
+    }
+    const auto widget = screen == MpSurface::None ? 0u : lwu(p + 0x40);
+    g_hooks.surface(screen, widget ? lw(widget + 0x40) : 0, widget);
+    return screen != MpSurface::None;
+}
+void mp_menu_pointer(uint32_t action) {
+    if (g_hooks.pointer) g_hooks.pointer(action);
+}
+
 void mp_menu_set_hooks(const MpMenuHooks& h) { g_hooks = h; }
 bool mp_menu_available() { return g_hooks.state != nullptr && g_hooks.choose != nullptr; }
 uint32_t mp_menu_overlay_text() { return TEXT_PLACES.at[I_OVER]; }
@@ -697,8 +725,10 @@ void mp_menu_main_install() {
         entries_make(P_KEYS, e, 1, 0);
         if (g_hooks.settings_text != nullptr && page_build(P_SETTINGS, I_STITLE, page_at(P_ONLINE))) {
             settings_words();
-            const Entry s[] = {{I_SROW, I_SHELP, page_at(P_KEYS)}, {I_SROW + 1, I_SHELP + 1, page_at(P_KEYS)}, {I_SROW + 2, I_SHELP + 2, page_at(P_KEYS)}};
-            entries_make(P_SETTINGS, s, 3, 0);
+            // (the fourth: Allow Joining by Address, on or off: Cross changes it, the page stays)
+            const Entry s[] = {{I_SROW, I_SHELP, page_at(P_KEYS)}, {I_SROW + 1, I_SHELP + 1, page_at(P_KEYS)}, {I_SROW + 2, I_SHELP + 2, page_at(P_KEYS)},
+                               {I_SROW + 3, I_SHELP + 3, 0}};
+            entries_make(P_SETTINGS, s, g_hooks.by_address != nullptr ? 4 : 3, 0);
         }
     }
     const bool join_page = g_hooks.join_games != nullptr && g_hooks.join_pick != nullptr && page_build(P_JOIN, I_JOIN, page_at(P_ONLINE));
@@ -896,11 +926,20 @@ bool mp_menu_choice(uint32_t w) {
                 // the multiplayer code acts where the Cross was this machine's)
                 if (g_shown < 0x100) shared_texts(g_hooks.state()), g_shown = 0x100 + static_cast<int32_t>(g_hooks.state());
                 std::printf("[mp] pause menu (shared): row %d chosen\n", sel);
+                if (sel == g_pause_reload) {
+                    if (g_hooks.reload != nullptr) g_hooks.reload();
+                    break;
+                }
                 g_hooks.choose(0x100 + sel);
                 break;
             }
             const bool guest = (g_shown & 0xf) == static_cast<int32_t>(MpMenuState::kGuest);
-            if ((guest && sel == 1) || (!guest && sel == 3)) break;  // (G6: Controllers, a page)
+            if (sel == g_pause_reload) {
+                std::printf("[mp] pause menu: Reload level chosen\n");
+                if (g_hooks.reload != nullptr) g_hooks.reload();
+                break;
+            }
+            if (sel >= g_pause_actions) break;  // (G6: Players and Controllers, pages)
             const int32_t choice = guest ? 3 : sel;
             static constexpr const char* NAMES[] = {"Off", "Open: together", "Open: free", "Leave"};
             std::printf("[mp] pause menu: Multiplayer %s chosen\n", NAMES[choice >= 0 && choice <= 3 ? choice : 0]);
@@ -924,7 +963,7 @@ bool mp_menu_choice(uint32_t w) {
                 break;
             }
             g_for = 2;
-            g_host_mode = sel;  // (0 co-op, 1 free, 2 independent: title_host)
+            g_host_mode = g_hooks.host_mode ? g_hooks.host_mode(sel) : sel;  // (0 co-op, 1 free, 2 independent: title_host)
             game_entries(page_at(P_HOST));
             std::printf("[mp] main menu: Host %s chosen\n", g_host_mode == 0 ? "together" : g_host_mode == 1 ? "free" : "independent");
             break;
@@ -945,6 +984,11 @@ bool mp_menu_choice(uint32_t w) {
             }
             break;
         case P_SETTINGS:
+            if (sel == 3 && g_hooks.by_address != nullptr) {
+                g_hooks.by_address(g_hooks.by_address(-1) == 0 ? 1 : 0);
+                settings_words();
+                break;
+            }
             g_hooks.keys_open(g_keys_what = 1 + (sel >= 0 && sel <= 2 ? sel : 0));
             g_hooks.keys_frame(0, &g_keys);
             break;

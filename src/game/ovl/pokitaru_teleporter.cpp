@@ -2,6 +2,7 @@
 // 0x2f2cd0, 0x2f3040): a pad with three rotating pieces (class 315) that sends the hero to its partner pad (pvar +0, or
 // +4 once the checkpoint +0xc is taken) on the triangle button, its glow drawn by the level's callback 0x2f2d58 while it
 // fades. The original's order of calls and float operations kept.
+#include <game/ovl/frame_stages.h>
 #include <game/hero/hero.h>
 #include <game/ovl/pokitaru_own.h>
 
@@ -150,6 +151,10 @@ void pok_class318_update_l11(uint32_t m) {
         }
         uint32_t to = lwu(L11_ADDR(0x0015ffd8u)) + (lwu(pv) << 8);
         if (lw(pv + 4) != -1 && taken(lw(pv + 0xc))) to = lwu(L11_ADDR(0x0015ffd8u)) + (lwu(pv + 4) << 8);
+        if (g_transfer_actor && !g_transfer_actor(m, to)) {
+            sb(m + 0x20, 4);  // occupied destination, reopen the source
+            return;
+        }
         const uint32_t tpv = lwu(to + 0x78);
         const uint32_t at = ee_stack_alloc(0x10);
         lq_sq(at, to + 0x10);
@@ -228,7 +233,7 @@ void pok_cb_2f2d58_l11(uint32_t m) {
         if (1.0f < t2) t2 = 1.0f;
         else if (t2 < 0.0f) t2 = 0.0f;
         half_h = fpu_add(t2, u2f(0x3dcccccd));
-        hero_view().byte_20a5 = (radius < u2f(0x3f266666u)) ? 1u : 0u;
+        if (!g_transfer_actor) hero_view().byte_20a5 = (radius < u2f(0x3f266666u)) ? 1u : 0u;
     }
     const float two_pi = u2f(0x40c90fd0u);
     const float pi = u2f(0x40490fd0u);

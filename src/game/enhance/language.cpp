@@ -8,6 +8,7 @@
 //
 // EE RAM block LNG (0xfa200..0xfa800): past the Vendor's 0xfa000..0xfa100 (vendor_buy_all.cpp), before the Advanced
 // page's texts at 0xfb000, in the PS2 kernel's first megabyte: nothing of the game or the runtime lives there.
+#include <game/enhance/online_options.hpp>
 #include <game/enhance/language.h>
 #include <game/enhance/ee_text.h>  // (the menus' strings as the PS2's bytes)
 
@@ -55,8 +56,8 @@ enum : int32_t { T_TITLE, T_HELP, T_TEXT, T_VOICE, T_SUBTITLES, T_MOVIE_SUBTITLE
 constexpr const char* TEXTS[4][T_COUNT] = {
     {"Language", "The language of the texts, of the voices and the subtitles", "Text", "Voice", "Subtitles", "Movie Subtitles", "Off", "On", "Same as Text"},
     {"Sprache", "Die Sprache der Texte, der Stimmen und die Untertitel", "Text", "Stimmen", "Untertitel", "Film-Untertitel", "Aus", "An", "Wie der Text"},
-    {"Idioma", "El idioma de los textos, de las voces y los subtitulos", "Texto", "Voces", "Subtitulos", "Subtitulos de videos", "No", "Si", "Como el texto"},
-    {"Lingua", "La lingua dei testi, delle voci e i sottotitoli", "Testo", "Voci", "Sottotitoli", "Sottotitoli filmati", "No", "Si", "Come il testo"},
+    {"Idioma", "El idioma de los textos, de las voces y los subt\x94tulos", "Texto", "Voces", "Subt\x94tulos", "Subt\x94tulos de v\x94" "deos", "No", "S\x94", "Como el texto"},
+    {"Lingua", "La lingua dei testi, delle voci e i sottotitoli", "Testo", "Voci", "Sottotitoli", "Sottotitoli filmati", "No", "S\x95", "Come il testo"},
 };
 // The languages' names in each of those, by the game's codes (0 English, 1 Japanese, 2 French, 3 German, 4 Spanish,
 // 5 Italian)
@@ -274,7 +275,7 @@ std::string language_prefs_text() {
 
 // orig: (none) — enhancement (language.h)
 void language_game_state_read() {
-    if (g_advanced_disabled) return;
+    if (g_advanced_disabled || online::coupled) return;
     advanced_prefs_load();
     if (g_subtitles >= 0) sb(SUBTITLES, static_cast<uint32_t>(g_subtitles));
 }

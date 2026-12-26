@@ -9,6 +9,7 @@
 #include <game/enhance/ee_text.h>  // (the menus' strings as the PS2's bytes)
 
 #include <game/enhance/advanced.h>
+#include <game/enhance/options_ui.hpp>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
@@ -43,6 +44,7 @@ constexpr OvConst<0x001b5ae8u> CAMERA_TITLE{};
 constexpr OvConst<0x001b5ba0u> CAMERA_SETTINGS{};
 constexpr OvConst<0x001b6678u> TALL_PAGE{};  // its slot 3 box: the Graphics page's settings box
 constexpr uint32_t LANGUAGE = 0x0015ed88u;   // the game's language
+constexpr OvConst<0x001b9cf0u> MENU_STATE{};  // the menu's state
 
 constexpr int VISIBLE = 10;  // the rows the box shows at once
 
@@ -62,15 +64,15 @@ constexpr const char* TEXTS[4][T_COUNT] = {
      "This mod contains code: a program of its own that runs on your computer, with your rights. Turn it on only if you trust "
      "where it comes from. Cross again turns it on, anything else does not."},
     {"Mods", "Die Mods im Ordner mods, an oder aus", "An", "Aus", "An nach Neustart", "Aus nach Neustart", "Nicht geladen", "von", "Version",
-     "Die Aenderung gilt ab dem naechsten Start.", "Seine mod.json ist nicht lesbar.", "Mods an", "Setup noetig", "Enthaelt Code.", "Sicher? Kreuz: an",
-     "Diese Mod enthaelt Code: ein eigenes Programm, das auf deinem Computer mit deinen Rechten laeuft. Schalte sie nur ein, "
+     "Die \x83nderung gilt ab dem n\x87" "chsten Start.", "Seine mod.json ist nicht lesbar.", "Mods an", "Setup n\x9ftig", "Enth\x87lt Code.", "Sicher? Kreuz: an",
+     "Diese Mod enth\x87lt Code: ein eigenes Programm, das auf deinem Computer mit deinen Rechten l\x87uft. Schalte sie nur ein, "
      "wenn du ihrer Herkunft vertraust. Noch einmal Kreuz schaltet sie ein, alles andere nicht."},
-    {"Mods", "Los mods de la carpeta mods, si o no", "Si", "No", "Si al reiniciar", "No al reiniciar", "No cargado", "de", "version",
-     "El cambio se aplica al proximo inicio.", "Su mod.json no se puede leer.", "Mods activos", "Falta el setup", "Contiene codigo.", "Seguro? Cruz: si",
-     "Este mod contiene codigo: un programa propio que se ejecuta en tu ordenador, con tus permisos. Activalo solo si confias "
+    {"Mods", "Los mods de la carpeta mods, s\x94 o no", "S\x94", "No", "S\x94 al reiniciar", "No al reiniciar", "No cargado", "de", "versi\x9cn",
+     "El cambio se aplica al pr\x9cximo inicio.", "Su mod.json no se puede leer.", "Mods activos", "Falta el setup", "Contiene c\x9c" "digo.", "Seguro? Cruz: s\x94",
+     "Este mod contiene c\x9c" "digo: un programa propio que se ejecuta en tu ordenador, con tus permisos. Act\x94valo solo si conf\x94" "as "
      "en su origen. Cruz otra vez lo activa, cualquier otra cosa no."},
-    {"Mod", "Le mod nella cartella mods, attive o no", "Si", "No", "Si al riavvio", "No al riavvio", "Non caricata", "di", "versione",
-     "La modifica vale dal prossimo avvio.", "Il suo mod.json non si legge.", "Mod attive", "Serve il setup", "Contiene codice.", "Sicuro? Croce: si",
+    {"Mod", "Le mod nella cartella mods, attive o no", "S\x95", "No", "S\x95 al riavvio", "No al riavvio", "Non caricata", "di", "versione",
+     "La modifica vale dal prossimo avvio.", "Il suo mod.json non si legge.", "Mod attive", "Serve il setup", "Contiene codice.", "Sicuro? Croce: s\x95",
      "Questa mod contiene codice: un programma suo che gira sul tuo computer, con i tuoi permessi. Attivala solo se ti fidi "
      "della sua provenienza. Croce di nuovo la attiva, altro no."},
 };
@@ -292,7 +294,8 @@ void mods_notice_draw() {
     // shadow first; at the frame's bottom left (0x13e504: the frame's height)
     sub_002a0ba8(0x42, 0x44);
     sub_002a0ba8(0x47, 0x2004b);
-    const int32_t y = lw(0x0013e504) - 0x24;
+    // (lower on the pages of options_ui.hpp, under their box of buttons)
+    const int32_t y = lw(0x0013e504) - (options_ui::active(MENU_STATE) ? 0x15 : 0x24);
     text_draw(0x19, y + 1, 0x80000000ull, NOTICE, -1, effect_tex0(1), OV(0x001c3150));
     text_draw(0x18, y, 0x80a0a0a0ull, NOTICE, -1, effect_tex0(1), OV(0x001c3150));
 }

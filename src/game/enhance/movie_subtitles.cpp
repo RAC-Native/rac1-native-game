@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ui/atlas.h>
 #include <fstream>
 #include <map>
 #include <sstream>
@@ -31,13 +32,9 @@ int g_env = -1;             // RAC1_MOVIE_SUBTITLES: -1 unset, 0 off, 1 on
 bool g_env_read = false;
 
 // The font, as read at a movie's open (kept for a movie whose open finds none: the last good one)
-struct Font {
-    bool ok = false;
-    uint8_t glyph[256][4] = {};   // u, v, y offset (s8), advance (s8)
-    int tw = 0, th = 0;
-    std::vector<uint32_t> rgba;   // the texture, CT32 (alpha 0..0x80)
-};
+using Font = HostFont;
 Font g_font;
+int g_density = 1;
 
 // The open movie's cues (the text already in the game's characters)
 struct Cue {
@@ -249,8 +246,8 @@ struct Overlay {
                 float r = 0, g = 0, b = 0, a = 0;
                 for (int sj = 0; sj < 3; ++sj)
                     for (int si = 0; si < 3; ++si) {
-                        const int tu = u + std::min(static_cast<int>((static_cast<float>(i) + (static_cast<float>(si) + 0.5f) / 3.0f) / scale), 15);
-                        const int tv = v + std::min(static_cast<int>((static_cast<float>(j) + (static_cast<float>(sj) + 0.5f) / 3.0f) / scale), 15);
+                        const int tu = u * g_density + std::min(static_cast<int>(g_density * (static_cast<float>(i) + (static_cast<float>(si) + 0.5f) / 3.0f) / scale), 16 * g_density - 1);
+                        const int tv = v * g_density + std::min(static_cast<int>(g_density * (static_cast<float>(j) + (static_cast<float>(sj) + 0.5f) / 3.0f) / scale), 16 * g_density - 1);
                         if (tu >= f.tw || tv >= f.th) continue;
                         const uint32_t t = f.rgba[static_cast<size_t>(tv) * f.tw + tu];
                         const float ta = std::min(static_cast<float>(t >> 24), 128.0f) / 128.0f;
@@ -279,29 +276,8 @@ struct Overlay {
             x += advance(c);
         }
     }
-    // (host: the chat's) a line at `scale`, in `colour`
-    void text_c(float x, float y, const std::string& s, uint32_t colour, float scale) {
-        for (const char ch : s) {
-            const uint8_t c = static_cast<uint8_t>(ch);
-            if (c < 0x10 || advance(c) == 0) continue;
-            if (static_cast<uint8_t>(c + 0x80) < 0x28) {
-                const uint8_t* g = g_font.glyph[static_cast<uint8_t>(c + 0x40)];
-                glyph_c(x + static_cast<int8_t>(g[3]) * scale, y + static_cast<int8_t>(g[2]) * scale, g[0], g[1], colour, scale);
-            }
-            const uint8_t* g = g_font.glyph[c];
-            if (c > 0x20) glyph_c(x, y + static_cast<int8_t>(g[2]) * scale, g[0], g[1], colour, scale);
-            x += static_cast<float>(advance(c)) * scale;
-        }
-    }
 };
 Overlay g_overlay;
-// (host) the movie's text hook's width of a line in the small font, at scale 1
-int text_width_1(const std::string& s) {
-    int w = 0;
-    for (const char c : s) w += std::max(advance(static_cast<uint8_t>(c)), 0);
-    return w;
-}
-
 // orig: (none) — enhancement: the cue's text drawn as cutscene_subtitle_draw (0x1f9a20) draws a scene's: the box
 // (left 0x28, right 0x1d8, x 0x100, line 0x12, centred both ways) at y = height - 0x3c, moved up when its lower half would
 // pass height - 0x14; the rounded box (alpha 0x60) behind, the lines over it in 0x80b0b0b0
@@ -494,19 +470,22 @@ bool movie_subtitles_on() {
     return !g_advanced_disabled && g_choice;
 }
 
-bool (*g_movie_text_hook)(MovieText& out, int (*width)(const std::string& text)) = nullptr;
-
 // orig: (none) — enhancement (movie_subtitles.h)
 void movie_subtitles_open(uint32_t lsn) {
     g_cues.clear();
     g_last_cue = -2;
-    if (g_movie_text_hook != nullptr) {  // (host: the chat over the movie, subtitles on or not)
-        Font f;
-        if (font_read(f)) g_font = std::move(f);
-    }
     if (!movie_subtitles_on()) return;
     Font f;
-    if (font_read(f)) g_font = std::move(f);
+    if (font_read(f)) {
+        g_density = 1;
+        if (ui_atlas::enabled() && f.tw == 256 && f.th == 128 && ui_atlas::font_sheet(f.rgba)) {
+            g_density = 4;
+            f.rgba = ui_atlas::render_font(f.rgba, g_density);
+            f.tw *= g_density;
+            f.th *= g_density;
+        }
+        g_font = std::move(f);
+    }
     else if (!g_font.ok) std::printf("[movie subtitles] the game's font is not loaded yet: none shown in this movie\n");
     const std::string name = movie_name(lsn);
     const uint32_t lang = lwu(LANGUAGE);
@@ -558,26 +537,18 @@ void movie_subtitles_close() {
 // orig: (none) — enhancement (movie_subtitles.h)
 const std::vector<uint8_t>& movie_subtitles_picture(const std::vector<uint8_t>& rgba, int w, int h, double seconds) {
     if (!g_font.ok || w <= 0 || h <= 0 || rgba.size() < static_cast<size_t>(w) * h * 4) return rgba;
-    MovieText more;
-    const bool extra = g_movie_text_hook != nullptr && g_movie_text_hook(more, text_width_1);
-    if (g_cues.empty() && !extra) return rgba;
+    if (g_cues.empty()) return rgba;
     int cue = -1;
     for (size_t i = 0; i < g_cues.size(); ++i)
         if (seconds >= g_cues[i].start && seconds < g_cues[i].end) cue = static_cast<int>(i);  // (overlapping: the later one)
-    static bool had_extra = false;  // (the overlay drawn again for the hook's text, and once more after it)
-    if (cue != g_last_cue || extra || had_extra) {
+    if (cue != g_last_cue) {
         g_last_cue = cue;
         int sh = lw(SCREEN_H);
         if (sh < 256 || sh > 1024) sh = 448;
         g_overlay.reset(512, sh);
         if (cue >= 0) cue_draw(g_cues[static_cast<size_t>(cue)].text, sh);
-        if (extra) {
-            if (more.box_w > 0) g_overlay.quad(more.box_y, more.box_y + more.box_h, more.box_x, more.box_x + more.box_w, 4.0f, 4.0f, 4.0f, static_cast<float>(more.box_alpha) / 128.0f);
-            for (const MovieText::Line& l : more.lines) g_overlay.text_c(l.x, l.y, l.text, l.colour, more.scale);
-        }
     }
-    had_extra = extra;
-    if (cue < 0 && !extra) return rgba;
+    if (cue < 0) return rgba;
     // the overlay (the game's 512 x height screen) scaled onto the picture, bilinear, as the frame is scaled onto the window
     g_picture = rgba;
     const Overlay& o = g_overlay;
@@ -586,7 +557,7 @@ const std::vector<uint8_t>& movie_subtitles_picture(const std::vector<uint8_t>& 
         const float gy = (static_cast<float>(y) + 0.5f) * sy - 0.5f;
         const int y0 = std::clamp(static_cast<int>(gy < 0 ? -1 : gy), 0, o.h - 1), y1 = std::min(y0 + 1, o.h - 1);
         const float fy = std::clamp(gy - static_cast<float>(y0), 0.0f, 1.0f);
-        if (y0 < 0x60 && y1 < 0x60 && !extra) continue;  // (nothing above the subtitle box's area)
+        if (y0 < 0x60 && y1 < 0x60) continue;  // (nothing above the subtitle box's area)
         for (int x = 0; x < w; ++x) {
             const float gx = (static_cast<float>(x) + 0.5f) * sx - 0.5f;
             const int x0 = std::clamp(static_cast<int>(gx < 0 ? -1 : gx), 0, o.w - 1), x1 = std::min(x0 + 1, o.w - 1);
@@ -606,4 +577,5 @@ const std::vector<uint8_t>& movie_subtitles_picture(const std::vector<uint8_t>& 
     return g_picture;
 }
 
+bool read_host_font(HostFont& font) { return font_read(font); }
 }  // namespace rac1

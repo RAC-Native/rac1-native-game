@@ -14,7 +14,7 @@
 //
 // Player 2 starts as a copy of player 1 (hero block, inventory), 1.5 units aside, when gameplay first runs on a level; at
 // each level load (lvd::registry_loads) the second moby and the place are made again, the inventory kept.
-// Only in game mode 0 (play): in a cutscene, the Vendor or the ship player 2 waits.
+// Online activity ownership and the live world pass are described in docs/net-player-activities.md.
 //
 // RAC1_MULTIHERO_P2 says where player 2's pad comes from:
 //   idle (the default)  no input: player 2 stands
@@ -62,8 +62,8 @@ void players_net(int local_player, int players = 2, bool own = false);
 // Shared mode (20 December 2026): one inventory and bolts for every player of a room, the countdown not
 void players_items_shared(bool on, const char* why);
 void players_synced_rules(bool on, const char* why);
-// free mode's rooms (docs/multiplayer-modes.md 7, F7): a scene is its starter's, the other players' heroes and cameras go
-// on in it (not Veldin's start nor the finale). Every machine of a room alike; off by default
+// Run the world during online scenes. A story shot is shared, a manual
+// conversation is personal. Only the script actor receives scripted movement.
 void players_scene_play(bool on);
 // F7, fifth part (docs/multiplayer-modes.md 15.17): false while a movie (game mode 1) in a room belongs to another player than
 // this machine's: the host then does not show the movie's picture (the last world picture stays) nor mix its sound in. True
@@ -111,7 +111,8 @@ int players_device_listening();
 int players_device(int player);
 // drop-in (docs/multi-hero-n.md 14): the extra players' state the simulation reads outside EE memory, between two game
 // frames (the host's, for a machine joining at that frame), and its taking on the newcomer (false: not understood)
-std::vector<uint8_t> players_net_state();
+std::vector<uint8_t> players_net_state(bool include_profiles = true);
+bool players_validate_net_state(const std::vector<uint8_t>& state);
 bool players_set_net_state(const std::vector<uint8_t>& state);
 // every machine, at the join's tick: player `number` a newcomer's (a slot whose machine left starts over)
 void players_net_rejoin(int number);
@@ -126,6 +127,7 @@ void players_pad(uint8_t packet[6]);
 void players_pads_presample();
 // player 2 is on
 bool players_on();
+bool players_quick_open();
 // the player (1..4) whose hero `moby` (EE address) is now: moby 0 player 1's (in single player too), each extra
 // player's own moby its number, and the items each hero's block names (its slots' mobys, moby_2: what it wears or
 // holds) that hero's; 0 for any other (the skins, game/render/skins.h)
@@ -134,12 +136,27 @@ int players_hero_number(uint32_t moby);
 // started, and in the moby pass); 1 when only one hero plays. With player N in place, moby 0 is N's hero (players_hero_number
 // names moby 0 player 1's)
 int players_in_place();
+// another placed player (1..4, not the one in place) whose hero is in that form (Hero::form: 1 Clank alone, 2 Giant Clank),
+// 0 for none; 0 when only one hero plays. Quartu's Giant Clank is one moby: a second hero must not board it
+int players_other_in_form(int form);
+// Co-op (one inventory, RAC1_MULTIHERO_SHARED / the synced rules): the weapon `item` (not the wrench, not a gadget or an
+// item: the Gadgets and Items pages' ids) in another placed player's hand or asked for by it: the player (1..4), else 0.
+// As in Deadlocked's co-op a weapon is one player's at a time; free again when that player changes weapon, dies or leaves.
+// 0 when only one hero plays (single player unchanged) and in Shared mode (everyone picks freely)
+// lower_in_hand: only a lower-numbered player with it in hand (two heroes holding one weapon, after a join, a respawn
+// or two asks on one tick: the lower number keeps it, the other goes back to the wrench)
+int players_weapon_holder(int item, bool lower_in_hand = false);
+// Shared mode's raised ammo maximum (players.cpp, ammo_caps_update) never reaches a save: in `bytes` (the copy of `size`
+// EE bytes from `ee`) each weapon's ammo above the game's own maximum is put back to it. Nothing with the game's maximum
+void players_ammo_save_clamp(uint32_t ee, uint32_t size, uint8_t* bytes);
 // before each game frame (net_game_frame): RAC1_MULTIHERO_DRAW_APART=check's pages opened again and its notes logged
 void players_frame_begin();
 // the desync check's hash while two heroes play over the network (net_play): the simulation's state only, without what
 // the drawing writes (each machine draws its own view): the swap list's fixed ranges, player 2's context, the random seed,
 // the moby records and the spawned mobys' pvars. Blind to the overlay's and the levels' other data (docs/multi-hero.md 12).
-uint64_t players_sim_hash();
+void players_range_dump(unsigned long long tick);  // (testing: RAC1_NET_RANGE_DUMP)
+uint64_t players_sim_hash(std::vector<uint64_t>* parts = nullptr);  // (`parts`: each part's own hash too)
+std::vector<std::string> players_sim_part_names();
 // the moby records as they are now (`first` their EE address; empty: none), for RAC1_NET_DUMP_ON_DESYNC
 std::vector<uint8_t> players_moby_bytes(uint32_t& first);
 // testing (RAC1_NET_RING): the moby pass's collision queries charged to each moby's update, by tick (the next game frame is
@@ -181,9 +198,11 @@ bool players_placed(int number);
 // a room's own menu (room_menu.h), in its copy of the memory: player `number`'s context (and its hero's moby record) written over
 // player 1's, the players' own state as it is
 void players_context_copy(int number);
+bool players_private_menu_allowed(int number, int mode);
 // F5b: player `number`'s hero stands at a Vendor (the test of game_frame.cpp: sub-state 9, state 0x32, its +0x15f0 moby
 // a Vendor's class 0x45 / 0x563 / 0x4da), read from its context (player 1's from memory)
 bool players_hero_at_vendor(int number);
+bool players_part_valid(const std::vector<uint8_t>& part);
 // player `player` (2..) starts from `part` (the network: on every machine, before the first played frame)
 void players_set_part(int player, const std::vector<uint8_t>& part);
 // where player 2's part is written (every 600 frames and on players_save_part)

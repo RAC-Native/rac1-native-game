@@ -2,6 +2,7 @@
 // +0x88, a push with no direction. Each one's copies are the same code, relinked: the movies' table 0x137b80, the hero
 // 0x13f350 and the game's words 0x15ed80 / 0x15ed88 are the base ELF's; the camera 0x166e00 and the zero vector 0x15f580 go
 // through OV(). Header shared_small.h.
+#include <game/ovl/frame_stages.h>
 #include <game/hero/hero.h>
 #include <game/ovl/shared_small.h>
 
@@ -33,6 +34,7 @@ void level_movie_play(int32_t index) {
         return;
     }
     if (hero_view().respawn != 0) return;  // (the hero's +0x20b1)
+    if (g_movie_play_hook && g_movie_play_hook(file, part, lwu(0x0015ed88), index)) return;
     movie_start(file, part, lwu(0x0015ed88));
 }
 

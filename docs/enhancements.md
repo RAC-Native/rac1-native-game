@@ -88,11 +88,14 @@ See [Lighting](lighting.md). Off by default (Options > Graphics > Graphics: Orig
   lighting's brightness where the shadows would darken them.
 - Ambient occlusion, in four modes, each at full or half resolution (SSAO, SSAO+, HBAO, GTAO; "1/2"), with an AO
   Intensity setting.
+- Per-Pixel Lighting (Off, On; on from the preset Medium): the lights evaluated on each pixel, smooth over the models' triangles.
 - Surface Detail (Off, Low, High): materials for the textures a level's file tags - shiny metal, wet
   ground with puddles and rain ripples, water, lava, mud - the PS2 textures kept, lit and animated;
   High adds reflections. See [Materials](materials.md).
 - Grass (Off, Low, High): on the ground a level's file tags, a fine relief of grass blades (High: a few very low layers of
   blades). The textures' colours are kept. See [Materials](materials.md#grass).
+- Ratchet's Fur (Off, On; on from the preset Medium): short fur over Ratchet's own textures, seen close to the camera.
+  Drawing only: it changes nothing online. How it is made: the engine's [docs/fur.md](../engine/docs/fur.md).
 
 ### Sound: 5.1 and 7.1
 

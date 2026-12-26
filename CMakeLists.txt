@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 # the release's version (semantic): bumped at each release, with its tag vX.Y.Z (the in-game update check compares
 # it with the latest release's: docs/settings.md)
-project(rac1-native VERSION 0.8.3 LANGUAGES C CXX)
+project(rac1-native VERSION 0.9.2 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)  # (the Metal renderer: docs/metal.md; OBJC too, else GLFW's .m files build as C++)
 endif()
@@ -105,16 +105,16 @@ set(RAC_GAME_APP_NAME rac1-native)  # (the settings' and data's folders: ~/.conf
 set(RAC_GAME_ENV_PREFIX RAC1_)      # (every variable the engine reads keeps its RAC1_ name: RAC_ENV("DUALSENSE_OUT"))
 set(RAC_GAME_NAMESPACE rac1)
 set(RAC_GAME_ENGINE_API 0)
-# the engine release engine/ is pinned to (the tag v0.1.5, engine/CHANGELOG.md): the configure stops when they differ
-set(RAC_GAME_ENGINE_VERSION 0.1.9)
+# the engine release engine/ is pinned to (the tag v0.1.24, engine/CHANGELOG.md): the configure stops when they differ
+set(RAC_GAME_ENGINE_VERSION 0.1.27)
 set(RAC_GAME_TRACE_ID 0)            # (the behaviour trace's header word: the goldens hold 0)
 set(RAC_GAME_REQUIRED_OPTIONS -frounding-math -ffp-contract=off -fno-strict-aliasing)  # (checked by the engine)
 # (the modules taken from the engine so far; the rest of the description comes with each later module)
-set(RAC_GAME_MODULES pad platform io audio vk_safety profiler jobs vk verify ps2 content edit skin control input ui)  # (control: game/enhance/advanced.cpp; skin: game/render/skins.h; input: host/host_input.h; ui: src/host/menu_pointer.h)
+set(RAC_GAME_MODULES pad platform io audio vk_safety profiler jobs vk verify ps2 content edit skin fur control input ui look)  # (look: the occlusion's and the sun's rays' GLSL, engine docs/graphics.md; control: game/enhance/advanced.cpp; fur: game/render/fur.h; skin: game/render/skins.h; input: host/host_input.h; ui: src/host/menu_pointer.h)
 # (the multiplayer, on the main menu and in the pause menu: src/game/net/ over the engine's net module. OFF leaves it out)
 option(RAC1_NET_LOBBY "the multiplayer: online and split screen (the engine's net module)" ON)
 if(RAC1_NET_LOBBY)
-    list(APPEND RAC_GAME_MODULES net)
+    list(APPEND RAC_GAME_MODULES net world)  # (world: the levels' flags as facts, shared between planets: progress_map.cpp)
 endif()
 # (the profiler's stages, workers, parts and options: R&C1's file, also on the game's include path as <rac_game/...>)
 set(RAC_GAME_PROFILER_ZONES ${CMAKE_CURRENT_SOURCE_DIR}/src/rac_game/profiler_zones.def)
@@ -169,7 +169,8 @@ option(RAC1_MOVIES "Decode the game's movies with libavcodec when found" ON)
 option(RAC1_MOVIES_REQUIRED "Stop the configuration when libavcodec is not found (a package to hand out: its movies must play)" OFF)
 if(RAC1_MOVIES)
     find_package(PkgConfig QUIET)
-    if(PkgConfig_FOUND)
+    # (Windows, an ' in the folder's path (C:/Users/O'Neil): pkg-config does not escape it, and its flags come out empty)
+    if(PkgConfig_FOUND AND NOT (WIN32 AND "${CMAKE_SOURCE_DIR}${CMAKE_CXX_COMPILER}" MATCHES "'"))
         pkg_check_modules(RAC1_AVCODEC QUIET IMPORTED_TARGET libavcodec libavutil)
         # (a Homebrew FFmpeg when the system has no development files for it)
         if(NOT RAC1_AVCODEC_FOUND AND NOT CMAKE_CROSSCOMPILING AND EXISTS "/home/linuxbrew/.linuxbrew/lib/pkgconfig/libavcodec.pc")
@@ -181,6 +182,20 @@ if(RAC1_MOVIES)
         message(STATUS "Movies: libavcodec ${RAC1_AVCODEC_libavcodec_VERSION}")
         add_library(ffmpeg_avcodec INTERFACE)
         target_link_libraries(ffmpeg_avcodec INTERFACE PkgConfig::RAC1_AVCODEC)
+    elseif(WIN32 AND NOT CMAKE_CROSSCOMPILING)
+        # (without pkg-config: FFmpeg's headers and libraries where the compiler looks for its own)
+        find_path(RAC1_AVCODEC_INCLUDE_DIR libavcodec/avcodec.h)
+        find_library(RAC1_AVCODEC_LIBRARY avcodec)
+        find_library(RAC1_AVUTIL_LIBRARY avutil)
+        if(RAC1_AVCODEC_INCLUDE_DIR AND RAC1_AVCODEC_LIBRARY AND RAC1_AVUTIL_LIBRARY)
+            message(STATUS "Movies: libavcodec (${RAC1_AVCODEC_LIBRARY})")
+            set(RAC1_AVCODEC_FOUND 1)
+            add_library(ffmpeg_avcodec INTERFACE)
+            target_include_directories(ffmpeg_avcodec SYSTEM INTERFACE ${RAC1_AVCODEC_INCLUDE_DIR})
+            target_link_libraries(ffmpeg_avcodec INTERFACE ${RAC1_AVCODEC_LIBRARY} ${RAC1_AVUTIL_LIBRARY})
+        else()
+            message(STATUS "Movies: libavcodec not found: the game's movies are skipped")
+        endif()
     elseif(APPLE)
         # (macOS without pkg-config: Homebrew's FFmpeg found by its headers and libraries)
         find_path(RAC1_AVCODEC_INCLUDE_DIR libavcodec/avcodec.h HINTS /opt/homebrew/include /usr/local/include)
@@ -236,6 +251,15 @@ elseif(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/engine/CMakeLists.txt)
 else()
     message(FATAL_ERROR "engine/ (the submodule rac-engine) is empty: git submodule update --init (./setup.sh does it)")
 endif()
+# (the engine's shader text RAC1's renderer splices into its own, OpenGL's and Vulkan's: a C++ string made of the file)
+set(RAC1_ENGINE_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/engine)
+if(RAC_ENGINE_DIR)
+    set(RAC1_ENGINE_ROOT ${RAC_ENGINE_DIR})
+endif()
+set(RAC1_MODEL_LIGHT_GLSL ${RAC1_ENGINE_ROOT}/src/rac/scene/shaders/model_light.glsl)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${RAC1_MODEL_LIGHT_GLSL})
+file(READ ${RAC1_MODEL_LIGHT_GLSL} _rac1_model_light)
+file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/generated_glsl/model_light_glsl.inc CONTENT "R\"GLSL(@_rac1_model_light@)GLSL\"\n" @ONLY)
 if(RAC1_NET_LOBBY AND NOT TARGET rac::net)
     message(FATAL_ERROR "RAC1_NET_LOBBY needs an engine with the module net: -DRAC_ENGINE_DIR=<rac-engine checkout of branch net>")
 endif()
@@ -321,6 +345,11 @@ set_property(CACHE RAC1_VULKAN PROPERTY STRINGS AUTO REQUIRED)
 find_program(RAC1_GLSLC NAMES glslc glslangValidator DOC "the GLSL to SPIR-V compiler for the Vulkan renderer")
 find_package(Python3 COMPONENTS Interpreter QUIET)
 set(RAC1_VK_SHADERS_DIR ${CMAKE_BINARY_DIR}/generated_vk)
+# (the fur's GLSL is in the engine's src/rac/fur/shells.h: the scripts read it from the engine being built)
+set(_rac1_engine_root ${CMAKE_SOURCE_DIR}/engine)
+if(RAC_ENGINE_DIR)
+    set(_rac1_engine_root ${RAC_ENGINE_DIR})
+endif()
 set(RAC1_VK_SHADERS_CPP ${RAC1_VK_SHADERS_DIR}/vk_shaders.cpp)
 if(Python3_Interpreter_FOUND)
     set(_rac1_vk_compiler "")
@@ -336,8 +365,9 @@ if(Python3_Interpreter_FOUND)
     file(CONFIGURE OUTPUT ${RAC1_VK_COMPILER_STAMP} CONTENT "${_rac1_vk_compiler}\n")
     add_custom_command(
         OUTPUT ${RAC1_VK_SHADERS_CPP} ${RAC1_VK_SHADERS_DIR}/runtime/vk/vk_shaders.h
-        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/gen_vk_shaders.py ${RAC1_VK_SHADERS_DIR} "${_rac1_vk_compiler}"
-        DEPENDS ${CMAKE_SOURCE_DIR}/tools/gen_vk_shaders.py ${CMAKE_SOURCE_DIR}/src/game/render/mrp_materials_glsl.inc
+        COMMAND ${CMAKE_COMMAND} -E env RAC_ENGINE_DIR=${_rac1_engine_root} ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/gen_vk_shaders.py ${RAC1_VK_SHADERS_DIR} "${_rac1_vk_compiler}"
+        DEPENDS ${CMAKE_SOURCE_DIR}/tools/gen_vk_shaders.py ${CMAKE_SOURCE_DIR}/src/game/render/mrp_materials_glsl.inc ${_rac1_engine_root}/src/rac/fur/shells.h ${CMAKE_SOURCE_DIR}/src/game/render/mrp_pixel_light_glsl.inc ${RAC1_MODEL_LIGHT_GLSL}
+                ${_rac1_engine_root}/src/rac/look/glsl.h ${_rac1_engine_root}/src/rac/look/look_glsl.py
                 ${RAC1_VK_COMPILER_STAMP}
         COMMENT "Vulkan shaders (tools/gen_vk_shaders.py)"
         VERBATIM)
@@ -395,9 +425,9 @@ if(APPLE)
     set(RAC1_MTL_SHADERS_INC ${RAC1_MTL_SHADERS_DIR}/mtl_shader_sources.inc)
     add_custom_command(
         OUTPUT ${RAC1_MTL_SHADERS_INC} ${RAC1_MTL_SHADERS_DIR}/mtl_shader_table.inc
-        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/gen_metal_shaders.py ${RAC1_MTL_SHADERS_DIR} ${RAC1_GLSLC_ONLY} ${RAC1_SPIRV_CROSS}
+        COMMAND ${CMAKE_COMMAND} -E env RAC_ENGINE_DIR=${_rac1_engine_root} ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/gen_metal_shaders.py ${RAC1_MTL_SHADERS_DIR} ${RAC1_GLSLC_ONLY} ${RAC1_SPIRV_CROSS}
         DEPENDS ${CMAKE_SOURCE_DIR}/tools/gen_metal_shaders.py ${CMAKE_SOURCE_DIR}/tools/gen_vk_shaders.py
-                ${CMAKE_SOURCE_DIR}/src/game/render/mrp_materials_glsl.inc
+                ${CMAKE_SOURCE_DIR}/src/game/render/mrp_materials_glsl.inc ${_rac1_engine_root}/src/rac/fur/shells.h ${CMAKE_SOURCE_DIR}/src/game/render/mrp_pixel_light_glsl.inc ${RAC1_MODEL_LIGHT_GLSL}
         COMMENT "Metal shaders (tools/gen_metal_shaders.py)"
         VERBATIM)
     # (on macOS the Vulkan renderer's code runs on Metal: runtime/mtl/vk_on_metal.mm, compiled in the engine's rac_vk in place
@@ -428,7 +458,7 @@ if(RAC_KNOB_VK_D3D12)
     endif()
     rac_vk_d3d12_shaders(rac1_runtime SCRIPT ${CMAKE_SOURCE_DIR}/tools/gen_d3d12_shaders.py
         DEPENDS ${CMAKE_SOURCE_DIR}/tools/gen_vk_shaders.py ${CMAKE_SOURCE_DIR}/tools/gen_metal_shaders.py
-                ${CMAKE_SOURCE_DIR}/src/game/render/mrp_materials_glsl.inc
+                ${CMAKE_SOURCE_DIR}/src/game/render/mrp_materials_glsl.inc ${_rac1_engine_root}/src/rac/fur/shells.h ${CMAKE_SOURCE_DIR}/src/game/render/mrp_pixel_light_glsl.inc ${RAC1_MODEL_LIGHT_GLSL}
         DXC_HINTS ${CMAKE_SOURCE_DIR}/.toolchain/dxc/bin/x64
         ${_rac1_d3d12_required})
     target_compile_definitions(rac1_runtime PUBLIC RAC1_HAVE_D3D12=1)
@@ -442,6 +472,13 @@ endif()
 option(RAC1_NO_GENERATED "Compile without the generated sources (no disc): libraries only, no executable" OFF)
 
 # ---- src/game/ : the game's code, ported (`// orig: 0xADDR`) ----
+include(cmake/UIAssets.cmake)
+
+# Check embedded font geometry without a window or disc.
+add_executable(rac1-font-test EXCLUDE_FROM_ALL tests/host/font_test.cpp src/ui/atlas.cpp)
+target_include_directories(rac1-font-test PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src ${CMAKE_BINARY_DIR})
+target_link_libraries(rac1-font-test PRIVATE imgui rac::ps2)
+
 add_subdirectory(src/game)
 
 # ---- src/_devtools/ : the debug menu (host code, behind --debug-tools) ----
@@ -476,10 +513,18 @@ if(RAC1_UNIT_TESTS)
     add_executable(quick_tap_test tests/unit/quick_tap_test.cpp)
     target_include_directories(quick_tap_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
     add_test(NAME quick_tap_test COMMAND quick_tap_test)
+    add_executable(graphics_presets_test tests/unit/graphics_presets_test.cpp)
+    target_include_directories(graphics_presets_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    add_test(NAME graphics_presets_test COMMAND graphics_presets_test)
     add_executable(level_cache_test tests/unit/level_cache_test.cpp)
     target_link_libraries(level_cache_test PRIVATE rac1_formats)
     set_target_properties(level_cache_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tests)
     add_test(NAME level_cache_test COMMAND level_cache_test)
+    add_executable(texture_mods_test tests/unit/texture_mods_test.cpp src/game/render/texture_mods.cpp)
+    target_include_directories(texture_mods_test PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src)
+    target_link_libraries(texture_mods_test PRIVATE rac::platform tinygltf_headers)
+    set_target_properties(texture_mods_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tests)
+    add_test(NAME texture_mods_test COMMAND texture_mods_test)
     add_executable(save_r1s_test tests/unit/save_r1s_test.cpp)
     target_link_libraries(save_r1s_test PRIVATE rac1_formats)
     set_target_properties(save_r1s_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tests)
@@ -525,11 +570,21 @@ endif()
 #      formats only, no game), with the host unit tests (RAC1_UNIT_TESTS) ----
 #   ./build/tests/save_system_test [--tmp <folder>] [--card <a copy of the card folder's game directory>]
 if(RAC1_UNIT_TESTS)
+    add_executable(libmc_test tests/unit/libmc_test.cpp src/game/lib/libmc.cpp)
+    target_include_directories(libmc_test PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src)
+    target_link_libraries(libmc_test PRIVATE rac::ps2 rac::verify rac::platform)
+    add_test(NAME libmc_test COMMAND libmc_test)
     add_executable(save_system_test tests/unit/save_system_test.cpp src/game/save/save_system.cpp)
     target_include_directories(save_system_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
     target_link_libraries(save_system_test PRIVATE rac1_formats)
     set_target_properties(save_system_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tests)
     add_test(NAME save_system_test COMMAND save_system_test)
+    if(RAC1_NET_LOBBY AND TARGET rac::net)
+        add_executable(membership_test tests/net/membership.cpp)
+        target_include_directories(membership_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+        target_link_libraries(membership_test PRIVATE rac::net)
+        add_test(NAME membership_test COMMAND membership_test)
+    endif()
 endif()
 
 # ---- tests/host/ : the Controls page's rebinding (host code only, no window: not built by default) ----
@@ -550,7 +605,9 @@ option(RAC1_NEON_TEST "Build the NEON equivalence test (tests/neon: build/vu_neo
 if(RAC1_NEON_TEST)
     enable_testing()
     add_executable(vu_neon_equiv tests/neon/vu_neon_equiv.cpp)
-    target_include_directories(vu_neon_equiv PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src)
+    # (tests/neon/stub first: its rac/ps2/vu_native.h in the engine's place; rac::ps2: its headers' folder and definitions)
+    target_include_directories(vu_neon_equiv BEFORE PRIVATE ${CMAKE_SOURCE_DIR}/tests/neon/stub ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src)
+    target_link_libraries(vu_neon_equiv PRIVATE rac::ps2)
     if(NOT MSVC)
         target_compile_options(vu_neon_equiv PRIVATE -ffp-contract=off)
     endif()
@@ -566,6 +623,7 @@ if(RAC1_FP_TEST)
     enable_testing()
     add_executable(fp_raw_equiv tests/fp/fp_raw_equiv.cpp)
     target_include_directories(fp_raw_equiv PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src)
+    target_link_libraries(fp_raw_equiv PRIVATE rac::ps2)
     add_test(NAME fp_raw_equiv COMMAND fp_raw_equiv 0.1)
 endif()
 
@@ -575,6 +633,12 @@ find_program(RAC1_TEST_PYTHON NAMES python3 python)
 if(RAC1_TEST_PYTHON)
     enable_testing()
     add_test(NAME bundled_mods COMMAND ${RAC1_TEST_PYTHON} ${CMAKE_SOURCE_DIR}/tools/bundled_mods.py --check)
+    # tools/setup.py's own tests (tests/setup/): no disc, no network
+    file(GLOB RAC1_SETUP_TESTS RELATIVE ${CMAKE_SOURCE_DIR}/tests/setup ${CMAKE_SOURCE_DIR}/tests/setup/test_*.py)
+    foreach(test IN LISTS RAC1_SETUP_TESTS)
+        get_filename_component(name ${test} NAME_WE)
+        add_test(NAME setup_${name} COMMAND ${RAC1_TEST_PYTHON} ${CMAKE_SOURCE_DIR}/tests/setup/${test})
+    endforeach()
 endif()
 
 # ---- src/setup/ : setup & asset extraction ----
@@ -655,6 +719,10 @@ add_custom_target(rac1_version
     BYPRODUCTS "${RAC1_VERSION_H}"
     VERBATIM)
 add_dependencies(rac1-native rac1_version)
+if(TARGET rac1_mp AND RAC1_NET_LOBBY)
+    add_dependencies(rac1_mp rac1_version)
+    target_include_directories(rac1_mp PRIVATE "${CMAKE_BINARY_DIR}/version")
+endif()
 target_include_directories(rac1-native PRIVATE "${CMAKE_BINARY_DIR}/version")
 if(RAC1_DEVTOOLS)
     target_link_libraries(rac1-native PRIVATE rac1_devtools)
@@ -678,6 +746,16 @@ if(WIN32 AND NOT RAC1_NO_GENERATED)
             COMMAND "${CMAKE_COMMAND}" "-DEXE=$<TARGET_FILE:rac1-native>" "-DSEARCH_DIR=${RAC1_COMPILER_BIN}"
                     "-DOBJDUMP=${CMAKE_OBJDUMP}" -P "${CMAKE_SOURCE_DIR}/cmake/copy_runtime_dlls.cmake"
             VERBATIM)
+    endif()
+    # the same copy and check on its own, every time it is asked for (tools/setup.py, after the build): a POST_BUILD step
+    # that failed after the link (a DLL held by an antivirus) leaves a program the next build takes as up to date, and
+    # that closes at its start without its DLLs (#251). A static program: only the check.
+    if(CMAKE_OBJDUMP)
+        add_custom_target(rac1-runtime-dlls
+            COMMAND "${CMAKE_COMMAND}" "-DEXE=$<TARGET_FILE:rac1-native>" "-DSEARCH_DIR=${RAC1_COMPILER_BIN}"
+                    "-DOBJDUMP=${CMAKE_OBJDUMP}" -P "${CMAKE_SOURCE_DIR}/cmake/copy_runtime_dlls.cmake"
+            VERBATIM)
+        add_dependencies(rac1-runtime-dlls rac1-native)
     endif()
 endif()
 

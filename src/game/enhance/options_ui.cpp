@@ -4,12 +4,14 @@
 #include <game/enhance/options_ui.hpp>
 #include <game/enhance/ee_text.h>  // (the menus' strings as the PS2's bytes)
 #include <host/menu_pointer.h>
+#include <ui/atlas.h>
 #include <game/enhance/advanced.h>
 #include <game/enhance/controls.h>
 #include <game/enhance/graphics.h>
 #include <game/enhance/language.h>
 #include <game/enhance/bug_fixes.h>
 #include <game/enhance/mods_menu.h>
+#include <game/enhance/skins_menu.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
@@ -22,6 +24,7 @@
 namespace rac1 {
 uint32_t exit_menu_page();
 int32_t mp_menu_entry_text();  // (mp_menu.cpp)
+void menu_model_box(uint32_t w, int32_t x, int32_t y, int32_t bw, int32_t bh);  // (pause_menu_draw.cpp)
 }
 
 namespace rac1::options_ui {
@@ -56,8 +59,10 @@ struct Entry {
     int index, icon;
 };
 // Multiplayer's icon came last, its tile stands before the game's own entries.
+// Skins' came after it, and stands after Gameplay.
+constexpr int skins_icon = 22;
 constexpr int order(int icon) {
-    return icon == 21 ? 31 : icon * 2;
+    return icon == 21 ? 31 : icon == skins_icon ? 13 : icon * 2;
 }
 struct Grid {
     Entry entries[max_entries]{};
@@ -91,6 +96,8 @@ struct Grid {
                 icon = 14;
             else if (target == mods_page())
                 icon = 15;
+            else if (id == skins_title_text())
+                icon = skins_icon;
             if (ovl_reloc_level() != OVL_FRONT) {
                 if (target == OV(0x001b5308)) icon = 16;  // Subtitles
                 if (target == OV(0x001b4bc0)) icon = 17;  // HelpDesk
@@ -158,7 +165,7 @@ int rows(int section) {
         case buttons:
             return 20;
         case 3:
-            return 4;
+            return 5;
         default:
             return setting(9) < 0 ? 1 : 2;
     }
@@ -333,7 +340,7 @@ void resize(int w, int h) {
 // approach to a grid, fan the last projected boxes out to the new locations.
 // The reverse transition converges before handing back to the original path.
 static bool custom(uint32_t page) {
-    return page && (page == options() || page == controls_page() || graphics_values_page(page));
+    return page && ((page == options() && grid()) || page == controls_page() || graphics_values_page(page));
 }
 static int transition(uint32_t ms) {
     if (lw(ms) != 1 || lwu(ms + 4)) return 0;
@@ -463,8 +470,12 @@ Layout layout(uint32_t page, int section) {
         const auto w = lwu(page + 0x40);
         int n = w && lwu(w + 0x34) ? Grid(w).count : 0;
         // Front end builds its list at focus-in, after the flight.
-        if (n < 5) n = 9 + (mods_page() != 0);
+        if (n < 5) n = 9 + (mods_page() != 0) + (skins_page() != 0);
         for (int i = 0; i < n; ++i) out.add(tile(i, n, extra));
+    } else if (page == skins_page() && skins_preview()) {
+        out.add(skin_card(extra));
+        out.add(value_help(extra));
+        out.add(skin_model(extra));
     } else if (graphics_values_page(page)) {
         out.add(value_list(extra));
         out.add(value_help(extra));
@@ -513,6 +524,7 @@ void panel(Box b, bool flash = false) {
 void icon(int id, int x, int y, bool focus, int scale = 1) {
     if (id < 0 || id >= int(sizeof(masks) / sizeof(*masks))) return;
     const uint32_t color = ink(focus);
+    bool first = true;
     for (int j = 0; j < 16; ++j) {
         int mask = masks[id][j];
         for (int i = 0; i < 16;) {
@@ -522,7 +534,10 @@ void icon(int id, int x, int y, bool focus, int scale = 1) {
             }
             int start = i++;
             while (i < 16 && (mask & (1 << i))) ++i;
-            rect(x + (start - 8) * scale, y + (j - 8) * scale, (i - start) * scale, scale, color);
+            const int left = x + (start - 8) * scale, top = y + yoffset + (j - 8) * scale;
+            const auto note = first ? ui_atlas::first(id, start, j) : ui_atlas::continuation;
+            gs_flat_rect(left, top, left + (i - start) * scale, top + scale, ui_atlas::ink(color, note), 0);
+            first = false;
         }
     }
 }
@@ -633,7 +648,7 @@ void dialog(uint32_t page) {
         : tr("Overwrite save", "Ecraser la sauvegarde", "Spielstand ersetzen", "Sobrescribir", "Sovrascrivi");
     const char* message = close ? tr("Close the game?", "Fermer le jeu ?", "Spiel schliessen?", "Cerrar el juego?", "Chiudere il gioco?")
         : quit ? tr("Return to the main menu?", "Revenir au menu principal ?", "Zum Hauptmenue zurueckkehren?", "Volver al menu principal?", "Tornare al menu principale?")
-        : tr("Overwrite this saved game?", "Ecraser cette sauvegarde ?", "Diesen Spielstand ueberschreiben?", "Sobrescribir esta partida?", "Sovrascrivere questo salvataggio?");
+        : tr("Overwrite this saved game?", "\x88" "craser cette sauvegarde ?", "Diesen Spielstand \xa7" "berschreiben?", "Sobrescribir esta partida?", "Sovrascrivere questo salvataggio?");
     panel({60, 109, 392, 48});
     text(256, 133, 308, title, false, true);
     panel({60, 160, 392, 78});
@@ -657,12 +672,15 @@ void values(uint32_t page) {
     if (view.total == 1 && n == 1) {
         // Original graphics hides the individual effects. Keep the one remaining
         // switch centred, with the same icon as its Options tile.
-        const Box card{118 - extra, 104, 276 + 2 * extra, 142};
+        // The Skins page's one row is the same card, Ratchet beside it.
+        const bool skins = page == skins_page();
+        const Box card = skins ? list : Box{118 - extra, 104, 276 + 2 * extra, 142};
+        const int middle = card.x + card.w / 2;
         panel(card, true);
-        icon(3, 256, 150, false, 4);
-        text(256, 208, card.w - 60, view.lines.front().value, true, true);
-        text(card.x + 20, 208, 18, "<", true);
-        text(card.x + card.w - 20, 208, 18, ">", true);
+        icon(skins ? skins_icon : 3, middle, card.y + (skins ? 78 : 46), false, 4);
+        text(middle, card.y + (skins ? 157 : 104), card.w - 60, view.lines.front().value, true, true);
+        text(card.x + 20, card.y + (skins ? 157 : 104), 18, "<", true);
+        text(card.x + card.w - 20, card.y + (skins ? 157 : 104), 18, ">", true);
         pointer_item(view.widget, 0, card);
         pointer_item(view.widget, 0, {card.x, card.y, card.w / 2, card.h}, left);
         return;
@@ -921,8 +939,15 @@ bool draw(uint32_t ms) {
     yoffset = (lw(0x13e504) - 416) / 2;
     sub_002a0ba8(0x47, 0x2004b);
     sub_002a0ba8(0x42, 0x8000000044ull);
-    texture_block_begin(0);
     uint32_t p = lwu(ms + 4);
+    if (const uint32_t w = skins_preview(); w && p == skins_page()) {  // (Ratchet, in the menu mobys' own pass)
+        const Box b = skin_model(extra);
+        panel(b);
+        menu_model_box(w, b.x + 4, b.y + yoffset + 4, b.w - 8, b.h - 8);
+        sub_002a0ba8(0x47, 0x2004b);
+        sub_002a0ba8(0x42, 0x8000000044ull);
+    }
+    texture_block_begin(0);
     int phase = transition(ms), left = lw(ms + 0x14);
     if (phase) {
         uint32_t source = lwu(ms + 0xd0), target = lwu(ms + 8);

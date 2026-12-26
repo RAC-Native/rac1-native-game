@@ -230,7 +230,7 @@ right_stick_left = pad:-rightx, mouse:-x, key:j
   `mouse:+x` / `-x` / `+y` / `-y`, `mouse:wheelup` / `mouse:wheeldown`, `pad:<SDL button name>`,
   `pad:+<axis>` / `-<axis>`.
 - Settings: `mouse_sensitivity`, `aim_sensitivity` (Direct, while aiming: a factor of the mouse's),
-  `mouse_mode` (`direct` or `stick`), `mouse_look`, `invert_look_y`.
+  `mouse_mode` (`direct` or `stick`), `mouse_look`, `menu_mouse` (the pointer in the menus, [menu-mouse.md](menu-mouse.md)), `invert_look_y`.
 - The two PC actions: `next_item`, `prev_item`.
 - `#` starts a comment. Unknown lines are reported and ignored.
 
