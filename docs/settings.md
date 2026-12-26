@@ -63,11 +63,11 @@ row changes only what the host draws, never the game's state.
 | Display Mode | Window, Fullscreen | Window |
 | Monitor | the connected monitors by name (DP-1, HDMI-A-1, ...) | the first one |
 | Window Size | 640x480 (the original's) to 3840x2160 (16 sizes, 4:3 and 16:9 among them) | 960x720 |
-| V-Sync | Off, On | On |
-| Frame Rate Cap | 30, 60, 120, 144, 240, Unlimited | 60 |
-| Render Resolution | x0.50 to x2.00 of the window's, in steps of 0.25 | x1.00 |
 | Aspect Ratio | 4:3 Original, 16:9, Fill Screen | 4:3 Original |
 | Fit to Screen | Black Bars, Stretch | Black Bars |
+| Render Resolution | Original (the PS2's 448 lines), x0.50 to x2.00 of the picture's on the window, in steps of 0.25; the pixels it gives beside it: `x1.50 (2160x1620)` | x1.00 |
+| V-Sync | Off, On | On |
+| Frame Rate Cap | 30, 60, 120, 144, 240, Unlimited | 60 |
 | HUD | 4:3 Original, 16:9, 21:9, 32:9, Fit Screen | 4:3 Original |
 | Field of View | x0.75 to x1.50 of the original's | x1.00 |
 | Level of Detail | Original, Low, Medium, High, Maximum | Original |
@@ -105,7 +105,8 @@ row changes only what the host draws, never the game's state.
   monitor's name, not by its place in the list, because that order is not fixed; a monitor that is
   not connected when the game starts falls back to the first one. Two monitors with the same name
   are told apart by their place on the desktop: "Generic PnP Monitor (at 1920,0)".
-- **Render Resolution** scales the 3D; the HUD stays at the window's resolution.
+- **Render Resolution** scales the 3D; the HUD stays at the window's resolution. The resolution's rows, their order, values and words are the same in
+  every game (the engine's docs/options-menu.md, "The resolution"). `render_scale` in graphics_options.txt is the percent, 0 for Original.
 - **Aspect Ratio** Fill Screen widens the 3D to the window's shape without changing what the game
   sees; **Fit to Screen** applies when the chosen shape is not the window's. See
   [Rendering](rendering.md#widescreen-and-render-scale). 16:9 is not offered on a 16:9 screen, where it

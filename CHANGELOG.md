@@ -24,6 +24,8 @@ What changed in each release. Releases are source only: you build the game with 
   enemies from other planets, or a challenge on the hoverboard or as Giant Clank, plays on alone until it ends. For mod makers: `sync_declare`, SDK ABI 21 (docs/sdk.md).
 
 ### Graphics
+- **Render Resolution, the same in every game** (Options > Display). A new value, Original, draws the 3D at the PS2's own 448 lines;
+  the row shows the pixels each value gives, and comes after Window Size, Aspect Ratio and Fit to Screen. What you had chosen stays.
 - **Dynamic Shadows: Full**: with Per-Pixel Lighting, objects cast shadows from the lamps too, and characters receive them, so a
   lamp's light no longer goes through walls and furniture. On in the preset High. In split screen it acts as On (#238, #256).
 - **Metal and paint on the wrench, the weapons and the gadgets**: with Per-Pixel Lighting, their steel mirrors the sky and the ground,

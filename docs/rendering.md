@@ -682,7 +682,7 @@ the reticles on the 4:3 frame. Nothing changes in a 4:3 view.
 
 ### Render scale
 
-Options > Display > Render Resolution, 50 % to 200 %: the MRP's 3D (the world, the sky, the mobys, the
+Options > Display > Render Resolution, 50 % to 200 %, or Original, the PS2's 448 lines: the MRP's 3D (the world, the sky, the mobys, the
 drop shadows, the ambient occlusion, the sun rays and the ambient particles) is drawn into an off-screen
 buffer at that fraction of the window's resolution, then put on the window, its colour scaled
 (linear) and its depth copied (nearest); the effects and the 2D are then drawn at the window's
