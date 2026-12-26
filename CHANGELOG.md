@@ -8,6 +8,8 @@ What changed in each release. Releases are source only: you build the game with 
 ### Mods
 - **A mod can borrow a texture from another Ratchet & Clank game** you have installed: it is read from your own disc of that game, and the mod
   holds no picture. Without that game, Options > Mods says what the mod needs.
+- **The worlds inside a mod's level** (Daino's Arena's Kalebo III) have that planet's own paths, cameras and rails: where the mod's
+  level was played before anything had read the planet's, they were the mod's. Put right by itself at the next start.
 
 ### Multiplayer
 - **Duels**: `/duel` in the chat asks the players in your world for a fight; whoever accepts can be hurt by the others' weapons.
@@ -22,6 +24,8 @@ What changed in each release. Releases are source only: you build the game with 
   challenges too, goes to each player that joins and is compared while you play. A player whose version cannot do it is removed
   there, and the host is told why. In Shared the session's host needs this version too. Who joins during a wave with
   enemies from other planets, or a challenge on the hoverboard or as Giant Clank, plays on alone until it ends. For mod makers: `sync_declare`, SDK ABI 21 (docs/sdk.md).
+- **Joining a player in Daino's Arena** no longer fails over and over when one of you had never played there before, or had broken
+  crates there that the other had not.
 
 ### Graphics
 - **Dynamic Shadows: Full**: with Per-Pixel Lighting, objects cast shadows from the lamps too, and characters receive them, so a

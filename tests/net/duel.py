@@ -10,6 +10,7 @@ import filecmp
 import os
 from pathlib import Path
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -259,13 +260,48 @@ def arena(args, name, mode):
     return logs, have(logs, "player 2 placed:", "[duel] phase 4 winner 1 score 5 0")
 
 
+def fresh_assets(assets, to):
+    """`assets` through links, as a machine that never played there has them: without the planets' level data the game makes (pool/leveldata)."""
+    shutil.rmtree(to, ignore_errors=True)
+    here, out = assets, to
+    for deeper in ("generated", "pool", None):
+        out.mkdir(parents=True)
+        for f in here.iterdir():
+            if f.name not in (deeper, "leveldata" if deeper is None else None):
+                (out / f.name).symlink_to(f.resolve())
+        if deeper:
+            here, out = here / deeper, out / deeper
+    return to
+
+
+def arena_join(args, name, mode):
+    """Two machines that do not have the same behind them meet in the Arena: "fresh": the guest never played there; "crates-host",
+    "crates-guest": that one's save keeps every crate of the Arena broken (level 16's killed-for-good bits, 0x14c190 + 16 * 0x100)."""
+    assert args.mods, "--mods required"
+    options = [dict(GOTO="night-arena@100"), dict(GOTO="night-arena@100")]
+    if "fresh" in name:
+        options[1]["ASSETS"] = fresh_assets(args.assets, args.root / f"{name}-{mode}" / "assets")
+    else:
+        options["guest" in name]["POKE8"] = ",".join(f"90:{0x14d190 + k:#x}=0xff" for k in range(256))
+    logs = run(args, name, mode, options, dict(MODS=1, MOD_CODE=1, MODS_DIR=args.mods.resolve(strict=True)), end=6000)
+    bad = have(logs[1:], "the level mod's state taken:")
+    bad += [f"peer{i}: {line[:160]}" for i, log in enumerate(logs) for line in log.splitlines() if "does not fit" in line]
+    if "crates" in name:
+        kept = [re.findall(r"the arrival: (\d+) placed objects kept", log)[:1] for log in logs]
+        print("    placed objects kept at the arrival:", kept)
+        if kept[0] == kept[1]:
+            bad.append("both machines placed the same objects: nothing tried")
+    return logs, bad
+
+
 # (cases whose machines rightly tell different things: judged by the case itself)
 APART = ("quit-host", "quit-guest", "third", "resync")
 CASES = {**{n: invite for n in ("ask-host", "ask-guest", "ask-host-declined", "ask-guest-declined", "ask-host-none", "ask-guest-none")},
          "alone": alone, **{n: weapon for n in WEAPONS}, "score-host": score, "score-guest": score, "falls": falls, "draw": falls,
          "both-down": both_down, "both-down-die": both_down, "again-host": again, "again-guest": again, "quit-host": quits, "quit-guest": quits,
          "third": third, "resync": resync, "no-duel": no_duel,
-         **{n: arena for n in ("arena", "arena-far", "arena-challenge")}}
+         **{n: arena for n in ("arena", "arena-far", "arena-challenge")},
+         **{n: arena_join for n in ("arena-fresh", "arena-crates-host", "arena-crates-guest")}}
 
 
 def main():
