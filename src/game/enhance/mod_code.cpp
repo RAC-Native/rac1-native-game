@@ -70,6 +70,7 @@
 static_assert(offsetof(rac1_api, path_find) == offsetof(rac1_api, rail_find) + 16 * sizeof(void (*)(void)), "ABI 7's room is 16 entries");
 
 namespace rac1 {
+extern bool g_menu_room;  // pause_menu.cpp: the menu under way is a room's player's own (room_menu.h)
 
 bool g_mod_code_any = false;
 bool g_mod_code_objects = false;
@@ -2436,9 +2437,10 @@ void mod_code_frame() {
     if (g_sdk.on) sdk_publish();
 }
 
-// orig: (none) — enhancement (mod_code.h)
+// orig: (none) — enhancement (mod_code.h). Not for a player's own menu over the network (g_menu_room, room_menu.cpp): it reads
+// this machine's pad in its own copy of the memory. Kept here, that pad parted the level mod's state from the other machines'
 void mod_code_pad_before(uint32_t pad) {
-    if (pad != PAD || !g_pad_masked) return;
+    if (pad != PAD || g_menu_room || !g_pad_masked) return;
     // (the edges of the next read from the real buttons: the previous held sets as the pad gave them)
     sw(PAD + 0x348, g_pad_real_348);
     sw(PAD + 0x1b0, g_pad_real_1b0);
@@ -2447,7 +2449,7 @@ void mod_code_pad_before(uint32_t pad) {
 
 // orig: (none) — enhancement (mod_code.h)
 void mod_code_pad_after(uint32_t pad) {
-    if (pad != PAD) return;
+    if (pad != PAD || g_menu_room) return;
     g_pad_seen = true;
     g_pad_held = lwu(PAD + 0x1b0);
     g_pad_pressed = lwu(PAD + 0x1c4);

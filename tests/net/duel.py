@@ -268,6 +268,15 @@ def arena(args, name, mode):
     return logs, have(logs, "player 2 placed:", "[duel] phase 4 winner 1 score 5 0")
 
 
+def arena_menu(args, name, mode):
+    """The guest's own pause menu in the Arena, its buttons pressed over several of the hash's ticks (60): the mods keep the session's pad."""
+    assert args.mods, "--mods required"
+    presses = ["3600+4:st"] + [f"{t}+20:d" for t in range(3660, 4000, 40)] + ["4060+4:st"]
+    logs = run(args, name, mode, [dict(GOTO="night-arena@100"), dict(GOTO="night-arena@100", SIM_EXTRA=";".join(presses))],
+               dict(MODS=1, MOD_CODE=1, MODS_DIR=args.mods.resolve(strict=True)), end=6000)
+    return logs, have(logs[1:], "own pause menu opened", "'s menu closed")
+
+
 def fly(args, name, mode):
     """The ship's own map, by simulated pads: from Novalis to the Arena, whose base level (16) the save has not unlocked. "guest":
     player 2 chooses it; "nomod": the other machine has no mods on, so
@@ -346,7 +355,8 @@ CASES = {**{n: invite for n in ("ask-host", "ask-guest", "ask-host-declined", "a
          "third": third, "resync": resync, "no-duel": no_duel,
          **{n: arena for n in ("arena", "arena-far", "arena-challenge")},
          **{n: fly for n in ("fly-arena-host", "fly-arena-guest", "fly-arena-nomod", "fly-arena-off")},
-         **{n: arena_join for n in ("arena-fresh", "arena-late", "arena-crates-host", "arena-crates-guest")}}
+         **{n: arena_join for n in ("arena-fresh", "arena-late", "arena-crates-host", "arena-crates-guest")},
+         "arena-menu": arena_menu}
 
 
 def main():
