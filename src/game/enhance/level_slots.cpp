@@ -458,6 +458,33 @@ int32_t level_slots_choose_id(const std::string& id) {
 }
 
 // orig: (none) — enhancement (level_slots.h)
+void level_slots_choose_own() { g_s.pending = g_s.pending_from = -1; }  // (the redirect stays until that level's header is read)
+
+namespace {
+// FNV-1a of a level.id, never 0
+uint32_t key_of(const std::string& id) {
+    uint32_t h = 0x811c9dc5u;
+    for (const char c : id) h = (h ^ static_cast<uint8_t>(c)) * 0x01000193u;
+    return h != 0 ? h : 1;
+}
+}  // namespace
+
+// orig: (none) — enhancement (level_slots.h)
+uint32_t level_slots_current_key() {
+    const int slot = level_slots_on() ? level_slot_current() : -1;
+    const ModInfo* m = slot >= 0 ? slot_mod(slot) : nullptr;
+    return m != nullptr ? key_of(m->level_id) : 0;
+}
+
+// orig: (none) — enhancement (level_slots.h)
+std::string level_slots_id_of_key(uint32_t key) {
+    if (key == 0 || !level_slots_on()) return "";
+    for (const ModInfo* m : mods_levels())
+        if (key_of(m->level_id) == key) return m->level_id;
+    return "";
+}
+
+// orig: (none) — enhancement (level_slots.h)
 void level_slots_header_read(int32_t level) {
     if (!level_slots_on()) return;
     const int slot = g_s.pending;

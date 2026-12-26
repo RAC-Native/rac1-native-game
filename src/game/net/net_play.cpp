@@ -35,6 +35,7 @@
 #include <game/ovl/ovl.h>  // (g_host_pad_packet)
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/frame_stages.h>
+#include <host/level_slots.h>  // (a level mod's level: level_slots_current_key)
 #include <game/boot/front_end.h>  // (boot_active, boot_skip_to: a guest on the title goes to the host's level)
 #include <game/lib/libcdvd.h>
 #include <game/ovl/cutscene.h>      // (level_exit_to)
@@ -156,6 +157,9 @@ enum : uint32_t {
     kMsgFixOffer,  // guest -> host, as its play starts: u32 the session fixes this build has (bit i: kSessionFixes[i])
     kMsgFixes,     // the play's lead -> each member that offered: u32 the tick, u32 the fixes the play runs from that tick on
     kMsgFixTable,  // free mode, the session's host -> each guest: u8 a member, u32 its offer (the host's own too)
+    // the level mod's level a machine is on (after 0.9.2's types; kMsgProbe's and kMsgRetry's readers take no longer
+    // message, so it goes in one of its own):
+    kMsgLevelMod,  // before a guest's kMsgProbe, and before the lead's kMsgRetry or kMsgRefuse: u32 level_slots_current_key()
 };
 constexpr uint16_t kProfileAction = 0x105, kRulesAction = 0x106;
 struct RoomEvent : ProgressEvent {
@@ -422,6 +426,7 @@ std::atomic<int> g_end_reason{-1};        // (net_play_end_reason)
 // Play: the session that was refused is gone by the time the guest is there. RAC1_NET_TRAVEL=0: off (told to go first)
 struct Travel {
     int32_t level = -1;                 // the level to go to; -1 none
+    uint32_t mod = 0;                   // ... a level mod's on that base level (level_slots_current_key), 0 the game's own
     bool asked = false;                 // its change asked (the boot's skip or the game's level change): the load under way
     uint32_t quiet = 0;                 // game frames in a row on that level, in play and quiet
     bool rejoin = false;                // a drop-in refusal: the lobby joins again once there (net_play_travel_done)
@@ -432,7 +437,8 @@ bool travel_on() {
     const char* v = std::getenv("RAC1_NET_TRAVEL");
     return v == nullptr || std::strcmp(v, "0") != 0;
 }
-bool travel_to(int32_t level);  // (below, with transfer_quiet)
+bool travel_to(int32_t level, uint32_t mod = 0);  // (below, with transfer_quiet)
+std::map<uint8_t, uint32_t> g_level_mods;  // (each member's last kMsgLevelMod; none: a build before it)
 
 void chat_hist_take_locked();  // (the chat's history, below)
 // ---- the session's language (Daino 22/12: machines of different languages play together) ----
@@ -1149,6 +1155,31 @@ void parts_compare(uint8_t member, const std::vector<uint8_t>& d, bool reply) {
 
 void enter_playing();
 uint32_t planet() { return boot_active() ? kTitleLevel : ee_read<uint32_t>(kLevelWord); }
+// a directory entry's level mod's level (info[2..5]; 0: the game's own, or a build before it)
+uint32_t presence_mod(const PresenceEntry& x) {
+    uint32_t key = 0;
+    if (x.info.size() >= 6) get_le_into(key, x.info.data() + 2);
+    return key;
+}
+// the level mod's level this machine is on (0: the game's own, or the title)
+uint32_t planet_mod() { return boot_active() ? 0 : level_slots_current_key(); }
+bool send_level_mod(uint8_t to) {
+    const uint32_t key = planet_mod();
+    uint8_t body[4];
+    put_le(body, key);
+    return reliable(to, kMsgLevelMod, body, sizeof body);
+}
+// the level mod's level member `m` said it is on; 0 when it said none (the game's own level, or a build before kMsgLevelMod)
+uint32_t level_mod_of(uint8_t m) {
+    const auto it = g_level_mods.find(m);
+    return it != g_level_mods.end() ? it->second : 0;
+}
+// the lead on a level mod's level names one this machine does not have on: said, and the play ends here
+bool level_mod_missing(uint32_t mod) {
+    if (mod == 0 || !level_slots_id_of_key(mod).empty()) return false;
+    fail("the host is on a level mod's level that is not on here");
+    return true;
+}
 
 void begin_transfer(uint32_t tick) {
     tx = {};
@@ -1377,8 +1408,16 @@ bool transfer_message(const SessionEvent& e) {
         const auto level = r.u32();
         if (!nonce || !r.ok() || r.left() || g.session->roster().of_member(from).empty()) return true;
         const bool no_relay = g.room && !g.session->is_host() && from != kHostMember && !g.session->can_relay_block();
+        // (a build that names no level mod would be sent to the base level, the game's own, and ask from there for ever)
+        if (planet_mod() != 0 && g_level_mods.count(from) == 0 && g.session->is_host() && !g.room) {
+            std::printf("[net] member %u removed: this game is on a level mod's level, its version cannot go there\n", static_cast<unsigned>(from));
+            std::fflush(stdout);
+            g.session->kick(from);
+            return true;
+        }
         if (!g.lockstep || !lead() || !links.lease || links.issued == 65535 || no_relay ||
-            level != planet() || !g.room_end_why.empty()) {
+            level != planet() || level_mod_of(from) != planet_mod() || !g.room_end_why.empty()) {
+            send_level_mod(from);
             reply(from, kMsgRetry, nonce, planet());
             return true;
         }
@@ -1398,7 +1437,12 @@ bool transfer_message(const SessionEvent& e) {
         if (e.type == kMsgRetry || value != binding(g.session->member()) || !generation || now_us() > links.probe_expiry) {
             if (g.room) room_end("room offer expired");
             else {
-                if (e.type == kMsgRetry && value != planet()) travel_to(static_cast<int32_t>(value));
+                if (e.type == kMsgRetry) {
+                    const uint32_t mod = level_mod_of(from);
+                    if (level_mod_missing(mod)) return true;
+                    // (a lead before kMsgLevelMod says none: only the number counts, as it did)
+                    if (value != planet() || (g_level_mods.count(from) != 0 && mod != planet_mod())) travel_to(static_cast<int32_t>(value), mod);
+                }
                 g.phase = Phase::kGuestSend;
                 g.send_after = g.game_frame + 30;
             }
@@ -1522,6 +1566,10 @@ void on_event(SessionEvent e) {
                 if (g.lockstep->generation(e.member) != id) break;
                 e.data.erase(e.data.begin(), e.data.begin() + 8);
             }
+            if (e.type == kMsgLevelMod) {
+                if (e.data.size() >= 4) g_level_mods[e.member] = Reader(e.data.data(), e.data.size()).u32();
+                break;
+            }
             if (transfer_message(e)) break;
             if (g.room != 0 && from_lead(e)) g.room_heard = now_us();
             if (e.type == kMsgRules && online::session && g.free_mode && !online::host &&
@@ -1643,7 +1691,9 @@ void on_event(SessionEvent e) {
                     room_end("refused by the room's host");
                     break;
                 }
-                if (travel_to(static_cast<int32_t>(level))) {  // (U2: this session left, the lobby joins again once there)
+                const uint32_t mod = level_mod_of(e.member);
+                if (level_mod_missing(mod)) break;
+                if (travel_to(static_cast<int32_t>(level), mod)) {  // (U2: this session left, the lobby joins again once there)
                     g_travel.rejoin = true;
                     g_scene_skip_hook = net_play_travelling;
                     g.leave_now = true;
@@ -1659,6 +1709,7 @@ void on_event(SessionEvent e) {
             break;
         case SessionEvent::Kind::kMemberJoined:
             g_fix_offers.erase(e.member);  // (a new machine: only what it offers itself counts)
+            g_level_mods.erase(e.member);
             if (tx.barrier.id) {
                 std::printf("[net] member %u connected during transfer %llu\n", e.member, static_cast<unsigned long long>(tx.barrier.id));
                 std::fflush(stdout);
@@ -1667,6 +1718,7 @@ void on_event(SessionEvent e) {
             break;
         case SessionEvent::Kind::kMemberLeft:
             g_fix_offers.erase(e.member);  // (its number may come back as another machine's, with its own offer or none)
+            g_level_mods.erase(e.member);
             g.message = "member " + std::to_string(e.member) + " left (its players now idle)";
             std::printf("[net] game frame %llu: member %u left (%s%s%s)\n", g.game_frame, static_cast<unsigned>(e.member),
                         reason_name(e.reason), e.detail.empty() ? "" : ": ", e.detail.c_str());
@@ -2068,7 +2120,7 @@ void guest_send_hashes() {
         Bytes probe;
         append_le(probe, links.nonce);
         append_le(probe, level);
-        if (!reliable(lead_member(), kMsgProbe, probe.data(), probe.size())) return fail("room probe failed");
+        if (!send_level_mod(lead_member()) || !reliable(lead_member(), kMsgProbe, probe.data(), probe.size())) return fail("room probe failed");
     } else if (!block(lead_member(), kMsgHashes, request.data(), request.size())) return fail("repair request failed");
     {
         g.phase = Phase::kGuestWait;
@@ -2211,9 +2263,16 @@ void travel_step(unsigned long long game_frame) {
     if (g_travel.level < 0 || ee_thread_suspended()) return;
     g_travel.frame = game_frame;
     const int32_t level = g_travel.level;
+    // (a level mod's level: chosen before the change, as the ship's row and RAC1_GOTO do, or its base level loads; the game's own
+    // chosen too, or a machine on a level mod's level going to that level's base would load the mod's again)
+    const auto choose = [] {
+        if (g_travel.mod != 0) level_slots_choose_id(level_slots_id_of_key(g_travel.mod));
+        else level_slots_choose_own();
+    };
     if (boot_active()) {
         if (!g_travel.asked) {
             g_travel.asked = true;
+            choose();
             boot_skip_to(level);
             std::printf("[net] game frame %llu: from the title to the host's level %d\n", game_frame, level);
             std::fflush(stdout);
@@ -2221,7 +2280,7 @@ void travel_step(unsigned long long game_frame) {
         return;
     }
     const bool left = ee_read<int32_t>(ovl_xlate_data(0x0015f570u)) != 0;  // (the level left: its exit under way)
-    if (ee_read<int32_t>(kLevelWord) == level && !left) {
+    if (ee_read<int32_t>(kLevelWord) == level && planet_mod() == g_travel.mod && !left) {
         g_travel.quiet = transfer_quiet() ? g_travel.quiet + 1 : 0;
         if (g_travel.quiet == kTravelQuietFrames) {
             std::printf("[net] game frame %llu: on the host's level %d, quiet\n", game_frame, level);
@@ -2234,14 +2293,16 @@ void travel_step(unsigned long long game_frame) {
     g_travel.asked = true;
     std::printf("[net] game frame %llu: going to the host's level %d (from %d)\n", game_frame, level, ee_read<int32_t>(kLevelWord));
     std::fflush(stdout);
+    choose();
     level_change_request(0, level);
     level_exit_to(level);
 }
 bool travel_there() { return g_travel.level >= 0 && g_travel.quiet >= kTravelQuietFrames; }
-// a host's answer naming its level: go there (true), or not (travel off, or no such level: the title screen's too)
-bool travel_to(int32_t level) {
+// a host's answer naming its level: go there (true), or not (travel off, or no such level: the title screen's too). `mod`: a level
+// mod's level on it (level_slots_current_key), 0 the game's own
+bool travel_to(int32_t level, uint32_t mod) {
     if (!travel_on() || !membership::level_exists(level)) return false;
-    if (g_travel.level != level) g_travel = Travel{level};
+    if (g_travel.level != level || g_travel.mod != mod) g_travel = Travel{level, mod};
     return true;
 }
 
@@ -2427,6 +2488,7 @@ Served serve_member(uint8_t member, const std::vector<uint8_t>& req, const Servi
     auto refuse = [&] {
         uint8_t body[4];
         put_le(body, s.level);
+        send_level_mod(member);
         reliable(member, kMsgRefuse, body, sizeof body);
         if (level_only) g.refused_at[member] = now_us();
         else if (g.session->is_host() && !g.room) g.session->kick(member);
@@ -3049,6 +3111,7 @@ void net_play_start(Session& session, NetDriver driver, bool drop_in, bool indep
     g_session_fixes = 0;  // (the released behaviour until the host gives the play's rules)
     g_fixes_at = {};
     g_fix_offers.clear();
+    g_level_mods.clear();
     for (const SessionFixInfo& f : kSessionFixes)
         std::printf("[net] session fix %s: %s\n", f.id, session_fix(static_cast<SessionFix>(&f - kSessionFixes)) ? "on" : "off (the released behaviour)");
     keepalive_start();
@@ -3180,7 +3243,16 @@ bool g_lobby_hold = false;       // (net_play_hold)
 uint64_t g_host_hold_until = 0;  // (net_play_hold_host)
 uint32_t g_quiet_frames = 0;     // (net_play_quiet_frames)
 void net_play_go(int32_t level) {
-    if (!travel_to(level)) return;
+    // (free mode: the host's directory entry says when its level is a level mod's. Co-op's lobby knows only the number: the
+    // host's first answer, kMsgRetry, sends this machine on)
+    uint32_t mod = 0;
+    {
+        std::lock_guard<std::mutex> lock(g.mutex);
+        const PresenceEntry* const x = g.presence && g.session != nullptr ? g.presence->find(kHostMember) : nullptr;
+        if (x != nullptr && x->level == level) mod = presence_mod(*x);
+    }
+    if (level_slots_id_of_key(mod).empty()) mod = 0;
+    if (!travel_to(level, mod)) return;
     g_travel.rejoin = true;
     g_scene_skip_hook = net_play_travelling;  // (no scene of his own on the way: the host's game is waiting or going on)
 }
@@ -3232,10 +3304,12 @@ void net_play_pump() {
 void presence_frame(unsigned long long game_frame) {
     if (!g.presence) return;
     const bool loading = boot_active() || ee_read<int32_t>(ovl_xlate_data(0x0015f570u)) != 0;  // (the title, a level loading: progress_map.cpp's in_play)
-    // (its room and whether it hosts it: info[0], F4b)
+    // (its room and whether it hosts it: info[0], F4b; info[2..5] the level mod's level it is on, presence_mod)
+    const uint32_t mod = loading ? 0 : planet_mod();
     g.presence->set(g.room, loading ? -1 : ee_read<int32_t>(kLevelWord),
                     static_cast<uint8_t>(std::min<uint32_t>(ee_read<uint32_t>(ovl_xlate_data(0x0015f5c4u)), 0xff)),
-                    {static_cast<uint8_t>(g.room != 0 && lead() ? 1 : 0), static_cast<uint8_t>(lw(0x0015ed88) + 1)});
+                    {static_cast<uint8_t>(g.room != 0 && lead() ? 1 : 0), static_cast<uint8_t>(lw(0x0015ed88) + 1),
+                     static_cast<uint8_t>(mod), static_cast<uint8_t>(mod >> 8), static_cast<uint8_t>(mod >> 16), static_cast<uint8_t>(mod >> 24)});
     // (info[1]: the language + 1. A guest plays in the host's: taken before its levels load, the session's language)
     if (g.session != nullptr && !g.session->is_host())
         if (const PresenceEntry* const h = g.presence->find(kHostMember); h != nullptr && h->info.size() >= 2 && h->info[1] != 0)
@@ -3352,7 +3426,7 @@ void room_join(uint8_t host, unsigned long long game_frame) {
 void room_wait_check() {
     if (g.room == 0 || lead() || (g.phase != Phase::kGuestSend && g.phase != Phase::kGuestWait) || !g.presence) return;
     const PresenceEntry* const x = g.presence->find(g.room_host);
-    if (x == nullptr || x->level != g.room_level || x->room != g.room) return room_end("the room's host is not there any more");
+    if (x == nullptr || x->level != g.room_level || presence_mod(*x) != planet_mod() || x->room != g.room) return room_end("the room's host is not there any more");
     if (g.phase == Phase::kGuestWait && now_us() - g.room_heard > kRoomAnswerUs) {
         room_end("no answer from the room's host");
     }
@@ -3794,12 +3868,14 @@ void room_step(unsigned long long game_frame) {
     // (a room already on this level: entered at the flight's end, kRoomJoinAfter frames in play, so this machine does not
     // play on alone and then jump into the room's world; forming a new room waits a second, as before)
     const uint8_t me = g.session->member();
+    // (the same level: a level mod's and its base level have one number, and are two places)
+    const auto here = [level](const PresenceEntry& x) { return x.level == level && presence_mod(x) == planet_mod(); };
     bool room_here = false;
     for (const PresenceEntry& x : g.presence->table())
-        room_here = room_here || (x.member != me && x.level == level && x.room != 0 && !x.info.empty() && x.info[0] == 1 && !room_stale(x));
+        room_here = room_here || (x.member != me && here(x) && x.room != 0 && !x.info.empty() && x.info[0] == 1 && !room_stale(x));
     if (game_frame < g.room_level_since + (room_here ? room_join_after() : 60)) return;
     const PresenceEntry* mine = g.presence->find(me);
-    if (mine == nullptr || mine->level != level) {  // (the directory has not seen this machine here yet)
+    if (mine == nullptr || !here(*mine)) {  // (the directory has not seen this machine here yet)
         arrival_why(game_frame, "the directory has this machine " + std::string(mine == nullptr ? "nowhere" : "on level " + std::to_string(mine->level)) +
                                     ", not on level " + std::to_string(level));
         return;
@@ -3810,7 +3886,7 @@ void room_step(unsigned long long game_frame) {
     for (const PresenceEntry& x : g.presence->table()) {
         seen += " m" + std::to_string(x.member) + ":L" + std::to_string(x.level) + "/r" + std::to_string(x.room) +
                 (!x.info.empty() && x.info[0] == 1 ? "h" : "");
-        if (x.member == me || x.level != level || room_stale(x)) continue;
+        if (x.member == me || !here(x) || room_stale(x)) continue;
         if (x.room != 0 && !x.info.empty() && x.info[0] == 1) {
             room_join(x.member, game_frame);
             return;

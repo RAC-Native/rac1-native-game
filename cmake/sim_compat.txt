@@ -13,3 +13,4 @@ dfe51cb729e3cd7a 89ff9d9b263e3795  # rc/0.9.1: feat/mp-cross-disc + fix/leave-in
 8a9dd5691bda8d87 89ff9d9b263e3795  # fix/zones-local: the visible zones out of the extra players' parts of the hash (session rule zones-local)
 af98ae07811ecf12 89ff9d9b263e3795  # rc/0.9.1 + fix/zones-local
 7a4ccdd9e4b9ac2d 89ff9d9b263e3795  # rc/0.9.2: the save fix, the level check, Allow Joining by Address, engine 0.1.27 (single player as 0.9.1)
+71b0d9fee014888c 89ff9d9b263e3795  # PR 295 (a guest goes to the level of the mod the host is on, not to its base level) on dev 9c083f4f: single player as 0.9.2; pairs with 0.9.2 both ways, Co-op and Shared; on a mod's level a 0.9.2 guest is removed (Co-op) or plays alone (Shared)
