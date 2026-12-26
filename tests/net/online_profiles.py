@@ -28,7 +28,7 @@ RESPAWNS = ["respawn-host", "respawn-guest"]
 RACES = ["rilgar-pair", "rilgar-solo", "kalebo-pair", "kalebo-solo"]
 ACTIVITIES = RACES + RESPAWNS + CONTACTS + ["rilgar-late", "shared-slot", "flight-guest", "flight-host", "ship-map", "scene", "kerwan", "movie"] + GIANT + WEAPON + LIFT + SOLO
 TRAVEL = ["shared-flight-guest", "shared-flight-host", "shared-map-back", "guest-consent"]
-NONSTOP = ["arrival", "arrival-coop", "vendor-own", "vendor-coop", "vendor-pda", "pause-alone", "pause-before", "room-merge"]
+NONSTOP = ["arrival", "arrival-coop", "vendor-own", "vendor-coop", "vendor-pda", "vendor-buy", "pause-alone", "pause-before", "room-merge"]
 CASES = ACTIVITIES + TRAVEL + NONSTOP + [
     "planet-order", "consent", "coop", "shared", "saves", "kill", "stall", "gaspar", "planet", "three",
     "coop-save", "shared-save", "shared-r1s", "cancel", "write-failure", "resume",
@@ -156,7 +156,9 @@ def pair(root, shared):
             check(len(changes) == 2 and sum("hero=2" in e for e in changes) == 1, f"wrong edit events {changes}", log)
             check(f"rules edit host={1-i} locked={i} changed={0 if i else 15}" in log, "incorrect world rule ownership", log)
             mask = int(re.search(r"mask=(\d+)", " ".join(changes))[1])
-            check(f"rules={mask ^ 15} locked={i}" in log and f"rules={mask} locked={i}" in log, "rules not applied", log)
+            # (online the quick select never stops the world: bit 3 stays the host's preference and is never sent)
+            check(mask & 8 == 0, "the quick select's pause sent as a rule", log)
+            check(f"rules={mask ^ 7} locked={i}" in log and f"rules={mask} locked={i}" in log, "rules not applied", log)
             events.append(changes)
             if not i:
                 check("repair member=1 profile_bytes=0" in log, "unchanged profiles resent on repair", log)
@@ -691,6 +693,10 @@ def nonstop(root, case):
         else:
             # The next entry, bought (Cross, then Cross in its box), and Triangle to leave.
             options[0].update(SIM_EXTRA="2700+4:t;3300+4:x;3400+4:x;3700+4:t")
+            if case == "vendor-buy":
+                options[0].update(BOLTS=5000, GIVE_FRAME=2600)
+                for o in options:
+                    o.update(SEQ_TRACE=50)
     elif case == "pause-alone":
         # Real Start alone in Shared, then the guest.
         scripts = [f"2550:{host}", f"3000:{join}"]
@@ -744,6 +750,14 @@ def nonstop(root, case):
               "the Vendor did not open for its player alone", logs[0])
         opened, placed = logs[0].index(opening), logs[0].index("player 2 placed:")
         check(opened < placed < logs[0].index("'s Vendor closed"), "nobody could come in with the Vendor open", logs[0])
+        if case == "vendor-buy":
+            # Bought in the buyer's own screens, had by the session once, paid from the shared bolts on both machines.
+            for log in logs:
+                got = re.findall(r"player 1's Vendor purchase: item (\d+), weapon x\d+: (.*)", log)
+                check(len(got) == 1 and got[0][1] == "the weapon", f"purchases {got}", log)
+                left = [int(b) for b in re.findall(r"\[seq\] frame \d+ .* bolts (\d+)", log)]
+                print(f"  item {got[0][0]}, bolts {max(left)} then {left[-1]}")
+                check(left[-1] == 2500, "the shared bolts did not pay the weapon", log)
     elif case.startswith("pause") or case == "arrival":
         check(logs[0].index("own pause menu opened") < logs[0].index("player 2 placed:"), "nobody could come in with the menu open", logs[0])
     elif case == "room-merge":

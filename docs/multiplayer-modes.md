@@ -1418,5 +1418,5 @@ for scripted tests (`vendor-open`).
 With a 0.9.x player in the session both fixes are off (their simulation has neither); the private page at a Vendor, the
 room of one and the rules without the pause need nothing from the others.
 
-Tests: `tests/net/online_profiles.py --case arrival | arrival-coop | vendor-own | vendor-coop | vendor-pda | pause-alone |
+Tests: `tests/net/online_profiles.py --case arrival | arrival-coop | vendor-own | vendor-coop | vendor-pda | vendor-buy | pause-alone |
 pause-before | room-merge`.
