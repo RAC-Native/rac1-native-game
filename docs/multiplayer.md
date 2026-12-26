@@ -20,7 +20,7 @@ A game already in play opens to friends from the pause menu too: **Options** > *
 | Mode | In the menus | What is shared | Best for |
 |------|--------------|----------------|----------|
 | **Co-op** (synced) | Host > Co-op | Everything except health: one world, one planet at a time, the same progress, weapons, ammo and bolts. On one computer one player's pause menu or Vendor is shown to everyone; online each player's pause menu and Vendor are their own and the game goes on. | Split screen, or friends playing the story side by side |
-| **Shared** | Host > Shared | The progress only: gold bolts, planets, gadgets, items, skill points and cheats unlocked by one are unlocked for all. Players can visit different planets. Pause menus and the Vendor are private. Quick Select can pause the current room. A cutscene does not stop anyone: players nearby watch it in the world. | Online, each at their own pace |
+| **Shared** | Host > Shared | The progress only: gold bolts, planets, gadgets, items, skill points and cheats unlocked by one are unlocked for all. Players can visit different planets. Pause menus and the Vendor are private, and the game never stops, even for a player alone on a planet. A cutscene does not stop anyone: players nearby watch it in the world. | Online, each at their own pace |
 | **Separate** | Host > Separate | Nothing: each player keeps their own game and progress. Players see each other in the player list (who is on which planet). | Playing "next to" a friend |
 
 Joining a **Shared** game: the host's campaign (its unlocks and progress) replaces yours for that game. Each player
@@ -153,7 +153,9 @@ If a router blocks the direct path, playing still works through the relay, with 
 - **Pause (Co-op on one computer).** Any player's Start pauses the game for everyone ("Paused by player N") and that
   player drives the menu. If it stays open more than 5 seconds, the host's Start can take it over and close it.
 - **Pause (Co-op online, Shared / Separate).** Your pause menu and the Vendor (Start or Triangle at it) are yours: the
-  others keep playing, and your settings (graphics, sound) change on your computer only.
+  others keep playing, and your settings (graphics, sound) change on your computer only. In Co-op and Shared the game
+  never stops, even while you are alone: a friend can come in at any moment, with a menu, the map or the Vendor open.
+- **Arriving.** You come to a planet at its own starting point with full health, wherever the others are.
 - **Sound online.** Each computer hears the world from its own player and camera.
 - **The host's options**, pause > **Options** > **Multiplayer**: **Off** closes the game to friends; **Co-op** /
   **Shared** switch the mode (friends are carried over and join again by themselves); **Players** shows the code and the

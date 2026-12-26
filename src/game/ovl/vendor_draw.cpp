@@ -828,21 +828,23 @@ void picture_frame() {
     if (lw(VS + OPENED) != 0) sh(lwu(VS + VENDOR) + 0x34, lhu(lwu(VS + VENDOR) + 0x34) | 1u);
     sw(OV(0x0015f3f4), 0x100ff);
     if (lw(VS + OPENED) != 0 || lw(VS + STATE) == 3) sw(OV(0x0015f3f4), 0x7f);
-    render_frame();
+    if (!g_vendor_private) render_frame();
     if (lw(VS + OPENED) == 0) return;
     sw(VS + DRAW_MODE, 1);
     sw(VS + OPENED, 0);
-    dma_wait(1);
-    vendor_vsync_wait(NOT_ADDR(0x002a0378u));
-    sw(OV(0x0015f3f8), static_cast<uint32_t>(lw(OV(0x0015f3f8)) + 1));
-    TODO_PORT(0x002a08c8, "DMA: packet kick")();  // (the host sends the frame's packets at the vsync above)
-    sub_002a0858();
+    if (!g_vendor_private) {  // (enhancement: a private Vendor has the world's live picture behind, the host's)
+        dma_wait(1);
+        vendor_vsync_wait(NOT_ADDR(0x002a0378u));
+        sw(OV(0x0015f3f8), static_cast<uint32_t>(lw(OV(0x0015f3f8)) + 1));
+        TODO_PORT(0x002a08c8, "DMA: packet kick")();  // (the host sends the frame's packets at the vsync above)
+        sub_002a0858();
+    }
     sw(OV(0x001611cc), 0x60000);
-    frame_picture_store(lwu(VS + SCENE_A));
+    if (!g_vendor_private) frame_picture_store(lwu(VS + SCENE_A));
     sh(lwu(VS + VENDOR) + 0x34, lhu(lwu(VS + VENDOR) + 0x34) & 0xfffeu);
     swc1(lwu(VS + VENDOR) + 0x2c, std::bit_cast<float>(0x3e115055u));
     // the camera's rows kept at 0x165f80 (the closing puts them back); opened by the PDA the screens' own camera
-    if (lw(VS + PDA) != 0) {
+    if (lw(VS + PDA) != 0 || g_vendor_private) {
         camera_view().angles.copy_to_ee(VS + CAM_TARGET);
         camera_view().rows.r0.copy_to_ee(OV(0x00165f80));
         camera_view().rows.r2.copy_to_ee(OV(0x00165fa0));
@@ -899,6 +901,11 @@ void vendor_mode_draw_tr(uint32_t) {
         return;
     }
     gs_upload_rows(lwu(VS + SCENE_A), lw(0x0015ee84), lw(0x0013e504) << 11);
+    if (g_vendor_private) {  // enhancement: the world goes on behind, with the hero in it: darker, so that the screens read
+        sub_002a0ba8(GS_ALPHA, 0x8000000044ull);
+        sub_001fa050(0, 0, 0, 0x48);
+        sub_002a0ba8(GS_ALPHA, ALPHA_BLEND);
+    }
     texture_block_begin(0);
     render_view_setup();
     render_static_packets();

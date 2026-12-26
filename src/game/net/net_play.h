@@ -140,6 +140,7 @@ struct NetPlayStatus {
     int destination = 0, accepted = 0, voters = 0;
     bool coop_own = false;     // Co-op over the network: each player's pause menu and Vendor its own (the session as a room)
     uint64_t pages_moved = 0;  // the state transfer's pages
+    bool arriving = false;     // Shared, alone on a planet it has just come to: its room is made in a moment (room_step)
     bool playing = false;      // the lockstep made (tick valid)
     uint32_t tick = 0;
     uint64_t frames = 0, stalls = 0, desyncs = 0;

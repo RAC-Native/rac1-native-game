@@ -28,54 +28,51 @@ std::string label_of(uint32_t text) {  // (the game's text record, sub_00203ad8:
     }
     return s;
 }
-int32_t weapon_price(int32_t item) { return lw(rec(item) + (inventory_view().owned[0x23] != 0 ? 4u : 0u)); }
-int32_t round_price(int32_t item) { return lhu(rec(item) + 8); }
+int32_t weapon_price(int32_t item, bool second) { return lw(rec(item) + (second ? 4u : 0u)); }
+int32_t round_price(int32_t item, bool pda) { return lhu(rec(item) + (pda ? 0xau : 8u)); }
 int32_t most_ammo(int32_t item) { return lhu(rec(item) + 0xe); }
 }  // namespace
 
 // as item_list_build (ovl_26_2a.cpp) builds the Vendor's list, with the prices
-VendorList free_vendor_list(int player) {
+VendorList free_vendor_list(int player, bool pda) {
     VendorList v;
     v.player = player;
-    players_run_as(player, [&] {
-        v.bolts = lw(kBolts);
-        auto listed = [&](int32_t id) {
-            for (const VendorRow& r : v.rows)
-                if (r.item == id) return true;
-            return false;
-        };
-        for (uint32_t i = 0; i < 12; ++i) {
-            const uint32_t b = lbu(kForSale + i);
-            if (b == 0xff) break;
-            const int32_t id = static_cast<int32_t>(b & 0x3f);
-            VendorRow r;
-            r.item = id;
-            r.ammo = (b & 0x40) != 0;
-            r.name = name_of(id);
-            r.label = label_of(r.name);
-            if (r.ammo && lhu(rec(id) + 8) == 0) continue;  // (owned, no rounds sold)
-            r.price = r.ammo ? round_price(id) : weapon_price(id);
-            r.have = inventory_view().ammo[id];
-            r.most = most_ammo(id);
-            v.rows.push_back(r);
-        }
-        for (int32_t i = 0; i < 0x25; ++i) {
-            if (inventory_view().owned[i] == 0 || lhu(rec(i) + 8) == 0 || listed(i)) continue;
-            VendorRow r;
-            r.item = i;
-            r.ammo = true;
-            r.name = name_of(i);
-            r.label = label_of(r.name);
-            r.price = round_price(i);
-            r.have = inventory_view().ammo[i];
-            r.most = most_ammo(i);
-            v.rows.push_back(r);
-        }
-    });
+    v.pda = pda;
+    v.bolts = static_cast<int32_t>(players_word(player, kBolts));
+    const auto owned = [&](int32_t id) {
+        const uint32_t a = inventory_view().owned[id].ee_addr();
+        return (players_word(player, a & ~3u) >> (a & 3u) * 8 & 0xffu) != 0;
+    };
+    const auto row = [&](int32_t id, bool ammo) {
+        VendorRow r;
+        r.item = id;
+        r.ammo = ammo;
+        r.name = name_of(id);
+        r.label = label_of(r.name);
+        r.price = ammo ? round_price(id, pda) : weapon_price(id, owned(0x23));
+        r.have = static_cast<int32_t>(players_word(player, inventory_view().ammo[id].ee_addr()));
+        r.most = most_ammo(id);
+        v.rows.push_back(r);
+    };
+    const auto listed = [&](int32_t id) {
+        for (const VendorRow& r : v.rows)
+            if (r.item == id) return true;
+        return false;
+    };
+    for (uint32_t i = 0; i < 12; ++i) {
+        const uint32_t b = lbu(kForSale + i);
+        if (b == 0xff) break;
+        const int32_t id = static_cast<int32_t>(b & 0x3f);
+        const bool ammo = (b & 0x40) != 0;
+        if (ammo ? lhu(rec(id) + 8) == 0 : pda) continue;  // (owned, no rounds sold; a PDA sells no weapon)
+        row(id, ammo);
+    }
+    for (int32_t i = 0; i < 0x25; ++i)
+        if (owned(i) && lhu(rec(i) + 8) != 0 && !listed(i)) row(i, true);
     return v;
 }
 
-void free_vendor_buy(int player, int32_t item, bool ammo, int32_t count, unsigned long long game_frame) {
+void free_vendor_buy(int player, int32_t item, bool ammo, int32_t count, unsigned long long game_frame, bool pda) {
     if (item < 0 || item >= 0x25) return;
     const char* what = "nothing (bolts short, or full)";
     players_run_as(player, [&] {
@@ -83,7 +80,7 @@ void free_vendor_buy(int player, int32_t item, bool ammo, int32_t count, unsigne
         if (ammo) {
             const int32_t most = most_ammo(item);
             if (inventory_view().owned[item] == 0 || count <= 0 || !(inventory_view().ammo[item] < most)) return;
-            const int32_t rp = round_price(item);
+            const int32_t rp = round_price(item, pda);
             if (bolts < rp * count) return;
             if (most < inventory_view().ammo[item]) inventory_view().ammo[item] = static_cast<uint32_t>(most);
             const int32_t got = count - ammo_add(static_cast<uint32_t>(item), count);
@@ -92,7 +89,7 @@ void free_vendor_buy(int player, int32_t item, bool ammo, int32_t count, unsigne
             what = "ammo";
             return;
         }
-        const int32_t price = weapon_price(item);
+        const int32_t price = weapon_price(item, inventory_view().owned[0x23] != 0);
         if (inventory_view().owned[item] != 0 || bolts < price) return;
         item_give(item, 1);
         if (item == kDroneDevice) hero_view().byte_1ff5 = 1;
