@@ -7,10 +7,18 @@
 #include <cstdint>
 
 #include <game/ovl/novalis_mobys2.h>
+#include <runtime/kernel/vu0.h>  // rac1::Vec4
 
 namespace rac1 {
 
 void vendor_screen_start_tr(uint32_t vendor);  // orig: 0x0029a6b0
+// enhancement: a play over the network where each player's Vendor is its own (players.cpp vendor_own): asked first when the
+// screens would open for the whole world (`pda`: with no Vendor moby); true: they do not, the player's own page does
+inline bool (*g_vendor_own_hook)(bool pda) = nullptr;
+// what the Vendor `m` offers a hero at `pos` turned `yaw`, in sub-state, state and form: bit 0 its prompt, bit 1 Triangle
+// opens it (the test of the Vendor's own update, state 2; reads only)
+enum : uint32_t { kVendorPrompt = 1, kVendorOpen = 2 };
+uint32_t vendor_reach(uint32_t m, const Vec4& pos, float yaw, uint32_t sub, uint32_t state, uint32_t form);
 void vendor_mode_update_tr(uint32_t a0);       // orig: 0x0029c648
 void vendor_mode_draw_tr(uint32_t a0);         // orig: 0x002a02b0
 // The draw callback the update queues while the screens open and close (the moby the Vendor): the screens' glass.

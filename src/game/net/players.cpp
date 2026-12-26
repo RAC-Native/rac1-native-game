@@ -40,6 +40,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <chrono>
 #include <cstdint>
 #include <cmath>
@@ -686,6 +687,34 @@ std::vector<uint8_t> part_of_own() {
         for (uint32_t k = 0; k < kList[i].size; ++k) b[k] = lbu(kList[i].lo + k);
         return b;
     });
+}
+// (section 7, a joining machine's only: the level it was playing on already and its hero's place there, four floats as
+// SpawnPose: arrive(). A build without it skips the section)
+constexpr uint16_t kPartPlace = 7;
+void part_place_add(std::vector<uint8_t>& part, int32_t level, const std::array<float, 4>& pose) {
+    if (part.size() < 8) return;
+    const uint16_t count = get_le<uint16_t>(part.data() + 6) + 1;
+    put_le(part.data() + 6, count);
+    append_le(part, kPartPlace);
+    append_le(part, uint32_t{20});
+    append_le(part, static_cast<uint32_t>(level));
+    for (float f : pose) append_le(part, std::bit_cast<uint32_t>(f));
+}
+bool part_place(const std::vector<uint8_t>& part, int32_t level, std::array<float, 4>& pose) {
+    if (part.size() < 8 || std::memcmp(part.data(), kPartMagic, 4) != 0) return false;
+    size_t at = 8;
+    for (uint16_t s = 0, count = get_le<uint16_t>(part.data() + 6); s < count && at + 6 <= part.size(); ++s) {
+        const auto id = get_le<uint16_t>(part.data() + at);
+        const auto n = get_le<uint32_t>(part.data() + at + 2);
+        at += 6;
+        if (n > part.size() - at) return false;
+        if (id == kPartPlace && n == 20) {
+            for (size_t i = 0; i < 4; ++i) pose[i] = std::bit_cast<float>(get_le<uint32_t>(part.data() + at + 4 + i * 4));
+            return get_le<uint32_t>(part.data() + at) == static_cast<uint32_t>(level);
+        }
+        at += n;
+    }
+    return false;
 }
 // an extra player's part (its context)
 std::vector<uint8_t> part_of(const Player& p) {
@@ -1601,6 +1630,82 @@ bool revive_after_death(Player& p, bool first, int survivor = 1) {
     return true;
 }
 
+// A machine that comes into a game under way (SessionFix::kArrivalStart; Daino, 26/12): place() made its hero a copy of
+// player 1's, its place and health included. A hero just come is at the planet's start instead (0x13e090 / 0x13e0a0, where
+// the ship lands it: set at the level's start, the same on every machine), and one whose machine was playing on this planet
+// already, in a room that ended or alone, stays where it was (the place its part carries). Its health is its own most.
+// In p's first play frame here, from the simulation's bytes and the part every machine has: the same on every machine
+bool arrive(Player& p) {
+    const SpawnPose start = pose_at(0x0013e090, 0x0013e0a0);
+    SpawnPose pose = start;
+    const char* source = "start";
+    if (SpawnPose own; part_place(p.part_in, lw(0x0015ed84), own) && sane_pose(own) && safe_floor(own)) {
+        pose = own;
+        source = "own";
+    } else if (!sane_pose(start) || start == SpawnPose{}) {
+        source = nullptr;  // (no start known here: beside player 1, as placed)
+    } else {
+        // (a hero standing there already, as when several come together: aside, where there is floor)
+        const auto taken = [&](const SpawnPose& at) {
+            if (separation(at, current_pose()) < 1.f) return true;
+            for (const Player& q : g.ex) {
+                if (&q == &p || !q.placed_now()) continue;
+                SpawnPose there{};
+                std::memcpy(there.data(), q.ctx[1].data() + (kHeroPosX - kHero), 12);
+                if (separation(at, there) < 1.f) return true;
+            }
+            return false;
+        };
+        if (taken(start))
+            for (const auto& d : {SpawnPose{1.5f}, SpawnPose{-1.5f}, SpawnPose{0, 1.5f}, SpawnPose{0, -1.5f}}) {
+                const SpawnPose at{start[0] + d[0], start[1] + d[1], start[2], start[3]};
+                if (taken(at) || !safe_floor(at)) continue;
+                pose = at;
+                source = "beside the start";
+                break;
+            }
+    }
+    const auto partner = current_pose();
+    const int partner_health = hero_view().health;
+    swap_player(p);
+    if (source != nullptr) {
+        // What the copy still names of player 1's own (not remapped by place): let go, never retired
+        if (hero_view().form != 0) {
+            hero_view().word_1624 = 0;
+            hero_view().extra_moby = 0;
+            hero_view().camera_request = -1;
+            if (hero_view().ridden_moby != lwu(OV(0x0015ffd8))) hero_view().ridden_moby = 0;
+            hero_mode_exit();
+        }
+        for (uint32_t o = 0x120; o < 0x138; o += 4) sw(kHero + 0x1670 + o, 0);  // (retire_children's list, and its flag)
+        sw(kHero + 0x1670 + 0x13c, 0);
+        if (const uint32_t ship = hero_view().ship_moby; ship != 0)  // (the copy place made of what player 1 is aboard)
+            for (const auto& c : p.copies)
+                if (c.second == ship) moby_retire(ship);
+        hero_view().ship_moby = 0;
+        hero_view().substate = 0;
+        hero_view().byte_20ac = 0;
+        hero_view().move_mode = 0;
+        hero_view().half_308 = 0;
+        hero_view().byte_12e7 = 0;
+        hero_view().swinging = 0;
+        const auto sp = ee_stack_alloc(32);
+        write_pose(sp, pose);
+        hero_place(sp, sp + 16, 0, 1);
+        ee_stack_free(32);
+    }
+    hero_view().health = lw(0x0015eda0);
+    hero_view().respawn = 0;
+    const auto at = current_pose();
+    std::printf("[arrival] game frame %llu: player %d source=%s at=%.2f,%.2f,%.2f health=%d/%d partner=%.2f,%.2f,%.2f health=%d\n", g.game_frame,
+                p.number, source != nullptr ? source : "player 1", at[0], at[1], at[2], int(hero_view().health), lw(0x0015eda0), partner[0],
+                partner[1], partner[2], partner_health);
+    std::fflush(stdout);
+    swap_player(p);
+    return true;
+}
+
+bool vendor_own(bool pda);  // (each player's Vendor its own: below)
 void deaths_countdown();
 void deaths_check() {
     if (!g.soft_death) return;
@@ -2169,6 +2274,7 @@ struct QuerySites {
     std::vector<QuerySite> sites;
 };
 QuerySites g_sites[128];
+int g_vendor_asked = 0;  // (this machine's player's own Vendor asked for in the world: 1 a Vendor's, 2 its PDA's)
 int g_frame_player = 0;  // (the extra player whose frame runs, extra_heroes; 0 none)
 void coll_query_hook(int kind) {
     if (g_query_tick == ~0u) return;
@@ -3292,8 +3398,10 @@ void extra_heroes() {
             g_extra_view_centres = 0;  // (the extra players' cameras: none until they are placed again)
             if (hero_view().health <= 0) continue;  // (not before the hero lives on the level)
             p.loads = loads;
+            const bool joins = !p.inventory_kept && g.net_me != 0;  // (its first placing: a level change's place it again)
             if (!place(p)) continue;
             race::placed(p.number);
+            if (joins && session_fix(SessionFix::kArrivalStart)) arrive(p);
         }
         if (p.moby == 0) {
             ++p.skipped;
@@ -3370,7 +3478,9 @@ void extra_heroes() {
         if (g.vendor_at_on && p.number == 2 && p.since_place == g.vendor_at) {  // (testing: its PDA's Vendor, 12.22)
             g.vendor_at_on = false;
             std::fprintf(stderr, "[multihero] game frame %llu: player 2's PDA Vendor (RAC1_MULTIHERO_VENDOR_AT)\n", g.game_frame);
+            g_frame_player = p.number;
             vendor_screen_start_tr(0);
+            g_frame_player = 0;
         }
         if (g.scene_at_p2 && g.scene_at_id >= 0 && p.number == 2 && p.since_place == g.scene_at) {  // (testing, 12.24)
             std::fprintf(stderr, "[multihero] game frame %llu: scene %d started in player 2's frame (RAC1_MULTIHERO_SCENE_AT)\n",
@@ -5139,6 +5249,7 @@ void turn_on(const char* how) {
         if (sane_pose(pose)) g.trails[n-1].checkpoint = pose;
     };
     g_player_contacts = player_contacts;
+    g_vendor_own_hook = [](bool pda) { return vendor_own(pda); };
     g_scene_heroes_hook = scene_heroes;
     g_movie_heroes_hook = movie_heroes;
     g_movie_play_hook = room_movie_play;
@@ -6572,6 +6683,12 @@ std::vector<uint8_t> players_own_part() { return g_own_part.empty() ? part_of_ow
 
 void players_set_own_part(const std::vector<uint8_t>& part) { g_own_part = part; }
 
+std::vector<uint8_t> players_own_part_joining(bool stay) {
+    auto part = players_own_part();
+    if (stay && lw(OV(0x0015f5c4)) == 0 && normal_hero(1)) part_place_add(part, lw(0x0015ed84), current_pose());
+    return part;
+}
+
 void players_go_alone(int keep) {
     if (g.on != 1) return;
     // (not in a level exit: its cards and loading screen run over many host frames, the session's end comes between two of
@@ -6647,6 +6764,8 @@ void players_go_alone(int keep) {
     g_primary_down = nullptr;
     g_player_checkpoint = nullptr;
     g_player_contacts = nullptr;
+    g_vendor_own_hook = nullptr;
+    g_vendor_asked = 0;
     g_scene_busy = false;
     g_scene_heroes_hook = nullptr;
     g_movie_heroes_hook = nullptr;
@@ -6741,25 +6860,46 @@ void players_context_copy(int number) {
     item_class_in_place();
 }
 
-bool players_hero_at_vendor(int number) {
-    int32_t state = 0, sub = 0;
-    uint32_t ship = 0;
-    const Player* p = number == g.upd_player ? nullptr : player(number == 1 ? g.upd_player : number);
-    if (p == nullptr) {
-        if (number != 1 && number != g.upd_player) return false;
-        state = lw(kHero + 0x2084);
-        sub = lw(kHero + 0x208c);
-        ship = lwu(kHero + 0x15f0);
-    } else {
-        if (p->ctx[1].size() != kHeroSize) return false;
-        std::memcpy(&state, p->ctx[1].data() + 0x2084, 4);
-        std::memcpy(&sub, p->ctx[1].data() + 0x208c, 4);
-        std::memcpy(&ship, p->ctx[1].data() + 0x15f0, 4);
+uint32_t players_word(int number, uint32_t at) {
+    const Player* const p = number == g.upd_player ? nullptr : player(number == 1 ? g.upd_player : number);
+    for (size_t i = 0; p != nullptr && i < kCount; ++i) {
+        if (g.at[i] == 0 || at < g.at[i] || at + 4 > g.at[i] + p->ctx[i].size()) continue;
+        uint32_t v;
+        std::memcpy(&v, p->ctx[i].data() + (at - g.at[i]), 4);
+        return v;
     }
-    if (sub != 9 || state != 0x32 || ship == 0) return false;
-    const int16_t cls = static_cast<int16_t>(lh(ship + 0xa6));
-    return cls == 0x45 || cls == 0x563 || cls == 0x4da;
+    return lwu(at);
 }
+
+bool players_hero_at_vendor(int number) {
+    if (number < 1 || !players_placed(number)) return false;
+    const auto word = [&](uint32_t o) { return players_word(number, kHero + o); };
+    const auto real = [&](uint32_t o) { return std::bit_cast<float>(word(o)); };
+    const Vec4 pos{real(offsetof(Hero, pos)), real(offsetof(Hero, pos) + 4), real(offsetof(Hero, pos) + 8), 1.0f};
+    const float yaw = real(offsetof(Hero, rot) + 8);
+    const uint32_t form = word(offsetof(Hero, form) & ~3u) >> (offsetof(Hero, form) & 3) * 8 & (sizeof(Hero::form) == 1 ? 0xffu : ~0u);
+    const uint32_t m0 = lwu(OV(0x0015ffd8)), end = lwu(OV(0x0015ffe0));
+    if (m0 == 0) return false;
+    for (uint32_t m = m0; m < end; m += kMobySize)
+        if (lh(m + 0xa6) == 0xb && lbu(m + 0x20) == 2 &&
+            (vendor_reach(m, pos, yaw, word(offsetof(Hero, substate)), word(offsetof(Hero, state)), form) & kVendorOpen) != 0)
+            return true;
+    return false;
+}
+
+namespace {
+// The world's Vendor screens (game mode 5) stop everybody and show on every machine: over the network they open for nobody,
+// and the machine of the player that asked opens its own page (mp_page.cpp). The same answer on every machine of the play
+bool vendor_own(bool pda) {
+    if (g.on != 1 || g.net_me == 0 || !g_net_session || !session_fix(SessionFix::kOwnVendor)) return false;
+    const int who = g_frame_player != 0 ? g_frame_player : g.upd_player;
+    if (who == g.net_me) g_vendor_asked = pda ? 2 : 1;
+    std::printf("[vendor] game frame %llu: player %d's own%s, the world goes on\n", g.game_frame, who, pda ? " (PDA)" : "");
+    std::fflush(stdout);
+    return true;
+}
+}  // namespace
+int players_vendor_asked() { return std::exchange(g_vendor_asked, 0); }
 
 int players_boarder() { return g.on == 1 && lw(OV(0x0015f630)) != 0 ? (g.boarder != 0 ? g.boarder : 1) : 0; }
 

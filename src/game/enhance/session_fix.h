@@ -34,6 +34,11 @@ enum class SessionFix : uint8_t {
                    // machine that joins or is repaired, and a part of the session's hash: src/game/enhance/mod_state.h)
     kDuel,         // (25/12: not a fix, a duel (src/game/net/duel.h): offered only in a play whose machines all know it, and ended
                    // at the tick one that does not joins. Without a duel the frames and the state sent are the released ones)
+    kArrivalStart, // (26/12, Daino: a machine that comes into a game under way has its hero at the planet's start with full health,
+                   // not a copy of player 1's place and health; one that was on that planet already keeps its own place:
+                   // players.cpp arrive())
+    kOwnVendor,    // (26/12, Daino: a Vendor the world would open for everybody, from a PDA or a late Triangle, is its player's own
+                   // page instead, and the world goes on: players.cpp vendor_own())
     kCount
 };
 struct SessionFixInfo {
@@ -46,6 +51,8 @@ inline constexpr SessionFixInfo kSessionFixes[] = {
     {"zones-local", "89ff9d9b263e3795"},   // 0.9.0
     {"mod-state", "89ff9d9b263e3795"},     // 0.9.0
     {"duel", "89ff9d9b263e3795"},          // 0.9.0
+    {"arrival-start", "89ff9d9b263e3795"},  // 0.9.0
+    {"own-vendor", "89ff9d9b263e3795"},     // 0.9.0
 };
 static_assert(sizeof kSessionFixes / sizeof kSessionFixes[0] == static_cast<int>(SessionFix::kCount));
 

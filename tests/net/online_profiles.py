@@ -27,10 +27,13 @@ RESPAWNS = ["respawn-host", "respawn-guest"]
 RACES = ["rilgar-pair", "rilgar-solo", "kalebo-pair", "kalebo-solo"]
 ACTIVITIES = RACES + RESPAWNS + CONTACTS + ["rilgar-late", "shared-slot", "flight-guest", "flight-host", "ship-map", "scene", "kerwan", "movie"] + GIANT + WEAPON + LIFT + SOLO
 TRAVEL = ["shared-flight-guest", "shared-flight-host", "shared-map-back", "guest-consent"]
-CASES = ACTIVITIES + TRAVEL + [
+NONSTOP = ["arrival", "arrival-coop", "vendor-own", "vendor-coop", "vendor-pda", "pause-alone", "pause-before", "room-merge"]
+CASES = ACTIVITIES + TRAVEL + NONSTOP + [
     "planet-order", "consent", "coop", "shared", "saves", "kill", "stall", "gaspar", "planet", "three",
     "coop-save", "shared-save", "shared-r1s", "cancel", "write-failure", "resume",
 ]
+parser.add_argument("--old", type=Path, help="an earlier release's program for one side of the NONSTOP cases")
+parser.add_argument("--old-side", choices=["host", "guest"], default="guest")
 parser.add_argument("--case", choices=CASES + ["offline"])
 args = parser.parse_args()
 game = args.game.resolve(strict=True)
@@ -655,6 +658,88 @@ def activity(root, case):
                 proc.wait()
 
 
+ARRIVAL = re.compile(r"\[arrival\] game frame \d+: player (\d) source=(.+?) at=(\S+) health=(\d+)/(\d+) partner=(\S+) health=(\d+)")
+NOVALIS_VENDOR = "11@2500,2,0,0.5,3.14159"
+
+
+def nonstop(root, case):
+    """Over the network the world never stops, and a newcomer has its own place and full health."""
+    udp = port()
+    coop = case in ("arrival-coop", "vendor-coop")
+    host = "host" if coop else "host-free"
+    join = f"join:127.0.0.1:{udp}"
+    end = 4300
+    options = [{}, {}]
+    if case == "arrival":
+        # The visitor plays on another planet, then flies to the one where the host, hurt, stands in its pause menu.
+        end = 7600
+        scripts = [f"2550:{host},2900:hurt,3000:room-menu", f"2760:{join},3300:trip:1"]
+        options[1].update(GOTO="2@100", UNLOCK_PLANETS="1,2")
+        options[0].update(UNLOCK_PLANETS="1,2")
+    elif case == "arrival-coop":
+        scripts = [f"2550:{host},2580:hurt,2600:room-menu", f"2900:{join}"]
+    elif case.startswith("vendor"):
+        # Real Triangle at a real Vendor, with the guest coming in while the page is open.
+        scripts = [f"2550:{host},3700:vendor-close", f"3000:{join}"]
+        options[0].update(HERO_AT=NOVALIS_VENDOR, SIM_INPUT="shipskip")
+        if case == "vendor-pda":
+            scripts[0] = f"2550:{host},2700:pda,3700:vendor-close"
+        else:
+            options[0].update(SIM_EXTRA="2700+4:t")
+    elif case == "pause-alone":
+        # Real Start alone in Shared, then the guest.
+        scripts = [f"2550:{host}", f"3000:{join}"]
+        options[0].update(SIM_EXTRA="2700+4:st")
+    elif case == "pause-before":
+        # The original's menu is up when the session opens.
+        scripts = [f"2550:{host}", f"3000:{join}"]
+        options[0].update(SIM_EXTRA="2500+4:st")
+    else:
+        scripts = [f"2550:{host}", f"2760:{join}"]
+        options[1].update(NET_TEST_ROOM_ALONE=1)
+    procs = []
+    try:
+        for i in range(2):
+            d = root / str(i)
+            binary = args.old.resolve(strict=True) if args.old and (i == 0) == (args.old_side == "host") else game
+            procs.append((launch(d, end + 80, binary, SESSION_MEM=1, NET_TEST_PORT=udp, NET_NAME=f"peer{i}", NET_EXEC_TRACE=1,
+                                 MP_PAGE_SCRIPT=f"{scripts[i]},{end-i*110}:leave",
+                                 **{**dict(SIM_INPUT="shipwalk" if i == 0 and case.startswith("arrival") else "shipskip"), **options[i]}), d))
+            time.sleep(.65)
+        logs = [finish(proc, d) for proc, d in procs]
+    finally:
+        for proc, _ in procs:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+    for log in logs:
+        check("out of sync" not in log and "failed:" not in log and "player 2 placed:" in log, "diverged or player missing", log)
+        if args.old:  # (the released arrival, and both machines in step)
+            check("[arrival]" not in log, "the new arrival with an earlier release in the session", log)
+            continue
+        found = ARRIVAL.findall(log)
+        check(len(found) == 1, f"one arrival expected: {found}", log)
+        who, source, at, health, most, partner, other = found[0]
+        distance = sum((float(a) - float(b)) ** 2 for a, b in zip(at.split(","), partner.split(","))) ** .5
+        print(f"  player {who} source={source} at={at} health={health}/{most} partner={partner} health={other} distance={distance:.1f}")
+        check(who == "2" and health == most, "the newcomer is not at full health", log)
+        check(source == "own" if case == "room-merge" else source in ("start", "beside the start"), "wrong place", log)
+        if case.startswith("arrival"):
+            check(other == "1" and distance > 3, "the newcomer took the other hero's place or health", log)
+    if args.old and args.old_side == "host":
+        return
+    assert args.old or len({tuple(ARRIVAL.findall(log)[0]) for log in logs}) == 1
+    if case.startswith("vendor"):
+        check(logs[0].count("the room's Vendor page opened") == 1 and "the room's Vendor page opened" not in logs[1],
+              "the Vendor did not open for its player alone", logs[0])
+        opened, placed = logs[0].index("the room's Vendor page opened"), logs[0].index("player 2 placed:")
+        check(opened < placed < logs[0].index("the room's Vendor page closed"), "nobody could come in with the Vendor open", logs[0])
+    elif case.startswith("pause") or case == "arrival":
+        check(logs[0].index("own pause menu opened") < logs[0].index("player 2 placed:"), "nobody could come in with the menu open", logs[0])
+    elif case == "room-merge":
+        check("another room on this planet" in "".join(logs), "two rooms stayed apart", logs[1])
+
+
 def planet_order(root):
     """Join a different campaign away from the host, then trade unlocks."""
     udp = port()
@@ -810,6 +895,8 @@ with tempfile.TemporaryDirectory(prefix="rac1-profiles-") as tmp:
             pair(root, case == "shared")
         elif case in ACTIVITIES:
             activity(root, case)
+        elif case in NONSTOP:
+            nonstop(root, case)
         elif case == "planet-order":
             planet_order(root)
         elif case in TRAVEL:

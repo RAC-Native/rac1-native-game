@@ -165,8 +165,8 @@ beside them (today's revive). If every player is dead before it ends, the level 
 from the last checkpoint, as the original's death does with one hero. Free mode keeps today's rules (a dead player
 comes back beside another player in the room, or at the checkpoint when alone).
 
-In Co-op the session host controls Quick Select pause. A wheel held open by any hero can pause
-the room. Shared and Independent always keep running. Local split screen keeps its existing behavior.
+Online nothing pauses Co-op either since 26 December 2026 (section 17): the session's rules never carry the host's
+Quick Select pause, which stays its own preference. Local split screen keeps its existing behavior.
 
 ## 9. Milestones
 
@@ -675,7 +675,7 @@ alone).
 - Arrival rule (`room_step`, each frame while alone): on a planet in play (no load, mode 0) for 60 frames, with the
   directory showing this machine there: a room host on the same level (`room` != 0, `info[0]` = 1) is joined
   (`room_join`, which also takes the session's Advanced switch); else, others there alone, the lowest member id forms
-  the room (`room_form`: Lockstep with itself, heroes on, hero 1 its own), and the others join it a few frames later.
+  the room (since 26 December 2026 a machine alone forms one too: section 17) (`room_form`: Lockstep with itself, heroes on, hero 1 its own), and the others join it a few frames later.
   `RAC1_FREE_ROOMS=0` turns the rule off (free mode as F3).
 - Ending (`room_end` in an event, done at the next frame boundary by `room_end_now`): the room host left the session,
   or it refused / asked a retry (another level). `players_go_alone(hero)` (players.cpp) puts this machine's hero in
@@ -765,9 +765,8 @@ hold it; alone the world is only that player's.
 
 ### 15.1 Choices
 
-- **Alone**: the original's menus as they are (pause, options, save, the map, the Vendor): the world is only this
-  machine's, and an arrival joins only at a quiet frame (game mode 0) anyway. Native pages for the original's options
-  and the map would be a lot of work for no gain here. (A difference from section 6's "the same rule alone".)
+- **Alone** (since 26 December 2026): as in a room, because this machine makes one for itself (section 17). Before, the
+  original's menus stopped the world there, and whoever arrived waited until they were closed.
 - **In a room**: Start and Select never reach the world (each machine strips them from its own pad before its record
   is made, so the room's world never opens the pause menu or the map). Start opens this machine's own pause page (F5a);
   the Vendor gets a native page whose purchases reach every machine at one tick (F5b); saving in a room (F5c).
@@ -1381,3 +1380,34 @@ later and waited for its state for ever. The directory still showed the room: th
   room host's, and alone they were taken from it as this machine's own (Daino's camera Normal again after each room, 21/12).
 - `fail` writes its reason in the log (`[net] ... failed: ...`): on Batalia (21/12) a resync's apply failed with no line, the guest
   joined the room again and waited 148 s for a host whose game had stopped.
+
+## 17. Online the game never stops, and a newcomer's own start (Daino, 2026-12-26)
+
+Asked after a playtest in two windows: in Co-op and Shared nothing stops the game, not even for a player alone on a
+planet; the Vendor opens for its player only; who arrives where another player is keeps nothing of that player's hero.
+
+**Alone in Shared.** `room_step` forms a room after 60 frames in play even with nobody else on the planet, so Start, the
+map and the Vendor are the private ones and an arrival joins at once. A lower member that should form it and does not is
+waited for 300 frames. Until the room exists (`NetPlayStatus::arriving`, 600 frames at most) `page_pad` keeps Start,
+Select, R3 and Triangle at a Vendor from the world and opens the private menu once the room is there. The original's pause
+menu already open when the session starts is closed, and the host's private one opens in its place. The input delay is
+the one a Co-op host alone already had, 3 ticks.
+
+**Two rooms on one planet** (two machines that arrive together): `room_merge`. A machine alone in its room, at a quiet
+moment, leaves it for the other's: the higher member at once, the lower after 180 frames.
+
+**Arrival** (`SessionFix::kArrivalStart`, `players.cpp arrive()`): `place()` builds the hero from player 1's bytes; then
+the newcomer goes to the planet's landing point (0x13e090 / 0x13e0a0, or 1.5 units aside when a hero stands there) with
+its own full health. A machine that was already playing on that planet in the session sends its place with its part (R1PP
+section 7, skipped by older builds) and stays there. Log: `[arrival] ... source=start|beside the start|own`.
+
+**Vendor** (`SessionFix::kOwnVendor`, `vendor_own()`): Triangle at a Vendor opens the private page before the record is
+made; `vendor_reach` is the Vendor's own test, so the page opens exactly where the original's screens would. A press that
+reaches the world anyway, and the PDA, are answered by `g_vendor_own_hook`: no game mode 5, the page opens on the
+player's machine (the PDA's with ammo only, at its prices). Purchases go through `kVendorAction` as before.
+
+With a 0.9.x player in the session both fixes are off (their simulation has neither); the private page at a Vendor, the
+room of one and the rules without the pause need nothing from the others.
+
+Tests: `tests/net/online_profiles.py --case arrival | arrival-coop | vendor-own | vendor-coop | vendor-pda | pause-alone |
+pause-before | room-merge`.

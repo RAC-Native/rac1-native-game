@@ -344,6 +344,11 @@ struct Play {
     uint32_t held_tick = 0;
     int32_t room_level = -1;             // the level the arrival rule looked at last, and since when it is there quiet
     unsigned long long room_level_since = 0;
+    bool arriving = false;               // (alone, its room on this planet about to be made or joined: room_step)
+    unsigned long long merge_since = 0;  // (this machine alone in its room, another's room on the planet seen since: room_merge)
+    // whether this machine's hero keeps its place when it joins a room (guest_send_hashes): it came to this planet in this
+    // session, or was in a room here. The level loads at the session's start and at the last room's end
+    uint64_t loads_at_start = ~0ull, loads_at_room_end = ~0ull;
     std::string room_end_why;            // a room's end asked (in an event): done at the next frame boundary (room_end_now)
     uint8_t gone_host = kNoMember;       // the host of the room this machine left last, its directory entry as it was then (the
     int32_t gone_level = -1;             // room's level) and until when that entry is taken for an old one (room_stale)
@@ -2176,7 +2181,10 @@ void guest_send_hashes() {
                 profile::encode(body.data() + body.size() - online::kBytes, i);
             }
             profile::published();
-            const auto part = players_own_part();
+            // (Daino, 26/12: a newcomer's hero is at the planet's start with full health; one that was playing on this planet
+            // in this session already keeps its place, which goes with its part: players.cpp arrive())
+            const uint64_t loads = lvd::registry_loads();
+            const auto part = players_own_part_joining(g.free_mode && (loads != g.loads_at_start || loads == g.loads_at_room_end));
             players_set_part(my_player(), part);
             body.insert(body.end(), part.begin(), part.end());
             if (std::getenv("RAC1_HEADLESS") && std::getenv("RAC1_NET_TEST_BAD_PART")) body.pop_back();
@@ -3245,6 +3253,8 @@ void net_play_start(Session& session, NetDriver driver, bool drop_in, bool indep
         online::session = true;
         online::host = session.is_host();
         online::original = online::desired = online::applied = g.queued = g.announced = online::read_rules();
+        // (online nothing stops the world: the quick select's pause stays the host's preference, never the session's rule)
+        if (online::host) online::applied = online::never_paused(online::original);
         save_system::online_begin(session.is_host());
         if (session.is_host() && driver == NetDriver::kFree && !announce_rules()) g.announced = 0xff;
         g.card_mounted = true;
@@ -3284,6 +3294,7 @@ void net_play_start(Session& session, NetDriver driver, bool drop_in, bool indep
                     independent ? "each machine its own campaign, nothing shared, no rooms" : "progress shared, rooms on one planet");
         std::fflush(stdout);
         g.free_mode = true;
+        g.loads_at_start = lvd::registry_loads();
         if (!independent) {
             g_finale_credits_hook = finale_credits;  // (F8: this machine's finale ends the game for everyone)
             g_end_choice_hook = end_choice_pad;      // (F8 part 2: the end menu's answer for everyone)
@@ -3575,7 +3586,7 @@ void room_end_now(unsigned long long game_frame) {
     std::printf("[free] game frame %llu: room %u left (%s): alone again, hero %d this machine's\n", game_frame,
                 static_cast<unsigned>(g.room), g.room_end_why.c_str(), mine);
     std::fflush(stdout);
-    if (played) players_go_alone(mine);
+    if (played) players_go_alone(mine), g.loads_at_room_end = lvd::registry_loads();
     room_menu_drop("room ended");
     players_scene_play(false);
     g.lockstep.reset();
@@ -3806,7 +3817,7 @@ void room_give_events() {
             online::applied = g.queued = online::desired;
         } else if (lead() && g.phase == Phase::kPlaying && g.queued != online::desired) {
             g.queued = online::desired;
-            g.actions.push_back(ProgressEvent{kRulesAction, g.queued, 0});
+            g.actions.push_back(ProgressEvent{kRulesAction, online::never_paused(g.queued), 0});
         }
     }
     if (events_on() && g.phase == Phase::kPlaying && profile::changed()) {
@@ -3943,7 +3954,7 @@ bool room_seq_take(const std::vector<uint8_t>& all, unsigned long long game_fram
             std::fflush(stdout);
         } else if (x.kind == kVendorAction) {
             free_vendor_buy(static_cast<int>(x.id >> 16), static_cast<int32_t>((x.id >> 8) & 0xff), (x.id & 1) != 0,
-                            static_cast<int32_t>(x.value), game_frame);
+                            static_cast<int32_t>(x.value), game_frame, (x.id & 2) != 0);
         } else if (x.kind == kMenuAction) {
             room_menu_apply(x.id, x.value, game_frame);
         } else if (x.kind == kCommandAction) {
@@ -3974,7 +3985,10 @@ uint64_t room_join_after() {
     static const uint64_t n = std::getenv("RAC1_ROOM_JOIN_AFTER") ? std::strtoull(std::getenv("RAC1_ROOM_JOIN_AFTER"), nullptr, 10) : 2;
     return n;
 }
+constexpr unsigned long long kRoomFormAfter = 60;    // frames in play before a room is made here
+constexpr unsigned long long kRoomFormAnyway = 300;  // the same when the one that should make it does not
 void room_step(unsigned long long game_frame) {
+    g.arriving = false;
     if (!g.presence || g.room != 0 || g.lockstep || g.independent) return;  // (independent: no rooms, 16)
     if (std::getenv("RAC1_FREE_ROOMS") != nullptr && std::strcmp(std::getenv("RAC1_FREE_ROOMS"), "0") == 0) return;
     const int32_t busy = ee_read<int32_t>(ovl_xlate_data(0x0015f570u)), mode = ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u));
@@ -4000,10 +4014,13 @@ void room_step(unsigned long long game_frame) {
     };
     if (coded)
         if (const char* const why = mod_state_wait(true); why[0] != 0) return arrival_why(game_frame, std::string("the level mod: ") + why);
+    // (until the room is there the original's own menus would stop the game, and nobody could come in: mp_page.cpp keeps
+    // them for the room. Never for long: a room that cannot be made leaves the player its menus)
+    g.arriving = game_frame < g.room_level_since + 2 * kRoomFormAnyway;
     bool room_here = false;
     for (const PresenceEntry& x : g.presence->table())
         room_here = room_here || (x.member != me && here(x) && x.room != 0 && !x.info.empty() && x.info[0] == 1 && !room_stale(x));
-    if (game_frame < g.room_level_since + (room_here ? room_join_after() : 60)) return;
+    if (game_frame < g.room_level_since + (room_here ? room_join_after() : kRoomFormAfter)) return;
     const PresenceEntry* mine = g.presence->find(me);
     if (mine == nullptr || !here(*mine)) {  // (the directory has not seen this machine here yet)
         arrival_why(game_frame, "the directory has this machine " + std::string(mine == nullptr ? "nowhere" : "on level " + std::to_string(mine->level)) +
@@ -4017,6 +4034,9 @@ void room_step(unsigned long long game_frame) {
         seen += " m" + std::to_string(x.member) + ":L" + std::to_string(x.level) + "/r" + std::to_string(x.room) +
                 (!x.info.empty() && x.info[0] == 1 ? "h" : "");
         if (x.member == me || !here(x) || room_stale(x)) continue;
+        // (testing: RAC1_NET_TEST_ROOM_ALONE=1, the room already here not seen until this machine's own is made: room_merge)
+        static bool blind = std::getenv("RAC1_NET_TEST_ROOM_ALONE") != nullptr;
+        if (std::exchange(blind, false)) return room_form(game_frame);
         if (x.room != 0 && !x.info.empty() && x.info[0] == 1) {
             room_join(x.member, game_frame);
             return;
@@ -4028,12 +4048,43 @@ void room_step(unsigned long long game_frame) {
         others = true;
         if (x.room == 0) lowest = std::min(lowest, x.member);
     }
-    if (others && lowest == me) {
+    // (alone on the planet too, Daino 26/12: online the game never stops. In a room of one the menus, the map and the Vendor
+    // are this player's own as with others, and whoever comes enters at once, whatever this player is doing)
+    if (!others || lowest == me || game_frame >= g.room_level_since + kRoomFormAnyway) {
         room_form(game_frame);
         return;
     }
     arrival_why(game_frame, std::string(others ? "waiting for member " + std::to_string(lowest) + " to form" : "alone on level " + std::to_string(level)) +
                                 "; directory:" + seen);
+}
+
+// two rooms on one planet (two machines that came at the same moment and did not see each other yet, or a room made while
+// another's end was not known here): a machine alone in its room lets it go for the other's. The higher member at once, the
+// lower after a while, if the other has not (it is not alone, or its player is in a menu). Then room_step joins as at an
+// arrival, the hero where it is
+void room_merge(unsigned long long game_frame) {
+    const auto idle = [] {
+        return g.free_mode && g.room != 0 && lead() && g.phase == Phase::kPlaying && g.presence && links.active.empty() && links.accepted.empty() &&
+               links.offered.empty() && g.requests.empty() && !tx.barrier.id && !g.departing && g.room_end_why.empty() && g.actions.empty() &&
+               g.seq_given == g.seq_applied && !room_menu_on() && !mod_state_active() && !boot_active() &&
+               ee_read<int32_t>(ovl_xlate_data(0x0015f570u)) == 0 && ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u)) == 0;
+    };
+    const uint8_t me = g.session->member();
+    const PresenceEntry* other = nullptr;
+    if (idle())
+        for (const PresenceEntry& x : g.presence->table())
+            if (x.member != me && x.level == static_cast<int32_t>(planet()) && presence_mod(x) == planet_mod() && x.room != 0 &&
+                !x.info.empty() && x.info[0] == 1 && !room_stale(x) && (other == nullptr || x.member < other->member))
+                other = &x;
+    if (other == nullptr) {
+        g.merge_since = 0;
+        return;
+    }
+    if (g.merge_since == 0) g.merge_since = game_frame;
+    if (game_frame < g.merge_since + (other->member < me ? 2 : 180)) return;
+    g.merge_since = 0;
+    room_end("another room on this planet");
+    room_end_now(game_frame);
 }
 
 namespace {
@@ -4127,6 +4178,7 @@ bool net_game_frame(unsigned long long game_frame) {
     }
     room_wait_check();
     room_end_now(game_frame);  // (F4b: a room's end asked in an event)
+    room_merge(game_frame);
     if (g.free_mode) {  // (free: the progress seen before the frame; applied only alone: in a room at a tick, F4d)
         if (g.progress_hold) {  // (F8 part 2: Challenge Mode's new game loaded and in play before its bytes count)
             const bool loading = boot_active() || ee_read<int32_t>(ovl_xlate_data(0x0015f570u)) != 0;
@@ -4869,6 +4921,7 @@ NetPlayStatus net_play_status() {
     st.independent = g.independent;
     st.room = g.room;
     st.coop_own = coop_events();
+    st.arriving = g.phase == Phase::kFree && g.arriving;
     if (st.coop_own && g.trip.serial()) {
         st.trip = g.trip.serial();
         st.destination = g.destination;

@@ -415,6 +415,7 @@ void pad_before_set(uint32_t buttons) {
 // rows 0x180240..0x18027f, and the Vendor's arms (its joint nodes).
 // orig: 0x0029a6b0
 void vendor_screen_start_tr(uint32_t a0) {
+    if (g_vendor_own_hook != nullptr && g_vendor_own_hook(a0 == 0)) return;  // enhancement: vendor_tr.h
     mem_fill32(VS, 0, 0x220);
     mem_fill32(BIG_HEAD_NODE, 0, 0x40);
     uint32_t v = a0;
