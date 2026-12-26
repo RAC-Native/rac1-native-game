@@ -74,6 +74,8 @@ heroes' skins), `control` (the movement and aiming styles), `input` (the input m
 | `ps2` | the PS2 runtime: EE memory and journal, the R5900 and VU interpreters, VU0, VU1, the XGKICK parse, the EE thread and timer, the SIF, the IOP's RAM and sound driver, the movie hardware, the GS replica, the disc | `runtime/{kernel,ee,vu,iop,sif,ipu,gs}/*.cpp` | `runtime/*/*.h` |
 | `content` | the content file system: the mods' mounts and overrides, the cookers | the file lookup of `runtime/kernel/mods.cpp` | (linked by `rac1_runtime`, `rac1_setup`) |
 | `look` | the modern look: the ambient occlusion's and the sun rays' GLSL, the levels' light files (`look.h`), the point lights' and the surface materials' GLSL and table (engine `docs/graphics.md`) | parts of `src/game/render/mrp_lighting.{h,cpp}`, `mrp_materials_glsl.inc`, `mrp_pixel_light_glsl.inc` | |
+| `games`, `formats`, `borrow` | the player's other games and their discs, a texture read from one | what the mods borrow, `runtime/kernel/mods_borrow.cpp` | (linked by `rac1_mods_borrow`) |
+| `mods` | the mods' choices (`mods.txt`) and the Mods page's rows, words and presses | parts of `runtime/kernel/mods.cpp` and `src/game/enhance/mods_menu.cpp` | (linked by `rac1_runtime`, `rac1_game`) |
 | `edit` | the editor's link: the game in edit mode, driven by the engine's editor | (new: `src/host/edit_mode.cpp` is RAC1's side) | |
 
 **The PS2 runtime's groups** (`RAC_GAME_PS2_GROUPS`, the engine's `docs/a5.md`). A group without a form is shared code,

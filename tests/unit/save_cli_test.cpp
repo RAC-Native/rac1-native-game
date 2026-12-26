@@ -13,10 +13,10 @@
 // The output gives counts only: no names or bytes from the cards.
 #include <setup/save_cli.h>
 
-#include <formats/ps2_card/card_image.h>
-#include <formats/ps2_card/ecc.h>
-#include <formats/ps2_card/folder_card.h>
-#include <formats/ps2_card/product_dir.h>
+#include <rac/ps2_card/card_image.h>
+#include <rac/ps2_card/ecc.h>
+#include <rac/ps2_card/folder_card.h>
+#include <rac/ps2_card/product_dir.h>
 #include <formats/save_r1s.h>
 
 #include <algorithm>
@@ -31,7 +31,7 @@
 #include <vector>
 
 namespace fs = std::filesystem;
-namespace pc = ps2_card;
+namespace pc = rac::ps2_card;
 namespace r1s = rac1::save_r1s;
 namespace cli = rac1::save_cli;
 

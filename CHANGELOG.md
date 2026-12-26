@@ -5,7 +5,15 @@ What changed in each release. Releases are source only: you build the game with 
 
 ## Unreleased
 
+### Mods
+- **A mod can borrow a texture from another Ratchet & Clank game** you have installed: it is read from your own disc of that game, and the mod
+  holds no picture. Without that game, Options > Mods says what the mod needs.
+
 ### Multiplayer
+- **The Multiplayer tab in the chat**: with the chat open (T, or Select held), Tab or Select goes to the list of the players and back,
+  without pausing the game. Select no longer scrolls the chat there: the right stick does.
+- **Share your screen**: from that tab a player can show their screen to the others, who see it in windows they can move, resize and
+  close. Off until you turn it on, in every mode, across planets and discs. Players of 0.9.x still join, without it.
 - **Joining a player on a mod's level** takes you to that level: before, you landed on the original planet it is built on and never met.
   On a mod's level every player needs this version.
 - **Playing together on a mod's level with code of its own** (Daino's Arena) stays in step: the mod's running state, its waves and
@@ -31,8 +39,11 @@ What changed in each release. Releases are source only: you build the game with 
 ### Settings
 - **Pause on Focus Loss** (Options > Display, Off by default): the game waits, without sound, while you use another window, as in
   R&C 2 and 3. It never holds an online game or a lobby.
-- **Game Speed** (Options > Display, x1.00 by default): play slower, down to x0.50, as in R&C 2. The menus, the cutscenes, the movies
-  and the loads stay at full speed, and the music and the voices keep their pitch. Not while playing online.
+- **Game Speed** (Options > Display, x1.00 by default): play slower, down to x0.50, as in R&C 2, or faster, up to x1.20. The
+  menus, the cutscenes, the movies and the loads stay at full speed, and the music and the voices keep their pitch. Not while
+  playing online.
+- **Anti-Aliasing** (Options > Display, Off by default): FXAA smooths the jagged edges of the 3D world, as in R&C 2. The HUD, the
+  text and the menus stay sharp.
 - **A graphics preset keeps its name after an update**: settings saved at Low, Medium or High showed Custom when the new version's
   presets had gained a row. They now stay at that preset and get what it gained; settings changed by hand keep their picture.
 - **The Italian, French, German and Spanish menus have their accents** (Display, Graphics, Controls, Language, Updates, Bug Fixes,
@@ -44,6 +55,11 @@ What changed in each release. Releases are source only: you build the game with 
   on Linux when the sound server (PulseAudio, PipeWire) restarts. Quitting the game after the server went away no longer hangs.
 
 ### Setup and updates
+- **When the game crashes, it says so.** A window tells you that the game had to close and where the report is: a text file in
+  the `crash-reports` folder beside your saves, with the game's version, your graphics card and driver and where in the game it
+  happened. Attach it to an issue to help us fix it. Your user name is taken out, and nothing is ever sent.
+- **When the graphics driver stops, the game says so** and closes, instead of staying on a frozen picture. The next start is on
+  OpenGL, as before.
 - **The disc image can be gone**: with the image moved or deleted after the first setup, the setup, an update and the launcher's
   Repair no longer stop with an error (the game does not need it).
 - **A moved or copied game folder** builds again, from its own sources.

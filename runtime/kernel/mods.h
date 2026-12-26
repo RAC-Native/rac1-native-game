@@ -20,10 +20,19 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <vector>
 
 namespace rac1 {
+
+// A texture of another of the player's games, in place of one of this game's (mods_borrow.h)
+struct BorrowedTexture {
+    uint64_t hash = 0;  // this game's texture (game/render/texture_mods.h)
+    uint32_t w = 0, h = 0;
+    std::shared_ptr<const std::vector<uint32_t>> px;  // RGBA, the GS's alpha (0..0x80)
+    std::string from;                                 // its id ("rac2:5:texture:moby.12"), for the log
+};
 
 struct ModInfo {
     std::string folder;             // its folder's name in mods/ (its key in the preferences)
@@ -34,6 +43,9 @@ struct ModInfo {
     bool active = false;            // on in this run (its files used)
     size_t disc_files = 0;          // the files under disc/
     size_t textures = 0;            // the PNGs under textures/
+    bool borrows = false;           // its manifest asks for something of another game's disc (mods_borrow.h)
+    std::string borrow_wait;        // why it is not on although chosen ("" when it is): what it needs of another game is not there
+    std::vector<BorrowedTexture> borrowed;
     std::string error;              // its manifest could not be read: never active
     // a level mod (the manifest's "kind": "level"; docs/mods.md, "Level mods"): a new level the ship flies to
     bool level = false;
@@ -124,6 +136,10 @@ std::filesystem::path mods_disc_file(const std::string& rel, uint64_t size);
 // orig: (none) — enhancement: every file under `sub` ("textures") of the mods on, by its path relative to there, the
 // winner of each name (a conflict logged)
 std::vector<std::pair<std::string, std::filesystem::path>> mods_files(const char* sub);
+
+// orig: (none) — enhancement: the textures the mods on borrow from other games, one for each of this game's: the first mod's in the
+// load order, and none where that mod or one before it has a PNG of the same name
+std::vector<BorrowedTexture> mods_borrowed_textures();
 
 // ---- Level mods (docs/mods.md, "Level mods") ----
 // orig: (none) — enhancement: mods/<folder>/mod.json read into `m` (its folder and dir set by the caller); false (m.error
