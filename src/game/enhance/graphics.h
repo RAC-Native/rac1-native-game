@@ -64,6 +64,9 @@ uint32_t graphics_display_serial();
 // orig: (none) — enhancement: the host's window as it is (its size in window mode, fullscreen):
 // the page's "current" size, kept in the preferences
 void graphics_host_window(int w, int h, bool fullscreen);
+// The monitor's usable size, before the window is made: a player with no size kept gets the first window's of every game
+// (the engine's rac/settings/graphics.h, first_window)
+void graphics_first_window(int usable_w, int usable_h);
 // orig: (none) — enhancement: the 3D's render scale (0.5 .. 2, or less for Original, the PS2's 448 lines: the MRP's picture drawn at that
 // fraction of the output's resolution, then scaled to it; the 2D at the output's)
 float graphics_render_scale();

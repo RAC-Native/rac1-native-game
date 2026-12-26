@@ -688,6 +688,17 @@ static GLFWmonitor* host_fullscreen_monitor() {
                 mode != nullptr ? mode->refreshRate : 0);
     return all[row];
 }
+// orig: (host) the first window's size, from the monitor the Monitor row chose (graphics_first_window)
+static void host_first_window() {
+    GLFWmonitor* m = host_fullscreen_monitor();
+    int x = 0, y = 0, w = 0, h = 0;
+    if (m != nullptr) glfwGetMonitorWorkarea(m, &x, &y, &w, &h);
+    if (float sx = 1.0f, sy = 1.0f; m != nullptr && glfwGetPlatform() == GLFW_PLATFORM_WAYLAND) {  // (pixels there, a window's size is not)
+        glfwGetMonitorContentScale(m, &sx, &sy);
+        if (sx > 1.0f && sy > 1.0f) w = static_cast<int>(static_cast<float>(w) / sx), h = static_cast<int>(static_cast<float>(h) / sy);
+    }
+    rac1::graphics_first_window(w, h);
+}
 // orig: (host) a windowed window centred on the monitor the Graphics page's Monitor row chose. GLFW cannot place a
 // window on Wayland (the compositor does, and ignores the request), so this does nothing there; it is for X11.
 static void host_window_on_monitor(GLFWwindow* w, int row) {
@@ -3498,6 +3509,7 @@ int main(int argc, char** argv) {
     }
     int win_w0 = 960, win_h0 = 720;  // testing: RAC1_WINDOW=WxH, RAC1_VIEW_MODE=0|1|2 (render_toggles.h)
     if (!headless) {
+        host_first_window();
         win_w0 = rac1::graphics_display().window_w;
         win_h0 = rac1::graphics_display().window_h;
     }

@@ -699,6 +699,7 @@ struct State : PageState {
     bool installed = false;  // (the pages built: their rows follow the switch)
     int stash[10] = {};
     int win_w = 960, win_h = 720;                      // the window mode's size
+    bool win_known = false;                            // (it is the player's: the file had one, or the first window's was made)
     bool host_fullscreen = false;
     GraphicsDisplay display;
     uint32_t serial = 0;
@@ -991,6 +992,7 @@ bool prefs_read(const std::filesystem::path& path) {
             if (std::fscanf(f, "%d %d", &a, &b) == 2 && a >= 320 && b >= 240 && a <= 16384 && b <= 16384) {
                 gs_.win_w = a;
                 gs_.win_h = b;
+                gs_.win_known = true;
             }
             continue;
         }
@@ -1090,6 +1092,7 @@ void prefs_migrate() {
             if (c >= 320 && d >= 240) {
                 gs_.win_w = c;
                 gs_.win_h = d;
+                gs_.win_known = true;
             }
         } else if (std::strcmp(key, "fullscreen") == 0 && std::fscanf(f, "%d", &a) == 1) {
             gs_.value[S_DISPLAY] = a != 0;
@@ -1594,6 +1597,17 @@ const GraphicsDisplay& graphics_display() {
 }
 // orig: (none) — enhancement (graphics.h)
 uint32_t graphics_display_serial() { return gs_.serial; }
+
+// orig: (none) — enhancement (graphics.h)
+void graphics_first_window(int usable_w, int usable_h) {
+    graphics_load();
+    if (gs_.win_known) return;
+    gs_.win_known = true;
+    const ::rac::settings::Size s = ::rac::settings::first_window({usable_w, usable_h}, 4.0f / 3.0f);
+    gs_.win_w = gs_.display.window_w = s.w;
+    gs_.win_h = gs_.display.window_h = s.h;
+    if (!g_advanced_disabled) gs_.dirty = true;
+}
 
 // orig: (none) — enhancement (graphics.h)
 void graphics_host_window(int w, int h, bool fullscreen) {
