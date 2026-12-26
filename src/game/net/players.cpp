@@ -1636,16 +1636,18 @@ bool revive_after_death(Player& p, bool first, int survivor = 1) {
 // already, in a room that ended or alone, stays where it was (the place its part carries). Its health is its own most.
 // In p's first play frame here, from the simulation's bytes and the part every machine has: the same on every machine
 bool arrive(Player& p) {
-    const SpawnPose start = pose_at(0x0013e090, 0x0013e0a0);
-    SpawnPose pose = start;
-    const char* source = "start";
+    SpawnPose start = pose_at(0x0013e090, 0x0013e0a0);
+    const char *source = "start", *beside = "beside the start";
     if (SpawnPose own; part_place(p.part_in, lw(0x0015ed84), own) && sane_pose(own) && safe_floor(own)) {
-        pose = own;
+        start = own;
         source = "own";
-    } else if (!sane_pose(start) || start == SpawnPose{}) {
+        beside = "beside its own";
+    }
+    SpawnPose pose = start;
+    if (!sane_pose(start) || start == SpawnPose{}) {
         source = nullptr;  // (no start known here: beside player 1, as placed)
     } else {
-        // (a hero standing there already, as when several come together: aside, where there is floor)
+        // (a hero standing there already, as when several come together or a ship just landed: aside, where there is floor)
         const auto taken = [&](const SpawnPose& at) {
             if (separation(at, current_pose()) < 1.f) return true;
             for (const Player& q : g.ex) {
@@ -1661,7 +1663,7 @@ bool arrive(Player& p) {
                 const SpawnPose at{start[0] + d[0], start[1] + d[1], start[2], start[3]};
                 if (taken(at) || !safe_floor(at)) continue;
                 pose = at;
-                source = "beside the start";
+                source = beside;
                 break;
             }
     }

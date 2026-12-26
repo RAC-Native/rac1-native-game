@@ -677,9 +677,10 @@ def nonstop(root, case):
         end = 7600
         scripts = [f"2550:{host},2900:hurt,3000:room-menu", f"2760:{join},3300:trip:1"]
         options[1].update(GOTO="2@100", UNLOCK_PLANETS="1,2")
-        options[0].update(UNLOCK_PLANETS="1,2")
+        options[0].update(UNLOCK_PLANETS="1,2", HERO_AT=NOVALIS_VENDOR)
     elif case == "arrival-coop":
         scripts = [f"2550:{host},2580:hurt,2600:room-menu", f"2900:{join}"]
+        options[0].update(HERO_AT=NOVALIS_VENDOR)
     elif case.startswith("vendor"):
         # Real Triangle at a real Vendor, with the guest coming in while the page is open.
         scripts = [f"2550:{host}", f"3000:{join}"]
@@ -708,7 +709,7 @@ def nonstop(root, case):
             binary = args.old.resolve(strict=True) if args.old and (i == 0) == (args.old_side == "host") else game
             procs.append((launch(d, end + 80, binary, SESSION_MEM=1, NET_TEST_PORT=udp, NET_NAME=f"peer{i}", NET_EXEC_TRACE=1,
                                  MP_PAGE_SCRIPT=f"{scripts[i]},{end-i*110}:leave",
-                                 **{**dict(SIM_INPUT="shipwalk" if i == 0 and case.startswith("arrival") else "shipskip"), **options[i]}), d))
+                                 **{**dict(SIM_INPUT="shipskip"), **options[i]}), d))
             time.sleep(.65)
         logs = [finish(proc, d) for proc, d in procs]
     finally:
@@ -730,7 +731,8 @@ def nonstop(root, case):
         distance = sum((float(a) - float(b)) ** 2 for a, b in zip(at.split(","), partner.split(","))) ** .5
         print(f"  player {who} source={source} at={at} health={health}/{most} partner={partner} health={other} distance={distance:.1f}")
         check(who == "2" and health == most, "the newcomer is not at full health", log)
-        check(source == "own" if case == "room-merge" else source in ("start", "beside the start"), "wrong place", log)
+        check(source in (("own", "beside its own") if case in ("arrival", "room-merge") else ("start", "beside the start")), "wrong place", log)
+        check(distance > 1, "two heroes in one place", log)
         if case.startswith("arrival"):
             check(other == "1" and distance > 3, "the newcomer took the other hero's place or health", log)
     if args.old and args.old_side == "host":

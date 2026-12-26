@@ -1399,7 +1399,7 @@ moment, leaves it for the other's: the higher member at once, the lower after 18
 **Arrival** (`SessionFix::kArrivalStart`, `players.cpp arrive()`): `place()` builds the hero from player 1's bytes; then
 the newcomer goes to the planet's landing point (0x13e090 / 0x13e0a0, or 1.5 units aside when a hero stands there) with
 its own full health. A machine that was already playing on that planet in the session sends its place with its part (R1PP
-section 7, skipped by older builds) and stays there. Log: `[arrival] ... source=start|beside the start|own`.
+section 7, skipped by older builds) and stays there. Log: `[arrival] ... source=start|beside the start|own|beside its own`.
 
 **Vendor** (`SessionFix::kOwnVendor`, `vendor_own()`): Triangle at a Vendor opens the private page before the record is
 made; `vendor_reach` is the Vendor's own test, so the page opens exactly where the original's screens would. A press that
@@ -1408,7 +1408,7 @@ player's machine (the PDA's with ammo only, at its prices). Purchases go through
 
 What opens are the game's own Vendor screens, run as the private pause menu is (`room_menu.cpp`, `kVendorScreens` /
 `kVendorPda`): game mode 5's start, update and draw on the private copy of the memory (`g_vendor_private`). They are placed as
-the PDA's screens are, a Vendor made in front of the camera, over the world's live picture instead of a stored one. A
+the PDA's screens are, a Vendor made in front of the camera, over the world's live picture (its HUD left out) instead of a stored one. A
 purchase is done in the copy at once and asked of the room (`g_vendor_bought_hook`); once the room has done it, or refused
 it, the copy takes the player's bolts, ammo and weapons again before each update, so a partner's spending from the shared
 bolts shows too. Left out: the Vendor's voice (a stream, which the private memory's sound commands cannot start), the opening

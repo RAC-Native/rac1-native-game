@@ -162,6 +162,7 @@ void finish() {
     g.open = false;
     g.player = 0;
     g.asked = g.waited = 0;
+    g_vendor_private_open = false;
 }
 void sounds_send() {  // (its commands to the IOP now: a disc read among them lands in the menu's buffers)
     snd_release();
@@ -183,6 +184,7 @@ bool start() {
         g_vendor_private = true;
         vendor_screen_start_tr(g.screen == kVendorPda ? 0u : 1u);
         g_vendor_private = false;
+        g_vendor_private_open = true;
     } else if (g.screen == kSessionSlots) {
         // Use the stock Options list's Save Game destination and the same
         // return-to-page route the game uses after a movie.
