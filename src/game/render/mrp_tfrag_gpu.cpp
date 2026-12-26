@@ -856,9 +856,21 @@ void tfrag_decide(const TfragLevel& L, const TfragSnapshot& S, bool check, std::
         const uint32_t e = L.table + 0x40 * k;
 #if defined(__WIIU__)
         const float sph[4] = {mr.f(e), mr.f(e + 4), mr.f(e + 8), mr.f(e + 12)};
+        // (by paired singles, ppc_float.h, the lanes' own values; the forms below where one has exponent 255)
+        float v2[4], rv[4], acc[4];
+        const bool quick = ppcf::three<ppcf::kPsSub>(v2, sph, c28) && ppcf::rotate<7, false>(rv, acc, S.rot[0].data(), S.rot[1].data(), S.rot[2].data(), v2);
+        const float r = sph[3];
+        const float v3x = add(0.0f, r), v3y = sub(0.0f, r);
+        if (!quick) {
+            for (int l = 0; l < 3; ++l) v2[l] = sub(sph[l], c28[l]);
+            for (int l = 0; l < 3; ++l) {
+                float a = mul(S.rot[0][static_cast<size_t>(l)], v2[0]);
+                a = madd(a, S.rot[1][static_cast<size_t>(l)], v2[1]);
+                rv[l] = madd(a, S.rot[2][static_cast<size_t>(l)], v2[2]);
+            }
+        }
 #else
         const float sph[4] = {rf(e), rf(e + 4), rf(e + 8), rf(e + 12)};
-#endif
         float v2[3];
         for (int l = 0; l < 3; ++l) v2[l] = sub(sph[l], c28[l]);
         const float r = sph[3];
@@ -869,6 +881,7 @@ void tfrag_decide(const TfragLevel& L, const TfragSnapshot& S, bool check, std::
             a = madd(a, S.rot[1][static_cast<size_t>(l)], v2[1]);
             rv[l] = madd(a, S.rot[2][static_cast<size_t>(l)], v2[2]);
         }
+#endif
 #if defined(__WIIU__)
         const uint32_t cell = mr.b(e + 0x3b), mask = mr.b(e + 0x3a);
 #else
@@ -909,6 +922,9 @@ void tfrag_decide(const TfragLevel& L, const TfragSnapshot& S, bool check, std::
                 for (uint32_t l = 0; l < 3; ++l) cp[l] = static_cast<float>(static_cast<int32_t>(static_cast<int16_t>(rh(at + 8 * c + 2 * l))) * 64);
 #endif
                 Vf p;
+#if defined(__WIIU__)
+                if (!ppcf::transform<15, false>(p.v, acc, m18[0], m18[1], m18[2], m21, cp, 1.0f))
+#endif
                 for (int l = 0; l < 4; ++l) {
                     float a = mul(m18[0][l], cp[0]);
                     a = madd(a, m18[1][l], cp[1]);

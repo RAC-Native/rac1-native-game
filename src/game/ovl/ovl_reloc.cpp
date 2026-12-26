@@ -32,7 +32,11 @@ namespace rac1 {
 
 uint32_t g_ovl_gen = 0;
 uint32_t g_ctx_levels = 0;
+#if defined(__WIIU__)
+RegionGen g_region_gen;
+#else
 uint32_t g_region_gen = 0;
+#endif
 uint32_t (*g_ctx_xlate)(int unit, uint32_t a) = nullptr;
 // orig: (host) see ovl_reloc.h's lvl_page
 uint32_t g_page_poison = std::getenv("RAC1_PAGE_POISON") != nullptr ? 0x01000000u : 0u;
@@ -171,8 +175,72 @@ void code_memo_clear() {
 }
 }  // namespace
 
+#if defined(__WIIU__)
+// The use sites' words (ovl_reloc.h's ov_word), from the linker's list of every use, each word once
+namespace {
+uint32_t nearest_rule(uint32_t a, const char** how);
+uint32_t ext_fwd(uint32_t a, bool* found);
+}  // namespace
+extern "C" const OvSiteRec __start_ovsites[], __stop_ovsites[];
+namespace {
+const std::vector<OvSiteRec>& ov_sites() {
+    static const std::vector<OvSiteRec> all = [] {
+        std::vector<OvSiteRec> r(__start_ovsites, __stop_ovsites);
+        const size_t uses = r.size();
+        std::sort(r.begin(), r.end(), [](const OvSiteRec& x, const OvSiteRec& y) { return x.v < y.v; });
+        r.erase(std::unique(r.begin(), r.end(), [](const OvSiteRec& x, const OvSiteRec& y) { return x.v == y.v; }), r.end());
+        r.shrink_to_fit();
+        std::printf("[ovl_reloc] %zu uses of %zu addresses of the overlays\n", uses, r.size());
+        return r;
+    }();
+    return all;
+}
+}  // namespace
+// orig: (host) see ovl_reloc.h
+void ovl_sites_data() {
+    for (const OvSiteRec& s : ov_sites()) {
+        if (s.unit >= 0) continue;
+        uint32_t l = s.a;
+        if (!g_identity) {  // (ovl_xlate_data, nothing logged)
+            const auto it = g_data.find(s.a);
+            if (it != g_data.end()) {
+                l = it->second;
+            } else if (!g_ext_v.empty()) {
+                bool found = false;
+                l = ext_fwd(s.a, &found);
+            } else {
+                const char* how = nullptr;
+                l = nearest_rule(s.a, &how);
+            }
+        }
+        *s.v = l;
+    }
+}
+// orig: (host) see ovl_reloc.h
+void ovl_sites_region() {
+    const bool other = region_other();
+    static bool moved = false;  // (a word may differ from its address)
+    if (!other && g_ctx_levels == 0 && !moved) return;
+    moved = other || g_ctx_levels != 0;
+    for (const OvSiteRec& s : ov_sites()) {
+        if (s.unit < 0) continue;
+        if (g_ctx_levels != 0 && s.unit < 32 && (g_ctx_levels >> s.unit & 1u) != 0 && s.unit != g_level && g_ctx_xlate != nullptr) {
+            *s.v = g_ctx_xlate(s.unit, s.a);
+            continue;
+        }
+        const uint32_t v = other ? region_fwd(s.unit, s.a) : s.a;
+        *s.v = v != 0 ? v : s.a;
+    }
+}
+#endif
+
 // orig: (host) see ovl_reloc.h
 void ovl_reloc_set_level(int level) {
+#if defined(__WIIU__)
+    struct Fill {
+        ~Fill() { ovl_sites_data(); }  // (the maps read: every data site's word)
+    } fill;
+#endif
     g_data.clear();
     g_code.clear();
     g_code_rev.clear();

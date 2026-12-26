@@ -45,6 +45,31 @@ uint32_t ovl_code_to_veldin(uint32_t level_addr);
 // orig: (host) RAC1_PERF_CODE_MEMO's account at the end of a run (ovl_reloc.cpp)
 void ovl_code_memo_report();
 
+#if defined(__WIIU__)
+// (the Wii U, 2026-12-26: a data site is one word, translated by every change of the translation for every site at once
+// (ovl_sites_data / ovl_sites_region, ovl_reloc.cpp) - a use is one load, with no generation to compare and no slow path in the code:
+// the sites are ~20,000 and the 750's instruction cache 32 KB. Each use leaves a record in the section `ovsites`, the linker's list
+// of them: the address, its word, the unit (-1: Veldin's data). The same values as the lazy form below: an address with no
+// translation is kept there too, only not logged. The code sites (OVF: few) stay lazy: handing one out has effects of its own)
+struct OvSiteRec {
+    uint32_t a;
+    uint32_t* v;
+    int32_t unit;
+};
+template <int Unit, uint32_t A>
+struct OvWord {
+    static inline uint32_t v = A;  // (the identity until the first change)
+};
+template <int Unit, uint32_t A>
+[[gnu::always_inline]] inline uint32_t ov_word() {
+    __asm__ inline("\t.pushsection ovsites,\"a\"\n\t.long %c0,%1,%c2\n\t.popsection" : : "n"(A), "i"(&OvWord<Unit, A>::v), "n"(Unit));
+    return OvWord<Unit, A>::v;
+}
+void ovl_sites_data();
+void ovl_sites_region();
+template <uint32_t A>
+[[gnu::always_inline]] inline uint32_t ov_site() { return ov_word<-1, A>(); }
+#else
 // orig: (host) one use site's cached translation
 template <uint32_t A>
 inline uint32_t ov_site() {
@@ -55,6 +80,7 @@ inline uint32_t ov_site() {
     }
     return v;
 }
+#endif
 template <uint32_t A>
 inline uint32_t ovf_site() {
     static uint32_t gen = 0xffffffffu, v = 0;
@@ -87,7 +113,19 @@ bool region_other();
 extern uint32_t g_ctx_levels;
 // Bumped by every change of a site's translation: an overlay loaded (the level whose overlay is loaded is native), a
 // context created or dropped
+#if defined(__WIIU__)
+struct RegionGen {  // (each change translates the region's sites again: ov_word above)
+    uint32_t n = 0;
+    void operator++() {
+        ++n;
+        ovl_sites_region();
+    }
+    operator uint32_t() const { return n; }
+};
+extern RegionGen g_region_gen;
+#else
 extern uint32_t g_region_gen;
+#endif
 // orig: (host) the context's translation of level `unit`'s address `a`, set by the contexts (context.cpp)
 extern uint32_t (*g_ctx_xlate)(int unit, uint32_t a);
 // orig: (host) one site's translation: through level `unit`'s context in a session (`unit` not the loaded overlay's),
@@ -106,6 +144,9 @@ inline uint32_t ctx_tag_addr(uint32_t p) { return (p & 0x003fffffu) + CTX_CODE_L
 // orig: (host) one use site's translation: cached until the translation changes (the region's is fixed for the process;
 // a context's lasts while it lives)
 template <int N, uint32_t A>
+#if defined(__WIIU__)
+[[gnu::always_inline]] inline uint32_t region_site() { return ov_word<N, A>(); }
+#else
 inline uint32_t region_site() {
     static uint32_t gen = 0xffffffffu, v = 0;
     if (gen != g_region_gen) {
@@ -114,6 +155,7 @@ inline uint32_t region_site() {
     }
     return v;
 }
+#endif
 // A `lui` half of a level-only address that the transliteration kept apart from its low
 // half (the level code's generator folded every use it could follow into the full address): the NTSC-U value,
 // never translated (a page is not an address: the addresses around it move by different amounts on
