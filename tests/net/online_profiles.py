@@ -773,8 +773,8 @@ def planet_order(root):
             procs.append((launch(d, 4580, SESSION_MEM=1, NET_TEST_PORT=udp, NET_NAME=f"peer{i}",
                                  UNLOCK_PLANETS="2,5,6" if i else "1,3", GOTO=f"{i+1}@100",
                                  RAMHASH=os.devnull, RAMDUMP=f"3850,{d}/dump",
-                                 PROGRESS_POKE="3050:1:8:1" if i else "3100:1:7:1",
-                                 WORLD_POKE=f"3010:3004:{i+1}:12:255",
+                                 PROGRESS_POKE="3050:1:8:1" if i else "3450:1:7:1",  # (the host may run 300 frames ahead: after the guest is in)
+                                 WORLD_POKE=f"{3010 if i else 3400}:3004:{i+1}:12:255",
                                  MP_PAGE_SCRIPT=f"{script},{4490-i*110}:leave"), d))
             time.sleep(.65)
         for i, (proc, d) in enumerate(procs):
