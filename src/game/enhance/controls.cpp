@@ -17,7 +17,7 @@
 // 0xf6000 used), in the PS2 kernel's first megabyte: nothing of the game or the runtime lives there.
 #if defined(__ANDROID__)
 #include <cstdlib>
-namespace rac1::android_host { void show_touch(bool enabled); }
+namespace rac1::android_host { void show_touch(bool enabled); bool has_gamepad(); }
 #endif
 #include <game/enhance/options_ui.hpp>
 #include <game/enhance/ee_text.h>  // (the menus' strings as the PS2's bytes)
@@ -406,6 +406,14 @@ void row_step(int row, int d, bool cross = false) {
         return;
     }
     if (h == nullptr) return;
+#if defined(__ANDROID__)
+    if ((row == R_CONTROLLER || (row >= R_FIRST_CONTROL && row < R_INVERT && device_shown() == 0)) &&
+        !rac1::android_host::has_gamepad()) {
+        cs_.msg_row = row;
+        cs_.msg = texts()[H_NO_PAD];
+        return;
+    }
+#endif
     if (row == R_CONTROLLER) {  // left / right: the choices; Cross: the next pad pressed
         h->controller_step(cross ? 0 : d);
         return;

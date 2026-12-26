@@ -28,6 +28,8 @@ void request_close();
 // Tracks whether Vulkan has been initialized and owns a swapchain/surface.
 void configure_vulkan();
 void show_touch(bool enabled);
+void menu_active(bool active);
+bool has_gamepad();
 void set_vulkan_active(bool active);
 
 // Serializes Vulkan frame work against ANativeWindow teardown/resume on Android.
@@ -39,7 +41,7 @@ std::recursive_mutex& render_mutex();
 bool poll_events();
 
 // Fills host input state (controller + keyboard + mouse) and reports active gamepad metadata.
-void fill_host_state(rac1::host_input::HostState& st, std::string& pad_name, std::string& pad_guid);
+void fill_host_state(rac1::host_input::HostState& st, std::string& pad_name, std::string& pad_guid, bool rebinding);
 
 // Reads key and primary gamepad state for dev_menu.
 bool is_key_down(int glfw_key);
