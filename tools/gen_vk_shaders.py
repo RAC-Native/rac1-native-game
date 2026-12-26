@@ -85,19 +85,27 @@ def read_c_glsl(path, name):
     return "".join(out)
 
 
-# the surface materials (docs/materials.md), the end of the lighting's fragment code
-_MATERIALS_INC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "game", "render", "mrp_materials_glsl.inc")
-MATERIALS_GLSL = read_c_glsl(_MATERIALS_INC, "RAC1_MATERIALS_FS")
-NATURE_VS_GLSL = read_c_glsl(_MATERIALS_INC, "RAC1_NATURE_VS")
-
-# the mobys' lights per pixel: the engine's model_light.glsl (RAC_ENGINE_DIR: the checkout CMakeLists.txt builds; engine/ without it), then ours
+# the engine's bodies (RAC_ENGINE_DIR: the checkout CMakeLists.txt builds; engine/ without it): the point lights, what glows and the
+# surface materials (src/rac/look/*glsl.h, docs/materials.md), the mobys' lights per pixel (model_light.glsl); then what is ours
 _ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 _ENGINE = os.environ.get("RAC_ENGINE_DIR") or os.path.join(_ROOT, "engine")
+sys.path.insert(0, os.path.join(_ENGINE, "src", "rac", "look"))
+import look_glsl  # noqa: E402
+
+LOOK = look_glsl.bodies(os.path.join(_ENGINE, "src"))
+_MATERIALS_INC = os.path.join(_ROOT, "src", "game", "render", "mrp_materials_glsl.inc")
+NATURE_VS_GLSL = read_c_glsl(_MATERIALS_INC, "RAC1_NATURE_VS")
+# (as mrp_shadow_fs, mrp_lighting.cpp, ends)
+MATERIALS_GLSL = "".join([
+    LOOK["kLightAim"], "#if defined(SH_POINTS) || defined(SH_SPLIT)\n",
+    *(LOOK[k] for k in ("kMatCommon", "kMatSky", "kMatLight", "kMatPicture")), read_c_glsl(_MATERIALS_INC, "RAC1_WATER_REFL_FS"),
+    *(LOOK[k] for k in ("kMatShimmer", "kLightPointsMoby", "kMatRelief", "kMatGrass")), read_c_glsl(_MATERIALS_INC, "RAC1_WAVES_FS"),
+    *(LOOK[k] for k in ("kMatWaves", "kMatSurface")), "#endif\n"])
 with open(os.path.join(_ENGINE, "src", "rac", "scene", "shaders", "model_light.glsl"), encoding="utf-8") as _f:
     _MODEL_LIGHT = _f.read()
 _PIXEL_INC = os.path.join(_ROOT, "src", "game", "render", "mrp_pixel_light_glsl.inc")
 PIXEL_LIGHT_GLSL = _MODEL_LIGHT + read_c_glsl(_PIXEL_INC, "RAC1_MOBY_PIXEL_FS")
-WORLD_PIXEL_GLSL = _MODEL_LIGHT + read_c_glsl(_PIXEL_INC, "RAC1_WORLD_PIXEL_FS")
+WORLD_PIXEL_GLSL = _MODEL_LIGHT + LOOK["kLightWorldNormal"]
 
 RAC1_VK_SHADOW_FS = SHADOW_UBO_GLSL + """
 layout(set = 1, binding = 1) uniform sampler2DArrayShadow uShMap;
@@ -169,79 +177,12 @@ void sh_prepare() {
 #endif
     sh_state = vec4(vis, facing, float(casc), 1.0);
 }
-float sh_aim(int i, vec3 l);
-vec3 sh_points(vec3 c) {
-    if (uShOn == 0 || uPtN <= 0) return uShDebug == 3 && uShOn != 0 ? vec3(0.0) : c;
-    vec3 add = vec3(0.0);
-    vec4 cp = uPtVP * vec4(vShWorld, 1.0);
-    ivec2 ts = textureSize(uPtTiles, 0);
-    vec2 t01 = cp.w > 0.0 ? cp.xy / cp.w * 0.5 + 0.5 : vec2(0.5);
-    uvec4 m = texelFetch(uPtTiles, clamp(ivec2(floor(t01 * vec2(ts))), ivec2(0), ts - 1), 0);
-    while ((m.x | m.y | m.z) != 0u) {
-        int i;
-        if (m.x != 0u) { i = findLSB(m.x); m.x &= m.x - 1u; }
-        else if (m.y != 0u) { i = 32 + findLSB(m.y); m.y &= m.y - 1u; }
-        else { i = 64 + findLSB(m.z); m.z &= m.z - 1u; }
-        if (i >= uPtN) break;
-        vec3 L = uPtPos[i].xyz - vShWorld;
-        float r = uPtPos[i].w, d2 = dot(L, L);
-        if (d2 >= r * r || d2 <= 0.0) continue;
-        float inv_d = inversesqrt(d2), d = d2 * inv_d;
-        float ndl_p = dot(sh_n, L) * inv_d;
-        if (ndl_p <= 0.0) continue;
-        float att = 1.0 - d / r;
-        att = mix(att, att * att * max(L.z * inv_d, 0.0), uPtDown[i >> 2][i & 3]);
-        att *= sh_aim(i, L * inv_d);
-        float sv = 1.0;
-        if (uPtCol[i].w >= 0.0) {
-            float layer = floor(uPtCol[i].w), kw = clamp((fract(uPtCol[i].w) - 0.05) / 0.9, 0.0, 1.0);
-            vec3 on = sh_n;
-#if defined(SH_PIXEL) && (defined(SH_POINTS) || defined(SH_SPLIT))
-            if (uEmis[0].w > 0.0 && dot(sh_ng, sh_n) > 0.0) on = normalize(sh_ng);
-#endif
-            vec3 v = vShWorld + on * (0.04 + 0.03 * d) - uPtPos[i].xyz;
-            float f = r, nn = uPtNear;
-            vec3 a = abs(v);
-            float z = max(max(a.x, a.y), a.z);
-            float ref = 0.5 * ((f + nn) / (f - nn) - (2.0 * f * nn) / ((f - nn) * z)) + 0.5 - 0.0002;
-            float o = 0.015 * z;
-            sv = 0.25 * (texture(uPtMap, vec4(v + vec3(o, o, 0.0), layer), ref)
-                 + texture(uPtMap, vec4(v + vec3(-o, 0.0, o), layer), ref)
-                 + texture(uPtMap, vec4(v + vec3(0.0, -o, -o), layer), ref)
-                 + texture(uPtMap, vec4(v + vec3(o, -o, o), layer), ref));
-#if defined(SH_POINTS) || defined(SH_SPLIT)
-            if (uEmis[0].w > 0.0) kw *= smoothstep(0.02, 0.2, ndl_p);
-#endif
-            sv = mix(1.0, sv, kw);
-        }
-#if defined(SH_POINTS) || defined(SH_SPLIT)
-        if (uEmis[0].w > 0.0 && uPtCol[i].w >= 0.0) sh_ptv[int(uPtCol[i].w) & 3] = sv;
-#endif
-        add += uPtCol[i].rgb * (ndl_p * att * 0.5 * sv);
-    }
-    if (uShDebug == 3) return add;
-    return c + add;
-}
-vec3 sh_apply_split(vec3 full, vec3 nokey) {
+float sh_aim(int i, vec3 l);""" + LOOK["kLightPoints"] + """vec3 sh_apply_split(vec3 full, vec3 nokey) {
     if (sh_state.w == 0.0) return full;
     if (uShDebug == 2) return vec3(sh_state.x);
     return mix(nokey, full, sh_state.x);
 }
-#if defined(SH_POINTS) || defined(SH_SPLIT)
-vec3 sh_glow(vec3 lit, vec3 orig, vec3 tex, vec4 e) {
-    if (e.x <= 0.0) return lit;
-    float v = max(tex.r, max(tex.g, tex.b));
-    float m = e.y > 0.0 ? smoothstep(e.y - 0.04, e.y + 0.04, v) : 1.0;
-    return mix(lit, max(lit, orig * e.x), m);
-}
-vec3 sh_emissive(vec3 lit, vec3 orig, vec3 tex, uint s) {
-    if (s == 0u || uShOn == 0 || uShPass == 1 || uEmis[0].x == 0.0) return lit;
-    vec4 e = uEmis[s];
-    if (e.w > 0.0) return mix(lit, vec3(1.0, 0.0, 1.0), e.x);
-    if (e.z > 0.0 && uMat[0].x != 0.0) return lit;
-    return sh_glow(lit, orig, tex, e);
-}
-#endif
+#if defined(SH_POINTS) || defined(SH_SPLIT)""" + LOOK["kLightGlow"] + """#endif
 vec3 sh_apply(vec3 c) {
     if (sh_state.w == 0.0) return c;
     if (uShDebug == 2) return vec3(sh_state.x * max(sh_state.y, 0.15));
@@ -265,7 +206,7 @@ vec3 sh_apply(vec3 c) {
     }
     return o;
 }
-""" + MATERIALS_GLSL + """"""
+""" + MATERIALS_GLSL
 
 # ---------------------------------------------------------------------------
 # 1. gs_draw.cpp shaders
@@ -548,7 +489,7 @@ void main() {
 }
 """
 
-MRP_VU7_FS = "#version 450\n#define SH_SPLIT 1\n" + MRP_VU7_PUSH + RAC1_VK_SHADOW_FS + """
+MRP_VU7_FS = "#version 450\n#define SH_SPLIT 1\n#define RAC_LOOK_WAVES 1\n" + MRP_VU7_PUSH + RAC1_VK_SHADOW_FS + """
 layout(set = 0, binding = 0) uniform sampler2DArray uAtlas;
 layout(location = 0) smooth in vec3 vStq;
 layout(location = 1) noperspective in vec4 vColor;
@@ -645,17 +586,27 @@ void main() {
         return;
     }
 #endif
-    float as = min(o.a * (255.0 / 128.0), 1.0);
+    float as = min(o.a * (255.0 / 128.0), 1.0), aw = as;
     uint bk = (fl >> 24) & 3u;
+    // (Reactive Water, mrp_waves.h: flag 28 a sea that shows the waves, 29 one the GS blends by a fixed alpha - FOGCOL's top byte - and
+    // not its texture's, 30 one of its class's several layers)
+    bool wave = ((fl >> 28) & 1u) != 0u, fixa = ((fl >> 29) & 1u) != 0u;
+    if (fixa) as = min(float(vTex.w >> 24) / 128.0, 1.0);
+    if (wave && ((fl >> 30) & 1u) != 0u) wv_layer();
     if (bk == 1u || bk == 2u) {
         vec3 pm = o.rgb * as;
         if (bk == 2u && wat && sm_w_open > 0.0) {  /* (Surface Detail's water standing for what lies under it: over its own average) */
             pm += clamp(o.rgb + dav, 0.0, 1.0) * ((1.0 - as) * sm_w_open);
             as += (1.0 - as) * sm_w_open;
         }
-        FragColor = vec4(pm, as);
+        float whole = 1.0;
+        if (wave && bk == 2u) wv_over(pm, as);  /* (what lies under less at a flat angle, and bent; the waves' own light) */
+        else if (wave) wv_over(pm, whole);      /* (added to the picture: the light alone) */
+        FragColor = vec4(pm, fixa ? aw : as);
         FragFactor = vec4(bk == 1u ? 1.0 : 1.0 - as);
     } else {
+        float whole = 1.0;
+        if (wave) wv_over(o.rgb, whole);
         FragColor = vec4(o.rgb, as);
         FragFactor = vec4(0.0);
     }
@@ -1037,11 +988,7 @@ void main() {
 
 # ---------------------------------------------------------------------------
 # 5. mrp_lighting.cpp post-process shaders: their bodies are the engine's (engine/src/rac/look/glsl.h, docs/graphics.md G1), the
-# declarations here
-_ENGINE = os.environ.get("RAC_ENGINE_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "engine")
-sys.path.insert(0, os.path.join(_ENGINE, "src", "rac", "look"))
-import look_glsl  # noqa: E402
-LOOK = look_glsl.bodies(os.path.join(_ENGINE, "src"))
+# declarations here (LOOK, above)
 # ---------------------------------------------------------------------------
 MRP_AO_VS = """#version 450
 layout(location = 0) out vec2 vUv;
@@ -1522,6 +1469,7 @@ void main() {
 #ifdef SH_SPLIT
         o.rgb = sh_emissive(o.rgb, tfx == 1u ? t.rgb : t.rgb * c_game * (255.0 / 128.0), t.rgb, vCmd.w & 255u);
         o.rgb = sh_material(o.rgb, tfx == 1u ? t.rgb : t.rgb * c_game * (255.0 / 128.0), t.rgb, tfx == 1u ? vec3(1.0) : c.rgb * (255.0 / 128.0), vCmd.w & 255u);
+        o = sh_glass(o, vCmd.w & 255u);
 #endif
         if (uShade == 2) o.rgb = t.rgb;
     }

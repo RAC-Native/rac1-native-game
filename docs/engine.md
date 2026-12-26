@@ -73,6 +73,7 @@ heroes' skins), `control` (the movement and aiming styles), `input` (the input m
 | `verify` | the behaviour trace's file and the bridge guard's core | parts of `src/host/behav_trace`, the guard | (RAC1's writer stays in `src/host/behav_trace.cpp`) |
 | `ps2` | the PS2 runtime: EE memory and journal, the R5900 and VU interpreters, VU0, VU1, the XGKICK parse, the EE thread and timer, the SIF, the IOP's RAM and sound driver, the movie hardware, the GS replica, the disc | `runtime/{kernel,ee,vu,iop,sif,ipu,gs}/*.cpp` | `runtime/*/*.h` |
 | `content` | the content file system: the mods' mounts and overrides, the cookers | the file lookup of `runtime/kernel/mods.cpp` | (linked by `rac1_runtime`, `rac1_setup`) |
+| `look` | the modern look: the ambient occlusion's and the sun rays' GLSL, the levels' light files (`look.h`), the point lights' and the surface materials' GLSL and table (engine `docs/graphics.md`) | parts of `src/game/render/mrp_lighting.{h,cpp}`, `mrp_materials_glsl.inc`, `mrp_pixel_light_glsl.inc` | |
 | `edit` | the editor's link: the game in edit mode, driven by the engine's editor | (new: `src/host/edit_mode.cpp` is RAC1's side) | |
 
 **The PS2 runtime's groups** (`RAC_GAME_PS2_GROUPS`, the engine's `docs/a5.md`). A group without a form is shared code,
@@ -93,7 +94,8 @@ the same for every game; `=rac1` takes RAC1's own form of it, kept in the engine
 
 - **The game**: `src/game/` (the port of the game's code, the levels, the mobys, the hero, the menus), the generated
   code from your disc, and the per-level overlays.
-- **The renderer**: the MRP (`src/game/render/`), its lighting, materials, particles; the OpenGL path of the GS
+- **The renderer**: the MRP (`src/game/render/`), its lighting (shadows, relighting, what lights a frame, the
+  water's reflection), particles; the OpenGL path of the GS
   replica (`runtime/gs/gs_draw`, `gs_renderer`, `gs_blend`, `static_geom_cache`); Metal (`runtime/mtl/`). The engine
   gives the Vulkan device, not the drawing. See [Rendering](rendering.md), [Vulkan](vulkan.md), [Metal](metal.md).
 - **The host**: `src/host/` (main and the frame loop, the window, the input mapping, the audio output, test scripting,
@@ -110,8 +112,7 @@ These come later, each with its own engine release:
 
 - **The native world and character renderer** of 12-14 (it was on the branch `native/world-renderer`, with the engine's
   `integ/rac1-scene`; both branches were retired on 2026-12-19), off by default.
-- **The shared camera** (engine `docs/camera.md`), the GPU device facade (`docs/gpu-device.md`), the look files
-  (`rac::look`, the editor's "The look").
+- **The shared camera** (engine `docs/camera.md`), the GPU device facade (`docs/gpu-device.md`).
 - `gs`, `gs_gpu` (the GS replica drawn on the GPU) are rac2's and Deadlocked's, not RAC1's.
 
 ## How a change moves
