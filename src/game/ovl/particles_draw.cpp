@@ -17,6 +17,9 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/render/mrp_particles.h>
+#if defined(__WIIU__) || defined(RAC1_WIIU_VIEW_PC)
+#include <game/ovl/vu0_macro.h>
+#endif
 
 namespace rac1 {
 
@@ -39,12 +42,12 @@ void stv(uint32_t a, const Vf& r) {
     for (int i = 0; i < 4; ++i) swc1(a + 4 * static_cast<uint32_t>(i), r.v[i]);
 }
 // orig: (helper) the VU0 float ops (operands and results by the VU rules)
-#if defined(__WIIU__)
-RAC1_HOT_INLINE float vmul(float a, float b) { return vuc(vuc(a) * vuc(b)); }
-RAC1_HOT_INLINE float vadd(float a, float b) { return vuc(vuc(a) + vuc(b)); }
-RAC1_HOT_INLINE float vsub(float a, float b) { return vuc(vuc(a) - vuc(b)); }
-RAC1_HOT_INLINE float vmadd(float acc, float a, float b) { return vuc(vuc(acc) + vuc(a) * vuc(b)); }
-RAC1_HOT_INLINE float vmsub(float acc, float a, float b) { return vuc(vuc(acc) - vuc(a) * vuc(b)); }
+#if RAC1_PPCF
+RAC1_HOT_INLINE float vmul(float a, float b) { return vu0m::mul(a, b); }  // (one test each: ppc_float.h)
+RAC1_HOT_INLINE float vadd(float a, float b) { return vu0m::add(a, b); }
+RAC1_HOT_INLINE float vsub(float a, float b) { return vu0m::sub(a, b); }
+RAC1_HOT_INLINE float vmadd(float acc, float a, float b) { return vu0m::madd(acc, a, b); }
+RAC1_HOT_INLINE float vmsub(float acc, float a, float b) { return vu0m::msub(acc, a, b); }
 #else
 float vmul(float a, float b) { return vuc(vuc(a) * vuc(b)); }
 float vadd(float a, float b) { return vuc(vuc(a) + vuc(b)); }
@@ -85,11 +88,22 @@ float vrsqrt(float s, float t) {
         if (a != 0.0f) return u2f(neg ? 0xff7fffffu : 0x7f7fffffu);
         return u2f(neg ? 0x80000000u : 0u);
     }
+#if RAC1_PPCF
+    return a / ppcf::sqrt_pos<false>(__builtin_fabsf(b));
+#else
     return vuc(a / std::sqrt(std::fabs(b)));
+#endif
 }
 // orig: (helper) the view rotation rows vf29..vf31 applied to xyz (VMULAx / VMADDAy / VMADDz)
 Vf rotate(const Vf r[3], const Vf& p, float w) {
     Vf o;
+#if RAC1_PPCF
+    float acc[4];
+    if (ppcf::rotate<7, false>(o.v, acc, r[0].v, r[1].v, r[2].v, p.v)) {
+        o.v[3] = w;
+        return o;
+    }
+#endif
     for (int i = 0; i < 3; ++i) o.v[i] = vmadd(vmadd(vmul(r[0].v[i], p.v[0]), r[1].v[i], p.v[1]), r[2].v[i], p.v[2]);
     o.v[3] = w;
     return o;

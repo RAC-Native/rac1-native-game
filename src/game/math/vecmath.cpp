@@ -27,6 +27,12 @@ constexpr OvConst<0x001c2420u> ADDR_ATAN_COEFFS{};   // 8 floats (t, t^3 .. t^15
 constexpr OvConst<0x001c2440u> ADDR_ATAN_OCTANTS{};  // 8 x {scale, offset}
 
 constexpr float f32(uint32_t bits) { return std::bit_cast<float>(bits); }
+// orig: (host) sqrtf(|v|) in the thread's mode; the Wii U: from the FPU's estimate, the same value (ppc_float.h)
+#if RAC1_PPCF
+inline float root_abs(float v) { return ppcf::sqrt_abs(v); }
+#else
+inline float root_abs(float v) { return std::sqrt(std::fabs(v)); }
+#endif
 constexpr float PI = f32(0x40490fdb);
 constexpr float HALF_PI = f32(0x3fc90fdb);
 constexpr float QUARTER_PI = f32(0x3f490fdb);
@@ -171,7 +177,7 @@ void mem_copy128(uint32_t dst, uint32_t src, int32_t n) {
 // --- scalars ------------------------------------------------------------------
 
 // vsqrt Q, vf1x (VU square root takes |x|) ; vaddq.x vf1, vf0, Q
-float sqrt_f(float v) { return 0.0f + std::sqrt(std::fabs(v)); }
+float sqrt_f(float v) { return 0.0f + root_abs(v); }
 
 int32_t abs_i(int32_t v) { return v < 0 ? static_cast<int32_t>(0u - static_cast<uint32_t>(v)) : v; }
 float abs_f(float v) { return std::fabs(v); }
@@ -203,7 +209,7 @@ float asin_f(float v) {
     }
     const float one_minus = 1.0f - v;
     const float x2 = v * v;
-    const float root = 0.0f + std::sqrt(std::fabs(one_minus));
+    const float root = 0.0f + root_abs(one_minus);
     const float x3 = v * x2;
     const float c0 = ee_read<float>(ADDR_ASIN_COEFFS + 0), c1 = ee_read<float>(ADDR_ASIN_COEFFS + 4);
     const float c2 = ee_read<float>(ADDR_ASIN_COEFFS + 8), c3 = ee_read<float>(ADDR_ASIN_COEFFS + 12);
@@ -297,7 +303,7 @@ using vecmath_detail::vu_result;
 void vec3_reflect(Vec4& d, const Vec4& v, const Vec4& n) {
     const Vec4 a{vu_result(0.0f - v.x), vu_result(0.0f - v.y), vu_result(0.0f - v.z), v.w};
     const float l2 = vu_result(vu_result(n.x * n.x + n.y * n.y) + 1.0f * (n.z * n.z));
-    const float q = vu_div(1.0f, std::sqrt(std::fabs(l2)));
+    const float q = vu_div(1.0f, root_abs(l2));
     Vec4 u{vu_result(n.x * q), vu_result(n.y * q), vu_result(n.z * q), n.w};
     const float t = vu_result(vu_result(a.x * u.x + a.y * u.y) + 1.0f * (a.z * u.z));
     u = Vec4{vu_result(u.x * t), vu_result(u.y * t), vu_result(u.z * t), u.w};
@@ -318,6 +324,9 @@ void vec3_div(Vec4& d, const Vec4& a, float s) {
 
 // vmul.xyz ; vadday.x ACC = x + y ; vmaddz.x = ACC + 1 * z
 float vec3_dot(const Vec4& a, const Vec4& b) {
+#if RAC1_PPCF
+    return ppcf::dot3(&a.x, &b.x);
+#endif
     const float x = a.x * b.x, y = a.y * b.y, z = a.z * b.z;
     return (x + y) + 1.0f * z;
 }
@@ -331,37 +340,50 @@ void vec3_cross_ba(Vec4& d, const Vec4& a, const Vec4& b) {
 
 // orig: 0x001ff3d8
 float vec3_length(const Vec4& a) {
+#if RAC1_PPCF
+    const float l2 = ppcf::dot3(&a.x, &a.x);
+#else
     const float l2 = (a.x * a.x + a.y * a.y) + 1.0f * (a.z * a.z);
-    return 0.0f + std::sqrt(std::fabs(l2));
+#endif
+    return 0.0f + root_abs(l2);
 }
 
 // orig: 0x001ff408
 float vec2_length(const Vec4& a) {
     const float l2 = a.x * a.x + a.y * a.y;
-    return 0.0f + std::sqrt(std::fabs(l2));
+    return 0.0f + root_abs(l2);
 }
 
 // orig: 0x001ff450
 float vec3_distance(const Vec4& a, const Vec4& b) {
+#if RAC1_PPCF
+    using ppcf::daz;
+    const float x = daz(a.x) - daz(b.x), y = daz(a.y) - daz(b.y), z = daz(a.z) - daz(b.z);
+#else
     const float x = a.x - b.x, y = a.y - b.y, z = a.z - b.z;
+#endif
     const float l2 = (x * x + y * y) + 1.0f * (z * z);
-    return 0.0f + std::sqrt(std::fabs(l2));
+    return 0.0f + root_abs(l2);
 }
 
 // orig: 0x001ff488
 float vec2_distance(const Vec4& a, const Vec4& b) {
     const float x = a.x - b.x, y = a.y - b.y;
-    return 0.0f + std::sqrt(std::fabs(x * x + y * y));
+    return 0.0f + root_abs(x * x + y * y);
 }
 
 // orig: 0x001ff500
 void vec3_set_length(Vec4& d, const Vec4& a, float len) {
+#if RAC1_PPCF
+    const float l2 = ppcf::dot3(&a.x, &a.x);
+#else
     const float l2 = (a.x * a.x + a.y * a.y) + 1.0f * (a.z * a.z);
+#endif
     if (std::bit_cast<uint32_t>(l2) == 0) {
         d = Vec4{0.0f, 0.0f, 0.0f, a.w};
         return;
     }
-    const float q = vu_div(len, std::sqrt(std::fabs(l2)));  // vrsqrt
+    const float q = vu_div(len, root_abs(l2));  // vrsqrt
     d = Vec4{a.x * q, a.y * q, a.z * q, a.w};
 }
 
@@ -372,13 +394,13 @@ void vec2_set_length(Vec4& d, const Vec4& a, float len) {
         d = Vec4{0.0f, 0.0f, a.z, a.w};
         return;
     }
-    const float q = vu_div(len, std::sqrt(std::fabs(l2)));
+    const float q = vu_div(len, root_abs(l2));
     d = Vec4{a.x * q, a.y * q, a.z, a.w};
 }
 
 // orig: 0x001ff600
 int32_t vec2_clamp_length(Vec4& d, const Vec4& a, float max_len) {
-    const float len = 0.0f + std::sqrt(std::fabs(a.x * a.x + a.y * a.y));
+    const float len = 0.0f + root_abs(a.x * a.x + a.y * a.y);
     const float diff = max_len - len;
     if (std::bit_cast<uint32_t>(len) == 0) return 0;
     if (static_cast<int32_t>(std::bit_cast<uint32_t>(diff)) > 0) return 0;  // diff > +0
@@ -444,6 +466,12 @@ inline Mat4 vu_operands(const Mat4& m) {
 // (the VU operand rule on the matrix and the vector: denormals read as signed zero, Inf / NaN
 // as the largest float)
 void mat3_transform(Vec4& d, const Vec4& v, const Mat4& m) {
+#if RAC1_PPCF
+    // (by paired singles: row 3 vf0's 0, 0, 0, 1; the lanes one by one, below, only where one has exponent 255)
+    alignas(16) static const float kRow3[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+    alignas(16) float acc[4];
+    if (ppcf::transform<15, false>(&d.x, acc, &m.r[0].x, &m.r[1].x, &m.r[2].x, kRow3, &v.x, v.w)) return;
+#endif
     const Mat4 a = vu_operands(m);
     const Vec4 s = vu_operands(v);
     d.x = mac3(a.r[0].x, s.x, a.r[1].x, s.y, a.r[2].x, s.z) + 0.0f * s.w;
@@ -453,6 +481,10 @@ void mat3_transform(Vec4& d, const Vec4& v, const Mat4& m) {
 }
 
 void mat4_transform(Vec4& d, const Vec4& v, const Mat4& m) {
+#if RAC1_PPCF
+    alignas(16) float acc[4];
+    if (ppcf::transform<15, false>(&d.x, acc, &m.r[0].x, &m.r[1].x, &m.r[2].x, &m.r[3].x, &v.x, v.w)) return;
+#endif
     const Mat4 a = vu_operands(m);
     const Vec4 s = vu_operands(v);
     d.x = mac3(a.r[0].x, s.x, a.r[1].x, s.y, a.r[2].x, s.z) + a.r[3].x * s.w;
@@ -496,6 +528,14 @@ void mat3_transpose(Mat4& d, const Mat4& s) {
 // orig: 0x001ffd88
 void mat3_mul(Mat4& d, const Mat4& a, const Mat4& b) {
     const Mat4 A = a, B = b;
+#if RAC1_PPCF
+    {
+        alignas(16) float acc[4];
+        bool ok = true;
+        for (int i = 0; i < 3; ++i) ok = ok && ppcf::rotate<15, false>(&d.r[i].x, acc, &A.r[0].x, &A.r[1].x, &A.r[2].x, &B.r[i].x);
+        if (ok) return;
+    }
+#endif
     for (int i = 0; i < 3; ++i) {
         const Vec4& v = B.r[i];
         d.r[i] = Vec4{mac3(A.r[0].x, v.x, A.r[1].x, v.y, A.r[2].x, v.z), mac3(A.r[0].y, v.x, A.r[1].y, v.y, A.r[2].y, v.z),
@@ -531,7 +571,7 @@ namespace {
 
 // VU MAX / MINI compare the float bit patterns as signed-magnitude integers.
 // orig: (helper) a VU result: Inf / NaN become +-max, denormals signed zero
-#if defined(__WIIU__)
+#if RAC1_PPCF
 inline float vuclamp_bits(float f) {
 #else
 inline float vuclamp(float f) {
@@ -542,7 +582,7 @@ inline float vuclamp(float f) {
     else if (e == 0x7f800000u) u = (u & 0x80000000u) | 0x7f7fffffu;
     return std::bit_cast<float>(u);
 }
-#if defined(__WIIU__)
+#if RAC1_PPCF
 #if defined(RAC1_VUC_FPU)
 // (RAC1_VUC_FPU, testing - off, slower on the console: ovl_common.h's vuc: a normal finite number decided on the FPU and returned as
 // it is - vuclamp_bits's value; the rest by it, out of line)
@@ -553,7 +593,12 @@ inline float vuclamp(float f) {
     return vuclamp_rare(f);
 }
 #else
-inline float vuclamp(float f) { return vuclamp_bits(f); }
+// ((2026-12-26) as ovl_common.h's vuc: one multiply and one test)
+inline float vuclamp(float f) {
+    const float r = ppcf::daz(f);
+    if (ppcf::special(r)) return vuclamp_bits(f);
+    return r;
+}
 #endif
 #endif
 // orig: (helper) VU MAX semantics
@@ -586,6 +631,20 @@ inline bool euler_fast_on() {
 float vu_sin_kernel(float x) {
     constexpr float VPI = f32(0x40490fda), VNPI = f32(0xc0490fda);
     const float pi = 0.0f + VPI, npi = 0.0f + VNPI;
+#if RAC1_PPCF
+    // the fold by the FPU's select (no trip through memory): x and pi - x, then the lower of them and -pi - x, are never both a zero, so
+    // the comparison of the numbers is MINI's / MAX's of the words; a denormal, infinite or NaN x falls out of the range below
+    {
+        const float a = pi - x, b = npi - x;
+        const float lo = ppcf::sel(x - a, a, x);
+        const float f = ppcf::sel(lo - b, lo, b);
+        const float af = __builtin_fabsf(f);
+        if (euler_fast_on() && af >= 0x1p-11f && af <= 4.0f) {
+            const float x2 = f * f, x3 = f * x2, x5 = x3 * x2, x7 = x5 * x2, x9 = x7 * x2;
+            return (((f + x3 * f32(0xbe2aaaa4)) + x5 * f32(0x3c08873e)) + x7 * f32(0xb94fb21d)) + x9 * f32(0x362e9c14);
+        }
+    }
+#endif
     x = vu_max(vu_min(x, vuclamp(pi - x)), vuclamp(npi - x));
     // (RAC1_EULER_FAST) for 2^-11 <= |x| <= 4 after the fold every power, term and partial sum below is a normal number or an exact
     // zero (x^9 * c9 >= 2^-118; a partial sum near a zero crossing has operands of order 1), for which vuclamp is the identity
@@ -630,6 +689,10 @@ inline Vec4 rot_row(const Vec4& r, const Vec4& a, const Vec4& b, const Vec4& c) 
     auto lane = [](float ar, float br, float cr, float x, float y, float z) {
         return vuclamp(vuclamp(vuclamp(ar * x) + vuclamp(br * y)) + vuclamp(cr * z));
     };
+#if RAC1_PPCF
+    Vec4 o;
+    if (ppcf::rotate<15, false>(&o.x, &o.x, &a.x, &b.x, &c.x, &r.x)) return o;
+#else
     if (euler_fast_on() && rot_safe(r.x) && rot_safe(r.y) && rot_safe(r.z) && rot_safe(a.x) && rot_safe(a.y) && rot_safe(a.z) &&
         rot_safe(a.w) && rot_safe(b.x) && rot_safe(b.y) && rot_safe(b.z) && rot_safe(b.w) && rot_safe(c.x) && rot_safe(c.y) &&
         rot_safe(c.z) && rot_safe(c.w)) {
@@ -637,6 +700,7 @@ inline Vec4 rot_row(const Vec4& r, const Vec4& a, const Vec4& b, const Vec4& c) 
         return Vec4{fast(a.x, b.x, c.x, r.x, r.y, r.z), fast(a.y, b.y, c.y, r.x, r.y, r.z), fast(a.z, b.z, c.z, r.x, r.y, r.z),
                     fast(a.w, b.w, c.w, r.x, r.y, r.z)};
     }
+#endif
     return Vec4{lane(a.x, b.x, c.x, r.x, r.y, r.z), lane(a.y, b.y, c.y, r.x, r.y, r.z),
                 lane(a.z, b.z, c.z, r.x, r.y, r.z), lane(a.w, b.w, c.w, r.x, r.y, r.z)};
 }
@@ -787,7 +851,7 @@ void quat_from_axis_angle(Vec4& d, int32_t axis, float angle) {
     const float c = cos_vu(angle);
     const float neg_s = -s;
     const float two_c = c + c;
-    const float root = std::sqrt(std::fabs(std::fabs(two_c) + 2.0f));
+    const float root = root_abs(std::fabs(two_c) + 2.0f);
     float x, w;
     if (std::signbit(two_c)) {
         x = 0.5f * root;
@@ -855,7 +919,7 @@ void quat_nlerp(Vec4& d, const Vec4& a, const Vec4& b, float t) {
     const float dot = ((p.y * q.y + p.x * q.x) + 1.0f * (p.z * q.z)) + 1.0f * (p.w * q.w);
     if (std::signbit(dot)) r = Vec4{p.x - q.x, p.y - q.y, p.z - q.z, p.w - q.w};
     const float l2 = ((r.x * r.x + r.y * r.y) + 1.0f * (r.z * r.z)) + 1.0f * (r.w * r.w);
-    const float k = vu_div(1.0f, std::sqrt(std::fabs(l2)));  // vrsqrt
+    const float k = vu_div(1.0f, root_abs(l2));  // vrsqrt
     d = Vec4{r.x * k, r.y * k, r.z * k, r.w * k};
 }
 

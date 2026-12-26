@@ -13,6 +13,9 @@
 // pass ee_ref<Vec4>(addr) for data living in EE RAM.
 
 #include <runtime/kernel/vu0.h>  // rac1::Vec4
+#if defined(__WIIU__) || defined(RAC1_WIIU_VIEW_PC)
+#include <game/math/ppc_float.h>
+#endif
 
 #include <bit>
 #include <cstdint>
@@ -87,22 +90,34 @@ RAC1_VEC_INLINE void vec_clear(Vec4& d) { d = Vec4{0.0f, 0.0f, 0.0f, 0.0f}; }
 void vec_set_unit_z(Vec4& d);                             // orig: 0x001ff268
 // orig: 0x001ff278
 RAC1_VEC_INLINE void vec3_add(Vec4& d, const Vec4& a, const Vec4& b) {
+#if RAC1_PPCF
+    if (ppcf::three<ppcf::kPsAdd>(&d.x, &a.x, &b.x)) return;  // (by paired singles, w copied as a word; the rules where a lane has exponent 255)
+#endif
     using vecmath_detail::vu_in, vecmath_detail::vu_result;
     d = Vec4{vu_result(vu_in(a.x) + vu_in(b.x)), vu_result(vu_in(a.y) + vu_in(b.y)), vu_result(vu_in(a.z) + vu_in(b.z)), a.w};
 }
 // orig: 0x001ff290
 RAC1_VEC_INLINE void vec3_add_inplace(Vec4& a, const Vec4& b) {
+#if RAC1_PPCF
+    if (ppcf::three<ppcf::kPsAdd>(&a.x, &a.x, &b.x)) return;
+#endif
     using vecmath_detail::vu_in, vecmath_detail::vu_result;
     a = Vec4{vu_result(vu_in(a.x) + vu_in(b.x)), vu_result(vu_in(a.y) + vu_in(b.y)), vu_result(vu_in(a.z) + vu_in(b.z)), a.w};
 }
 // orig: 0x001ff2a8
 RAC1_VEC_INLINE void vec3_sub(Vec4& d, const Vec4& a, const Vec4& b) {
+#if RAC1_PPCF
+    if (ppcf::three<ppcf::kPsSub>(&d.x, &a.x, &b.x)) return;
+#endif
     using vecmath_detail::vu_in, vecmath_detail::vu_result;
     d = Vec4{vu_result(vu_in(a.x) - vu_in(b.x)), vu_result(vu_in(a.y) - vu_in(b.y)), vu_result(vu_in(a.z) - vu_in(b.z)), a.w};
 }
 void vec3_lerp(Vec4& d, const Vec4& a, const Vec4& b, float t);  // orig: 0x001ff2d8
 // orig: 0x001ff300
 RAC1_VEC_INLINE void vec3_scale(Vec4& d, const Vec4& a, float s) {
+#if RAC1_PPCF
+    if (ppcf::three_bc<ppcf::kPsMul>(&d.x, &a.x, s)) return;
+#endif
     using vecmath_detail::vu_in, vecmath_detail::vu_result;
     d = Vec4{vu_result(vu_in(a.x) * vu_in(s)), vu_result(vu_in(a.y) * vu_in(s)), vu_result(vu_in(a.z) * vu_in(s)), a.w};
 }

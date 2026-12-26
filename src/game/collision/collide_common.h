@@ -14,6 +14,9 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#if defined(__WIIU__) || defined(RAC1_WIIU_VIEW_PC)
+#include <game/ovl/vu0_macro.h>
+#endif
 
 namespace rac1 {
 namespace collide_detail {
@@ -25,6 +28,15 @@ namespace collide_detail {
 #define RAC1_COLL_OP [[maybe_unused, gnu::always_inline]] static inline
 // cvuc: ovl_common.h's vuc (the VU0 operand / result clamp), the same body, forced inline with the ops that use it: with the
 // ops inlined into the loops GCC no longer inlined vuc itself (a call per operand, slower than before).
+#if RAC1_PPCF
+// (the Wii U, 2026-12-26: ppc_float.h - the rules' trips through memory only for a number with exponent 255)
+RAC1_COLL_OP float cvuc(float f) { return vuc(f); }
+RAC1_COLL_OP float qadd(float a, float b) { return vu0m::add(a, b); }
+RAC1_COLL_OP float qsub(float a, float b) { return vu0m::sub(a, b); }
+RAC1_COLL_OP float qmul(float a, float b) { return vu0m::mul(a, b); }
+RAC1_COLL_OP float qmadd(float acc, float a, float b) { return vu0m::madd(acc, a, b); }
+RAC1_COLL_OP float qmsub(float acc, float a, float b) { return vu0m::msub(acc, a, b); }
+#else
 RAC1_COLL_OP float cvuc(float f) {
     const uint32_t u = std::bit_cast<uint32_t>(f);
     const uint32_t m = u & 0x7fffffffu;
@@ -37,7 +49,24 @@ RAC1_COLL_OP float qsub(float a, float b) { return cvuc(cvuc(a) - cvuc(b)); }
 RAC1_COLL_OP float qmul(float a, float b) { return cvuc(cvuc(a) * cvuc(b)); }
 RAC1_COLL_OP float qmadd(float acc, float a, float b) { return cvuc(cvuc(acc) + cvuc(a) * cvuc(b)); }
 RAC1_COLL_OP float qmsub(float acc, float a, float b) { return cvuc(cvuc(acc) - cvuc(a) * cvuc(b)); }
+#endif
 RAC1_COLL_OP uint32_t fbits(float f) { uint32_t u; std::memcpy(&u, &f, 4); return u; }
+#if RAC1_PPCF
+RAC1_COLL_OP float qdiv(float s, float t) { return vu0m::div(s, t); }
+RAC1_COLL_OP float qrsqrt(float s, float t) {
+    const float a = cvuc(s), b = cvuc(t);
+    if (b == 0.0f) {
+        const uint32_t neg = (fbits(s) ^ fbits(t)) & 0x80000000u;
+        return a != 0.0f ? u2f(neg != 0 ? 0xff7fffffu : 0x7f7fffffu) : u2f(neg);
+    }
+    return a / ppcf::sqrt_pos<false>(__builtin_fabsf(b));  // (clamped operands, a chopped quotient: never past the range)
+}
+RAC1_COLL_OP int32_t qftoi0(float f) {
+    const int32_t i = static_cast<int32_t>(f);  // (fctiwz: saturated; a NaN, and what is past the range below, INT_MIN)
+    if (__builtin_expect(i == INT32_MIN, 0)) return (fbits(f) & 0x80000000u) != 0 ? INT32_MIN : INT32_MAX;
+    return i;
+}
+#else
 RAC1_COLL_OP float qdiv(float s, float t) {
     const float a = cvuc(s), b = cvuc(t);
     if (b == 0.0f) return u2f(((fbits(s) ^ fbits(t)) & 0x80000000u) != 0 ? 0xff7fffffu : 0x7f7fffffu);
@@ -54,6 +83,7 @@ RAC1_COLL_OP int32_t qftoi0(float f) {
     if ((u & 0x7f800000u) >= 0x4f000000u) return (u & 0x80000000u) != 0 ? INT32_MIN : INT32_MAX;
     return static_cast<int32_t>(f);
 }
+#endif
 struct L3 {
     float x, y, z;
 };
@@ -75,6 +105,21 @@ RAC1_COLL_OP void sq3(uint32_t a, const L3& v, uint32_t w) { swc1(a, v.x); swc1(
 // (host) RAC1_PERF_VU_CLAMP (default on): the lane arithmetic below for operands known to be clamped already (a VU result, a small
 // integer's float, a value clamped as it is read): vuc(x) is x for those, so only the result is clamped - the same values as the q*
 // forms above, which clamp every operand again (RAC1_PERF_VU_CLAMP=0: those, to compare).
+#if RAC1_PPCF
+// (the Wii U: always; and of clamped operands the thread's own op needs no clamp at all - toward zero a result past the range is the
+// largest float, a denormal one is flushed)
+[[maybe_unused]] static constexpr bool g_clamp_once = true;
+RAC1_COLL_OP float cadd(float a, float b) { return a + b; }
+RAC1_COLL_OP float csub(float a, float b) { return a - b; }
+RAC1_COLL_OP float cmul(float a, float b) { return a * b; }
+RAC1_COLL_OP float cmadd(float acc, float a, float b) { return acc + a * b; }
+RAC1_COLL_OP float cmsub(float acc, float a, float b) { return acc - a * b; }
+RAC1_COLL_OP L3 cl3(uint32_t a) {
+    const L3 r{ppcf::daz(lwc1(a)), ppcf::daz(lwc1(a + 4)), ppcf::daz(lwc1(a + 8))};
+    if (ppcf::special3(r.x, r.y, r.z)) return L3{cvuc(r.x), cvuc(r.y), cvuc(r.z)};
+    return r;
+}
+#else
 static const bool g_clamp_once = std::getenv("RAC1_PERF_VU_CLAMP") == nullptr || std::atoi(std::getenv("RAC1_PERF_VU_CLAMP")) != 0;
 RAC1_COLL_OP float cadd(float a, float b) { return g_clamp_once ? cvuc(a + b) : qadd(a, b); }
 RAC1_COLL_OP float csub(float a, float b) { return g_clamp_once ? cvuc(a - b) : qsub(a, b); }
@@ -82,6 +127,7 @@ RAC1_COLL_OP float cmul(float a, float b) { return g_clamp_once ? cvuc(a * b) : 
 RAC1_COLL_OP float cmadd(float acc, float a, float b) { return g_clamp_once ? cvuc(acc + a * b) : qmadd(acc, a, b); }
 RAC1_COLL_OP float cmsub(float acc, float a, float b) { return g_clamp_once ? cvuc(acc - a * b) : qmsub(acc, a, b); }
 RAC1_COLL_OP L3 cl3(uint32_t a) { return g_clamp_once ? L3{cvuc(lwc1(a)), cvuc(lwc1(a + 4)), cvuc(lwc1(a + 8))} : l3(a); }
+#endif
 RAC1_COLL_OP L3 cadd3(const L3& a, const L3& b) { return L3{cadd(a.x, b.x), cadd(a.y, b.y), cadd(a.z, b.z)}; }
 RAC1_COLL_OP L3 csub3(const L3& a, const L3& b) { return L3{csub(a.x, b.x), csub(a.y, b.y), csub(a.z, b.z)}; }
 RAC1_COLL_OP L3 cmul3(const L3& a, const L3& b) { return L3{cmul(a.x, b.x), cmul(a.y, b.y), cmul(a.z, b.z)}; }
@@ -107,10 +153,22 @@ RAC1_COLL_OP uint32_t fp_minb(uint32_t a, uint32_t b) {  // VMINI on raw lanes
     return (static_cast<int32_t>(a) < 0 && static_cast<int32_t>(b) < 0) ? static_cast<uint32_t>(std::max(static_cast<int32_t>(a), static_cast<int32_t>(b)))
                                                                           : static_cast<uint32_t>(std::min(static_cast<int32_t>(a), static_cast<int32_t>(b)));
 }
+#if RAC1_PPCF
+// (the Wii U: two numbers in order decided on the FPU; equal ones - two zeros of opposite sign - or a NaN by their bits)
+[[maybe_unused, gnu::noinline]] static float fmaxv_bits(float a, float b) { return u2f(fp_maxb(fbits(a), fbits(b))); }
+[[maybe_unused, gnu::noinline]] static float fminv_bits(float a, float b) { return u2f(fp_minb(fbits(a), fbits(b))); }
+RAC1_COLL_OP float fmaxv(float a, float b) { return a > b ? a : b > a ? b : fmaxv_bits(a, b); }
+RAC1_COLL_OP float fminv(float a, float b) { return a < b ? a : b < a ? b : fminv_bits(a, b); }
+#else
 RAC1_COLL_OP float fmaxv(float a, float b) { return u2f(fp_maxb(fbits(a), fbits(b))); }
 RAC1_COLL_OP float fminv(float a, float b) { return u2f(fp_minb(fbits(a), fbits(b))); }
+#endif
 RAC1_COLL_OP float clamp01(float t) { return fminv(fmaxv(t, 0.0f), 1.0f); }
+#if RAC1_PPCF
+RAC1_COLL_OP float qsqrt(float x) { return ppcf::sqrt_abs(cvuc(x)); }
+#else
 RAC1_COLL_OP float qsqrt(float x) { return cvuc(std::sqrt(std::fabs(cvuc(x)))); }
+#endif
 RAC1_COLL_OP void sq4f(uint32_t a, float x, float y, float z, float w) { swc1(a, x); swc1(a + 4, y); swc1(a + 8, z); swc1(a + 0xc, w); }
 
 // 0x1efbd0 (custom register ABI: tree t8, z v1, y v0, x at -> at): the level collision tree, three

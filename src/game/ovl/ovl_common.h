@@ -13,6 +13,9 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#if defined(__WIIU__) || defined(RAC1_WIIU_VIEW_PC)
+#include <game/math/ppc_float.h>
+#endif
 
 namespace rac1 {
 RAC1_HOT_INLINE uint8_t lbu(uint32_t a) { return ee_read<uint8_t>(a); }
@@ -83,11 +86,25 @@ RAC1_HOT_INLINE float fpu_out(double r) {
     return f;
 }
 // orig: (helper) EE FPU DIV.S (rounded to nearest) — x/0 gives +-FLT_MAX; results clamp to +-FLT_MAX, denormals flush.
+#if RAC1_PPCF
+[[gnu::noinline]] inline float fpu_div_rules(float s, float t) {
+#else
 inline float fpu_div(float s, float t) {
+#endif
     const double a = fpu_in(s), b = fpu_in(t);
     if (b == 0.0) return (std::signbit(a) != std::signbit(b)) ? -FLT_MAX : FLT_MAX;
     return fpu_out(ps2fpu::div_nearest(a, b));
 }
+#if RAC1_PPCF
+// (the Wii U: the FPU's own divide, as fpu_mul below: the rules' only for a divisor or a quotient with exponent 255)
+inline float fpu_div(float s, float t) {
+    const float a = ppcf::daz(s), b = ppcf::daz(t);
+    if (__builtin_expect(b == 0.0f, 0)) return u2f(((f2u(s) ^ f2u(t)) & 0x80000000u) | 0x7f7fffffu);
+    const float q = ppcf::div_near(a, b);
+    if (ppcf::special(q) || ppcf::special(b)) return fpu_div_rules(s, t);
+    return q;
+}
+#endif
 // orig: (helper) a float's exponent is not 255 (a raw result the PS2 rules would leave as it is: ps2_fpu.h's raw forms)
 [[gnu::always_inline]] inline bool raw_ok(float r) { return (f2u(r) & 0x7f800000u) != 0x7f800000u; }
 // orig: (host) RAC1_PERF_FPU_RAW=2 / RAC1_PERF_VU0_RAW=2: one op's rule-by-rule result against its raw one (ps2_fpu.h's account)
@@ -121,25 +138,42 @@ inline float fpu_div(float s, float t) {
 // orig: (helper) EE FPU MUL.S — an overflowing product clamps to +-FLT_MAX, denormals flush. The host's own multiply in the
 // thread's mode (toward zero, no denormals) gives just that unless an operand's exponent is 255, and then its result's is.
 RAC1_HOT_INLINE float fpu_mul(float s, float t) {
+#if RAC1_PPCF
+    // (the Wii U: the same, its operands' denormals zeroed by hand and the result's exponent tested without leaving the FPU -
+    // ppc_float.h; ps2_fpu.h's switch is the PC's)
+    const float r = ppcf::daz(s) * ppcf::daz(t);
+    if (!ppcf::special(r)) return r;
+#else
     if (__builtin_expect(ps2fpu::g_fpu_raw == 1, 1)) {
         const float r = s * t;
         if (__builtin_expect(raw_ok(r), 1)) return r;
     }
+#endif
     return fpu_mul_rules(s, t);
 }
 // orig: (helper) EE FPU ADD.S / SUB.S with the PS2 operand and result rules (the same way).
 RAC1_HOT_INLINE float fpu_add(float s, float t) {
+#if RAC1_PPCF
+    const float r = ppcf::daz(s) + ppcf::daz(t);
+    if (!ppcf::special(r)) return r;
+#else
     if (__builtin_expect(ps2fpu::g_fpu_raw == 1, 1)) {
         const float r = s + t;
         if (__builtin_expect(raw_ok(r), 1)) return r;
     }
+#endif
     return fpu_add_rules(s, t);
 }
 RAC1_HOT_INLINE float fpu_sub(float s, float t) {
+#if RAC1_PPCF
+    const float r = ppcf::daz(s) - ppcf::daz(t);
+    if (!ppcf::special(r)) return r;
+#else
     if (__builtin_expect(ps2fpu::g_fpu_raw == 1, 1)) {
         const float r = s - t;
         if (__builtin_expect(raw_ok(r), 1)) return r;
     }
+#endif
     return fpu_sub_rules(s, t);
 }
 // orig: (helper) R5900 DIV quotient (LO): x/0 gives -1 (x >= 0) or 1, INT_MIN/-1 gives INT_MIN; no trap.
@@ -147,7 +181,7 @@ inline int32_t ee_div(int32_t a, int32_t b) { return b == 0 ? (a >= 0 ? -1 : 1) 
 // orig: (helper) R5900 DIV remainder (HI): x/0 leaves HI = x, INT_MIN/-1 gives 0.
 inline int32_t ee_rem(int32_t a, int32_t b) { return b == 0 ? a : (b == -1 ? 0 : a % b); }
 // orig: (helper) VU0 float operand/result rule — denormals are signed zero, Inf/NaN are +-max.
-#if defined(__WIIU__)
+#if RAC1_PPCF
 RAC1_HOT_INLINE float vuc_bits(float f) {
 #else
 RAC1_HOT_INLINE float vuc(float f) {
@@ -157,7 +191,7 @@ RAC1_HOT_INLINE float vuc(float f) {
     if (__builtin_expect(m >= 0x7f800000u || (m - 1u < 0x007fffffu), 0)) return std::bit_cast<float>((u & 0x80000000u) | (m >= 0x7f800000u ? 0x7f7fffffu : 0u));
     return f;
 }
-#if defined(__WIIU__)
+#if RAC1_PPCF
 #if defined(RAC1_VUC_FPU)
 // (RAC1_VUC_FPU, testing: the common case decided on the FPU - a normal finite number is returned as it is, as vuc_bits does; the
 // rest (zeros, denormals, infinities, NaNs: any comparison of a NaN is false) by vuc_bits, out of line. The same value always. Off:
@@ -170,7 +204,12 @@ inline float vuc(float f) {
     return vuc_rare(f);
 }
 #else
-RAC1_HOT_INLINE float vuc(float f) { return vuc_bits(f); }
+// ((2026-12-26) the common case by one multiply and one test, zeros included, without the trip through memory: ppc_float.h)
+RAC1_HOT_INLINE float vuc(float f) {
+    const float r = ppcf::daz(f);
+    if (ppcf::special(r)) return vuc_bits(f);
+    return r;
+}
 #endif
 #endif
 // Views of EE RAM as the math library's vector / matrix types.

@@ -71,10 +71,33 @@ struct CollVerts {
         uint32_t oc;  // the original's w lane (the triangles AND the three; vf2.w keeps the second corner's)
     };
     Vert v[kCount];
+#if RAC1_PPCF
+    // (the Wii U: the 4 KB not cleared each query - `n` the entries defined, the ones past them read as the zeros they are elsewhere)
+    uint32_t n;
+    CollVerts() : n(0) {}
+    // orig: (host) the entries 0 .. count - 1, about to be written
+    Vert* room(uint32_t count) {
+        n = std::max(n, count);
+        return v;
+    }
+    void put(uint32_t i, const L3& p, uint32_t oc) {
+        if (i >= kCount) return;
+        if (__builtin_expect(i > n, 0))
+            for (uint32_t k = n; k < i; ++k) v[k] = Vert{};
+        v[i] = Vert{p, oc};
+        if (i >= n) n = i + 1;
+    }
+    const Vert& operator[](uint32_t i) const {
+        static constexpr Vert none{};
+        i &= kCount - 1;
+        return __builtin_expect(i < n, 1) ? v[i] : none;
+    }
+#else
     void put(uint32_t i, const L3& p, uint32_t oc) {
         if (i < kCount) v[i] = Vert{p, oc};
     }
     const Vert& operator[](uint32_t i) const { return v[i & (kCount - 1)]; }  // (i is a u8 index)
+#endif
 };
 
 // The moby grid 0x19b7e0 (64 x 64 cells of 16 units; each cell u16 first << 5 into the id lists at +0x4000, s8 count of u16
@@ -112,6 +135,22 @@ struct CollChunkBufs {
     static constexpr uint32_t kWords = 0x1000 / 4;
     uint32_t w[2][kWords];
     uint32_t used[2];  // the words of each buffer this query wrote (0 .. used): the original's scratchpad words it replaced
+#if RAC1_PPCF
+    // (the Wii U: the 8 KB not cleared each query - the words 0 .. set[b] defined; ready() clears those a chunk's counts reach past them)
+    uint32_t set[2];
+    CollChunkBufs() : used{0, 0}, set{0, 0} {}
+    // orig: (host) after a fetch: every word the chunk in buffer b can be asked for - its vertices (an odd count's one more), triangles,
+    // quads and their extra bytes - is defined, a zero where neither this chunk nor one before it wrote it
+    void ready(uint32_t b) {
+        set[b] = std::max(set[b], used[b]);
+        const uint32_t h = w[b][0], nt = h & 0xffu, nv = (h >> 16) & 0xffu, nq = h >> 24;
+        const uint32_t need = 1 + nv + std::max(std::max(nt + ((nq + 3) >> 2), nq), 1u);
+        if (__builtin_expect(need > set[b], 0)) {
+            std::memset(w[b] + set[b], 0, (need - set[b]) * 4);
+            set[b] = need;
+        }
+    }
+#endif
     // orig: (host) sd(buffer, 0): the first two words cleared (the original does it before every fetch)
     void clear_head(uint32_t b) {
         w[b][0] = 0;
@@ -179,6 +218,9 @@ struct CollTreeSrc {
     void fetch(CollChunkBufs& bufs, uint32_t b, const CollTreeScene::Cell& c) const {
         if (c.words == nullptr) bufs.fetch(b, (c.word >> 8) + tree, c.word & 0xff);
         else bufs.fetch_words(b, c.words, (c.word & 0xffu) * 4);
+#if RAC1_PPCF
+        bufs.ready(b);
+#endif
     }
 
 private:
@@ -199,6 +241,39 @@ private:
 [[maybe_unused]] static uint32_t coll_chunk_vertices(const CollChunkBufs& bufs, uint32_t b, const int16_t blo[3], const int16_t bhi[3],
                                                      CollVerts& verts) {
     const uint32_t nv = bufs.byte(b, 2);
+#if RAC1_PPCF
+    // (the Wii U: the same words by two passes over the entries - the integer coordinates left in the entry with the outcode, then made
+    // floats two at a time by the FPU's quantised loads, GQR5 as s16)
+    const uint32_t n = (nv + 1) & ~1u;
+    if (n == 0) return nv;
+    const uint32_t* const s = bufs.w[b] + 1;
+    CollVerts::Vert* const o = verts.room(n);
+    const uint32_t l0 = static_cast<uint16_t>(blo[0]), l1 = static_cast<uint16_t>(blo[1]), l2 = static_cast<uint16_t>(blo[2]);
+    const uint32_t h0 = static_cast<uint16_t>(bhi[0]), h1 = static_cast<uint16_t>(bhi[1]), h2 = static_cast<uint16_t>(bhi[2]);
+    for (uint32_t i = 0; i < n; ++i) {
+        const uint32_t pv = s[i], x = (pv << 6) & 0xffc0u, y = (pv >> 4) & 0xffc0u, z = (pv >> 16) & 0xfff0u;
+        const uint32_t oc = (((x - l0) >> 15) & 1u) | ((((h0 - x) >> 15) & 1u) << 1) | ((((y - l1) >> 15) & 1u) << 8) | ((((h1 - y) >> 15) & 1u) << 9) |
+                            ((((z - l2) >> 15) & 1u) << 16) | ((((h2 - z) >> 15) & 1u) << 17);
+        uint32_t* const q = reinterpret_cast<uint32_t*>(o + i);
+        q[0] = x << 16 | y;
+        q[1] = z << 16;
+        q[3] = oc;
+    }
+#if defined(__WIIU__)
+    CollVerts::Vert* p = o - 1;
+    __asm__ volatile(
+        "mtspr 901,%2\n\tmtctr %1\n"
+        "0:\n\tpsq_lu 0,16(%0),0,5\n\tpsq_l 13,4(%0),1,5\n\tpsq_st 0,0(%0),0,0\n\tstfs 13,8(%0)\n\tbdnz 0b"
+        : "+b"(p) : "r"(n), "r"(0x00070007u) : "ctr", "fr0", "fr13", "memory");
+#else
+    for (uint32_t i = 0; i < n; ++i) {
+        uint32_t q[2];
+        std::memcpy(q, o + i, 8);
+        o[i].p = L3{static_cast<float>(h16(static_cast<int32_t>(q[0] >> 16))), static_cast<float>(h16(static_cast<int32_t>(q[0]))), static_cast<float>(h16(static_cast<int32_t>(q[1] >> 16)))};
+    }
+#endif
+    return nv;
+#endif
     uint32_t src = 4, vi = 0;
     for (int32_t left = static_cast<int32_t>(nv); left > 0; left -= 2) {
         for (uint32_t h = 0; h < 2; ++h, src += 4, ++vi) {

@@ -35,7 +35,11 @@ float vec3_length_sq_vu(const Vec4& a) { return vuc(vuc(vuc(a.x * a.x) + vuc(a.y
 int32_t vec3_clamp_length_vu(Vec4& d, const Vec4& a, float max_len) {
     const Vec4 v = a;
     const float l2 = vuc(vuc(vuc(v.x * v.x) + vuc(v.y * v.y)) + vuc(v.z * v.z));
+#if RAC1_PPCF
+    const float len = ppcf::sqrt_abs(l2);
+#else
     const float len = vuc(std::sqrt(std::fabs(l2)));
+#endif
     const float mx = vuc(max_len);
     const float over = vuc(mx - len);
     if (f2u(len) == 0) return 0;  // (the 64-bit test also takes lane y, y*y: zero whenever len is)

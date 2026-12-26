@@ -162,7 +162,11 @@ float closest_on_segment(uint32_t out, uint32_t a, uint32_t b, uint32_t c) {
 }
 
 // orig: (helper) VSQRT
+#if RAC1_PPCF
+float vsqrt(float x) { return ppcf::sqrt_abs(vuc(x)); }
+#else
 float vsqrt(float x) { return vuc(std::sqrt(std::fabs(vuc(x)))); }
+#endif
 
 // A triangle staged at t8 (three vertex records and the first again) clipped against the six
 // planes of the guard band (Sutherland-Hodgman between the two scratchpad buffers t8 / t8_other,

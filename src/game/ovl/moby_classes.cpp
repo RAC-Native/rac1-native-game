@@ -291,6 +291,33 @@ int64_t point_on_screen_v(const Vec4& pt, float r) {
     const Vec4 cam = V(OV(0x0016ccf0));
     const Vec4 r0 = V(OV(0x0016ccc0)), r1 = V(OV(0x0016ccd0)), r2 = V(OV(0x0016cce0));
     const Vec4 a = V(OV(0x0016cd00)), b = V(OV(0x0016cd10)), c = V(OV(0x0016cd20)), d = V(OV(0x0016cd30));
+#if RAC1_PPCF
+    // the same ops on the FPU, each operand read as the VU0 reads it, one test of the last results (ppc_float.h): a lane with exponent 255
+    // anywhere reaches one of the eight compared below, and the form after this one runs
+    {
+        using ppcf::daz;
+        const float cw = daz(cam.w), pw = daz(pt.w) * cw;
+        const float dx = daz(pt.x) * cw - daz(cam.x), dy = daz(pt.y) * cw - daz(cam.y), dz = daz(pt.z) * cw - daz(cam.z);
+        const float vx = (daz(r0.x) * dx + daz(r1.x) * dy) + daz(r2.x) * dz;
+        const float vy = (daz(r0.y) * dx + daz(r1.y) * dy) + daz(r2.y) * dz;
+        const float vz = (daz(r0.z) * dx + daz(r1.z) * dy) + daz(r2.z) * dz;
+        const float e8x = daz(c.x) * pw, e8y = daz(c.y) * pw, cz = daz(c.z);
+        const float s1x = (0.0f + pw) + vz, s1y = (0.0f - pw) + vz;
+        const float e5x = daz(a.x) * vz, e5y = daz(a.y) * vz;
+        const float ax = __builtin_fabsf(vx), ay = __builtin_fabsf(vy);
+        const float t3x = 0.0f - s1x, t3y = daz(r) * cw - s1y;
+        const float f4x = s1x - daz(d.x), f4y = s1y - daz(d.y);
+        const float f7x = e5x - (ax - e8x), f7y = e5y - (ay - e8y);
+        const float g8x = e5x * daz(b.x) - (ax + e8x * cz), g8y = e5y * daz(b.y) - (ay + e8y * cz);
+        if (!ppcf::special4((t3x - t3x) + (t3y - t3y), (f4x - f4x) + (f4y - f4y), (f7x - f7x) + (f7y - f7y), (g8x - g8x) + (g8y - g8y))) {
+            if (std::signbit(t3y) || !std::signbit(t3x)) return -1;
+            if (std::signbit(f7y) || std::signbit(f7x)) return -1;
+            if (std::signbit(g8y) || std::signbit(f4y)) return 0;
+            if (std::signbit(g8x) || !std::signbit(f4x)) return 0;
+            return 1;
+        }
+    }
+#endif
     Vec4 p = pt;
     p = Vec4{vuc(p.x * cam.w), vuc(p.y * cam.w), vuc(p.z * cam.w), vuc(p.w * cam.w)};
     const float dx = vuc(p.x - cam.x), dy = vuc(p.y - cam.y), dz = vuc(p.z - cam.z);
@@ -3232,6 +3259,14 @@ void joint_node_scale(uint32_t m, uint32_t idx, uint32_t node, float sc) {
 // orig: 0x00125180 — (base ELF, VU0 macro) d = a's xyz normalised (len by vsqrt, 1/len by
 // vdiv), w 0.
 void vec3_normalize_vu(Vec4& d, const Vec4& a) {
+#if RAC1_PPCF
+    // (the same steps by ppc_float.h)
+    const float x = ppcf::daz(a.x), y = ppcf::daz(a.y), z = ppcf::daz(a.z);
+    const float l2 = vuc(vuc(vuc(x * x) + vuc(y * y)) + vuc(z * z));
+    const float len = ppcf::sqrt_abs(l2);
+    const float q = len == 0.0f ? u2f(0x7f7fffffu) : vuc(1.0f / len);
+    d = Vec4{vuc(x * q), vuc(y * q), vuc(z * q), 0.0f};
+#else
     auto r = [](float f) {
         uint32_t u = f2u(f);
         const uint32_t e = u & 0x7f800000u;
@@ -3243,6 +3278,7 @@ void vec3_normalize_vu(Vec4& d, const Vec4& a) {
     const float len = r(std::sqrt(std::fabs(l2)));
     const float q = len == 0.0f ? u2f(0x7f7fffffu) : r(1.0f / len);
     d = Vec4{r(a.x * q), r(a.y * q), r(a.z * q), 0.0f};
+#endif
 }
 
 // A walker's step from `from` to `to` (both moved: `to` is where it ends, from's x / y follow):

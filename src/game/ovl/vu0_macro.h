@@ -67,42 +67,68 @@ RAC1_HOT_INLINE void sqc2(uint32_t a, const Vf& r) {
 // orig: (helper) the lane ops: a op b by the VU rules. The host's own op in the thread's mode (toward zero, no denormals) gives
 // just that unless an operand's exponent is 255, and then its result's is: the rules' form then
 RAC1_HOT_INLINE float mul(float a, float b) {
+#if RAC1_PPCF
+    // (the Wii U: as ovl_common.h's fpu_mul)
+    const float r = ppcf::daz(a) * ppcf::daz(b);
+    if (!ppcf::special(r)) return r;
+#else
     if (__builtin_expect(ps2fpu::g_vu0_raw == 1, 1)) {
         const float r = a * b;
         if (__builtin_expect(raw_ok(r), 1)) return r;
     }
+#endif
     return mul_rules(a, b);
 }
 // orig: (helper) VADD lane
 RAC1_HOT_INLINE float add(float a, float b) {
+#if RAC1_PPCF
+    const float r = ppcf::daz(a) + ppcf::daz(b);
+    if (!ppcf::special(r)) return r;
+#else
     if (__builtin_expect(ps2fpu::g_vu0_raw == 1, 1)) {
         const float r = a + b;
         if (__builtin_expect(raw_ok(r), 1)) return r;
     }
+#endif
     return add_rules(a, b);
 }
 // orig: (helper) VSUB lane
 RAC1_HOT_INLINE float sub(float a, float b) {
+#if RAC1_PPCF
+    const float r = ppcf::daz(a) - ppcf::daz(b);
+    if (!ppcf::special(r)) return r;
+#else
     if (__builtin_expect(ps2fpu::g_vu0_raw == 1, 1)) {
         const float r = a - b;
         if (__builtin_expect(raw_ok(r), 1)) return r;
     }
+#endif
     return sub_rules(a, b);
 }
 // orig: (helper) VMADD lane: acc + a * b (the product rounded on its own, then the sum)
 RAC1_HOT_INLINE float madd(float acc, float a, float b) {
+#if RAC1_PPCF
+    const float r = ppcf::daz(acc) + ppcf::daz(a) * ppcf::daz(b);
+    if (!ppcf::special(r)) return r;
+#else
     if (__builtin_expect(ps2fpu::g_vu0_raw == 1, 1)) {
         const float r = acc + a * b;
         if (__builtin_expect(raw_ok(r), 1)) return r;
     }
+#endif
     return madd_rules(acc, a, b);
 }
 // orig: (helper) VMSUB lane: acc - a * b
 RAC1_HOT_INLINE float msub(float acc, float a, float b) {
+#if RAC1_PPCF
+    const float r = ppcf::daz(acc) - ppcf::daz(a) * ppcf::daz(b);
+    if (!ppcf::special(r)) return r;
+#else
     if (__builtin_expect(ps2fpu::g_vu0_raw == 1, 1)) {
         const float r = acc - a * b;
         if (__builtin_expect(raw_ok(r), 1)) return r;
     }
+#endif
     return msub_rules(acc, a, b);
 }
 // orig: (helper) VFTOIn: x 2^n truncated, saturating (the operand not clamped)
@@ -130,11 +156,20 @@ RAC1_HOT_INLINE void clipw(uint32_t& clip, const Vf& p, float w) {
 RAC1_HOT_INLINE float div(float s, float t) {
     const float a = vuc(s), b = vuc(t);
     if (b == 0.0f) return u2f(((f2u(s) ^ f2u(t)) & 0x80000000u) != 0 ? 0xff7fffffu : 0x7f7fffffu);
+#if RAC1_PPCF
+    return a / b;  // (the operands clamped and the quotient chopped: never past the range, a denormal flushed)
+#else
     return vuc(a / b);
+#endif
 }
 // orig: (helper) a row-vector transform: r0 x + r1 y + r2 z + r3 w (VMULAx / VMADDAy / VMADDAz / VMADDw)
 inline Vf transform(const Vf r[4], float x, float y, float z, float w) {
     Vf o;
+#if RAC1_PPCF
+    Vf p, acc;
+    p.v[0] = x, p.v[1] = y, p.v[2] = z, p.v[3] = 0.0f;
+    if (ppcf::transform<15>(o.v, acc.v, r[0].v, r[1].v, r[2].v, r[3].v, p.v, w)) return o;
+#endif
     for (int i = 0; i < 4; ++i) o.v[i] = madd(madd(madd(mul(r[0].v[i], x), r[1].v[i], y), r[2].v[i], z), r[3].v[i], w);
     return o;
 }

@@ -160,7 +160,7 @@ inline uint32_t status_bits(uint32_t mac) {
 // macro ops that never reads the flags from the VU0 state, nor runs a VU0 micro program (vcallms, ctc2) or anything that
 // does (moby_joints_pose: its ops' flags are read by nobody before it returns).
 // orig: (host)
-#if defined(__WIIU__)
+#if RAC1_PPCF
 // (no SSE2, the Wii U: the flags as MAC words at once, fin_lanes; their bytes' vectors cost more there than the words)
 #if defined(__SSE2__) || defined(__x86_64__)
 #define RAC1_VU0_FLAG_BYTES 1
@@ -183,7 +183,7 @@ struct LocalFlags {
     explicit LocalFlags(Regs& r) : R(r), macflag(r.macflag), statusflag(r.statusflag) {}
     void sync() {
         if (!pending) return;
-#if defined(__WIIU__)
+#if RAC1_PPCF
 #ifdef RAC1_VU0_FLAG_BYTES
         macflag = static_cast<uint32_t>(_mm_movemask_epi8(last));
         const uint32_t any = status_bits(static_cast<uint32_t>(_mm_movemask_epi8(sticky)));
@@ -221,7 +221,7 @@ constexpr uint32_t mask_rev(int m) {
 // MAC / status flags for the written lanes `m` (zero, sign, underflow, overflow; the lanes not written clear); the
 // status flag's sticky bits kept. The flags are built on the lanes reversed (w first: the flag's bit order) and packed
 // into one mask with a single movemask.
-#if defined(__WIIU__)
+#if RAC1_PPCF
 // fin_m's work lane by lane: `in`'s lanes clamped into `out`, the MAC flag word of the written lanes returned (the same
 // bits as fin_m's movemask: lane i's zero / sign / underflow / overflow at bits 3 - i, 7 - i, 11 - i, 15 - i)
 inline uint32_t fin_lanes(const uint32_t in[4], uint32_t out[4], int m) {
@@ -510,7 +510,11 @@ inline void ftoi0(Vf& d, int m) {
 // orig: (helper) VITOFn of one lane
 RAC1_HOT_INLINE float itof(float bits, float scale) { return static_cast<float>(static_cast<int32_t>(f2u(bits))) * scale; }
 // orig: (helper) VSQRT Q = sqrt(|t|)
+#if RAC1_PPCF
+inline float vsqrt(float t) { return ppcf::sqrt_abs(vuc(t)); }
+#else
 inline float vsqrt(float t) { return vuc(std::sqrt(std::fabs(vuc(t)))); }
+#endif
 // orig: (helper) VRSQRT Q = s / sqrt(|t|) (by zero: the signed largest float, 0 / 0 a signed 0)
 inline float vrsqrt(float s, float t) {
     const float a = vuc(s), b = vuc(t);
@@ -519,7 +523,11 @@ inline float vrsqrt(float s, float t) {
         if (a != 0.0f) return u2f(n ? 0xff7fffffu : 0x7f7fffffu);
         return u2f(n ? 0x80000000u : 0u);
     }
+#if RAC1_PPCF
+    return a / ppcf::sqrt_pos<false>(__builtin_fabsf(b));
+#else
     return vuc(a / std::sqrt(std::fabs(b)));
+#endif
 }
 // orig: (helper) QMFC2's low doubleword (x | y << 32)
 inline uint64_t qlo(const Vf& v) { return f2u(v.v[0]) | static_cast<uint64_t>(f2u(v.v[1])) << 32; }

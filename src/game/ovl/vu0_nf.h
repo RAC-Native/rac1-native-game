@@ -23,16 +23,20 @@ using namespace vu0m;
 
 namespace detail {
 // orig: (host) RAC1_PERF_VU0_NF (default on)
+#if RAC1_PPCF
+constexpr bool g_on = true;  // (the Wii U: always)
+#else
 inline const bool g_on = [] {
     const char* e = std::getenv("RAC1_PERF_VU0_NF");
     return e == nullptr || std::atoi(e) != 0;
 }();
+#endif
 // orig: (helper) the flagged form wanted: the switch off, or the destination vf0 (an op kept for its flags)
 [[gnu::always_inline]] inline bool flagged(const Vf& d) { return !g_on || &d == vu0m::vf(); }
-#if defined(__WIIU__)
+#if RAC1_PPCF
 }  // namespace detail
 
-#if defined(__WIIU__) || defined(RAC1_VU0_SCALAR)  // (RAC1_VU0_SCALAR: the PC with the Wii U's scalar lanes, to check them)
+#if RAC1_PPCF || defined(RAC1_VU0_SCALAR)  // (RAC1_VU0_SCALAR: the PC with the Wii U's scalar lanes, to check them)
 // (the Wii U, 2026-11-01: no SSE - vu0_regs.h's ops run on the SSE2 shim, every operand and result clamped with integer masks
 // through memory, ~150 instructions an op; here a lane is clamped by vuc, an op a few instructions a lane: the same values)
 namespace detail {
@@ -58,29 +62,66 @@ template <int O, bool Bc>
     for (int i = 0; i < 4; ++i)
         if ((m >> i & 1) != 0) d.v[i] = r[i];
 }
+#if RAC1_PPCF
+// orig: (helper) the op on the lanes M, by paired singles (ppc_float.h; the values above, by the function above where a lane has
+// exponent 255). One function per op, form and mask, called: the generated code stays small
+template <int O, bool Bc, int M>
+[[gnu::noinline]] void op_m(Vf& d, const Vf& a, const Vf* bv, float bs) {
+    static_assert(kAdd == static_cast<int>(ppcf::kPsAdd) && kSub == static_cast<int>(ppcf::kPsSub) && kMul == static_cast<int>(ppcf::kPsMul) &&
+                  kMadd == static_cast<int>(ppcf::kPsMadd) && kMsub == static_cast<int>(ppcf::kPsMsub));
+    const float* const c = O >= kMadd ? vu0m::acc().v : a.v;
+    if constexpr (Bc) {
+        if (ppcf::lanes_bc<O, M>(d.v, a.v, bs, c)) return;
+    } else {
+        if (ppcf::lanes<O, M>(d.v, a.v, bv->v, c)) return;
+    }
+    op<O, Bc>(d, a, bv, bs, M);
+}
+// orig: (helper) op_m for the call's mask (a constant where the ops are used: the switch folds to one call)
+template <int O, bool Bc>
+[[gnu::always_inline]] inline void op_c(Vf& d, const Vf& a, const Vf* bv, float bs, int m) {
+    if (__builtin_constant_p(m)) {
+        switch (m) {
+#define RAC1_NF_CASE(k) \
+    case k: op_m<O, Bc, k>(d, a, bv, bs); return;
+            RAC1_NF_CASE(1) RAC1_NF_CASE(2) RAC1_NF_CASE(3) RAC1_NF_CASE(4) RAC1_NF_CASE(5) RAC1_NF_CASE(6) RAC1_NF_CASE(7)
+            RAC1_NF_CASE(8) RAC1_NF_CASE(9) RAC1_NF_CASE(10) RAC1_NF_CASE(11) RAC1_NF_CASE(12) RAC1_NF_CASE(13) RAC1_NF_CASE(14)
+            RAC1_NF_CASE(15)
+#undef RAC1_NF_CASE
+            default: return;
+        }
+    }
+    op<O, Bc>(d, a, bv, bs, m);
+}
+#define RAC1_NF_FN [[gnu::always_inline]] inline
+#else
+template <int O, bool Bc>
+[[gnu::always_inline]] inline void op_c(Vf& d, const Vf& a, const Vf* bv, float bs, int m) { op<O, Bc>(d, a, bv, bs, m); }
+#define RAC1_NF_FN inline
+#endif
 }  // namespace detail
 
 // orig: (helper) VADD / VSUB / VMUL and their broadcast forms, VMADD / VMSUB (broadcast, vector), the ACC forms: vu0_regs.h's
 // without the flags (to vf0, or switched off: vu0_regs.h's own)
 #define RAC1_NF_V(fn, O)                                                                     \
-    inline void fn(Vf& d, Vf& a, Vf& b, int m) {                                             \
+    RAC1_NF_FN void fn(Vf& d, Vf& a, Vf& b, int m) {                                         \
         if (detail::flagged(d)) return vu0m::fn(d, a, b, m);                                 \
-        detail::op<detail::O, false>(d, a, &b, 0.0f, m);                                     \
+        detail::op_c<detail::O, false>(d, a, &b, 0.0f, m);                                     \
     }
 #define RAC1_NF_BC(fn, O)                                                                    \
-    inline void fn(Vf& d, Vf& a, float b, int m) {                                           \
+    RAC1_NF_FN void fn(Vf& d, Vf& a, float b, int m) {                                       \
         if (detail::flagged(d)) return vu0m::fn(d, a, b, m);                                 \
-        detail::op<detail::O, true>(d, a, nullptr, b, m);                                    \
+        detail::op_c<detail::O, true>(d, a, nullptr, b, m);                                    \
     }
 #define RAC1_NF_ABC(fn, O)                                                                   \
-    inline void fn(Vf& a, float b, int m) {                                                  \
+    RAC1_NF_FN void fn(Vf& a, float b, int m) {                                              \
         if (!detail::g_on) return vu0m::fn(a, b, m);                                         \
-        detail::op<detail::O, true>(vu0m::acc(), a, nullptr, b, m);                          \
+        detail::op_c<detail::O, true>(vu0m::acc(), a, nullptr, b, m);                          \
     }
 #define RAC1_NF_AV(fn, O)                                                                    \
-    inline void fn(Vf& a, Vf& b, int m) {                                                    \
+    RAC1_NF_FN void fn(Vf& a, Vf& b, int m) {                                                \
         if (!detail::g_on) return vu0m::fn(a, b, m);                                         \
-        detail::op<detail::O, false>(vu0m::acc(), a, &b, 0.0f, m);                           \
+        detail::op_c<detail::O, false>(vu0m::acc(), a, &b, 0.0f, m);                           \
     }
 RAC1_NF_V(add, kAdd)
 RAC1_NF_V(sub, kSub)
@@ -106,6 +147,7 @@ RAC1_NF_AV(msubav, kMsub)
 #undef RAC1_NF_BC
 #undef RAC1_NF_ABC
 #undef RAC1_NF_AV
+#undef RAC1_NF_FN
 
 #else
 namespace detail {

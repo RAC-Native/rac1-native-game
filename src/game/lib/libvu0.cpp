@@ -16,7 +16,11 @@ void vu0_normalize(Vec4& d, const Vec4& s) {
     const float x = vuc(s.x), y = vuc(s.y), z = vuc(s.z);
     float l2 = vuc(vuc(x * x) + vuc(y * y));
     l2 = vuc(l2 + vuc(z * z));
+#if RAC1_PPCF
+    const float len = 0.0f + ppcf::sqrt_abs(l2);
+#else
     const float len = vuc(0.0f + vuc(std::sqrt(std::fabs(l2))));
+#endif
     float q;
     if (len == 0.0f) q = std::signbit(len) ? -FLT_MAX : FLT_MAX;
     else q = vuc(1.0f / len);
@@ -56,7 +60,11 @@ void vu0_sincos(float x, bool neg, float& out_x, float& out_y) {
     acc = v::add(acc, p[0]);
     const float s = v::add(0.0f, acc);
     const float one_m = v::sub(1.0f, v::mul(s, s));
+#if RAC1_PPCF
+    const float q = ppcf::sqrt_abs(vuc(one_m));
+#else
     const float q = vuc(std::sqrt(std::fabs(vuc(one_m))));
+#endif
     const float r = v::add(0.0f, q);
     out_x = neg ? v::sub(0.0f, r) : v::add(0.0f, r);
     out_y = s;

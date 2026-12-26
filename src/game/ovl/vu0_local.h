@@ -83,7 +83,7 @@ struct VuT {
 
     // --- the FMAC ops (vu0_nf.h's, on the copy)
     // d = a op b / d = a op b.bc, the masked lanes
-#if defined(__WIIU__) || defined(RAC1_VU0_SCALAR)  // (RAC1_VU0_SCALAR: the PC with the Wii U's scalar lanes, to check them)
+#if RAC1_PPCF || defined(RAC1_VU0_SCALAR)  // (RAC1_VU0_SCALAR: the PC with the Wii U's scalar lanes, to check them)
     // (the Wii U: no SSE - the shim's ops through memory - so the lanes one by one, the same rules: each operand and the result
     // clamped by vuc, a VMADD's product not clamped before the sum; an op into vf0 the shim's, for its flags)
     [[gnu::always_inline]] void add(int d, int a, int b, int m) { d == 0 ? put(d, vu0m::vadd4(op(a), op(b)), m) : fm<kAdd, false>(vf[d], vf[a], &vf[b], 0.0f, m); }
@@ -132,6 +132,9 @@ struct VuT {
 #endif
     // a row-vector transform as the routines write it: ACC = r0 p.x, + r1 p.y, + r2 p.z, then d = ACC + r3 w (all four lanes)
     [[gnu::always_inline]] void transform(int d, int r0, int r1, int r2, int r3, int p, float w) {
+#if RAC1_PPCF
+        if (!Flags && d != 0 && ppcf::transform<XYZW>(vf[d].v, acc.v, vf[r0].v, vf[r1].v, vf[r2].v, vf[r3].v, vf[p].v, w)) return;  // (one block: ppc_float.h)
+#endif
         const Vf s = vf[p];
         mulabc(r0, s.v[0], XYZW);
         maddabc(r1, s.v[1], XYZW);
@@ -140,6 +143,9 @@ struct VuT {
     }
     // the same on the xyz lanes (VMULAx.xyz / VMADDAy.xyz / VMADDAz.xyz / VMADDw.xyz)
     [[gnu::always_inline]] void transform3(int d, int r0, int r1, int r2, int r3, int p, float w) {
+#if RAC1_PPCF
+        if (!Flags && d != 0 && ppcf::transform<XYZ>(vf[d].v, acc.v, vf[r0].v, vf[r1].v, vf[r2].v, vf[r3].v, vf[p].v, w)) return;
+#endif
         const Vf s = vf[p];
         mulabc(r0, s.v[0], XYZ);
         maddabc(r1, s.v[1], XYZ);
@@ -148,6 +154,12 @@ struct VuT {
     }
     // the three-row form (VMULAx / VMADDAy / VMADDz): d = r0 p.x + r1 p.y + r2 p.z, the lanes `m`
     [[gnu::always_inline]] void rotate(int d, int r0, int r1, int r2, int p, int m) {
+#if RAC1_PPCF
+        if (!Flags && d != 0) {
+            if (m == XYZ && ppcf::rotate<XYZ>(vf[d].v, acc.v, vf[r0].v, vf[r1].v, vf[r2].v, vf[p].v)) return;
+            if (m == XYZW && ppcf::rotate<XYZW>(vf[d].v, acc.v, vf[r0].v, vf[r1].v, vf[r2].v, vf[p].v)) return;
+        }
+#endif
         const Vf s = vf[p];
         mulabc(r0, s.v[0], m);
         maddabc(r1, s.v[1], m);
@@ -156,8 +168,19 @@ struct VuT {
     // VSUBbc into vf0: only its MAC and status flags (a compare); vf0 keeps its constant
     [[gnu::always_inline]] void subbc_flags(int a, float b, int m) { fin<raw::kSub>(0, ld(a), raw::bcr(b), raw::none(), m); }
     // ACC = a * b (VMULA), d = ACC + a * b (VMADD, vector)
+#if RAC1_PPCF
+    [[gnu::always_inline]] void mulav(int a, int b, int m) {
+        if constexpr (Flags) finacc<raw::kMul>(ld(a), ld(b), raw::none(), m);
+        else fm<kMul, false>(acc, vf[a], &vf[b], 0.0f, m);
+    }
+    [[gnu::always_inline]] void maddv(int d, int a, int b, int m) {
+        if (Flags || d == 0) fin<raw::kMadd>(d, ld(a), ld(b), ldacc(), m);
+        else fm<kMadd, false>(vf[d], vf[a], &vf[b], 0.0f, m);
+    }
+#else
     [[gnu::always_inline]] void mulav(int a, int b, int m) { finacc<raw::kMul>(ld(a), ld(b), raw::none(), m); }
     [[gnu::always_inline]] void maddv(int d, int a, int b, int m) { fin<raw::kMadd>(d, ld(a), ld(b), ldacc(), m); }
+#endif
     // VOPMULA (ACC.xyz = a.yzx * b.zxy, lane by lane with the VU rules, w's flags kept) and VOPMSUB (d.xyz = ACC - a.yzx * b.zxy)
     void opmula(int a, int b) {
         sync();
@@ -223,13 +246,51 @@ struct VuT {
     [[gnu::always_inline]] float lane(int r, int i) const { return vf[r].v[i]; }
 
 private:
-#if defined(__WIIU__)
-#if defined(__WIIU__) || defined(RAC1_VU0_SCALAR)  // (RAC1_VU0_SCALAR: the PC with the Wii U's scalar lanes, to check them)
+#if RAC1_PPCF
+#if RAC1_PPCF || defined(RAC1_VU0_SCALAR)  // (RAC1_VU0_SCALAR: the PC with the Wii U's scalar lanes, to check them)
     enum { kAdd, kSub, kMul, kMadd };
     // orig: (host) the op on the masked lanes of `d`: `bv` the second operand's lanes or `bs` a broadcast; kMadd: ACC + the product
     // (ACC read before `d` is written: d may be ACC)
     template <int O, bool Bc>
+#if RAC1_PPCF
     [[gnu::always_inline]] void fm(Vf& d, const Vf& a, const Vf* bv, float bs, int m) {
+        fm_lanes<O, Bc>(d, a, bv, bs, m);
+        if constexpr (Flags) lane_flags(d, m);
+    }
+    // (Flags) the MAC and status flags of an op from the lanes it wrote: the zero and the sign, as keep_flags<true> makes them of a
+    // result the rules leave as it is
+    void lane_flags(const Vf& r, int m) {
+        uint32_t x = 0;
+        for (int i = 0; i < 4; ++i) {
+            if ((m >> i & 1) == 0) continue;
+            const uint32_t u = f2u(r.v[i]);
+            if ((u & 0x7f800000u) == 0) x |= 8u >> i;
+            if ((u & 0x80000000u) != 0) x |= 0x80u >> i;
+        }
+        sync();
+        mac = x;
+        const uint32_t st = vu0m::status_bits(x);
+        status = (status & 0xfc0) | st | (st << 6);
+    }
+    template <int O, bool Bc>
+    [[gnu::always_inline]] void fm_lanes(Vf& d, const Vf& a, const Vf* bv, float bs, int m) {
+        // ((2026-12-26) by paired singles, ppc_float.h: the lanes one by one, below, only where one has exponent 255)
+        switch (m) {
+#define RAC1_FM_CASE(k) \
+    case k: if (Bc ? ppcf::lanes_bc<O, k>(d.v, a.v, bs, acc.v) : ppcf::lanes<O, k>(d.v, a.v, bv == nullptr ? a.v : bv->v, acc.v)) return; break;
+            RAC1_FM_CASE(1) RAC1_FM_CASE(2) RAC1_FM_CASE(3) RAC1_FM_CASE(4) RAC1_FM_CASE(5) RAC1_FM_CASE(6) RAC1_FM_CASE(7)
+            RAC1_FM_CASE(8) RAC1_FM_CASE(9) RAC1_FM_CASE(10) RAC1_FM_CASE(11) RAC1_FM_CASE(12) RAC1_FM_CASE(13) RAC1_FM_CASE(14)
+            RAC1_FM_CASE(15)
+#undef RAC1_FM_CASE
+            default: return;
+        }
+        fm_rules<O, Bc>(d, a, bv, bs, m);
+    }
+    template <int O, bool Bc>
+    [[gnu::noinline]] void fm_rules(Vf& d, const Vf& a, const Vf* bv, float bs, int m) {
+#else
+    [[gnu::always_inline]] void fm(Vf& d, const Vf& a, const Vf* bv, float bs, int m) {
+#endif
         const float y0 = Bc ? vuc(bs) : 0.0f;
         float r[4];
         for (int i = 0; i < 4; ++i) {

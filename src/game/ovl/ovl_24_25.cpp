@@ -12,6 +12,9 @@
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/ovl/ovl_common.h>
+#if defined(__WIIU__) || defined(RAC1_WIIU_VIEW_PC)
+#include <game/ovl/vu0_macro.h>
+#endif
 #include <runtime/kernel/bootstrap.h>
 #include <cstdio>
 #include <cstdlib>
@@ -1915,10 +1918,10 @@ int32_t path_closest_point(uint32_t path, uint32_t p, uint32_t out, int32_t* idx
 
 namespace {
 // VU0 macro-mode lane arithmetic as the interpreter models it (operands and results clamped)
-#if defined(__WIIU__)
-RAC1_HOT_INLINE float vmul(float a, float b) { return vuc(vuc(a) * vuc(b)); }
-RAC1_HOT_INLINE float vmadd(float acc, float a, float b) { return vuc(vuc(acc) + vuc(a) * vuc(b)); }
-RAC1_HOT_INLINE float vmsub(float acc, float a, float b) { return vuc(vuc(acc) - vuc(a) * vuc(b)); }
+#if RAC1_PPCF
+RAC1_HOT_INLINE float vmul(float a, float b) { return vu0m::mul(a, b); }  // (one test each: ppc_float.h)
+RAC1_HOT_INLINE float vmadd(float acc, float a, float b) { return vu0m::madd(acc, a, b); }
+RAC1_HOT_INLINE float vmsub(float acc, float a, float b) { return vu0m::msub(acc, a, b); }
 #else
 static float vmul(float a, float b) { return vuc(vuc(a) * vuc(b)); }
 static float vmadd(float acc, float a, float b) { return vuc(vuc(acc) + vuc(a) * vuc(b)); }
@@ -2377,9 +2380,9 @@ struct Q4 {
 };
 static Q4 lq4(uint32_t a) { return Q4{{lwc1(a), lwc1(a + 4), lwc1(a + 8), lwc1(a + 12)}}; }
 static void sq4(uint32_t a, const Q4& q) { for (uint32_t i = 0; i < 4; ++i) swc1(a + i * 4, q.v[i]); }
-#if defined(__WIIU__)
-RAC1_HOT_INLINE float vadd(float a, float b) { return vuc(vuc(a) + vuc(b)); }
-RAC1_HOT_INLINE float vsub(float a, float b) { return vuc(vuc(a) - vuc(b)); }
+#if RAC1_PPCF
+RAC1_HOT_INLINE float vadd(float a, float b) { return vu0m::add(a, b); }
+RAC1_HOT_INLINE float vsub(float a, float b) { return vu0m::sub(a, b); }
 #else
 static float vadd(float a, float b) { return vuc(vuc(a) + vuc(b)); }
 static float vsub(float a, float b) { return vuc(vuc(a) - vuc(b)); }
@@ -2392,7 +2395,11 @@ static float vrsqrt1(float t) {
         std::memcpy(&u, &t, 4);
         return u2f((u & 0x80000000u) != 0 ? 0xff7fffffu : 0x7f7fffffu);
     }
+#if RAC1_PPCF
+    return 1.0f / ppcf::sqrt_pos<false>(__builtin_fabsf(b));
+#else
     return vuc(1.0f / std::sqrt(std::fabs(b)));
+#endif
 }
 // a joint rotation record (8 bytes): three u16 * 8 as 1.15 fixed point, the joint byte at +6
 static Q4 rot_rec(uint32_t a) {
@@ -2624,6 +2631,10 @@ static Q4 scale4(const Q4& a, float s, int lanes) {
 }
 // rows * parent: r' = p0 * r.x + p1 * r.y + p2 * r.z (+ p3 for the translation row)
 static Q4 xform_row(const Q4 p[4], const Q4& r, bool trans) {
+#if RAC1_PPCF
+    Q4 q;
+    if (trans ? ppcf::transform<15, false>(q.v, q.v, p[0].v, p[1].v, p[2].v, p[3].v, r.v, 1.0f) : ppcf::rotate<15, false>(q.v, q.v, p[0].v, p[1].v, p[2].v, r.v)) return q;
+#endif
     Q4 o{};
     for (int i = 0; i < 4; ++i) {
         float acc = vmadd(vmul(p[0].v[i], r.v[0]), p[1].v[i], r.v[1]);
