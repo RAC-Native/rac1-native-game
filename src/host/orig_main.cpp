@@ -102,6 +102,7 @@
 #include <host/mod_code.h>
 #include <host/edit_mode.h>
 #include <host/host_window.h>
+#include <host/start_folder.h>
 #include <rac/crash/crash.h>
 #include <host/host_gpu_watch.h>
 #include <game/enhance/controls.h>
@@ -3383,6 +3384,9 @@ int main(int argc, char** argv) {
             return rac1::setup::run_setup(argc, argv);
         }
     }
+    // (started from another folder, as a double-click on the program does: its files are found all the same)
+    const bool quiet_start = std::getenv("RAC1_HEADLESS") != nullptr || std::getenv("RAC1_FRAMES") != nullptr;
+    if (played && !quiet_start) rac1::start_in_game_folder();
     rac1::ps2fpu::enter_ee_rounding();  // the EE's float rounding (toward zero) for everything the ports run
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     int level = std::getenv("RAC1_LEVEL") != nullptr ? std::atoi(std::getenv("RAC1_LEVEL")) : 0;  // testing: the level to start on
@@ -3408,12 +3412,14 @@ int main(int argc, char** argv) {
     std::string disc_why;
     const bool have_disc = disc_ready(disc_why);
     if (!have_disc || !std::filesystem::exists(disc_boot_elf_path()) || !disc_has_level(level)) {
-        std::fprintf(stderr, "\nrac1-native: %s\n"
-                             "Run the setup again from the repository's root, with your disc image:\n"
-                             "  ./setup.sh --iso <path-to-your-iso>   (setup.cmd on Windows)\n"
-                             "and start the game from the repository's root.\n\n",
-                     have_disc ? ("the game's data is missing (" + rac1::io::asset_root() + "/).").c_str() : disc_why.c_str());
-        return 1;
+        return rac1::start_failed((have_disc ? "the game's data is missing (" + rac1::io::asset_root() + "/)." : disc_why) +
+#ifdef _WIN32
+                                      "\nRun setup.cmd in the game's folder again, with your disc image, then start the game with play.cmd.",
+#else
+                                      "\nRun the setup again from the repository's root, with your disc image:\n"
+                                      "  ./setup.sh --iso <path-to-your-iso>\nand start the game from the repository's root.",
+#endif
+                                  quiet_start);
     }
     const bool headless = std::getenv("RAC1_HEADLESS") != nullptr;
     // the edit mode (edit_mode.h): --edit [port], the engine's editor's view; off, nothing of it runs
@@ -3456,7 +3462,7 @@ int main(int argc, char** argv) {
     g_view_from_game = true;
     g_legacy_host_writes = false;
 
-    if (!glfwInit()) { std::fprintf(stderr, "rac1-native: GLFW init failed\n"); return 1; }
+    if (!glfwInit()) return rac1::start_failed("GLFW init failed", quiet_start);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 6);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
@@ -3608,7 +3614,7 @@ int main(int argc, char** argv) {
     const bool gl_host = window == nullptr;  // (the OpenGL renderer: the default)
     if (gl_host) {
         window = glfwCreateWindow(win_w0, win_h0, "Ratchet & Clank - original runtime", fs_monitor, nullptr);
-        if (window == nullptr) { std::fprintf(stderr, "rac1-native: no OpenGL 4.6 window\n"); return 1; }
+        if (window == nullptr) return rac1::start_failed("no OpenGL 4.6 window: the graphics card or its driver does not have it. An update of the driver may help.", quiet_start);
         glfwMakeContextCurrent(window);
         if (!headless && fs_monitor == nullptr) host_window_on_monitor(window, rac1::graphics_display().monitor);
     }
@@ -3624,8 +3630,8 @@ int main(int argc, char** argv) {
     if (gl_host) {
         if (headless) glfwSwapInterval(0);
         else host_apply_swap_interval(env_vsync >= 0 ? env_vsync != 0 : rac1::graphics_display().vsync, env_vsync >= 0 ? "start (RAC1_VSYNC)" : "start");
-        if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress))) { std::fprintf(stderr, "rac1-native: GL load failed\n"); return 1; }
-        if (!ShaderManager::get().init()) { std::fprintf(stderr, "rac1-native: shaders failed\n"); return 1; }
+        if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress))) return rac1::start_failed("GL load failed", quiet_start);
+        if (!ShaderManager::get().init()) return rac1::start_failed("shaders failed", quiet_start);
         rac1::gl_draws_init();  // (the driver in the log; the multi-draws' single-draw path, issue #113)
         if (const GLubyte* gl_name = glGetString(GL_RENDERER); gl_name != nullptr) {
             rac1::graphics_set_gpu_running(reinterpret_cast<const char*>(gl_name), false);
@@ -3892,9 +3898,8 @@ int main(int argc, char** argv) {
                 }
                 return true;
             })) {
-            std::fprintf(stderr, "rac1-native: cannot read the level from the disc (%s)\n",
-                         disc_source() == DiscSource::Image ? disc_path().c_str() : disc_files_dir());
-            return 1;
+            return rac1::start_failed(std::string("cannot read the level from the disc (") +
+                                          (disc_source() == DiscSource::Image ? disc_path().c_str() : disc_files_dir()) + ")", quiet_start);
         }
         std::printf("[orig] sound bank %08x\n", lwu(0x0015ed5c));
     }
@@ -3910,8 +3915,7 @@ int main(int argc, char** argv) {
     rac1::gs::set_store_image_hook([](uint32_t bp, uint32_t, uint32_t psm) { rac1::game_thread::on_main([&] { g_scene_pic.store(bp, psm); }); });
     if (boot) {  // the boot module: its own image, the ports relocated onto it
         if (!front_image_load()) {
-            std::fprintf(stderr, "rac1-native: cannot read the boot module from %s\n", disc_boot_elf_path().c_str());
-            return 1;
+            return rac1::start_failed("cannot read the boot module from " + std::string(disc_boot_elf_path()), quiet_start);
         }
         ovl_reloc_set_level(OVL_FRONT);
         coll_state_import();  // (the image's words of the collision's hit and hit list taken into their native state)
