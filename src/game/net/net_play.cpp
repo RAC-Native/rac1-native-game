@@ -876,7 +876,12 @@ void fixes_at(uint32_t tick) {
     // (said on every machine, the host's too, whether or not the set changes: a support log shows each machine's rules)
     g_session_fixes = g_fixes_at.mask;
     fixes_say(tick, g_session_fixes);
-    if (!duel::known()) duel::close();  // (a machine that does not know duels joins at this tick: before the state goes to it)
+    if (!duel::known()) duel::close();
+}
+// the same rules at a join, before the newcomer's state is taken and before the tick's inputs are read: a duel that they no
+// longer allow ends here, as a machine that does not know duels cannot read a state with one in it
+void fixes_end_duel(uint32_t tick) {
+    if (g_fixes_at.set && g_fixes_at.tick <= tick && (g_fixes_at.mask >> static_cast<int>(SessionFix::kDuel) & 1u) == 0) duel::close();
 }
 // Co-op over the network (Daino, 18/12): each player's pause menu and Vendor are its own and the world goes on, as in a free
 // room; what they change reaches every machine as a room's events do, the session's host numbering them (lead) and its
@@ -2674,6 +2679,7 @@ bool joins_at(uint32_t tick) {
                 // (never on again within a play: a fix off stays off to its end. But mod-state, no behaviour of the game's:
                 // on again with the state that goes over, here when nobody else is in, else at a repair: mod_state_members)
                 fixes_give(tick, members, g_session_fixes | (members.size() == 1 ? kModStateBit : 0u));
+                fixes_end_duel(tick);
             }
             begin_transfer(tick);
             tx.newcomer = j.member;
@@ -4369,6 +4375,7 @@ bool net_game_frame(unsigned long long game_frame) {
         std::this_thread::sleep_for(std::chrono::microseconds(500));
         return false;
     }
+    fixes_end_duel(ls.tick());  // (every machine at the same point of the tick)
     if (ls.needs_input()) {
         std::vector<uint8_t> mine(ls.local_count() * kRecord, 0);
         if (!mine.empty() && coop_events()) trip_pad(my_player(), g_host_pad_packet);
