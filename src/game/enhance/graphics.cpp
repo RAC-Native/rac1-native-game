@@ -101,6 +101,7 @@ constexpr uint32_t SPEED_HELP = GFX + 0x390;  // the Game Speed row's help (STRI
 constexpr uint32_t ROWS = GFX + 0x400;        // the settings widget's shown rows (0x18 bytes, ended by text 0)
 constexpr uint32_t ROW_HELP = GFX + 0x540;    // the help label's texts, one per shown row (after the rows: VISIBLE x 0x18 and the end)
 constexpr uint32_t FOCUS_NAME = GFX + 0x580;  // the Pause on Focus Loss row's name (0x40; the texts' own place is full)
+constexpr uint32_t FXAA_NAME = GFX + 0x5c0;   // the Anti-Aliasing row's name (0x40), as FOCUS_NAME
 constexpr uint32_t POP_PAGE = GFX + 0x600;    // the popup's page (a copy of Options')
 constexpr uint32_t POP_TITLE = GFX + 0x690;
 constexpr uint32_t POP_LIST = GFX + 0x6e0;
@@ -113,6 +114,7 @@ constexpr uint32_t DTITLE = GFX + 0x990;
 constexpr uint32_t DROWS_WIDGET = GFX + 0x9e0;
 constexpr uint32_t DHELP_WIDGET = GFX + 0xa30;
 constexpr uint32_t WATER_HELP = GFX + 0xa80;  // the Reactive Water row's help (STRING_SIZE)
+constexpr uint32_t FXAA_HELP = GFX + 0xa80;   // the Anti-Aliasing row's help (STRING_SIZE)
 constexpr uint32_t DROWS = GFX + 0xb00;
 constexpr uint32_t DROW_HELP = GFX + 0xc40;
 constexpr uint32_t FOCUS_HELP = GFX + 0xc80;  // (and its help: STRING_SIZE)
@@ -471,13 +473,16 @@ constexpr int32_t T_PIXEL = T_DETAIL + 6, H_PIXEL = T_DETAIL + 7;
 constexpr int32_t T_FOCUS = T_DETAIL + 8, H_FOCUS = T_DETAIL + 9;
 constexpr int32_t T_SPEED = T_DETAIL + 10, H_SPEED = T_DETAIL + 11;
 constexpr int32_t T_WATER = T_DETAIL + 12, H_WATER = T_DETAIL + 13;
+constexpr int32_t T_FXAA = T_DETAIL + 14, H_FXAA = T_DETAIL + 15;  // (12, 13: Reactive Water's, PR 274)
 constexpr int32_t EXTRA_TEXTS = 3;  // (Detail layers' two and HD Menus' help in the page's strings; its name: GRID_NAME)
 // (the HD Menus row's name: the restart popup's block's spare end, the page's strings being full)
 constexpr uint32_t GRID_NAME = R_STRINGS + R_OFFSETS[RT_COUNT];
 static_assert(R_OFFSETS[RT_COUNT] + 0x40 <= 0x300);
-static_assert(DETAIL_FIRST + 14 <= RT_FIRST);
+static_assert(DETAIL_FIRST + 16 <= RT_FIRST);
 static_assert(FUR_NAME + 0x60 <= STRINGS && FUR_HELP + STRING_SIZE <= R_STRINGS);
 static_assert(PIXEL_HELP + STRING_SIZE <= POP_ENTRIES);
+static_assert(FXAA_NAME >= FOCUS_NAME + 0x40 && FXAA_NAME + 0x40 <= POP_PAGE);
+static_assert(FXAA_HELP >= DHELP_WIDGET + 0x50 && FXAA_HELP + STRING_SIZE <= DROWS);
 static_assert(SPEED_NAME >= NG_ENTRY + 0x18 && SPEED_NAME + 0x40 <= PAGE);
 static_assert(SPEED_HELP >= HELP_WIDGET + 0x50 && SPEED_HELP + STRING_SIZE <= ROWS);
 static_assert(ROW_HELP + (VISIBLE + 1) * 4 <= FOCUS_NAME && FOCUS_NAME + 0x40 <= POP_PAGE);
@@ -577,6 +582,20 @@ static_assert([] {
         if (std::char_traits<char>::length(t[0]) >= 0x40 || std::char_traits<char>::length(t[1]) >= STRING_SIZE) return false;
     return true;
 }(), "a Reactive Water text is longer than its string");
+// The Anti-Aliasing row (render/mrp_fxaa.h)
+constexpr const char* FXAA_TEXTS[][2] = {
+    {"Anti-Aliasing", "FXAA smooths the jagged edges of the 3D world. The HUD and the text stay sharp."},
+    {"Anti-Aliasing", "FXAA smooths the jagged edges of the 3D world. The HUD and the text stay sharp."},
+    {"Anticr\x8cnelage", "Le FXAA adoucit les bords cr\x8cnel\x8cs du monde en 3D. Le HUD et le texte restent nets."},
+    {"Kantengl\x87ttung", "FXAA gl\x87ttet die Treppchen an den Kanten der 3D-Welt. HUD und Text bleiben scharf."},
+    {"Antialiasing", "El FXAA suaviza los bordes dentados del mundo en 3D. El HUD y el texto siguen n\x94tidos."},
+    {"Antialiasing", "L'FXAA ammorbidisce i bordi seghettati del mondo in 3D. HUD e testi restano nitidi."},
+};
+static_assert([] {
+    for (auto& t : FXAA_TEXTS)
+        if (std::char_traits<char>::length(t[0]) >= 0x40 || std::char_traits<char>::length(t[1]) >= STRING_SIZE) return false;
+    return true;
+}(), "an Anti-Aliasing text is longer than its string");
 // (its help where the renderer running does not draw it, fur::available)
 constexpr const char* FUR_NOT_HERE[] = {
     "Not with this renderer yet: choose Vulkan or OpenGL in Display.",
@@ -595,7 +614,7 @@ static_assert([] {
 constexpr Row DISPLAY_ROWS[] = {
     {S_RENDERER, T_RENDERER, H_RENDERER},    {S_GPU, T_GPU, H_GPU},
     {S_DISPLAY, T_DISPLAY, H_DISPLAY},       {S_MONITOR, T_MONITOR, H_MONITOR},                {S_WINDOW, T_WINDOW_SIZE, H_WINDOW_SIZE},          {S_VSYNC, T_VSYNC, H_VSYNC},
-    {S_CAP, T_CAP, H_CAP},                   {S_SCALE, T_SCALE, H_SCALE},                       {S_ASPECT, T_ASPECT, H_ASPECT},
+    {S_CAP, T_CAP, H_CAP},                   {S_SCALE, T_SCALE, H_SCALE}, {S_FXAA, T_FXAA, H_FXAA},                      {S_ASPECT, T_ASPECT, H_ASPECT},
     {S_FIT, T_FIT, H_FIT},                   {S_HUD, T_HUD, H_HUD},                             {S_FOV, T_FOV, H_FOV},                             {S_LOD, T_LOD, H_LOD},
     {S_MIPS, T_MIPS, H_MIPS}, {S_DETAIL_LAYERS, T_DETAIL, H_DETAIL}, {S_GRID_MENUS, T_GRID_MENUS, H_GRID_MENUS},
     {S_FOCUS_PAUSE, T_FOCUS, H_FOCUS}, {S_GAME_SPEED, T_SPEED, H_SPEED},
@@ -709,7 +728,7 @@ struct State : PageState {
 // orig: (none) — enhancement: the number of values of a setting
 uint32_t value_count(Setting s) {
     switch (s) {
-        case S_FUR: case S_PIXEL_LIGHT: case S_FOCUS_PAUSE: case S_REACTIVE_WATER: case S_GRID_MENUS: case S_DETAIL_LAYERS: case S_DISPLAY: case S_FIT: case S_VSYNC: case S_MIPS: case S_GFX: return 2;
+        case S_FUR: case S_PIXEL_LIGHT: case S_FOCUS_PAUSE: case S_REACTIVE_WATER: case S_FXAA: case S_GRID_MENUS: case S_DETAIL_LAYERS: case S_DISPLAY: case S_FIT: case S_VSYNC: case S_MIPS: case S_GFX: return 2;
         case S_RENDERER:  // OpenGL, Vulkan, DirectX 12 (Windows)
 #if defined(RAC1_HAVE_D3D12)
             return 3;
@@ -999,6 +1018,7 @@ bool prefs_read(const std::filesystem::path& path) {
         else if (std::strcmp(key, "grid_menus") == 0) gs_.value[S_GRID_MENUS] = a != 0;  // (Advanced's grid_menus row until 2026-12-20: that file's key is ignored now, so the row starts on)
         else if (std::strcmp(key, "focus_pause") == 0) gs_.value[S_FOCUS_PAUSE] = a == 1;
         else if (std::strcmp(key, "game_speed") == 0) gs_.value[S_GAME_SPEED] = nearest(SPEEDS, a);
+        else if (std::strcmp(key, "fxaa") == 0) gs_.value[S_FXAA] = a == 1;
         else if (std::strcmp(key, "texture_detail") == 0) gs_.value[S_MIPS] = a != 0;  // (0 full, 1 original)
         else if (std::strcmp(key, "sun_rays") == 0 && a >= 0 && a < 3) gs_.value[S_SUN_RAYS] = a == 0 ? 0 : a + 1;  // (until 0.4.x: Off, Low, High - Low is Medium now)
         else if (std::strcmp(key, "sun_rays_quality") == 0 && a >= 0 && a < 4) gs_.value[S_SUN_RAYS] = a;
@@ -1079,13 +1099,13 @@ void prefs_write() {
     {
         const int* v = gs_.value;
         static constexpr const char* kFormat =
-            "display %d\nmonitor %s\nwindow %d %d\nrender_scale %d\naspect %d\nfit %d\nlod %d\nfov %d\nvsync %d\nfps_cap %d\nlighting %d\ndynamic_shadows %d\nlamp_shadows %d\nsecondary_lights %d\nshadow_distance %d\nambient_occlusion %d\ntexture_detail %d\nshadow_strength %d\nsun_rays_quality %d\nao_intensity %d\nambient_particles %d\nhud %d\nrenderer %s\nrenderer_set %d\nsurface_detail %d\ngrass %d\nwater_reflections %d\ngraphics %d\nlighting_quality %d\ndetail_layers %d\ngrid_menus %d\nratchet_fur %d\npixel_lighting %d\nfocus_pause %d\ngame_speed %d\nreactive_water %d\n";
+            "display %d\nmonitor %s\nwindow %d %d\nrender_scale %d\naspect %d\nfit %d\nlod %d\nfov %d\nvsync %d\nfps_cap %d\nlighting %d\ndynamic_shadows %d\nlamp_shadows %d\nsecondary_lights %d\nshadow_distance %d\nambient_occlusion %d\ntexture_detail %d\nshadow_strength %d\nsun_rays_quality %d\nao_intensity %d\nambient_particles %d\nhud %d\nrenderer %s\nrenderer_set %d\nsurface_detail %d\ngrass %d\nwater_reflections %d\ngraphics %d\nlighting_quality %d\ndetail_layers %d\ngrid_menus %d\nratchet_fur %d\npixel_lighting %d\nfocus_pause %d\ngame_speed %d\nreactive_water %d\nfxaa %d\n";
         // (`lighting` as the versions before the switch read it: 0 Original, 1..3 Low..High; Lighting: Original their Original)
         const int old_lighting = v[S_GFX] != 0 && v[S_LIGHTING] != LIGHTING_ORIGINAL ? v[S_LIGHTING] + 1 : 0;
         auto format = [&](char* out, size_t n) {
             return std::snprintf(out, n, kFormat, v[S_DISPLAY], gs_.monitor_name.c_str(), gs_.win_w, gs_.win_h, SCALES[v[S_SCALE]], v[S_ASPECT], v[S_FIT], v[S_LOD], FOVS[v[S_FOV]], v[S_VSYNC], CAPS[v[S_CAP]], old_lighting, v[S_DYN_SHADOWS] != 0 ? 1 : 0, v[S_DYN_SHADOWS] == 2 ? 1 : 0,
                      v[S_SEC_LIGHTS], v[S_SHADOW_DIST], v[S_AO], v[S_MIPS], SHADOW_STRS[v[S_SHADOW_STR]], v[S_SUN_RAYS], AO_STRS[v[S_AO_STR]], v[S_PARTICLES], v[S_HUD], gs_.renderer_auto ? "auto" : v[S_RENDERER] == 2 ? "d3d12" : v[S_RENDERER] != 0 ? "vulkan" : "opengl", gs_.renderer_set ? 1 : 0, v[S_SURFACE], v[S_GRASS], v[S_WREFL],
-                     v[S_GFX], v[S_LIGHTING], v[S_DETAIL_LAYERS], v[S_GRID_MENUS], v[S_FUR], v[S_PIXEL_LIGHT], v[S_FOCUS_PAUSE], SPEEDS[v[S_GAME_SPEED]], v[S_REACTIVE_WATER]);
+                     v[S_GFX], v[S_LIGHTING], v[S_DETAIL_LAYERS], v[S_GRID_MENUS], v[S_FUR], v[S_PIXEL_LIGHT], v[S_FOCUS_PAUSE], SPEEDS[v[S_GAME_SPEED]], v[S_REACTIVE_WATER], v[S_FXAA]);
         };
         // (through a temporary file: a crash or a full disk never leaves the preferences half written)
         const int len = format(nullptr, 0);
@@ -1238,6 +1258,7 @@ std::string value_text(Setting s) {
         case S_MONITOR: return v >= 0 && static_cast<size_t>(v) < gs_.monitors.size() ? gs_.monitors[v] : std::string("?");
         case S_WINDOW: std::snprintf(b, sizeof b, "%d x %d", gs_.win_w, gs_.win_h); return b;
         case S_SCALE: std::snprintf(b, sizeof b, "x%d.%02d", SCALES[v] / 100, SCALES[v] % 100); return b;  // (the font's '%' is a button)
+        case S_FXAA: return v != 0 ? std::string("FXAA") : std::string(t[T_OFF]);
         case S_GAME_SPEED: std::snprintf(b, sizeof b, "x%d.%02d", SPEEDS[v] / 100, SPEEDS[v] % 100); return b;
         case S_ASPECT: return t[v == 0 ? T_43 : v == 1 ? T_169 : T_FILL];
         case S_FIT: return t[v != 0 ? T_STRETCH : T_BARS];
@@ -1523,6 +1544,14 @@ int graphics_game_speed() {
 }
 
 // orig: (none) — enhancement (graphics.h)
+bool graphics_fxaa() {
+    static const char* const env = std::getenv("RAC1_FXAA");
+    if (env != nullptr) return std::atoi(env) != 0;
+    graphics_load();
+    return gs_.value[S_FXAA] != 0;
+}
+
+// orig: (none) — enhancement (graphics.h)
 void graphics_load() {
     if (gs_.loaded) return;
     gs_.loaded = true;
@@ -1602,6 +1631,7 @@ static std::string graphics_label(int32_t key) {
     if (key == H_FUR && !fur::available()) return FUR_NOT_HERE[lang];
     if (key == T_FUR || key == H_FUR) return FUR_TEXTS[lang][key == H_FUR];
     if (key == T_PIXEL || key == H_PIXEL) return PIXEL_TEXTS[lang][key == H_PIXEL];
+    if (key == T_FXAA || key == H_FXAA) return FXAA_TEXTS[lang][key == H_FXAA];
     if (key == T_SPEED || key == H_SPEED) return SPEED_TEXTS[lang][key == H_SPEED];
     if (key == T_FOCUS || key == H_FOCUS) return FOCUS_TEXTS[lang][key == H_FOCUS];
     if (key == T_WATER || key == H_WATER) return WATER_TEXTS[lang][key == H_WATER];
@@ -1692,6 +1722,11 @@ uint32_t graphics_text(int32_t id) {
         const bool help = id == TEXT_FIRST + H_WATER;
         ee_put_text(help ? WATER_HELP : WATER_NAME, graphics_label(id - TEXT_FIRST), help ? STRING_SIZE : 0x40);
         return help ? WATER_HELP : WATER_NAME;
+    }
+    if (id == TEXT_FIRST + T_FXAA || id == TEXT_FIRST + H_FXAA) {
+        const bool help = id == TEXT_FIRST + H_FXAA;
+        ee_put_text(help ? FXAA_HELP : FXAA_NAME, graphics_label(id - TEXT_FIRST), help ? STRING_SIZE : 0x40);
+        return help ? FXAA_HELP : FXAA_NAME;
     }
     if (id >= DETAIL_FIRST && id < DETAIL_FIRST + 4) {
         s = graphics_label(id - TEXT_FIRST);

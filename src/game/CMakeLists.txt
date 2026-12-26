@@ -797,6 +797,7 @@ add_library(rac1_game STATIC
     render/mrp_shadows.cpp
     render/mrp_lighting.cpp
     render/mrp_particles.cpp
+    render/mrp_fxaa.cpp
     render/mrp_reflect.cpp
     render/mrp_waves.cpp
     render/mrp_rt.cpp

@@ -76,6 +76,7 @@ row changes only what the host draws, never the game's state.
 | Grid Menu | On, Off: the [new menus](options-ui.md), or the original lists after a restart. This machine's choice, `grid_menus` in graphics_options.txt | On |
 | Pause on Focus Loss | Off, On: the game waits, silent, while another window has the focus, and goes on when you come back. Never while a multiplayer lobby or game is on. `focus_pause` in graphics_options.txt | Off |
 | Game Speed | x1.00, x0.90, x0.80, x0.70, x0.60, x0.50: the game slower in play, for who wants more time. The menus, the vendor, the cutscenes, the movies and the loads at full speed; the music and the voices keep their pitch. Never while a multiplayer lobby or game is on. `game_speed` (percent) in graphics_options.txt | x1.00 |
+| Anti-Aliasing | Off, FXAA: the jagged edges of the 3D smoothed, on its own pixels (Render Resolution's), before the effects, the HUD and the text are drawn: those stay sharp. `fxaa` in graphics_options.txt; `RAC1_FXAA` over it | Off |
 
 - **The frame-rate cap** only paces the picture. The game itself always runs at 60 frames a second,
   and the port draws one picture per game frame (there is no interpolation between them): a host
