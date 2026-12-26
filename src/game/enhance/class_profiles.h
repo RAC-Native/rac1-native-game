@@ -11,6 +11,7 @@
 #define RAC1_GAME_ENHANCE_CLASS_PROFILES_H
 
 #include <game/enhance/mod_state.h>
+#include <runtime/kernel/ee_memory.h>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -49,7 +50,7 @@ struct ProfObj {
 template <class A>
 void mod_state_prof(A& a, ProfObj& o, size_t pool) {
     a(o.out), a(o.gen), a(o.path), a(o.pmem), a(o.adapted), a(o.refused), a(o.woke), a(o.hunt), a(o.anchor), a(o.start);
-    for (int k = 0; k < 4; ++k) a.need(o.path[k] >= -1 && o.path[k] < 0x400 && o.pmem[k] < 0x08000000u, "a profile's path");
+    for (int k = 0; k < 4; ++k) a.need(o.path[k] >= -1 && o.path[k] < 0x400 && o.pmem[k] < ee_ram_size() - 0x10, "a profile's path");
     std::vector<uint32_t> troops(o.troops.begin(), o.troops.end());
     a.seq(troops, 16, [&](uint32_t& t) {
         a(t);
