@@ -1335,7 +1335,7 @@ int32_t api_section_policy(const char* name, int32_t policy) { return name != nu
 
 // ---- (ABI 12) hero contexts and modes (hero_modes.h) ----
 int api_hero_build(int32_t level) {
-    const bool ok = hero_build_set(level, "the plugin's hero_build");
+    const bool ok = hero_build_set(level, "the plugin's hero_build", false);
     hero_state_flush();  // (the calling plugin may read the hero through api->ram next, hero_state.h)
     return ok ? 1 : 0;
 }
@@ -2893,6 +2893,7 @@ const char* mod_state_wait(bool fresh) {
     if (!mod_state_sections_settled()) return "the level's sections";
     if (session_rt_placing()) return "a loaded save";
     if (fresh && !mod_state_heap_settled()) return "a wave's own enemies";
+    if (fresh && !mod_state_hero_home()) return "a ride of the mod's";
     if (!mod_state_camera_free()) return "the mod's camera";
     for (Plugin& p : g_plugins) {
         int r = 1;

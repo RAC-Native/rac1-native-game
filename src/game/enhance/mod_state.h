@@ -174,6 +174,7 @@ template <class A> void mod_state_session_rt(A& a, bool commit);     // session_
 template <class A> void mod_state_sections(A& a, bool commit);       // sections.cpp
 template <class A> void mod_state_hero_modes(A& a, bool commit);     // hero_modes.cpp
 bool mod_state_heap_settled();                                       // session.cpp: nothing loaded for a wave, nothing about to be freed
+bool mod_state_hero_home();                                          // hero_modes.cpp: the hero's code is the level's own, not a challenge's
 bool mod_state_camera_free();                                        // setpieces.cpp
 bool mod_state_sections_settled();                                   // sections.cpp
 template <class A> void mod_state_paths(A& a, bool commit);          // leveldata.cpp

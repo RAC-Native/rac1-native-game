@@ -62,6 +62,8 @@ bool net_play_active();
 // this machine's game frames go with other machines' (lockstep: co-op, or a free game's room): a change of the game's memory
 // that does not come from the players' inputs parts the worlds
 bool net_play_lockstep();
+// ... and is in its steps now (not a newcomer waiting for the state, nor a host waiting for its first guest)
+bool net_play_stepping();
 // such a change asked by a debug tool (docs/multi-hero-n.md 25): made by the host at a tick where every guest is then given
 // its state again; a guest's is refused. false: no such play, the caller makes it itself. `f` runs on the game's thread
 bool net_play_change(std::function<void()> f);

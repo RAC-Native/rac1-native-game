@@ -116,6 +116,10 @@ void spawn_probe_end();
 // orig: (host) a game frame begins (the host's loop, game thread): the unloads' frees when due, the spawns' pvars of
 // mobys gone, the residency test (RAC1_SESSION_CYCLE)
 void session_frame(uint64_t frame);
+// over the network session_frame runs at the end of each of the game's steps, not once a host frame (the host's loop): a host
+// frame waits for the others' inputs (no step) or catches up (several), not the same ones on every machine, and what it
+// changes - the hoverboard's trail, the frees, the portals - must be the same on all
+extern bool g_session_steps;
 // orig: (host) the session's memory logged: the imported classes, the contexts, the other blocks, the heap, the sound
 // banks, the class table, the renderer's import list (`[session] memory: ...`, after each change)
 void session_memory_log();

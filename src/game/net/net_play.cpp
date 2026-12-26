@@ -2777,7 +2777,7 @@ bool resync_step() {
         test_repair = false;
         g.resync_want = true;
     }
-    if (lead() && g.resync_want && g.resync_tick < 0 && now >= g.resync_next && quiet && (!mod_state_given() || mod_state_wait(false)[0] == 0) && !joining && g.held_all.empty() && ls.resync()) {
+    if (lead() && g.resync_want && g.resync_tick < 0 && now >= g.resync_next && quiet && mod_state_wait(false)[0] == 0 && !joining && g.held_all.empty() && ls.resync()) {
         g.resync_since = now;
         std::printf("[net] game frame %llu: the host gives its state again (last mismatch: %s)\n", g.game_frame,
                     g.last_desync.empty() ? "none" : g.last_desync.c_str());
@@ -3313,6 +3313,7 @@ void net_play_stop() {
 bool net_play_active() { return g.phase != Phase::kOff; }
 
 bool net_play_lockstep() { return g.lockstep != nullptr && g.phase != Phase::kOff && g.phase != Phase::kEnded && g.phase != Phase::kFailed; }
+bool net_play_stepping() { return g.lockstep != nullptr && g.phase == Phase::kPlaying; }
 bool net_play_change(std::function<void()> f) {
     std::lock_guard<std::mutex> lock(g.mutex);
     if (g.lockstep == nullptr || g.phase == Phase::kOff || g.phase == Phase::kEnded || g.phase == Phase::kFailed) return false;

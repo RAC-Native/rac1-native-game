@@ -42,6 +42,10 @@
 namespace rac1 {
 
 bool g_hero_seq_on = false;
+int g_hero_home = -1;  // (g_hero_level as the level or its section has it: mod_state_hero_home)
+namespace {
+bool build_set(int level, const char* why);
+}
 
 namespace {
 constexpr uint32_t BOARD_STATE = 0x6b, BOARD_SUB = 0x16;
@@ -403,7 +407,18 @@ bool hero_build_known(int level) { return level == 5 || level == 10 || level == 
 int hero_build_level() { return g_hero_level; }
 
 // orig: (host) see hero_modes.h
-bool hero_build_set(int level, const char* why) {
+bool hero_build_set(int level, const char* why, bool home) {
+    const bool ok = build_set(level, why);
+    if (home) g_hero_home = g_hero_level;
+    return ok;
+}
+
+// orig: (host) see mod_state.h: a machine that comes in has the hero's code of the level's start, with its camera table in the
+// session's memory: a challenge that rides something with another level's code is waited out
+bool mod_state_hero_home() { return g_hero_level == g_hero_home; }
+
+namespace {
+bool build_set(int level, const char* why) {
     if (level == ovl_reloc_level()) level = -1;  // (the overlay's own build: no context)
     if (level == HERO_GENERIC && !hero_build_known(g_session_rt ? ovl_reloc_level() : g_base)) level = -1;  // (the base's own hero code is the generic one)
     if (level == g_hero_level) return true;
@@ -439,6 +454,7 @@ bool hero_build_set(int level, const char* why) {
                 name(was).c_str(), cams, why, now_ms() - t0);
     return true;
 }
+}  // namespace
 
 // orig: (host) see hero_modes.h
 bool hero_camera_level_set(int level, const char* why) {
@@ -664,6 +680,10 @@ void hero_seq_need(uint32_t set) {
         if (d < 0) continue;
         donor_ask(d);
         const Seqs* s = donor_seqs(d);
+        if (s == nullptr && g_session_steps && g_donors[d].fut.valid()) {  // (over the network at the same step on every machine)
+            g_donors[d].fut.wait();
+            s = donor_seqs(d);
+        }
         if (s == nullptr) continue;
         const auto it = s->find(static_cast<int>(set));
         if (it == s->end()) continue;
@@ -685,7 +705,7 @@ void hero_seq_need(uint32_t set) {
 // orig: (host) see hero_modes.h
 void hero_modes_level(bool level_mod, bool session, int base) {
     if (g_hero_level >= 0) std::printf("[hero] the hero context dropped with the level (it was level %d's)\n", g_hero_level);
-    g_hero_level = -1;
+    g_hero_level = g_hero_home = -1;
     g_camera_level = -1;
     g_camera_types_table = 0;  // (the session heap goes with the level)
     g_cam_table = 0;
