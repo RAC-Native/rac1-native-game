@@ -1390,7 +1390,6 @@ struct CrateGame::Calls {
     bool countdown(uint32_t addr) { return countdown_u8(addr) != 0; }
     uint8_t short_fuse() { return static_cast<uint8_t>(float_to_int(frame_scale_f(rand_range_f(5.0f, 15.0f)))); }
     void beep(Box m) { moby_sound_start(1, 0x20, m.address()); }
-    void flash(Box m) { moby_set_color_hi(m.address(), 0xc8, 0x40, 0x40); }
     int hero_substate() { return hero_view().substate; }
     void blow_up(Box m) {
         crate_shatter(m.address(), 1, 0);
