@@ -30,6 +30,7 @@ ACTIVITIES = RACES + RESPAWNS + CONTACTS + ["rilgar-late", "shared-slot", "fligh
 TRAVEL = ["shared-flight-guest", "shared-flight-host", "shared-map-back", "guest-consent"]
 NONSTOP = ["arrival", "arrival-coop", "vendor-own", "vendor-coop", "vendor-pda", "vendor-buy", "pause-alone", "pause-before", "room-merge"]
 CASES = ACTIVITIES + TRAVEL + NONSTOP + [
+    "bodies",
     "planet-order", "consent", "coop", "shared", "saves", "kill", "stall", "gaspar", "planet", "three",
     "coop-save", "shared-save", "shared-r1s", "cancel", "write-failure", "resume",
 ]
@@ -762,6 +763,36 @@ def nonstop(root, case):
         check("another room on this planet" in "".join(logs), "two rooms stayed apart", logs[1])
 
 
+def bodies(root):
+    """One walks into the other and stops; one put on the other drifts apart; both machines alike (Co-op)."""
+    udp = port()
+    procs = []
+    try:
+        for i, script in enumerate(("2550:host,4300:leave", f"2760:join:127.0.0.1:{udp},4190:leave")):
+            d = root / str(i)
+            procs.append((launch(d, 4380, SESSION_MEM=1, NET_TEST_PORT=udp, NET_NAME=f"peer{i}", MULTIHERO_BODIES=1,
+                                 SIM_INPUT="shipskip", MP_PAGE_SCRIPT=script,
+                                 **({} if i else dict(HERO_AT=NOVALIS_VENDOR, SIM_EXTRA="2600-4200:ly=-1"))), d))
+            time.sleep(.65)
+        logs = [finish(proc, d) for proc, d in procs]
+    finally:
+        for proc, _ in procs:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+    rows = []
+    for log in logs:
+        check("out of sync" not in log and "failed:" not in log and "player 2 placed:" in log, "diverged", log)
+        rows.append(re.findall(r"\[bodies\] since=(\d+) distance=(\S+) (.*)", log))
+    assert rows[0] and rows[0] == rows[1], (rows[0][:2], rows[1][:2])
+    for since, distance, rest in rows[0]:
+        print(f"  {since} {distance} {rest}")
+    height = lambda rest: abs(float(rest.split()[0].split(",")[2]) - float(rest.split()[1].split(",")[2]))
+    near = [float(d) for s, d, r in rows[0] if 0 < int(s) < 150 and height(r) < 1]
+    apart = [float(d) for s, d, r in rows[0] if int(s) > 210 and height(r) < 1]
+    assert .6 < min(near) < 1 and min(apart) > .6, (min(near), min(apart))  # (met, and never inside each other)
+
+
 def planet_order(root):
     """Join a different campaign away from the host, then trade unlocks."""
     udp = port()
@@ -920,6 +951,8 @@ with tempfile.TemporaryDirectory(prefix="rac1-profiles-", delete="NET_TEST_KEEP"
             activity(root, case)
         elif case in NONSTOP:
             nonstop(root, case)
+        elif case == "bodies":
+            bodies(root)
         elif case == "planet-order":
             planet_order(root)
         elif case in TRAVEL:

@@ -29,6 +29,8 @@ What changed in each release. Releases are source only: you build the game with 
 
 - **Online the game never stops, in Co-op and in Shared**: not for the pause menu, the map, the Vendor or Quick Select, and not when you
   are alone on a planet either. A friend who arrives comes in at once, whatever you are doing. Offline and on one computer nothing changes.
+- **Players no longer walk through each other as Ratchet**, as Clank already did not: you stop against another player, on one computer and
+  online. Nobody is hurt outside a duel. With a player of 0.9.x in the game it is as in 0.9.x.
 - **The Vendor opens only for the player who uses it**, as the pause menu does, and the others play on. The PDA too. They are the
   game's own screens, over the world that goes on; the Vendor says nothing and a new weapon's demo is not shown.
 - **Who arrives on a planet where someone already is starts at the planet's own starting point, with full health**: before, it took the
