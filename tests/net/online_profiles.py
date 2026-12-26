@@ -8,6 +8,7 @@ import filecmp
 import os
 from pathlib import Path
 import re
+import shutil
 import socket
 import struct
 import subprocess
@@ -33,6 +34,7 @@ CASES = ACTIVITIES + TRAVEL + NONSTOP + [
     "coop-save", "shared-save", "shared-r1s", "cancel", "write-failure", "resume",
 ]
 parser.add_argument("--old", type=Path, help="an earlier release's program for one side of the NONSTOP cases")
+parser.add_argument("--shots", type=Path, help="keep the screenshots of the cases that take them in this directory")
 parser.add_argument("--old-side", choices=["host", "guest"], default="guest")
 parser.add_argument("--case", choices=CASES + ["offline"])
 args = parser.parse_args()
@@ -714,6 +716,9 @@ def nonstop(root, case):
             if proc.poll() is None:
                 proc.kill()
                 proc.wait()
+    for shot in root.glob("*/shot_*.ppm") if args.shots else ():
+        args.shots.mkdir(parents=True, exist_ok=True)
+        shutil.copy(shot, args.shots / f"{case}-{shot.parent.name}-{shot.name}")
     for log in logs:
         check("out of sync" not in log and "failed:" not in log and "player 2 placed:" in log, "diverged or player missing", log)
         if args.old:  # (the released arrival, and both machines in step)
