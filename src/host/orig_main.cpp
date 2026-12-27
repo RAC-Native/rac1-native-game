@@ -4112,7 +4112,9 @@ int main(int argc, char** argv) {
         if (!headless) {  // V-Sync on: the display waited for before the events and the pad (input_wait.h). Not with the frame extrapolation: its presents have slots of their own
             if (run_host_frames % 60 == 1) display_hz = host_refresh_hz(window);
             const bool vsync = env_vsync >= 0 ? env_vsync != 0 : rac1::graphics_display().vsync;
-            presents.input_wait.before_input(vsync && !g_frame_extrap, display_hz, frame_period_ms);
+            int win_w = 0, win_h = 0;
+            glfwGetFramebufferSize(window, &win_w, &win_h);
+            presents.input_wait.before_input(vsync && !g_frame_extrap, display_hz, frame_period_ms, win_w, win_h);
         }
         int prof_events = rac1::prof::begin(rac1::prof::kEvents);
         glfwPollEvents();

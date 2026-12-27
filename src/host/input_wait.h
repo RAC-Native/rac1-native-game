@@ -13,7 +13,7 @@ namespace rac1 {
 struct InputWait {
     explicit InputWait(const char*) {}
     static double now() { return 0.0; }
-    void before_input(bool, double, double) {}
+    void before_input(bool, double, double, int, int) {}
     void before_present(double) {}
     void after_present() {}
     int queued() const { return 0; }
