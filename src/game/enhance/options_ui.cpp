@@ -144,6 +144,14 @@ const char* section(int i) {
             return tr("Feedback", "Vibrations", "Vibration", "Vibraci\x9cn", "Vibrazione");
     }
 }
+// The section the hub's link i opens (the PS5 has no mouse: its section left out)
+int link_section(int i) {
+#if defined(__PROSPERO__)
+    return i >= 3 ? i + 1 : i;
+#else
+    return i;
+#endif
+}
 const char* tab(int i) {
     // The official words of R&C 3 / Deadlocked's Camera Mode (their short forms, 0xf2a); accents in the font's codes
     // (0x80..0xa7: the game's text_draw puts the mark over the letter).
@@ -157,7 +165,11 @@ int current() {
 int rows(int section) {
     switch (section) {
         case hub:
+#if defined(__PROSPERO__)
+            return 4;
+#else
             return 5;
+#endif
         case 0:
             return 1;
         case style:
@@ -275,7 +287,7 @@ void controls(uint32_t ms, uint32_t w, uint32_t pad) {
     if (ui.section == hub) {
         if (!(pad & cross)) return;
         ui.link = ui.row;
-        enter(ui.link);
+        enter(link_section(ui.link));
         sound(w, 4);
         return;
     }
@@ -743,18 +755,18 @@ void grid(const Grid& g) {
 void links() {
     const Layout page = layout(controls_page(), hub);
     panel(page.boxes[2]);
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < rows(hub); ++i) {
         int y = 124 + 42 * i;
         pointer_item(controls_page(), i, {52 - extra, y - 21, 241 + extra, 42});
-        icon(9 + i, 85 - extra, y, i == ui.row);
-        text(186 - extra / 2, y, 185 + extra, section(i), i == ui.row);
+        icon(9 + link_section(i), 85 - extra, y, i == ui.row);
+        text(186 - extra / 2, y, 185 + extra, section(link_section(i)), i == ui.row);
     }
     panel(page.boxes[3], true);
-    icon(9 + ui.row, 382 + extra / 2, 182, false, 4);
+    icon(9 + link_section(ui.row), 382 + extra / 2, 182, false, 4);
     panel(page.boxes[4]);
     // Give each link a live summary of the setting it opens.
     std::string caption;
-    switch (ui.row) {
+    switch (link_section(ui.row)) {
         case 0:
             caption = binding(0, 0, 1);
             break;

@@ -59,12 +59,21 @@ constexpr int32_t TEXT_FIRST = 0x7c00;
 enum : int32_t { I_EXIT, I_QUESTION, I_LINE, I_COUNT };
 static_assert(0x200 + I_COUNT * STRING_SIZE <= 0x800, "the Exit texts end where the block does");
 // per language (0x15ed88: 0 English, 2 French (in English for now, as the other pages), 3 German, 4 Spanish, 5 Italian)
+#if defined(__PROSPERO__)  // (the PS5: the game goes back to the launcher)
+constexpr const char* TEXTS[4][I_COUNT] = {
+    {"Exit", "Close the game and go back to the launcher?", "Back to the Launcher?"},
+    {"Beenden", "Das Spiel beenden und zum Launcher gehen?", "Zum Launcher?"},
+    {"Salir", "Cerrar el juego y volver al launcher?", "Volver al launcher?"},
+    {"Esci", "Chiudere il gioco e tornare al launcher?", "Tornare al launcher?"},
+};
+#else
 constexpr const char* TEXTS[4][I_COUNT] = {
     {"Exit", "Are you sure you want to close the game?", "Exit Game?"},
     {"Beenden", "Willst du das Spiel wirklich beenden?", "Spiel beenden?"},
     {"Salir", "Seguro que quieres cerrar el juego?", "Salir del juego?"},
     {"Esci", "Sei sicuro di voler chiudere il gioco?", "Uscire dal gioco?"},
 };
+#endif
 
 bool g_installed = false;   // the button is on the root page
 bool g_requested = false;   // Exit confirmed: the host closes the window

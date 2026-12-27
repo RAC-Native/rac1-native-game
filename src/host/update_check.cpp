@@ -137,6 +137,9 @@ bool fake(const char* v, bool manual) {
 
 // orig: (none) — host: starts a background check for `prefs` (`force`: ask GitHub even when update_check.txt is recent)
 void start_check(const AdvancedUpdatePrefs& prefs, bool force, bool manual) {
+#if defined(__PROSPERO__)
+    if (!manual) return;  // (the PS5: no helper program can be started)
+#endif
     auto c = std::make_shared<Check>();
     c->development = prefs.development && can_check_dev();
     c->manual = manual;

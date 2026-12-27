@@ -305,7 +305,12 @@ void update_menu_main_install() {
     const uint32_t w_new = lwu(ROOT_PAGE + 0x44 + 2 * 4);
     const uint32_t w_load = lwu(ROOT_PAGE + 0x44 + 3 * 4);
     const uint32_t w_opt = lwu(ROOT_PAGE + 0x44 + 4 * 4);
-    if (w_new != 0 && w_opt != 0) {
+#if defined(__PROSPERO__)
+    constexpr bool kUpdates = false;  // (the PS5: the app is copied, never updated by itself)
+#else
+    constexpr bool kUpdates = true;
+#endif
+    if (kUpdates && w_new != 0 && w_opt != 0) {
         ee_copy(U_ROOT_WIDGET, w_opt, 0x50);
         ee_copy(U_ROOT_ENTRY, lwu(w_opt + 0x34), 0x18);
         sh(U_ROOT_ENTRY, static_cast<uint32_t>(U_TEXT_FIRST + I_U_TITLE));

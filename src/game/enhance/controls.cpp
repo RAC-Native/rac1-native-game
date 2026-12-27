@@ -380,6 +380,9 @@ void slot_replace(uint32_t page, uint32_t from, uint32_t to) {
 void row_step(int row, int d, bool cross = false) {
     ControlsHost* h = cs_.host;
     cs_.msg_row = -1;
+#if defined(__PROSPERO__)
+    if (row == R_DEVICE) return;  // (the PS5: its pad alone)
+#endif
     if (row == R_DEVICE) {
         device_shown() ^= 1;
         return;

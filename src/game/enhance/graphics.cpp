@@ -1356,6 +1356,9 @@ void rows_shown(int p) {
         if (p == P_GRAPHICS && gs_.value[S_GFX] == 0 && pd.def[i].s != S_GFX) continue;
 #if defined(__APPLE__)
         if (pd.def[i].s == S_GPU) continue;  // (macOS: Metal's one renderer; no GPU row)
+#elif defined(__PROSPERO__)
+        // (the PS5: one display, filled at its own rate, one GPU and renderer)
+        if (const Setting s = pd.def[i].s; s == S_RENDERER || s == S_GPU || s == S_DISPLAY || s == S_MONITOR || s == S_WINDOW || s == S_VSYNC || s == S_CAP) continue;
 #endif
         gs_.shown[p][n++] = i;
     }

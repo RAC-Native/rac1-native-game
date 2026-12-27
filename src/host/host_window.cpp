@@ -85,7 +85,7 @@ std::atomic<HWND> g_hwnd{nullptr};
 }
 
 #ifndef _WIN32
-#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__) && !defined(__PROSPERO__)
 // orig: (host) a crash on Linux and macOS (SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT): the signal, the faulting address and the
 // stack's frames to the log (stderr: game.log when the launcher started the game), then the signal's default action again, so
 // a core dump is made as before. (On the signal's own stack: a stack overflow can be reported too. Not async-signal-safe
@@ -134,7 +134,7 @@ void host_fatal_handlers_install() {
 #endif
     std::signal(SIGABRT, on_abort);
     SetUnhandledExceptionFilter(on_crash);
-#elif !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+#elif !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__) && !defined(__PROSPERO__)  // (the PS5: its app's own, set before)
     // (Linux, macOS: the crash's reason and frames in the log, on a stack of its own; not under a sanitizer, whose reports are better)
     static char alt_stack[64 * 1024];
     stack_t ss{};

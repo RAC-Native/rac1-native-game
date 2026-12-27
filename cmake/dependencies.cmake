@@ -11,10 +11,17 @@ endif()
 #  -DFETCHCONTENT_BASE_DIR=<dir>, and FETCHCONTENT_FULLY_DISCONNECTED=ON builds offline)
 set(FETCHCONTENT_QUIET ON)
 
+# (the PS5, docs/ps5.md: GLFW's header only, the engine's own small GLFW behind it)
+set(RAC1_GLFW_SUBDIR "")
+if(PROSPERO)
+    set(RAC1_GLFW_SUBDIR SOURCE_SUBDIR _no_cmake)
+endif()
+
 # GLFW 3.4 (zlib): window, OpenGL context, keyboard / mouse / gamepad
 FetchContent_Declare(glfw
     URL      https://github.com/glfw/glfw/archive/refs/tags/3.4.tar.gz
-    URL_HASH SHA256=c038d34200234d071fae9345bc455e4a8f2f544ab60150765d7704e08f3dac01)
+    URL_HASH SHA256=c038d34200234d071fae9345bc455e4a8f2f544ab60150765d7704e08f3dac01
+    ${RAC1_GLFW_SUBDIR})
 set(GLFW_BUILD_DOCS     OFF CACHE BOOL "" FORCE)
 set(GLFW_BUILD_TESTS    OFF CACHE BOOL "" FORCE)
 set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -64,14 +71,23 @@ target_include_directories(glm_headers SYSTEM INTERFACE ${glm_SOURCE_DIR})
 add_library(tinygltf_headers INTERFACE)
 target_include_directories(tinygltf_headers SYSTEM INTERFACE ${tinygltf_SOURCE_DIR})
 
-add_library(miniaudio_headers INTERFACE)
-target_include_directories(miniaudio_headers SYSTEM INTERFACE ${miniaudio_SOURCE_DIR})
+if(PROSPERO)
+    if(RAC_ENGINE_DIR)
+        include(${RAC_ENGINE_DIR}/cmake/RacPs5.cmake)
+    else()
+        include(${CMAKE_CURRENT_SOURCE_DIR}/engine/cmake/RacPs5.cmake)
+    endif()
+    rac_ps5_libraries()
+else()
+    add_library(miniaudio_headers INTERFACE)
+    target_include_directories(miniaudio_headers SYSTEM INTERFACE ${miniaudio_SOURCE_DIR})
 
-add_library(volk STATIC ${volk_SOURCE_DIR}/volk.c)
-target_include_directories(volk SYSTEM PUBLIC ${volk_SOURCE_DIR} ${vulkan_headers_SOURCE_DIR}/include)
-target_compile_definitions(volk PUBLIC VK_NO_PROTOTYPES)
-if(NOT WIN32)
-    target_link_libraries(volk PUBLIC ${CMAKE_DL_LIBS})
+    add_library(volk STATIC ${volk_SOURCE_DIR}/volk.c)
+    target_include_directories(volk SYSTEM PUBLIC ${volk_SOURCE_DIR} ${vulkan_headers_SOURCE_DIR}/include)
+    target_compile_definitions(volk PUBLIC VK_NO_PROTOTYPES)
+    if(NOT WIN32)
+        target_link_libraries(volk PUBLIC ${CMAKE_DL_LIBS})
+    endif()
 endif()
 
 add_library(imgui STATIC
