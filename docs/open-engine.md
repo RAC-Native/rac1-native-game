@@ -1140,7 +1140,8 @@ arena's Kalebo III base (`hero generic`, `hero_build(15)` + `hero_mode(RAC1_HERO
    shaft) for the mode, not through class 419, so the pool's closure of `15:419` (its own code's and the engine's spawns) has
    none of them, and `moby_spawn` of a class the base has not refused each. `hero_mode_set` imports the three
    (`session_import_load`) at the mode's entry and takes out those it brought when the mode is left. Needs three free class
-   slots (224 at once); the log says when it cannot. Seen: the missiles from both hands (picture), the pound's streaks, a swarm
+   slots (224 at once); the log says when it cannot. An import that finds no place leaves no request behind (`session_import_load`):
+   kept, the next round's first import gave these three the places its guests and Giant Clank himself needed. Seen: the missiles from both hands (picture), the pound's streaks, a swarm
    of 100 crushed in the arena challenge.
 4. *A body that does not grow.* Giant Clank's collision capsule (top `+0x220`, its lower sphere's centre `+0x224`, radius
    `+0x234`) is Ratchet's at the start and eases to the form's (5.25, 4.44, 3.75) in about two seconds; the gait update does
