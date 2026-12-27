@@ -176,7 +176,10 @@ std::unordered_map<int32_t, PadDevice> g_pads;
 
 // The EE can run on a switched stack. Attaching that stack to ART aborts
 // the process. Queue UI changes for the NativeActivity looper instead.
+std::atomic<int> g_lead_pad{-1};
 struct UiRequests {
+    bool rescan = false;
+    int motor_id = -1, strength = -1;
     int overlay = -1;
     int menu = -1;
     std::string clipboard;
@@ -1073,6 +1076,7 @@ void fill_host_state(PadSample& st, std::string& pad_name, std::string& pad_guid
     st = PadSample{};
     pad_name.clear();
     pad_guid.clear();
+    int lead = -1;
 
     std::lock_guard<std::mutex> lk(g_input_mu);
 
@@ -1128,9 +1132,11 @@ void fill_host_state(PadSample& st, std::string& pad_name, std::string& pad_guid
             if (h == chooser.lead(1)) {
                 pad_name = pad.name;
                 pad_guid = pad.guid;
+                lead = ids[h];
             }
         }
     });
+    g_lead_pad.store(lead);
 }
 
 bool is_key_down(int glfw_key) {
@@ -1369,6 +1375,30 @@ void show_touch(bool enabled) {
     ALooper_wake(g_app->looper);
 }
 
+extern "C" __attribute__((visibility("default")))
+void rac_devices_changed() {
+    std::lock_guard<std::mutex> lk(g_lifecycle_mu);
+    if (!g_app) return;
+    std::lock_guard<std::mutex> ui(g_ui_mu);
+    g_ui.rescan = true;
+    ALooper_wake(g_app->looper);
+}
+
+void rumble_pad(float low, float high) {
+    static int last_id = -1, last = 0;
+    static std::chrono::steady_clock::time_point sent;
+    const auto now = std::chrono::steady_clock::now();
+    const int id = g_lead_pad.load();
+    const int strength = id < 0 ? 0 : static_cast<int>(std::clamp(std::max(low, high), 0.f, 1.f) * 255.f);
+    if (!g_app || (!strength && !last)) return;
+    if (strength == last && id == last_id && now - sent < std::chrono::milliseconds(90)) return;
+    std::lock_guard<std::mutex> ui(g_ui_mu);
+    g_ui.motor_id = last_id = id;
+    g_ui.strength = last = strength;
+    sent = now;
+    ALooper_wake(g_app->looper);
+}
+
 void menu_active(bool active) {
     static bool was = false;
     if (active == was || !g_app) return;
@@ -1385,7 +1415,8 @@ void flush_ui() {
         std::lock_guard<std::mutex> lk(g_ui_mu);
         std::swap(requests, g_ui);
     }
-    if (requests.overlay < 0 && requests.menu < 0 && requests.clipboard.empty()) return;
+    if (requests.rescan) scan_connected_gamepads();
+    if (requests.strength < 0 && requests.overlay < 0 && requests.menu < 0 && requests.clipboard.empty()) return;
     JniScope jni(g_app->activity->vm);
     JNIEnv* env = jni.env;
     if (!env) return;
@@ -1397,6 +1428,11 @@ void flush_ui() {
         if (set) env->CallVoidMethod(activity, set, flag ? JNI_TRUE : JNI_FALSE);
         if (env->ExceptionCheck()) env->ExceptionClear();
     };
+    if (requests.strength >= 0) {
+        jmethodID rumble = env->GetMethodID(cls, "rumblePad", "(II)V");
+        if (rumble) env->CallVoidMethod(activity, rumble, requests.motor_id, requests.strength);
+        if (env->ExceptionCheck()) env->ExceptionClear();
+    }
     toggle("setMenu", requests.menu);
     toggle("setTouch", requests.overlay);
     if (!requests.clipboard.empty()) {

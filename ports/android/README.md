@@ -23,7 +23,7 @@ On Android, choose Multiplayer → Online → Join → LAN. Check the actual ses
 
 ## Current scope
 
-ARM64, Android 10 or later, Vulkan 1.3. Vulkan-only launch uses the existing graphics settings and safety hooks. Review the small Android guards when rebasing the display and safe-mode work. Movies are skipped while the MPEG-2 decoder is unavailable. Direct Linux HID access and thread affinity are disabled on Android.
+ARM64, Android 10 or later, Vulkan 1.3. Vulkan-only launch uses the existing graphics settings and safety hooks. Review the small Android guards when rebasing the display and safe-mode work. Android uses the shared engine’s built-in MPEG-2 decoder. Keep movies enabled when configuring the Android kit. Direct Linux HID access and thread affinity are disabled on Android.
 
 ## Touch movement in RAC1
 

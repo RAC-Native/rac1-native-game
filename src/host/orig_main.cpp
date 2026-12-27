@@ -2386,7 +2386,12 @@ void host_input_poll(GLFWwindow* win, bool cursor_free, bool rebinding) {
             std::lock_guard<std::mutex> lock(g_rumble_lock);
             if (std::chrono::steady_clock::now() - g_rumble_time < std::chrono::milliseconds(150)) out = g_rumble;
         }
+#if defined(__ANDROID__)
+        if (focused && !g_split_rumble && !guid.empty()) rac1::android_host::rumble_pad(out.low, out.high);
+        else rac1::android_host::rumble_pad(0, 0);
+#else
         if (!g_split_rumble) rac1::rumble::set(guid, out);
+#endif
     }
     if (g_cursor_captured) {
         double x = 0.0, y = 0.0;

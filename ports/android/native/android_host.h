@@ -29,6 +29,7 @@ void request_close();
 void configure_vulkan();
 void show_touch(bool enabled);
 void menu_active(bool active);
+void rumble_pad(float low, float high);
 bool has_gamepad();
 void set_vulkan_active(bool active);
 
