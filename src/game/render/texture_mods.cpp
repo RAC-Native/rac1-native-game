@@ -29,6 +29,7 @@ std::mutex g_lock;
 bool g_indexed = false;
 bool g_details = false;
 std::unordered_map<uint64_t, std::filesystem::path> g_pngs;                 // the mods' textures by hash
+std::unordered_map<uint64_t, BorrowedTexture> g_borrowed;                   // and those borrowed from another game, in place of a PNG
 // decoded (null: the PNG could not be read), those used last kept: find
 struct Loaded {
     std::shared_ptr<const Image> img;
@@ -80,7 +81,46 @@ void index_pngs() {
             if (name_hash(entry.second.filename().string(), h) && g_pngs.emplace(h, entry.second).second) g_generated.insert(h);
         }
     }
+    for (BorrowedTexture& b : mods_borrowed_textures()) {
+        g_pngs.erase(b.hash);  // (a later mod's, or a generated detail)
+        g_generated.erase(b.hash);
+        const uint64_t h = b.hash;
+        g_borrowed.emplace(h, std::move(b));
+    }
+    if (!g_borrowed.empty()) std::printf("[mods] %zu textures from other games\n", g_borrowed.size());
     if (!g_pngs.empty()) std::printf("[mods] %zu replacement textures\n", g_pngs.size());
+}
+
+// orig: (none) — enhancement: the mips under the largest, each a 2 x 2 box of the one above (an odd size's last row / column counted once)
+void make_mips(Image& img) {
+    uint32_t cw = img.w, ch = img.h;
+    while (cw > 1 || ch > 1) {
+        const uint32_t nw = std::max(1u, cw / 2), nh = std::max(1u, ch / 2);
+        const std::vector<uint32_t>& up = img.mips.back();
+        std::vector<uint32_t> dn(static_cast<size_t>(nw) * nh);
+        for (uint32_t y = 0; y < nh; ++y)
+            for (uint32_t x = 0; x < nw; ++x) {
+                uint32_t sum[4] = {0, 0, 0, 0};
+                const uint32_t x0 = std::min(cw - 1, x * 2), x1 = std::min(cw - 1, x * 2 + 1), y0 = std::min(ch - 1, y * 2), y1 = std::min(ch - 1, y * 2 + 1);
+                for (const uint32_t c : {up[y0 * cw + x0], up[y0 * cw + x1], up[y1 * cw + x0], up[y1 * cw + x1]})
+                    for (int k = 0; k < 4; ++k) sum[k] += (c >> (8 * k)) & 0xff;
+                dn[static_cast<size_t>(y) * nw + x] = (sum[0] + 2) / 4 | ((sum[1] + 2) / 4) << 8 | ((sum[2] + 2) / 4) << 16 | ((sum[3] + 2) / 4) << 24;
+            }
+        img.mips.push_back(std::move(dn));
+        cw = nw;
+        ch = nh;
+    }
+}
+
+// orig: (none) — enhancement: a texture of another game as a replacement
+std::shared_ptr<const Image> load(const BorrowedTexture& b) {
+    auto img = std::make_shared<Image>();
+    img->w = b.w;
+    img->h = b.h;
+    img->opaque = std::all_of(b.px->begin(), b.px->end(), [](uint32_t c) { return c >> 24 >= 0x80; });
+    img->mips.push_back(*b.px);
+    make_mips(*img);
+    return img;
 }
 
 // orig: (none) — enhancement: a PNG decoded to RGBA with the GS's alpha (0..255 -> 0..0x80), its mip chain made
@@ -108,24 +148,7 @@ std::shared_ptr<const Image> load(const std::filesystem::path& path, bool genera
     }
     stbi_image_free(data);
     img->mips.push_back(std::move(px));
-    // the mips: each a 2 x 2 box of the one above (an odd size's last row / column counted once)
-    uint32_t cw = img->w, ch = img->h;
-    while (cw > 1 || ch > 1) {
-        const uint32_t nw = std::max(1u, cw / 2), nh = std::max(1u, ch / 2);
-        const std::vector<uint32_t>& up = img->mips.back();
-        std::vector<uint32_t> dn(static_cast<size_t>(nw) * nh);
-        for (uint32_t y = 0; y < nh; ++y)
-            for (uint32_t x = 0; x < nw; ++x) {
-                uint32_t sum[4] = {0, 0, 0, 0};
-                const uint32_t x0 = std::min(cw - 1, x * 2), x1 = std::min(cw - 1, x * 2 + 1), y0 = std::min(ch - 1, y * 2), y1 = std::min(ch - 1, y * 2 + 1);
-                for (const uint32_t c : {up[y0 * cw + x0], up[y0 * cw + x1], up[y1 * cw + x0], up[y1 * cw + x1]})
-                    for (int k = 0; k < 4; ++k) sum[k] += (c >> (8 * k)) & 0xff;
-                dn[static_cast<size_t>(y) * nw + x] = (sum[0] + 2) / 4 | ((sum[1] + 2) / 4) << 8 | ((sum[2] + 2) / 4) << 16 | ((sum[3] + 2) / 4) << 24;
-            }
-        img->mips.push_back(std::move(dn));
-        cw = nw;
-        ch = nh;
-    }
+    make_mips(*img);
     return img;
 }
 
@@ -204,7 +227,7 @@ bool on() {
             return e != nullptr && *e != 0 && std::strcmp(e, "0") != 0;
         }();
         if (env_dump) g_dump = true;
-        v = !g_pngs.empty() ? 1 : 0;
+        v = !g_pngs.empty() || !g_borrowed.empty() ? 1 : 0;
         g_on.store(v, std::memory_order_release);
     }
     return v != 0 || g_dump.load(std::memory_order_relaxed);
@@ -228,11 +251,12 @@ std::shared_ptr<const Image> find(uint32_t w, uint32_t h, const uint32_t* px, co
     std::scoped_lock lock(g_lock);
     if (kind != nullptr && g_dump.load(std::memory_order_relaxed)) dump(hsh, w, h, px, kind);
     const auto it = g_pngs.find(hsh);
-    if (it == g_pngs.end()) return nullptr;
+    const auto other = g_borrowed.find(hsh);
+    if (it == g_pngs.end() && other == g_borrowed.end()) return nullptr;
     auto [l, fresh] = g_loaded.try_emplace(hsh);
     l->second.used = ++g_uses;
     if (fresh) {
-        l->second.img = load(it->second, g_generated.contains(hsh));
+        l->second.img = other != g_borrowed.end() ? load(other->second) : load(it->second, g_generated.contains(hsh));
         if (l->second.img != nullptr)
             for (const auto& m : l->second.img->mips) l->second.bytes += m.size() * sizeof m[0];
         g_loaded_bytes += l->second.bytes;
@@ -241,7 +265,7 @@ std::shared_ptr<const Image> find(uint32_t w, uint32_t h, const uint32_t* px, co
     if (fresh) trim();
     if (img != nullptr && g_replaced_seen.insert(hsh).second) {
         ++g_replaced;
-        std::printf("[mods] texture %016llx (%s %ux%u) replaced: %s (%ux%u)\n", static_cast<unsigned long long>(hsh), kind != nullptr ? kind : "2d", w, h, it->second.string().c_str(),
+        std::printf("[mods] texture %016llx (%s %ux%u) replaced: %s (%ux%u)\n", static_cast<unsigned long long>(hsh), kind != nullptr ? kind : "2d", w, h, (other != g_borrowed.end() ? other->second.from : it->second.string()).c_str(),
                     img->w, img->h);
     }
     return img;

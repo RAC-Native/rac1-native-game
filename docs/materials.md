@@ -7,9 +7,11 @@ ripple in the rain; water gets a sun glint, Fresnel and moving ripples over the 
 animation; lava glows, pulses and flows slowly; mud and quicksand drift. It is our art, data only: the
 game's state is never touched, and with Surface Detail Off (the default) nothing of it is drawn.
 
-The code: the materials' list and the shaders' uniforms in `src/game/render/mrp_lighting.cpp`, the
-GLSL in `src/game/render/mrp_materials_glsl.inc` (one text for OpenGL and, read by
-`tools/gen_vk_shaders.py`, for Vulkan), the slots in the world's and the mobys' draws in
+The code: the materials are the engine's (its `src/rac/look/`, shared with RAC3): their lines in
+`look.h`, the shaders' table in `material_table.h`, the GLSL in `material_glsl.h` (one text for
+OpenGL and, read by `tools/gen_vk_shaders.py`, for Vulkan). Ours: `src/game/render/mrp_lighting.cpp`
+(`material_uniforms`, `mrp_shadow_fs`), the water's reflection and the grass shells' vertices in
+`src/game/render/mrp_materials_glsl.inc`, the slots in the world's and the mobys' draws in
 `mrp_world_renderer.cpp` and `mrp_moby_renderer.cpp`.
 
 ## Surface Detail
@@ -32,7 +34,7 @@ It works only with Graphics: Enhanced (Options > Graphics), like the rest of the
 In the level's light file (`data/lights/level<N>.txt`):
 
 ```
-material <tfrag|tie|shrub|moby|surface> <class> tex <n> <type> [a] [b] [c] [pixel <roughness> <strength> [lacquer]] [glow <strength> [threshold]]
+material <tfrag|tie|shrub|moby|surface> <class> tex <n> <type> [a] [b] [c] [pixel <roughness> <strength> [lacquer] | leather <roughness> <strength>] [glow <strength> [threshold]]
 rain on
 sky <r> <g> <b>
 ```
@@ -53,6 +55,7 @@ sky <r> <g> <b>
 | `water` | strength 1 (0..2) | ripples 1 (0..3) | | a sharp sun / lamp glint, Fresnel, procedural ripples (three crossing wave trains and a fine noise, animated) and, when it rains, rain rings; the reflection is Water Reflections' ([below](#water-reflections)). Added on top of the game's water: its scrolling and its tints are its own. A sea (`surface`) rises and falls smoothly (a river is held still), and is opaque where nothing lies under it ([below](#the-water-held-still)) |
 | `mud` | wetness 0.5 (0..1) | drift 1 (0..3) | | a wet glossy sheen and a very slow, viscous drift of the texture |
 | `quicksand` | drift 1 (0..3) | gloss 0.3 (0..1) | | the drift, a dull sheen over a slow relief (lava's normal maps, slower) |
+| `glass` | strength 1 (0..2) | roughness 0.12 (0.03..1) | | mobys only, with [Per-Pixel Lighting](lighting.md#per-pixel-lighting) on: a half-transparent pane reflects the sky and the ground, more at grazing angles, where less is seen through it, and has the sun's glint of that roughness. Texels of full alpha (a frame) or none (a hole) stay as they were |
 | `grass` | height 0.05 (0.01..0.3) | density 18 (2..40) | bend 0.6 (0..2) | Options > Graphics > Grass, tfrag textures only: the blades ([below](#grass)) |
 
 Until the Water row was removed, `water`, `lava` and `quicksand` lines could carry `tint r g b`, `waves <scale> <speed>`, `foam f`
@@ -81,6 +84,15 @@ the ships and the vehicles with their wrecks, the mines (some 460 lines in `clas
 game). Wood, glass, lamps, flesh and cloth are left out, and so is a texture that covers less than 8 % of its model: the slots are 254 a
 level (Gemlik Base, the fullest, has 244). A line that was metal already keeps its first two numbers. A level's own line for the same
 texture wins over `classes.txt`, so the `pixel` part is on that line too.
+
+The half-transparent panes, domes and tubes of the levels (31 classes in
+`classes.txt`) are `glass`. Energy, force fields, slime, smoke and splashes have such textures too and are left out.
+
+`leather <roughness> <strength>`, in place of `pixel`, is for one texture that holds hide next to fur and cloth (Ratchet's): with
+Per-Pixel Lighting on, its dark texels of little colour - gloves, boots, straps, belt, the helmet's leather - get a sheen of the
+light's own colour, wider toward the edges and broken up by the creases painted in the texture. The rest of the texture keeps the
+line's first two numbers, and so does all of it with Per-Pixel Lighting off. Texels near black (a pupil, a deep shade) are left out.
+Ratchet's body and helmet (moby 0, textures 0 and 2) have it, on Veldin's own lines too.
 
 A texture is either emissive or one material: one line per texture. A material (not lava, emissive by itself) can **glow** besides:
 `glow <strength> [threshold]` at the end of its line is an [emissive](lighting.md#emissive-surfaces) strength and threshold on the same
@@ -452,6 +464,54 @@ waterfalls) gets the cube map; the probes hold the far scenery alone (a shore wi
 near it shows the sky there) and read it as if it lay 160 units away (nearer or farther scenery sits a little off on the water); a
 probe gains what the game's view had not seen as the view turns (the water there turns from the sky to that scenery once); passing
 into another zone changes the probe at once; under the water, the cube map. The planar view is unlit.
+
+## Reactive water
+
+Options > Graphics > Reactive Water (Off, On; default Off; `reactive_water` in the preferences, `RAC1_REACTIVE_WATER=0/1` for
+testing) gives Surface Detail's water the waves of what moves in it. It needs Surface Detail on and Graphics: Enhanced. The idea is
+the water of the Insomniac Museum in Ratchet & Clank 2; the formula is written anew in the engine, nothing of the disc is used.
+
+- **The waves** are the engine's (`rac::water`, its docs/water.md): a square of 256 x 256 heights (and the foam on them), 0.125 units a cell, so 32 units
+  a side, around Ratchet (before the camera when he is far from it, in a cutscene). One step a game frame; a paused game's waves
+  stand still. A ring spreads at 4 units a second and loses half its height in 0.9 s.
+- **What makes them**: every moby the frame draws, as an upright capsule inside its class's bounding sphere, where the sea's surface
+  cuts it: walking draws a wake, falling in and jumping out make a ring, standing still makes nothing, and a small thing (a shot)
+  hardly shows. Mobys with a sphere over 4 units (ships, platforms) are left out. Where the game makes its own splash - its moby
+  0x307, put on the surface where a bomb, a mine or an enemy goes in - a ring starts there, whatever fell and however small; not at
+  Ratchet's own, who has made his. An explosion is a new point light of the game with a radius
+  of 4 or more, near the surface. How high the sea stands comes from its own triangles as drawn, so only the seas
+  ([above](#the-levels-seas-and-pools)) have waves, not a tfrag's painted pool.
+- **On a sea that rises and falls** (Rilgar's, Pokitaru's) the waves go up and down with it: the grid holds only how far the water is
+  from its own level, and its place is Ratchet's x and y alone, so the sea's motion neither moves nor restarts it. A body standing
+  still in it makes no wave of its own.
+- **How they show**: their slope is added to the water's ripples, so the sun's glint, the Fresnel and all of
+  [Water Reflections](#water-reflections)' values move with them. What lies under is taken from the frame's picture along the ray
+  bent into the water (index 1.33, at 0.6 of the bend, over 3 units of depth at most, less towards the screen's edges, never from what
+  stands over the water), and the water hides up to 0.6 more of it at the flattest angle. Slopes fade out where a pixel covers more
+  than 0.08 to 0.3 units, so that far rings do not glitter.
+- **On dark water** (Rilgar's harbour at night) there is nothing to mirror nor to bend, and in the first game pictures the waves
+  could hardly be seen. So they show by themselves too: a band of light along the crests, brighter on the side towards the sun or
+  moon, in the colour of the sky or of the light there and never darker than a night's shine; fine foam where a crest is steep (a
+  splash, a fast swim), which builds up, trails behind the wave and fades in about a second, only a little brighter than the water as
+  lit, so dark at night (the first one, hard white patches on and off with each stroke, drew the eye at Rilgar); and, for the glints and reflections, slopes up to 2.5 times as steep around Ratchet, back to their own some
+  10 units away. One value moves all three: `RAC1_REACTIVE_WATER_STRENGTH` in percent (100), also in the debug menu.
+- **On every tagged sea, however the GS blends it.** Pokitaru's class 1111 is blended by its texture's alpha (ALPHA 0x44); the
+  oceans and rivers (Rilgar's harbour and canals, Novalis's, Hoven's) by a fixed one (0x64), through the GS's own blend state. The
+  first version put the light, the foam and the bent bottom on the 0x44 seas alone, so at Rilgar only the glints moved. With the
+  option on, a 0x64 sea is composed in the shader too (flags 28 and 29 of `kV7Fs`, the alpha in FOGCOL's top byte): the same picture
+  to 1 of 255. A class with several tagged textures over one another (the canals' and the rivers' two layers) gives each a part of the
+  light and leaves the bottom unbent (flag 30). Other blends keep the GS's state, without waves.
+- **Ratchet is always a body**, drawn or not: falling in, he was missing from the drawn mobys for some nine frames just at the surface,
+  and his splash with him. The others go on from their last place when they are not seen for up to 30 frames.
+- **Drawing only.** It reads the drawing's copy of the frame and writes nothing the game reads: `RAC1_RAMHASH` is the same, and online
+  each player sees their own ripples. In split screen the waves are around the first view's player.
+- **Off** nothing is read, made or uploaded, and the shader's new terms are behind a 0: the pictures are the same.
+- OpenGL, Vulkan, Direct3D 12 and Metal have it: the heights are texture unit 31 in OpenGL, binding 10 of the lighting's set
+  elsewhere. The code: `src/game/render/mrp_waves.cpp`; the shader's part `rac/look/water_glsl.h` in the engine.
+
+**Checked** without the game only (2026-12-25): the sea's shader on software OpenGL, with the option off the same pixels as before
+on three views; on, the picture's change from a frame to the next stays under one level of 255 on average at every distance. The
+strengths were chosen on those pictures and are still to be judged in the game, and its cost measured on an integrated GPU.
 
 ## Grass
 

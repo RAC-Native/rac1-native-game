@@ -4,6 +4,8 @@
 #include <game/collision/collide_common.h>
 #include <game/collision/collide_hit.h>
 #include <game/bridge/guard.h>
+#include <game/ovl/hit_hook.h>
+#include <bit>
 
 namespace rac1 {
 using namespace collide_detail;
@@ -120,8 +122,10 @@ int32_t mobys_in_sphere_v(const Vec4& pos, float radius, uint32_t flags, uint32_
     for (uint32_t y = y0;; ++y) {
         for (uint32_t x = x0;; ++x) {
             const CollGridCell cell = coll_grid_cell(GRID, x, y);
-            for (uint32_t id = cell.start; id != cell.end; id += 2) {
-                const uint32_t m = (static_cast<uint32_t>(lhu(id)) << 8) + mobys;
+            for (uint32_t id = cell.start, other = 0; id != cell.end || other != g_hit_heroes.count;) {
+                uint32_t m;
+                if (id != cell.end) m = (static_cast<uint32_t>(lhu(id)) << 8) + mobys, id += 2;
+                else m = g_hit_heroes.moby[other++];  // (a duel's: hit_hook.h)
                 if (m == ignore) continue;
                 // bounding spheres
                 const L3 c = l3(m);
@@ -259,6 +263,7 @@ int32_t mobys_in_sphere_v(const Vec4& pos, float radius, uint32_t flags, uint32_
         for (uint32_t h = HITS; h != hits; h += 4) {
             const uint32_t m = coll_state_list_entry((h - HITS) >> 2);  // (written above; past 0x80 entries the ring's EE words)
             if ((lhu(m + 0x34) & 0x4000) == 0) continue;
+            if (g_hit_hook && g_hit_hook(m, rec[5], std::bit_cast<float>(rec[7]))) continue;
             const int32_t old = static_cast<int8_t>(lbu(m + 0xa4));
             if (old >= 0) {
                 const uint32_t o = CONTACTS + static_cast<uint32_t>(old) * 64;

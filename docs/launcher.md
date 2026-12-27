@@ -145,7 +145,8 @@ played are counted by the game while it runs, not read from the memory card: the
 and start again when the title goes to Veldin (a new game, or a save made on Veldin). The time counts the frames
 in a level, a quarter of a second at most per frame. The file is written when the game goes to another level,
 once a minute in a level and when it closes, to a temporary file renamed over the old one. `RAC1_PROGRESS` moves
-it, or turns it off with `0`; a headless run writes it only when that is set (src/host/progress.cpp).
+it, or turns it off with `0`; a headless run writes it only when that is set (src/host/progress.cpp; the writing is the
+engine's module `progress`, the same for every game).
 
 ## What it runs
 

@@ -125,7 +125,7 @@ repository and never shared, like every generated file.
 | `sounds/levelNN.bnk` | the level's sound bank as its data file holds it (an imported class's sounds, as a host bank) |
 | `placements/levelNN.bin` | each class's first placement in the level's gameplay file (its record and its pvars, the pvar words that are offsets into its own pvars, name other mobys or point into the level's shared pvar data): a session spawns an imported class from it |
 | `deps/levelNN.txt` | each class's dependencies (below), written by `tools/overlay_match/deps.py` |
-| `leveldata/levelNN.bin` | the level's gameplay file, unpacked (the disc's region's): its paths, groups, cameras, volumes, rails and placements, for a context's registry (below); made from the disc the first time a session needs that level's |
+| `leveldata/levelNN.gp` | the level's gameplay file, unpacked (the disc's region's): its paths, groups, cameras, volumes, rails and placements, for a context's registry (below); made from the disc the first time a session needs that level's, or just before a level mod's files take that level's place |
 | `sites/levelNN.txt` | the sites report (below), written by `tools/overlay_match/sites.py` |
 | `pool.json` | the stamp: the version (5) and the disc; a pool made from another disc or by an older version is made again |
 
@@ -396,7 +396,7 @@ watch, a box that wakes them, a group of mobys they act with. The engine keeps t
 rails (0x15f70c / 0x15f710). In a session each context has its own copy, a **registry** (`src/game/enhance/leveldata.cpp`):
 
 - **Made with the context** (the first import of a level), in the session heap (owner `level data N`): the level's own
-  paths, cameras, volumes and rails as its load lays them out, from the pool's `leveldata/levelNN.bin`, at the same indices
+  paths, cameras, volumes and rails as its load lays them out, from the pool's `leveldata/levelNN.gp`, at the same indices
   as on the level; its groups none (they name the level's own mobys); its shared pvar data (below) copied.
   `[ld] level 17's registry at 04088b00 (0x118d0 bytes): 43 paths, 9 cameras, 0 volumes, 0 rails of its own ...`
 - **Its sites see it.** Views of the context (`ctx_view`) for each object: level A's code naming the path table reads A's.
@@ -709,7 +709,11 @@ session heap's blocks it owns (`section <name>`: freed together by `section_unlo
 collision list relocated (as `level_collision_set` does), its sky relocated (`sub_0023f848`, the current sky's pointer kept),
 another level's music table read from that level's header, its objects placed and **frozen** (flag 2 of +0x34: not queued,
 neither updated nor drawn; out of the collision grid) until it is entered. A portal to a section not in yet waits for it
-(Ratchet keeps playing). The plugin streams with `section_load` / `section_unload` (ABI 10).
+(Ratchet keeps playing). The commits wait while the pause menu, one of its screens or the Vendor is up: the pause menu puts
+its own list of 40 mobys in the level's place. Over the network each machine's menus are its own pages and the game goes on
+behind them, the commits too: they wait only for a pause menu opened before the session (a game opened to friends, or joined,
+from it), until it closes. After a Quit no section comes in over the title: those still missing are dropped at the next
+level's load. The plugin streams with `section_load` / `section_unload` (ABI 10).
 
 ```
 [section] yard streamed in: asked at frame 730, read and decompressed on the worker in 0.42 ms, committed in 1 frames (at most 0.447 ms a frame, 0.447 ms in all; the budget 2.0 ms), ready at frame 730 (19.9 ms after it was asked); collision 85744 bytes, sky 228416, gameplay 1808, 6 objects placed (frozen until it is entered)
@@ -1136,7 +1140,8 @@ arena's Kalebo III base (`hero generic`, `hero_build(15)` + `hero_mode(RAC1_HERO
    shaft) for the mode, not through class 419, so the pool's closure of `15:419` (its own code's and the engine's spawns) has
    none of them, and `moby_spawn` of a class the base has not refused each. `hero_mode_set` imports the three
    (`session_import_load`) at the mode's entry and takes out those it brought when the mode is left. Needs three free class
-   slots (224 at once); the log says when it cannot. Seen: the missiles from both hands (picture), the pound's streaks, a swarm
+   slots (224 at once); the log says when it cannot. An import that finds no place leaves no request behind (`session_import_load`):
+   kept, the next round's first import gave these three the places its guests and Giant Clank himself needed. Seen: the missiles from both hands (picture), the pound's streaks, a swarm
    of 100 crushed in the arena challenge.
 4. *A body that does not grow.* Giant Clank's collision capsule (top `+0x220`, its lower sphere's centre `+0x224`, radius
    `+0x234`) is Ratchet's at the start and eases to the form's (5.25, 4.44, 3.75) in about two seconds; the gait update does

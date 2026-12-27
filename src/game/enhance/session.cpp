@@ -1,4 +1,5 @@
 // See session.h.
+#include <game/enhance/mod_state.h>
 #include <game/hero/hero.h>
 #include <game/enhance/session.h>
 #include <game/enhance/session_runtime.h>
@@ -8,6 +9,7 @@
 #include <game/enhance/hero_modes.h>
 #include <game/enhance/leveldata.h>
 #include <game/enhance/pool.h>
+#include <game/enhance/sections.h>
 #include <game/enhance/twin.h>
 #include <game/render/mrp_moby_renderer.h>
 #include <game/ovl/ovl_common.h>
@@ -431,7 +433,7 @@ void unload_class(uint32_t id) {
     for (const auto& [i, o] : g_session_ids) level_left |= o.level == sc.level;
     if (!level_left) g_unload_pending.push_back({"level " + std::to_string(sc.level), g_frame + 3});
     std::printf("[session] class %d:%u (id %u, index %u) unloaded: %zu mobys of it retired%s\n", sc.level, sc.cls, id, idx, n,
-                level_left ? "" : (", level " + std::to_string(sc.level) + "'s context and bank go with it").c_str());
+                level_left ? "" : (", level " + std::to_string(sc.level) + (sections_need_level(sc.level) ? "'s bank goes with it (its context stays: a section's)" : "'s context and bank go with it")).c_str());
 }
 }  // namespace
 
@@ -561,10 +563,15 @@ int32_t session_import_id(int level, uint32_t cls) {
 // orig: (host) see session.h
 int32_t session_import_load(int level, uint32_t cls, const char* from) {
     if (!g_on && !session_memory_begin()) return -1;
+    const size_t before = g_imports.size();
     session_import_request(level, cls, from);
     if (g_tex == 0) return -1;  // (no level set up yet: registered at its setup)
     register_imports(lw(0x0015ed84));
-    return session_import_id(level, cls);
+    const int32_t id = session_import_id(level, cls);
+    // (no place for it: the request goes too. Kept, it took the next free place, which whoever left it then asked for, and
+    // nobody took it out: they were told it had failed)
+    if (id < 0 && g_imports.size() != before) session_import_unload(level, cls);
+    return id;
 }
 
 // orig: (host) see session.h
@@ -804,6 +811,8 @@ void cycle_check() {
 }
 }  // namespace
 
+bool g_session_steps = false;
+
 // orig: (host) see session.h
 void session_frame(uint64_t frame) {
     g_frame = frame;
@@ -837,8 +846,10 @@ void session_frame(uint64_t frame) {
             bool again = false;  // (a class of the level imported again meanwhile)
             for (const auto& [id, sc] : g_session_ids) again |= sc.level == l;
             if (again) continue;
-            ld_registry_drop(l);
-            ctx_drop(l);
+            if (!sections_need_level(l)) {  // (a section's own level: made at the arrival, not by the class that went)
+                ld_registry_drop(l);
+                ctx_drop(l);
+            }
             if (const auto b = g_banks.find(l); b != g_banks.end()) {
                 if (b->second.handle != 0) snd989_host_bank_unload(b->second.handle);
                 g_banks.erase(b);
@@ -1035,5 +1046,73 @@ uint64_t session_heap_hash() {
     }
     return h;
 }
+
+// orig: (host) see mod_state.h: the session heap's map. What the level's load made of it (the classes, the sections, the
+// levels' contexts) lies at the same place on every machine: compared; a spawn's pvars and the paths come and go
+namespace {
+bool heap_passing(const std::string& owner) {
+    const std::string objects = " objects";  // (a section's objects' blocks: gone once it is left, sections.cpp owner_objects)
+    return owner == "spawn" || owner.rfind("level data ", 0) == 0 ||
+           (owner.rfind("section ", 0) == 0 && owner.size() > objects.size() && owner.compare(owner.size() - objects.size(), objects.size(), objects) == 0);
+}
+}  // namespace
+bool mod_state_heap_settled() {
+    if (!g_unload_pending.empty()) return false;
+    return std::none_of(g_imports.begin(), g_imports.end(), [](const Import& im) { return im.from == "plugin"; });
+}
+// orig: (host) see mod_state.h: the class indices free again, the spawns' pvars blocks
+template <class A>
+void mod_state_heap(A& a, bool commit) {
+    ModStateDigest d;
+    for (const auto& [id, c] : g_session_ids) d.u32(id), d.u32(static_cast<uint32_t>(c.level)), d.u32(c.cls), d.u32(c.hdr), d.u32(c.idx), d.u32(c.remap);
+    a.same(d.h, "the session's classes");
+    ModStateDigest fixed;
+    for (const auto& [at, b] : g_blocks)
+        if (!heap_passing(b.owner)) fixed.u32(at), fixed.u32(b.size), fixed.str(b.owner);
+    a.same(fixed.h, "the session's memory");
+    std::vector<std::pair<uint32_t, Block>> pass;
+    for (const auto& [at, b] : g_blocks)
+        if (heap_passing(b.owner)) pass.emplace_back(at, b);
+    a.seq(pass, 4096, [&](std::pair<uint32_t, Block>& b) {
+        a(b.first), a(b.second.size), a(b.second.owner);
+        a.need(heap_passing(b.second.owner) && b.second.owner.size() < 128, "a block's owner");
+    });
+    // (the map made again: this machine's fixed blocks with the passing ones, the rest free; an overlap is refused)
+    std::map<uint32_t, Block> blocks;
+    std::map<uint32_t, uint32_t> runs;
+    if constexpr (A::reading) {
+        if (!a.ok()) return;
+        for (const auto& [at, b] : g_blocks)
+            if (!heap_passing(b.owner)) blocks[at] = b;
+        for (auto& [at, b] : pass) {
+            a.need(blocks.count(at) == 0, "two blocks at one place");
+            blocks[at] = b;
+        }
+        uint32_t at = SESSION_HEAP_BASE;
+        for (const auto& [b, k] : blocks) {
+            a.need(b >= at && k.size != 0 && k.size <= g_end - SESSION_HEAP_BASE && b <= g_end - k.size, "a block past the heap");
+            if (!a.ok()) return;
+            if (b > at) runs[at] = b - at;
+            at = b + k.size;
+        }
+        if (at < g_end) runs[at] = g_end - at;
+    } else {
+        blocks = g_blocks;
+    }
+    std::vector<uint32_t> idx = g_free_idx;
+    a.seq(idx, 224, [&](uint32_t& v) {
+        a(v);
+        a.need(v < 224, "a class index");
+    });
+    std::vector<std::pair<uint32_t, uint32_t>> pv(g_spawn_pvars.begin(), g_spawn_pvars.end());
+    a.seq(pv, 2048, [&](std::pair<uint32_t, uint32_t>& v) {
+        a(v.first), a(v.second);
+        a.need(v.first != 0 && mod_state_moby_ok(v.first, lwu(OV(0x0015ffd8))) && blocks.count(v.second) != 0, "a spawn's block");
+    });
+    if constexpr (A::reading)
+        if (commit && a.ok()) g_blocks = std::move(blocks), g_free = std::move(runs), g_free_idx = std::move(idx), g_spawn_pvars = std::map<uint32_t, uint32_t>(pv.begin(), pv.end());
+}
+template void mod_state_heap(ModStateOut&, bool);
+template void mod_state_heap(ModStateIn&, bool);
 
 }  // namespace rac1

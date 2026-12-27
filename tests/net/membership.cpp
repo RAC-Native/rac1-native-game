@@ -119,9 +119,58 @@ void attempt(uint64_t id, uint32_t rev, Image& host, Image& guest, Fault fault, 
     barrier.cancel("late");
     REQUIRE(barrier.decide(true) == decision);
 }
+
+// A level mod's state (the field Mods): only in a full manifest, once, inside its digest; without one the bytes are the ones
+// the releases before it know (nothing written, no new tag)
+void mods_field() {
+    Manifest m;
+    m.tick = 7;
+    m.level = 16;
+    m.card = {1, 2, 3};
+    m.sound = {4};
+    m.parts = {1, 9};
+    const Bytes without = m.encode();
+    // (the released layout, by hand: the header's 44 bytes, then card, parts, sound, each a tag, a size, its bytes)
+    REQUIRE(without.size() == 44 + (5 + 3) + (5 + 2) + (5 + 1));
+    for (size_t i = 44; i < without.size();) {
+        REQUIRE(without[i] >= Card && without[i] <= Incumbent);
+        i += 5 + without[i + 1];
+    }
+    m.mods = {5, 6, 7, 8, 9};
+    const Bytes with = m.encode();
+    REQUIRE(with.size() == without.size() + 5 + 5);
+    REQUIRE(std::equal(without.begin(), without.end(), with.begin()));
+    REQUIRE(digest(with) != digest(without));
+    Manifest a, b;
+    REQUIRE(a.decode(without) && a.mods.empty());
+    REQUIRE(b.decode(with) && b.mods == m.mods && b.card == m.card && b.parts == m.parts);
+    Bytes other = with;
+    other.back() ^= 1;
+    REQUIRE(digest(other) != digest(with));
+    for (size_t cut = without.size() + 1; cut < with.size(); ++cut) {  // (short: refused, never half a state)
+        Manifest c;
+        REQUIRE(!c.decode(Bytes(with.begin(), with.begin() + static_cast<long>(cut))));
+    }
+    Bytes twice = with;
+    twice.insert(twice.end(), with.begin() + static_cast<long>(without.size()), with.end());
+    Manifest d;
+    REQUIRE(!d.decode(twice));
+    Bytes unknown = with;
+    unknown[without.size()] = Mods + 1;
+    Manifest e;
+    REQUIRE(!e.decode(unknown));
+    Manifest inc;  // (a member that was here already gets no state of the mod with another's join)
+    inc.incumbent = Bytes(13, 1);
+    Manifest f;
+    REQUIRE(f.decode(inc.encode()));
+    inc.mods = {1};
+    Manifest g;
+    REQUIRE(!g.decode(inc.encode()));
+}
 }  // namespace
 
 int main() {
+    mods_field();
     uint64_t id = 100;
     for (cycle = 0; cycle < 1000; ++cycle) {
         Image host, guest;

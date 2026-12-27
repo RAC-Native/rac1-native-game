@@ -99,12 +99,12 @@ set(RAC_GAME_APP_NAME rac1-native)  # (the settings' and data's folders: ~/.conf
 set(RAC_GAME_ENV_PREFIX RAC1_)      # (every variable the engine reads keeps its RAC1_ name: RAC_ENV("DUALSENSE_OUT"))
 set(RAC_GAME_NAMESPACE rac1)
 set(RAC_GAME_ENGINE_API 0)
-# the engine release engine/ is pinned to (the tag v0.1.24, engine/CHANGELOG.md): the configure stops when they differ
-set(RAC_GAME_ENGINE_VERSION 0.1.27)
+# the engine release engine/ is pinned to (the tag v0.1.29, engine/CHANGELOG.md): the configure stops when they differ
+set(RAC_GAME_ENGINE_VERSION 0.1.29)
 set(RAC_GAME_TRACE_ID 0)            # (the behaviour trace's header word: the goldens hold 0)
 set(RAC_GAME_REQUIRED_OPTIONS -frounding-math -ffp-contract=off -fno-strict-aliasing)  # (checked by the engine)
 # (the modules taken from the engine so far; the rest of the description comes with each later module)
-set(RAC_GAME_MODULES pad platform io audio vk_safety profiler jobs vk verify ps2 content edit skin fur control input ui look)  # (look: the occlusion's and the sun's rays' GLSL, engine docs/graphics.md; control: game/enhance/advanced.cpp; fur: game/render/fur.h; skin: game/render/skins.h; input: host/host_input.h; ui: src/host/menu_pointer.h)
+set(RAC_GAME_MODULES pad platform io audio vk_safety profiler jobs vk verify ps2 content edit skin fur control input ui look water mods progress ps2_card crash games formats borrow)  # (look: the occlusion's and the sun's rays' GLSL, engine docs/graphics.md; control: game/enhance/advanced.cpp; fur: game/render/fur.h; skin: game/render/skins.h; input: host/host_input.h; ui: src/host/menu_pointer.h; water: game/render/mrp_waves.h; mods: runtime/kernel/mods.cpp, game/enhance/mods_menu.cpp; progress: the launcher's progress.json, src/host/progress.cpp; ps2_card: the PS2 memory cards of save_cli; games, formats, borrow: runtime/kernel/mods_borrow.cpp)
 # (the multiplayer, on the main menu and in the pause menu: src/game/net/ over the engine's net module. OFF leaves it out)
 option(RAC1_NET_LOBBY "the multiplayer: online and split screen (the engine's net module)" ON)
 if(RAC1_NET_LOBBY)
@@ -251,6 +251,9 @@ if(RAC_ENGINE_DIR)
     set(RAC1_ENGINE_ROOT ${RAC_ENGINE_DIR})
 endif()
 set(RAC1_MODEL_LIGHT_GLSL ${RAC1_ENGINE_ROOT}/src/rac/scene/shaders/model_light.glsl)
+# (and the bodies of its module look, read by the same scripts: the occlusion, the sun's rays, the point lights, the materials)
+set(RAC1_LOOK_GLSL ${RAC1_ENGINE_ROOT}/src/rac/look/glsl.h ${RAC1_ENGINE_ROOT}/src/rac/look/light_glsl.h
+    ${RAC1_ENGINE_ROOT}/src/rac/look/material_glsl.h ${RAC1_ENGINE_ROOT}/src/rac/look/water_glsl.h ${RAC1_ENGINE_ROOT}/src/rac/look/look_glsl.py)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${RAC1_MODEL_LIGHT_GLSL})
 file(READ ${RAC1_MODEL_LIGHT_GLSL} _rac1_model_light)
 file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/generated_glsl/model_light_glsl.inc CONTENT "R\"GLSL(@_rac1_model_light@)GLSL\"\n" @ONLY)
@@ -305,15 +308,9 @@ target_link_libraries(rac1_formats PUBLIC rac1_io)
 target_include_directories(rac1_formats PUBLIC src)
 target_link_libraries(rac1_formats PUBLIC tinygltf_headers)
 
-# ---- src/formats/ps2_card/ : PS2 memory cards (raw card images with their ECC, product directories on the host, an
-#      emulator's folder cards) ----
-target_sources(rac1_formats PRIVATE
-    src/formats/ps2_card/ecc.cpp
-    src/formats/ps2_card/card.cpp
-    src/formats/ps2_card/card_image.cpp
-    src/formats/ps2_card/product_dir.cpp
-    src/formats/ps2_card/folder_card.cpp
-)
+# ---- PS2 memory cards (raw card images with their ECC, product directories on the host, an emulator's folder cards): the
+#      engine's rac::ps2_card, for src/setup/save_cli.cpp ----
+target_link_libraries(rac1_formats PUBLIC rac::ps2_card)
 
 # ---- the host's frame profiler (the debug menu's Profiler tab, RAC1_PROFILER_*; openly invented tooling): the engine's
 # rac::profiler (engine/src/rac/profiler; R&C1's zones src/rac_game/profiler_zones.def). rac1_profiler keeps the name for the
@@ -361,7 +358,7 @@ if(Python3_Interpreter_FOUND)
         OUTPUT ${RAC1_VK_SHADERS_CPP} ${RAC1_VK_SHADERS_DIR}/runtime/vk/vk_shaders.h
         COMMAND ${CMAKE_COMMAND} -E env RAC_ENGINE_DIR=${_rac1_engine_root} ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/gen_vk_shaders.py ${RAC1_VK_SHADERS_DIR} "${_rac1_vk_compiler}"
         DEPENDS ${CMAKE_SOURCE_DIR}/tools/gen_vk_shaders.py ${CMAKE_SOURCE_DIR}/src/game/render/mrp_materials_glsl.inc ${_rac1_engine_root}/src/rac/fur/shells.h ${CMAKE_SOURCE_DIR}/src/game/render/mrp_pixel_light_glsl.inc ${RAC1_MODEL_LIGHT_GLSL}
-                ${_rac1_engine_root}/src/rac/look/glsl.h ${_rac1_engine_root}/src/rac/look/look_glsl.py
+                ${RAC1_LOOK_GLSL}
                 ${RAC1_VK_COMPILER_STAMP}
         COMMENT "Vulkan shaders (tools/gen_vk_shaders.py)"
         VERBATIM)
@@ -399,8 +396,12 @@ target_include_directories(rac1_runtime PUBLIC ${CMAKE_SOURCE_DIR} ${CMAKE_SOURC
 # (rac::vk: the engine's Vulkan device context, runtime/vk/vk_context.h forwards; rac::verify: the behaviour trace's writer and
 # the bridge guard's core, src/host/behav_trace.cpp and src/game/bridge/guard.cpp have RAC1's parts; their headers on the path)
 target_link_libraries(rac1_runtime PUBLIC rac1_platform rac1_profiler rac1_jobs rac1_formats rac::vk rac::verify rac::ps2 glad glfw glm_headers OpenGL::GL volk imgui opengoal_989snd)
-# (rac::content: the mods' file lookup, runtime/kernel/mods.cpp; link only, rac1_runtime's flags unchanged)
-target_link_libraries(rac1_runtime PRIVATE $<LINK_ONLY:rac::content>)
+# (rac::content, rac::mods: the mods' file lookup and the choices, runtime/kernel/mods.cpp; link only, rac1_runtime's flags unchanged)
+target_link_libraries(rac1_runtime PRIVATE $<LINK_ONLY:rac::content> $<LINK_ONLY:rac::mods>)
+# (what the mods borrow from the player's other games: a library of its own, so that rac1_runtime's flags stay unchanged)
+add_library(rac1_mods_borrow STATIC runtime/kernel/mods_borrow.cpp)
+target_link_libraries(rac1_mods_borrow PRIVATE rac::borrow tinygltf_headers)
+target_link_libraries(rac1_runtime PRIVATE rac1_mods_borrow)
 # (the engine's PS2 runtime calls back into the game's: the mods' files, the assets' paths, the bridge guard. Said here, a
 #  program that links little else, as ee_frame_journal_test, gets both libraries in an order that resolves)
 target_link_libraries(rac_ps2 INTERFACE $<LINK_ONLY:rac1_runtime>)
@@ -421,7 +422,7 @@ if(APPLE)
         OUTPUT ${RAC1_MTL_SHADERS_INC} ${RAC1_MTL_SHADERS_DIR}/mtl_shader_table.inc
         COMMAND ${CMAKE_COMMAND} -E env RAC_ENGINE_DIR=${_rac1_engine_root} ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/gen_metal_shaders.py ${RAC1_MTL_SHADERS_DIR} ${RAC1_GLSLC_ONLY} ${RAC1_SPIRV_CROSS}
         DEPENDS ${CMAKE_SOURCE_DIR}/tools/gen_metal_shaders.py ${CMAKE_SOURCE_DIR}/tools/gen_vk_shaders.py
-                ${CMAKE_SOURCE_DIR}/src/game/render/mrp_materials_glsl.inc ${_rac1_engine_root}/src/rac/fur/shells.h ${CMAKE_SOURCE_DIR}/src/game/render/mrp_pixel_light_glsl.inc ${RAC1_MODEL_LIGHT_GLSL}
+                ${CMAKE_SOURCE_DIR}/src/game/render/mrp_materials_glsl.inc ${_rac1_engine_root}/src/rac/fur/shells.h ${CMAKE_SOURCE_DIR}/src/game/render/mrp_pixel_light_glsl.inc ${RAC1_MODEL_LIGHT_GLSL} ${RAC1_LOOK_GLSL}
         COMMENT "Metal shaders (tools/gen_metal_shaders.py)"
         VERBATIM)
     # (on macOS the Vulkan renderer's code runs on Metal: runtime/mtl/vk_on_metal.mm, compiled in the engine's rac_vk in place
@@ -452,7 +453,7 @@ if(RAC_KNOB_VK_D3D12)
     endif()
     rac_vk_d3d12_shaders(rac1_runtime SCRIPT ${CMAKE_SOURCE_DIR}/tools/gen_d3d12_shaders.py
         DEPENDS ${CMAKE_SOURCE_DIR}/tools/gen_vk_shaders.py ${CMAKE_SOURCE_DIR}/tools/gen_metal_shaders.py
-                ${CMAKE_SOURCE_DIR}/src/game/render/mrp_materials_glsl.inc ${_rac1_engine_root}/src/rac/fur/shells.h ${CMAKE_SOURCE_DIR}/src/game/render/mrp_pixel_light_glsl.inc ${RAC1_MODEL_LIGHT_GLSL}
+                ${CMAKE_SOURCE_DIR}/src/game/render/mrp_materials_glsl.inc ${_rac1_engine_root}/src/rac/fur/shells.h ${CMAKE_SOURCE_DIR}/src/game/render/mrp_pixel_light_glsl.inc ${RAC1_MODEL_LIGHT_GLSL} ${RAC1_LOOK_GLSL}
         DXC_HINTS ${CMAKE_SOURCE_DIR}/.toolchain/dxc/bin/x64
         ${_rac1_d3d12_required})
     target_compile_definitions(rac1_runtime PUBLIC RAC1_HAVE_D3D12=1)
@@ -504,6 +505,11 @@ if(RAC1_UNIT_TESTS)
     add_executable(options_layout_test tests/unit/options_layout_test.cpp)
     target_include_directories(options_layout_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
     add_test(NAME options_layout_test COMMAND options_layout_test)
+    add_executable(start_folder_test tests/unit/start_folder_test.cpp src/host/start_folder.cpp src/io/asset_paths.cpp)
+    target_include_directories(start_folder_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    target_link_libraries(start_folder_test PRIVATE rac::platform)
+    set_target_properties(start_folder_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tests)
+    add_test(NAME start_folder_test COMMAND start_folder_test ${CMAKE_BINARY_DIR}/tests/start_folder)
     add_executable(quick_tap_test tests/unit/quick_tap_test.cpp)
     target_include_directories(quick_tap_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
     add_test(NAME quick_tap_test COMMAND quick_tap_test)
@@ -519,6 +525,14 @@ if(RAC1_UNIT_TESTS)
     target_link_libraries(texture_mods_test PRIVATE rac::platform tinygltf_headers)
     set_target_properties(texture_mods_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tests)
     add_test(NAME texture_mods_test COMMAND texture_mods_test)
+    # (what a mod borrows from another game: made-up discs, the engine's tests/games/made_disc.h)
+    add_executable(mods_borrow_test tests/unit/mods_borrow_test.cpp src/game/render/texture_mods.cpp runtime/kernel/mods.cpp src/io/asset_paths.cpp)
+    target_include_directories(mods_borrow_test PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src ${RAC1_ENGINE_ROOT})
+    target_link_libraries(mods_borrow_test PRIVATE rac1_mods_borrow rac::content rac::mods rac::platform tinygltf_headers)
+    set_target_properties(mods_borrow_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tests)
+    foreach(case there missing wrong)
+        add_test(NAME mods_borrow_test_${case} COMMAND mods_borrow_test ${CMAKE_BINARY_DIR}/tests/mods_borrow ${case})
+    endforeach()
     add_executable(save_r1s_test tests/unit/save_r1s_test.cpp)
     target_link_libraries(save_r1s_test PRIVATE rac1_formats)
     set_target_properties(save_r1s_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tests)
@@ -540,15 +554,6 @@ endif()
 add_executable(dualsense_test EXCLUDE_FROM_ALL tests/rumble/dualsense_test.cpp)
 target_include_directories(dualsense_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(dualsense_test PRIVATE rac::pad)
-
-# ---- tests/unit/ps2_card_test.cpp : the PS2 memory card library's test (with the host unit tests, RAC1_UNIT_TESTS) ----
-#   ./build/tests/ps2_card_test [--card <a copy of a card image> --listing <its listing>] [--tmp <a folder for its temporary files>]
-if(RAC1_UNIT_TESTS)
-    add_executable(ps2_card_test tests/unit/ps2_card_test.cpp)
-    target_link_libraries(ps2_card_test PRIVATE rac1_formats)
-    set_target_properties(ps2_card_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tests)
-    add_test(NAME ps2_card_test COMMAND ps2_card_test)
-endif()
 
 # ---- tests/unit/save_cli_test.cpp : the save converter's command line (src/setup/save_cli.cpp, built in: it needs
 #      the formats only, no game), with the host unit tests (RAC1_UNIT_TESTS) ----
@@ -578,6 +583,10 @@ if(RAC1_UNIT_TESTS)
         target_include_directories(membership_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
         target_link_libraries(membership_test PRIVATE rac::net)
         add_test(NAME membership_test COMMAND membership_test)
+        add_executable(duel_test tests/net/duel.cpp)
+        target_include_directories(duel_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+        target_link_libraries(duel_test PRIVATE rac::net)
+        add_test(NAME duel_test COMMAND duel_test)
     endif()
 endif()
 
@@ -673,6 +682,7 @@ set(RAC1_HOST_SOURCES
     src/host/behav_trace.cpp
     src/host/sim_state.cpp
     src/host/host_window.cpp
+    src/host/start_folder.cpp
     src/host/host_gpu_watch.cpp
 )
 if(WIN32)
@@ -692,7 +702,9 @@ target_link_libraries(rac1-native PRIVATE $<LINK_ONLY:rac::edit>)  # (E1: the ed
 target_link_libraries(rac1-native PRIVATE rac::ui)  # (the engine's: the mouse in the menus, src/host/menu_pointer.h)
 target_link_libraries(rac1-native PRIVATE rac::pad)  # (the engine's: the gamepad's rumble and a DualSense's report; src/host/rumble.h, dualsense.h forward)
 target_link_libraries(rac1-native PRIVATE rac::input)  # (the engine's: keyboard, mouse and gamepads to the pad's packet; src/host/host_input.h forwards)
+target_link_libraries(rac1-native PRIVATE rac::progress)  # (src/host/progress.cpp)
 target_link_libraries(rac1-native PRIVATE rac::platform)  # (the engine's: the operating system; src/platform/platform.h forwards)
+target_link_libraries(rac1-native PRIVATE rac::crash)  # (the engine's: a crash's report and message; src/host/host_window.cpp)
 target_link_libraries(rac1-native PRIVATE rac::audio)  # (the engine's: the high-precision mix's limiter; src/host/audio_limiter.h forwards)
 target_link_libraries(rac1-native PRIVATE rac::vk_safety)  # (the engine's: the Vulkan renderer's safety net, without its device context; src/host/vk_safety.h forwards)
 foreach(t rac1_runtime rac1_game rac1_mp rac1_devtools rac1-native)  # (their sources include the shaders' header, made at build time)

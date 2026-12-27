@@ -75,9 +75,9 @@ material tfrag 0 tex 2 metal 1 1
 material tfrag 0 tex 14 metal 1 1
 material tfrag 0 tex 22 metal 0.35 1
 material tie 2044 tex 0 metal 0.44 1
-material moby 0 tex 0 metal 1 0.26
+material moby 0 tex 0 metal 1 0.26  leather 0.42 1.2
 emissive moby 0 tex 3  2.91 0.37
-material moby 0 tex 2 metal 1 1
+material moby 0 tex 2 metal 1 1  leather 0.42 1.2
 material moby 0 tex 1 wet 0.71 0.46
 material shrub 556 tex 6 metal 0.46 1
 material tie 2049 tex 1 metal 1 1

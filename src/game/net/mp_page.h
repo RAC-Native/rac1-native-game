@@ -28,6 +28,10 @@ bool page_open();
 // a page of this machine is open (the Multiplayer page, the room's pause or Vendor page): the host lets the mouse go so
 // the page can be clicked (orig_main.cpp: the cursor not captured while true)
 bool page_wants_cursor();
+// the chat's Multiplayer panel has the mouse in the play (given back to the game when it closes), and the mouse itself, 0 .. 1 across
+// and down the window: on the panel, or on the others' screens beside it. true: it was on one of them
+bool page_quick_mouse();
+bool page_mouse(float x, float y, bool down);
 // a multiplayer lobby or game is on here (the lobby neither idle nor ended): with two windows on one PC each reads only the
 // gamepads while focused (orig_main.cpp, RAC1_PADS). Updated at each game frame; any thread may read it
 bool session_active();

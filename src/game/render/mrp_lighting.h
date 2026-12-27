@@ -19,6 +19,8 @@
 #include <string>
 #include <vector>
 
+#include <rac/look/material_table.h>  // (and look.h: a level's light file)
+
 namespace rac1 {
 
 // orig: (host) 0 the original's lighting (default), 1 the modern shadows (RAC1_SHADOWS=0|1, the Graphics page, the debug menu)
@@ -55,14 +57,8 @@ void mrp_lighting_ao_pass();
 
 // ---- (step 3) the lights placed by hand: our own art choices, per level (data/lights/level<N>.txt; RAC1_LIGHTS_DIR) ----
 // Lit per pixel as the automatic emitters (Secondary Lights: All), before them; their shadows as the emitters' (the mobys' alone).
-struct UserLight {
-    float pos[3] = {0.0f, 0.0f, 0.0f};
-    float col[3] = {1.0f, 0.8f, 0.55f};
-    float intensity = 1.0f;  // the colour's scale
-    float radius = 8.0f;     // units
-    float flicker = 0.0f;    // 0 steady .. 1 a flame's
-    bool on = true;
-};
+// The files, their lines and their rules are the engine's (rac/look/look.h, docs/lighting.md, docs/materials.md); the names below ours
+using UserLight = rac::look::Light;
 // orig: (host) the current level's lights (loaded at its first frame with the lighting on; -1 none yet)
 std::vector<UserLight>& mrp_user_lights();
 int mrp_user_lights_level();
@@ -79,27 +75,10 @@ extern int g_user_light_selected;
 // file; our data): every instance of that tie class, or every live moby of that class, lights as a point light at the offset turned
 // with it (the instance's rows / the moby's matrix; world units at the object's scale), through the same per-pixel path as the
 // lights placed by hand (within reach of the camera, the nearest first, at most the shaders' count; Secondary Lights: All)
-struct ClassLight {
-    bool moby = false;
-    bool shrub = false;  // (a shrub class: its instances as a tie's)
-    int o_class = 0;
-    float off[3] = {0.0f, 0.0f, 0.0f};
-    float col[3] = {0.85f, 0.92f, 1.0f};
-    float intensity = 1.0f, radius = 8.0f, flicker = 0.0f;
-    float down = 0.0f;  // (the share of the light aimed straight down, as a ceiling fixture's: 0 every way alike, 1 a downward Lambert lobe)
-    bool on = true;
-    // a moby's: "joint <n>" - the offset in that joint's frame as the frame's pose moves it (its animated part: a flying Buzzer's body),
-    // -1 the moby's own position and rotation
-    int joint = -1;
-    // "aim <dx dy dz> <cone>": the light shines only into a cone around that direction (in the moby's, the joint's or the tie's frame,
-    // as the offset), `cone` its half angle in degrees (0: no aim - every way, as before); the edge softened over its inner 40 %
-    float aim[3] = {1.0f, 0.0f, 0.0f};
-    float cone = 0.0f;
-    // (every level's: a line of data/lights/classes.txt, not of the level's file - mrp_user_lights_save writes it there; gidx its
-    // place in that file's list, -1 one made global since the files were read)
-    bool global = false;
-    int gidx = -1;
-};
+// ("joint <n>": the offset in that joint's frame as the frame's pose moves it - a flying Buzzer's body -, -1 the moby's own position and
+// rotation; "aim <dx dy dz> <cone>": only into a cone around that direction, its edge softened over its inner 40 %; `global`: every
+// level's, a line of data/lights/classes.txt - mrp_user_lights_save writes it there)
+using ClassLight = rac::look::Emit;
 std::vector<ClassLight>& mrp_user_class_lights();
 // orig: (host) the lines for every level (data/lights/classes.txt, RAC1_LIGHTS_DIR; our data): "emit moby ...", "emissive moby ...",
 // "material moby ..." as a level's file writes them - a moby class is the same on every planet (a gold bolt, a vendor, Clank). Read with
@@ -147,9 +126,7 @@ bool mrp_lighting_sun_turn(float r[9]);
 // orig: (host) the level's interiors (its file: "interior x0 y0 z0 x1 y1 z1" boxes, "interior_set <n>" light sets; our data): where the
 // camera is in one of the boxes, or the hero is lit with one of the sets, the sun is off and the picture is the original's lighting
 // (faded over about 0.3 s): caves, closed rooms, ships' holds. Edited by the debug menu's Sun tab, saved with the level's file
-struct SunInterior {
-    float lo[3] = {0.0f, 0.0f, 0.0f}, hi[3] = {0.0f, 0.0f, 0.0f};
-};
+using SunInterior = rac::look::Interior;
 std::vector<SunInterior>& mrp_user_interiors();
 std::vector<int>& mrp_user_interior_sets();
 // orig: (host) how much the camera is inside an interior (0 .. 1, faded), and the hero's light set now
@@ -164,24 +141,9 @@ void mrp_lighting_game_sun(float* az, float* el);
 // camera) instead of filling the camera's volume, "rise" their rise (units a second; else the kind's), and for rain / snow "keep":
 // the game's own drawn as well (else ours replace it). Edited by the debug menu's Sun tab, saved with the level's file; a line not
 // edited is written back as it was read
-enum ParticleKind : int { kPartDust, kPartAsh, kPartEmbers, kPartFireflies, kPartMotes, kPartRain, kPartSnow, kPartKinds };
-const char* mrp_particle_kind_name(int kind);
-struct ParticleSpec {
-    int kind = kPartDust;
-    float density = 1.0f;
-    bool has_col = false;
-    float col[3] = {1.0f, 1.0f, 1.0f};
-    float wind[2] = {0.0f, 0.0f};
-    float gust = 0.0f;       // (the wind's gusts: 0 none)
-    bool src_lava = false;   // ("source lava": rising from the level's lava)
-    float rise = 0.0f;       // ("rise <r>": from the lava, the rise in units a second; 0 the kind's)
-    bool has_box = false;
-    float lo[3] = {0.0f, 0.0f, 0.0f}, hi[3] = {0.0f, 0.0f, 0.0f};
-    bool keep = false;  // (rain / snow: the game's own drawn too)
-    bool on = true;     // (the debug menu: off - not drawn, not written)
-    std::string text;   // (the line as read: written back when nothing changed)
-    bool same_as(const ParticleSpec& o) const;
-};
+using rac::look::kPartAsh, rac::look::kPartDust, rac::look::kPartEmbers, rac::look::kPartFireflies, rac::look::kPartKinds, rac::look::kPartMotes, rac::look::kPartRain,
+    rac::look::kPartSnow;
+using ParticleSpec = rac::look::Particles;  // (`on` false, the debug menu's: not drawn, not written)
 std::vector<ParticleSpec>& mrp_user_particles();
 // orig: (host) the current level's file read when the level changed (what the shadow pass does at its start; the particles call it
 // with the lighting off as well)
@@ -221,31 +183,11 @@ std::vector<EmitterClass> mrp_world_emitter_classes();
 // material, and a material (not lava, emissive by itself) may glow besides (`glow`: "material ... glow <strength> [threshold]", or an
 // emissive line for the same texture in the same file, folded into the material's entry when read). They share the slots in the
 // list's order
-enum MatType : int { MAT_EMISSIVE = 0, MAT_METAL, MAT_WET, MAT_PUDDLE, MAT_LAVA, MAT_WATER, MAT_MUD, MAT_QUICKSAND, MAT_GRASS, MAT_COUNT };
-struct EmissiveSurface {
-    int kind = 1;  // 0 tfrag, 1 tie, 2 shrub, 3 moby, 4 surface (VU1 program 7's)
-    int o_class = 0;
-    int tex = 0;
-    float strength = 1.0f;   // the original's colour x this (0..4)
-    float threshold = 0.0f;  // the texels' brightest channel from which they glow (0..1; 0: the whole texture)
-    int type = MAT_EMISSIVE;
-    float p[3] = {0.0f, 0.0f, 0.0f};  // a material's parameters (as in its line; MatParam names them)
-    float px_rough = -1.0f, px_strength = 0.0f;  // a moby's metal with Per-Pixel Lighting on: its own roughness and strength (< 0: none, p as ever)
-    float px_coat = 0.0f;  // ... and its painted parts' coat of lacquer (0..1; 0: a quarter of the metal's shine)
-    float glow = 0.0f, glow_threshold = 0.0f;  // a material's glow: as an emissive line's strength and threshold (0: none)
-    bool global = false;  // (a moby's line of data/lights/classes.txt, every level's: as ClassLight::global)
-    int gidx = -1;
-};
-constexpr int kEmissiveSlots = 254, kEmissivePreviewSlot = 255;
+using rac::look::MAT_COUNT, rac::look::MAT_EMISSIVE, rac::look::MAT_GRASS, rac::look::MAT_LAVA, rac::look::MAT_METAL, rac::look::MAT_MUD, rac::look::MAT_PUDDLE,
+    rac::look::MAT_QUICKSAND, rac::look::MAT_WATER, rac::look::MAT_WET;
+using EmissiveSurface = rac::look::Surface;
+constexpr int kEmissiveSlots = rac::look::kMatSlots, kEmissivePreviewSlot = rac::look::kMatPreviewSlot;
 constexpr int kMatTableBinding = 12;  // (OpenGL: the table's storage buffer binding; Vulkan: binding 7 of the lighting's set)
-// orig: (host) the material types' names as the level's file writes them ("emissive" for type 0), their parameters' names and defaults
-const char* mrp_material_name(int type);
-int mrp_material_type(const char* name);  // -1: not a type
-struct MatParam {
-    const char* name;
-    float def, lo, hi;
-};
-const MatParam* mrp_material_params(int type);  // three (name nullptr: unused)
 // orig: (host) 1 (default) the emissive surfaces on with the modern lighting (RAC1_EMISSIVE=0: none - testing, the before images)
 extern int g_emissive;
 // orig: (host) Options > Graphics > Surface Detail: 0 Off (default: the materials not drawn, the emissive surfaces as before), 1 Low
@@ -275,7 +217,6 @@ void mrp_emissive_preview(int kind, int o_class, int tex);
 // orig: (host) the renderers' copy (any thread): the surfaces by slot (index i: slot i + 1; the preview, when on, in slot 255 -
 // `preview` set), and a generation that changes with the list or the level
 uint32_t mrp_emissive_snapshot(std::vector<EmissiveSurface>& out, EmissiveSurface* preview, bool* has_preview);
-const char* mrp_emissive_kind_name(int kind);
 // orig: (host) the surface (tfrag, tie, shrub) at a world point: the nearest triangle of the level's world within 0.5 units, its
 // class and texture (mrp_world_renderer.cpp; the debug menu's crosshair). kind -1: none
 struct SurfacePick {
@@ -439,13 +380,15 @@ void mrp_moby_draw_casters(const float* light_vp, const float* sphere = nullptr,
 // the distance from a point to the nearest moby part the frame draws (a large value when none)
 float mrp_moby_nearest_part(const float p[3]);
 
+// orig: (host) the lighting's GLSL for the fragment shaders (OpenGL): the shadows' and the sun's (ours), then the point lights, what
+// glows and the materials (the engine's bodies: rac/look/light_glsl.h, material_glsl.h) around our water's reflection. The variants by
+// SH_POINTS (the world), SH_SPLIT (the mobys, the seas) and SH_PIXEL. tools/gen_vk_shaders.py puts the same bodies after Vulkan's head
+std::string mrp_shadow_fs();
+
 }  // namespace rac1
 
-// the surface materials' GLSL (RAC1_MATERIALS_FS, the end of RAC1_SHADOW_FS): in a file of its own, not a header (written when the game's
-// generated code was fingerprinted with every header of src/game: a shader's change was not to ask for ./setup.sh again)
-#include "mrp_materials_glsl.inc"
-
-// The GLSL snippets (spliced into the MRP's shaders after their #version line and declarations).
+// The GLSL snippets (spliced into the MRP's shaders after their #version line and declarations): RAC1_SHADOW_VS in the vertex shaders,
+// rac1::mrp_shadow_fs() above in the fragment shaders.
 #define RAC1_SHADOW_VS                                                                                  \
     "uniform int uShPass;\n"                                                                            \
     "uniform int uShOn;\n"                                                                              \
@@ -468,204 +411,5 @@ float mrp_moby_nearest_part(const float p[3]);
     "    }\n"                                                                                           \
     "    return clip;\n"                                                                                \
     "}\n"
-
-#define RAC1_SHADOW_FS                                                                                  \
-    "uniform int uShPass;\n"                                                                            \
-    "uniform int uShOn;\n"                                                                              \
-    "uniform sampler2DArrayShadow uShMap;\n"                                                            \
-    "uniform mat4 uShCasc[3];\n"                                                                        \
-    "uniform vec3 uShCam;\n"                                                                            \
-    "uniform vec3 uShSun;\n"                                                                            \
-    "uniform vec4 uShParam;\n" /* x strength, y count, z the cascades' blend band, w the PCF radius */ \
-    "uniform vec3 uShTexel;\n" /* the cascades' texel in world units */                                \
-    "#if defined(SH_POINTS) || defined(SH_SPLIT)\n" /* (the lighting's variants only) */     \
-    "uniform float uShSunK;\n"           /* the sun's shadows' weight (the zone's light; faded) */      \
-    "uniform vec4 uShKey;\n"             /* the key light's colour (x 128 / 255) and back factor; w < 0: none */ \
-    "uniform vec3 uShKeyDir;\n"          /* toward the key light as the game lights with it (the sun may be turned) */ \
-    "uniform float uShStrength;\n"       /* the shadows' strength: the share of the key light a shadow hides (Options) */ \
-    "float sh_vis = 1.0;\n"              /* the sun's visibility (the strength applied), the zone's weight not applied */ \
-    "vec4 sh_ptv = vec4(1.0);  \n" /* the lamps' shadows by their cube, for the materials' highlights (Dynamic Shadows: Full) */ \
-    /* the slots' table (kMatTableBinding): uEmis the emissive surfaces ([0].x on; per slot strength, threshold, material type, preview -  \
-       x the pulse), uMat the materials ([0] Surface Detail, time, rain, the reflections' picture ready; per slot a, b, c), uMat2 the  \
-       grass's ([0] the hero, [255] the wind; mrp_materials_glsl.inc) */                                                             \
-    "layout(std430, binding = 12) readonly buffer RacMatTable { vec4 uEmis[256]; vec4 uMat[256]; vec4 uMat2[256]; };\n"              \
-    "uniform mat4 uSsrVP;\n"             /* the reflections' picture (the last frame's 3D): its view-projection */ \
-    "uniform vec4 uSsrZ;\n"              /* its depth's linearisation (clip z = x w + y); z, w - */      \
-    "uniform vec4 uSsrSky;\n"            /* the sky's colour (rgb): what a reflection shows where its ray finds nothing */ \
-    "uniform sampler2D uSsrCol;\n"                                                                     \
-    "uniform sampler2D uSsrDepth;\n"                                                                   \
-    "#endif\n"                                                                                          \
-    "uniform int uShDebug;\n"                                                                           \
-    "uniform int uPtN;\n"                                                                               \
-    "uniform vec4 uPtPos[96];\n"                                                                         \
-    "uniform vec4 uPtCol[96];\n"                                                                         \
-    "uniform vec4 uPtDown[24];\n" /* per light (four to a vector) the share aimed down: a ceiling fixture's lobe */ \
-    "uniform samplerCubeArrayShadow uPtMap;\n"                                                          \
-    "uniform float uPtNear;\n"                                                                          \
-    "uniform usampler2D uPtTiles;\n" /* per screen tile the lights reaching it (bits 0..63) */ \
-    "uniform mat4 uPtVP;\n"           /* the view's world -> clip, the tiles' frame */                       \
-    "uniform int uShOpaque;\n"                                                                          \
-    "uniform vec3 uShPart;\n"                                                                           \
-    "smooth in vec3 vShWorld;\n"                                                                        \
-    "float sh_tap(int k, vec3 p) {\n"                                                                   \
-    "    vec4 q = uShCasc[k] * vec4(p, 1.0);\n"                                                         \
-    "    float r = uShParam.w / (float(textureSize(uShMap, 0).x) * uShPart[k]);\n"                      \
-    "    float s = 0.0;\n"                                                                              \
-    "    for (int y = -1; y <= 1; ++y)\n"                                                               \
-    "        for (int x = -1; x <= 1; ++x)\n"                                                           \
-    "            s += texture(uShMap, vec4((q.xy + vec2(x, y) * r) * uShPart[k], float(k), q.z));\n"    \
-    "    return s / 9.0;\n"                                                                             \
-    "}\n"                                                                                               \
-    "bool sh_inside(int k, vec3 p, float m) {\n"                                                        \
-    "    vec4 q = uShCasc[k] * vec4(p, 1.0);\n"                                                         \
-    "    return all(greaterThan(q.xy, vec2(m))) && all(lessThan(q.xy, vec2(1.0 - m))) && q.z < 1.0;\n" \
-    "}\n"                                                                                               \
-    "vec4 sh_state;\n" /* the visibility, the facing, the cascade, 1 when computed */                  \
-    "vec3 sh_n = vec3(0.0, 0.0, 1.0);\n"                                                                \
-    "#ifdef SH_PIXEL\nvec3 sh_ng = vec3(0.0, 0.0, 1.0), sh_nk = vec3(0.0, 0.0, 1.0);\n#endif\n" /* the normal between the vertices, as the colour goes; the same made a unit */ \
-    "void sh_prepare() {\n" /* (in uniform control flow: the derivatives) */                           \
-    "    sh_state = vec4(1.0, 0.0, -1.0, 0.0);\n"                                                       \
-    "    if (uShPass == 1 || uShOn == 0) return;\n"                                                     \
-    "    vec3 dx = dFdx(vShWorld), dy = dFdy(vShWorld);\n"                                              \
-    "    vec3 n = cross(dx, dy);\n"                                                                     \
-    "    float nl = length(n);\n"                                                                       \
-    "    n = nl > 0.0 ? n / nl : vec3(0.0, 0.0, 1.0);\n"                                                \
-    "    if (dot(n, uShCam - vShWorld) < 0.0) n = -n;\n"                                                \
-    "    sh_n = n;\n"                                                                                   \
-    "    float ndl = dot(n, uShSun);\n"                                                                 \
-    "    float facing = smoothstep(0.0, 0.25, ndl);\n"                                                  \
-    "#ifdef SH_POINTS\n"                                                                                \
-    "    if (facing <= 0.0 && uShDebug == 0) {\n" /* back-facing world surfaces receive no sun shadow */ \
-    "        sh_state = vec4(1.0, 0.0, -1.0, 1.0);\n"                                                   \
-    "        return;\n"                                                                                 \
-    "    }\n"                                                                                           \
-    "#endif\n"                                                                                          \
-    "    int count = int(uShParam.y);\n"                                                                \
-    "    float vis = 1.0;\n"                                                                            \
-    "    int casc = -1;\n"                                                                              \
-    "    for (int k = 0; k < count; ++k) {\n"                                                           \
-    "        vec3 p = vShWorld + n * (uShTexel[k] * 1.5) + uShSun * (uShTexel[k] * 1.0);\n"             \
-    "        if (!sh_inside(k, p, 0.02)) continue;\n"                                                   \
-    "        vis = sh_tap(k, p);\n"                                                                     \
-    "        casc = k;\n"                                                                               \
-    "        if (k + 1 < count && !sh_inside(k, p, 0.02 + uShParam.z)) {\n" /* the band: blend with the next */ \
-    "            vec3 p2 = vShWorld + n * (uShTexel[k + 1] * 1.5) + uShSun * uShTexel[k + 1];\n"           \
-    "            vec4 q = uShCasc[k] * vec4(p, 1.0);\n"                                                  \
-    "            vec2 e = min(q.xy - 0.02, 0.98 - q.xy);\n"                                              \
-    "            float t = clamp(min(e.x, e.y) / uShParam.z, 0.0, 1.0);\n"                               \
-    "            vis = mix(sh_tap(k + 1, p2), vis, t);\n"                                                \
-    "        }\n"                                                                                       \
-    "        break;\n"                                                                                  \
-    "    }\n"                                                                                           \
-    "#if defined(SH_POINTS) || defined(SH_SPLIT)\n" /* one strength whatever blocks the sun, near or far: lit or not */ \
-    "    vis = 1.0 - (1.0 - vis) * uShStrength;\n"                                                    \
-    "    sh_vis = vis;\n"                                                                              \
-    "    vis = 1.0 - (1.0 - vis) * uShSunK;\n"                                                         \
-    "#endif\n"                                                                                          \
-    "    sh_state = vec4(vis, facing, float(casc), 1.0);\n"                                             \
-    "}\n"                                                                                               \
-    "float sh_aim(int i, vec3 l);\n" /* a light's aim (RAC1_MATERIALS_FS): 1 every way, else its cone toward l (unit, to the light) */ \
-    "vec3 sh_points(vec3 c) {\n"                                                                        \
-    "    if (uShOn == 0 || uPtN <= 0) return uShDebug == 3 && uShOn != 0 ? vec3(0.0) : c;\n"            \
-    "    vec3 add = vec3(0.0);\n"                                                                       \
-    "    vec4 cp = uPtVP * vec4(vShWorld, 1.0);\n" /* this pixel's tile: its lights alone */              \
-    "    ivec2 ts = textureSize(uPtTiles, 0);\n"                                                         \
-    "    vec2 t01 = cp.w > 0.0 ? cp.xy / cp.w * 0.5 + 0.5 : vec2(0.5);\n"                                 \
-    "    uvec4 m = texelFetch(uPtTiles, clamp(ivec2(floor(t01 * vec2(ts))), ivec2(0), ts - 1), 0);\n"  \
-    "    while ((m.x | m.y | m.z) != 0u) {\n"                                                           \
-    "        int i;\n"                                                                                    \
-    "        if (m.x != 0u) { i = findLSB(m.x); m.x &= m.x - 1u; }\n"                                   \
-    "        else if (m.y != 0u) { i = 32 + findLSB(m.y); m.y &= m.y - 1u; }\n"                         \
-    "        else { i = 64 + findLSB(m.z); m.z &= m.z - 1u; }\n"                                         \
-    "        if (i >= uPtN) break;\n"                                                                     \
-    "        vec3 L = uPtPos[i].xyz - vShWorld;\n"                                                      \
-    "        float r = uPtPos[i].w, d2 = dot(L, L);\n"                                                  \
-    "        if (d2 >= r * r || d2 <= 0.0) continue;\n"                                                 \
-    "        float inv_d = inversesqrt(d2), d = d2 * inv_d;\n"                                          \
-    "        float ndl_p = dot(sh_n, L) * inv_d;\n"                                                     \
-    "        if (ndl_p <= 0.0) continue;\n"                                                             \
-    "        float att = 1.0 - d / r;\n"                                                                \
-    /* aimed down (a ceiling fixture's tube or bulb): a Lambert lobe below the light, the falloff squared - a pool under it */ \
-    "        att = mix(att, att * att * max(L.z * inv_d, 0.0), uPtDown[i >> 2][i & 3]);\n"              \
-    "        att *= sh_aim(i, L * inv_d);\n"                                                            \
-    "        float sv = 1.0;\n"                                                                         \
-    "        if (uPtCol[i].w >= 0.0) {\n" /* the cube (the integer part) and its shadow's weight (0.05..0.95: fading in or out) */ \
-    "            float layer = floor(uPtCol[i].w), kw = clamp((fract(uPtCol[i].w) - 0.05) / 0.9, 0.0, 1.0);\n" \
-    /* (off the surface by 0.04 + 3 % of the distance - some 8 of the cube's texels -: a moby lying flat on the floor - the round */ \
-    /* plate under Novalis's yellow press - put the whole floor around it in its shadow with 0.04 alone) */ \
-    "            vec3 on = sh_n;\n" \
-    "#if defined(SH_PIXEL) && (defined(SH_POINTS) || defined(SH_SPLIT))\n" \
-    "            if (uEmis[0].w > 0.0 && dot(sh_ng, sh_n) > 0.0) on = normalize(sh_ng);\n" \
-    "#endif\n" \
-    "            vec3 v = vShWorld + on * (0.04 + 0.03 * d) - uPtPos[i].xyz;\n" \
-    "            float f = r, nn = uPtNear;\n"                                                          \
-    "            vec3 a = abs(v);\n"                                                                    \
-    "            float z = max(max(a.x, a.y), a.z);\n"                                                  \
-    "            float ref = 0.5 * ((f + nn) / (f - nn) - (2.0 * f * nn) / ((f - nn) * z)) + 0.5 - 0.0002;\n" \
-    "            float o = 0.015 * z;\n"                                                                \
-    "            sv = 0.25 * (texture(uPtMap, vec4(v + vec3(o, o, 0.0), layer), ref)\n"           \
-    "                 + texture(uPtMap, vec4(v + vec3(-o, 0.0, o), layer), ref)\n"                \
-    "                 + texture(uPtMap, vec4(v + vec3(0.0, -o, -o), layer), ref)\n"               \
-    "                 + texture(uPtMap, vec4(v + vec3(o, -o, o), layer), ref));\n"                \
-    "#if defined(SH_POINTS) || defined(SH_SPLIT)\n" \
-    "            if (uEmis[0].w > 0.0) kw *= smoothstep(0.02, 0.2, ndl_p);\n" \
-    "#endif\n" \
-    "            sv = mix(1.0, sv, kw);\n"                                                              \
-    "        }\n"                                                                                       \
-    "#if defined(SH_POINTS) || defined(SH_SPLIT)\n" \
-    "        if (uEmis[0].w > 0.0 && uPtCol[i].w >= 0.0) sh_ptv[int(uPtCol[i].w) & 3] = sv;\n" \
-    "#endif\n" \
-    "        add += uPtCol[i].rgb * (ndl_p * att * 0.5 * sv);\n"                                        \
-    "    }\n"                                                                                           \
-    "    if (uShDebug == 3) return add;\n"                                                              \
-    "    return c + add;\n"                                                                             \
-    "}\n"                                                                                               \
-    "vec3 sh_apply_split(vec3 full, vec3 nokey) {\n" /* the colour lit with / without the key light: mixed by the visibility */ \
-    "    if (sh_state.w == 0.0) return full;\n"                                                        \
-    "    if (uShDebug == 2) return vec3(sh_state.x);\n"                                                \
-    "    return mix(nokey, full, sh_state.x);\n"                                                       \
-    "}\n"                                                                                              \
-    "#if defined(SH_POINTS) || defined(SH_SPLIT)\n"                                                   \
-    /* an emissive surface's texel (its texture word's slot): the original's colour - the game's vertex colour, unshadowed - times */ \
-    /* the strength where the modern lighting made it darker; the texels under the threshold (the brightest channel) lit as before */ \
-    "vec3 sh_glow(vec3 lit, vec3 orig, vec3 tex, vec4 e) {\n" /* e.x the strength (0: none), e.y the threshold */ \
-    "    if (e.x <= 0.0) return lit;\n"                                                                \
-    "    float v = max(tex.r, max(tex.g, tex.b));\n"                                                   \
-    "    float m = e.y > 0.0 ? smoothstep(e.y - 0.04, e.y + 0.04, v) : 1.0;\n"                         \
-    "    return mix(lit, max(lit, orig * e.x), m);\n"                                                  \
-    "}\n"                                                                                              \
-    "vec3 sh_emissive(vec3 lit, vec3 orig, vec3 tex, uint s) {\n"                                      \
-    "    if (s == 0u || uShOn == 0 || uShPass == 1 || uEmis[0].x == 0.0) return lit;\n"                \
-    "    vec4 e = uEmis[s];\n"                                                                         \
-    "    if (e.w > 0.0) return mix(lit, vec3(1.0, 0.0, 1.0), e.x);\n" /* the debug menu's preview */    \
-    /* a material's slot (z its type): drawn by sh_material, its glow after it; with Surface Detail Off (uMat[0].x 0) its glow alone */ \
-    "    if (e.z > 0.0 && uMat[0].x != 0.0) return lit;\n"                                             \
-    "    return sh_glow(lit, orig, tex, e);\n"                                                         \
-    "}\n"                                                                                              \
-    "#endif\n"                                                                                         \
-    "vec3 sh_apply(vec3 c) {\n"                                                                         \
-    "    if (sh_state.w == 0.0) return c;\n"                                                            \
-    "    if (uShDebug == 2) return vec3(sh_state.x * max(sh_state.y, 0.15));\n"                         \
-    "    float k = 1.0 - uShParam.x * (1.0 - sh_state.x) * sh_state.y;\n"                               \
-    "    vec3 o = c * k;\n"                                                                             \
-    "#ifdef SH_POINTS\n" /* the world relit by our sun: the game's key light term (base + colour max(n.l, k n.l)) taken off, */ \
-    "    if (uShKey.w >= 0.0) {\n" /* the same light's term from the sun's direction, times its visibility, put back */ \
-    "#ifdef SH_PIXEL\n" /* (the game's term made on the vertices and interpolated: taken off as it is in the colour) */ \
-    "        float ndg = dot(sh_ng, uShKeyDir), nds = dot(sh_nk, uShSun);\n"                            \
-    "#else\n"                                                                                         \
-    "        float ndg = dot(sh_n, uShKeyDir), nds = dot(sh_n, uShSun);\n"                             \
-    "#endif\n"                                                                                        \
-    "        vec3 kg = uShKey.rgb * max(ndg, uShKey.w * ndg), ks = uShKey.rgb * max(nds, uShKey.w * nds);\n" \
-    "        o = max(c + uShSunK * (ks * sh_vis - kg), vec3(0.0));\n"                                  \
-    "    }\n"                                                                                          \
-    "#endif\n"                                                                                         \
-    "    if (uShDebug == 1) {\n"                                                                        \
-    "        int ci = int(sh_state.z);\n"                                                               \
-    "        vec3 tint = ci == 0 ? vec3(1.0, 0.6, 0.6) : ci == 1 ? vec3(0.6, 1.0, 0.6) : ci == 2 ? vec3(0.6, 0.6, 1.0) : vec3(1.0);\n" \
-    "        o *= tint;\n"                                                                              \
-    "    }\n"                                                                                           \
-    "    return o;\n"                                                                                   \
-    "}\n"                                                                                               \
-    RAC1_MATERIALS_FS
 
 #endif  // RAC1_GAME_RENDER_MRP_LIGHTING_H

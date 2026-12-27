@@ -1,5 +1,6 @@
 // See mods.h.
 #include "mods.h"
+#include "mods_borrow.h"
 
 #include <io/asset_paths.h>
 #include <platform/platform.h>
@@ -10,9 +11,11 @@
 #if __has_include(<rac/content/content_fs.h>)
 #include <rac/content/content_fs.h>
 #include <rac/content/cook.h>
+#include <rac/mods/choices.h>
 #else
 #include "../../engine/src/rac/content/content_fs.h"
 #include "../../engine/src/rac/content/cook.h"
+#include "../../engine/src/rac/mods/choices.h"
 #endif
 
 #include <json.hpp>  // (nlohmann::json, bundled with TinyGLTF)
@@ -26,6 +29,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <sstream>
 
 namespace rac1 {
@@ -44,32 +48,23 @@ std::filesystem::path prefs_path() {
     return "mods.txt";
 }
 
-// orig: (none) — enhancement: the player's choices ("<folder> on|off|on-code" per line, '#' a comment): 0 off, 1 on, 2 on with
-// its code confirmed (a mod with code is on only with that: one turned on before it had code asks again)
-std::map<std::string, int> prefs_read() {
-    std::map<std::string, int> out;
-    std::ifstream f(prefs_path());
-    std::string line;
-    while (std::getline(f, line)) {
-        if (line.empty() || line[0] == '#') continue;
-        const size_t sp = line.find_last_of(' ');
-        if (sp == std::string::npos || sp == 0) continue;
-        std::string v = line.substr(sp + 1);
-        while (!v.empty() && (v.back() == '\r' || v.back() == ' ')) v.pop_back();
-        if (v == "on" || v == "off" || v == "on-code") out[line.substr(0, sp)] = v == "off" ? 0 : v == "on" ? 1 : 2;
-    }
-    return out;
+// orig: (none) — enhancement: the player's choices ("<folder> on|off|on-code" per line, '#' a comment; the engine's
+// rac/mods/choices.h reads and writes the text: a mod with code is on only with on-code, one turned on before it had code asks again)
+rac::mods::Choices prefs_read() {
+    std::ifstream f(prefs_path(), std::ios::binary);
+    std::stringstream ss;
+    ss << f.rdbuf();
+    return rac::mods::parse_choices(ss.str());
 }
 
 // orig: (none) — enhancement: the choices written (every mod found; the lines of mods not found kept)
 void prefs_write() {
-    std::map<std::string, int> all = prefs_read();
+    rac::mods::Choices all = prefs_read();
     for (const ModInfo& m : g_mods)
         if (m.error.empty())  // (one whose mod.json cannot be read is off for now, not by the player's choice)
-            all[m.folder] = !m.enabled ? 0 : m.code ? 2 : 1;
-    std::string text = "# rac1-native: the mods on and off (main menu > Options > Mods); a mod not listed is on, unless it contains code\n"
-                       "# (on-code: on, its code confirmed)\n";
-    for (const auto& [k, v] : all) text += k + (v == 0 ? " off\n" : v == 1 ? " on\n" : " on-code\n");
+            all[m.folder] = !m.enabled ? rac::mods::Choice::kOff : m.code ? rac::mods::Choice::kOnCode : rac::mods::Choice::kOn;
+    const std::string text = rac::mods::choices_text(
+        all, "rac1-native: the mods on and off (main menu > Options > Mods); a mod not listed is on, unless it contains code");
     const std::filesystem::path path = prefs_path();
     std::error_code ec;
     if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path(), ec);
@@ -135,6 +130,7 @@ bool mods_manifest_read(ModInfo& m) {
     m.description = field(j, "description", "", 200);
     const auto p = j.find("priority");
     if (p != j.end() && p->is_number_integer()) m.priority = static_cast<int>(std::clamp<int64_t>(p->get<int64_t>(), -1000000, 1000000));
+    if (j.contains("borrows") && !mods_borrow_manifest(ss.str(), m)) return false;
     // a level mod (docs/mods.md, "Level mods")
     if (field(j, "kind", "", 16) == "level") {
         m.level = true;
@@ -245,7 +241,7 @@ void mods_start(bool headless) {
     const std::filesystem::path root = mods_dir();
     std::error_code ec;
     if (!std::filesystem::is_directory(root, ec)) return;
-    const std::map<std::string, int> prefs = g_read_prefs ? prefs_read() : std::map<std::string, int>{};
+    const rac::mods::Choices prefs = g_read_prefs ? prefs_read() : rac::mods::Choices{};
     for (const auto& e : std::filesystem::directory_iterator(root, ec)) {
         if (!e.is_directory(ec)) continue;
         ModInfo m;
@@ -261,7 +257,7 @@ void mods_start(bool headless) {
             m.code = std::filesystem::is_directory(m.dir / "plugin", ec);
             const auto it = prefs.find(m.folder);
             // (a test run without preferences: every mod on; a mod with code: on only with its code confirmed)
-            m.enabled = it == prefs.end() ? !m.code || !g_read_prefs : m.code ? it->second == 2 : it->second != 0;
+            m.enabled = rac::mods::choice_on(it == prefs.end() ? nullptr : &it->second, m.code, g_read_prefs);
         }
         m.active = m.enabled && m.error.empty();
         m.disc_files = files_under(m.dir / "disc").size();
@@ -277,6 +273,11 @@ void mods_start(bool headless) {
         if (a.priority != b.priority) return a.priority > b.priority;
         return a.folder < b.folder;
     });
+    // what they borrow from the player's other games: before the rest, which is only for the mods that stay on
+    if (std::any_of(g_mods.begin(), g_mods.end(), [](const ModInfo& m) { return m.active && m.borrows; })) {
+        const std::filesystem::path data = platform::data_dir();
+        mods_borrow(g_mods, data.empty() ? data : data / "borrowed");
+    }
     // the level mods: on only with their build (the setup's), each on a host level slot of its own
     int next_slot = kFirstLevelSlot;
     std::map<std::string, std::string> ids;  // level.id -> the folder that has it
@@ -317,7 +318,7 @@ void mods_start(bool headless) {
         std::printf("[mods] %s: \"%s\" %s by %s, priority %d, %zu disc files, %zu textures%s: %s\n", m.folder.c_str(), m.name.c_str(),
                     m.version.empty() ? "-" : m.version.c_str(), m.author.empty() ? "-" : m.author.c_str(), m.priority, m.disc_files, m.textures,
                     m.code ? ", contains code" : "",
-                    m.active ? "on" : (m.error.empty() ? (m.level_wait.empty() && m.code_wait.empty() ? "off" : "not loaded") : "not loaded"));
+                    m.active ? "on" : (m.error.empty() ? (m.level_wait.empty() && m.code_wait.empty() && m.borrow_wait.empty() ? "off" : "not loaded") : "not loaded"));
     for (const ModInfo& m : g_mods)
         if (!m.code_wait.empty()) std::fprintf(stderr, "[mods] %s: its code is not loaded: %s\n", m.folder.c_str(), m.code_wait.c_str());
     for (const ModInfo& m : g_mods) {
@@ -359,7 +360,7 @@ void mods_set_enabled(size_t i, bool on) {
 // orig: (none) — enhancement (mods.h)
 bool mods_restart_pending() {
     for (const ModInfo& m : g_mods)
-        if (m.error.empty() && m.level_wait.empty() && m.code_wait.empty() && m.enabled != m.active) return true;
+        if (m.error.empty() && m.level_wait.empty() && m.code_wait.empty() && m.borrow_wait.empty() && m.enabled != m.active) return true;
     return false;
 }
 
@@ -376,6 +377,23 @@ std::vector<std::pair<std::string, std::filesystem::path>> mods_files(const char
     std::vector<std::pair<std::string, std::filesystem::path>> out;
     if (!mods_on()) return out;  // (no mod on: nothing mounted, and the mounts are made only once the mods on are known)
     for (auto& [rel, r] : content().list(sub)) out.emplace_back(rel, r.path);
+    return out;
+}
+
+// orig: (none) — enhancement (mods.h)
+std::vector<BorrowedTexture> mods_borrowed_textures() {
+    std::vector<BorrowedTexture> out;
+    if (std::none_of(g_mods.begin(), g_mods.end(), [](const ModInfo& m) { return m.active && !m.borrowed.empty(); })) return out;
+    std::set<uint64_t> taken;
+    for (const ModInfo& m : g_mods) {
+        if (!m.active) continue;
+        for (const auto& [rel, path] : files_under(m.dir / "textures")) {
+            const std::string stem = path.stem().string();
+            if (stem.size() == 16 && stem.find_first_not_of("0123456789abcdefABCDEF") == std::string::npos) taken.insert(std::strtoull(stem.c_str(), nullptr, 16));
+        }
+        for (const BorrowedTexture& b : m.borrowed)
+            if (taken.insert(b.hash).second) out.push_back(b);
+    }
     return out;
 }
 

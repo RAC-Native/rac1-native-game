@@ -345,6 +345,7 @@ std::atomic<bool> g_slowed{false};  // (Options > Display > Game Speed: fewer vs
 // (testing) RAC1_IOP_VERIFY: the mirror never alone, so that each of its vsyncs can be compared with the game's IOP's mix
 const bool g_iop_verify = std::getenv("RAC1_IOP_VERIFY") != nullptr;
 std::atomic<double> g_last_vsync_ms{0.0};  // (the game's last vsync recorded, as the IOP thread saw it)
+std::atomic<double> g_unheard_ms{0.0};     // (the game's last vsync without sound of its own: audio_out_vsync_unheard)
 // The game's thread stalled: inside one game step (a game frame, or a blocking loop's frame) for more than kAloneGapMs since
 // its last vsync (a load, a long frame of the game's code), or no vsync for longer than the host's usual gap between its
 // bursts of vsyncs allows (a long draw or swap: a shader compiled, a texture upload). Not the gaps of a host that runs below
@@ -413,7 +414,8 @@ void iop_loop() {
         const int64_t fill = static_cast<int64_t>(g_w.load(std::memory_order_relaxed) - g_r.load(std::memory_order_acquire));
         const double step_t0 = g_step_t0_ms.load(std::memory_order_relaxed);
         const double gap_limit = std::clamp(g_gap_max_ms * 1.25 + 4.0, kAloneGapMs, kAloneMaxGapMs);
-        const bool stalled = (step_t0 != 0.0 && t - step_t0 > kAloneGapMs && t - last > kAloneGapMs) || t - last > gap_limit;
+        const double seen = std::max(last, g_unheard_ms.load(std::memory_order_relaxed));  // (a vsync without sound: the game is not late)
+        const bool stalled = (step_t0 != 0.0 && t - step_t0 > kAloneGapMs && t - seen > kAloneGapMs) || t - seen > gap_limit;
         // slowed: not a stall but every gap filled, up to the queue's target (the music and the voices at their own speed)
         const bool slowed = g_slowed.load(std::memory_order_relaxed);
         const int alone_fill = slowed ? std::max(g_alone_fill, g_target_now.load(std::memory_order_relaxed)) : g_alone_fill;
@@ -659,6 +661,10 @@ void audio_out_set_alone(bool ok) { g_alone_ok.store(ok, std::memory_order_relax
 // orig: (host) the player's Game Speed slows the game: the mirror plays alone between its vsyncs, so that the music and the
 // voices keep their pitch and tempo and each effect starts at the game's moment (R&C 2's way)
 void audio_out_set_slowed(bool on) { g_slowed.store(on, std::memory_order_relaxed); }
+
+// orig: (host) the player's Game Speed runs the game faster than the device plays: a vsync that makes no sound of its own (its
+// commands go with the next one's), so not a stall though nothing is queued for it
+void audio_out_vsync_unheard() { g_unheard_ms.store(now_ms(), std::memory_order_relaxed); }
 
 // orig: (host) the game's thread enters / leaves a game step (a game frame, or a blocking loop's frame up to its vsync)
 void audio_out_step(bool in_step) { g_step_t0_ms.store(in_step ? now_ms() : 0.0, std::memory_order_relaxed); }

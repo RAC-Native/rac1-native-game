@@ -1,9 +1,9 @@
 #include "save_cli.h"
 
-#include <formats/ps2_card/card.h>
-#include <formats/ps2_card/card_image.h>
-#include <formats/ps2_card/folder_card.h>
-#include <formats/ps2_card/product_dir.h>
+#include <rac/ps2_card/card.h>
+#include <rac/ps2_card/card_image.h>
+#include <rac/ps2_card/folder_card.h>
+#include <rac/ps2_card/product_dir.h>
 #include <formats/save_r1s.h>
 #include <platform/platform.h>
 
@@ -24,7 +24,7 @@ namespace {
 
 namespace fs = std::filesystem;
 namespace r1s = rac1::save_r1s;
-namespace pc = ps2_card;
+namespace pc = rac::ps2_card;
 using level_cache::Region;
 
 constexpr int kSlots = 5;  // the game's save slots, save0.bin .. save4.bin

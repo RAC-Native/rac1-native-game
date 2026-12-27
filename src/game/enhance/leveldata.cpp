@@ -1,4 +1,5 @@
 // See leveldata.h.
+#include <game/enhance/mod_state.h>
 #include <game/enhance/leveldata.h>
 
 #include <game/enhance/class_profiles.h>
@@ -634,5 +635,59 @@ void ld_registry_move(int level, const float d[3]) {
 
 // orig: (host) see leveldata.h
 uint32_t ld_shared_data(int level) { return ld_registry_has(level) ? g_reg[level]->shared : 0; }
+
+// orig: (host) see mod_state.h: the paths added to each level's registry (their points are in the session heap: the game's
+// memory), the registries themselves compared
+template <class A>
+void mod_state_paths(A& a, bool commit) {
+    const auto part = [&](std::map<int32_t, uint32_t>& added, std::vector<int32_t>& gone, int32_t& next) {
+        std::vector<std::pair<int32_t, uint32_t>> v(added.begin(), added.end());
+        a.seq(v, LD_PATH_MAX, [&](std::pair<int32_t, uint32_t>& p) {
+            a(p.first), a(p.second);
+            a.need(p.first >= 0 && p.first < static_cast<int32_t>(LD_PATH_MAX) && p.second >= SESSION_HEAP_BASE && p.second < ee_ram_size() - 0x10, "an added path");
+        });
+        a.seq(gone, LD_PATH_MAX, [&](int32_t& s) {
+            a(s);
+            a.need(s >= 0 && s < static_cast<int32_t>(LD_PATH_MAX), "a path given back");
+        });
+        a(next);
+        a.need(next >= 0 && next <= static_cast<int32_t>(LD_PATH_MAX), "the paths' next slot");
+        added = std::map<int32_t, uint32_t>(v.begin(), v.end());
+    };
+    const auto put = [&](int key, int table, const std::map<int32_t, uint32_t>& was, const std::map<int32_t, uint32_t>& now) {
+        for (const auto& [s, m] : was)
+            if (now.count(s) == 0) lvd::registry_path_released(key, s), lvd::registry_table_written(table, lvd::TW_PATH + static_cast<uint32_t>(s), 0);
+        for (const auto& [s, m] : now) {
+            const uint32_t n = std::min<uint32_t>(lwu(m), 0x1000);
+            lvd::registry_path_added(key, s, m, 0x10 + 0x10 * n), lvd::registry_table_written(table, lvd::TW_PATH + static_cast<uint32_t>(s), m);
+        }
+    };
+    a.same(g_base_mem, "the base's paths' memory");
+    std::map<int32_t, uint32_t> added = g_base_added;
+    std::vector<int32_t> gone = g_base_free;
+    int32_t next = g_base_slot;
+    part(added, gone, next);
+    if constexpr (A::reading)
+        if (commit && a.ok()) {
+            put(lvd::KEY_BASE, lvd::KEY_ENGINE, g_base_added, added);
+            g_base_added = std::move(added), g_base_free = std::move(gone), g_base_slot = next;
+        }
+    for (int l = 0; l < 32; ++l) {
+        a.same(g_reg[l] != nullptr, "a level's registry");
+        if (!a.ok()) return;
+        if (g_reg[l] == nullptr) continue;
+        Registry& R = *g_reg[l];
+        a.same(R.block, "a level's registry's place"), a.same(R.size, "a level's registry's size"), a.same(R.shared, "a level's shared data");
+        added = R.added, gone = R.free_slots, next = R.next_slot;
+        part(added, gone, next);
+        if constexpr (A::reading)
+            if (commit && a.ok()) {
+                put(l, l, R.added, added);
+                R.added = std::move(added), R.free_slots = std::move(gone), R.next_slot = next;
+            }
+    }
+}
+template void mod_state_paths(ModStateOut&, bool);
+template void mod_state_paths(ModStateIn&, bool);
 
 }  // namespace rac1

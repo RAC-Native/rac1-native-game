@@ -130,8 +130,9 @@ sudo pacman -S --needed cmake base-devel pkgconf mesa libx11 libxrandr libxinera
    ./build/rac1-native
    ```
 
-   The game must be started from the repository's root: it finds `assets/` and its other files
-   relative to the current directory (unless its data is elsewhere: [Where the data goes](#where-the-data-goes)).
+   The game finds `assets/` and its other files relative to the current directory (unless its data is
+   elsewhere: [Where the data goes](#where-the-data-goes)). Started from a folder with neither
+   `assets/` nor `data/`, it looks in the folder above its own, the repository's root.
 
 ## What the setup generates
 
@@ -553,9 +554,9 @@ hand.
    [Vulkan renderer](vulkan.md)'s shaders); a `.toolchain\` made by an older version gets it at the
    next setup.
 
-2. **Play**: double-click **`play.cmd`** in the repository's folder. (The game must start from the
-   repository's folder, where it finds `assets\`: `build\rac1-native.exe` double-clicked on its own
-   would not find them. From a terminal in that folder, `build\rac1-native.exe` works too.)
+2. **Play**: double-click **`play.cmd`** in the repository's folder. (`build\rac1-native.exe`
+   works too, double-clicked or from a terminal, without `play.cmd`'s check below: it finds the
+   repository's folder above its own. If it cannot start, a message says why.)
 
    `play.cmd` first checks that the setup is up to date (`tools/setup.py --check`, which changes
    nothing): after a new version is downloaded over this one, or when a setup did not finish, a

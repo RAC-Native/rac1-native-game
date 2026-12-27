@@ -3,6 +3,9 @@
 // of the Options help label (0x1b4b68) in the Options help box. Each row's byte is a "step" byte (two values, both the
 // row's value text, made at each lookup): cross steps it, mods_setting_changed acts and puts it back to 0.
 //
+// The rows' words, the help, the window over the mods and the confirmation of a mod with code are the engine's (rac/mods/menu.h,
+// its docs/mods-menu.md; they were here until 2026-12-25): this file is the page in the game's widgets.
+//
 // EE RAM block MOD (0xf7400..0xf8000): past the Controls page's texts (controls.cpp: up to 0xf7400), in the PS2 kernel's
 // first megabyte: nothing of the game or the runtime lives there.
 #include <game/enhance/mods_menu.h>
@@ -15,12 +18,12 @@
 #include <game/ovl/ovl_reloc.h>
 #include <runtime/kernel/mods.h>
 
+#include <rac/mods/menu.h>
+
 #include <algorithm>
-#include <cstdio>
 #include <any>
-#include <array>
-#include <cstring>
 #include <string>
+#include <string_view>
 
 namespace rac1 {
 
@@ -56,83 +59,60 @@ static_assert(TEXT_FIRST + I_COUNT <= 0x7e00, "the Mods page's text ids end wher
 constexpr uint32_t STRING_SIZE[] = {0x40, 0x80, 0x30, 0x20, 0x180};  // title, Options help, names, values, help
 static_assert(STRINGS + 0x40 + 0x80 + 0x30 * VISIBLE + 0x20 * VISIBLE + 0x180 <= 0x000f8000u, "the Mods page's texts end at 0xf8000");
 
-// per language (0x15ed88: 0 English, 2 French (in English for now, as the other pages), 3 German, 4 Spanish, 5 Italian)
-enum : int32_t { T_TITLE, T_OPTIONS_HELP, T_ON, T_OFF, T_ON_NEXT, T_OFF_NEXT, T_BROKEN, T_BY, T_VERSION, T_NEXT_START, T_BROKEN_HELP, T_NOTICE, T_SETUP, T_CODE, T_CONFIRM, T_CONFIRM_HELP, T_COUNT };
-constexpr const char* TEXTS[4][T_COUNT] = {
-    {"Mods", "The mods in the mods folder, on or off", "On", "Off", "On at restart", "Off at restart", "Not loaded", "by", "version",
-     "The change applies at the next start.", "Its mod.json could not be read.", "Mods on", "Needs setup", "Contains code.", "Sure? Cross: on",
-     "This mod contains code: a program of its own that runs on your computer, with your rights. Turn it on only if you trust "
-     "where it comes from. Cross again turns it on, anything else does not."},
-    {"Mods", "Die Mods im Ordner mods, an oder aus", "An", "Aus", "An nach Neustart", "Aus nach Neustart", "Nicht geladen", "von", "Version",
-     "Die \x83nderung gilt ab dem n\x87" "chsten Start.", "Seine mod.json ist nicht lesbar.", "Mods an", "Setup n\x9ftig", "Enth\x87lt Code.", "Sicher? Kreuz: an",
-     "Diese Mod enth\x87lt Code: ein eigenes Programm, das auf deinem Computer mit deinen Rechten l\x87uft. Schalte sie nur ein, "
-     "wenn du ihrer Herkunft vertraust. Noch einmal Kreuz schaltet sie ein, alles andere nicht."},
-    {"Mods", "Los mods de la carpeta mods, s\x94 o no", "S\x94", "No", "S\x94 al reiniciar", "No al reiniciar", "No cargado", "de", "versi\x9cn",
-     "El cambio se aplica al pr\x9cximo inicio.", "Su mod.json no se puede leer.", "Mods activos", "Falta el setup", "Contiene c\x9c" "digo.", "Seguro? Cruz: s\x94",
-     "Este mod contiene c\x9c" "digo: un programa propio que se ejecuta en tu ordenador, con tus permisos. Act\x94valo solo si conf\x94" "as "
-     "en su origen. Cruz otra vez lo activa, cualquier otra cosa no."},
-    {"Mod", "Le mod nella cartella mods, attive o no", "S\x95", "No", "S\x95 al riavvio", "No al riavvio", "Non caricata", "di", "versione",
-     "La modifica vale dal prossimo avvio.", "Il suo mod.json non si legge.", "Mod attive", "Serve il setup", "Contiene codice.", "Sicuro? Croce: s\x95",
-     "Questa mod contiene codice: un programma suo che gira sul tuo computer, con i tuoi permessi. Attivala solo se ti fidi "
-     "della sua provenienza. Croce di nuovo la attiva, altro no."},
+// orig: (none) — enhancement: the mods the page is over: mods_list()
+class PageMods final : public rac::mods::Source {
+public:
+    int count() const override { return static_cast<int>(mods_list().size()); }
+    rac::mods::Item item(int i) const override {
+        const ModInfo& m = mods_list()[static_cast<size_t>(i)];
+        // (why it is not on: what it needs of another game, else no usable build: its level's reason, else its code's)
+        const std::string& wait = !m.borrow_wait.empty() ? m.borrow_wait : !m.level_wait.empty() ? m.level_wait : m.code_wait;
+        return {m.folder, m.name, m.author, m.version, m.description, m.error, wait, m.code_error,
+                m.code, m.enabled, m.active};
+    }
+    void set_enabled(int i, bool on) override { mods_set_enabled(static_cast<size_t>(i), on); }
 };
 
-int g_top = 0;       // the first mod the window shows
-int g_confirm = -1;  // the mod with code whose turning on waits for its confirmation (cross again), -1 none
-int g_prev_sel = 0;  // the selection at the last frame (the window moves when up / down go past its ends)
-bool g_built = false;
-
-// orig: (none) — enhancement: the table of the text language now
-const char* const* texts() {
-    switch (lwu(LANGUAGE)) {
-        case 3: return TEXTS[1];
-        case 4: return TEXTS[2];
-        case 5: return TEXTS[3];
-        default: return TEXTS[0];
-    }
-}
-
 // orig: (none) — enhancement: a manifest's text in the game's font: printable ASCII only (others '?')
-std::string font_safe(const std::string& s) {
+std::string font_safe(std::string_view s) {
     std::string out;
     for (const char c : s) out += c >= 0x20 && c < 0x7f ? c : '?';
     return out;
 }
 
-int mod_count() { return static_cast<int>(mods_list().size()); }
+PageMods g_mods;
+rac::mods::Menu g_menu(g_mods, VISIBLE, &font_safe);
+bool g_built = false;
 
-// orig: (none) — enhancement: row `i`'s value (the choice, and whether it waits for the next start)
-std::string row_value(int i) {
-    if (i < 0 || i >= mod_count()) return "";
-    const ModInfo& m = mods_list()[static_cast<size_t>(i)];
-    const char* const* t = texts();
-    if (!m.error.empty()) return t[T_BROKEN];
-    if (i == g_confirm) return t[T_CONFIRM];
-    if (m.enabled && (!m.level_wait.empty() || !m.code_wait.empty())) return t[T_SETUP];  // (no usable build: its level or its code)
-    if (m.active && !m.code_error.empty()) return t[T_BROKEN];  // (its code failed to load or start)
-    if (m.enabled != m.active) return t[m.enabled ? T_ON_NEXT : T_OFF_NEXT];
-    return t[m.enabled ? T_ON : T_OFF];
+// orig: (none) — enhancement: the text language now (0x15ed88: 0 English, 2 French (in English for now, as the other pages), 3
+// German, 4 Spanish, 5 Italian)
+rac::mods::Lang lang() {
+    const int code = static_cast<int>(lwu(LANGUAGE));
+    return rac::mods::lang_of_game(code == 2 ? 0 : code);
 }
+// orig: (none) — enhancement: the engine's UTF-8 texts in the game's font. Its codes 0x80..0xa7 (movie_subtitles_to_game's table):
+// A a E e I i O o U u, each with the acute, the grave, the circumflex and the diaeresis; any other letter with a mark plain
+std::string game_text(std::string_view s) {
+    // (U+00C0..U+00DF, the second byte's low five bits; the lower case has the same marks four codes on)
+    static constexpr uint8_t kUpper[32] = {0x81, 0x80, 0x82, 0, 0x83, 0, 0, 0, 0x89, 0x88, 0x8a, 0x8b, 0x91, 0x90, 0x92, 0x93,
+                                           0, 0, 0x99, 0x98, 0x9a, 0, 0x9b, 0, 0, 0xa1, 0xa0, 0xa2, 0xa3, 0, 0, 0};
+    std::string out;
+    size_t plain = 0;  // (from here on, not written yet)
+    for (size_t i = 0; i + 1 < s.size(); ++i) {
+        if (static_cast<uint8_t>(s[i]) != 0xc3) continue;
+        const uint8_t second = static_cast<uint8_t>(s[i + 1]);
+        const uint8_t code = kUpper[second & 31];
+        if (code == 0) continue;
+        out += rac::mods::ascii(s.substr(plain, i - plain));
+        out += static_cast<char>(second < 0xa0 ? code : code + 4);
+        plain = ++i + 1;
+    }
+    return out + rac::mods::ascii(s.substr(plain));
+}
+// orig: (none) — enhancement: a word of the page's in the text language
+std::string word(rac::mods::Word w) { return game_text(rac::mods::word(w, lang())); }
 
-// orig: (none) — enhancement: the help box's text: the selected mod's description, author, version
-std::string help_text(int i) {
-    if (i < 0 || i >= mod_count()) return "";
-    const ModInfo& m = mods_list()[static_cast<size_t>(i)];
-    const char* const* t = texts();
-    if (!m.error.empty()) return font_safe(m.folder) + ": " + t[T_BROKEN_HELP];
-    if (i == g_confirm) return t[T_CONFIRM_HELP];
-    if (m.enabled && !m.level_wait.empty()) return font_safe(m.folder) + ": " + font_safe(m.level_wait);  // (the log's words)
-    if (m.enabled && !m.code_wait.empty()) return font_safe(m.folder) + ": " + font_safe(m.code_wait);
-    if (m.active && !m.code_error.empty()) return font_safe(m.folder) + ": " + font_safe(m.code_error);
-    std::string s = m.code ? std::string(t[T_CODE]) : std::string();
-    if (!m.description.empty()) s += (s.empty() ? "" : " ") + font_safe(m.description);
-    std::string who;
-    if (!m.author.empty()) who = std::string(t[T_BY]) + " " + font_safe(m.author);
-    if (!m.version.empty()) who += (who.empty() ? "" : ", ") + std::string(t[T_VERSION]) + " " + font_safe(m.version);
-    if (!who.empty()) s += (s.empty() ? "" : " (") + who + (s.empty() ? "" : ")");
-    if (m.enabled != m.active && m.level_wait.empty() && m.code_wait.empty()) s += (s.empty() ? "" : " ") + std::string(t[T_NEXT_START]);
-    return s;
-}
+int mod_count() { return g_mods.count(); }
 
 // orig: (none) — enhancement: n bytes (a multiple of 4) copied in EE RAM
 void ee_copy(uint32_t dst, uint32_t src, uint32_t n) {
@@ -144,7 +124,7 @@ void slot_replace(uint32_t page, uint32_t from, uint32_t to) {
         if (lwu(page + 0x44 + i * 4) == from) sw(page + 0x44 + i * 4, to);
 }
 
-// orig: (none) — enhancement: the widget's rows for the window from g_top (as many as the mods, ten at most)
+// orig: (none) — enhancement: the widget's rows for the window (as many as the mods, ten at most)
 void rows_write() {
     uint32_t row = ROWS;
     const int n = std::min(VISIBLE, mod_count());
@@ -162,26 +142,13 @@ void rows_write() {
     for (uint32_t i = 0; i < 0x18; i += 4) sw(row + i, 0);
 }
 
-// orig: (none) — enhancement: mod `i` switched on / off (applies at the next start)
-void row_step(int i) {
-    if (i < 0 || i >= mod_count()) return;
-    const ModInfo& m = mods_list()[static_cast<size_t>(i)];
-    if (m.code && !m.enabled && g_confirm != i) {  // (a mod with code: on only when confirmed, a second cross)
-        g_confirm = i;
-        return;
-    }
-    g_confirm = -1;
-    mods_set_enabled(static_cast<size_t>(i), !m.enabled);
-}
 }  // namespace
 
 // orig: (none) — enhancement (mods_menu.h)
 uint32_t mods_page_install(uint32_t parent) {
     g_built = false;
     if (g_advanced_disabled || mods_list().empty()) return 0;
-    g_top = 0;
-    g_prev_sel = 0;
-    g_confirm = -1;
+    g_menu.open();
     ee_copy(PAGE, CAMERA_PAGE, 0x84);
     ee_copy(TITLE, CAMERA_TITLE, 0x50);
     ee_copy(ROWS_WIDGET, CAMERA_SETTINGS, 0x50);
@@ -209,11 +176,10 @@ uint32_t mods_page_install(uint32_t parent) {
 
 // orig: (none) — the page's host side of one pause menu, as controls_menu_state
 void mods_menu_state(std::any* out, const std::any* in) {
-    using S = std::array<int, 3>;
-    if (out != nullptr) *out = S{g_top, g_confirm, g_prev_sel};
+    using S = rac::mods::Menu::State;
+    if (out != nullptr) *out = g_menu.state();
     const S* const s = in != nullptr ? std::any_cast<S>(in) : nullptr;
-    const S v = s != nullptr ? *s : S{0, -1, 0};
-    g_top = v[0], g_confirm = v[1], g_prev_sel = v[2];
+    g_menu.set_state(s != nullptr ? *s : S{});
 }
 
 // orig: (none) — enhancement (mods_menu.h)
@@ -230,21 +196,20 @@ uint32_t mods_text(int32_t id) {
     std::string s;
     int kind = 0, slot = 0;  // (the string's kind: title, Options help, name, value, help; its slot)
     if (i == I_TITLE) {
-        s = texts()[T_TITLE];
+        s = word(rac::mods::Word::kTitle);
     } else if (i == I_OPTIONS_HELP) {
-        s = texts()[T_OPTIONS_HELP];
+        s = word(rac::mods::Word::kOptionsHelp);
         kind = 1;
     } else if (i < I_VALUE) {
         slot = i - I_NAME;
-        const int m = g_top + slot;
-        if (m < mod_count()) s = font_safe(mods_list()[static_cast<size_t>(m)].name);
+        s = g_menu.name(g_menu.top() + slot);
         kind = 2;
     } else if (i < I_HELP) {
         slot = i - I_VALUE;
-        s = row_value(g_top + slot);
+        s = game_text(g_menu.value(g_menu.top() + slot, lang()));
         kind = 3;
     } else {
-        s = help_text(g_top + lw(ROWS_WIDGET + 0x38));
+        s = game_text(g_menu.help(g_menu.top() + lw(ROWS_WIDGET + 0x38), lang()));
         kind = 4;
     }
     uint32_t at = STRINGS;
@@ -258,37 +223,28 @@ uint32_t mods_text(int32_t id) {
 bool mods_setting_changed(uint32_t byte) {
     if (!g_built || byte < STEPS || byte >= STEPS + VISIBLE) return false;
     sb(byte, 0);
-    row_step(g_top + static_cast<int>(byte - STEPS));
+    g_menu.step(g_menu.top() + static_cast<int>(byte - STEPS));
     return true;
 }
 
 // orig: (none) — enhancement (mods_menu.h)
 bool mods_settings_dpad(uint32_t w, uint32_t e, uint32_t pressed) {
     if (!g_built || w != ROWS_WIDGET) return false;
-    int sel = lw(w + 0x38);
-    if ((pressed & 0x5000u) != 0) g_confirm = -1;  // (up / down: a confirmation waiting is dropped)
-    // the window moved when up / down go past its ends (the widget stops there: its rows end)
-    if ((pressed & 0x4000u) != 0 && g_prev_sel == VISIBLE - 1 && sel == VISIBLE - 1 && g_top + VISIBLE < mod_count()) {
-        ++g_top;
-        moby_sound_start(1, 0x11, lwu(w + 0x14));
-    } else if ((pressed & 0x1000u) != 0 && g_prev_sel == 0 && sel == 0 && g_top > 0) {
-        --g_top;
-        moby_sound_start(1, 0x11, lwu(w + 0x14));
-    }
-    sel = lw(w + 0x38);
-    g_prev_sel = sel;
+    const int sel = lw(w + 0x38);
+    // (up / down: a confirmation waiting is dropped, and the window moved when they go past its ends: the widget stops there)
+    if (g_menu.scroll((pressed & 0x1000u) != 0, (pressed & 0x4000u) != 0, sel)) moby_sound_start(1, 0x11, lwu(w + 0x14));
     sw(w + 0x40, static_cast<uint32_t>(sel));  // (the help label's index)
     if ((pressed & 0xa000u) == 0) return false;
     const uint32_t b = lwu(e + 4);
     if (b < STEPS || b >= STEPS + VISIBLE) return false;
-    row_step(g_top + static_cast<int>(b - STEPS));  // (left / right: two values, either way the other)
+    g_menu.step(g_menu.top() + static_cast<int>(b - STEPS));  // (left / right: two values, either way the other)
     return true;
 }
 
 // orig: (none) — enhancement (mods_menu.h)
 void mods_notice_draw() {
     if (!mods_on()) return;  // (a vanilla run: never)
-    const std::string s = std::string(texts()[T_NOTICE]) + ": " + std::to_string(mods_active().size());
+    const std::string s = game_text(rac::mods::notice(mods_active().size(), lang()));
     ee_put_text(NOTICE, s, 0x40);
     // the small font (effect texture 1, its table 0x1c3150), as the menus' buttons draw it (the GS's alpha blend and test), its
     // shadow first; at the frame's bottom left (0x13e504: the frame's height)

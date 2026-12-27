@@ -23,6 +23,12 @@
 // menu's "Game update on its own thread" is turned off) and the game's speed is 1. Close the debug menu while playing:
 // with "pause when open" it holds the frames on this machine, and so on every machine.
 #include <rac/net/chat.h>
+#if __has_include(<rac/net/screen_share.h>)
+#include <rac/net/screen_share.h>  // (the players' screens; an engine before it: not offered)
+#define RAC1_SCREEN_SHARE 1
+#else
+#define RAC1_SCREEN_SHARE 0
+#endif
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -62,6 +68,8 @@ bool net_play_active();
 // this machine's game frames go with other machines' (lockstep: co-op, or a free game's room): a change of the game's memory
 // that does not come from the players' inputs parts the worlds
 bool net_play_lockstep();
+// ... and is in its steps now (not a newcomer waiting for the state, nor a host waiting for its first guest)
+bool net_play_stepping();
 // such a change asked by a debug tool (docs/multi-hero-n.md 25): made by the host at a tick where every guest is then given
 // its state again; a guest's is refused. false: no such play, the caller makes it itself. `f` runs on the game's thread
 bool net_play_change(std::function<void()> f);
@@ -109,6 +117,7 @@ enum class NetWord : uint8_t {
     kRemovedAtStart,  // the host removed this machine at the start (not on its level)
     kSessionEnded,    // the session ended; the game goes on offline
     kRemovedPlayer,   // the host: a joining player removed (arg: its level)
+    kRemovedVersion,  // the host, on a level mod's level: a player removed, its version cannot play there
     kFailed,          // joining failed (message: the detail)
     kModeChanged,     // the host opens its game again in another mode (arg: 1 together, 2 free); this machine joins again
 };
@@ -129,8 +138,10 @@ struct NetPlayStatus {
     uint8_t room = 0;          // free: this machine's room (14), 0 alone
     uint64_t trip = 0;
     int destination = 0, accepted = 0, voters = 0;
+    uint32_t destination_mod = 0;  // (the level mod's level there: level_slots.h; 0 the game's own)
     bool coop_own = false;     // Co-op over the network: each player's pause menu and Vendor its own (the session as a room)
     uint64_t pages_moved = 0;  // the state transfer's pages
+    bool arriving = false;     // Shared, alone on a planet it has just come to: its room is made in a moment (room_step)
     bool playing = false;      // the lockstep made (tick valid)
     uint32_t tick = 0;
     uint64_t frames = 0, stalls = 0, desyncs = 0;
@@ -169,6 +180,15 @@ std::string net_play_chat_archive_state();
 bool net_play_chat_session(rac::net::Session* session, const void* owner, rac::net::Session* (*probe)());
 bool net_play_chat_event(const rac::net::SessionEvent& e);  // true: it was the chat's own
 void net_play_chat_update(uint64_t now_us);
+#if RAC1_SCREEN_SHARE
+// the players' screens (mp_screens.h; engine rac/net/screen_share.h): as long as the chat, with its session
+struct ScreensNow;
+ScreensNow net_play_screens();
+void net_play_screen_offer(bool on);
+void net_play_screen_watch(uint8_t member, bool on);
+bool net_play_screen_watching(uint8_t member);
+rac::net::ScreenFeed& net_play_screen_feed();  // (any thread; it stays from session to session)
+#endif
 // a typed chat line that starts with "/" (chat_commands.h): run as a command here and, for the lockstep ones, on every machine of this
 // machine's world at one tick. True: it was a command (answered or done: not said to the others). Main thread, no lock held
 bool net_play_chat_command(const std::string& text);

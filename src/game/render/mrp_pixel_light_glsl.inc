@@ -20,13 +20,3 @@
     "    full = min(full * vTint / 255.0, 1.0);\n"                                                                                        \
     "    nokey = min(nokey * vTint / 255.0, 1.0);\n"                                                                                      \
     "}\n"
-
-// The world's (tfrags, ties, shrubs), after sh_prepare: the normal between the vertices in place of the triangle's, for the sun's
-// term, the point lights and the materials. The colour of the vertices stays as the game made it, its key light's term apart:
-// sh_apply takes that off as it is in the interpolated colour (sh_ng) and puts it back made on the pixel (sh_n)
-#define RAC1_WORLD_PIXEL_FS \
-    "void px_world() {\n"                                                             \
-    "    sh_ng = dot(vShNormal, vShNormal) > 1e-6 ? vShNormalG : sh_n;\n"             \
-    "    sh_nk = dot(vShNormal, vShNormal) > 1e-6 ? normalize(vShNormal) : sh_n;\n"  \
-    "    if (uShOn != 0) sh_n = model_normal(vShNormal, sh_n);\n"                     \
-    "}\n"

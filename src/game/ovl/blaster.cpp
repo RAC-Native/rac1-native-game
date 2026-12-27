@@ -8,6 +8,7 @@
 // (5 + upgrade bounces) and leaves a trail of 16 glows (type 0x48) behind its head glow, sparks
 // (type 0x1b) where it hits; 0x2cbcc0 ends it. The hand's pvars: +0 the fire timer, +4 the
 // lock-on timer, +0x10 the light slot, +0x14 the light's frames.
+#include <game/ovl/hit_hook.h>
 #include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
@@ -502,16 +503,21 @@ uint32_t blaster_bolt_spawn(uint32_t from, uint32_t pos, uint32_t target, float 
 // under pi / 20, the camera and `pos` seeing it (no hit, flags 6, ignoring `m`): its pitch set,
 // its yaw too within 10 degrees. Returns the target (0: none). A blocked line ends the search.
 // orig: 0x002b46a8
-uint32_t blaster_auto_aim(uint32_t m, uint32_t pos, uint32_t yaw, uint32_t pitch) {
+// `rivals`: a duel's other heroes only.
+uint32_t blaster_auto_aim(uint32_t m, uint32_t pos, uint32_t yaw, uint32_t pitch, bool rivals) {
     const uint32_t f = ee_stack_alloc(0x30);  // the original's frame (its records go by address)
     const uint32_t from = f, at = f + 0x10, line = f + 0x20;
     uint32_t best = 0;
     float near = 20.0f;
     V(from) = V(pos);
-    for (uint32_t t = lwu(OV(0x0015ffe4)); t != 0; t = moby_next(t)) {
-        if (static_cast<int8_t>(lbu(t + 0x20)) < 0) continue;
-        aim_point(at, t);
-        if ((lhu(t + 0x34) & 0x1000) == 0) continue;
+    uint32_t t = rivals ? 0 : lwu(OV(0x0015ffe4));
+    for (uint32_t other = 0;; t = t != 0 ? moby_next(t) : 0) {
+        const bool rival = t == 0;  // (the list's end: then a duel's other heroes, hit_hook.h. A level shot passes over their heads)
+        if (rival && other == g_hit_heroes.count) break;
+        const uint32_t o = rival ? g_hit_heroes.moby[other++] : t;
+        if (static_cast<int8_t>(lbu(o + 0x20)) < 0) continue;
+        aim_point(at, o);
+        if (!rival && (lhu(o + 0x34) & 0x1000) == 0) continue;
         const float ty = atan2_f(lwc1(at) - lwc1(from), lwc1(at + 4) - lwc1(from + 4));
         const float tp = atan2_f(vec2_distance(V(from), V(at)), lwc1(at + 8) - lwc1(from + 8));
         const float off = angle_dist(lwc1(yaw), ty);
@@ -522,7 +528,7 @@ uint32_t blaster_auto_aim(uint32_t m, uint32_t pos, uint32_t yaw, uint32_t pitch
         float ang = asin_f(fpu_div(vec3_distance(V(line), V(at)), d + d));
         ang = ang + ang;
         if (u2f(0x3e20d97cu) < ang) {
-            const uint32_t w = moby_pvar_word0(t);
+            const uint32_t w = moby_pvar_word0(o);
             if (w != 0) {
                 const float size = int_to_float(lbu(w + 0xa)) * 0.125f;
                 const float a = asin_f(fpu_div(size, d));
@@ -540,7 +546,7 @@ uint32_t blaster_auto_aim(uint32_t m, uint32_t pos, uint32_t yaw, uint32_t pitch
         near = d;
         swc1(pitch, -tp);
         if (off < u2f(0x3e32b8c2u)) swc1(yaw, ty);
-        best = t;
+        best = o;
     }
     ee_stack_free(0x30);
     return best;
@@ -613,6 +619,9 @@ void blaster_update(uint32_t m) {
             pitch_r = lwc1(OV(0x0017acf4));
         }
         target = blaster_auto_aim(m, muzzle, yaw_s, pitch_s);
+    } else if (g_hit_heroes.count != 0 && (lhu(hero_view().moby + 0x34) & 1u) == 0) {
+        // (a duel: standing, the original aims at nobody and shoots level, over another hero's head)
+        target = blaster_auto_aim(m, muzzle, yaw_s, pitch_s, true);
     }
     if (target != 0 && lh(pv + 4) == 0 && sub_00233e98(-1) != 0) {  // the lock-on reticle
         const uint32_t w = moby_pvar_word0(target);

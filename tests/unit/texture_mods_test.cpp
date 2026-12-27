@@ -27,6 +27,7 @@ std::filesystem::path mods_dir() { return {}; }
 std::vector<std::pair<std::string, std::filesystem::path>> mods_files(const char* sub) {
     return std::string(sub) == "textures" ? g_files : std::vector<std::pair<std::string, std::filesystem::path>>{};
 }
+std::vector<BorrowedTexture> mods_borrowed_textures() { return {}; }
 }  // namespace rac1
 
 int main() {

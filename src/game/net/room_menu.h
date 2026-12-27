@@ -8,8 +8,13 @@
 namespace rac1::mp {
 
 constexpr uint16_t kTripOffer = 0x107, kTripVote = 0x108;
+// a flight to a level mod's level, or from one to its base level: the planet's number alone does not name these. id as kTripOffer's
+// (the hero << 16 | the base level); value: the planet left (8 bits), then the voters (24 bits, the lead's), then the level's number
+// (level_slots_current_key, 0 the game's own). In Co-op only while every machine has the rule "mod-state" (session_fix.h)
+constexpr uint16_t kTripLevelOffer = 0x109;
 constexpr int kSessionSlots = -1;
 constexpr int kShipMap = 0xe;
+constexpr int kVendorScreens = -2, kVendorPda = -3;  // the Vendor's screens (game mode 5): a Vendor's, the PDA's
 constexpr uint16_t kMenuAction = 0x103;  // (0x100 .. 0x102 are free_vendor.h's and net_play.cpp's; net_play_room_action's kind: a word the menu changed; room_menu_apply)
 
 // The menu of player `player` (this machine's) asked for; opened by the next room_menu_frame. False: not here (no such mode).
@@ -19,6 +24,9 @@ bool room_menu_open(int player, int32_t screen = 0);
 bool room_menu_on();
 bool room_menu_ready();  // open, or its first pad is here: the next room_menu_frame runs it
 bool room_menu_in();     // its copy of the memory in place now (between room_menu_frame and _frame_end)
+bool room_vendor_in();   // the same, and it is the Vendor's screens: the frame is theirs, not a menu's
+// a kVendorAction of player `player` was done at the room's tick: the open Vendor shows the game's values again
+void room_vendor_answer(int player);
 // dropped, what it changed with it (a scene, the room's end)
 void room_menu_drop(const char* why);
 // this machine's pad for the menu, once a game frame (before the packet is made idle for the world)

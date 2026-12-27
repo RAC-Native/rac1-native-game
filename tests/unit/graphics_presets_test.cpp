@@ -45,5 +45,12 @@ int main() {
     v[S_DYN_SHADOWS] = 1;
     presets_fill_missing(v, false, false, true);
     CHECK(v[S_PIXEL_LIGHT] == 0 && v[S_DYN_SHADOWS] == 1 && preset_of(v) == PRESET_COUNT);
+    // Reactive Water is in no preset: on or off, the preset's name stays
+    for (p = 0; p < PRESET_COUNT; ++p) {
+        int r[S_COUNT] = {};
+        for (size_t i = 0; i < PRESET_ROW_COUNT; ++i) r[PRESET_ROWS[i]] = PRESETS[p][i];
+        r[S_REACTIVE_WATER] = 1;
+        CHECK(preset_of(r) == p);
+    }
     return 0;
 }
