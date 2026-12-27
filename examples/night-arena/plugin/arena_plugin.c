@@ -5014,6 +5014,13 @@ static void test(void* user, const char* text, uint64_t frame) {
         if (frame % 30 == 0 && api->health() > 0 && api->health() < 4) set_health(4);
         if (frame == 100 && ch >= 0 && ch < N_CHALLENGES && CHALLENGES[ch].escape != NULL) item_give(BOOTS_ITEM);
         if (frame == test_start(text) && ch >= 0 && ch < N_CHALLENGES) challenge_start(ch);
+        static uint64_t again_at;  /* (arena_ch<N>r: the challenge once more two seconds after its result) */
+        if (strchr(text + 8, 'r') != NULL && s.mode == RESULT) again_at = frame + 120;
+        if (again_at != 0 && frame == again_at) {
+            again_at = 0;
+            api->log("test: the challenge once more");
+            challenge_start(ch);
+        }
         if (strchr(text + 8, 'z') != NULL && s.mode == FIGHT && s.rule.obj == OBJ_ZONE && frame % 30 == 0) {
             const float at[3] = {zone.p[0], zone.p[1], nav.floor_z + 0.5f};  /* (arena_ch<N>z: Ratchet kept in the zone) */
             hero_move(at, 1.5708f);
