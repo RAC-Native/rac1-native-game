@@ -30,6 +30,7 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace rac1 {
@@ -484,6 +485,27 @@ std::string level_slots_id_of_key(uint32_t key) {
     for (const ModInfo* m : mods_levels())
         if (key_of(m->level_id) == key) return m->level_id;
     return "";
+}
+
+// orig: (none) — enhancement (level_slots.h)
+uint32_t level_slots_list_take() {
+    const int slot = rows_on() ? std::exchange(g_s.row_sel, -1) : -1;
+    const ModInfo* m = slot_mod(slot);
+    return m != nullptr && lw(MENU_PLANET) == m->level_base ? key_of(m->level_id) : 0;
+}
+
+// orig: (none) — enhancement (level_slots.h)
+bool level_slots_key_on(uint32_t key, int32_t base) {
+    const ModInfo* m = mods_level_by_id(level_slots_id_of_key(key));
+    return m != nullptr && m->level_base == base;
+}
+
+// orig: (none) — enhancement (level_slots.h)
+std::string level_slots_name_of_key(uint32_t key) {
+    const ModInfo* m = mods_level_by_id(level_slots_id_of_key(key));
+    if (m == nullptr) return "";
+    const uint32_t lang = lwu(0x0015ed88);
+    return names(m->level_slot).names[lang < 6 ? lang : 0];
 }
 
 // orig: (none) — enhancement (level_slots.h)

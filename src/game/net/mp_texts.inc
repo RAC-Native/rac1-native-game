@@ -160,6 +160,10 @@ RAC1_MP_TXT(kCmdReloaded, "%s reloaded the planet", "%s a rechargé la planète"
 RAC1_MP_TXT(kCmdHelpDuel, "fight the others here, or stop", "affronter les autres, ou arrêter", "gegen die anderen, oder Ende", "luchar con los demás, o parar", "sfida gli altri qui, o smetti")
 RAC1_MP_TXT(kCmdNoRival, "Nobody here to duel now", "Personne à affronter ici", "Hier ist gerade kein Gegner", "No hay rival aquí ahora", "Nessuno da sfidare qui, ora")
 RAC1_MP_TXT(kCmdOldRival, "A player's version has no duels", "La version d'un joueur n'a pas de duels", "Die Version eines Spielers kennt keine Duelle", "La versión de un jugador no tiene duelos", "La versione di un giocatore non ha i duelli")
+// a flight asked on the ship's map that does not leave
+RAC1_MP_TXT(kTripOff, "The flight was called off", "Le vol est annulé", "Der Flug wurde abgesagt", "El vuelo se ha cancelado", "Il volo è stato annullato")
+RAC1_MP_TXT(kTripOldVersion, "A player's version cannot fly there", "La version d'un joueur ne peut pas y aller", "Die Version eines Spielers kann nicht dorthin", "La versión de un jugador no puede ir allí", "La versione di un giocatore non può andarci")
+RAC1_MP_TXT(kTripNoMod, "That level's mod is not on here", "Le mod de ce niveau n'est pas activé ici", "Der Mod dieses Levels ist hier nicht an", "El mod de ese nivel no está activado aquí", "La mod di quel livello qui non è attiva")
 // the on-screen keyboard
 RAC1_MP_TXT(kKeysCode, "Code", "Code", "Code", "Codigo", "Codice")
 RAC1_MP_TXT(kKeysAddress, "Address", "Adresse", "Adresse", "Direccion", "Indirizzo")
