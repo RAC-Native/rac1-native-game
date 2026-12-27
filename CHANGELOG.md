@@ -42,6 +42,8 @@ What changed in each release. Releases are source only: you build the game with 
 - **The mouse works in your own pause menu, map and Vendor online**, as it does alone.
 - **The Vendor opens only for the player who uses it**, as the pause menu does, and the others play on. The PDA too. They are the
   game's own screens, over the world that goes on; the Vendor says nothing and a new weapon's demo is not shown.
+- **Joining a running game** no longer puts the players out of step for a moment. A Wii U that joins a PC is sent much less, too: the host
+  no longer sends its own copy of the level's textures, which each machine reads from its disc.
 - **Who arrives on a planet where someone already is starts at the planet's own starting point, with full health**: before, it took the
   other player's place and health. With a player of 0.9.x in the game, the arrival is as in 0.9.x.
 
