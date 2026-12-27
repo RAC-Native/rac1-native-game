@@ -78,8 +78,9 @@ inline uint64_t min_words(uint64_t a, uint64_t b) {  // pminw on two doublewords
     return l | static_cast<uint64_t>(h) << 32;
 }
 
+template <class Registers>
 struct Pass {
-    vu0l::Vu u;
+    Registers u;
     Spr spr;
     uint32_t pkt = 0, sp = 0;
     Qw tpl[6];  // TEMPLATES (t2 .. t7)
@@ -91,7 +92,7 @@ struct Pass {
     uint32_t n_bb = 0, n_clip = 0, n_faded = 0;
     // (host: the draws chained for the first program - the opaque and the faded instances, not the clipped ones' - noted for the
     // MRP, world_chained.h)
-    const bool noting = world_chained_noting();
+    const bool noting = vu0l::usable() && world_chained_noting();
     bool first_program = true;
     uint32_t fade_data = 0;
 
@@ -146,7 +147,8 @@ struct Pass {
 };
 
 // orig: 0x00286f10 (its start)
-void Pass::setup() {
+template <class Registers>
+void Pass<Registers>::setup() {
     for (uint32_t a = 0x3fa8; a < 0x4000; a += 8) spr.set64(SPR + a, 0);  // (the s registers' save: zeros here, the port's)
     inst = lwu(OV(0x0016049cu));
     spr.set32(CLASSES, lwu(OV(0x0016048cu)));
@@ -178,6 +180,7 @@ void Pass::setup() {
     ram_load_vf(u, VIEW1, view + 0x10);
     ram_load_vf(u, VIEW2, view + 0x20);
     for (int i = 0; i < 4; ++i) ram_load_vf(u, WORLD0 + i, view + 0x80 + 0x10 * static_cast<uint32_t>(i));
+    u.interlock();
     u.mulbc(CAM, 0, u.lane(1, 0), vu0l::W);
     const uint32_t frustum = OV(0x0016ca40u);
     ram_load_vf(u, 18, frustum + 0x220);
@@ -209,7 +212,8 @@ void Pass::setup() {
 
 // orig: (helper) 0x287618 .. 0x287794 -- the shrubs' sway (as the ties', 0x296a4c: the matrix vf1 .. vf3 sheared by two sines of
 // the clock and the instance's address, within the wind's reach; `flag` bit 1 the stronger one), the scratchpad's WIND / SINES
-void Pass::sway(uint32_t flag, uint32_t matrix) {
+template <class Registers>
+void Pass<Registers>::sway(uint32_t flag, uint32_t matrix) {
     spr.load_vf(u, 9, WIND + 0x10);
     spr.load_vf(u, 8, WIND);
     const uint32_t clock = spr.u32(WIND + 0x20);
@@ -219,7 +223,7 @@ void Pass::sway(uint32_t flag, uint32_t matrix) {
     u.addabc(12, u.lane(12, 1), vu0l::X);
     u.maddbc(12, 11, u.lane(12, 2), vu0l::X);
     u.subbc_flags(9, u.lane(12, 0), vu0l::Y);
-    const bool beyond = (u.mac & 0x40u) != 0;
+    const bool beyond = (u.macflags() & 0x40u) != 0;
     u.mulbc(12, 12, u.lane(9, 2), vu0l::X);
     u.subbc(12, 0, u.lane(12, 0), vu0l::W);
     if (beyond) return;
@@ -263,7 +267,8 @@ void Pass::sway(uint32_t flag, uint32_t matrix) {
 
 // orig: (helper) 0x28750c .. 0x287564 / 0x288290 .. 0x2882e8 -- the matrix vf1 .. vf4 (rows scaled, translation relative to the
 // camera) into the view: the rows by the view's rotation (+ vf31 x vf0.x: 0, the routine's form), the translation by the whole
-void Pass::matrix_into_view() {
+template <class Registers>
+void Pass<Registers>::matrix_into_view() {
     u.transform(1, WORLD0, WORLD0 + 1, WORLD0 + 2, WORLD0 + 3, 1, u.lane(0, 0));
     u.mulbc(4, 4, u.lane(CAM, 3), vu0l::XYZ);
     u.transform(2, WORLD0, WORLD0 + 1, WORLD0 + 2, WORLD0 + 3, 2, u.lane(0, 0));
@@ -274,7 +279,8 @@ void Pass::matrix_into_view() {
 // orig: (helper) 0x287364 .. 0x2875c4 -- an instance inside the view (table index `index`): its fade (from its
 // depth, vf3 / vf5 as 4096ths, against the class's fade data, `faded_flag` its record's +0x17) - a billboard (queued, nothing
 // drawn here), opaque or faded (queued with its packet address) -, then its matrix into the packet
-void Pass::inside(uint32_t index, uint32_t faded_flag) {
+template <class Registers>
+void Pass<Registers>::inside(uint32_t index, uint32_t faded_flag) {
     // (v1 / v0 / a2 below: the original's doublewords, as it computes them)
     uint64_t v1 = vf_lo(3);
     v1_hi = vf_hi(3);
@@ -367,7 +373,8 @@ void Pass::inside(uint32_t index, uint32_t faded_flag) {
 }
 
 // orig: (helper) 0x287234 .. 0x287614 -- a batch of bounds tested (as the ties': 0x2962d4)
-void Pass::records(uint32_t end) {
+template <class Registers>
+void Pass<Registers>::records(uint32_t end) {
     const uint32_t limit = spr.u32(LOD_LIMIT);
     for (uint32_t r = BOUNDS - 0x20;;) {
         const uint32_t lod_word = spr.u32(r + 0x30);
@@ -445,7 +452,8 @@ void Pass::records(uint32_t end) {
 // << 20 | packet address >> 4) chained, for each of its LOD packets: the packet's REF and unpack, then groups of up to 5 instances
 // (a REF of the instance's matrix: its colours' address, and its colours' unpack, the two quadwords in the order `faded_layout`
 // says), each group ended by the template's MSCAL; the alternating fields (TOGGLE_A .. C) flipped
-void Pass::chain(uint32_t list, uint32_t count, bool faded_layout) {
+template <class Registers>
+void Pass<Registers>::chain(uint32_t list, uint32_t count, bool faded_layout) {
     uint32_t a3 = spr.u32(TOGGLE_A), t0 = spr.u32(TOGGLE_B), t1 = spr.u32(TOGGLE_C);
     const uint32_t lods = cls + 0x40, end = lods + (static_cast<uint32_t>(lhu(cls + 0x28)) << 3);
     const bool note = noting && first_program;
@@ -514,7 +522,8 @@ void Pass::chain(uint32_t list, uint32_t count, bool faded_layout) {
 }
 
 // orig: (helper) 0x287174 .. 0x287a00 -- the classes: their instances tested, drawn or queued, the opaque ones chained
-void Pass::classes() {
+template <class Registers>
+void Pass<Registers>::classes() {
     for (;;) {
         const uint32_t left = spr.u32(CLASSES), next = spr.u32(CLASS_NEXT);
         if (left == class_index) return;
@@ -583,7 +592,8 @@ void Pass::classes() {
 
 // orig: (helper) 0x287c04 .. 0x28800c -- the billboards: a second program; the fully faded ones (fade bit 0x80) then the others
 // (bits 0x7f), each instance a quad facing the camera (the class's corners at its fade data, scaled; SPR CORNERS), projected here
-void Pass::billboards() {
+template <class Registers>
+void Pass<Registers>::billboards() {
     end_tag();
     flush();
     reserve_tag(TAG_BB);
@@ -688,7 +698,8 @@ void Pass::billboards() {
 
 // orig: (helper) 0x288010 .. 0x2884cc -- the instances to clip: a third program; class by class a NEXT over their matrices (by the
 // clip matrix), then their chain
-void Pass::clipped() {
+template <class Registers>
+void Pass<Registers>::clipped() {
     first_program = false;
     reserve_tag(TAG_CLIP);
     if ((sp & 0x7ffu) != 0) flush();
@@ -757,7 +768,8 @@ void Pass::clipped() {
 
 // orig: (helper) 0x2884f0 .. 0x288654 -- the chain's last part out, the relight list's end, the classes' tags and the three
 // programs' tags made NEXT tags (each to the next part)
-void Pass::finish() {
+template <class Registers>
+void Pass<Registers>::finish() {
     const uint32_t used = sp & 0x7ffu;
     if (used != 0) dma_from_spr(pkt - used, sp - used, used >> 4);
     spr.set16(spr.u32(RELIGHT_END), 0xffff);
@@ -784,29 +796,28 @@ void Pass::finish() {
 
 // orig: 0x00286f10
 bool shrub_cull() {
-    if (!vu0l::usable()) return false;
-    Pass p;
-    p.u.load();
-    p.setup();
-    p.classes();
-    // 0x287a04: the opaque program's part end, then the faded instances, class by class
-    p.copy_packet(OV(0x001c2bb0u), 3);
-    p.load_templates();
-    {
-        uint32_t list = FADED;
-        for (uint32_t c = 0; c < p.spr.u32(CLASSES); ++c) {
-            const uint32_t n = p.spr.u16(COUNTS_FADED + 2 * c);
-            if (n == 0) continue;
-            p.cls = lwu(OV(0x001bc030u) + 4 * c);
-            p.chain(list, n, true);
-            list += n << 2;
+    prepare_view(!vu0l::usable());
+    run_pass<Pass>([](auto& p) {
+        p.setup();
+        p.classes();
+        // 0x287a04: the opaque program's part end, then the faded instances, class by class
+        p.copy_packet(OV(0x001c2bb0u), 3);
+        p.load_templates();
+        {
+            uint32_t list = FADED;
+            for (uint32_t c = 0; c < p.spr.u32(CLASSES); ++c) {
+                const uint32_t n = p.spr.u16(COUNTS_FADED + 2 * c);
+                if (n == 0) continue;
+                p.cls = lwu(OV(0x001bc030u) + 4 * c);
+                p.chain(list, n, true);
+                list += n << 2;
+            }
         }
-    }
-    p.billboards();
-    p.clipped();
-    p.finish();
-    p.u.store();
-    if (p.noting) world_chained_done();
+        p.billboards();
+        p.clipped();
+        p.finish();
+        if (p.noting) world_chained_done();
+    });
     return true;
 }
 

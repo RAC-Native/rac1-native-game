@@ -7,6 +7,7 @@
 #define RAC1_GAME_OVL_WORLD_CULL_HAND_H
 
 #include <game/camera/cameras.h>
+#include <game/camera/cameras_state.h>
 #include <game/ovl/ee_regs.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/vu0_local.h>
@@ -111,6 +112,27 @@ inline void dma_from_spr(uint32_t madr, uint32_t sadr, uint32_t qwc) {
 inline uint32_t flush_packets(uint32_t sp, uint32_t pkt, uint32_t used, uint32_t half) {
     dma_from_spr(pkt - used, sp - used, used >> 4);
     return (sp - used) ^ half;
+}
+
+// The fallback paths lent the camera position to EE memory for the rest of the frame.
+// Keep the same memory image even though these passes can read the view directly.
+inline void prepare_view(bool needs_ee_position) {
+    if (needs_ee_position && cameras_state_native()) (void)camera_view().position.ee_addr();
+}
+
+// Choose once per pass so the vertex loops have no runtime flag-mode test.
+template <template <class> class Pass, class Run>
+void run_pass(Run run) {
+    auto execute = [&]<class Registers>() {
+        Pass<Registers> pass;
+        pass.u.load();
+        run(pass);
+        pass.u.store();
+    };
+#if !defined(RAC1_VU0_EXACT)
+    if (vu0nf::detail::g_on) return execute.template operator()<vu0l::Vu>();
+#endif
+    execute.template operator()<vu0l::VuF>();
 }
 
 // orig: (host) the rewritten culls and lighting (true: done; false: not usable now, the caller runs the transliteration)

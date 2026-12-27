@@ -76,13 +76,14 @@ inline uint64_t min_words(uint64_t a, uint64_t b) {
     return l | static_cast<uint64_t>(h) << 32;
 }
 
+template <class Registers>
 struct Pass {
-    vu0l::Vu u;
+    Registers u;
     Spr spr;
     uint32_t pkt = 0;     // the frame packet's cursor (RAM)
     uint32_t sp = 0;      // the packet buffer's cursor (scratchpad)
     uint32_t parity = 0;  // the instances' alternating ITOP halves (0 / 0x40)
-    const bool noting = world_chained_noting();  // (host: the draws chained here noted for the MRP, world_chained.h)
+    const bool noting = vu0l::usable() && world_chained_noting();  // (host: the draws chained here noted for the MRP, world_chained.h)
     Qw tpl[8];            // the chain's templates (TEMPLATES)
     // the original's registers' upper halves that reach the VU0 (see the file's comment)
     uint64_t v0_hi = 0, v1_hi = 0, a0_hi = 0, t3_hi = 0;
@@ -152,7 +153,8 @@ struct Pass {
 };
 
 // orig: 0x00295fa0 (its start) -- the scratchpad's state, the VU0 registers, the templates, the program's start
-void Pass::setup() {
+template <class Registers>
+void Pass<Registers>::setup() {
     for (uint32_t a = 0x3fa8; a < 0x4000; a += 8) spr.set64(SPR + a, 0);  // (the s registers' save: zeros here, the port's)
     spr.set32(CLASSES_LEFT, lwu(OV(0x00160fbcu)));
     spr.set32(CLASS_NEXT, OV(0x001c5800u));
@@ -180,6 +182,7 @@ void Pass::setup() {
     ram_load_vf(u, VIEW2, view + 0x20);
     for (int i = 0; i < 4; ++i) ram_load_vf(u, WORLD0 + i, view + 0x80 + 0x10 * static_cast<uint32_t>(i));
     for (int i = 0; i < 4; ++i) ram_load_vf(u, CLIP0 + i, view + 0x100 + 0x10 * static_cast<uint32_t>(i));
+    u.interlock();
     u.mulbc(CAM, 0, u.lane(1, 0), vu0l::W);
     const uint32_t frustum = OV(0x0016ca40u);
     ram_load_vf(u, 18, frustum + 0x220);
@@ -201,7 +204,8 @@ void Pass::setup() {
 
 // orig: (helper) 0x2962d4 .. 0x2965f8 -- an instance's record tested against the view (see the tfrag cull's test): visible, its
 // view vector kept in the record and its packet bytes reserved. Returns false when the instance is dropped.
-bool Pass::test(uint32_t rec) {
+template <class Registers>
+bool Pass<Registers>::test(uint32_t rec) {
     const uint32_t group = spr.u8(rec + 0x19), mask = spr.u8(rec + 0x18);
     u.sub(2, 1, CAM, vu0l::XYZ);
     u.addbc(3, 0, u.lane(1, 3), vu0l::X);
@@ -239,7 +243,8 @@ bool Pass::test(uint32_t rec) {
 // orig: (helper) 0x296404 .. 0x2965f8 -- an instance on a plane: its class's box (8 corners at +0xa0) by its matrix and the clip
 // matrix, clip-tested as they are and scaled by the guard band (vf21). Outside one plane: dropped; else kept, with whether it
 // fits the guard band.
-bool Pass::clip_test(uint32_t rec) {
+template <class Registers>
+bool Pass<Registers>::clip_test(uint32_t rec) {
     const uint32_t m = spr.u32(rec + 0x10);
     u.mulbc(9, 1, u.lane(0, 3), vu0l::XYZW);
     ram_load_vf(u, 4, m + 0x30);
@@ -314,7 +319,8 @@ bool Pass::clip_test(uint32_t rec) {
 // orig: (helper) 0x296a4c .. 0x296bd8 -- a swaying class's matrix (vf1 .. vf3, the translation vf4 relative to the camera): within
 // the wind's reach (wind.y against the squared distance), the matrix sheared by two sines of the clock and the instance's address
 // (the table at SINES), weaker with distance; `flag` bit 1: the stronger sway. vf12 kept.
-void Pass::sway(uint32_t flag, uint32_t matrix) {
+template <class Registers>
+void Pass<Registers>::sway(uint32_t flag, uint32_t matrix) {
     spr.load_vf(u, 9, WIND + 0x10);
     spr.load_vf(u, 8, WIND);
     spr.store_vf(u, 12, SAVED_VF12);
@@ -325,7 +331,7 @@ void Pass::sway(uint32_t flag, uint32_t matrix) {
     u.addabc(12, u.lane(12, 1), vu0l::X);
     u.maddbc(12, 11, u.lane(12, 2), vu0l::X);  // the squared distance
     u.subbc_flags(9, u.lane(12, 0), vu0l::Y);
-    const bool beyond = (u.mac & 0x40u) != 0;  // (the MAC flag's y sign: wind.y - d² < 0)
+    const bool beyond = (u.macflags() & 0x40u) != 0;  // (the MAC flag's y sign: wind.y - d² < 0)
     u.mulbc(12, 12, u.lane(9, 2), vu0l::X);
     u.subbc(12, 0, u.lane(12, 0), vu0l::W);    // the falloff
     if (!beyond) {
@@ -373,7 +379,8 @@ void Pass::sway(uint32_t flag, uint32_t matrix) {
 
 // orig: (helper) 0x296888 .. 0x29691c -- a visible instance's matrix (RAM `matrix`) scaled, swayed when its class asks, into the
 // view and written with its morph (already at sp + 0x40 / + 0x50) as its 0x60 bytes of the packet
-void Pass::matrix_into_view(uint32_t matrix) {
+template <class Registers>
+void Pass<Registers>::matrix_into_view(uint32_t matrix) {
     ram_load_vf(u, 4, matrix + 0x30);
     ram_load_vf(u, 1, matrix + 0x0);
     ram_load_vf(u, 2, matrix + 0x10);
@@ -400,7 +407,8 @@ void Pass::matrix_into_view(uint32_t matrix) {
 
 // orig: (helper) 0x2969ec .. 0x296a48 -- an instance to be clipped: its packet bytes kept (its matrix comes later), a record of it
 // queued at CLIPPED (its packet address, its matrix with the sway flag, its LOD's packets, their count and the class's data base)
-void Pass::clipped_record(uint32_t rec, uint32_t matrix, uint32_t packets, uint32_t n) {
+template <class Registers>
+void Pass<Registers>::clipped_record(uint32_t rec, uint32_t matrix, uint32_t packets, uint32_t n) {
     uint32_t at = spr.u32(CLIPPED_END);
     if (at != CLIPPED_FULL) {
         spr.set32(at + 0x0, spr.u32(rec + 0xc));
@@ -416,7 +424,8 @@ void Pass::clipped_record(uint32_t rec, uint32_t matrix, uint32_t packets, uint3
 // orig: (helper) 0x296624 .. 0x2969e8 -- a visible instance (its view vector in vf1): its relighting, its LOD from its depth
 // against the class's distances (vf16) - the near LOD, a morph from it to the middle one, a morph from the middle one to the far
 // one, or the far one -, its nearest depth, its list, its morph's quadwords, then its matrix or its clipped record
-void Pass::lod_and_matrix(uint32_t rec, uint32_t matrix) {
+template <class Registers>
+void Pass<Registers>::lod_and_matrix(uint32_t rec, uint32_t matrix) {
     note_tie(((spr.u32(BATCH_SRC) + (rec & 0xfffu)) - spr.u32(TABLE)) >> 5);
     u.subbc(2, CLASS_LODS, u.lane(1, 1), vu0l::XYZ);  // the distances' margins
     const uint32_t lights = spr.u8(rec + 0x1b), light_set = spr.u16(rec + 0x1e);
@@ -504,7 +513,8 @@ void Pass::lod_and_matrix(uint32_t rec, uint32_t matrix) {
 // orig: (helper) 0x296c94 .. 0x296dcc / 0x297148 .. 0x2972bc -- a LOD packet's header in the chain: a REF of its first quadword,
 // a REF of each of its parts (offsets at data + 0x10, from the class's data base), its texture's unpack, its second unpack (the
 // clipping program's: `extra`), its colours, a FLUSH, its two vertex unpacks. Returns the next packet's data.
-uint32_t Pass::packet_header(uint32_t p, uint32_t data, uint32_t base, bool extra) {
+template <class Registers>
+uint32_t Pass<Registers>::packet_header(uint32_t p, uint32_t data, uint32_t base, bool extra) {
     uint32_t n = lbu(p + 0x4);
     uint32_t parts = data + 0x10;
     spr.setq(sp, tpl[0]);
@@ -574,7 +584,8 @@ uint32_t Pass::packet_header(uint32_t p, uint32_t data, uint32_t base, bool extr
 
 // orig: (helper) 0x296dd4 .. 0x296e30 / 0x2972c0 .. 0x29731c -- an instance in the chain: a REF of its matrix and morph (its 0x60
 // bytes at `matrix_pkt`), a REF of its colours (`colours`), the MSCAL; the double buffer's halves alternated (ITOP)
-void Pass::instance_ref(uint32_t matrix_pkt, uint32_t colours) {
+template <class Registers>
+void Pass<Registers>::instance_ref(uint32_t matrix_pkt, uint32_t colours) {
     pkt += 0x30;
     spr.setq(sp, tpl[4]);
     spr.set32(sp + 4, matrix_pkt);
@@ -589,7 +600,8 @@ void Pass::instance_ref(uint32_t matrix_pkt, uint32_t colours) {
 }
 
 // orig: (helper) 0x296bdc .. 0x296e94 -- the batch's lists: the class's counters back, then each LOD's packets with its instances
-void Pass::lists() {
+template <class Registers>
+void Pass<Registers>::lists() {
     sb(cls + 0x1c, count[0]);
     sb(cls + 0x1d, count[1]);
     sh(cls + 0x1e, count[2]);
@@ -615,7 +627,8 @@ void Pass::lists() {
 }
 
 // orig: (helper) 0x296264 .. 0x296c88 -- a class's instances, 128 at a time
-void Pass::batch(uint32_t src, uint32_t left) {
+template <class Registers>
+void Pass<Registers>::batch(uint32_t src, uint32_t left) {
     while (left != 0) {
         const uint32_t limit = spr.u32(LOD_LIMIT);
         const uint32_t n = static_cast<uint32_t>(std::min(0x80, static_cast<int32_t>(left)));
@@ -670,7 +683,8 @@ void Pass::batch(uint32_t src, uint32_t left) {
 }
 
 // orig: (helper) 0x2961fc .. 0x296ebc -- the classes
-void Pass::classes() {
+template <class Registers>
+void Pass<Registers>::classes() {
     for (;;) {
         const uint32_t left = spr.u32(CLASSES_LEFT), next = spr.u32(CLASS_NEXT);
         if (left == 0) return;
@@ -696,7 +710,8 @@ void Pass::classes() {
 
 // orig: (helper) 0x296ec0 .. 0x297470 -- the chain's end; the clipped instances: their matrices by the clip matrix straight into
 // the frame packet, then their packets with the clipping program, the instances of one LOD's packets together
-void Pass::clipped() {
+template <class Registers>
+void Pass<Registers>::clipped() {
     end_tag();
     const uint32_t used_half = sp & 0xfffu;
     if (used_half != 0) sp = flush_packets(sp, pkt, used_half, 0x1000u);
@@ -774,14 +789,13 @@ void Pass::clipped() {
 
 // orig: 0x00295fa0
 bool tie_cull() {
-    if (!vu0l::usable()) return false;
-    Pass p;
-    p.u.load();
-    p.setup();
-    p.classes();
-    p.clipped();
-    p.u.store();
-    if (p.noting) world_chained_done();
+    prepare_view(!vu0l::usable());
+    run_pass<Pass>([](auto& p) {
+        p.setup();
+        p.classes();
+        p.clipped();
+        if (p.noting) world_chained_done();
+    });
     return true;
 }
 

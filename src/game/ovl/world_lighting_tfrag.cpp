@@ -51,8 +51,9 @@ enum : int {
     OFFSET = 20, POS = 10,           // the entry's offset, a vertex's position (floats of the 1/4096 fixed point)
 };
 
+template <class Registers>
 struct Lighting {
-    vu0l::Vu u;
+    Registers u;
     Spr spr;
 
     // orig: (helper) a halfword / byte of EE RAM, sign-extended (LH / LB)
@@ -86,6 +87,7 @@ struct Lighting {
 
     // orig: (helper) the back factors out of the colours' w (BACK.x / .y), the colours' w set to -1
     void take_back_factors() {
+        u.interlock();
         u.addbc(BACK, 0, u.lane(COLOUR1, 3), vu0l::X);
         u.addbc(BACK, 0, u.lane(COLOUR2, 3), vu0l::Y);
         u.subbc(COLOUR1, 0, u.lane(0, 3), vu0l::W);
@@ -166,6 +168,7 @@ struct Lighting {
                 // nothing reads: vf1 is written whole below before z is read, w first), x as 1/4096 fixed point, w = 1 - x
                 u.vf[1].v[0] = u2f((w >> 4) & 0xff0u);
                 u.vf[1].v[1] = 0.0f;
+                u.interlock();
                 u.itof(1, 1, X, 1.0f / 4096.0f);
                 u.subbc(1, 0, u.lane(1, 0), W);
                 const uint32_t second = (((w >> 4) & 0xfu) << 6) + sets;
@@ -249,7 +252,7 @@ struct Lighting {
             u.maddbc(4, ONES, u.lane(4, 2), X);     // distance^2
             u.mulbc(11, 0, u.q, W);                 // 1 / radius
             u.subbc(0, 4, u.lane(4, 0), W);         // radius^2 - distance^2: its sign (the MAC flags' w sign bit)
-            const uint32_t mac = u.mac;              // (CFC2 17)
+            const uint32_t mac = u.macflags();              // (CFC2 17)
             u.sqrt(u.lane(4, 0));
             if ((mac & 0x10u) == 0) {
                 u.mulbc(11, 11, u.q, W);            // distance / radius
@@ -333,17 +336,8 @@ struct Lighting {
 
 // orig: 0x00295350 -- see world_lighting.cpp's world_tfrag_lighting_tr
 bool tfrag_lighting(uint32_t list) {
-#if defined(RAC1_VU0_EXACT)
-    (void)list;
-    return false;  // (every op of the transliteration makes its flags in this build: it runs)
-#else
-    if (!vu0l::usable()) return false;
-    Lighting l;
-    l.u.load();
-    l.run(list);
-    l.u.store();
+    run_pass<Lighting>([list](auto& lighting) { lighting.run(list); });
     return true;
-#endif
 }
 
 }  // namespace rac1::world_hand
