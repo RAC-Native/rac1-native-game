@@ -46,6 +46,9 @@ What changed in each release. Releases are source only: you build the game with 
   other player's place and health. With a player of 0.9.x in the game, the arrival is as in 0.9.x.
 
 ### Graphics
+- **After a crash the game asks how to start.** Before, a crash with Vulkan or DirectX 12 sent every later start to OpenGL without a
+  word, until you chose the renderer again. Now your renderer stays, and the next start asks: normally, or in safe mode (OpenGL, 4:3,
+  low resolution, no added effect) for that time only, with your settings left as they are. Closing the game with Alt+F4 is not a crash.
 - **Dynamic Shadows: Full**: with Per-Pixel Lighting, objects cast shadows from the lamps too, and characters receive them, so a
   lamp's light no longer goes through walls and furniture. On in the preset High. In split screen it acts as On (#238, #256).
 - **Metal and paint on the wrench, the weapons and the gadgets**: with Per-Pixel Lighting, their steel mirrors the sky and the ground,
