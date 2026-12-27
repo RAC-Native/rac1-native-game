@@ -117,6 +117,10 @@ Two **tracked** VU1 ports describe themselves as instruction-by-instruction impl
 [shadows_vu1.cpp](../src/game/ovl/shadows_vu1.cpp) projects and clips strips for shadow meshes and program 7 surfaces.
 They bring the registered total to **12**. Neither requires translation at install. Both warrant review for a broader goal of removing all instruction-level ports.
 
+The tracked EE draw loop [moby_draw.cpp](../src/game/ovl/moby_draw.cpp) also retains an instruction-level reference,
+`moby_draw_loop_tr`. [The selector](../src/game/ovl/moby_draw_fast.cpp) uses it for fallback and comparison
+with `moby_draw_hand.cpp`. Review it separately after the disc-generated code work.
+
 ## Data boundary
 
 Paths below are relative to the asset root. Only the generated source tree stays under the repository's asset root when runtime data moves.
@@ -132,7 +136,7 @@ Paths below are relative to the asset root. Only the generated source tree stays
 | `generated/mrp/moby/` | Models, textures and vertex mappings | `mrp_export.cpp` writes level, title and armour assets. `scene_export.cpp` supplies flight. The moby renderer reads `.mrpm` and `.mrpt`. |
 | `generated/mrp/world/` | Geometry, texture banks and vertex mappings | The same exporters write level, title and flight `.mrpw` and `.mrpt` for the world renderer. |
 | `generated/pool/` | Optional asset data and indexes | [Pool](../src/game/enhance/pool.h) supplies imported classes, context images, placements, sounds and gameplay to custom sessions. Context relocation reports, dependency and site lists support imports and checks. |
-| `generated/mods/` | Optional composed data, metadata and separate plugin code | [Composition](../src/setup/level_compose.h) combines player assets and mod inputs for level slots and MRP. A WAD can retain original overlay bytes. Optional [plugins](../src/setup/mod_plugins.h) compile mod-author source independently of the game. |
+| `generated/mods/` | Optional composed data, metadata and separate plugin code | [Composition](../src/setup/level_compose.h) combines player assets and mod inputs for level slots and MRP. A WAD can retain original overlay bytes. Mods with a [plugin](../src/setup/mod_plugins.h) still compile the plugin from mod-author source on the player’s machine, even with a prebuilt game. |
 | `generated/moby_glb/`, `generated/ratchet_class0.glb` | Legacy model data | Optional host model readers in `orig_main.cpp` and `moby_render.cpp`. Outside current setup exports. |
 | `generated/inventory/`, `setup-state.json` | Reports and stamps | Inventory tools record coverage. Setup tracks disc and step freshness. Neither supplies program code. |
 
