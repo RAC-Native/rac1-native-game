@@ -125,6 +125,10 @@ void trial_step() {
             const auto h = hero_view();
             trial_at = {h.pos.x, h.pos.y, h.pos.z, 1.0f};
             trial_rot = {0.0f, 0.0f, h.rot.z, 0.0f};
+            // (RAC1_MULTIHERO_DUEL_AT=<x>,<y>,<z>,<yaw>: there instead, where enemies may have pushed player 1 to an edge)
+            const char* at = std::getenv("RAC1_MULTIHERO_DUEL_AT");
+            float x, y, z, yaw;
+            if (at != nullptr && std::sscanf(at, "%f,%f,%f,%f", &x, &y, &z, &yaw) == 4) trial_at = {x, y, z, 1.0f}, trial_rot.z = yaw;
         });
     if (trial_tick == 0 || trial_tick == kTrialFire - 20) trial_place(t);
     for (int n = 1; n <= 2; ++n)

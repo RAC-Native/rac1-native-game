@@ -91,6 +91,15 @@ void level_slots_choose_own();
 uint32_t level_slots_current_key();
 std::string level_slots_id_of_key(uint32_t key);
 
+// orig: (none) — enhancement: online: the ship's map of one player closed with a planet chosen: the number (as above) of the level
+// mod's level whose row it was, 0 a planet of the game's. The row is forgotten: the flight is not the game's own (planet_travel)
+uint32_t level_slots_list_take();
+
+// orig: (none) — enhancement: online: the level mod with number `key` is on here and its base level is `base`; its level's name
+// in the text's language ("" when it is not on)
+bool level_slots_key_on(uint32_t key, int32_t base);
+std::string level_slots_name_of_key(uint32_t key);
+
 // orig: (none) — enhancement: level_header_read wrote `level`'s header (0x13a4e0): a slot's, its ranges pointed into its window
 void level_slots_header_read(int32_t level);
 

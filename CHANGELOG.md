@@ -8,8 +8,12 @@ What changed in each release. Releases are source only: you build the game with 
 ### Mods
 - **A mod can borrow a texture from another Ratchet & Clank game** you have installed: it is read from your own disc of that game, and the mod
   holds no picture. Without that game, Options > Mods says what the mod needs.
+- **Giant Clank in Daino's Arena** has his missiles and his energy bomb again, and his challenge can be played more than once (#283).
+  After it a friend can still join, and the way to Quartu still has the planet's own data.
 - **The worlds inside a mod's level** (Daino's Arena's Kalebo III) have that planet's own paths, cameras and rails: where the mod's
   level was played before anything had read the planet's, they were the mod's. Put right by itself at the next start.
+- **Opening the pause menu or the Vendor while a mod's level is still loading its worlds** (Daino's Arena) could freeze or crash the
+  game, above all on a slow machine. The worlds now wait until it is closed.
 
 ### Multiplayer
 - **Duels**: `/duel` in the chat asks the players in your world for a fight; whoever accepts can be hurt by the others' weapons.
@@ -20,12 +24,15 @@ What changed in each release. Releases are source only: you build the game with 
   close. Off until you turn it on, in every mode, across planets and discs. Players of 0.9.x still join, without it.
 - **Joining a player on a mod's level** takes you to that level: before, you landed on the original planet it is built on and never met.
   On a mod's level every player needs this version.
+- **Flying to a mod's level from the ship** works in an online game too (Daino's Arena): the map closed and nothing happened. In Co-op the
+  others see the level's name and vote, and all of them need the mod; in Shared you go alone. A flight that cannot leave is now said in the chat.
 - **Playing together on a mod's level with code of its own** (Daino's Arena) stays in step: the mod's running state, its waves and
   challenges too, goes to each player that joins and is compared while you play. A player whose version cannot do it is removed
   there, and the host is told why. In Shared the session's host needs this version too. Who joins during a wave with
   enemies from other planets, or a challenge on the hoverboard or as Giant Clank, plays on alone until it ends. For mod makers: `sync_declare`, SDK ABI 21 (docs/sdk.md).
 - **Joining a player in Daino's Arena** no longer fails over and over when one of you had never played there before, or had broken
   crates there that the other had not.
+- **Opening your own pause menu in Daino's Arena** online no longer makes the game stop for a moment to put the players back in step.
 
 - **Players of different languages** no longer fall out of step when somebody speaks: each hears the lines in their own voice language, and the
   scene goes by the host's.
@@ -33,6 +40,7 @@ What changed in each release. Releases are source only: you build the game with 
   are alone on a planet either. A friend who arrives comes in at once, whatever you are doing. Offline and on one computer nothing changes.
 - **Players no longer walk through each other as Ratchet**, as Clank already did not: you stop against another player, on one computer and
   online. Nobody is hurt outside a duel. With a player of 0.9.x in the game it is as in 0.9.x.
+- **The mouse works in your own pause menu, map and Vendor online**, as it does alone.
 - **The Vendor opens only for the player who uses it**, as the pause menu does, and the others play on. The PDA too. They are the
   game's own screens, over the world that goes on; the Vendor says nothing and a new weapon's demo is not shown.
 - **Who arrives on a planet where someone already is starts at the planet's own starting point, with full health**: before, it took the

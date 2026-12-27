@@ -81,6 +81,9 @@ int sections_index(const std::string& name);
 int sections_sky_level();
 // the current section's world (`world <level>`: that level's number), -1 none (main, a section of the mod's own, no sections)
 int sections_world();
+// orig: (host) a section needs level `level`'s context for as long as the session lasts (its world's level, its hero line's):
+// made at the arrival, it stays when the last class imported from that level goes
+bool sections_need_level(int level);
 // orig: (host) level.txt's start line: the section the session starts in (0 none: main, where the ship lands), its entry
 int sections_start();
 bool sections_start_entry(float pos[3], float* yaw, std::string* name);

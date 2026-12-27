@@ -29,7 +29,10 @@ hides the pointer until the mouse moves.
   bindings; during a rebinding they are the rebinding's. The other mouse buttons keep their bindings.
 - Options > Controls > Mouse > **Mouse in Menus** (On; `menu_mouse` in `controls.txt`, player 1's) turns all of it off: `open()` is
   then false, no pointer shows, and the mouse keeps its capture and its bindings in the menus, as before.
-- Off with several players (`mp::players_on()`): net play's menus are pages of their own, already clickable.
+- Off with several players (`mp::players_on()`): net play's menus are pages of their own, already clickable. On again in the
+  pause menu, the map and the Vendor a player opens alone online (`g_menu_room`, `src/game/net/room_menu.cpp`): they run on this
+  machine's own copy of the game's memory, so the presses never reach the shared world. A menu that is everybody's (one
+  computer's split screen, a Vendor shared with a 0.9.x player) keeps the pads and keys only.
 
 Nothing is written to the game's memory while the mouse is not used, so the traces of a run are the same.
 
