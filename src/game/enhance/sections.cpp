@@ -1441,6 +1441,11 @@ int32_t sections_rail_first(int index) {
 }
 
 // orig: (host) see sections.h
+bool sections_need_level(int level) {
+    return g_sections_on && std::any_of(g_secs.begin(), g_secs.end(), [&](const Section& s) { return s.world == level || s.hero_level == level; });
+}
+
+// orig: (host) see sections.h
 int sections_save_begin() { return g_worlds ? rows_put(-1) : -1; }
 
 // orig: (host) see sections.h
