@@ -107,6 +107,10 @@ set(RAC_GAME_NAMESPACE rac1)
 set(RAC_GAME_ENGINE_API 0)
 # the engine release engine/ is pinned to (the tag v0.1.29, engine/CHANGELOG.md): the configure stops when they differ
 set(RAC_GAME_ENGINE_VERSION 0.1.29)
+if(ANDROID AND RAC_ENGINE_DIR)
+    # The Android builds share the external engine checkout across all four games.
+    set(RAC_GAME_ENGINE_VERSION 0.1.31)
+endif()
 set(RAC_GAME_TRACE_ID 0)            # (the behaviour trace's header word: the goldens hold 0)
 set(RAC_GAME_REQUIRED_OPTIONS -frounding-math -ffp-contract=off -fno-strict-aliasing)  # (checked by the engine)
 # (the modules taken from the engine so far; the rest of the description comes with each later module)
