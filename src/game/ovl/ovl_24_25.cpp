@@ -15,6 +15,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/shared_mobys.h>
 #include <rac/moby/animation.h>
+#include <rac/moby/anim_record.h>
 #include <rac/moby/colour.h>
 #include <rac/moby/palette.h>
 #include <bit>
@@ -3258,15 +3259,8 @@ void moby_chain_world(uint32_t m, int32_t k, uint32_t chains, uint32_t dst) {
 // orig: 0x0024f3e0 — start animation record r of moby m on set/frame from the moby's current
 // set and frame, blending over `frames` frames; step it once when `step`.
 void moby_anim_rec_start(uint32_t m, uint32_t r, uint32_t set, uint32_t frame, int32_t frames, int32_t step) {
-    const float rate = fpu_div(1.0f, int_to_float(frames));
-    sb(r + 0x22, lbu(m + 0x53));
-    sb(r + 0x23, set);
-    sb(r + 0x20, lbu(m + 0x51));
-    sb(r + 0x21, frame);
-    swc1(r + 0x2c, rate);
-    sw(r + 0x24, 0);
-    swc1(r + 0x28, 1.0f);
-    if (step != 0) moby_anim_step(r);
+    moby::moby_anim_rec_start(moby::Moby<MobyLayout>(m), moby::AnimationRecord(r), set, frame, frames, step != 0,
+                              [](auto record, auto) { moby_anim_step(record.address()); });
 }
 
 // orig: 0x0024f728 — world matrix of the last joint of chain `id` of the moby into dst: the
