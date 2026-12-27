@@ -8,6 +8,10 @@
 namespace rac1::mp {
 
 constexpr uint16_t kTripOffer = 0x107, kTripVote = 0x108;
+// a flight to a level mod's level, or from one to its base level: the planet's number alone does not name these. id as kTripOffer's
+// (the hero << 16 | the base level); value: the planet left (8 bits), then the voters (24 bits, the lead's), then the level's number
+// (level_slots_current_key, 0 the game's own). In Co-op only while every machine has the rule "mod-state" (session_fix.h)
+constexpr uint16_t kTripLevelOffer = 0x109;
 constexpr int kSessionSlots = -1;
 constexpr int kShipMap = 0xe;
 constexpr int kVendorScreens = -2, kVendorPda = -3;  // the Vendor's screens (game mode 5): a Vendor's, the PDA's

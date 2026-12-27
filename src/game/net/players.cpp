@@ -5441,7 +5441,7 @@ void players_frame(unsigned long long game_frame) {
         if (const char* v = std::getenv("RAC1_MULTIHERO_SCENE_GATHER")) g.scene_gather = std::atoi(v) != 0;
         if (const char* v = std::getenv("RAC1_MULTIHERO_TARGET")) g.target_nearest = std::strcmp(v, "p1") != 0;
         if (const char* v = std::getenv("RAC1_MULTIHERO_GOTO"); v != nullptr && std::strchr(v, '@') != nullptr) {
-            g.goto_id = *v >= '0' && *v <= '9' ? std::string() : std::string(v, std::strchr(v, '@'));  // (a level mod's level.id)
+            g.goto_id = *v >= '0' && *v <= '9' ? std::string() : std::string(v, static_cast<std::size_t>(std::strchr(v, '@') - v));  // (a level mod's level.id)
             g.goto_level = std::atoi(v);
             g.goto_at = std::strtoull(std::strchr(v, '@') + 1, nullptr, 10);
         }
@@ -6128,7 +6128,7 @@ Parts sim_parts(uint32_t moby_groups) {
     }
 #endif
     // a level mod's running state (mod_state.h), once the session's machines agreed to give it to each other
-    if (g_net_session && session_fix(SessionFix::kModState) && mod_state_active()) {
+    if (g_net_session && session_fix(SessionFix::kModState) && mod_state_active() && g_mod_state_shared) {
         add("mods");
         const uint64_t d = mod_state_hash();
         feed_bytes(reinterpret_cast<const uint8_t*>(&d), sizeof d);

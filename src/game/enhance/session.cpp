@@ -9,6 +9,7 @@
 #include <game/enhance/hero_modes.h>
 #include <game/enhance/leveldata.h>
 #include <game/enhance/pool.h>
+#include <game/enhance/sections.h>
 #include <game/enhance/twin.h>
 #include <game/render/mrp_moby_renderer.h>
 #include <game/ovl/ovl_common.h>
@@ -432,7 +433,7 @@ void unload_class(uint32_t id) {
     for (const auto& [i, o] : g_session_ids) level_left |= o.level == sc.level;
     if (!level_left) g_unload_pending.push_back({"level " + std::to_string(sc.level), g_frame + 3});
     std::printf("[session] class %d:%u (id %u, index %u) unloaded: %zu mobys of it retired%s\n", sc.level, sc.cls, id, idx, n,
-                level_left ? "" : (", level " + std::to_string(sc.level) + "'s context and bank go with it").c_str());
+                level_left ? "" : (", level " + std::to_string(sc.level) + (sections_need_level(sc.level) ? "'s bank goes with it (its context stays: a section's)" : "'s context and bank go with it")).c_str());
 }
 }  // namespace
 
@@ -562,10 +563,15 @@ int32_t session_import_id(int level, uint32_t cls) {
 // orig: (host) see session.h
 int32_t session_import_load(int level, uint32_t cls, const char* from) {
     if (!g_on && !session_memory_begin()) return -1;
+    const size_t before = g_imports.size();
     session_import_request(level, cls, from);
     if (g_tex == 0) return -1;  // (no level set up yet: registered at its setup)
     register_imports(lw(0x0015ed84));
-    return session_import_id(level, cls);
+    const int32_t id = session_import_id(level, cls);
+    // (no place for it: the request goes too. Kept, it took the next free place, which whoever left it then asked for, and
+    // nobody took it out: they were told it had failed)
+    if (id < 0 && g_imports.size() != before) session_import_unload(level, cls);
+    return id;
 }
 
 // orig: (host) see session.h
@@ -840,8 +846,10 @@ void session_frame(uint64_t frame) {
             bool again = false;  // (a class of the level imported again meanwhile)
             for (const auto& [id, sc] : g_session_ids) again |= sc.level == l;
             if (again) continue;
-            ld_registry_drop(l);
-            ctx_drop(l);
+            if (!sections_need_level(l)) {  // (a section's own level: made at the arrival, not by the class that went)
+                ld_registry_drop(l);
+                ctx_drop(l);
+            }
             if (const auto b = g_banks.find(l); b != g_banks.end()) {
                 if (b->second.handle != 0) snd989_host_bank_unload(b->second.handle);
                 g_banks.erase(b);

@@ -6,7 +6,7 @@ the engine, what stays in this repository, how to get and update the engine, and
 `main` and the 0.8.x releases do **not** use the engine. Everything here is about `dev` (`native/1.0`, the branch this
 work had until 2026-12-19, is merged into it) and the short-lived branches made from it.
 
-State of 2026-12-23: `engine/` pinned at rac-engine release **v0.1.24** (`RAC_GAME_ENGINE_VERSION 0.1.24`).
+State of 2026-12-27: `engine/` pinned at rac-engine release **v0.1.32** (`RAC_GAME_ENGINE_VERSION 0.1.32`).
 The sections below "What comes from the engine" were written on 2026-12-14; the module list is today's.
 
 ## Getting it, updating it
@@ -53,7 +53,7 @@ change: `runtime/kernel/ee_memory.h` now includes `engine/src/rac/ps2/ee_memory.
 
 ## What comes from the engine
 
-`RAC_GAME_MODULES pad platform io audio vk_safety profiler jobs vk verify ps2 content edit skin control input ui`, and
+`RAC_GAME_MODULES pad platform io audio profiler jobs vk verify ps2 content edit skin control input ui`, and
 `net` with `RAC1_NET_LOBBY` (on by default): the multiplayer. The table below describes the modules of 12-14; `skin` (the
 heroes' skins), `control` (the movement and aiming styles), `input` (the input mapping), `ui` (the mouse in the menus) and
 `net` are described in the engine's own documents (`engine/docs/skins.md`, `control-styles.md`, `menu-pointer.md`,
@@ -68,7 +68,7 @@ heroes' skins), `control` (the movement and aiming styles), `input` (the input m
 | `pad` | gamepad rumble, the DualSense's output report and its Bluetooth input on Windows | `src/host/rumble.cpp`, `dualsense.cpp` | `src/host/rumble.h`, `dualsense.h` |
 | `profiler` | the frame profiler (debug menu > Profiler, `RAC1_PROFILER_*`), with RAC1's zones | `src/profiler/*.cpp` | `src/profiler/host_profiler.h` |
 | `jobs` | the job pool: the renderer's scene building spread over the cores | `src/jobs/job_pool.cpp` | `src/jobs/job_pool.h` |
-| `vk_safety` | the Vulkan renderer's safety net: the markers that send the next start to OpenGL when a Vulkan run went wrong ([Vulkan](vulkan.md#when-vulkan-cannot-start)) | `src/host/vk_safety` | `src/host/vk_safety.h` |
+| `safe_start` | the question at the start after a crash, and what of the preferences is written in safe mode ([Vulkan](vulkan.md#after-a-crash-safe-mode)) | `src/host/vk_safety`, the markers that sent the next start to OpenGL | |
 | `vk` | the Vulkan device context: instance, device, swapchain, frames, the GPU row (Options > Display > GPU) | `runtime/vk/vk_context.cpp` | `runtime/vk/vk_context.h` |
 | `verify` | the behaviour trace's file and the bridge guard's core | parts of `src/host/behav_trace`, the guard | (RAC1's writer stays in `src/host/behav_trace.cpp`) |
 | `ps2` | the PS2 runtime: EE memory and journal, the R5900 and VU interpreters, VU0, VU1, the XGKICK parse, the EE thread and timer, the SIF, the IOP's RAM and sound driver, the movie hardware, the GS replica, the disc | `runtime/{kernel,ee,vu,iop,sif,ipu,gs}/*.cpp` | `runtime/*/*.h` |
