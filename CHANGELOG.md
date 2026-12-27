@@ -18,10 +18,13 @@ What changed in each release. Releases are source only: you build the game with 
 ### Multiplayer
 - **Duels**: `/duel` in the chat asks the players in your world for a fight; whoever accepts can be hurt by the others' weapons.
   First to five (#283). Not with a player of 0.9.x in the game: `/duel` is refused then, and a duel ends if one joins.
-- **The Multiplayer tab in the chat**: with the chat open (T, or Select held), Tab or Select goes to the list of the players and back,
-  without pausing the game. Select no longer scrolls the chat there: the right stick does.
-- **Share your screen**: from that tab a player can show their screen to the others, who see it in windows they can move, resize and
-  close. Off until you turn it on, in every mode, across planets and discs. Players of 0.9.x still join, without it.
+- **The game chat**: the players of your game as tiles beside it, each with their name, ping, last words and screen. With the chat open (T, or
+  Select held), Tab or Select goes there and back, without pausing the game; it is also beside the lobby and the Multiplayer page. The
+  tiles go right, below or left, the screens can be windows over the game instead, and one can be enlarged while you play in its tile.
+  Select no longer scrolls the chat there: the right stick does.
+- **Share your screen**: from there a player can show their game to the others, up to 1280x720 at 30 or 60 pictures a second. Who shares
+  chooses how good at most, and so does who watches, for everybody or for one player. Off until you turn it on, in every mode, across
+  planets and discs. Players of 0.9.x still join, without it.
 - **Joining a player on a mod's level** takes you to that level: before, you landed on the original planet it is built on and never met.
   On a mod's level every player needs this version.
 - **Flying to a mod's level from the ship** works in an online game too (Daino's Arena): the map closed and nothing happened. In Co-op the

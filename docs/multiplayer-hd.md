@@ -47,7 +47,7 @@ keyboard and overlay keep their usual controls. The developer build needs
 | Chat | Enter, Esc / Triangle | Send (the small line then closes, the large window stays open), close; the key does not reach the game |
 | Chat editor | R3, Left / Right, Cross | Open quick phrases, select and send |
 | Chat editor | Right stick, Page Up / Page Down, mouse wheel | Read older or newer messages (Circle: back to the newest) |
-| Chat editor | Tab / Select | The Multiplayer tab and back: players, their screens, your own ([multiplayer-screens.md](multiplayer-screens.md)) |
+| Chat editor | Tab / Select | The game chat and back: the players and their screens beside the game ([multiplayer-screens.md](multiplayer-screens.md)) |
 | Editor | L1 / R1, L2 / R2 | Key layers, caret |
 | Editor | Square, Triangle, Start | Delete, cancel, confirm |
 | Physical keyboard | Tab, arrows, Backspace, Esc, Enter | Code or address, caret, delete, cancel, confirm |

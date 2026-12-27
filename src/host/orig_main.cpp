@@ -4737,8 +4737,12 @@ int main(int argc, char** argv) {
             render_view_rect(fd.w, fd.h, fd.vx, fd.vy, fd.vw, fd.vh);
             if (fd.w > 0 && fd.h > 0) {  // (the menus' mouse: where the frame is in the window)
                 const float iw = 1.0f / static_cast<float>(fd.w), ih = 1.0f / static_cast<float>(fd.h);
-                rac1::menu_pointer::view(static_cast<float>(fd.vx) * iw, static_cast<float>(fd.vy) * ih, static_cast<float>(fd.vw) * iw,
-                                         static_cast<float>(fd.vh) * ih, 1.0f / g_view_widen, static_cast<float>(lw(0x0013e504)));
+                float at[4] = {static_cast<float>(fd.vx) * iw, static_cast<float>(fd.vy) * ih, static_cast<float>(fd.vw) * iw, static_cast<float>(fd.vh) * ih};
+                float xscale = 1.0f / g_view_widen;
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+                rac1::mp::page_place(at, xscale);  // (beside the players' tiles)
+#endif
+                rac1::menu_pointer::view(at[0], at[1], at[2], at[3], xscale, static_cast<float>(lw(0x0013e504)));
             }
             render_view_projection(fd.w, fd.h);  // the debug menu's fov / widescreen on the game's projection
             // the full-screen menu (mode 3) draws no world: its background is the frame captured
@@ -5623,6 +5627,9 @@ int main(int argc, char** argv) {
                 bool lazy = lazy_on && rac1::vk::is_active() && last_shown.valid() && last_shown.w == w && last_shown.h == h;
 #ifdef RAC1_DEVTOOLS
                 lazy = lazy && !(menu_imgui && dt::dev_menu_drawing());  // (drawn over the frame after this point)
+#ifdef RAC1_NET_LOBBY
+                lazy = lazy && !rac1::mp::screens_beside();  // (put in a part of the window after this point)
+#endif
 #endif
                 if (lazy) {
                     g_lazy_shown.pending = true;
