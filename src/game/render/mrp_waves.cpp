@@ -145,7 +145,7 @@ void move_bodies(Waves& S) {
             if (it != S.splashes.end() && !it->second.hero) continue;
         }
         if (!(b.radius > 0.05f) || b.radius > kBiggest || !std::isfinite(b.centre[0] + b.centre[1] + b.centre[2])) continue;
-        if (!S.waves.touches(b.centre[0], b.centre[1], b.radius)) continue;
+        if (!S.waves.near(b.centre[0], b.centre[1], b.radius)) continue;
         if (S.seas.count(static_cast<uint32_t>(static_cast<uint16_t>(b.class_id))) != 0) continue;
         rac::water::Body q;
         q.x = b.centre[0];
