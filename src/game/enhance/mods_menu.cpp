@@ -191,6 +191,34 @@ int32_t mods_title_text() { return TEXT_FIRST + I_TITLE; }
 // orig: (none) — enhancement (mods_menu.h)
 int32_t mods_help_text() { return TEXT_FIRST + I_OPTIONS_HELP; }
 
+namespace {
+// orig: (none) — enhancement: the address of string `slot` of kind `kind` (STRING_SIZE's order)
+uint32_t string_at(int kind, int slot) {
+    uint32_t at = STRINGS;
+    for (int k = 0; k < kind; ++k) at += STRING_SIZE[k] * (k >= 2 && k <= 3 ? VISIBLE : 1);
+    return at + STRING_SIZE[kind] * static_cast<uint32_t>(slot);
+}
+// orig: (none) — enhancement: row `slot`'s name, shortened where it would touch its value ("Needs a game", "Off at restart"):
+// menu_settings_draw puts the one 0xc from the box's left and the other's end 0xc from its right
+std::string row_name(int slot) {
+    constexpr int32_t EDGES = 2 * 0xc, GAP = 8;
+    std::string s = g_menu.name(g_menu.top() + slot);
+    const int32_t box = lw(ROWS_WIDGET + 0x20);
+    if (box <= EDGES) return s;
+    const uint32_t at = string_at(2, slot);  // (measured in its own place, where the caller writes it)
+    const auto width = [&](const std::string& t) {
+        ee_put_text(at, t.c_str(), STRING_SIZE[2]);
+        return text_width_small(at, -1);
+    };
+    const int32_t room = box - EDGES - GAP - width(game_text(g_menu.value(g_menu.top() + slot, lang())));
+    if (width(s) <= room) return s;
+    s.resize(std::min<size_t>(s.size(), STRING_SIZE[2] - 1));
+    while (s.size() > 1 && width(s + "...") > room) s.pop_back();
+    while (s.size() > 1 && s.back() == ' ') s.pop_back();
+    return s + "...";
+}
+}  // namespace
+
 // orig: (none) — enhancement (mods_menu.h)
 uint32_t mods_text(int32_t id) {
     const int32_t i = id - TEXT_FIRST;
@@ -204,7 +232,7 @@ uint32_t mods_text(int32_t id) {
         kind = 1;
     } else if (i < I_VALUE) {
         slot = i - I_NAME;
-        s = g_menu.name(g_menu.top() + slot);
+        s = row_name(slot);
         kind = 2;
     } else if (i < I_HELP) {
         slot = i - I_VALUE;
@@ -214,9 +242,7 @@ uint32_t mods_text(int32_t id) {
         s = game_text(g_menu.help(g_menu.top() + lw(ROWS_WIDGET + 0x38), lang()));
         kind = 4;
     }
-    uint32_t at = STRINGS;
-    for (int k = 0; k < kind; ++k) at += STRING_SIZE[k] * (k >= 2 && k <= 3 ? VISIBLE : 1);
-    at += STRING_SIZE[kind] * static_cast<uint32_t>(slot);
+    const uint32_t at = string_at(kind, slot);
     ee_put_text(at, s.c_str(), STRING_SIZE[kind]);
     return at;
 }
