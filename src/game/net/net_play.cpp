@@ -361,7 +361,9 @@ struct Play {
     Consent trip;
     uint8_t held_votes[kMaxHeroes + 1]{};
     int destination = 0;  // Co-op proposal under consideration
-    int departing = 0;    // shared by all peers after consent, local only in a Shared room
+    uint32_t destination_mod = 0;  // ... the level mod's level on it (level_slots_current_key), 0 the game's own
+    int departing = 0;    // the level + 1, 0 none: shared by all peers after consent, local only in a Shared room
+    uint32_t departing_mod = 0;
     uint32_t flight_origin = 0;  // reject a stale choice if a story exit intervened
     bool reload_pending = false;         // a /reload applied at a tick: the level change is made at the next frame boundary (reload_step)
     uint32_t presence_logged = 0;        // (the directory's version last logged)
@@ -616,6 +618,7 @@ struct Transfer {
     membership::Manifest stage;
     StateJournal journal;
     Bytes prior_players, prior_sound, prior_card, prior_mods;
+    bool prior_mods_shared = false;
     uint64_t prior_clock = 0, prior_cursor = 0, prior_hash = 0;
     bool prior_joined = false;
     uint64_t checksum = 0, since = 0, progress = 0, retry = 0;
@@ -750,6 +753,7 @@ void reset_locked() {
     g.resync_tick = -1;
     g.resync_since = g.resync_next = g.resync_last = 0;
     g.resync_close = g.resyncs = 0;
+    g_mod_state_shared = false;
     g.at_resync.clear();
     g.joins.clear();
     g.join_bodies.clear();
@@ -1219,6 +1223,8 @@ bool mod_state_knows(uint8_t m) {
 bool mod_state_hold(const char* who) {
     static std::string said;
     const char* why = mod_state_wait(true);
+    // (the others flew here with this machine and have not its state yet, mod_state_members: them first)
+    if (why[0] == 0 && mod_state_active() && !g_mod_state_shared && !links.active.empty()) why = "the players that flew here";
     if (why[0] != 0 && said != why) std::printf("[net] game frame %llu: %s waits for the level mod: %s\n", g.game_frame, who, why), std::fflush(stdout);
     said = why;
     return why[0] != 0;
@@ -1252,11 +1258,13 @@ void backup_install() {
     tx.prior_sound = snd989_iop_net_table();
     if (g.driver == NetDriver::kHeroes) tx.prior_players = players_net_state();
     tx.prior_mods = mod_state_take();
+    tx.prior_mods_shared = g_mod_state_shared;
     tx.installed = true;
 }
 void discard_transfer() {
     if (tx.installed && tx.barrier.decision != membership::Decision::commit) {
         std::printf("[net] reverting transfer before tick %u (%s)\n", tx.barrier.tick, tx.barrier.reason.c_str());
+        g_mod_state_shared = tx.prior_mods_shared;
         // Joining profiles and sound on continuing peers are staged
         // until commit, so withdrawing a slot needs no destructive reset.
         if (tx.newcomer != kNoMember) {
@@ -1748,7 +1756,7 @@ void on_event(SessionEvent e) {
                 get_le_into(ev.value, e.data.data() + 6);
                 const int own = member_player(e.member);
                 const int of = static_cast<int>(ev.kind == kMenuAction ? ev.value >> 32 : ev.id >> 16);
-                if (coop_events() && (ev.kind == kTripOffer || ev.kind == kTripVote)) {
+                if (coop_events() && (ev.kind == kTripOffer || ev.kind == kTripLevelOffer || ev.kind == kTripVote)) {
                     // A remote machine may speak for any of its local pads, never another member.
                     if (of >= 1 && of <= kMaxHeroes && links.active.count(e.member) &&
                         (binding(e.member) & (15u << (4 * slot_of_hero(of))))) g.actions.push_back(ev);
@@ -2501,6 +2509,7 @@ Serving serving_now() {
         s.mods = mod_state_take();
         std::printf("[net] the level mod's state: %zu bytes\n", s.mods.size());
     }
+    g_mod_state_shared = !s.mods.empty();
     return s;
 }
 // Only the roster can assign a joining profile to a hero. Secondary local pads
@@ -2778,21 +2787,22 @@ bool joins_at(uint32_t tick) {
 // checksum sent; false: the frame held
 // The lead, on a level whose mod runs code: a member that does not know the mod's state is let go (it was in the play before
 // the flight here; one that comes in is stopped at its probe), and the rule, off since such a member's join, comes on again
-// with a repair, which gives every machine the mod's state
-void mod_state_members() {
-    if (!lead() || g.phase != Phase::kPlaying || !mod_state_active() || tx.barrier.id || g.resync_tick >= 0) return;
+// with a repair, which gives every machine the mod's state. So does a flight here together (g_mod_state_shared). True while
+// that repair is needed: asked anew each frame, since a join under way gives the state too
+bool mod_state_members() {
+    if (!lead() || g.phase != Phase::kPlaying || !mod_state_active() || tx.barrier.id || g.resync_tick >= 0) return false;
     for (const auto& [m, generation] : links.active) {
         if (mod_state_knows(m)) continue;
         std::printf("[net] member %u removed: this level's mod runs code, and its version does not send that code's state\n", static_cast<unsigned>(m));
         std::fflush(stdout);
         drop_peer(m, "no mod-state on a level mod's level");
         say(NetWord::kRemovedVersion);
-        return;  // (links.active changed: the others at the next frame)
+        return false;  // (links.active changed: the others at the next frame)
     }
-    if (!links.active.empty() && !g_fixes_at.set && (g_session_fixes & kModStateBit) == 0) g.resync_want = true;
+    return !links.active.empty() && !g_fixes_at.set && ((g_session_fixes & kModStateBit) == 0 || !g_mod_state_shared);
 }
 bool resync_step() {
-    mod_state_members();
+    const bool mods_want = mod_state_members();
     Lockstep& ls = *g.lockstep;
     uint32_t t = 0;
     const uint64_t now = now_us();
@@ -2804,7 +2814,10 @@ bool resync_step() {
         test_repair = false;
         g.resync_want = true;
     }
-    if (lead() && g.resync_want && g.resync_tick < 0 && now >= g.resync_next && quiet && mod_state_wait(false)[0] == 0 && !joining && g.held_all.empty() && ls.resync()) {
+    // (nor at a join's own tick, just served: the newcomer is not among a repair's members there, and would wait for its state)
+    const bool past_joins = g.joins.empty() || ls.tick() > g.joins.back().tick;
+    if (lead() && (g.resync_want || mods_want) && g.resync_tick < 0 && now >= g.resync_next && quiet && mod_state_wait(false)[0] == 0 && !joining &&
+        past_joins && g.held_all.empty() && ls.resync()) {
         g.resync_since = now;
         std::printf("[net] game frame %llu: the host gives its state again (last mismatch: %s)\n", g.game_frame,
                     g.last_desync.empty() ? "none" : g.last_desync.c_str());
@@ -2854,6 +2867,7 @@ bool resync_step() {
         fixes_give(ls.tick(), members, g_session_fixes | kModStateBit);
     begin_transfer(ls.tick());
     backup_install();
+    const bool shared_before = g_mod_state_shared;
     for (const auto& f : g.at_resync) f();
     g.at_resync.clear();
     Serving s = serving_now();
@@ -2887,7 +2901,7 @@ bool resync_step() {
         return false;
     }
     g.resync_want = false;
-    ++g.resyncs;
+    if (shared_before || !g_mod_state_shared) ++g.resyncs;  // (else the first giving after a flight together: guest_apply)
     const uint64_t done = now_us();
     g.resync_close = g.resync_last != 0 && done - g.resync_last < 60'000'000 ? std::min(g.resync_close + 1, 6u) : 0;
     g.resync_last = done;
@@ -2928,6 +2942,8 @@ void guest_apply() {
         if (const auto why = mod_state_put(m.mods); !why.empty()) return tx.barrier.cancel("the level mod's state does not fit: " + why);
         std::printf("[net] the level mod's state taken: %zu bytes\n", m.mods.size());
     }
+    const bool first_mods = g.last_tick >= 0 && !g_mod_state_shared && !m.mods.empty();
+    g_mod_state_shared = !m.mods.empty();
     g.clock_base = m.clock;
     g.seq_applied = m.cursor;
     g.room_events.erase(g.room_events.begin(), g.room_events.upper_bound(m.cursor));
@@ -2941,6 +2957,7 @@ void guest_apply() {
     g.controls_state = std::move(m.controls);
     enter_playing();
     if (g.phase != Phase::kPlaying) return;
+    if (first_mods) --g.resyncs;  // (after a flight together: nothing had drifted apart, nothing to say)
     if (newcomer) install_join(m.parts);
     if (state_hash() != m.hash) return tx.barrier.cancel("final canonical state mismatch");
     test_gate("installed");
@@ -3604,6 +3621,7 @@ void room_end_now(unsigned long long game_frame) {
     g.resync_tick = -1;
     g.resync_since = g.resync_next = g.resync_last = 0;
     g.resync_close = 0;
+    g_mod_state_shared = false;
     g.at_resync.clear();
     g.refused_at.clear();
     g.room_end_why.clear();
@@ -3838,14 +3856,15 @@ void room_give_events() {
         return g.progress != nullptr && g.room != 0 && g.progress->poll(out);
     };
     while (g.seq_given - g.seq_applied < 24 && take(ev)) {
-        if (ev.kind == kTripOffer) {
+        if (ev.kind == kTripOffer || ev.kind == kTripLevelOffer) {
             // Derive the electorate here, never from a guest's request. Include
             // every local pad of every admitted member, even before its first input.
             uint32_t mask = 0;
             for (const auto& p : g.session->roster().players)
                 if (p.slot < kMaxHeroes && (p.member == lead_member() || links.active.count(p.member)))
                     mask |= Consent::bit(coop_player_id(hero_of_slot(p.slot)));
-            ev.value = (ev.value & UINT32_MAX) | (uint64_t(mask) << 32);
+            if (ev.kind == kTripOffer) ev.value = (ev.value & UINT32_MAX) | (uint64_t(mask) << 32);
+            else ev.value = (ev.value & 0xffffffff000000ffull) | (uint64_t(mask & 0xffffffu) << 8);
         }
         g.room_events[++g.seq_given] = ev;
         for (const auto& [member, generation] : links.active) room_send_event(member, g.seq_given, ev);
@@ -3857,9 +3876,13 @@ void room_send_pending(uint8_t member) {
 }
 
 // The map can stay open while a character or the world changes state.
-bool can_fly_to(int level) {
-    if (level <= 0 || level >= 19 || reload_world_check() != Say::kNone || planet() == uint32_t(level) ||
+// `mod`: a level mod's level on `level` (level_slots_current_key), 0 the game's own. The ship's list has it whatever planets are
+// unlocked. Not asked here: whether this machine has the mod on, which is not the same on every machine
+bool can_fly_to(int level, uint32_t mod) {
+    if (level < (mod != 0 ? 0 : 1) || level >= 19 || reload_world_check() != Say::kNone ||
+        (planet() == uint32_t(level) && planet_mod() == mod) ||
         ee_read<int32_t>(ovl_xlate_data(0x0015f570u)) != 0 || ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u)) != 0) return false;
+    if (mod != 0) return true;
     for (uint32_t i = 0; i < 20; ++i) {
         const int unlocked = ee_read<int32_t>(0x0013d510 + i * 4);
         if (!unlocked) break;
@@ -3870,6 +3893,16 @@ bool can_fly_to(int level) {
 
 namespace {
 bool room_action_locked(uint16_t kind, uint32_t id, uint64_t value);
+
+// A Co-op flight with a level mod's level at either end: every machine has to know what the offer means. A machine that does not
+// knows no level mod's running state either (0.9.2 and before)
+bool trip_levels_known() { return session_fix(SessionFix::kModState); }
+// a flight that does not leave is said on this machine: the map had closed as if it did
+void trip_say(Txt line) {
+    std::printf("[flight] said here: %s\n", txt(line));
+    std::fflush(stdout);
+    chat_reply_add(txt(line));
+}
 
 // Select is normally the private map. While voting it is a modifier so
 // jumping or firing on its own cannot answer a travel request.
@@ -3896,10 +3929,12 @@ void trip_step(uint32_t tick, const std::vector<uint8_t>& records) {
     }
     const auto result = g.trip.advance(tick, present);
     if (result == Consent::Result::waiting) return;
-    if (result == Consent::Result::unanimous && can_fly_to(g.destination)) {
-        g.departing = g.destination;
+    if (result == Consent::Result::unanimous && can_fly_to(g.destination, g.destination_mod) &&
+        ((g.destination_mod == 0 && planet_mod() == 0) || trip_levels_known())) {
+        g.departing = g.destination + 1;
+        g.departing_mod = g.destination_mod;
         g.flight_origin = planet();
-    }
+    } else trip_say(Txt::kTripOff);
     std::printf("[trip] tick %u planet=%d %s (result %d)\n", tick, g.destination,
                 g.departing ? "unanimous" : "cancelled", int(result));
 }
@@ -3920,13 +3955,24 @@ bool room_seq_take(const std::vector<uint8_t>& all, unsigned long long game_fram
         auto it = g.room_events.find(s);
 
         const RoomEvent& x = it->second;
-        if (coop_events() && (x.kind == kTripOffer || x.kind == kTripVote)) {
+        if (coop_events() && (x.kind == kTripOffer || x.kind == kTripLevelOffer || x.kind == kTripVote)) {
             const int hero = int(x.id >> 16), action = int(x.id & 0xffff);
+            const bool levels = x.kind == kTripLevelOffer, offer = levels || x.kind == kTripOffer;
+            const uint32_t from = uint32_t(x.value) & (levels ? 0xffu : UINT32_MAX), mod = levels ? uint32_t(x.value >> 32) : 0;
+            const uint32_t voters = levels ? uint32_t(x.value) >> 8 : uint32_t(x.value >> 32);
             if (hero >= 1 && hero <= kMaxHeroes) {
-                if (x.kind == kTripOffer && uint32_t(x.value) == planet() && can_fly_to(action) &&
-                    g.trip.propose(s, tick, 1800, coop_player_id(hero), uint32_t(x.value >> 32))) {
+                if (offer && from == planet() && (!levels || trip_levels_known()) && can_fly_to(action, mod) &&
+                    g.trip.propose(s, tick, 1800, coop_player_id(hero), voters)) {
                     g.destination = action;
-                    std::printf("[trip] tick %u player=%d proposed=%d electorate=%x\n", tick, hero, action, g.trip.required());
+                    g.destination_mod = mod;
+                    std::printf("[trip] tick %u player=%d proposed=%d electorate=%x", tick, hero, action, g.trip.required());
+                    if (mod != 0) std::printf(" level mod %08x", mod);
+                    std::printf("\n");
+                    // (which mods are on is each machine's own: one without this level's answers no, and all of them stay)
+                    if (mod != 0 && !level_slots_key_on(mod, action)) {
+                        room_action_locked(kTripVote, uint32_t(my_player()) << 16, s);
+                        trip_say(Txt::kTripNoMod);
+                    }
                 } else if (x.kind == kTripVote && action <= 1 && g.trip.answer(x.value, coop_player_id(hero), action == 1))
                     std::printf("[trip] tick %u player=%d vote=%d\n", tick, hero, action);
             }
@@ -4380,9 +4426,13 @@ bool net_game_frame(unsigned long long game_frame) {
     // never against the menu's private RAM. Room teardown notifies peers
     // and restores this machine's own hero before the planet load.
     if (g.departing && (coop_events() || (g.room && !tx.barrier.id && !g.resync_want && g.resync_tick < 0))) {
-        const int to = std::exchange(g.departing, 0);
+        const int to = std::exchange(g.departing, 0) - 1;
+        const uint32_t mod = std::exchange(g.departing_mod, 0);
         const bool alone = g.room != 0;
-        if (planet() == g.flight_origin && can_fly_to(to)) {
+        if (planet() != g.flight_origin || !can_fly_to(to, mod)) {
+            std::printf("[flight] from %u to %d (level mod %08x) cannot leave now: planet %u\n", g.flight_origin, to, mod, planet());
+            trip_say(Txt::kTripOff);
+        } else {
             if (alone) {
                 std::printf("[trip] Shared member=%u hero=%d from=%u to=%d after tick %lld\n",
                             unsigned(g.session->member()), my_player(), planet(), to, static_cast<long long>(g.last_tick));
@@ -4391,6 +4441,9 @@ bool net_game_frame(unsigned long long game_frame) {
             } else {
                 room_menu_drop("leaving together");
             }
+            // (as travel_step: the level mod's level chosen before the change, or its base level loads; the game's own too)
+            if (mod != 0) level_slots_choose_id(level_slots_id_of_key(mod));
+            else level_slots_choose_own();
             level_change_request(0, to);
             level_exit_to(to);
             if (alone) return true;  // room_end_now released ls
@@ -4527,14 +4580,20 @@ bool net_play_room_action(uint16_t kind, uint32_t id, uint64_t value) {
 namespace {
 bool room_action_locked(uint16_t kind, uint32_t id, uint64_t value) {
     if (!events_on() || !g.session || g.phase != Phase::kPlaying) return false;
-    if (g.room && (kind == kTripOffer || kind == kTripVote)) {
+    const uint32_t mod = kind == kTripLevelOffer ? uint32_t(value >> 32) : 0;
+    if (g.room && (kind == kTripOffer || kind == kTripLevelOffer || kind == kTripVote)) {
         // Private intent only. No vote or remote command can move a Shared player.
         const int to = int(id & 0xffff);
-        if (kind != kTripOffer || int(id >> 16) != my_player() || value != planet() ||
-            to <= 0 || to >= 19 || g.departing) return false;
-        g.departing = to;
+        if (kind == kTripVote || int(id >> 16) != my_player() || uint32_t(value) != planet() || (mod != 0 && !level_slots_key_on(mod, to)) ||
+            to < (mod != 0 ? 0 : 1) || to >= 19 || g.departing) return false;
+        g.departing = to + 1;
+        g.departing_mod = mod;
         g.flight_origin = uint32_t(value);
         return true;
+    }
+    if (kind == kTripLevelOffer && !trip_levels_known()) {
+        trip_say(Txt::kTripOldVersion);
+        return false;
     }
     ProgressEvent ev;
     ev.kind = kind;
@@ -4926,6 +4985,7 @@ NetPlayStatus net_play_status() {
     if (st.coop_own && g.trip.serial()) {
         st.trip = g.trip.serial();
         st.destination = g.destination;
+        st.destination_mod = g.destination_mod;
         st.accepted = std::popcount(g.trip.agreed());
         st.voters = std::popcount(g.trip.required());
     }
