@@ -48,7 +48,7 @@ android {
                     "-DANDROID_STL=c++_static",
                     "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
                     "-DRAC1_VULKAN=REQUIRED",
-                    "-DRAC1_MOVIES=OFF",
+                    "-DRAC1_MOVIES=ON",
                     "-DRAC1_GENERATED_SRC=" + resolveGeneratedSrc()
                 ]
                 ["RAC_ENGINE_DIR", "RAC1_GLSLC", "Python3_EXECUTABLE"].each { key ->

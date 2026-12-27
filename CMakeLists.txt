@@ -107,6 +107,10 @@ set(RAC_GAME_NAMESPACE rac1)
 set(RAC_GAME_ENGINE_API 0)
 # the engine release engine/ is pinned to (the tag v0.1.31, engine/CHANGELOG.md): the configure stops when they differ
 set(RAC_GAME_ENGINE_VERSION 0.1.31)
+if(ANDROID AND RAC_ENGINE_DIR)
+    # The four Android builds share the external engine checkout.
+    set(RAC_GAME_ENGINE_VERSION 0.1.32)
+endif()
 set(RAC_GAME_TRACE_ID 0)            # (the behaviour trace's header word: the goldens hold 0)
 set(RAC_GAME_REQUIRED_OPTIONS -frounding-math -ffp-contract=off -fno-strict-aliasing)  # (checked by the engine)
 # (the modules taken from the engine so far; the rest of the description comes with each later module)
@@ -167,7 +171,10 @@ set(RAC_KNOB_TRACE_FLUSH 0)         # (the behaviour trace: not flushed at each 
 # when pkg-config finds it (optional), the target ffmpeg_avcodec the engine links (RAC_KNOB_MOVIE_DECODER: 1 when it exists). Without it the game runs and its movies are skipped (logged).
 option(RAC1_MOVIES "Decode the game's movies with libavcodec when found" ON)
 option(RAC1_MOVIES_REQUIRED "Stop the configuration when libavcodec is not found (a package to hand out: its movies must play)" OFF)
-if(RAC1_MOVIES AND NOT ANDROID)
+if(ANDROID AND RAC1_MOVIES)
+    # The engine decodes PSS video on ARM64 without a host FFmpeg installation.
+    set(RAC_KNOB_MOVIE_DECODER 2)
+elseif(RAC1_MOVIES)
     find_package(PkgConfig QUIET)
     # (Windows, an ' in the folder's path (C:/Users/O'Neil): pkg-config does not escape it, and its flags come out empty)
     if(PkgConfig_FOUND AND NOT (WIN32 AND "${CMAKE_SOURCE_DIR}${CMAKE_CXX_COMPILER}" MATCHES "'"))
