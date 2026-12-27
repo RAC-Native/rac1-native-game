@@ -197,8 +197,13 @@ before it travels. In Shared the directory entry carries the same number (`info[
 a room. A guest that sends no `kMsgLevelMod` (0.9.2 and before) is removed by a Co-op host on a level mod's level. The Co-op
 lobby still names only the level's number at the start, so its guests load the original planet first, then the mod's level. With an older host
 only the number tells the two apart, as before: on a mod's level every machine needs this version. A Shared room removes
-nobody: an older guest there is asked to retry, plays alone and asks again. Not
-covered: a flight chosen during an online game (`kTripOffer`) still names only the planet.
+nobody: an older guest there is asked to retry, plays alone and asks again.
+
+**A flight to a level mod's level, or from one to its base level**, chosen on the ship's map during an online game goes as
+`kTripLevelOffer` (`room_menu.h`), which carries the level's number of `kMsgLevelMod` beside the planet's. The level is on the
+ship's list whatever planets the save has unlocked, so only the game's own planets are checked against the unlocks. In Shared the
+traveller alone needs the mod. In Co-op the offer is made only while every machine has the rule `mod-state`; a machine without that
+mod on answers no, and everybody stays. A flight that does not leave is said in the chat on each machine it concerns.
 
 ### U3, the players and the play moved to `src/game/net/`
 

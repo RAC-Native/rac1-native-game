@@ -20,6 +20,12 @@
 
 namespace rac1 {
 
+// The machines of the play all have the same state of it: given with a transfer (net_play.cpp), and compared only then. Machines
+// that fly to a level mod's level together have loaded it each with what its own past left in the plugins and in their
+// counters: there the play's lead gives its own once, as soon as it can. False again at the load of a level without code of a
+// mod, where a machine that joins is not given it
+inline bool g_mod_state_shared = false;
+
 constexpr uint32_t kModStateVersion = 2;  // (2: the spawn pool's and the placed objects' records go over)
 constexpr size_t kModStateMax = 512 * 1024;
 constexpr size_t kModStatePluginMax = 64 * 1024;  // a plugin's declared blocks (sync_declare)

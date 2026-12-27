@@ -47,6 +47,7 @@
 #include <mutex>
 #include <cstdlib>
 #include <cstring>
+#include <host/level_slots.h>
 #include <host/update_check.h>
 #include <rac/net/session.h>
 #include <filesystem>
@@ -368,6 +369,8 @@ void script_step(unsigned long long frames) {
             const auto action = pr.action.substr(5);
             const uint32_t id = uint32_t(ps.my_player) << 16;
             if (action == "yes" || action == "no") net_play_room_action(kTripVote, id | (action == "yes"), ps.trip);
+            else if (const auto at = action.find('/'); at != std::string::npos)  // (trip:<base level>/<level mod's number, hexadecimal>)
+                net_play_room_action(kTripLevelOffer, id | std::atoi(action.c_str()), lwu(0x15ed84) | uint64_t(std::strtoul(action.c_str() + at + 1, nullptr, 16)) << 32);
             else net_play_room_action(kTripOffer, id | std::atoi(action.c_str()), lwu(0x15ed84));
         }
         else if (pr.action == "pda") vendor_screen_start_tr(0);  // (as the PDA's button, by player 1: while alone)
@@ -1795,7 +1798,8 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
         } else if (duel::rules.phase != duel::Phase::kOff && !choosing && !page && !room_menu_on()) {
             duel_say(o, ps.my_player);
         } else if (ps.trip && !choosing && !page && !room_menu_on()) {
-            const std::string destination = menu_ascii(txt_level(ps.destination));
+            const std::string mod = level_slots_name_of_key(ps.destination_mod);
+            const std::string destination = menu_ascii(!mod.empty() ? mod.c_str() : txt_level(ps.destination));
             over_say(o, 56, destination + "  " + std::to_string(ps.accepted) + "/" + std::to_string(ps.voters), kOverChosen);
             over_say(o, 76, online::local_text("Select + X  Travel   /   Select + O  Stay",
                 "Select + X  Partir   /   Select + O  Rester", "Select + X  Reisen   /   Select + O  Bleiben",

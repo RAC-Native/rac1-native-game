@@ -262,10 +262,80 @@ def arena(args, name, mode):
     options = [dict(GOTO="night-arena@100"), dict(GOTO="1@100" if "far" in name else "night-arena@100")]
     common = dict(FIGHT, MODS=1, MOD_CODE=1, MODS_DIR=args.mods.resolve(strict=True), MULTIHERO_DUEL_TRIALS=",".join(["1:8:s@2.2/1"] * 5),
                   WINDOW="1280x720", SHOTS="2400,3400,3800,5000,6500")
+    if "far" in name:  # (the host, alone in there, runs hundreds of frames a second: it must still be there when the guest joins)
+        options[0].update(LEAVE=29900, FRAMES=30000)
     if "challenge" in name:
         common["MOD_TEST"] = "arena_hub0"
-    logs = run(args, name, mode, options, common, end=9000)
+        # (on the flat floor: the wave can leave player 1, where the trials are else, on the hub's edge, and player 2 1.5 lower, out of
+        # reach. More trials than points: an enemy may stop a blow)
+        common["MULTIHERO_DUEL_AT"] = "176.0,168.0,104.0,1.57"
+        common["MULTIHERO_DUEL_TRIALS"] = ",".join(["1:8:s@2.2/1"] * 12)
+    logs = run(args, name, mode, options, common, end=11000 if "challenge" in name else 9000)
     return logs, have(logs, "player 2 placed:", "[duel] phase 4 winner 1 score 5 0")
+
+
+def arena_menu(args, name, mode):
+    """The guest's own pause menu in the Arena, its buttons pressed over several of the hash's ticks (60): the mods keep the session's pad."""
+    assert args.mods, "--mods required"
+    presses = ["3600+4:st"] + [f"{t}+20:d" for t in range(3660, 4000, 40)] + ["4060+4:st"]
+    logs = run(args, name, mode, [dict(GOTO="night-arena@100"), dict(GOTO="night-arena@100", SIM_EXTRA=";".join(presses))],
+               dict(MODS=1, MOD_CODE=1, MODS_DIR=args.mods.resolve(strict=True)), end=6000)
+    return logs, have(logs[1:], "own pause menu opened", "'s menu closed")
+
+
+def fly(args, name, mode):
+    """The ship's own map, by simulated pads: from Novalis to the Arena, whose base level (16) the save has not unlocked. "guest":
+    player 2 chooses it; "nomod": the other machine has no mods on, so
+    it cannot join in Co-op; "off": the other answers no. In Shared only the one who chose it goes."""
+    assert args.mods, "--mods required"
+    who = 1 if "guest" in name else 0
+    shared, stay = mode == "shared", mode == "coop" and ("nomod" in name or "off" in name)
+    common = dict(MODS=1, MOD_CODE=1, MODS_DIR=args.mods.resolve(strict=True), UNLOCK_PLANETS="1,2", WINDOW="1280x720",
+                  FREE_BOARD_AT=f"{who + 1}@650", SHOTS="3440,3540,3620,3700,4000,4100,4200,4320,4600,5600,7000")
+    options = [{}, {}]
+    # (host frames differ by hundreds between the machines: the guest's map opens earlier in its own count, tests/net/online_profiles.py)
+    at = 3390 if who else 3900
+    options[who]["SIM_EXTRA"] = f"{at}+3:d;{at + 40}+3:d;{at + 90}+3:x;{at + 180}+3:x"
+    if not shared and "nomod" not in name:
+        options[1 - who]["SIM_EXTRA"] = ";".join(f"{t}+4:se+{'o' if 'off' in name else 'x'}" for t in (4300, 4530))
+    if "nomod" in name:
+        options[1 - who]["MODS"] = 0
+    logs = run(args, name, mode, options, common, end=9000)
+    if "nomod" in name and not shared:  # (never in the play: Co-op asks for the same mods as the host's at the join)
+        return logs, have(logs[1:], "missing capability: x.mods")
+    bad = []
+    for i, log in enumerate(logs):
+        there = "Daino's Arena" in "".join(re.findall(r"^\[levels\] level 16's header.*", log, re.M))
+        if there != (not stay and (not shared or i == who)):
+            bad.append(f"peer{i}: {'in the Arena' if there else 'not in the Arena'}")
+        if re.search(r"world: level 16 entered", log) and not there:
+            bad.append(f"peer{i}: on Kalebo III")
+        if stay and "[flight] said here: " not in log:
+            bad.append(f"peer{i}: no word that the flight is off")
+    if not shared and not stay:  # (once, as they arrive: each loaded the level with its own past)
+        bad += have(logs[1:], "the level mod's state taken:")
+    return logs, bad
+
+
+def fly_back(args, name, mode):
+    """The ship's own map in the Arena, by simulated pads: from there to Novalis, an original planet. "guest": player 2 chooses it.
+    In Shared only the one who chose it goes."""
+    assert args.mods, "--mods required"
+    who, shared = 1 if "guest" in name else 0, mode == "shared"
+    common = dict(GOTO="night-arena@100", MODS=1, MOD_CODE=1, MODS_DIR=args.mods.resolve(strict=True), UNLOCK_PLANETS="1,2", WINDOW="1280x720",
+                  FREE_BOARD_AT=f"{who + 1}@650", SHOTS=",".join(str(f) for f in range(3300, 5000, 100)) + ",5600,7000,8500")
+    options = [{}, {}]
+    at = 3760 if who else 3900  # (after the map has opened, at tick 650: up to frame 3640 of the guest's own count)
+    options[who]["SIM_EXTRA"] = f"{at}+3:u;{at + 40}+3:u;{at + 90}+3:x;{at + 180}+3:x"
+    if not shared:
+        options[1 - who]["SIM_EXTRA"] = ";".join(f"{t}+4:se+x" for t in (4300, 4530))
+    logs = run(args, name, mode, options, common, end=9000)
+    bad = have(logs, "player 2 placed:", "[orig] level 16 started")
+    for i, log in enumerate(logs):
+        there = "[orig] level 1 started" in log
+        if there != (not shared or i == who):
+            bad.append(f"peer{i}: {'on Novalis' if there else 'not on Novalis'}")
+    return logs, bad
 
 
 def fresh_assets(assets, to):
@@ -315,7 +385,10 @@ CASES = {**{n: invite for n in ("ask-host", "ask-guest", "ask-host-declined", "a
          "both-down": both_down, "both-down-die": both_down, "again-host": again, "again-guest": again, "quit-host": quits, "quit-guest": quits,
          "third": third, "resync": resync, "no-duel": no_duel,
          **{n: arena for n in ("arena", "arena-far", "arena-challenge")},
-         **{n: arena_join for n in ("arena-fresh", "arena-late", "arena-crates-host", "arena-crates-guest")}}
+         **{n: fly_back for n in ("fly-back-arena-host", "fly-back-arena-guest")},
+         **{n: fly for n in ("fly-arena-host", "fly-arena-guest", "fly-arena-nomod", "fly-arena-off")},
+         **{n: arena_join for n in ("arena-fresh", "arena-late", "arena-crates-host", "arena-crates-guest")},
+         "arena-menu": arena_menu}
 
 
 def main():
@@ -324,7 +397,7 @@ def main():
     parser.add_argument("assets", type=Path)
     parser.add_argument("root", type=Path)
     parser.add_argument("cases", nargs="*", default=[c for c in CASES if c != "no-duel" and "arena" not in c])
-    parser.add_argument("--mods", type=Path, help="arena: the mods folder (its composed data in <assets>/generated/mods)")
+    parser.add_argument("--mods", type=Path, help="arena, fly-arena: the mods folder (its composed data in <assets>/generated/mods)")
     parser.add_argument("--crates-card", type=Path, help="arena-crates-*: a memory card folder (it holds BASCUS-97199RATCHET), its save 1 made in the Arena, crates broken")
     parser.add_argument("--baseline", type=Path, help="no-duel: the build to compare with")
     parser.add_argument("--mode", choices=["coop", "shared", "both"], default="coop")
