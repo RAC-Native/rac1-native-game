@@ -43,6 +43,10 @@ What changed in each release. Releases are source only: you build the game with 
   other player's place and health. With a player of 0.9.x in the game, the arrival is as in 0.9.x.
 
 ### Graphics
+- **Render Resolution, the same in every game** (Options > Display). A new value, Original, draws the 3D at the PS2's own 448 lines;
+  the row shows the pixels each value gives, and comes after Window Size, Aspect Ratio and Fit to Screen. What you had chosen stays.
+- **The first window fits the monitor.** A new installation opens at 85 % of the monitor's height (1224 x 918 on a 1080-line one), by the
+  same rule in every game; before, at 960 x 720. A size you have already stays.
 - **Dynamic Shadows: Full**: with Per-Pixel Lighting, objects cast shadows from the lamps too, and characters receive them, so a
   lamp's light no longer goes through walls and furniture. On in the preset High. In split screen it acts as On (#238, #256).
 - **Metal and paint on the wrench, the weapons and the gadgets**: with Per-Pixel Lighting, their steel mirrors the sky and the ground,

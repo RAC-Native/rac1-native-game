@@ -62,12 +62,12 @@ row changes only what the host draws, never the game's state.
 | GPU | Automatic, then each graphics card Vulkan finds, by a short name ("RTX 4070 Ti", "Radeon 890M": the driver's tags and the vendor's name taken off, cut with "..." when long, " #2" for two the same; the full name is in the help line and in the saved file) (from the next start; a laptop's integrated and discrete GPU, an external one). Automatic is the best one that can run the renderer. The choice is kept by name and UUID, so it survives an external GPU showing up at another place; when that GPU is not there at the start Automatic is used, and the row marks it `(not connected)`. Greyed with the Renderer row on OpenGL. While you step the GPU or Renderer row the help says it applies after a restart; leaving the Display page (Back, Start, Select) then opens a popup, "Restart the game?" (Restart Now / Later, Later selected first), when one of the two differs from what the game started with (set back, nothing is asked): Restart Now saves the options, closes the game as a normal quit does and starts it again with the same arguments; in the pause menu the popup says that progress since the last save is lost. The debug menu's Rendering tab has the same setting (the list of GPUs, the one in use marked, a Restart now button). [Choosing the GPU](vulkan.md#choosing-the-gpu) | Automatic |
 | Display Mode | Window, Fullscreen | Window |
 | Monitor | the connected monitors by name (DP-1, HDMI-A-1, ...) | the first one |
-| Window Size | 640x480 (the original's) to 3840x2160 (16 sizes, 4:3 and 16:9 among them) | 960x720 |
-| V-Sync | Off, On | On |
-| Frame Rate Cap | 30, 60, 120, 144, 240, Unlimited | 60 |
-| Render Resolution | x0.50 to x2.00 of the window's, in steps of 0.25 | x1.00 |
+| Window Size | 640x480 (the original's) to 3840x2160 (16 sizes, 4:3 and 16:9 among them) | the first time 85 % of the monitor's usable height, 4:3 (1224x918 on a 1080-line one), as in every game |
 | Aspect Ratio | 4:3 Original, 16:9, Fill Screen | 4:3 Original |
 | Fit to Screen | Black Bars, Stretch | Black Bars |
+| Render Resolution | Original (the PS2's 448 lines), x0.50 to x2.00 of the picture's on the window, in steps of 0.25; the pixels it gives beside it: `x1.50 (2160x1620)` | x1.00 |
+| V-Sync | Off, On | On |
+| Frame Rate Cap | 30, 60, 120, 144, 240, Unlimited | 60 |
 | HUD | 4:3 Original, 16:9, 21:9, 32:9, Fit Screen | 4:3 Original |
 | Field of View | x0.75 to x1.50 of the original's | x1.00 |
 | Level of Detail | Original, Low, Medium, High, Maximum | Original |
@@ -105,7 +105,8 @@ row changes only what the host draws, never the game's state.
   monitor's name, not by its place in the list, because that order is not fixed; a monitor that is
   not connected when the game starts falls back to the first one. Two monitors with the same name
   are told apart by their place on the desktop: "Generic PnP Monitor (at 1920,0)".
-- **Render Resolution** scales the 3D; the HUD stays at the window's resolution.
+- **Render Resolution** scales the 3D; the HUD stays at the window's resolution. The resolution's rows, their order, values and words are the same in
+  every game (the engine's docs/options-menu.md, "The resolution"). `render_scale` in graphics_options.txt is the percent, 0 for Original.
 - **Aspect Ratio** Fill Screen widens the 3D to the window's shape without changing what the game
   sees; **Fit to Screen** applies when the chosen shape is not the window's. See
   [Rendering](rendering.md#widescreen-and-render-scale). 16:9 is not offered on a 16:9 screen, where it

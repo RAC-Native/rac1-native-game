@@ -63,6 +63,8 @@
 #include <rac/vk/d3d12/d3d12_host.h>
 #endif
 
+#include <rac/settings/graphics.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -177,7 +179,9 @@ constexpr int SHADOW_STRS[] = {50, 60, 70, 80, 90, 100};  // the sun's shadows' 
 constexpr int SHADOW_STR_DEFAULT = 2;
 constexpr int AO_STRS[] = {25, 50, 75, 100, 125};  // the ambient occlusion's intensity, percent of each mode's own strength
 constexpr int AO_STR_DEFAULT = 2;
-constexpr int SCALES[] = {50, 75, 100, 125, 150, 175, 200};
+constexpr const auto& SCALES = ::rac::settings::kRenderScales;  // (percent of the picture's on the window, 0 the PS2's own: one list for every game)
+constexpr int SCALE_DEFAULT = 3;
+static_assert(SCALES[SCALE_DEFAULT] == 100);
 constexpr int SPEEDS[] = {120, 110, 100, 90, 80, 70, 60, 50};  // (Game Speed, percent: R&C 2's values, and two faster)
 constexpr int SPEED_DEFAULT = 2;
 constexpr int FOVS[] = {75, 80, 85, 90, 95, 100, 105, 110, 115, 120, 130, 140, 150};
@@ -614,9 +618,11 @@ static_assert([] {
 // The Display page (0): the renderer, the window, the picture, the view, the detail
 constexpr Row DISPLAY_ROWS[] = {
     {S_RENDERER, T_RENDERER, H_RENDERER},    {S_GPU, T_GPU, H_GPU},
-    {S_DISPLAY, T_DISPLAY, H_DISPLAY},       {S_MONITOR, T_MONITOR, H_MONITOR},                {S_WINDOW, T_WINDOW_SIZE, H_WINDOW_SIZE},          {S_VSYNC, T_VSYNC, H_VSYNC},
-    {S_CAP, T_CAP, H_CAP},                   {S_SCALE, T_SCALE, H_SCALE}, {S_FXAA, T_FXAA, H_FXAA},                      {S_ASPECT, T_ASPECT, H_ASPECT},
-    {S_FIT, T_FIT, H_FIT},                   {S_HUD, T_HUD, H_HUD},                             {S_FOV, T_FOV, H_FOV},                             {S_LOD, T_LOD, H_LOD},
+    {S_DISPLAY, T_DISPLAY, H_DISPLAY},       {S_MONITOR, T_MONITOR, H_MONITOR},                {S_WINDOW, T_WINDOW_SIZE, H_WINDOW_SIZE},
+    // (the resolution, how the picture fills it, the 3D's multiplier: in this order in every game, the engine's docs/options-menu.md)
+    {S_ASPECT, T_ASPECT, H_ASPECT},          {S_FIT, T_FIT, H_FIT},                             {S_SCALE, T_SCALE, H_SCALE},
+    {S_VSYNC, T_VSYNC, H_VSYNC},             {S_CAP, T_CAP, H_CAP},                             {S_FXAA, T_FXAA, H_FXAA},
+    {S_HUD, T_HUD, H_HUD},                             {S_FOV, T_FOV, H_FOV},                             {S_LOD, T_LOD, H_LOD},
     {S_MIPS, T_MIPS, H_MIPS}, {S_DETAIL_LAYERS, T_DETAIL, H_DETAIL}, {S_GRID_MENUS, T_GRID_MENUS, H_GRID_MENUS},
     {S_FOCUS_PAUSE, T_FOCUS, H_FOCUS}, {S_GAME_SPEED, T_SPEED, H_SPEED},
 };
@@ -676,7 +682,7 @@ struct State : PageState {
     // at the preset High; the monitor: the first of the host's list; full textures)
     int value[S_COUNT] = {};
     State() {
-        value[S_SCALE] = 2;
+        value[S_SCALE] = SCALE_DEFAULT;
         value[S_FOV] = 5;
         value[S_VSYNC] = 1;
         value[S_CAP] = 1;
@@ -693,6 +699,7 @@ struct State : PageState {
     bool installed = false;  // (the pages built: their rows follow the switch)
     int stash[10] = {};
     int win_w = 960, win_h = 720;                      // the window mode's size
+    bool win_known = false;                            // (it is the player's: the file had one, or the first window's was made)
     bool host_fullscreen = false;
     GraphicsDisplay display;
     uint32_t serial = 0;
@@ -985,6 +992,7 @@ bool prefs_read(const std::filesystem::path& path) {
             if (std::fscanf(f, "%d %d", &a, &b) == 2 && a >= 320 && b >= 240 && a <= 16384 && b <= 16384) {
                 gs_.win_w = a;
                 gs_.win_h = b;
+                gs_.win_known = true;
             }
             continue;
         }
@@ -1084,6 +1092,7 @@ void prefs_migrate() {
             if (c >= 320 && d >= 240) {
                 gs_.win_w = c;
                 gs_.win_h = d;
+                gs_.win_known = true;
             }
         } else if (std::strcmp(key, "fullscreen") == 0 && std::fscanf(f, "%d", &a) == 1) {
             gs_.value[S_DISPLAY] = a != 0;
@@ -1237,6 +1246,14 @@ std::string gpu_help() {
 }
 
 // orig: (none) — enhancement: a row's value as text
+// (graphics_host_window's output, the Aspect Ratio and Fit to Screen rows') the picture's box on the window, in pixels
+::rac::settings::Size picture_box() {
+    const int* v = gs_.value;
+    const float window = gs_.out_h > 0 ? static_cast<float>(gs_.out_w) / static_cast<float>(gs_.out_h) : 0.0f;
+    const float aspect = v[S_ASPECT] == 2 ? window : v[S_ASPECT] == 1 ? 16.0f / 9.0f : 4.0f / 3.0f;
+    return ::rac::settings::picture_size({gs_.out_w, gs_.out_h}, aspect, v[S_FIT] != 0);
+}
+
 std::string value_text(Setting s) {
     const char* const* t = texts();
     const int v = gs_.value[s];
@@ -1259,7 +1276,7 @@ std::string value_text(Setting s) {
         case S_DISPLAY: return t[v != 0 ? T_FULLSCREEN : T_WINDOW];
         case S_MONITOR: return v >= 0 && static_cast<size_t>(v) < gs_.monitors.size() ? gs_.monitors[v] : std::string("?");
         case S_WINDOW: std::snprintf(b, sizeof b, "%d x %d", gs_.win_w, gs_.win_h); return b;
-        case S_SCALE: std::snprintf(b, sizeof b, "x%d.%02d", SCALES[v] / 100, SCALES[v] % 100); return b;  // (the font's '%' is a button)
+        case S_SCALE: return ::rac::settings::render_scale_text(SCALES[v], ::rac::settings::render_size(SCALES[v], picture_box()), t[T_ORIGINAL]);  // ("x1.50 (2160x1620)")
         case S_FXAA: return v != 0 ? std::string("FXAA") : std::string(t[T_OFF]);
         case S_GAME_SPEED: std::snprintf(b, sizeof b, "x%d.%02d", SPEEDS[v] / 100, SPEEDS[v] % 100); return b;
         case S_ASPECT: return t[v == 0 ? T_43 : v == 1 ? T_169 : T_FILL];
@@ -1582,6 +1599,17 @@ const GraphicsDisplay& graphics_display() {
 uint32_t graphics_display_serial() { return gs_.serial; }
 
 // orig: (none) — enhancement (graphics.h)
+void graphics_first_window(int usable_w, int usable_h) {
+    graphics_load();
+    if (gs_.win_known) return;
+    gs_.win_known = true;
+    const ::rac::settings::Size s = ::rac::settings::first_window({usable_w, usable_h}, 4.0f / 3.0f);
+    gs_.win_w = gs_.display.window_w = s.w;
+    gs_.win_h = gs_.display.window_h = s.h;
+    if (!g_advanced_disabled) gs_.dirty = true;
+}
+
+// orig: (none) — enhancement (graphics.h)
 void graphics_host_window(int w, int h, bool fullscreen) {
     gs_.host_fullscreen = fullscreen;
     gs_.out_w = w;  // (the Screen and HUD rows' values: value_supported)
@@ -1598,7 +1626,7 @@ void graphics_host_window(int w, int h, bool fullscreen) {
 // orig: (none) — enhancement (graphics.h)
 float graphics_render_scale() {
     if (gs_.scale_override > 0) return static_cast<float>(gs_.scale_override) / 100.0f;
-    return static_cast<float>(SCALES[gs_.value[S_SCALE]]) / 100.0f;
+    return ::rac::settings::render_share(SCALES[gs_.value[S_SCALE]], picture_box().h);
 }
 // orig: (none) — enhancement (graphics.h)
 void graphics_set_render_scale_percent(int pct) { gs_.scale_override = std::clamp(pct, 25, 400); }
