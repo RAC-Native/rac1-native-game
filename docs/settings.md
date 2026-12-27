@@ -575,5 +575,5 @@ The debug menu's code is in `src/_devtools/` and can be left out of the build en
 `RAC1_MEMCARD_DIR` (the memory card's directory), `RAC1_GRAPHICS_FILE`, `RAC1_ADVANCED_FILE`,
 `RAC1_CONTROLS_FILE`, `RAC1_RENDERER`, `RAC1_WINDOW`, `RAC1_FULLSCREEN`, `RAC1_VSYNC`, `RAC1_FPS_CAP`,
 `RAC1_NO_AUDIO`, `RAC1_AUDIO_DEVICE`, `RAC1_AUDIO_PERIOD_MS`, `RAC1_AUDIO_PERIODS`,
-`RAC1_MOVIE_VOLUME`, `RAC1_PRIORITY` and `RAC1_IOP_MIRROR`. `RAC1_HEADLESS` runs without a visible
+`RAC1_MOVIE_VOLUME`, `RAC1_PRIORITY`, `RAC1_IOP_MIRROR` and `RAC1_SAFE_MODE` ([safe mode](vulkan.md#after-a-crash-safe-mode)). `RAC1_HEADLESS` runs without a visible
 window for automated tests, and also allows the testing variables.

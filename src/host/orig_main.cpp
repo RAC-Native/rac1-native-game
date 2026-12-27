@@ -215,7 +215,7 @@ bool graphics_d3d12_chosen();   // (src/game/enhance/graphics.cpp)
 #include "sim_script.h"
 #include "update_check.h"
 #include "progress.h"
-#include "vk_safety.h"
+#include <rac/safe_start/ask_glfw.h>
 #include <platform/gpu_select.h>
 #include <_devtools/item_give_quiet.h>  // (header only: also without the dev tools)
 #ifdef RAC1_DEVTOOLS
@@ -290,6 +290,7 @@ constexpr const char* PLAYER_ENV[] = {
     "RAC1_MODS", "RAC1_MODS_FILE",  // (0: every mod off; the Mods menu's choices file: docs/mods.md)
     "RAC1_PYTHON",  // (set by tools/setup.py for the setup mode: the Python it runs the overlay matcher with)
     "RAC1_CRASH_MESSAGE", "RAC1_CRASH_DIR", "RAC1_CRASH_TEST", "RAC1_CRASH_FILE", "RAC1_CRASH_SHOWN",  // (the crash reports: host_window.h; the last two are their own)
+    "RAC1_SAFE_MODE",  // (0, 1 or ask: the question at the start after a crash, docs/vulkan.md)
     "RAC1_ASSETS",  // (the game's data elsewhere: src/io/asset_paths.h, docs/setup.md)
 };
 
@@ -3370,11 +3371,10 @@ static int g_argc = 0;
 static char** g_argv = nullptr;
 static bool g_restart_after_exit = false;
 
-// The driver stopped the graphics card: nothing more can be drawn. The next start is on OpenGL when the Renderer row chose the
-// renderer, and the player is told instead of being left with a frozen picture (not headless: a test's run goes on).
-static bool g_lost_marks = false, g_lost_ends = false;
+// The driver stopped the graphics card: nothing more can be drawn. The player is told instead of being left with a frozen picture
+// (not headless: a test's run goes on), and the next start asks whether to use safe mode.
+static bool g_lost_ends = false;
 static void device_lost(const char* where) {
-    if (g_lost_marks) rac1::vk_safety::device_lost(where);
     if (g_lost_ends) rac::crash::device_lost(where);
 }
 
@@ -3443,6 +3443,8 @@ int main(int argc, char** argv) {
     int edit_port = 0;
     const bool edit = rac1::edit_mode::wanted(argc, argv, edit_port);
     if (edit && !rac1::edit_mode::start(edit_port)) return 1;
+    // (how the player's last run ended, and this one noted from here: the question below. Not the editor's, which ends its game as it likes)
+    const rac::crash::LastRun last_run = played && !quiet_start && !edit ? rac::crash::last_run() : rac::crash::LastRun::kClosed;
     rac::crash::set(rac::crash::Field::kDisc, disc_boot_elf().c_str());
     // the game's own start (the boot module): by default in a window when no level is
     // asked for; RAC1_BOOT=0 / 1 decides
@@ -3480,6 +3482,21 @@ int main(int argc, char** argv) {
     g_legacy_host_writes = false;
 
     if (!glfwInit()) return rac1::start_failed("GLFW init failed", quiet_start);
+    if (!quiet_start || std::getenv("RAC1_SAFE_MODE") != nullptr) {
+        // the last run crashed: started normally or in safe mode, as the player answers (the engine's docs/crash-reports.md, "The next start")
+#if defined(__APPLE__)
+        constexpr const char* kSafeRenderer = "Metal";
+#else
+        constexpr const char* kSafeRenderer = "OpenGL";
+#endif
+        const rac::safe_start::Answer how = rac::safe_start::start("Ratchet & Clank", kSafeRenderer, last_run, load_controller_db);
+        if (how == rac::safe_start::Answer::kLeft) {  // (the question closed: no game)
+            glfwTerminate();
+            rac1::platform::process_end();
+            std::_Exit(0);
+        }
+        if (how == rac::safe_start::Answer::kSafe) rac1::graphics_set_safe_mode();
+    }
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 6);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
@@ -3543,27 +3560,15 @@ int main(int argc, char** argv) {
     const int env_fps_cap = std::getenv("RAC1_FPS_CAP") != nullptr ? std::atoi(std::getenv("RAC1_FPS_CAP")) : -1;
     GLFWwindow* window = nullptr;
     // Options > Graphics > Renderer (RAC1_RENDERER=vulkan): the Vulkan renderer (docs/vulkan.md), read once, here; OpenGL when
-    // Vulkan cannot start (no driver, no Vulkan 1.3, no device with what it needs, the build without its shaders) or when the
-    // last Vulkan run crashed in its start or lost its GPU (vk_safety.h: chosen by the row only). The reason in the log's
+    // Vulkan cannot start (no driver, no Vulkan 1.3, no device with what it needs, the build without its shaders) and in safe
+    // mode (above). The reason in the log's
     // "[renderer]" line (the launcher shows it) and in the Renderer row
     // (the row never chosen, `renderer auto`, the default: Vulkan in a window, OpenGL headless - the tests' renderer;
-    // RAC1_RENDERER=auto: the same path headless too, safety net included)
-    const char* renderer_env = std::getenv("RAC1_RENDERER");
+    // RAC1_RENDERER=auto: the same path headless too)
     const bool vk_auto = rac1::graphics_display().vulkan_auto;
-    bool want_vk = rac1::graphics_display().vulkan || (vk_auto && !headless);
-    const bool vk_by_row = want_vk && (renderer_env == nullptr || vk_auto);
+    const bool want_vk = rac1::graphics_display().vulkan || (vk_auto && !headless);
     rac1::RendererWhy renderer_why = rac1::RendererWhy::kNone;
     std::string renderer_text;
-    rac1::vk_safety::start(headless);
-    rac1::graphics_set_renderer_chosen_hook(rac1::vk_safety::cleared);
-    if (vk_by_row) {
-        const rac1::vk_safety::Marker m = rac1::vk_safety::found(&renderer_text);
-        if (m != rac1::vk_safety::Marker::kNone) {
-            want_vk = false;
-            renderer_why = m == rac1::vk_safety::Marker::kDeviceLost ? rac1::RendererWhy::kDeviceLost : rac1::RendererWhy::kStartFailed;
-            renderer_text += ". Options > Display > Renderer: choose it again to try it";
-        }
-    }
 #if defined(RAC1_HAVE_D3D12)
     // Options > Display > Renderer: DirectX 12, or RAC1_RENDERER=d3d12 (Windows): the Vulkan renderer's code on Direct3D 12 (the engine's docs/d3d12.md); Vulkan when it cannot start
     rac1::register_d3d12_shaders();  // (always: the Renderer row offers DirectX 12 only when the build has its shaders)
@@ -3573,7 +3578,6 @@ int main(int argc, char** argv) {
         glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
         window = glfwCreateWindow(win_w0, win_h0, "Ratchet & Clank - original runtime", fs_monitor, nullptr);
         const bool vsync0 = !headless && (env_vsync >= 0 ? env_vsync != 0 : rac1::graphics_display().vsync);
-        if (vk_by_row) rac1::vk_safety::starting();
         rac1::vk::set_gpu_choice(rac1::graphics_gpu_name(), rac1::graphics_gpu_uuid());  // (Options > Display > GPU; RAC1_GPU in vk::init)
         bool started = false;
 #if defined(RAC1_HAVE_D3D12)
@@ -3593,7 +3597,6 @@ int main(int argc, char** argv) {
         if (window != nullptr && (started || (rac1::vk::shaders::kAvailable ? rac1::vk::init(window, vsync0, headless)
                                                                              : rac1::vk::init_no_shaders()))) {
             if (!headless && fs_monitor == nullptr) host_window_on_monitor(window, rac1::graphics_display().monitor);
-            g_lost_marks = vk_by_row;
             g_lost_ends = !headless;
             rac1::vk::set_device_lost_hook(device_lost);
             if (vk_auto) std::printf("[renderer] auto: Vulkan (Options > Display > Renderer to choose)\n");
@@ -3602,7 +3605,6 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "rac1-native: Metal could not start\n");  // (no OpenGL 4.6 on macOS)
             return 1;
 #endif
-            rac1::vk_safety::start_over();  // (vk::init's own checks: they fall back at every start)
             // (vk::InitFailure's kinds are RendererWhy's 1..6, in its order)
             static_assert(static_cast<int>(rac1::vk::InitFailure::kNoShaders) == static_cast<int>(rac1::RendererWhy::kNoShaders) &&
                           static_cast<int>(rac1::vk::InitFailure::kOther) == static_cast<int>(rac1::RendererWhy::kOther), "RendererWhy follows vk::InitFailure");
@@ -3616,6 +3618,12 @@ int main(int argc, char** argv) {
     }
     if (renderer_why != rac1::RendererWhy::kNone)
         std::fprintf(stderr, "[renderer] OpenGL instead of Vulkan: %s\n", renderer_text.empty() ? "Vulkan could not start" : renderer_text.c_str());
+#if !defined(__APPLE__)
+    if (rac1::graphics_safe_mode()) {
+        renderer_why = rac1::RendererWhy::kSafeMode;
+        std::printf("[renderer] OpenGL: safe mode, for this start\n");
+    }
+#endif
     rac1::graphics_set_renderer_running(window != nullptr, renderer_why);
     if (window != nullptr) rac1::graphics_set_gpu_running(rac1::vk::device_name(), true);  // (OpenGL: below, once its context is up)
     if (window != nullptr) {  // (the crash report's)
@@ -3635,6 +3643,7 @@ int main(int argc, char** argv) {
         glfwMakeContextCurrent(window);
         if (!headless && fs_monitor == nullptr) host_window_on_monitor(window, rac1::graphics_display().monitor);
     }
+    glfwSetWindowCloseCallback(window, [](GLFWwindow*) { rac::crash::closing(); });  // (Alt+F4, the window's X: an end asked for, said at once)
     if (!headless) rac1::host_window_created(window);  // (not always on top: host_window.h)
     if (!headless) rac1::host_gpu_watch_start();  // (the GPU held by the system, in the log: host_gpu_watch.h)
     if (!headless) host_input_init(window);  // the controls: the controller database, the bindings
@@ -4117,12 +4126,14 @@ int main(int argc, char** argv) {
                 } else {
                     std::printf("[restart] the game closes to start again\n");
                     g_restart_after_exit = true;
+                    rac::crash::closing();
                     glfwSetWindowShouldClose(window, GLFW_TRUE);
                 }
             }
         }
         if (rac1::exit_menu_take()) {  // the main menu's Exit confirmed: the window closed, as by the system (the loop ends after this frame)
             std::printf("[orig] Exit chosen in the main menu: the window closes\n");
+            rac::crash::closing();
             glfwSetWindowShouldClose(window, GLFW_TRUE);
         }
         if (!headless) {  // Options > Graphics: the window's settings changed there applied now; the window as it is reported
@@ -4726,8 +4737,12 @@ int main(int argc, char** argv) {
             render_view_rect(fd.w, fd.h, fd.vx, fd.vy, fd.vw, fd.vh);
             if (fd.w > 0 && fd.h > 0) {  // (the menus' mouse: where the frame is in the window)
                 const float iw = 1.0f / static_cast<float>(fd.w), ih = 1.0f / static_cast<float>(fd.h);
-                rac1::menu_pointer::view(static_cast<float>(fd.vx) * iw, static_cast<float>(fd.vy) * ih, static_cast<float>(fd.vw) * iw,
-                                         static_cast<float>(fd.vh) * ih, 1.0f / g_view_widen, static_cast<float>(lw(0x0013e504)));
+                float at[4] = {static_cast<float>(fd.vx) * iw, static_cast<float>(fd.vy) * ih, static_cast<float>(fd.vw) * iw, static_cast<float>(fd.vh) * ih};
+                float xscale = 1.0f / g_view_widen;
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+                rac1::mp::page_place(at, xscale);  // (beside the players' tiles)
+#endif
+                rac1::menu_pointer::view(at[0], at[1], at[2], at[3], xscale, static_cast<float>(lw(0x0013e504)));
             }
             render_view_projection(fd.w, fd.h);  // the debug menu's fov / widescreen on the game's projection
             // the full-screen menu (mode 3) draws no world: its background is the frame captured
@@ -5612,6 +5627,9 @@ int main(int argc, char** argv) {
                 bool lazy = lazy_on && rac1::vk::is_active() && last_shown.valid() && last_shown.w == w && last_shown.h == h;
 #ifdef RAC1_DEVTOOLS
                 lazy = lazy && !(menu_imgui && dt::dev_menu_drawing());  // (drawn over the frame after this point)
+#ifdef RAC1_NET_LOBBY
+                lazy = lazy && !rac1::mp::screens_beside();  // (put in a part of the window after this point)
+#endif
 #endif
                 if (lazy) {
                     g_lazy_shown.pending = true;
@@ -5933,7 +5951,6 @@ int main(int argc, char** argv) {
                 rac1::vk::take_present_times(shown);
                 X.shown(shown);
             }
-            if (rac1::vk::is_active()) rac1::vk_safety::frame_shown();
             X.report(false);
         };
         // the pipelined frame of the last host frame: drawn now, after this host frame's game frames (its scene built meanwhile)
@@ -6382,7 +6399,6 @@ int main(int argc, char** argv) {
             RAC1_PROF_ZONE(kPresent);
             presents.swap(window);
         }
-        if (rac1::vk::is_active()) rac1::vk_safety::frame_shown();  // (the start marker gone after 600: vk_safety.h)
         fprof.mark(8);
         fprof.end_frame();
         if (!headless && pacer.legacy) {
@@ -6403,7 +6419,6 @@ int main(int argc, char** argv) {
     rac1::host_gpu_watch_stop();
     g_extrap.report(true);
     sample_prof_stop();
-    rac1::vk_safety::start_over();  // (closed normally: not a crash of the start)
     rac1::prof::shutdown();
     fprof.report();
     if (fprof.on && !pacer.legacy)

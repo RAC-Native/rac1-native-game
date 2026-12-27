@@ -71,7 +71,7 @@ free controllers. To change: pause > **Options** > **Multiplayer** > **Controlle
 button on the controller that player should use (or a key, to give them the keyboard). It works at any time while
 playing. A DualSense or DualShock 4 lights up in its player's colour: 1 blue, 2 red, 3 green, 4 pink.
 
-The players' screens and the chat's Multiplayer tab: [multiplayer-screens.md](multiplayer-screens.md).
+The game chat, the players and their screens beside the game: [multiplayer-screens.md](multiplayer-screens.md).
 
 **Chat** (online). One chat everywhere: the box at the bottom left, drawn over the finished picture at the window's
 resolution, in the play, the loads, the menus, the lobby and the movies. It does not depend on Options > Display > HD Menus,
