@@ -11,6 +11,8 @@ What changed in each release. Releases are source only: you build the game with 
 - **Giant Clank in Daino's Arena** has his missiles and his energy bomb again, and his challenge can be played more than once (#283).
 - **The worlds inside a mod's level** (Daino's Arena's Kalebo III) have that planet's own paths, cameras and rails: where the mod's
   level was played before anything had read the planet's, they were the mod's. Put right by itself at the next start.
+- **Opening the pause menu or the Vendor while a mod's level is still loading its worlds** (Daino's Arena) could freeze or crash the
+  game, above all on a slow machine. The worlds now wait until it is closed.
 
 ### Multiplayer
 - **Duels**: `/duel` in the chat asks the players in your world for a fight; whoever accepts can be hurt by the others' weapons.
@@ -35,6 +37,7 @@ What changed in each release. Releases are source only: you build the game with 
   are alone on a planet either. A friend who arrives comes in at once, whatever you are doing. Offline and on one computer nothing changes.
 - **Players no longer walk through each other as Ratchet**, as Clank already did not: you stop against another player, on one computer and
   online. Nobody is hurt outside a duel. With a player of 0.9.x in the game it is as in 0.9.x.
+- **The mouse works in your own pause menu, map and Vendor online**, as it does alone.
 - **The Vendor opens only for the player who uses it**, as the pause menu does, and the others play on. The PDA too. They are the
   game's own screens, over the world that goes on; the Vendor says nothing and a new weapon's demo is not shown.
 - **Who arrives on a planet where someone already is starts at the planet's own starting point, with full health**: before, it took the

@@ -7,6 +7,7 @@
 
 #include <formats/host_meshes.h>
 #include <formats/scene_wad.h>
+#include <game/boot/front_end.h>
 #include <game/collision/collision.h>
 #include <game/enhance/context.h>
 #include <io/asset_paths.h>
@@ -80,6 +81,21 @@ bool section_sync() {
     // (over the network every machine of the play commits a section whole, in their order, at the same frame: how many of its
     // steps a frame takes depends on the machine's speed, and its blocks and objects take places in the game's memory)
     return s || g_net_session;
+}
+
+// The pause menu, its screens and the Vendor put their own in the level's place while they are up: the moby list (moby_lists_swap: the menu's 40
+// slots), the HUD's tables and pictures, the VU0's micro programs. What a section does to come in or to be entered wants the level's: placed in
+// the menu's list its objects were lost with it, and the game crashed at its next update. It waits for them to be closed (the worker's reads go
+// on). Over the network each machine's menus are its own pages and the game goes on behind them: only the menu's list counts there, in use when
+// a game was opened to friends, or joined, from the pause menu and that menu is still closing. The mode alone does not: the Vendor that stops
+// every machine (a play with a 0.9.0 to 0.9.2 player in it) stops no section, as in those releases. The title after a Quit is no level at all:
+// the sections still to come in wait there, and the next level's load drops them (sections_level)
+// orig: (host)
+bool level_in_place() {
+    if (boot_active()) return false;
+    if (lw(OV(0x0015f728)) != 0) return false;
+    const int32_t mode = lw(OV(0x0015f5c4));
+    return g_net_session || (mode != 3 && mode != 4 && mode != 5);
 }
 
 struct Entry {
@@ -1634,6 +1650,7 @@ void bosses_frame(Section& s);  // (stage 10: below, beside the soft reset of th
 void sections_frame(uint64_t frame) {
     if (!g_sections_on || g_cur < 0) return;
     g_frame = frame;
+    if (!level_in_place()) return;
     commit_frame();
     hero_mode_frame();
     // a switch asked (a portal, the plugin, a respawn's): once its section is in, with its fade
