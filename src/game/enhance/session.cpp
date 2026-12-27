@@ -562,10 +562,15 @@ int32_t session_import_id(int level, uint32_t cls) {
 // orig: (host) see session.h
 int32_t session_import_load(int level, uint32_t cls, const char* from) {
     if (!g_on && !session_memory_begin()) return -1;
+    const size_t before = g_imports.size();
     session_import_request(level, cls, from);
     if (g_tex == 0) return -1;  // (no level set up yet: registered at its setup)
     register_imports(lw(0x0015ed84));
-    return session_import_id(level, cls);
+    const int32_t id = session_import_id(level, cls);
+    // (no place for it: the request goes too. Kept, it took the next free place, which whoever left it then asked for, and
+    // nobody took it out: they were told it had failed)
+    if (id < 0 && g_imports.size() != before) session_import_unload(level, cls);
+    return id;
 }
 
 // orig: (host) see session.h

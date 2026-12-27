@@ -430,8 +430,10 @@ static const challenge_def CHALLENGES[] = {
        only), 100 within 2 minutes; the enemies' hits drain his energy (none left: he falls, the challenge lost) */
     /* Clank Gigante: Ratchet is Quartu's Giant Clank (ABI 12's hero_mode; his energy, ABI 18's hero_energy, full at the start)
        in the arena, the enemies' swarm crushed under his feet and his fists (the plugin's hits), 100 within 2 minutes; the
-       enemies' hits drain his energy (none left: he falls, the challenge lost) */
-    {"Clank Gigante", "sei Clank gigante: schiaccia 100 nemici in 2 minuti", KAIJU, 120, 1, {{9999, 40, 8, "RRRBBFCLJSWAK"}}, 0, 0, 0,
+       enemies' hits drain his energy (none left: he falls, the challenge lost). Of the other planets' enemies two only: his own
+       four classes (himself, the missiles, the energy bomb, the jump's light) need their places in the class table, and Drek's
+       fleet's trooper (K) takes four */
+    {"Clank Gigante", "sei Clank gigante: schiaccia 100 nemici in 2 minuti", KAIJU, 120, 1, {{9999, 40, 8, "RRRBBFCLJSWA"}}, 0, 0, 0,
      0, W_ANY, 20000, 0, NULL, NULL, 0, NULL, NULL, 0, 100},
     {"Impossibile", "il campionato, 50 round", CUP, 0, 50, {{0}}, 0, 20, 0, 0, W_ANY, 100000, 1},
 };

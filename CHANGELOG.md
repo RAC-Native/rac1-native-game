@@ -8,6 +8,7 @@ What changed in each release. Releases are source only: you build the game with 
 ### Mods
 - **A mod can borrow a texture from another Ratchet & Clank game** you have installed: it is read from your own disc of that game, and the mod
   holds no picture. Without that game, Options > Mods says what the mod needs.
+- **Giant Clank in Daino's Arena** has his missiles and his energy bomb again, and his challenge can be played more than once (#283).
 - **The worlds inside a mod's level** (Daino's Arena's Kalebo III) have that planet's own paths, cameras and rails: where the mod's
   level was played before anything had read the planet's, they were the mod's. Put right by itself at the next start.
 
