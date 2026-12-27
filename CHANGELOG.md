@@ -10,6 +10,8 @@ What changed in each release. Releases are source only: you build the game with 
   holds no picture. Without that game, Options > Mods says what the mod needs.
 - **The worlds inside a mod's level** (Daino's Arena's Kalebo III) have that planet's own paths, cameras and rails: where the mod's
   level was played before anything had read the planet's, they were the mod's. Put right by itself at the next start.
+- **Opening the pause menu or the Vendor while a mod's level is still loading its worlds** (Daino's Arena) could freeze or crash the
+  game, above all on a slow machine. The worlds now wait until it is closed.
 
 ### Multiplayer
 - **Duels**: `/duel` in the chat asks the players in your world for a fight; whoever accepts can be hurt by the others' weapons.

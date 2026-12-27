@@ -709,7 +709,11 @@ session heap's blocks it owns (`section <name>`: freed together by `section_unlo
 collision list relocated (as `level_collision_set` does), its sky relocated (`sub_0023f848`, the current sky's pointer kept),
 another level's music table read from that level's header, its objects placed and **frozen** (flag 2 of +0x34: not queued,
 neither updated nor drawn; out of the collision grid) until it is entered. A portal to a section not in yet waits for it
-(Ratchet keeps playing). The plugin streams with `section_load` / `section_unload` (ABI 10).
+(Ratchet keeps playing). The commits wait while the pause menu, one of its screens or the Vendor is up: the pause menu puts
+its own list of 40 mobys in the level's place. Over the network each machine's menus are its own pages and the game goes on
+behind them, the commits too: they wait only for a pause menu opened before the session (a game opened to friends, or joined,
+from it), until it closes. After a Quit no section comes in over the title: those still missing are dropped at the next
+level's load. The plugin streams with `section_load` / `section_unload` (ABI 10).
 
 ```
 [section] yard streamed in: asked at frame 730, read and decompressed on the worker in 0.42 ms, committed in 1 frames (at most 0.447 ms a frame, 0.447 ms in all; the budget 2.0 ms), ready at frame 730 (19.9 ms after it was asked); collision 85744 bytes, sky 228416, gameplay 1808, 6 objects placed (frozen until it is entered)
