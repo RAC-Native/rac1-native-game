@@ -15,6 +15,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/shared_mobys.h>
 #include <rac/moby/animation.h>
+#include <rac/moby/set_anim.h>
 #include <rac/moby/anim_record.h>
 #include <rac/moby/colour.h>
 #include <rac/moby/palette.h>
@@ -430,20 +431,7 @@ void sub_0024eed8(uint32_t m, int32_t idx, uint32_t pos, float a, float b) { sub
 
 // orig: 0x002577c8 — start animation `set` of the moby at `frame` (clamped to the set).
 void moby_set_anim(uint32_t m, uint32_t set, int32_t frame) {
-    const uint32_t sp = lwu(m + 0x24) + 0x48 + set * 4u;
-    const int32_t n = lbu(lwu(sp) + 0x10);
-    sb(m + 0x52, set);
-    const int32_t f = frame < n ? frame : n - 1;
-    sb(m + 0x50, static_cast<uint32_t>(f));
-    sb(m + 0x51, static_cast<uint32_t>(f + 1));
-    const int32_t last = static_cast<int32_t>(lbu(lwu(sp) + 0x10)) - 1;
-    if (last < static_cast<int32_t>(static_cast<uint32_t>(f + 1) & 0xffu)) sb(m + 0x51, static_cast<uint32_t>(last));
-    sb(m + 0x53, set);
-    if (!(lbu(m + 0x51) < lbu(lwu(lwu(m + 0x24) + set * 4u + 0x48) + 0x10))) sb(m + 0x51, 0);
-    sub_0024ebc0(m);
-    const float t0 = lwc1(lwu(m + 0x68));
-    sb(m + 0x70, lbu(m + 0x70) & 0xfdu);
-    swc1(m + 0x5c, t0);
+    moby::moby_set_anim(moby::Moby<MobyLayout>(m), set, frame, MobyLayout::at(MobyLayout::kCaptures));
 }
 
 // orig: 0x002595a0 — real roots of a t^2 + b t + c: returns 2
