@@ -183,7 +183,8 @@ void host_load(const fs::path& root) {
     std::error_code ec;
     std::vector<std::pair<std::string, Entry>> found;
     for (auto it = fs::recursive_directory_iterator(root, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-        const std::string rel = fs::relative(it->path(), root, ec).generic_string();
+        // (by the names alone, as the engine's card: fs::relative asks for the real paths, which a PS5 app is refused)
+        const std::string rel = it->path().lexically_relative(root).generic_string();
         if (ec || rel.empty()) continue;
         Entry e;
         e.dir = it->is_directory(ec);
@@ -202,6 +203,7 @@ void host_load(const fs::path& root) {
         e.order = g_card.next_order++;
         g_card.entries[k] = std::move(e);
     }
+    if (!found.empty()) std::fprintf(stderr, "[memcard] %zu files and folders read from %s\n", found.size(), root.string().c_str());
 }
 
 // orig: (host) a sceMcStDateTime (the card keeps Japan's time: the host's own)
