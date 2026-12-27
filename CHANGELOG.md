@@ -27,6 +27,8 @@ What changed in each release. Releases are source only: you build the game with 
 - **Joining a player in Daino's Arena** no longer fails over and over when one of you had never played there before, or had broken
   crates there that the other had not.
 
+- **Players of different languages** no longer fall out of step when somebody speaks: each hears the lines in their own voice language, and the
+  scene goes by the host's.
 - **Online the game never stops, in Co-op and in Shared**: not for the pause menu, the map, the Vendor or Quick Select, and not when you
   are alone on a planet either. A friend who arrives comes in at once, whatever you are doing. Offline and on one computer nothing changes.
 - **Players no longer walk through each other as Ratchet**, as Clank already did not: you stop against another player, on one computer and

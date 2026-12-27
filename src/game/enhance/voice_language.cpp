@@ -5,6 +5,7 @@
 #include <game/enhance/advanced.h>
 #include <game/ovl/ovl_common.h>
 
+#include <runtime/iop/snd989_iop.h>
 #include <runtime/ipu/movie_hw.h>
 #include <runtime/kernel/disc.h>
 
@@ -24,6 +25,7 @@ constexpr uint32_t LEVEL_HEADER = 0x0013a4e0u;  // the level's header (0x2434 by
 constexpr uint32_t LANGUAGE = 0x0015ed88u;      // the game's language: the text's
 
 int32_t g_choice = -1;  // the setting
+int32_t g_session_own = -1;  // (voice_session_own)
 
 constexpr const char* NAMES[6] = {"en", "ja", "fr", "de", "es", "it"};
 
@@ -113,11 +115,17 @@ bool voice_other(uint32_t& v) {
 // orig: (none) — the voice's line `lsn` in place of the text's `text_lsn`, said once per sector (the log: which voice
 // played). The voice lacks it (0): the text's. The text lacks it: none either (a line the game's own disc does not have,
 // as the Japanese disc's level 15 line 7, is not added)
+// Over the network the game plays the session's line on every machine (its stream, its length and its end are part of the
+// hash and of what the game reads) and only what is heard here is the voice's: snd989_own_line
 uint32_t said(const char* what, int32_t index, uint32_t text_lsn, uint32_t lsn) {
     if (lsn == 0 || text_lsn == 0) return text_lsn;
     static std::map<uint64_t, bool> once;
     if (once.emplace((uint64_t{lsn} << 8) ^ static_cast<uint64_t>(index), true).second)
         std::printf("[voice] %s %d: %s, sector %#x (the text's %#x)\n", what, index, NAMES[voice_language() % 6], lsn, text_lsn);
+    if (g_session_own >= 0) {
+        snd989_own_line(text_lsn, lsn);
+        return text_lsn;
+    }
     return lsn;
 }
 }  // namespace
@@ -134,7 +142,10 @@ int32_t voice_choice() {
 }
 
 // orig: (none)
-void voice_choice_set(int32_t choice) { g_choice = choice >= -1 && choice < 6 ? choice : -1; }
+void voice_choice_set(int32_t choice) {
+    g_choice = choice >= -1 && choice < 6 ? choice : -1;
+    snd989_own_line(0, 0);  // (the session's lines heard in the voice chosen before)
+}
 
 // orig: (none)
 const char* voice_choice_name(int32_t choice) { return choice >= 0 && choice < 6 ? NAMES[choice] : "same"; }
@@ -158,8 +169,10 @@ std::vector<int32_t> voice_choices() {
 }
 
 // orig: (none)
-int32_t g_session_own = -1;  // (voice_session_own)
-void voice_session_own(int32_t language) { g_session_own = language >= 0 && language < 6 ? language : -1; }
+void voice_session_own(int32_t language) {
+    g_session_own = language >= 0 && language < 6 ? language : -1;
+    snd989_own_line(0, 0);
+}
 int32_t voice_session_own_language() { return g_session_own; }
 
 // orig: (none)
