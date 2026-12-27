@@ -67,8 +67,10 @@ public:
         const ModInfo& m = mods_list()[static_cast<size_t>(i)];
         // (why it is not on: what it needs of another game, else no usable build: its level's reason, else its code's)
         const std::string& wait = !m.borrow_wait.empty() ? m.borrow_wait : !m.level_wait.empty() ? m.level_wait : m.code_wait;
-        return {m.folder, m.name, m.author, m.version, m.description, m.error, wait, m.code_error,
-                m.code, m.enabled, m.active};
+        rac::mods::Item it{m.folder, m.name, m.author, m.version, m.description, m.error, wait, m.code_error,
+                           m.code, m.enabled, m.active};
+        it.needs_game = !m.borrow_wait.empty();  // ("Needs a game", not "Needs setup")
+        return it;
     }
     void set_enabled(int i, bool on) override { mods_set_enabled(static_cast<size_t>(i), on); }
 };
