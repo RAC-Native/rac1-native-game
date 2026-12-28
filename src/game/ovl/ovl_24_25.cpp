@@ -17,6 +17,7 @@
 #include <game/ovl/pause_menu.h>
 #include <rac/moby/chains.h>
 #include <rac/moby/masked.h>
+#include <rac/moby/capture.h>
 #include <rac/moby/animation.h>
 #include <rac/moby/set_anim.h>
 #include <rac/moby/anim_record.h>
@@ -1976,25 +1977,11 @@ static float vrsqrt1(float t) {
     }
     return vuc(1.0f / std::sqrt(std::fabs(b)));
 }
-// blend the joints listed from list to end: (1 - t) * the quadword at +off + t * the one at
-// +off + 0x10, xyz into +dst (its w kept); the list end gets a dummy entry
-static void pose_blend_list(float t, float tw, uint32_t list, uint32_t end, uint32_t off, uint32_t dst, uint32_t dummy = 0x70001e00u) {
-    uint32_t at = list, v0 = lwu(at);
-    sw(end, dummy);
-    if (at == end) return;
-    Q4 x = lq4(v0 + off), y = lq4(v0 + off + 0x10);
-    do {
-        Q4 o{};
-        for (int i = 0; i < 3; ++i) o.v[i] = vmadd(vmul(x.v[i], tw), y.v[i], t);
-        const uint32_t w = lwu(v0 + dst + 0xc), cur = v0;
-        v0 = lwu(at + 4);
-        at += 4;
-        x = lq4(v0 + off);
-        y = lq4(v0 + off + 0x10);
-        sq3w(cur + dst, o, 0.0f);
-        sw(cur + dst + 0xc, w);
-    } while (at != end);
-}
+using moby::pose::pose_blend_list;
+using moby::pose::pose_keys1;
+using moby::pose::pose_keys2;
+using moby::pose::pose_layers;
+using moby::pose::pose_overrides;
 }  // namespace
 
 
@@ -2167,90 +2154,6 @@ void moby_pose_blend(uint32_t m) {
 }
 
 
-namespace {
-// key quaternions of two frames (s16 1.15 at ka / kb, 8 bytes per joint) blended into the joint
-// records +0, two joints per step: linear, or normalised (shorter way) when nlerp is set
-static void pose_keys2(uint32_t ka, uint32_t kb, int32_t n, bool nlerp, float t, float tw) {
-    uint32_t r = 0x70000000u - 0x80;
-    int32_t c = n;
-    do {
-        r += 0x80;
-        for (uint32_t h = 0; h < 2; ++h) {
-            const Q4 qa = key_q(ka + h * 8), qb = key_q(kb + h * 8);
-            Q4 o{};
-            if (!nlerp) {
-                for (int i = 0; i < 4; ++i) o.v[i] = vmadd(vmul(qa.v[i], tw), qb.v[i], t);
-            } else {
-                o = nlerp_q(scale4(qa, tw, 4), scale4(qb, t, 4));
-            }
-            sq4(r + h * 0x40, o);
-        }
-        ka += 0x10;
-        kb += 0x10;
-        c -= 2;
-    } while (c > 0);
-}
-// key quaternions of one frame into the joint records +0, four joints per step
-static void pose_keys1(uint32_t k, int32_t n) {
-    uint32_t r = 0x70000000u - 0x100;
-    int32_t c = n;
-    do {
-        r += 0x100;
-        for (uint32_t h = 0; h < 4; ++h) sq4(r + h * 0x40, key_q(k + h * 8));
-        k += 0x20;
-        c -= 4;
-    } while (c > 0);
-}
-// blend layers over the joint records (layer records as moby_pose_blend makes them: quaternion,
-// scale, translation -> joint at +0x2c), DMA'd to the scratchpad at spr_off; limit (if nonzero)
-// ends a layer at the first joint record at or past it
-static void pose_layers(uint32_t layer, uint32_t spr_off, uint32_t limit, uint32_t dummy = 0x70001e00u) {
-    constexpr uint32_t S = 0x70000000u;
-    while (layer != 0) {
-        const uint32_t cnt = lhu(layer + 2) * 3;
-        spr_dma_to(spr_off, lwu(layer + 0x10), cnt);
-        const uint32_t end = S + spr_off + cnt * 16;
-        const float t = lwc1(layer + 8), tw = vsub(1.0f, t);
-        layer = lwu(layer + 0x1c);
-        sw(end + 0x2c, dummy);
-        uint32_t src = S + spr_off, dst = lwu(src + 0x2c);
-        Q4 l0 = lq4(src), l1 = lq4(src + 0x10), l2 = lq4(src + 0x20);
-        Q4 d0 = lq4(dst), d1 = lq4(dst + 0x10), d2 = lq4(dst + 0x20);
-        for (;;) {
-            d0 = scale4(d0, tw, 4);
-            l0 = scale4(l0, t, 4);
-            d1 = scale4(d1, tw, 3);
-            if (limit != 0 && static_cast<int32_t>(limit - dst) <= 0) break;
-            l1 = scale4(l1, t, 3);
-            d2 = scale4(d2, tw, 3);
-            l2 = scale4(l2, t, 3);
-            for (int i = 0; i < 3; ++i) { d1.v[i] = vadd(d1.v[i], l1.v[i]); d2.v[i] = vadd(d2.v[i], l2.v[i]); }
-            const Q4 q = nlerp_q(d0, l0);
-            const uint32_t w = lwu(src + 0x1c), next = lwu(src + 0x5c);
-            l0 = lq4(src + 0x30); l1 = lq4(src + 0x40); l2 = lq4(src + 0x50);
-            sq4(dst + 0x10, d1);
-            sq4(dst + 0x20, d2);
-            d0 = lq4(next); d1 = lq4(next + 0x10); d2 = lq4(next + 0x20);
-            if (lwu(dst + 0x1c) == 0) sw(dst + 0x1c, w);
-            sq4(dst, q);
-            src += 0x30;
-            dst = next;
-            if (src == end) break;
-        }
-    }
-}
-// the per-joint override list from o; limit (if nonzero) skips joint records at or past it
-static void pose_overrides(uint32_t o, uint32_t limit) {
-    while (o != 0) {
-        const uint32_t at = lwu(o + 4);
-        const uint32_t cur = o;
-        o = lwu(o + 8);
-        if (limit != 0 && static_cast<int32_t>(limit - at) <= 0) continue;
-        pose_overrides_one(cur, at);
-    }
-}
-}  // namespace
-
 // The moby's n joint matrices on the scratchpad (0x40 each, parent matrix at
 // record +0x2c): key frames +0x68 / +0x6c blended by +0x54 over the class bind pose (+0x24),
 // blend layers / overrides from the lists at +0x60, then quaternion -> matrix * parent. out > 0
@@ -2386,7 +2289,7 @@ uint32_t moby_pose_matrices(uint32_t m, int32_t n, int32_t out, uint32_t t8, uin
     }
     const uint64_t lists = ld(m + 0x60);
     if (lists != 0) {
-        pose_layers(static_cast<uint32_t>(lists), 0x2000, S + un * 64);
+        pose_layers(spr_dma_to, static_cast<uint32_t>(lists), 0x2000, S + un * 64);
         pose_overrides(static_cast<uint32_t>(lists >> 32), S + un * 64);
     }
     // quaternion + scale + translation -> matrix, times the parent matrix (record +0x2c)
@@ -2453,191 +2356,13 @@ uint32_t moby_pose_matrices(uint32_t m, int32_t n, int32_t out, uint32_t t8, uin
 }
 
 
-namespace {
-// VFTOIn as the interpreter models it: f * scale, saturating
-static int32_t vftoi_s(float f, float scale) {
-    f *= scale;
-    uint32_t u;
-    std::memcpy(&u, &f, 4);
-    if ((u & 0x7f800000u) >= 0x4f000000u) return (u & 0x80000000u) != 0 ? INT32_MIN : INT32_MAX;
-    return static_cast<int32_t>(f);
-}
-static uint64_t pack_h4(const uint32_t h[4]) {
-    uint64_t v = 0;
-    for (int i = 3; i >= 0; --i) v = (v << 16) | (h[i] & 0xffffu);
-    return v;
-}
-}  // namespace
-
 // orig: 0x00251ce8 — the moby's current pose (key frames +0x68 / +0x6c blended by +0x54 over the
 // class bind pose, plus the +0x60 layers / overrides unless flags 0x200 / 0x100) re-encoded as a
 // key frame (header, s16 quaternions, scale records for joints not at 1.0, translation records
 // for joints off the bind pose) and DMA'd to slot (flags & 0xff) of the 0x800-byte frames at 0x18ecc0.
 void moby_pose_capture(uint32_t m, uint32_t flags) {
-    constexpr uint32_t S = 0x70000000u;
-    const uint32_t cls = lwu(m + 0x24);
-    const uint32_t fa = lwu(m + 0x68) + 0x10, fb = lwu(m + 0x6c) + 0x10;
-    const uint32_t n = lbu(cls + 8);
-    const int32_t sn = static_cast<int32_t>(n);
-    const Q4 kZero = {};
-    auto rec_at = [](uint32_t a) { return 0x70000000u + static_cast<uint32_t>(lbu(a + 6)) * 64; };
-    sd(S + n * 16 + 0x1ff8, 0);
-    spr_dma_to(0x2000, lwu(cls + 0x18), n);
-    const int32_t na = lh(fa - 0xa), na_rot = lh(fa - 6), na_pos = lh(fa - 2);
-    sq4(S + static_cast<uint32_t>(na) * 16 + 0x2ff0, kZero);
-    const Q4 one{{1.0f, 1.0f, 1.0f, 0.0f}};
-    uint32_t ia = S - 0x80;
-    int32_t ic = sn;
-    do {
-        sq4(ia + 0x80, one); sq4(ia + 0x90, one);
-        ia += 0x80;
-        sq4(ia + 0x40, one); sq4(ia + 0x50, one);
-        ic -= 2;
-    } while (ic > 0);
-    spr_dma_to(0x3000, fa, static_cast<uint32_t>(na));
-    uint32_t bs = S + 0x2000, br = S - 0x100;
-    int32_t bc = sn;
-    do {
-        br += 0x100;
-        bc -= 4;
-        for (uint32_t i = 0; i < 4; ++i) {
-            const Q4 b = lq4(bs + i * 0x10);
-            sq4(br + i * 0x40 + 0x20, b);
-            Q4 bw = scale4(b, 1.0f, 3);
-            bw.v[3] = 0.0f;
-            sq4(br + i * 0x40 + 0x30, bw);
-        }
-        bs += 0x40;
-    } while (bc > 0);
-    if (lwu(m + 0x54) != 0) {
-        const float t = lwc1(m + 0x54), tw = vsub(1.0f, t);
-        const int32_t mix = (static_cast<int32_t>(lbu(m + 0x52)) - lbu(m + 0x53)) | (static_cast<int32_t>(lbu(m + 0x50)) + 1 - lbu(m + 0x51));
-        const int32_t nb = lh(fb - 0xa), nb_rot = lh(fb - 6), nb_pos = lh(fb - 2);
-        sq4(S + static_cast<uint32_t>(nb) * 16 + 0x35f0, kZero);
-        spr_dma_to(0x3600, fb, static_cast<uint32_t>(nb));
-        uint32_t lr = S + 0x3c00, lp = S + 0x3d00;
-        uint32_t a = S + 0x3000 + n * 8;
-        if (na_rot != 0) {
-            int32_t c = na_rot;
-            do {
-                const uint32_t r = rec_at(a);
-                sw(lr, r);
-                lr += 4;
-                sw(r + 0x1c, top2(a) - 1);
-                sq3w(r, rot_rec(a), 0.0f);
-                sw(r + 0xc, 0xfffffffcu);  // joint listed
-                a += 8;
-            } while (--c > 0);
-        }
-        if (na_pos != 0) {
-            int32_t c = na_pos;
-            do {
-                const uint32_t r = rec_at(a);
-                sw(lp, r);
-                lp += 4;
-                const uint32_t keep = lwu(r + 0x2c);
-                sq4(r + 0x20, pos_rec(a));
-                sw(r + 0x2c, keep);
-                sw(r + 0x3c, 0xfffffffcu);
-                a += 8;
-            } while (--c > 0);
-        }
-        a = S + 0x3600 + n * 8;
-        if (nb_rot != 0) {
-            int32_t c = nb_rot;
-            do {
-                const uint32_t r = rec_at(a);
-                sw(lr, r);
-                const uint32_t step = lwu(r + 0xc);
-                sq3w(r + 0x10, rot_rec(a), 0.0f);
-                sw(r + 0x1c, top2(a) - 1);
-                lr += 4 + step;  // a joint frame A already listed is not listed again
-                a += 8;
-            } while (--c != 0);
-        }
-        if (nb_pos != 0) {
-            int32_t c = nb_pos;
-            do {
-                const uint32_t r = rec_at(a);
-                sw(lp, r);
-                const uint32_t step = lwu(r + 0x3c);
-                sq4(r + 0x30, pos_rec(a));
-                lp += 4 + step;
-                a += 8;
-            } while (--c > 0);
-        }
-        pose_blend_list(t, tw, S + 0x3c00, lr, 0, 0x10);
-        pose_blend_list(t, tw, S + 0x3d00, lp, 0x20, 0x20);
-        pose_keys2(S + 0x3000, S + 0x3600, sn, mix != 0, t, tw);
-    } else {
-        uint32_t a = S + 0x3000 + n * 8;
-        if (na_rot != 0) {
-            int32_t c = na_rot;
-            do {
-                const uint32_t r = rec_at(a);
-                sq3w(r + 0x10, rot_rec(a), 0.0f);
-                sw(r + 0x1c, top2(a) - 1);
-                a += 8;
-            } while (--c > 0);
-        }
-        if (na_pos != 0) {
-            int32_t c = na_pos;
-            do {
-                const uint32_t r = rec_at(a);
-                const uint32_t keep = lwu(r + 0x2c);
-                sq4(r + 0x20, pos_rec(a));
-                sw(r + 0x2c, keep);
-                a += 8;
-            } while (--c > 0);
-        }
-        pose_keys1(S + 0x3000, sn);
-    }
-    const uint64_t lists = ld(m + 0x60);
-    if (lists != 0) {
-        if ((flags & 0x200) == 0) pose_layers(static_cast<uint32_t>(lists), 0x2800, 0);
-        if ((flags & 0x100) == 0) pose_overrides(static_cast<uint32_t>(lists >> 32), 0);
-    }
-    // encode: quaternions at +0x10, scale records at 0x2800, translation records at 0x2c00
-    uint32_t qp = S + 0x10, rp = S + 0x2800, pp = S + 0x2c00;
-    uint32_t k = 0;
-    do {
-        const uint32_t r = S + k * 64, b = S + 0x2000 + k * 16;
-        uint32_t q[4], sc[4], tr[4], bd[4];
-        for (uint32_t i = 0; i < 4; ++i) {
-            q[i] = static_cast<uint32_t>(std::min(std::max(vftoi_s(lwc1(r + i * 4), 32768.0f), -32768), 32767));
-            const uint32_t s = static_cast<uint32_t>(vftoi_s(lwc1(r + 0x10 + i * 4), 32768.0f)) >> 3;
-            sc[i] = std::min<uint32_t>(s, 0xffff);
-            tr[i] = static_cast<uint32_t>(vftoi_s(lwc1(r + 0x20 + i * 4), 1.0f));
-            bd[i] = static_cast<uint32_t>(vftoi_s(lwc1(b + i * 4), 1.0f));
-        }
-        sd(qp, pack_h4(q));
-        qp += 8;
-        if (!(sc[0] == 0x1000 && sc[1] == 0x1000 && sc[2] == 0x1000)) {
-            const uint32_t w = lwu(r + 0x1c);
-            sd(rp, pack_h4(sc));
-            sb(rp + 6, k);
-            sb(rp + 7, (w & 0x80) ^ 0x80);
-            rp += 8;
-        }
-        if (((tr[0] ^ bd[0]) | (tr[1] ^ bd[1]) | (tr[2] ^ bd[2])) & 0xffffu) {
-            sd(pp, pack_h4(tr));
-            sh(pp + 6, k);
-            pp += 8;
-        }
-        ++k;
-    } while (k != n);
-    const uint32_t rb = rp - (S + 0x2800), pb = pp - (S + 0x2c00), kb = n * 8;
-    sh(S + 8, kb);
-    sh(S + 0xc, kb + rb);
-    sd(S, 0);
-    const uint32_t qwc = (kb + rb + pb + 8) >> 4;
-    sh(S + 6, qwc);
-    sh(S + 0xa, rb >> 3);
-    sh(S + 0xe, pb >> 3);
-    for (uint32_t a = S + 0x2800; a != rp; a += 8, qp += 8) sd(qp, ld(a));
-    for (uint32_t a = S + 0x2c00; a != pp; a += 8, qp += 8) sd(qp, ld(a));
-    sd(qp, 1);
-    spr_dma_from(OV(0x0018ecc0u) + (flags & 0xffu) * 0x800, 0, qwc + 1);
+    moby::moby_pose_capture(moby::Moby<MobyLayout>(m), flags, MobyLayout::at(MobyLayout::kCaptures),
+                            spr_dma_to, spr_dma_from);
 }
 
 
@@ -2646,116 +2371,7 @@ void moby_pose_capture(uint32_t m, uint32_t flags) {
 // class bind pose, then the +0x60 layers and +0x64 overrides. Rotation records whose top bits are
 // clear are ignored.
 void moby_pose_eval(uint32_t m) {
-    constexpr uint32_t S = 0x70000000u, DUMMY = 0x70002000u;
-    const uint32_t cls = lwu(m + 0x24);
-    const uint32_t fa = lwu(m + 0x68) + 0x10, fb = lwu(m + 0x6c) + 0x10;
-    const uint32_t n = lbu(cls + 8);
-    const int32_t sn = static_cast<int32_t>(n);
-    const Q4 kZero = {};
-    auto rec_at = [](uint32_t a) { return 0x70000000u + static_cast<uint32_t>(lbu(a + 6)) * 64; };
-    sd(S + n * 16 + 0x1ff8, 0);
-    spr_dma_to(0x2000, lwu(cls + 0x18), n);
-    const int32_t na = lh(fa - 0xa), na_rot = lh(fa - 6), na_pos = lh(fa - 2);
-    sq4(S + static_cast<uint32_t>(na) * 16 + 0x2ff0, kZero);
-    const Q4 one{{1.0f, 1.0f, 1.0f, 0.0f}};
-    uint32_t ia = S - 0x80;
-    int32_t ic = sn;
-    do {
-        sq4(ia + 0x80, one); sq4(ia + 0x90, one);
-        ia += 0x80;
-        sq4(ia + 0x40, one); sq4(ia + 0x50, one);
-        ic -= 2;
-    } while (ic > 0);
-    spr_dma_to(0x3000, fa, static_cast<uint32_t>(na));
-    uint32_t bs = S + 0x2000, br = S - 0x100;
-    int32_t bc = sn;
-    do {
-        br += 0x100;
-        bc -= 4;
-        for (uint32_t i = 0; i < 4; ++i) {
-            const Q4 b = lq4(bs + i * 0x10);
-            sq4(br + i * 0x40 + 0x20, b);
-            Q4 bw = scale4(b, 1.0f, 3);
-            bw.v[3] = 0.0f;
-            sq4(br + i * 0x40 + 0x30, bw);
-        }
-        bs += 0x40;
-    } while (bc > 0);
-    if (lwu(m + 0x54) != 0) {
-        const float t = lwc1(m + 0x54), tw = vsub(1.0f, t);
-        const int32_t mix = (static_cast<int32_t>(lbu(m + 0x52)) - lbu(m + 0x53)) | (static_cast<int32_t>(lbu(m + 0x50)) + 1 - lbu(m + 0x51));
-        const int32_t nb = lh(fb - 0xa), nb_rot = lh(fb - 6), nb_pos = lh(fb - 2);
-        sq4(S + static_cast<uint32_t>(nb) * 16 + 0x35f0, kZero);
-        spr_dma_to(0x3600, fb, static_cast<uint32_t>(nb));
-        uint32_t lr = S + 0x3c00, lp = S + 0x3d00;
-        uint32_t a = S + 0x3000 + n * 8;
-        for (int32_t c = na_rot; c > 0; --c, a += 8) {
-            if (top2(a) == 0) continue;
-            const uint32_t r = rec_at(a);
-            sw(lr, r);
-            lr += 4;
-            sq3w(r, rot_rec(a), 0.0f);
-            sw(r + 0xc, 0xfffffffcu);  // joint listed
-        }
-        if (na_pos != 0) {
-            int32_t c = na_pos;
-            do {
-                const uint32_t r = rec_at(a);
-                sw(lp, r);
-                lp += 4;
-                const uint32_t keep = lwu(r + 0x2c);
-                sq4(r + 0x20, pos_rec(a));
-                sw(r + 0x2c, keep);
-                sw(r + 0x3c, 0xfffffffcu);
-                a += 8;
-            } while (--c > 0);
-        }
-        a = S + 0x3600 + n * 8;
-        for (int32_t c = nb_rot; c > 0;) {
-            const uint32_t rec = a;
-            a += 8;
-            const uint32_t r = rec_at(rec);
-            sw(lr, r);
-            const uint32_t step = lwu(r + 0xc);
-            --c;
-            if (top2(rec) == 0) continue;
-            sq3w(r + 0x10, rot_rec(rec), 0.0f);
-            lr += 4 + step;  // a joint frame A already listed is not listed again
-            if (c == 0) break;
-        }
-        if (nb_pos != 0) {
-            int32_t c = nb_pos;
-            do {
-                const uint32_t r = rec_at(a);
-                sw(lp, r);
-                const uint32_t step = lwu(r + 0x3c);
-                sq4(r + 0x30, pos_rec(a));
-                lp += 4 + step;
-                a += 8;
-            } while (--c > 0);
-        }
-        pose_blend_list(t, tw, S + 0x3c00, lr, 0, 0x10, DUMMY);
-        pose_blend_list(t, tw, S + 0x3d00, lp, 0x20, 0x20, DUMMY);
-        pose_keys2(S + 0x3000, S + 0x3600, sn, mix != 0, t, tw);
-    } else {
-        uint32_t a = S + 0x3000 + n * 8;
-        for (int32_t c = na_rot; c > 0; --c, a += 8) {
-            if (top2(a) != 0) sq3w(rec_at(a) + 0x10, rot_rec(a), 0.0f);
-        }
-        if (na_pos != 0) {
-            int32_t c = na_pos;
-            do {
-                const uint32_t r = rec_at(a);
-                const uint32_t keep = lwu(r + 0x2c);
-                sq4(r + 0x20, pos_rec(a));
-                sw(r + 0x2c, keep);
-                a += 8;
-            } while (--c > 0);
-        }
-        pose_keys1(S + 0x3000, sn);
-    }
-    pose_layers(lwu(m + 0x60), 0x2000, 0, DUMMY);
-    pose_overrides(lwu(m + 0x64), 0);
+    moby::moby_pose_eval(moby::Moby<MobyLayout>(m), spr_dma_to);
 }
 
 
