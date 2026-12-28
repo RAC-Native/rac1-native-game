@@ -2637,6 +2637,9 @@ void host_serve() {
         }
     }
     links.accepted.clear();
+    // (the save the host loaded from the waiting room has its player's volumes in the sound groups; sent as they were, every guest found another
+    // state than the host's after its own playing() had put them at the reference level, and was turned away: "final canonical state mismatch")
+    if (g.driver == NetDriver::kHeroes) profile::reference_groups();
     if (!g.free_mode) {  // (the session's rules for the play's start, before any state goes)
         std::vector<uint8_t> members;
         for (const auto& [member, req] : g.requests) members.push_back(static_cast<uint8_t>(member));
@@ -2955,11 +2958,16 @@ void guest_apply() {
     const bool newcomer = !m.heroes.empty() && !m.parts.empty() && m.parts.front();
     g.heroes_state = std::move(m.heroes);
     g.controls_state = std::move(m.controls);
+    const auto sent_groups = profile::groups_now();  // (a host up to 0.9.2 sends its own volumes at a start from the waiting room: host_serve)
     enter_playing();
     if (g.phase != Phase::kPlaying) return;
     if (first_mods) --g.resyncs;  // (after a flight together: nothing had drifted apart, nothing to say)
     if (newcomer) install_join(m.parts);
-    if (state_hash() != m.hash) return tx.barrier.cancel("final canonical state mismatch");
+    const auto groups = profile::groups_now();
+    profile::groups_put(sent_groups);
+    const bool as_sent = state_hash() == m.hash;
+    profile::groups_put(groups);
+    if (!as_sent) return tx.barrier.cancel("final canonical state mismatch");
     test_gate("installed");
     if (std::getenv("RAC1_HEADLESS") && std::getenv("RAC1_NET_TEST_ABORT"))
         return tx.barrier.cancel("injected abort after install");
