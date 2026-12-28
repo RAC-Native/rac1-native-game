@@ -30,9 +30,14 @@ std::mutex g_lock;
 std::map<std::pair<int, uint64_t>, std::shared_ptr<const Texture>> g_made;  // (slot, texture hash)
 std::unordered_set<uint64_t> g_wanted;          // the textures some skin changes, by hash (written once, by start)
 // the choices (start, then the game's thread), and what they come to, read by the renderer's thread
-std::array<std::string, 4> g_saved;             // per player 1..4: the Skins page's, empty when automatic
-std::array<std::string, 4> g_env;               // RAC1_SKIN_P<n>, over it
-std::array<std::atomic<int>, 4> g_worn_sp, g_worn_mp;  // the skin's slot, -1 the original's
+struct Choices {
+    std::array<std::string, 4> saved, env;
+    std::array<std::atomic<int>, 4> worn;
+    std::vector<int> slots;
+};
+Choices g_ratchet, g_clank;
+Choices& choices(Character c) { return c == Character::Clank ? g_clank : g_ratchet; }
+std::array<std::atomic<int>, 4> g_worn_mp;  // Ratchet's automatic selection in multiplayer
 std::atomic<uint32_t> g_look_changes{0};
 std::vector<rac::skin::Offer> g_offers_sp, g_offers_mp;  // (what multiplayer hands out: the original among them)
 // a network game (session_frame): written by the game's thread, read by the renderer's
@@ -62,10 +67,10 @@ bool load_png(const std::filesystem::path& path, rac::skin::Image& out, std::str
     return true;
 }
 
-int slot_of(const std::string& id) {
+int slot_of(const std::string& id, Character c = Character::Ratchet) {
     const auto& s = g_catalog->skins();
-    for (size_t i = 0; i < s.size(); ++i)
-        if (s[i].id == id) return static_cast<int>(i);
+    for (int i : choices(c).slots)
+        if (s[static_cast<size_t>(i)].id == id) return i;
     return -1;
 }
 
@@ -83,7 +88,8 @@ void choices_read() {
     while (std::fgets(line, sizeof line, f) != nullptr) {
         int p = 0;
         char id[200] = {};
-        if (std::sscanf(line, "player%d %199[^\r\n]", &p, id) == 2 && p >= 1 && p <= 4) g_saved[static_cast<size_t>(p - 1)] = id;
+        if (std::sscanf(line, "player%d %199[^\r\n]", &p, id) == 2 && p >= 1 && p <= 4) g_ratchet.saved[static_cast<size_t>(p - 1)] = id;
+        if (std::sscanf(line, "clank%d %199[^\r\n]", &p, id) == 2 && p >= 1 && p <= 4) g_clank.saved[static_cast<size_t>(p - 1)] = id;
     }
     std::fclose(f);
 }
@@ -91,7 +97,10 @@ void choices_read() {
 void choices_write() {
     std::string text;
     for (size_t p = 0; p < 4; ++p)
-        if (!g_saved[p].empty()) text += "player" + std::to_string(p + 1) + " " + g_saved[p] + "\n";
+        if (!g_ratchet.saved[p].empty()) text += "player" + std::to_string(p + 1) + " " + g_ratchet.saved[p] + "\n";
+    // Older readers ignore these lines and still see all four player<n> entries.
+    for (size_t p = 0; p < 4; ++p)
+        if (!g_clank.saved[p].empty()) text += "clank" + std::to_string(p + 1) + " " + g_clank.saved[p] + "\n";
     const std::filesystem::path path = choices_path();
     std::error_code ec;
     if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path(), ec);
@@ -100,9 +109,10 @@ void choices_write() {
 
 // orig: (none) — enhancement: `player`'s (0..3) choice as it counts: a skin that is not here any more is the original's
 // look, not another player's skin
-std::string effective(size_t p) {
-    const std::string& id = g_env[p].empty() ? g_saved[p] : g_env[p];
-    return id.empty() || id == rac::skin::kOriginal || g_catalog->find(id) != nullptr ? id : std::string(rac::skin::kOriginal);
+std::string effective(size_t p, Character c = Character::Ratchet) {
+    const Choices& state = choices(c);
+    const std::string& id = state.env[p].empty() ? state.saved[p] : state.env[p];
+    return id.empty() || id == rac::skin::kOriginal || slot_of(id, c) >= 0 ? id : std::string(rac::skin::kOriginal);
 }
 
 // orig: (none) — enhancement: who wears what on this machine alone, from the choices (start, then the game's thread)
@@ -111,7 +121,8 @@ void hand_out() {
     for (size_t p = 0; p < 4; ++p) chosen.push_back(effective(p));
     const std::vector<std::string> sp = rac::skin::assign(chosen, g_offers_sp, false, 0), mp = rac::skin::assign(chosen, g_offers_mp, true, 0);
     for (size_t p = 0; p < 4; ++p) {
-        g_worn_sp[p].store(slot_of(sp[p]), std::memory_order_relaxed);
+        g_clank.worn[p].store(slot_of(effective(p, Character::Clank), Character::Clank), std::memory_order_relaxed);
+        g_ratchet.worn[p].store(slot_of(sp[p]), std::memory_order_relaxed);
         g_worn_mp[p].store(slot_of(mp[p]), std::memory_order_relaxed);
         std::printf("[skins] player %zu: %s alone, %s in multiplayer\n", p + 1, sp[p].c_str(), mp[p].c_str());
     }
@@ -133,12 +144,18 @@ void start() {
     std::vector<std::string> log;
     cat->scan(roots, log);
     for (const std::string& l : log) std::printf("%s\n", l.c_str());
-    if (cat->skins().empty()) return;
+    for (size_t i = 0; i < cat->skins().size(); ++i) {
+        const auto& skin = cat->skins()[i];
+        if (skin.character != "hero" && skin.character != "clank") continue;
+        (skin.character == "hero" ? g_ratchet : g_clank).slots.push_back(static_cast<int>(i));
+        for (const auto& t : skin.textures) g_wanted.insert(t.texture);
+    }
+    if (g_ratchet.slots.empty() && g_clank.slots.empty()) return;
     choices_read();
-    for (size_t p = 0; p < 4; ++p)
-        if (const char* v = std::getenv(("RAC1_SKIN_P" + std::to_string(p + 1)).c_str())) g_env[p] = v;
-    for (const rac::skin::Skin& s : cat->skins())
-        for (const rac::skin::TextureRecipe& t : s.textures) g_wanted.insert(t.texture);
+    for (size_t p = 0; p < 4; ++p) {
+        if (const char* v = std::getenv(("RAC1_SKIN_P" + std::to_string(p + 1)).c_str())) g_ratchet.env[p] = v;
+        if (const char* v = std::getenv(("RAC1_CLANK_SKIN_P" + std::to_string(p + 1)).c_str())) g_clank.env[p] = v;
+    }
     g_offers_sp = g_offers_mp = cat->offers("hero");
     // multiplayer: the game's own look is player 1's unless a skin is made for player 1
     if (std::none_of(g_offers_mp.begin(), g_offers_mp.end(), [](const rac::skin::Offer& o) { return o.slot_default == 1; }))
@@ -154,6 +171,7 @@ std::shared_ptr<const Texture> made(int slot, uint64_t hsh, uint32_t w, uint32_t
         std::scoped_lock lock(g_lock);
         if (const auto it = g_made.find({slot, hsh}); it != g_made.end()) return it->second;
     }
+    if (std::none_of(skin.textures.begin(), skin.textures.end(), [hsh](const auto& t) { return t.texture == hsh; })) return nullptr;
     // the original as rac::skin takes it (alpha 0..255, as the texture dump writes it), the result back to the GS's alpha
     rac::skin::Image orig{w, h, std::vector<uint32_t>(static_cast<size_t>(w) * h)};
     for (size_t i = 0; i < orig.rgba.size(); ++i) orig.rgba[i] = (px[i] & 0xffffffu) | std::min(255u, (px[i] >> 24) * 255u / 128u) << 24;
@@ -203,10 +221,16 @@ bool on() {
 int count() { return on() ? static_cast<int>(g_catalog->skins().size()) : 0; }
 
 // orig: (none) — enhancement (skins.h)
-int worn_slot(int player) {
+const std::vector<int>& slots(Character c) {
+    on();
+    return choices(c).slots;
+}
+
+int worn_slot(int player, Character character) {
     if (!on() || player < 1 || player > 4) return -1;
+    if (character == Character::Clank) return g_clank.worn[static_cast<size_t>(player - 1)].load(std::memory_order_relaxed);
     if (g_session.load(std::memory_order_acquire)) return g_session_worn[static_cast<size_t>(player - 1)].load(std::memory_order_relaxed);
-    return (mp::players_on() ? g_worn_mp : g_worn_sp)[static_cast<size_t>(player - 1)].load(std::memory_order_relaxed);
+    return (mp::players_on() ? g_worn_mp : g_ratchet.worn)[static_cast<size_t>(player - 1)].load(std::memory_order_relaxed);
 }
 
 // orig: (none) — enhancement (skins.h)
@@ -215,12 +239,28 @@ std::vector<std::shared_ptr<const Texture>> textures(uint32_t w, uint32_t h, con
     if (!on() || w == 0 || h == 0 || px == nullptr) return out;
     const uint64_t hsh = texture_mods::hash(w, h, px);
     if (!g_wanted.contains(hsh)) return out;
-    for (int slot = 0; slot < count(); ++slot) out.push_back(made(slot, hsh, w, h, px));
+    out.resize(g_catalog->skins().size());
+    for (const Choices* state : {&g_ratchet, &g_clank})
+        for (int slot : state->slots) out[static_cast<size_t>(slot)] = made(slot, hsh, w, h, px);
     return out;
 }
 
 // orig: (none) — enhancement (skins.h)
+bool clank_class(int class_id) {
+    switch (class_id) {
+    case 10: case 87: case 419: case 601: case 607: case 608: case 609: case 834: case 1365: return true;
+    default: return false;
+    }
+}
+
 int hero_of(uint32_t moby, int class_id) {
+    if (class_id == 87 || class_id == 419) return mp::players_active_hero(moby);
+    if (class_id == 10 || class_id == 834 || class_id == 1365) return mp::players_pad_player();
+    if (clank_class(class_id)) {
+        // The carried model and pack follow the player's block through a context exchange.
+        const int n = mp::players_hero_number(moby), current = mp::players_in_place();
+        return n == 1 ? current : n == current ? 1 : n;
+    }
     if (const int n = mp::players_hero_number(moby); n != 0 || class_id != 0) return n;
     return mp::players_pad_player();  // (class 0 is Ratchet's: the actor of a level's cutscene)
 }
@@ -236,19 +276,21 @@ Info info(int slot) {
 }
 
 // orig: (none) — enhancement (skins.h)
-std::string choice(int player) {
+std::string choice(int player, Character character) {
     if (!on() || player < 1 || player > 4) return {};
+    auto& state = choices(character);
     const size_t p = static_cast<size_t>(player - 1);
-    return g_env[p].empty() ? g_saved[p] : g_env[p];
+    return state.env[p].empty() ? state.saved[p] : state.env[p];
 }
 
 // orig: (none) — enhancement (skins.h)
-void choose(int player, const std::string& id) {
+void choose(int player, Character character, const std::string& id) {
     if (!on() || player < 1 || player > 4) return;
+    auto& state = choices(character);
     const size_t p = static_cast<size_t>(player - 1);
-    g_env[p].clear();  // (a choice made in the menu goes over the one this run was started with)
-    if (g_saved[p] != id) {
-        g_saved[p] = id;
+    state.env[p].clear();  // (a choice made in the menu goes over the one this run was started with)
+    if (state.saved[p] != id) {
+        state.saved[p] = id;
         choices_write();
     }
     hand_out();

@@ -6181,6 +6181,20 @@ int players_hero_in_context(uint32_t moby) {
     return 0;
 }
 
+int players_active_hero(uint32_t moby) {
+    if (!moby) return 0;
+    if (hero_view().moby == moby) return players_in_place();
+    if (g.on == 1) {
+        for (const Player& p : g.ex) {
+            if (!p.placed_now() || p.gone || p.ctx[1].size() != kHeroSize) continue;
+            uint32_t active;
+            std::memcpy(&active, p.ctx[1].data() + offsetof(Hero, moby), sizeof active);
+            if (active == moby) return p.number == g.upd_player ? 1 : p.number;
+        }
+    }
+    return 0;
+}
+
 int players_hero_number(uint32_t moby) {
     if (moby == 0) return 0;
     if (moby == lwu(OV(0x0015ffd8))) return 1;

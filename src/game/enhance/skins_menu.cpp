@@ -2,7 +2,7 @@
 // the Camera page (0x1b5a60) with its settings widget (0x27ef00 / 0x27f0a8) and a copy of the Options help label
 // (0x1b4b68). The pause menu's stands in the Options page's own boxes, Ratchet in the one of its picture: a widget of ours,
 // the game's hero panel (0x1b2e98, menu_hero_focus_in 0x281d10) without what it does to the weapons. The main menu's has
-// four rows, in the tall box of page 0x1b6678.
+// eight rows, in the tall box of page 0x1b6678.
 //
 // EE RAM block SKN (0xd9000..0xda000), in the PS2 kernel's first megabyte: nothing of the game or the runtime lives there.
 // The page keeps nothing of its own on the host: the choices are skins.h's.
@@ -50,26 +50,30 @@ constexpr OvConst<0x001b5ba0u> CAMERA_SETTINGS{};
 constexpr OvConst<0x001b6678u> TALL_PAGE{};  // its slot 3 box: the Graphics page's settings box
 constexpr float PI_F = 3.14159274f;
 
-constexpr int PLAYERS = 4;
+constexpr int PLAYERS = 4, ROW_COUNT = PLAYERS * 2;
+static_assert(STEPS + ROW_COUNT <= ROW_HELP && ROW_HELP + ROW_COUNT * 4 <= PREVIEW);
+static_assert(ROWS + (ROW_COUNT + 1) * 0x18 <= STRINGS);
 
-// The texts' ids: 0x7d40..0x7d4d, past the Mods page's (0x7d00..0x7d16) and below the level slots' 0x7dc0
+// The texts' ids: 0x7d40..0x7d52, past the Mods page's (0x7d00..0x7d16) and below the level slots' 0x7dc0
 constexpr int32_t TEXT_FIRST = 0x7d40;
-enum : int32_t { I_TITLE, I_OPTIONS_HELP, I_NAME, I_VALUE = I_NAME + PLAYERS, I_HELP = I_VALUE + PLAYERS, I_COUNT };
-constexpr uint32_t STRING_SIZE = 0xc0;
+enum : int32_t { I_TITLE, I_OPTIONS_HELP, I_NAME, I_VALUE = I_NAME + PLAYERS, I_HELP = I_VALUE + PLAYERS,
+                 I_EXTRA_NAME, I_EXTRA_VALUE = I_EXTRA_NAME + PLAYERS, I_COUNT = I_EXTRA_VALUE + PLAYERS };
+constexpr uint32_t STRING_SIZE = 0x98;
+static_assert(TEXT_FIRST + I_COUNT <= 0x7dc0);
 static_assert(STRINGS + STRING_SIZE * I_COUNT <= F_UPDATE, "the Skins page's texts end before its functions' addresses");
 
-enum : int32_t { T_TITLE, T_OPTIONS_HELP, T_PLAYER, T_SKIN, T_AUTO, T_ORIGINAL, T_BY, T_AUTO_HELP, T_ORIGINAL_HELP, T_MISSING, T_COUNT };
+enum : int32_t { T_TITLE, T_OPTIONS_HELP, T_PLAYER, T_CLANK_HELP, T_AUTO, T_ORIGINAL, T_BY, T_AUTO_HELP, T_ORIGINAL_HELP, T_MISSING, T_COUNT };
 // per language (0x15ed88: 0 and 1 English, 2 French, 3 German, 4 Spanish, 5 Italian); accents in the font's codes
 constexpr const char* TEXTS[5][T_COUNT] = {
-    {"Skins", "What your Ratchet wears", "Player", "Skin", "Automatic", "Original", "by",
+    {"Skins", "Choose looks for Ratchet and Clank", "Player", "Clank in his original colours.", "Automatic", "Original", "by",
      "The original alone, a skin of your own in multiplayer.", "Ratchet as the game made him.", "This skin is not here: the original is worn."},
-    {"Skins", "L'apparence de votre Ratchet", "Joueur", "Skin", "Automatique", "Original", "par",
+    {"Skins", "Les tenues de Ratchet et Clank", "Joueur", "Les couleurs d'origine de Clank.", "Automatique", "Original", "par",
      "L'original en solo, un skin \x85 vous en multijoueur.", "Ratchet tel que le jeu l'a fait.", "Ce skin n'est pas l\x85 : l'original est port\x8c."},
-    {"Skins", "Das Aussehen deines Ratchet", "Spieler", "Skin", "Automatisch", "Original", "von",
+    {"Skins", "Skins von Ratchet und Clank", "Spieler", "Clank in seinen Originalfarben.", "Automatisch", "Original", "von",
      "Allein das Original, im Mehrspieler ein eigener Skin.", "Ratchet, wie das Spiel ihn gemacht hat.", "Dieser Skin fehlt: es bleibt das Original."},
-    {"Skins", "El aspecto de tu Ratchet", "Jugador", "Skin", "Autom\x84tico", "Original", "de",
+    {"Skins", "El aspecto de Ratchet y Clank", "Jugador", "Clank con sus colores originales.", "Autom\x84tico", "Original", "de",
      "El original a solas, un skin propio en multijugador.", "Ratchet tal como lo hizo el juego.", "Este skin no est\x84: se lleva el original."},
-    {"Skin", "L'aspetto del tuo Ratchet", "Giocatore", "Skin", "Automatica", "Originale", "di",
+    {"Skin", "L'aspetto di Ratchet e Clank", "Giocatore", "Clank con i colori originali.", "Automatica", "Originale", "di",
      "Da soli l'originale, in multigiocatore una skin tua.", "Ratchet come l'ha fatto il gioco.", "Questa skin non c'\x8d: resta l'originale."},
 };
 const char* word(int32_t t) {
@@ -81,8 +85,8 @@ bool g_built = false, g_front = false;
 
 // orig: (none) — enhancement: how many rows, and the player row `row` is of: in the pause menu a split screen's player whose
 // menu it is, else this machine's own (its choices' first, whatever its number is in a network game)
-int row_count() { return g_front ? PLAYERS : 1; }
-int row_player(int row) { return g_front ? row + 1 : mp::players_local_count() >= 2 ? mp::players_menu_player() : 1; }
+int row_count() { return g_front ? ROW_COUNT : 2; }
+int row_player(int row) { return g_front ? row / 2 + 1 : mp::players_local_count() >= 2 ? mp::players_menu_player() : 1; }
 
 // orig: (none) — enhancement: a skin's text in the game's font: printable ASCII only (others '?')
 std::string font_safe(const std::string& s) {
@@ -91,32 +95,48 @@ std::string font_safe(const std::string& s) {
     return out;
 }
 
-// The values: 0 automatic, 1 the original, then the skins; -1 a chosen skin that is not here
-int value_of(const std::string& id) {
-    if (id.empty()) return 0;
+skins::Character character(int row) { return row % 2 ? skins::Character::Clank : skins::Character::Ratchet; }
+
+// A row indexes only its character's catalog. Index 1 is Original for both.
+// Index 0 is Automatic, available only to Ratchet.
+int value_of(int row) {
+    const auto c = character(row);
+    const auto id = skins::choice(row_player(row), c);
+    if (id.empty()) return c == skins::Character::Clank ? 1 : 0;
     if (id == "original") return 1;
-    for (int i = 0; i < skins::count(); ++i)
-        if (skins::info(i).id == id) return i + 2;
+    const auto& slots = skins::slots(c);
+    for (size_t i = 0; i < slots.size(); ++i)
+        if (skins::info(slots[i]).id == id) return static_cast<int>(i) + 2;
     return -1;
 }
+skins::Info skin_info(int row, int value) {
+    return skins::info(skins::slots(character(row))[static_cast<size_t>(value - 2)]);
+}
 std::string value_text(int row) {
-    const std::string id = skins::choice(row_player(row));
-    const int v = value_of(id);
-    return v == 0 ? word(T_AUTO) : v == 1 ? word(T_ORIGINAL) : font_safe(v < 0 ? id : skins::info(v - 2).name);
+    const int v = value_of(row);
+    if (v < 0) return font_safe(skins::choice(row_player(row), character(row)));
+    return v == 0 ? word(T_AUTO) : v == 1 ? word(T_ORIGINAL) : font_safe(skin_info(row, v).name);
 }
 std::string help_text(int row) {
-    const int v = value_of(skins::choice(row_player(row)));
-    if (v < 2) return word(v == 0 ? T_AUTO_HELP : v == 1 ? T_ORIGINAL_HELP : T_MISSING);
-    const skins::Info s = skins::info(v - 2);
+    const int v = value_of(row);
+    if (v < 0) return word(T_MISSING);
+    if (v == 0) return word(T_AUTO_HELP);
+    if (v == 1) return word(row % 2 ? T_CLANK_HELP : T_ORIGINAL_HELP);
+    const auto s = skin_info(row, v);
     return font_safe(s.name) + (s.author.empty() ? "" : std::string(" ") + word(T_BY) + " " + font_safe(s.author));
 }
-std::string name_text(int row) { return g_front ? std::string(word(T_PLAYER)) + " " + std::to_string(row + 1) : word(T_SKIN); }
+std::string name_text(int row) {
+    const std::string prefix = g_front ? std::string(word(T_PLAYER)) + " " + std::to_string(row_player(row)) + "  " : "";
+    return prefix + (row % 2 ? "Clank" : "Ratchet");
+}
 
 void row_step(int row, int dir) {
     if (row < 0 || row >= row_count()) return;
-    const int player = row_player(row), n = skins::count() + 2;
-    const int v = (std::max(value_of(skins::choice(player)), 0) + dir + n) % n;
-    skins::choose(player, v == 0 ? "" : v == 1 ? "original" : skins::info(v - 2).id);
+    const auto c = character(row);
+    const int first = c == skins::Character::Clank ? 1 : 0;
+    const int n = static_cast<int>(skins::slots(c).size()) + 2 - first;
+    const int v = first + (std::max(value_of(row) - first, 0) + dir + n) % n;
+    skins::choose(row_player(row), c, v < 2 ? (v == 1 && first == 0 ? "original" : "") : skin_info(row, v).id);
 }
 
 // orig: (none) — enhancement: n bytes (a multiple of 4) copied in EE RAM
@@ -131,6 +151,20 @@ void slot_replace(uint32_t from, uint32_t to) {
 // orig: (none) — enhancement: Ratchet in the panel, as the hero panel's focus in puts him (menu_hero_focus_in) but nearer, without
 // Clank, the weapons and their buffers
 void preview_in(uint32_t w) {
+    // Activate the second row on focus. Unopened pause pages keep their original
+    // EE layout, including the zero terminator, on every game frame.
+    sw(ROWS + 0x18, TEXT_FIRST + I_NAME + 1);
+    const uint32_t clank = menu_moby_spawn(0x259);
+    sw(w + 0x48, clank);
+    if (clank) {
+        sh(clank + 0x34, 0);
+        swc1(clank + 0x10, camera_view().position.x + 1.4f);
+        swc1(clank + 0x14, camera_view().position.y);
+        swc1(clank + 0x18, camera_view().position.z - 0.3f);
+        swc1(clank + 0x48, PI_F);
+        sw(clank + 0x74, OVF(0x002827a8));
+        moby_update_transform(clank);
+    }
     sw(w + 0x44, 0);
     const uint32_t m = menu_moby_spawn(0);
     if (m == 0) return;
@@ -160,10 +194,12 @@ uint32_t skins_page_install(uint32_t parent, bool front) {
     ee_copy(ROWS_WIDGET, CAMERA_SETTINGS, 0x50);
     ee_copy(HELP_WIDGET, OPTIONS_HELP, 0x50);
     sw(TITLE + 0x34, static_cast<uint32_t>(TEXT_FIRST + I_TITLE));
-    for (int i = 0; i < PLAYERS; ++i) {
-        const uint32_t row = ROWS + static_cast<uint32_t>(i) * 0x18, value = static_cast<uint32_t>(TEXT_FIRST + I_VALUE + i);
-        const bool shown = i < row_count();
-        sw(row, shown ? static_cast<uint32_t>(TEXT_FIRST + I_NAME + i) : 0u);
+    const int capacity = front ? ROW_COUNT : PLAYERS;
+    for (int i = 0; i < capacity; ++i) {
+        const int offset = i < PLAYERS ? i : i - PLAYERS + I_EXTRA_NAME - I_NAME;
+        const uint32_t row = ROWS + static_cast<uint32_t>(i) * 0x18, value = static_cast<uint32_t>(TEXT_FIRST + I_VALUE + offset);
+        const bool shown = front || i == 0;
+        sw(row, shown ? static_cast<uint32_t>(TEXT_FIRST + I_NAME + offset) : 0u);
         sw(row + 4, STEPS + static_cast<uint32_t>(i));
         sw(row + 8, value);  // (two values, both the value's text: cross steps the byte, skins_setting_changed acts)
         sw(row + 0xc, value);
@@ -172,7 +208,7 @@ uint32_t skins_page_install(uint32_t parent, bool front) {
         sb(STEPS + static_cast<uint32_t>(i), 0);
         sw(ROW_HELP + static_cast<uint32_t>(i) * 4, static_cast<uint32_t>(TEXT_FIRST + I_HELP));
     }
-    for (uint32_t i = 0; i < 0x18; i += 4) sw(ROWS + PLAYERS * 0x18 + i, 0);
+    for (uint32_t i = 0; i < 0x18; i += 4) sw(ROWS + static_cast<uint32_t>(capacity) * 0x18 + i, 0);
     sw(ROWS_WIDGET + 0x34, ROWS);
     sw(ROWS_WIDGET + 0x38, 0);
     sw(ROWS_WIDGET + 0x40, 0);
@@ -216,6 +252,8 @@ uint32_t skins_text(int32_t id) {
     if (i < 0 || i >= I_COUNT || !g_built) return 0;
     const std::string s = i == I_TITLE          ? word(T_TITLE)
                           : i == I_OPTIONS_HELP ? word(T_OPTIONS_HELP)
+                          : i >= I_EXTRA_VALUE  ? value_text(PLAYERS + i - I_EXTRA_VALUE)
+                          : i >= I_EXTRA_NAME   ? name_text(PLAYERS + i - I_EXTRA_NAME)
                           : i < I_VALUE         ? name_text(i - I_NAME)
                           : i < I_HELP          ? value_text(i - I_VALUE)
                                                 : help_text(lw(ROWS_WIDGET + 0x38));
@@ -224,7 +262,7 @@ uint32_t skins_text(int32_t id) {
 
 // orig: (none) — enhancement (skins_menu.h)
 bool skins_setting_changed(uint32_t byte) {
-    if (!g_built || byte < STEPS || byte >= STEPS + PLAYERS) return false;
+    if (!g_built || byte < STEPS || byte >= STEPS + static_cast<uint32_t>(row_count())) return false;
     sb(byte, 0);
     row_step(static_cast<int>(byte - STEPS), 1);
     return true;
@@ -235,7 +273,7 @@ bool skins_settings_dpad(uint32_t w, uint32_t e, uint32_t pressed) {
     if (!g_built || w != ROWS_WIDGET) return false;
     sw(w + 0x40, lwu(w + 0x38));  // (the help label's index)
     const uint32_t b = lwu(e + 4);
-    if ((pressed & 0xa000u) == 0 || b < STEPS || b >= STEPS + PLAYERS) return false;
+    if ((pressed & 0xa000u) == 0 || b < STEPS || b >= STEPS + static_cast<uint32_t>(row_count())) return false;
     row_step(static_cast<int>(b - STEPS), (pressed & 0x8000u) != 0 ? -1 : 1);
     return true;
 }
@@ -263,8 +301,10 @@ bool skins_widget_call(uint32_t fn, uint32_t w, int32_t& r) {
         preview_in(w);
     } else if (fn == F_OUT) {
         sw(w + 0x44, static_cast<uint32_t>(menu_moby_free(lwu(w + 0x44))));
+        sw(w + 0x48, static_cast<uint32_t>(menu_moby_free(lwu(w + 0x48))));
     } else if (fn == F_DRAW) {
-        if (const uint32_t m = lwu(w + 0x44); m != 0) moby_draw_list(m, 1);
+        const uint32_t m = lwu(w + (lw(ROWS_WIDGET + 0x38) == 1 ? 0x48u : 0x44u));
+        if (m) moby_draw_list(m, 1);
         r = 4;  // (as the hero panel's: the texture's middle, in the box's shape)
     }
     return true;

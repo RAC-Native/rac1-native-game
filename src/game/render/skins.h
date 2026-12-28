@@ -1,11 +1,11 @@
 // Skins (rac-engine docs/skins.md, step S2): a look a player's hero wears, from the mods' skins/<id>/ folders and the
-// game's own (data/skins/<id>/: Anya's three, as recipes), drawn on that player's Ratchet only. The engine's rac::skin reads the skins, makes each texture from its recipe over the
+// game's own (data/skins/<id>/: Anya's three, as recipes), drawn on that player's Ratchet or Clank. The engine's rac::skin reads the skins, makes each texture from its recipe over the
 // player's own texture and says who wears what; this is RAC1's side: the textures' hashes (texture_mods' hash, so the
 // texture dump names them), the PNGs (stb_image), the GS's alpha, and which moby is whose hero (net/players.h).
 //
-// The players' choices, one per player of this machine, are the Skins page's (game/enhance/skins_menu.h), kept in
-// skins.txt beside the other settings; RAC1_SKIN_P<n>=<id> (n 1..4; "original": the game's own look) goes over a choice and
-// is not written. Not chosen ("automatic"): alone, the original; in multiplayer (net/players.h players_on) the original
+// The players' choices, one per character and local player, are the Skins page's (game/enhance/skins_menu.h), kept in
+// skins.txt beside the other settings; RAC1_SKIN_P<n> and RAC1_CLANK_SKIN_P<n> override saved choices.
+// Clank defaults to Original. Ratchet defaults to Automatic: alone, the original; in multiplayer (net/players.h players_on) the original
 // is offered for player 1, each skin to its slot_default player first, the rest at random. Over the network (S3) each
 // machine's own choice is its player 1's; it travels with the session's table (rac::net SessionPlayer::look) and every
 // machine hands the looks out the same way, by session slot, with the session's seed; a player whose skin is not here is
@@ -21,6 +21,11 @@
 
 namespace rac1::skins {
 
+enum class Character { Ratchet, Clank };
+// Slots in the shared GPU catalog. Only Ratchet participates in automatic assignment.
+const std::vector<int>& slots(Character character);
+bool clank_class(int class_id);
+
 // A skin's texture made for the GPU: RGBA with the GS's alpha (0..0x80), its mips down to 1 x 1 (as texture_mods' Image)
 struct Texture {
     uint32_t w = 0, h = 0;
@@ -32,7 +37,7 @@ bool on();
 // orig: (none) — enhancement: how many skins were found (their slots 0..count-1)
 int count();
 // orig: (none) — enhancement: the slot of the skin player `player` (1..4) wears now, -1 the original's (or none: 0 player)
-int worn_slot(int player);
+int worn_slot(int player, Character character);
 // orig: (none) — enhancement: the skins' textures in place of one whose level 0 is `px` (w x h, RGBA with the GS's alpha,
 // as the renderers make it), one per slot: empty when no skin changes it, null for a skin that leaves it alone. Each made
 // once per skin and texture
@@ -50,9 +55,9 @@ struct Info {
 };
 Info info(int slot);
 // orig: (none) — enhancement: `player`'s choice: a skin's id, "original", or empty (automatic)
-std::string choice(int player);
+std::string choice(int player, Character character);
 // orig: (none) — enhancement: `player` chooses: worn from the next frame, written to skins.txt, told to the network game
-void choose(int player, const std::string& id);
+void choose(int player, Character character, const std::string& id);
 // orig: (none) — enhancement: how many times own_look() has changed (the network game sends it again)
 uint32_t own_look_changes();
 
