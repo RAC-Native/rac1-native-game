@@ -1,5 +1,5 @@
-// The registration of the moby pass's VU0 programs (split from the generated moby_vu0.cpp): the code hashes of the
-// uploaded sets and the generated ports that run them (the fast ones; the exact step functions with RAC1_VU_EXACT=1). Hand-written.
+// Match the uploaded VU0 sets to the native skinning and angle routines.
+// Tests can request single instructions instead of batches.
 #include <game/ovl/moby_vu0.h>
 
 #include <runtime/vu/vu0.h>

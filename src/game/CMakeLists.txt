@@ -707,24 +707,30 @@ add_library(rac1_game STATIC
     ovl/moby_draw_fast.cpp
     ovl/moby_draw_hand.cpp
     ovl/moby_pass.cpp
+    ovl/moby_skin.cpp
+    ovl/moby_skin_pass.cpp
     ovl/moby_joints.cpp
     ovl/moby_shadows.cpp
     ovl/moby_vu1_run.cpp
     ovl/world_vu1.cpp
-    ovl/world_cull_fast.cpp
+    ovl/world_passes.cpp
+    ovl/world_textures.cpp
+    ovl/hand_check.cpp
     ovl/world_cull_tfrag.cpp
     ovl/world_cull_tie.cpp
     ovl/world_cull_shrub.cpp
     ovl/world_chained.cpp
-    ovl/world_lighting_fast.cpp
     ovl/world_lighting_tfrag.cpp
-    ovl/moby_shadows_fast.cpp
+    ovl/world_instance_lighting.cpp
+    ovl/world_light_vu0.cpp
     ovl/moby_shadows_hand.cpp
     ovl/sky_fast.cpp
     ovl/sky_hand.cpp
     ovl/ovl_reloc.cpp
     ovl/region_core.cpp
     ovl/moby_vu0_reg.cpp
+    ovl/moby_vu0_skin.cpp
+    ovl/moby_vu0_shadow.cpp
     ovl/palette_blend.cpp
     ovl/particles_vu1.cpp
     ovl/shadows.cpp

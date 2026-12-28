@@ -42,7 +42,7 @@ That is already an undo log for one stretch of code. The design makes a frame on
 
 1. **A frame layer.** `g_jseen` gets a bit per layer:
    - bit 0: the frame layer (the rollback save);
-   - bit 1: the shadow layer (the renderer's journals: `mrp_lod`, `world_cull_fast`, `render_view`, which run inside a game
+   - bit 1: the shadow layer (the renderer's journals: `mrp_lod`, `hand_check`, `render_view`, which run inside a game
      frame on the game thread today).
 
    The inline check `(g_jseen[p] & g_jseen[p + 1]) != 0` becomes `((g_jseen[p] & g_jseen[p + 1]) & g_jmask) == g_jmask`,

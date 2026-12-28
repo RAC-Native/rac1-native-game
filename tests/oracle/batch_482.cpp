@@ -1,6 +1,6 @@
 // Oracle batch 482: the moby drop shadows' VU0 routines written by hand (src/game/ovl/moby_shadows_hand.cpp), against each level's
 // own original (its overlay map), on the RAM dumps of batch 480 (world_cull/: levels 0, 3, 5, 6, 11, 12 and 18, see
-// batch_480.cpp's header for the command lines). Skipped without the dumps.
+// batch_480.cpp's header for the command lines). The main-memory point buffer test also runs without dumps.
 //  - shadow_points 0x285a68 on the frame's deferred mobys (the list the draw loop left: their joints, their classes' shadow lists);
 //  - drop_shadows_draw 0x285870 after it (its point / segment tubes 0x2860a8 / 0x2861f8, the clip 0x286848, the quads 0x285d30, the
 //    packets 0x2868c0, all through the hand-written routines): the list as made, then with the mobys' light directions (+0x10) and
@@ -51,6 +51,26 @@ void vu0_to_interpreter(EeInterpreter& ee) {
 void batch_482() {
     if (g_only_batch != 482) return;
     g_batch = 482;
+
+    // The draw loop normally passes scratchpad points. Exercise the other legal layout with both
+    // projection paths, including the lookahead pair read after the last output pair.
+    int trial = 0;
+    g_pre_call = vu0_to_interpreter;
+    check("shadow_quads/ram", 0x00285d30, 16, Ret::None, [&] {
+        const uint32_t count = 4 + u(trial / 2);
+        const uint32_t clipped = u(trial++ % 2);
+        wfrand(OUT, 8 * static_cast<int>(count + 1), -1, 1);
+        wfrand(OV(0x00166c80u) + 0xc0, 16, -1, 1);
+        wfrand(OV(0x00166c80u) + 0x140, 4, -1, 1);
+        wfrand(OV(0x0016ca40u) + 0x190, 8, -8, 8);
+        wfrand(OV(0x0016ca40u) + 0x200, 4, -1, 1);
+        return Args{{OUT, count, clipped}, {}};
+    }, [](A a) {
+        shadow_quads(a.i[0], a.i[1], a.i[2]);
+        return uint64_t{0};
+    });
+    g_pre_call = nullptr;
+
     std::vector<std::string> dumps;
     for (int k = 0; k < 4; ++k) {
         const std::string p = dump_path("world_cull/l" + std::to_string(g_oracle_level) + "_" + std::to_string(k) + ".bin");

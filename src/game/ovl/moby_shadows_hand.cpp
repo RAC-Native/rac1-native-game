@@ -1,10 +1,6 @@
-// The moby drop shadows' VU0 routines (moby_shadows_asm.cpp's), written by hand from the routines: the same arithmetic, the same
-// memory read and written in the same order, the VU0 registers as a local copy (vu0_local.h) written back at the end. Unlike the
-// world passes' routines, these read the MAC flags after ordinary ops (the tube's end test), so their transliteration runs
-// vu0_regs.h's ops, every op making its flags: the copy here keeps them the same way (vu0l::VuF) and makes them words where they are
-// read and at the end. Where a routine runs the VU0 micro programs 0x192 / 0x190 (a sine and a cosine), the copy is written back
-// before and read again after. The transliterations (moby_shadows_asm.cpp's *_tr) stay the reference: RAC1_DROP_SHADOWS_FAST
-// (moby_shadows_fast.cpp) picks one or checks one against the other.
+// Drop shadow geometry and draw packets. The tube end test reads MAC flags after ordinary
+// vector operations, so keep full flags throughout. Publish the register file around each
+// call to the VU0 sine and cosine programs.
 //
 // What the routines do (one frame's shadows: moby_shadows -> drop_shadows_draw, moby_shadows.cpp):
 //  - shadow_points (0x285a68): for each moby the draw loop deferred for its shadow (0x1ac600: the moby, two halfwords), its joint
@@ -26,7 +22,7 @@
 //  - shadow_packets (0x2868c0): the quads of one layer (front / back) as GS packets in the frame's buffer (0x1611c0), then the
 //    tube's two caps (the near and far points of the unclipped pairs) when they face the camera.
 // orig: (host)
-#include <game/ovl/moby_shadows_hand.h>
+#include <game/ovl/moby_shadows.h>
 
 #include <game/camera/cameras.h>
 #include <game/math/vecmath.h>
@@ -37,7 +33,7 @@
 
 #include <bit>
 
-namespace rac1::shadow_hand {
+namespace rac1 {
 
 namespace {
 
@@ -146,6 +142,7 @@ struct Shadows {
         using namespace vu0l;
         int32_t n = static_cast<int32_t>(rd32(pair_count()));
         uint32_t p = SPR;
+        u.interlock();
         u.addbc(20, 0, one(), XYZ);
         ram_vf(10, a0);
         ram_vf(11, a1);
@@ -177,6 +174,7 @@ struct Shadows {
         ram_vf(28, light_vec());
         uint32_t p = SPR, pairs = 0;
         ram_vf(30, light_axis());
+        u.interlock();
         u.sub(30, 0, 30, XYZ);
         const float step = fpu_div(u2f(0x40c8f5c3u), static_cast<float>(n));  // 2 pi / n
         Gpr at;
@@ -215,6 +213,7 @@ struct Shadows {
         uint32_t p = SPR, pairs = 0;
         ram_vf(30, light_axis());
         // vf24: the segment crossed with the light's axis (across both), its length squared into vf21.x
+        u.interlock();
         u.sub(1, 25, 27, XYZ);
         u.opmula(1, 30);
         u.opmsub(24, 30, 1);
@@ -379,6 +378,7 @@ struct Shadows {
     }
 
     // --- shadow_quads (0x285d30)
+    // Only the facing and clip lists have fixed scratchpad addresses. The point buffer is an EE pointer.
     void quads(uint32_t pts, uint32_t count, uint32_t clipped) {
         using namespace vu0l;
         const uint32_t m = OV(0x00166c80u), vp = OV(0x0016ca40u);
@@ -392,6 +392,7 @@ struct Shadows {
         ram_vf(18, vp + 0x200);
         u.set_words(19, 0x3b000000u, 0, 0, 0);  // 1/512
         u.set_words(30, 0x44800000u, 0, 0, 0);  // 1024
+        u.interlock();
         u.subbc(30, 0, u.lane(30, 0), Y);       // y -1024
         u.set_words(1, 0x41800000u, 0, 0, 0);
         u.mulbc(30, 0, u.lane(1, 0), W);        // w 16
@@ -416,15 +417,15 @@ struct Shadows {
         int32_t n = static_cast<int32_t>(count);
         if (clipped == 0) {
             // two points a step, the projection of the next started before the stores (the routine's software pipeline)
-            spr.load_vf(u, 5, p);
+            ram_vf(5, p);
             u.mulabc(27, one(), XYZW);
             u.maddabc(26, u.lane(5, 2), XYZW);
             u.maddabc(25, u.lane(5, 1), XYZW);
             u.maddbc(7, 24, u.lane(5, 0), XYZW);
             do {
                 u.div(one(), u.lane(7, 3));
-                spr.load_vf(u, 6, p + 0x10);
-                spr.load_vf(u, 5, p + 0x20);
+                ram_vf(6, p + 0x10);
+                ram_vf(5, p + 0x20);
                 --n;
                 u.mulabc(27, one(), XYZW);
                 u.maddabc(26, u.lane(6, 2), XYZW);
@@ -442,16 +443,16 @@ struct Shadows {
                 u.mulbc(8, 8, u.q, XYZ);
                 u.mulav(8, 28, XYZW);
                 u.maddbc(8, 29, one(), XYZW);
-                spr.store_vf(u, 9, p);
+                world_hand::ram_store_vf(u, 9, p);
                 u.sub(8, 0, 0, W);
                 p += 0x20;
-                spr.store_vf(u, 8, p - 0x10);
+                world_hand::ram_store_vf(u, 8, p - 0x10);
             } while (n != 0);
         } else {
             // with the clip test: a pair with a point outside gets its w bytes set to 1
             do {
-                spr.load_vf(u, 5, p);
-                spr.load_vf(u, 6, p + 0x10);
+                ram_vf(5, p);
+                ram_vf(6, p + 0x10);
                 u.transform(5, 24, 25, 26, 27, 5, one());
                 u.clipw(5);
                 const uint32_t c1 = u.clip;
@@ -470,11 +471,11 @@ struct Shadows {
                 u.maddbc(6, 29, one(), XYZW);
                 u.sub(5, 0, 0, W);
                 u.sub(6, 0, 0, W);
-                spr.store_vf(u, 5, p);
-                spr.store_vf(u, 6, p + 0x10);
+                world_hand::ram_store_vf(u, 5, p);
+                world_hand::ram_store_vf(u, 6, p + 0x10);
                 if (out != 0) {
-                    spr.set8(p + 0xc, 1);
-                    spr.set8(p + 0x1c, 1);
+                    ee_write<uint8_t>(p + 0xc, 1);
+                    ee_write<uint8_t>(p + 0x1c, 1);
                 }
                 p += 0x20;
             } while (n != 0);
@@ -485,26 +486,26 @@ struct Shadows {
         uint32_t face = FACES, clip = CLIPS;
         const uint32_t caps = facing();
         for (uint32_t k = 0; k < 2; ++k) {
-            spr.load_vf(u, 5, p + 0x10 * k);
-            spr.load_vf(u, 6, p + 0x20 + 0x10 * k);
-            spr.load_vf(u, 7, p + 0x40 + 0x10 * k);
+            ram_vf(5, p + 0x10 * k);
+            ram_vf(6, p + 0x20 + 0x10 * k);
+            ram_vf(7, p + 0x40 + 0x10 * k);
             cross2d(7, 6, 5);
             wr32(caps + 4 * k, u.word(1, 0));
         }
         // per quad (this pair and the next): its facing, the pair's clip bytes; the pair to fixed point and packed
         do {
-            spr.load_vf(u, 5, p);
-            spr.load_vf(u, 6, p + 0x10);
+            ram_vf(5, p);
+            ram_vf(6, p + 0x10);
             --n;
-            const uint32_t c_near = s8(spr.u8(p + 0xc)), c_next = s8(spr.u8(p + 0x2c));
+            const uint32_t c_near = s8(ee_read<uint8_t>(p + 0xc)), c_next = s8(ee_read<uint8_t>(p + 0x2c));
             const uint32_t any = c_next | c_near;
-            const uint32_t c_far = s8(spr.u8(p + 0x1c));
+            const uint32_t c_far = s8(ee_read<uint8_t>(p + 0x1c));
             spr.set8(clip, c_near);
             spr.set8(clip + 1, c_far);
             clip += 2;
             uint32_t f = 0;
             if (any == 0) {
-                spr.load_vf(u, 7, p + 0x20);
+                ram_vf(7, p + 0x20);
                 cross2d(7, 6, 5);
                 f = u.negative(1, 0) ? 2 : 1;
             }
@@ -525,12 +526,12 @@ struct Shadows {
             // the words: x, y of vf7 / vf8 (the texture coordinates), then x | y << 16 of vf5 / vf6 and their z
             const uint64_t t_near = u.word(7, 0) | static_cast<uint64_t>(u.word(7, 1)) << 32;
             const uint64_t t_far = u.word(8, 0) | static_cast<uint64_t>(u.word(8, 1)) << 32;
-            spr.set64(p, t_near);
-            spr.set64(p + 0x10, t_far);
-            spr.set32(p + 0x8, (u.word(5, 0) & 0xffffu) | (u.word(5, 1) << 16));
-            spr.set32(p + 0x18, (u.word(6, 0) & 0xffffu) | (u.word(6, 1) << 16));
-            spr.set32(p + 0xc, u.word(5, 2));
-            spr.set32(p + 0x1c, u.word(6, 2));
+            wr64(p, t_near);
+            wr64(p + 0x10, t_far);
+            wr32(p + 0x8, (u.word(5, 0) & 0xffffu) | (u.word(5, 1) << 16));
+            wr32(p + 0x18, (u.word(6, 0) & 0xffffu) | (u.word(6, 1) << 16));
+            wr32(p + 0xc, u.word(5, 2));
+            wr32(p + 0x1c, u.word(6, 2));
             p += 0x20;
         } while (n != 0);
     }
@@ -595,6 +596,7 @@ struct Shadows {
         for (uint32_t k = 0; k < 2; ++k) {
             at.set(rd32(facing() + 4 * k));
             qmtc2(2, at);
+            u.interlock();
             if (layer == 2) u.subbc(1, 0, one(), X);
             else u.addbc(1, 0, one(), X);
             u.mul(1, 1, 2, X);
@@ -667,6 +669,7 @@ struct Shadows {
             qmtc2(10, at);
             u.set_words(1, 0x3a800000u, 0, 0, 0);  // 1/1024
             u.set_words(11, h4, 0, 0, 0);
+            u.interlock();
             u.mul(10, 10, 1, X);
             u.itof(11, 11, X, 1.0f / 4096.0f);
             uint32_t list = rd32(cls + 0x14) - (static_cast<uint32_t>(ee_read<uint8_t>(cls + 0xf)) << 4);
@@ -775,30 +778,27 @@ struct Shadows {
 };
 
 template <class F>
-bool run(F f) {
+void run(F f, [[maybe_unused]] bool external_points = false) {
 #if defined(RAC1_VU0_EXACT)
-    (void)f;
-    return false;
+    world_hand::prepare_view(true);
 #else
-    if (!vu0l::usable()) return false;
+    world_hand::prepare_view(external_points || !vu0l::usable());
+#endif
     Shadows s;
     s.u.load();
     f(s);
     s.u.store();
-    return true;
-#endif
 }
 
 }  // namespace
 
-bool points() { return run([](Shadows& s) { s.points(); }); }
-bool points_clip(uint32_t a0, uint32_t a1) { return run([&](Shadows& s) { s.points_clip(a0, a1); }); }
-bool point_draw(uint32_t e) { return run([&](Shadows& s) { s.point_draw(e); }); }
-bool segment_draw(uint32_t e) { return run([&](Shadows& s) { s.segment_draw(e); }); }
-bool packets(uint32_t layer, uint32_t rgba) { return run([&](Shadows& s) { s.packets(layer, rgba); }); }
-bool quads(uint32_t pts, uint32_t count, uint32_t clipped) {
-    if ((pts >> 14) != (SPR >> 14)) return false;  // (the scratchpad's points only, as the draw passes them)
-    return run([&](Shadows& s) { s.quads(pts, count, clipped); });
+void shadow_points() { run([](Shadows& s) { s.points(); }); }
+void shadow_points_clip(uint32_t a0, uint32_t a1) { run([&](Shadows& s) { s.points_clip(a0, a1); }); }
+void shadow_point_draw(uint32_t e) { run([&](Shadows& s) { s.point_draw(e); }); }
+void shadow_segment_draw(uint32_t e) { run([&](Shadows& s) { s.segment_draw(e); }); }
+void shadow_packets(uint32_t layer, uint32_t rgba) { run([&](Shadows& s) { s.packets(layer, rgba); }); }
+void shadow_quads(uint32_t pts, uint32_t count, uint32_t clipped) {
+    run([&](Shadows& s) { s.quads(pts, count, clipped); }, (pts >> 14) != (SPR >> 14));
 }
 
-}  // namespace rac1::shadow_hand
+}  // namespace rac1

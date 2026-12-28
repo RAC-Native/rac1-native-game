@@ -8,8 +8,8 @@
 // makes every op's flags too, kept as bytes and made words where they are read. What a rewrite gains: no call, no shared register
 // file in memory, no "vf0 or switched off" test per op. A routine that runs a VU0 micro program writes the copy back first and
 // reads it again after.
-// A routine using this must not run while a VU0 micro program runs (its macro ops would wait for the program; the original then),
-// nor with RAC1_PERF_VU0_NF=0 (every op flagged: the original then). See usable().
+// A caller that accepts a busy VU0 must interlock after its initial transfers and before the first macro op.
+// Other callers can use usable() to restrict themselves to an idle VU0 with flag elision enabled.
 // orig: (host)
 #ifndef RAC1_GAME_OVL_VU0_LOCAL_H
 #define RAC1_GAME_OVL_VU0_LOCAL_H
@@ -54,6 +54,14 @@ struct VuT {
         clip = s.clipflag;
         pending = false;
         sticky = _mm_setzero_si128();
+    }
+    // Register transfers before the first macro instruction are visible to a running microprogram.
+    // Publish them before waiting, then resume with the registers the microprogram left behind.
+    void interlock() {
+        if (!vu0::running()) return;
+        store();
+        vu0::drain();
+        load();
     }
     // the MAC / status flags as words (Flags: from the ops' flag bytes; CFC2 16 / 17)
     [[gnu::always_inline]] void sync() {

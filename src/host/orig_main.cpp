@@ -267,7 +267,7 @@ uint64_t audio_out_alone_total();
 void audio_out_step(bool in_step);
 namespace rac1 {
 void gs_texture_cache_clear();  // runtime/gs/gs_renderer.cpp (its header clashes with gs_emu.h)
-void world_cull_check_report();  // src/game/ovl/world_cull_fast.cpp (testing: RAC1_WORLD_CULL_FAST=2's counts)
+void hand_check_report();  // src/game/ovl/hand_check.cpp (testing: RAC1_PERF_MOBY_DRAW=2's counts)
 }
 void audio_out_stop();
 
@@ -6473,7 +6473,7 @@ int main(int argc, char** argv) {
     if (rac1::vuprof::enabled()) rac1::vuprof::report();  // (testing: RAC1_VU_PROF)
     rac1::vu0::fallback_report();  // (testing: RAC1_VU_FALLBACK)
     rac1::vu1::fallback_report();
-    rac1::world_cull_check_report();  // (testing: RAC1_WORLD_CULL_FAST=2)
+    rac1::hand_check_report();  // (testing: RAC1_PERF_MOBY_DRAW=2)
     rac1::lvd::registry_verify_end();  // (testing: RAC1_LD_VERIFY)
     rac1::lvd::read_report();  // (testing: printed when RAC1_LD_READ is set or with RAC1_LD_READ_CHECK: the misses)
     rac1::sound_state_report();  // (testing: printed with RAC1_SOUND_STATE=native)
