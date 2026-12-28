@@ -14,6 +14,8 @@
 #include <game/level/level_read.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/shared_mobys.h>
+#include <game/ovl/pause_menu.h>
+#include <rac/moby/chains.h>
 #include <rac/moby/animation.h>
 #include <rac/moby/set_anim.h>
 #include <rac/moby/anim_record.h>
@@ -3141,53 +3143,28 @@ void moby_anim_step(uint32_t s) {
 
 
 namespace {
-// flag the joints of k chains (ids from id(i)) in the mask at 0x196e00, last joints listed at
-// +0x80, and evaluate them (moby_pose_matrices_masked)
-template <typename Ids>
-static void chain_eval(uint32_t m, int32_t k, Ids id) {
-    constexpr OvConst<0x00196e00u> MASK{};
-    const uint32_t tab = lwu(lwu(m + 0x24) + 0x1c);
-    for (uint32_t o = 0; o < 0x80; o += 8) sd(MASK + o, 0);
-    int32_t top = 0;
-    uint32_t last = MASK + 0x80;
-    int32_t c = k, i = 0;
-    do {
-        uint32_t ch = lwu(tab + id(i++) * 4 + 4);
-        int32_t cnt = lhu(ch);
-        uint32_t j;
-        do {
-            j = lbu(ch + 4);
-            ++ch;
-            --cnt;
-            sb(MASK + j, 1);
-        } while (cnt > 0);
-        sb(last, j);
-        ++last;
-        --c;
-        top = std::max(top, static_cast<int32_t>(j));
-    } while (c > 0);
-    sb(MASK + 0x7f, static_cast<uint32_t>(top + 1));
-    sb(MASK + static_cast<uint32_t>(top), 0xff);
-    moby_pose_matrices_masked(m, MASK);
+moby::JointMask joint_mask() { return moby::JointMask(MobyLayout::at(MobyLayout::kJointMask)); }
+
+void chain_eval(uint32_t m, uint32_t id) {
+    const auto mask = joint_mask();
+    mask.select(moby::Moby<MobyLayout>(m), 1, [id](int32_t) { return id; });
+    moby_pose_matrices_masked(m, mask.address());
 }
-static uint32_t chain_last_record(uint32_t i) { return 0x70000000u + static_cast<uint32_t>(lbu(OV(0x00196e80u) + i)) * 64; }
+
+void evaluate_chains(moby::Moby<MobyLayout> m, moby::JointMask mask, moby::ChainSelection) {
+    moby_pose_matrices_masked(m.address(), mask.address());
+}
 }  // namespace
 
-// orig: 0x00253fa0 — matrices for k joint chains of the moby (ids at chains[], chain table
-// class +0x1c: u16 count, joint bytes from +4): flag every chain joint in the mask at 0x196e00,
-// evaluate them (moby_pose_matrices_masked) and copy each chain's last joint matrix to dst.
+// orig: 0x00253fa0
 void moby_chain_matrices(uint32_t m, int32_t k, uint32_t chains, uint32_t dst) {
-    chain_eval(m, k, [chains](int32_t i) { return lwu(chains + static_cast<uint32_t>(i) * 4); });
-    uint32_t out = dst - 0x40;
-    int32_t c = k;
-    for (uint32_t i = 0;; ++i) {
-        const uint32_t src = chain_last_record(i);
-        out += 0x40;
-        for (uint32_t q = 0; q < 0x40; q += 0x10) lq_sq(out + q, src + q);
-        if (!(--c > 0)) break;
-    }
+    moby::moby_chain_matrices<moby::ChainOutput::Matrix>(moby::Moby<MobyLayout>(m), k, chains, dst, joint_mask(), evaluate_chains);
 }
 
+// orig: 0x00253e48
+void moby_joint_positions_local(uint32_t m, int32_t n, uint32_t list, uint32_t out) {
+    moby::moby_chain_matrices<moby::ChainOutput::Position>(moby::Moby<MobyLayout>(m), n, list, out, joint_mask(), evaluate_chains);
+}
 
 // orig: 0x00257880 — switch the moby to animation set `set` at frame `frame` (clamped to the
 // set's last frame), blending in over `frames` frames: when mid-blend (+0x54 > 0.025) or with
@@ -3255,8 +3232,8 @@ void moby_anim_rec_start(uint32_t m, uint32_t r, uint32_t set, uint32_t frame, i
 // chain matrix with its translation scaled by +0x2c / 1024, times the moby rotation, plus +0x10.
 void moby_chain_world_one_v(uint32_t m, uint32_t id, Mat4& d) {
     const float s = lwc1(m + 0x2c) * u2f(0x3a800000u);
-    chain_eval(m, 1, [id](int32_t) { return id; });
-    d = M(chain_last_record(0));
+    chain_eval(m, id);
+    d = M(joint_mask().matrix(0));
     vec3_scale(d.r[3], d.r[3], s);
     Mat4 rot;
     mat3_copy_affine(rot, M(m + 0xc0));
@@ -3269,8 +3246,8 @@ void moby_chain_world_one(uint32_t m, uint32_t id, uint32_t dst) { moby_chain_wo
 // orig: 0x0024f7c8 — world position of the last joint of chain `id` of the moby into out.
 void moby_chain_point_v(uint32_t m, uint32_t id, Vec4& out) {
     const float s = lwc1(m + 0x2c) * u2f(0x3a800000u);
-    chain_eval(m, 1, [id](int32_t) { return id; });
-    const Vec4 t = V(chain_last_record(0) + 0x30);
+    chain_eval(m, id);
+    const Vec4 t = V(joint_mask().matrix(0) + 0x30);
     Vec4 v;
     vec3_scale(v, t, s);
     mat3_transform(v, v, M(m + 0xc0));

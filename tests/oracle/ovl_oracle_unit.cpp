@@ -6,6 +6,7 @@
 #include <game/camera/cameras_state.h>
 #include <game/ovl/dev_271450.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/ovl/pause_menu.h>
 #include <game/ovl/rocket.h>
 #include <game/ovl/particle_types_tr.h>
 #include <game/ovl/shared_fx_tr.h>
@@ -2486,7 +2487,7 @@ void batches_unit() {
         return Args{{R(), M}, {}};
     }, [](A a) { moby_anim_step(a.i[1]); return uint64_t{0}; });
 
-    check("moby_chain_matrices", 0x00253fa0, N * 8, Ret::None, [] {
+    const auto chain_case = [] {
         constexpr uint32_t BIND = 0x01e80000, FA = 0x01e84000, FB = 0x01e86000, LAY = 0x01e88000, OVR = 0x01e8c000;
         constexpr uint32_t S = 0x70000000u;
         const int n = ri(1, 24);
@@ -2537,7 +2538,15 @@ void batches_unit() {
         }
         const int k = ri(1, 4); for (int i = 0; i < k; ++i) w32(IDS + 4 * u(i), u(ri(0, 5)));
         return Args{{M, u(k), IDS, DSTM}, {}};
-    }, [](A a) { moby_chain_matrices(a.i[0], static_cast<int32_t>(a.i[1]), a.i[2], a.i[3]); return uint64_t{0}; });
+    };
+    check("moby_chain_matrices", 0x00253fa0, N * 8, Ret::None, chain_case, [](A a) {
+        moby_chain_matrices(a.i[0], static_cast<int32_t>(a.i[1]), a.i[2], a.i[3]);
+        return uint64_t{0};
+    });
+    check("moby_joint_positions_local", 0x00253e48, N * 8, Ret::None, chain_case, [](A a) {
+        moby_joint_positions_local(a.i[0], static_cast<int32_t>(a.i[1]), a.i[2], a.i[3]);
+        return uint64_t{0};
+    });
 
     check("moby_pose_encode", 0x002092c8, N * 8, Ret::None, [] {
         constexpr uint32_t BIND = 0x01e80000, FA = 0x01e84000, FB = 0x01e86000, LAY = 0x01e88000, OVR = 0x01e8c000;

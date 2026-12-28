@@ -885,43 +885,7 @@ void menu_update() {
     if (lw(MS + 0xc) != 0) menu_close();
 }
 
-// The world positions of `n` joints of moby m (their indices at `list`, words) into `out`
-// (vectors): the joints of their chains marked in the mask 0x196e00 (the deepest + 1 at
-// +0x7f, 0xff after it), the pose evaluated on the scratchpad (0x254108), each joint's
-// translation row (+0x30 of its 0x40-byte matrix) copied.
-// orig: 0x00253e48
-void moby_joint_positions_local(uint32_t m, int32_t n, uint32_t list, uint32_t out) {
-    constexpr OvConst<0x00196e00u> MASK{};
-    const uint32_t chains = lwu(lwu(m + 0x24) + 0x1c);
-    for (uint32_t o = 0; o < 0x80; o += 8) sd(MASK + o, 0);
-    int32_t deepest = 0;
-    int32_t k = 0;
-    do {
-        uint32_t c = lwu(chains + lwu(list + static_cast<uint32_t>(k) * 4) * 4 + 4);
-        int32_t left = lhu(c);
-        uint32_t j;
-        do {
-            j = lbu(c + 4);
-            ++c;
-            --left;
-            sb(MASK + j, 1);
-        } while (left > 0);
-        sb(MASK + 0x80 + static_cast<uint32_t>(k), j);
-        if (deepest < static_cast<int32_t>(j)) deepest = static_cast<int32_t>(j);
-        ++k;
-    } while (k < n);
-    sb(MASK + 0x7f, static_cast<uint32_t>(deepest + 1));
-    sb(MASK + static_cast<uint32_t>(deepest), 0xff);
-    moby_pose_matrices_masked(m, MASK);
-    k = 0;
-    do {
-        const uint32_t j = lbu(MASK + 0x80 + static_cast<uint32_t>(k));
-        lq_sq(out + static_cast<uint32_t>(k) * 0x10, 0x70000000u + j * 0x40 + 0x30);
-        ++k;
-    } while (k < n);
-}
-
-// The same in the world: scaled by the moby's scale / 1024, rotated (+0xc0), moved (+0x10).
+// Local joint positions in the world: scaled by the moby's scale / 1024, rotated (+0xc0), moved (+0x10).
 // orig: 0x0024f850
 void moby_joint_positions(uint32_t m, int32_t n, uint32_t list, uint32_t out) {
     const float k = fpu_mul(lwc1(m + 0x2c), u2f(0x3a800000));
