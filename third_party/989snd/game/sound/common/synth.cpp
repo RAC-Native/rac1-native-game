@@ -6,6 +6,9 @@
 #include <array>
 #include <cmath>
 #include <cstdlib>
+#if defined(__WIIU__)
+#include <cstring>
+#endif
 #include <stdexcept>
 
 namespace snd {
@@ -459,6 +462,59 @@ s16Output Synth::Tick(s16* multi, int channels, float* hp, float* hpMulti) {
 // run (only the output reads them).
 void Synth::TickState(int samples) {
   mVoices.remove_if([samples](std::shared_ptr<Voice>& v) { return !v->RunState(samples); });
+}
+
+// orig: (host) Tick for `samples` samples: each voice's added to the sums it goes to (Tick's routing: they do not hear each other),
+// then the mix's end sample by sample. A dead voice is dropped as in TickState.
+void Synth::TickBlock(s16Output* out, int samples) {
+  constexpr int kSums = 2 * Voice::kRunMax;
+  s32 dry[kSums], core0[kSums], rev[kSums], none[kSums];
+  const size_t bytes = static_cast<size_t>(samples) * 2 * sizeof(s32);
+  std::memset(dry, 0, bytes);
+  std::memset(core0, 0, bytes);
+  std::memset(rev, 0, bytes);
+  mVoices.remove_if([&](std::shared_ptr<Voice>& p) {
+    Voice& v = *p;
+    s32 *a, *b = nullptr;
+    if (v.Core() == 0 && mCore0Reverb) {
+      a = v.IsReverbOnly() ? rev : core0;
+    } else if (v.IsReverbOnly()) {
+      a = v.IsReverb() ? rev : none;
+    } else {
+      a = dry;
+      b = v.IsReverb() ? rev : nullptr;
+    }
+    if (a == none)
+      std::memset(none, 0, bytes);
+    if (v.RunBlock(samples, a, b))
+      return false;
+    if (mNetFreed != nullptr)  // rac1: SetNetLogs
+      mNetFreed->push_back(static_cast<u32>(static_cast<u8>(v.Slot())));
+    return true;
+  });
+  if (!mReverbBufF.empty()) {  // (Tick's, without the high-precision mix)
+    mReverbBufF.clear();
+    mReverbOutLF = mReverbOutRF = 0;
+  }
+  for (int i = 0; i < samples; i++) {
+    s32 l = dry[2 * i], r = dry[2 * i + 1];
+    if (mCore0Reverb) {
+      const s16 cl = Clamp16(core0[2 * i]), cr = Clamp16(core0[2 * i + 1]);
+      l += cl;
+      r += cr;
+      rev[2 * i] += cl;
+      rev[2 * i + 1] += cr;
+    }
+    if (mReverbMode > 0) {
+      StepReverb(rev[2 * i], rev[2 * i + 1]);
+      l += ApplyVolume(mReverbOutL, mReverbDepth.left.GetCurrent());
+      r += ApplyVolume(mReverbOutR, mReverbDepth.right.GetCurrent());
+      mReverbDepth.Run();
+    }
+    out[i].left = ApplyVolume(Clamp16(l), mVolume.left.GetCurrent());
+    out[i].right = ApplyVolume(Clamp16(r), mVolume.right.GetCurrent());
+    mVolume.Run();
+  }
 }
 
 #endif

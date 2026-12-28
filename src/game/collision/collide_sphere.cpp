@@ -4,6 +4,9 @@
 #include <game/collision/collide_common.h>
 #include <game/collision/collide_hit.h>
 #include <game/bridge/guard.h>
+#if defined(__WIIU__)
+#include <game/collision/collide_fast.h>
+#endif
 
 namespace rac1 {
 using namespace collide_detail;
@@ -123,6 +126,77 @@ int32_t sphere_collide_v(const Vec4& pos, float radius, uint32_t flags, uint32_t
             v29 = add3(e3, wv1);
         }
     };
+#if defined(__WIIU__)
+    const int fast = stepfast::mode();  // (RAC1_WIIU_STEP_FAST: collide_fast.h)
+    // the same scan over words in the host's memory
+    auto tris_near = [&](const uint32_t* tri, const uint32_t* tend, const L3& rel, const L3& org, uint32_t obj) {
+        const bool both = (flags & 0x10) != 0;
+        const L3 to = rel;
+        BallTri t;
+        for (; tri != tend; ++tri) {
+            const uint32_t tw = *tri, tf = tw >> 24;
+            const CollVerts::Vert &c0 = verts[tw & 0xff], &c1 = verts[(tw >> 8) & 0xff], &c2 = verts[(tw >> 16) & 0xff];
+            const uint32_t oc = c1.oc;
+            a3 = oc;
+            if ((c0.oc & oc & c2.oc) != 0) continue;
+            w2 = oc;
+            if ((flags & 0x80 & tf) != 0) continue;
+            if ((flags & 0x20) != 0 && (((flags >> 8) ^ tf) & 0x1f) == 0) {
+                a3 = 0;
+                continue;
+            }
+            if (!ball_tri(t, c0, c1, c2, to, r2, both, &a3)) continue;
+            const L3 wv1 = cadd3(t.v1, org);
+            s5 = obj;
+            s6 = tf + 0x1000;
+            r2 = cmul(t.d2, k999);
+            v26 = cadd3(t.n, zero);
+            v25 = cadd3(t.rp, wv1);
+            v27 = cadd3(zero, wv1);
+            v28 = cadd3(t.e2, wv1);
+            v29 = cadd3(t.e3, wv1);
+        }
+    };
+    // =2: that scan against the one before it, on the same state
+    auto tris_both = [&](const uint32_t* tri, const uint32_t* tend, uint32_t t0, auto&& word, const L3& rel, const L3& org, uint32_t obj) {
+        struct Near {
+            uint32_t s5, s6, w2, a3;
+            float r2;
+            L3 v25, v26, v27, v28, v29;
+        };
+        const Near was{s5, s6, w2, a3, r2, v25, v26, v27, v28, v29};
+        tris_near(tri, tend, rel, org, obj);
+        const Near now{s5, s6, w2, a3, r2, v25, v26, v27, v28, v29};
+        s5 = was.s5, s6 = was.s6, w2 = was.w2, a3 = was.a3, r2 = was.r2, v25 = was.v25, v26 = was.v26, v27 = was.v27, v28 = was.v28, v29 = was.v29;
+        tri_scan(t0, t0 + static_cast<uint32_t>(tend - tri) * 4, word, rel, org, obj);
+        const Near then{s5, s6, w2, a3, r2, v25, v26, v27, v28, v29};
+        g_tris_check.note(std::memcmp(&now, &then, sizeof now) == 0);
+    };
+    if (fast != 0 && (flags & 1) == 0) {
+        const int32_t c0[3] = {static_cast<int32_t>(static_cast<uint32_t>(ilo[0]) >> 2), static_cast<int32_t>(static_cast<uint32_t>(ilo[1]) >> 2), static_cast<int32_t>(static_cast<uint32_t>(ilo[2]) >> 2)};
+        const int32_t c1[3] = {static_cast<int32_t>(static_cast<uint32_t>(ihi[0]) >> 2), static_cast<int32_t>(static_cast<uint32_t>(ihi[1]) >> 2), static_cast<int32_t>(static_cast<uint32_t>(ihi[2]) >> 2)};
+        CollTreeSrc cells(tree);
+        tree_chunks(cells, p, nr2, c0, c1, bufs, [&](const L3& org, uint32_t b) {
+            const uint32_t* const w = bufs.w[b];
+            const uint32_t head = w[0], nt = head & 0xffu, nv = (head >> 16) & 0xffu, nq = head >> 24;
+            if (nv == 0) return;
+            const L3 rel = csub3(p, org), rlo = csub3(lo, org), rhi = csub3(hi, org);
+            const int16_t blo[3] = {h16(qftoi0(rlo.x)), h16(qftoi0(rlo.y)), h16(qftoi0(rlo.z))};
+            const int16_t bhi[3] = {h16(qftoi0(rhi.x)), h16(qftoi0(rhi.y)), h16(qftoi0(rhi.z))};
+            coll_chunk_vertices(bufs, b, blo, bhi, verts);
+            w2 = 0;
+            auto word = [&bufs, b](uint32_t t) { return bufs.word(b, t); };
+            const uint32_t* const tris = w + 1 + nv;
+            const uint32_t t0 = 4 + nv * 4;
+            if (fast == 2) tris_both(tris, tris + nt, t0, word, rel, org, tree);
+            else tris_near(tris, tris + nt, rel, org, tree);
+            if (nq == 0) return;
+            coll_chunk_quads(bufs, b, t0, t0 + nt * 4, nq);
+            if (fast == 2) tris_both(tris, tris + nq, t0, word, rel, org, tree);
+            else tris_near(tris, tris + nq, rel, org, tree);
+        });
+    } else
+#endif
     if ((flags & 1) == 0) {
         // the level: the cells of the collision tree whose box reaches the sphere, their chunks in two buffers
         const int32_t c0[3] = {static_cast<int32_t>(static_cast<uint32_t>(ilo[0]) >> 2), static_cast<int32_t>(static_cast<uint32_t>(ilo[1]) >> 2), static_cast<int32_t>(static_cast<uint32_t>(ilo[2]) >> 2)};
@@ -154,10 +228,29 @@ int32_t sphere_collide_v(const Vec4& pos, float radius, uint32_t flags, uint32_t
     const uint32_t mobys = lwu(OV(0x00166c00u - 0x6c28));
     a3 = GRID;
     uint32_t ci = 0;  // the cell's index in the original's list
+#if defined(__WIIU__)
+    const MobyWalk walk(GRID, mobys);
+    const BallReach reach(p, r);
+#endif
     for (uint32_t y = y0;; ++y) {
         for (uint32_t x = x0;; ++x) {
             const CollGridCell cell = coll_grid_cell(GRID, x, y);
+#if defined(__WIIU__)
+            ReachTold told;
+#endif
             for (uint32_t id = cell.start; id != cell.end; id += 2) {
+#if defined(__WIIU__)
+                bool near = false;  // (the sphere tested, and in reach: the ones out of it passed over)
+                if (fast == 1 && walk.ok && (id = ball_next(walk, reach, id, cell.end, near)) == cell.end) break;
+                const uint32_t m = (static_cast<uint32_t>(lhu(id)) << 8) + mobys;
+                if (m == ignore) continue;
+                if (!near) {
+                    near = ball_reaches(m, p, r);
+                    if (fast == 2 && walk.ok) reach_check(told, id, near, [&](bool& sure) { return ball_next(walk, reach, id, cell.end, sure); });
+                }
+                const uint32_t col = lwu(m + 0x94);
+                if (!near || moby_query_stamp(m) == query || col == 0) continue;
+#else
                 const uint32_t m = (static_cast<uint32_t>(lhu(id)) << 8) + mobys;
                 if (m == ignore) continue;
                 const L3 c = l3(m);
@@ -168,6 +261,7 @@ int32_t sphere_collide_v(const Vec4& pos, float radius, uint32_t flags, uint32_t
                 if (moby_query_stamp(m) == query) continue;
                 if (col == 0) continue;
                 if (static_cast<int32_t>(fbits(ov)) > 0) continue;
+#endif
                 const uint32_t nj = lhu(col + ((flags & 4) == 0 ? 2u : 0u));
                 const uint32_t vbytes = lwu(col + 0xc);
                 moby_set_query_stamp(m, query);
@@ -204,6 +298,14 @@ int32_t sphere_collide_v(const Vec4& pos, float radius, uint32_t flags, uint32_t
                     const L3 vhi = L3{qadd(rel.x, r), qadd(rel.y, r), qadd(rel.z, r)};
                     const uint32_t vbase = col + lwu(col + 4) + 0x10;
                     int32_t k = 0;
+#if defined(__WIIU__)
+                    if (const uint32_t n = fast != 0 ? verts_count(vbase, vbytes) : 0; n != 0) {
+                        verts_turned(verts.room(n), stepfast::rd(vbase), n, S0, S1, S2, vlo, vhi);
+                        a3 = verts.v[n - 2].oc & 2u;
+                        k = static_cast<int32_t>(n >> 1);
+                        if (fast == 2) verts_check(verts, vbase, n, S0, S1, S2, vlo, vhi);
+                    } else
+#endif
                     for (int32_t left = static_cast<int32_t>(vbytes); left > 0; left -= 0x10, ++k) {
                         for (uint32_t h = 0; h < 2; ++h) {
                             const uint32_t va = vbase + static_cast<uint32_t>(k) * 0x10 + h * 8;
@@ -223,6 +325,13 @@ int32_t sphere_collide_v(const Vec4& pos, float radius, uint32_t flags, uint32_t
                     }
                     w2 = static_cast<uint32_t>(static_cast<int32_t>(lh(vbase + static_cast<uint32_t>(k) * 0x10 + 0xe)));  // prefetched vertex
                     const uint32_t t0 = vbase + vbytes;
+#if defined(__WIIU__)
+                    if (const uint32_t tb = lwu(col + 8); fast != 0 && ((t0 | tb) & 3u) == 0) {
+                        const uint32_t* const tris = stepfast::rd(t0);
+                        if (fast == 2) tris_both(tris, tris + (tb >> 2), t0, coll_tri_word_ee, rel, mp, m);
+                        else tris_near(tris, tris + (tb >> 2), rel, mp, m);
+                    } else
+#endif
                     tri_scan(t0, t0 + lwu(col + 8), coll_tri_word_ee, rel, mp, m);
                 }
                 // primitives, nearest kept

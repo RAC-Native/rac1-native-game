@@ -6,6 +6,7 @@
 // from shaders/ beside the game's data. Host code.
 #include <game/enhance/advanced.h>
 #include <game/enhance/graphics.h>
+#include <game/net/mp_page.h>
 #include <game/render/mrp_world_renderer.h>
 #include <game/render/mrp_chain.h>
 #include <game/render/mrp_fx.h>
@@ -20,8 +21,14 @@
 #include "gs_draw_gx2.h"
 #include "mrp_2d_gx2.h"
 #include "debug_menu.h"
+#include "wiiu_pad_chat.h"
 #include "mrp_moby_gx2.h"
 #include "mrp_world_gx2.h"
+#include "wiiu_flips.h"
+#include "wiiu_ee_map.h"
+#include "wiiu_heap.h"
+#include "wiiu_stacks.h"
+#include "wiiu_native_world.h"
 
 #include <malloc.h>
 
@@ -67,6 +74,9 @@
 namespace rac1 {
 // (mrp_world_renderer.cpp, the Wii U's: the world's preparation worker's side job, 2026-10-31)
 void mrp_world_wiiu_side_post(void (*fn)(void*), void* arg);
+bool mrp_world_wiiu_head_posted();  // (the world's first half posted to another core's thread: mrp_world_renderer.cpp)
+void mrp_world_wiiu_balance(double ahead_ms);  // (a plain frame's wait for the chain's reader: mrp_world_renderer.cpp)
+uint32_t mrp_chain_read_end();                 // (when it ended: mrp_chain.cpp)
 void mrp_world_wiiu_side_join();
 }  // namespace rac1
 
@@ -138,13 +148,18 @@ struct Frame2d {
     bool have = false;                     // (a frame given)
     const rac1::gs::Gs* replica = nullptr;  // (the GS replica walked it: RAC1_WIIU_REPLICA=1; else mrp_chain_frame)
     float fb_w = 0, fb_h = 0;
-    int screen_fbp = -1, skip_fbp = -1;
+    int screen_fbp = -1, skip_fbp = -1, menu_fbp = -1;  // (menu_fbp: the menu's frame, its targets from this page up)
     uint64_t game_frame = 0;
+    int back = 0;  // (Back below)
+    bool moby_order = false;  // ((2026-12-26) what the chain has before its mobys drawn before them: the PC's rule, orig_main.cpp's pre_moby)
     // the frame's render targets still to draw (gs_draw_gx2: once per frame of the GS replica, by the first picture drawn
     // of it; a picture of the same frame again only samples them)
     bool targets_due = false;
 };
 Frame2d g_2d;
+// what a frame is drawn over (orig_main.cpp's Wii U branch): black, the frame of the game it follows (the pause menu, the Vendor's screens),
+// the picture shown (a screen fade's); kBackScene: a frame of the game the Vendor's screens store, kept for them
+enum Back { kBackNone, kBackMenu, kBackVendor, kBackFade, kBackScene };
 bool g_2d_ready = false;  // (the GS replica's GX2 backend up: RAC1_WIIU_REPLICA=1)
 bool g_m2d_ready = false;  // (the MRP 2D's GX2 backend up)
 bool g_mobys_ready = false;  // (the MRP's mobys' GX2 backend up)
@@ -152,14 +167,20 @@ bool g_world_ready = false;  // (the MRP world's ties / shrubs' GX2 backend up)
 }  // namespace
 
 bool rac1_wiiu_picture() { return g_on; }
-void rac1_wiiu_picture_frame(const rac1::gs::Gs* replica, float fb_w, float fb_h, int screen_fbp, int skip_fbp, uint64_t game_frame) {
+void rac1_wiiu_picture_frame(const rac1::gs::Gs* replica, float fb_w, float fb_h, int screen_fbp, int skip_fbp, uint64_t game_frame, int back, int menu_fbp,
+                             bool moby_order) {
     g_2d.game_frame = game_frame;
+    g_2d.moby_order = moby_order;
+    // (testing, RAC1_WIIU_KEPT=0: black under them, as before 2026-12-26)
+    static const bool kept = std::getenv("RAC1_WIIU_KEPT") == nullptr || std::atoi(std::getenv("RAC1_WIIU_KEPT")) != 0;
+    g_2d.back = kept ? back : kBackNone;
     g_2d.have = true;
     g_2d.replica = replica;
     g_2d.fb_w = fb_w;
     g_2d.fb_h = fb_h;
     g_2d.screen_fbp = screen_fbp;
     g_2d.skip_fbp = skip_fbp;
+    g_2d.menu_fbp = menu_fbp;
     g_2d.targets_due = true;
     // ((2026-10-28) what of the game's state the backends' draws read, taken now: the game thread may run the next steps beside the
     // drawing - orig_main.cpp's Wii U branch)
@@ -179,6 +200,8 @@ uint64_t g_wait_before = 0;  // (gx2_wait_frame_before's waits: the log every 30
 bool g_foreground = true;
 }  // namespace
 
+std::uint32_t wiiu_gfx_frames() { return static_cast<std::uint32_t>(g_frames); }  // (wiiu_stuck.cpp)
+bool wiiu_gfx_is_foreground() { return g_on && g_foreground; }
 void wiiu_gfx_foreground(bool on) {
     g_foreground = on;
     if (!on) g_frame_ts = g_frame_ts_prev = 0;  // (the GPU idle: WHB's release callback's GX2DrawDone)
@@ -199,6 +222,7 @@ void wiiu_gfx_game_ended() {
         WHBLogPrintf("rac1-wiiu: ending: %s", m);
         OSReport("rac1-wiiu: ending: %s\n", m);
     };
+    wiiu_flips_report();
     step("the GPU's last frame");
     if (g_on && g_foreground && g_frame_ts != 0) GX2WaitTimeStamp(g_frame_ts);  // (released: the GPU idle already)
     step("waited");
@@ -242,6 +266,7 @@ bool wiiu_gfx_start() {
         WHBGfxShutdown();
         return false;
     }
+    wiiu_flips_start();
     // the 2D: the MRP's (shaders/mrp_2d.gsh); the GS replica's backend only when the replica walks the chain (RAC1_WIIU_REPLICA=1, orig_main)
     const char* rep = std::getenv("RAC1_WIIU_REPLICA");
     if (rep != nullptr && std::atoi(rep) != 0) g_2d_ready = rac1::gs::draw_gx2_init();
@@ -329,8 +354,9 @@ rac1::vu1::LookupStats g_cw_lookups;
 uint64_t g_cw_tex_memo = 0;
 }  // namespace
 
-void rac1_wiiu_cycle() {
+void rac1_wiiu_cycle(int mode) {
     namespace ctl = rac1::ctl;
+    wiiu_flips_note(mode, g_2d.game_frame);
     if (!ctl::on()) return;
     ctl::pmc_cycle();
     const uint64_t now = ctl::now();
@@ -404,17 +430,17 @@ void rac1_wiiu_cycle() {
         else if (w.n[e] == w.cycles) std::snprintf(b, sz, "%.1f", w.sum[e] / w.n[e]);
         else std::snprintf(b, sz, "%.1f(%u)", w.sum[e] / w.n[e], w.n[e]);
     };
-    char b[24][24];
+    char b[25][24];
     const int evs[] = {ctl::kChainKick, ctl::kPrepEnd, ctl::kGfx, ctl::kWJoin0, ctl::kWJoin1, ctl::kCJoin0, ctl::kCJoin1, ctl::kFx1, ctl::kGpu1, ctl::kBegin1, ctl::kDJoin0, ctl::kDJoin1,
-                       ctl::kDraw1, ctl::kFrame1, ctl::kGtJoin0, ctl::kGtJoin1, ctl::kGt0, ctl::kGt1, ctl::kChain0, ctl::kChain1, ctl::kPrep0, ctl::kHead1, ctl::kPrepW0, ctl::kPrepW1};
-    for (int i = 0; i < 24; ++i) at(evs[i], b[i], sizeof b[i]);
+                       ctl::kDraw1, ctl::kFrame1, ctl::kGtJoin0, ctl::kGtJoin1, ctl::kGt0, ctl::kGt1, ctl::kChain0, ctl::kChain1, ctl::kPrep0, ctl::kHead1, ctl::kPrepW0, ctl::kPrepW1, ctl::kSwapLate1};
+    for (int i = 0; i < 25; ++i) at(evs[i], b[i], sizeof b[i]);
     char t0[24], t1[24];
     at(ctl::kTail0, t0, sizeof t0);
     at(ctl::kPrep1, t1, sizeof t1);
     std::printf("[core0] %u cycles, %.1f ms each, ms from the prepare's start: main: chain kicked %s, prepared %s, drawing %s, world join %s->%s, chain join %s->%s, "
-                "fx/2D built %s, GPU wait done %s, swap wait done %s, draws' world join %s->%s, TV drawn %s, frame done %s, game thread join %s->%s | game thread %s->%s | "
+                "fx/2D built %s, GPU wait done %s, swap wait done %s, draws' world join %s->%s, TV drawn %s, held for the flip until %s, frame done %s, game thread join %s->%s | game thread %s->%s | "
                 "chain reader %s->%s | world job %s->%s: first half ->%s, the chain waited %s->%s, second half %s->%s\n",
-                w.cycles, w.len / n, b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15], b[16], b[17], b[18], b[19], b[20], t1,
+                w.cycles, w.len / n, b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[24], b[13], b[14], b[15], b[16], b[17], b[18], b[19], b[20], t1,
                 b[21], b[22], b[23], t0, t1);
     static const char* const kJob[6] = {"not started", "in its first half", "between its halves", "waiting for the chain", "in its second half", "done"};
     std::printf("[core0] the world job at the drawing's join:");
@@ -510,11 +536,12 @@ void rac1::gx2c::note_draw_done(const char* file, int line) {
 // the pass's time is then the CPU's pace, not the GPU's. Averaged per timing window: the log's "[gpu]" line, the menu's timing page.
 extern "C" void GX2SampleTopGPUCycle(uint64_t* result);  // (gx2.rpl: wut has the imports, not the declarations)
 extern "C" void GX2SampleBottomGPUCycle(uint64_t* result);
+extern "C" int WHBGfxSwapHeld();  // (whb_gfx.c)
 namespace {
 // ((2026-10-30) RAC1_WIIU_SHADOWS_GPU: the drop shadows between the first chain's mobys and the deferred ones - "drop shadows", "mobys deferred")
-enum GpuMark { kGmStart, kGmClear, kGmZclear, kGmSky, kGmWorld, kGmMobys, kGmShadows, kGmMobys2, kGmFx, kGmUpscale, kGm2d, kGmTvCopy, kGmDrc, kGmSwap, kGmN };
+enum GpuMark { kGmStart, kGmClear, kGmZclear, kGmSky, kGmWorld, kGmMobys, kGmShadows, kGmMobys2, kGmFx, kGmUpscale, kGm2d, kGmHold, kGmTvCopy, kGmDrc, kGmSwap, kGmN };
 const char* const kGmName[kGmN] = {"start", "clear (WHB)", "depth clear", "sky", "world", "mobys", "drop shadows", "mobys deferred", "effects", "3D upscale", "2D",
-                                   "TV copy", "GamePad", "swap"};
+                                   "held for the flip", "TV copy", "GamePad", "swap"};  // (held: RAC1_WIIU_SWAP_LATE's wait, not in "busy")
 struct alignas(64) GpuSlot {  // (a cache line each: the GPU writes it, the CPU only reads it - no CPU line written back over it)
     uint64_t v;
     uint8_t pad[56];
@@ -564,16 +591,41 @@ uint64_t g_gsub_cnt[kSubKinds] = {};
 constexpr int kSkyMarks = 32;
 double g_gsky_ms[kSkyMarks] = {};
 GpuSlot& gsub_slot(int set, int bottom, int i) { return g_gsub[(set * 2 + bottom) * kSubMax + i]; }
-// a set's sub-marks read (its marks' samples `bot`, swapped as `swap` says): between the depth clear's mark and the world's
+constexpr int kSub2d = rac1::kSm2dEnd - rac1::kSm2dPicture;
+const char* const kSub2dName[kSub2d] = {"picture", "target clears", "item models", "targets' colours", "targets' textures", "colours", "textures"};
+double g_g2d_ms[kSub2d] = {};
+uint64_t g_g2d_cnt[kSub2d] = {};
+// a set's sub-marks read (its marks' samples `bot`, swapped as `swap` says): between the depth clear's mark and the world's; the 2D's by the
+// mark or the sub-mark before each
 void gsub_read(int set, const uint64_t* bot, bool swap) {
     const int n = std::min(g_gsub_n[set], kSubMax);
     g_gsub_n[set] = 0;
+    if (g_gsub != nullptr && n != 0) {
+        bool any = false;
+        for (int i = 0; i < n; ++i) any |= g_gsub_kind[set][i] >= rac1::kSm2dPicture;
+        if (any) {
+            DCInvalidateRange(&gsub_slot(set, 0, 0), static_cast<uint32_t>(2 * kSubMax * sizeof(GpuSlot)));
+            uint64_t prev = 0;
+            for (int i = 0; i < n; ++i) {
+                uint64_t b = gsub_slot(set, 1, i).v;
+                if (b == ~0ull) break;
+                if (swap) b = __builtin_bswap64(b);
+                if (g_gsub_kind[set][i] >= rac1::kSm2dPicture) {
+                    for (int k = 0; k < kGmN; ++k)
+                        if ((g_gmarked[set] & (1u << k)) != 0 && bot[k] <= b) prev = std::max(prev, bot[k]);
+                    if (prev != 0 && b >= prev) g_g2d_ms[g_gsub_kind[set][i] - rac1::kSm2dPicture] += gpu_ms(b - prev), ++g_g2d_cnt[g_gsub_kind[set][i] - rac1::kSm2dPicture];
+                }
+                prev = std::max(prev, b);
+            }
+        }
+    }
     if (g_gsub == nullptr || n == 0 || (g_gmarked[set] & (1u << kGmZclear)) == 0 || (g_gmarked[set] & (1u << kGmWorld)) == 0) return;
     DCInvalidateRange(&gsub_slot(set, 0, 0), static_cast<uint32_t>(2 * kSubMax * sizeof(GpuSlot)));
     const uint64_t lo = bot[kGmZclear], hi = bot[kGmWorld];
     uint64_t prev = lo;
     int sky_i = 0;
     for (int i = 0; i < n; ++i) {
+        if (g_gsub_kind[set][i] >= rac1::kSm2dPicture) continue;
         uint64_t t = gsub_slot(set, 0, i).v, b = gsub_slot(set, 1, i).v;
         if (t == ~0ull || b == ~0ull) return;  // (not written: the frame's sub-marks dropped from here)
         if (swap) {
@@ -637,13 +689,15 @@ void gpu_read(int set) {
         ++g_gswapped;
     }
     uint64_t prev = bot[0], end = bot[0];
+    double held = 0.0;
     for (int k = 1; k < kGmN; ++k) {
         if ((g_gmarked[set] & (1u << k)) == 0) continue;  // (a pass not drawn: its time the next mark's)
+        if (k == kGmHold) held = gpu_ms(bot[k] - prev);
         g_gsum[k] += gpu_ms(bot[k] - prev);
         g_glead[k] += bot[k] > top[k] ? gpu_ms(bot[k] - top[k]) : 0.0;
         prev = end = bot[k];
     }
-    g_gbusy += gpu_ms(end - bot[0]);
+    g_gbusy += gpu_ms(end - bot[0]) - held;
     gsub_read(set, bot, swapped);
     if (g_gprev_end != 0 && g_gprev_frame + 1 == g_gframe[set] && bot[0] >= g_gprev_end) {  // (from the frame before's end: the GPU idle)
         g_ggap += gpu_ms(bot[0] - g_gprev_end);
@@ -715,6 +769,12 @@ void gpu_window(std::vector<std::string>& menu) {
         }
         std::printf(" %llu frames past %d marks\n", static_cast<unsigned long long>(g_gsub_over), kSubMax);
         g_gsub_over = 0;
+        std::printf("[gpu-2d] ms a TV frame (marks a frame):");
+        for (int k = 0; k < kSub2d; ++k) {
+            if (g_g2d_cnt[k] != 0) std::printf(" %s %.2f (%.1f),", kSub2dName[k], g_g2d_ms[k] / n, static_cast<double>(g_g2d_cnt[k]) / n);
+            g_g2d_ms[k] = 0.0, g_g2d_cnt[k] = 0;
+        }
+        std::printf("\n");
         std::printf("[gpu-sky] the sky's pass 1 by batch, ms a TV frame:");
         for (int j = 0; j < kSkyMarks; ++j) {
             if (g_gsky_ms[j] != 0.0) std::printf(" %.2f", g_gsky_ms[j] / n);
@@ -905,6 +965,33 @@ Scaled3d* s3_get(float scale, const GX2ColorBuffer* tv, GX2DepthBuffer* tvdb) {
                 g_s3.own_d == nullptr ? "MEM1 (the TV's depth buffer)" : "MEM2");
     return &g_s3;
 }
+// `t` drawn on a colour buffer by shaders/wiiu_blit.gsh (blit_ready): `c` a strip's four corners, top left, top right, bottom left, bottom right,
+// each x, y (clip space), u, v; the buffers bound, no depth, no blending after it, as the 3D's backends leave them
+void quad_draw(const GX2Texture& t, const GX2ColorBuffer* cb, GX2DepthBuffer* db, const float (&c)[16]) {
+    float* q = g_blit_vb + 16 * g_blit_half;
+    g_blit_half = (g_blit_half + 1u) & 7u;
+    std::memcpy(q, c, sizeof c);
+    GX2Invalidate(GX2_INVALIDATE_MODE_CPU_ATTRIBUTE_BUFFER, q, sizeof c);
+    GX2SetColorBuffer(cb, GX2_RENDER_TARGET_0);
+    if (db != nullptr) GX2SetDepthBuffer(db);
+    GX2SetViewport(0.0f, 0.0f, static_cast<float>(cb->surface.width), static_cast<float>(cb->surface.height), 0.0f, 1.0f);
+    GX2SetScissor(0, 0, cb->surface.width, cb->surface.height);
+    GX2SetDepthOnlyControl(FALSE, FALSE, GX2_COMPARE_FUNC_ALWAYS);
+    GX2SetColorControl(GX2_LOGIC_OP_COPY, 0, FALSE, TRUE);
+    GX2SetCullOnlyControl(GX2_FRONT_FACE_CCW, FALSE, FALSE);
+    GX2SetAlphaTest(FALSE, GX2_COMPARE_FUNC_ALWAYS, 0.0f);
+    const auto none = static_cast<GX2ChannelMask>(0);
+    GX2SetTargetChannelMasks(GX2_CHANNEL_MASK_RGBA, none, none, none, none, none, none, none);
+    GX2SetShaderMode(g_blit.vertexShader->mode);
+    GX2SetFetchShader(&g_blit.fetchShader);
+    GX2SetVertexShader(g_blit.vertexShader);
+    GX2SetPixelShader(g_blit.pixelShader);
+    GX2SetPixelTexture(&t, g_blit_loc);
+    GX2SetPixelSampler(&g_blit_sampler, g_blit_loc);
+    GX2SetAttribBuffer(0, sizeof c, 4 * sizeof(float), q);
+    GX2DrawEx(GX2_PRIMITIVE_MODE_TRIANGLE_STRIP, 4, 0, 1);
+    GX2SetShaderMode(GX2_SHADER_MODE_UNIFORM_REGISTER);
+}
 // the scaled 3D's frame `src` (on its buffers) drawn over the TV's frame `dst` (on `tv`), bilinear; the TV's buffers bound after it
 void s3_blit(const GX2ColorBuffer* tv, GX2DepthBuffer* tvdb, const rac1::gs::Viewport& src, const rac1::gs::Viewport& dst) {
     // (the 3D's pixels out of the colour cache, the texture cache emptied over them; its depth out of the depth cache - the TV's depth
@@ -918,30 +1005,31 @@ void s3_blit(const GX2ColorBuffer* tv, GX2DepthBuffer* tvdb, const rac1::gs::Vie
     const float v0 = (sh - static_cast<float>(src.y + src.h)) / sh, v1 = (sh - static_cast<float>(src.y)) / sh;
     const float x0 = static_cast<float>(dst.x) / tw * 2.0f - 1.0f, x1 = static_cast<float>(dst.x + dst.w) / tw * 2.0f - 1.0f;
     const float y0 = 1.0f - (th - static_cast<float>(dst.y + dst.h)) / th * 2.0f, y1 = 1.0f - (th - static_cast<float>(dst.y)) / th * 2.0f;
-    float* q = g_blit_vb + 16 * g_blit_half;
-    g_blit_half = (g_blit_half + 1u) & 7u;
     const float c[16] = {x0, y0, u0, v0, x1, y0, u1, v0, x0, y1, u0, v1, x1, y1, u1, v1};  // (a strip: top left, top right, bottom left, bottom right)
-    std::memcpy(q, c, sizeof c);
-    GX2Invalidate(GX2_INVALIDATE_MODE_CPU_ATTRIBUTE_BUFFER, q, sizeof c);
-    GX2SetColorBuffer(tv, GX2_RENDER_TARGET_0);
-    GX2SetDepthBuffer(tvdb);
-    GX2SetViewport(0.0f, 0.0f, tw, th, 0.0f, 1.0f);
-    GX2SetScissor(0, 0, tv->surface.width, tv->surface.height);
-    GX2SetDepthOnlyControl(FALSE, FALSE, GX2_COMPARE_FUNC_ALWAYS);  // (as the 3D's backends leave it)
-    GX2SetColorControl(GX2_LOGIC_OP_COPY, 0, FALSE, TRUE);
-    GX2SetCullOnlyControl(GX2_FRONT_FACE_CCW, FALSE, FALSE);
-    GX2SetAlphaTest(FALSE, GX2_COMPARE_FUNC_ALWAYS, 0.0f);
-    const auto none = static_cast<GX2ChannelMask>(0);
-    GX2SetTargetChannelMasks(GX2_CHANNEL_MASK_RGBA, none, none, none, none, none, none, none);
-    GX2SetShaderMode(g_blit.vertexShader->mode);
-    GX2SetFetchShader(&g_blit.fetchShader);
-    GX2SetVertexShader(g_blit.vertexShader);
-    GX2SetPixelShader(g_blit.pixelShader);
-    GX2SetPixelTexture(&g_s3.tex, g_blit_loc);
-    GX2SetPixelSampler(&g_blit_sampler, g_blit_loc);
-    GX2SetAttribBuffer(0, sizeof c, 4 * sizeof(float), q);
-    GX2DrawEx(GX2_PRIMITIVE_MODE_TRIANGLE_STRIP, 4, 0, 1);
-    GX2SetShaderMode(GX2_SHADER_MODE_UNIFORM_REGISTER);  // (as the 3D's backends leave it)
+    quad_draw(g_s3.tex, tv, tvdb, c);
+}
+// the TV's finished picture on the GamePad's colour buffer, as a texture: where something goes over it there (wiiu_pad_chat.h), in place of
+// GX2CopyColorBufferToScanBuffer's copy of it to the GamePad's screen. False: no shader for it
+bool tv_on_pad() {
+    if (!blit_ready()) return false;
+    static GX2Texture tex{};
+    const GX2Surface& tv = WHBGfxGetTVColourBuffer()->surface;
+    if (tex.surface.image != tv.image || tex.surface.width != tv.width) {
+        tex = GX2Texture{};
+        tex.surface = tv;
+        tex.viewNumMips = 1;
+        tex.viewNumSlices = 1;
+        tex.compMap = GX2_COMP_MAP(GX2_SQ_SEL_R, GX2_SQ_SEL_G, GX2_SQ_SEL_B, GX2_SQ_SEL_A);
+        GX2InitTextureRegs(&tex);
+    }
+    GX2Invalidate(static_cast<GX2InvalidateMode>(GX2_INVALIDATE_MODE_COLOR_BUFFER | GX2_INVALIDATE_MODE_TEXTURE), tv.image, tv.imageSize);
+    static constexpr float whole[16] = {-1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 0.0f, -1.0f, -1.0f, 0.0f, 1.0f, 1.0f, -1.0f, 1.0f, 1.0f};
+    quad_draw(tex, WHBGfxGetDRCColourBuffer(), WHBGfxGetDRCDepthBuffer(), whole);
+    return true;
+}
+void pad_button_draw() {
+    float corners[16];
+    if (const GX2Texture* t = blit_ready() ? rac1::pad_chat_button(corners) : nullptr) quad_draw(*t, WHBGfxGetDRCColourBuffer(), WHBGfxGetDRCDepthBuffer(), corners);
 }
 // .pss FMV picture uploaded to `g_movie_tex` once per host frame (after the previous frame's GPU commands finished)
 void movie_sync() {
@@ -1010,30 +1098,117 @@ void movie_blit(const GX2ColorBuffer* cb, GX2DepthBuffer* db, const rac1::gs::Vi
     const int cx = dst.x + (dst.w - cw) / 2;
     const float x0 = static_cast<float>(cx) / tw * 2.0f - 1.0f, x1 = static_cast<float>(cx + cw) / tw * 2.0f - 1.0f;
     const float y0 = 1.0f - (th - static_cast<float>(dst.y + dst.h)) / th * 2.0f, y1 = 1.0f - (th - static_cast<float>(dst.y)) / th * 2.0f;
-    float* q = g_blit_vb + 16 * g_blit_half;
-    g_blit_half = (g_blit_half + 1u) & 7u;
     const float c[16] = {x0, y0, 0.0f, 0.0f, x1, y0, 1.0f, 0.0f, x0, y1, 0.0f, 1.0f, x1, y1, 1.0f, 1.0f};
-    std::memcpy(q, c, sizeof c);
-    GX2Invalidate(GX2_INVALIDATE_MODE_CPU_ATTRIBUTE_BUFFER, q, sizeof c);
-    GX2SetColorBuffer(cb, GX2_RENDER_TARGET_0);
-    if (db != nullptr) GX2SetDepthBuffer(db);
-    GX2SetViewport(0.0f, 0.0f, tw, th, 0.0f, 1.0f);
-    GX2SetScissor(0, 0, cb->surface.width, cb->surface.height);
-    GX2SetDepthOnlyControl(FALSE, FALSE, GX2_COMPARE_FUNC_ALWAYS);
-    GX2SetColorControl(GX2_LOGIC_OP_COPY, 0, FALSE, TRUE);
-    GX2SetCullOnlyControl(GX2_FRONT_FACE_CCW, FALSE, FALSE);
-    GX2SetAlphaTest(FALSE, GX2_COMPARE_FUNC_ALWAYS, 0.0f);
-    const auto none = static_cast<GX2ChannelMask>(0);
-    GX2SetTargetChannelMasks(GX2_CHANNEL_MASK_RGBA, none, none, none, none, none, none, none);
-    GX2SetShaderMode(g_blit.vertexShader->mode);
-    GX2SetFetchShader(&g_blit.fetchShader);
-    GX2SetVertexShader(g_blit.vertexShader);
-    GX2SetPixelShader(g_blit.pixelShader);
-    GX2SetPixelTexture(&g_movie_tex, g_blit_loc);
-    GX2SetPixelSampler(&g_blit_sampler, g_blit_loc);
-    GX2SetAttribBuffer(0, sizeof c, 4 * sizeof(float), q);
-    GX2DrawEx(GX2_PRIMITIVE_MODE_TRIANGLE_STRIP, 4, 0, 1);
-    GX2SetShaderMode(GX2_SHADER_MODE_UNIFORM_REGISTER);
+    quad_draw(g_movie_tex, cb, db, c);
+}
+
+// ((2026-12-26) the picture kept) On the PS2 the pause menu's start and the Vendor's screens store the frame buffer (0x2a0f18) and put it back
+// under every frame of theirs (0x2a0fc8); the PC keeps its window's picture (orig_main.cpp FrozenFrame, ScenePicture). Here the TV's colour buffer
+// still holds the frame before when theirs begins: copied by the GPU then, once, at its own size, and drawn first in each of their frames
+struct Kept {
+    GX2Texture tex{};  // (laid out as the TV's colour buffer; made at the first menu, kept)
+    bool valid = false;
+};
+Kept g_kept;
+int g_back_before = kBackNone;                      // (the frame before's)
+bool g_kept_under = false;                          // (the frame before had the multiplayer's pages over it: the kept picture is that frame's without them)
+const GX2ColorBuffer* g_drawn_cb = nullptr;         // (the buffers draw_frame draws on, for the 2D's picture primitive)
+GX2DepthBuffer* g_drawn_db = nullptr;
+// the TV's picture as the frame before left it; the TV's context set again after it
+void kept_take(const GX2ColorBuffer* tv) {
+    GX2Surface& s = g_kept.tex.surface;
+    const GX2Surface& c = tv->surface;
+    if (s.image != nullptr && (s.width != c.width || s.height != c.height || s.format != c.format || s.tileMode != c.tileMode)) {
+        GX2DrawDone();
+        MEMFreeToDefaultHeap(s.image);
+        s.image = nullptr;
+    }
+    g_kept.valid = false;
+    if (s.image == nullptr) {
+        g_kept.tex = GX2Texture{};
+        s.dim = GX2_SURFACE_DIM_TEXTURE_2D;
+        s.width = c.width;
+        s.height = c.height;
+        s.depth = 1;
+        s.mipLevels = 1;
+        s.format = c.format;
+        s.aa = GX2_AA_MODE1X;
+        s.use = GX2_SURFACE_USE_TEXTURE;
+        s.tileMode = c.tileMode;
+        g_kept.tex.viewNumMips = 1;
+        g_kept.tex.viewNumSlices = 1;
+        g_kept.tex.compMap = GX2_COMP_MAP(GX2_SQ_SEL_R, GX2_SQ_SEL_G, GX2_SQ_SEL_B, GX2_SQ_SEL_A);
+        GX2CalcSurfaceSizeAndAlignment(&s);
+        GX2InitTextureRegs(&g_kept.tex);
+        s.image = MEMAllocFromDefaultHeapEx(s.imageSize, static_cast<int32_t>(s.alignment));
+        if (s.image == nullptr) return;
+        GX2Invalidate(static_cast<GX2InvalidateMode>(GX2_INVALIDATE_MODE_CPU | GX2_INVALIDATE_MODE_TEXTURE), s.image, s.imageSize);
+    }
+    GX2Invalidate(static_cast<GX2InvalidateMode>(GX2_INVALIDATE_MODE_COLOR_BUFFER | GX2_INVALIDATE_MODE_TEXTURE), c.image, c.imageSize);
+    GX2CopySurface(&c, 0, 0, &s, 0, 0);
+    GX2Invalidate(static_cast<GX2InvalidateMode>(GX2_INVALIDATE_MODE_COLOR_BUFFER | GX2_INVALIDATE_MODE_TEXTURE), s.image, s.imageSize);
+    GX2SetContextState(WHBGfxGetTVContextState());
+    g_kept.valid = true;
+}
+void kept_draw(const GX2ColorBuffer* cb, GX2DepthBuffer* db) {
+    if (!g_kept.valid || cb == nullptr || !blit_ready()) return;
+    static constexpr float whole[16] = {-1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 0.0f, -1.0f, -1.0f, 0.0f, 1.0f, 1.0f, -1.0f, 1.0f, 1.0f};
+    quad_draw(g_kept.tex, cb, db, whole);
+}
+// ((2026-12-26) a picture of the game's own sent whole into the frame - the credits' slides, every frame of theirs: mrp_chain.h
+// MrpChainInput::scr_read, its pixels read from the GS's local memory) over the frame's 4:3 area, bilinear, as the PC's (orig_main.cpp
+// ScenePicture::draw). Written when it is another one (gs::TexImage::id)
+struct Slide {
+    GX2Texture tex{};
+    uint64_t id = 0;
+};
+Slide g_slide;
+void slide_draw(const rac1::gs::TexImage& img, const rac1::gs::Viewport& dst, const GX2ColorBuffer* cb, GX2DepthBuffer* db) {
+    const uint32_t w = static_cast<uint32_t>(std::max(img.w, 0)), h = static_cast<uint32_t>(std::max(img.h, 0));
+    if (w == 0 || h == 0 || img.px.size() < static_cast<size_t>(w) * h || cb == nullptr || !blit_ready()) return;
+    GX2Surface& s = g_slide.tex.surface;
+    if (s.image != nullptr && (s.width != w || s.height != h)) {
+        GX2DrawDone();
+        MEMFreeToDefaultHeap(s.image);
+        g_slide = Slide{};
+    }
+    if (s.image == nullptr) {
+        g_slide = Slide{};
+        s.dim = GX2_SURFACE_DIM_TEXTURE_2D;
+        s.width = w;
+        s.height = h;
+        s.depth = 1;
+        s.mipLevels = 1;
+        s.format = GX2_SURFACE_FORMAT_UNORM_R8_G8_B8_A8;
+        s.aa = GX2_AA_MODE1X;
+        s.use = GX2_SURFACE_USE_TEXTURE;
+        s.tileMode = GX2_TILE_MODE_LINEAR_ALIGNED;
+        GX2CalcSurfaceSizeAndAlignment(&s);
+        g_slide.tex.viewNumMips = 1;
+        g_slide.tex.viewNumSlices = 1;
+        g_slide.tex.compMap = GX2_COMP_MAP(GX2_SQ_SEL_R, GX2_SQ_SEL_G, GX2_SQ_SEL_B, GX2_SQ_SEL_1);
+        s.image = MEMAllocFromDefaultHeapEx(s.imageSize, static_cast<int32_t>(std::max<uint32_t>(s.alignment, 64u)));
+        if (s.image == nullptr) return;
+        GX2InitTextureRegs(&g_slide.tex);
+        std::printf("[wiiu] a picture of %u x %u sent into the frame (the credits' slides)\n", w, h);
+    }
+    if (img.id == 0 || img.id != g_slide.id) {
+        rac1::gx2_wait_frame_before();  // (the GPU may still read the one before)
+        // (gs_memory.cpp picture_ct32's words, red in their low byte; the texture's bytes red first)
+        for (uint32_t y = 0; y < h; ++y) {
+            const uint32_t* src = img.px.data() + static_cast<size_t>(y) * w;
+            uint32_t* out = static_cast<uint32_t*>(s.image) + static_cast<size_t>(y) * s.pitch;
+            for (uint32_t x = 0; x < w; ++x) out[x] = __builtin_bswap32(src[x]);
+        }
+        GX2Invalidate(GX2_INVALIDATE_MODE_CPU_TEXTURE, s.image, s.imageSize);
+        g_slide.id = img.id;
+    }
+    const float tw = static_cast<float>(cb->surface.width), th = static_cast<float>(cb->surface.height);
+    const int cw = static_cast<int>(static_cast<float>(dst.w) * dst.xscale + 0.5f), cx = dst.x + (dst.w - cw) / 2;
+    const float x0 = static_cast<float>(cx) / tw * 2.0f - 1.0f, x1 = static_cast<float>(cx + cw) / tw * 2.0f - 1.0f;
+    const float y0 = 1.0f - (th - static_cast<float>(dst.y + dst.h)) / th * 2.0f, y1 = 1.0f - (th - static_cast<float>(dst.y)) / th * 2.0f;
+    const float c[16] = {x0, y0, 0.0f, 0.0f, x1, y0, 1.0f, 0.0f, x0, y1, 0.0f, 1.0f, x1, y1, 1.0f, 1.0f};
+    quad_draw(g_slide.tex, cb, db, c);
 }
 }  // namespace
 
@@ -1089,14 +1264,102 @@ rac1::gs::Viewport frame_viewport(const GX2ColorBuffer* cb) {
             vp.w = static_cast<int>(static_cast<float>(w) * vps + 0.5f);
         }
     }
-    vp.hud_shift = rac1::render_view_hud_shift(g_2d.fb_w);
+    vp.hud_shift = g_2d.menu_fbp >= 0 ? 0.0f : rac1::render_view_hud_shift(g_2d.fb_w);  // (a HUD wider than 4:3: its side elements moved, not the menu's)
     vp.x = (w - vp.w) / 2;
     vp.y = (h - vp.h) / 2;
     vp.screen_fbp = g_2d.screen_fbp;
     vp.skip_fbp = g_2d.skip_fbp;
+    vp.rt_min_fbp = g_2d.menu_fbp;
+    vp.cut_3d = g_2d.menu_fbp >= 0;
     vp.sprite_clamp = true;
     vp.hide_edge_slivers = true;
+    // ((2026-12-26) the menus' item models: only that there is a drawer - the 2D's build keeps their type-8 primitives, mrp_2d_gx2.cpp calls
+    // mrp_moby_gx2_draw_target itself; testing: RAC1_WIIU_MENU_MODELS=0 left out as before)
+    static const bool models = std::getenv("RAC1_WIIU_MENU_MODELS") == nullptr || std::atoi(std::getenv("RAC1_WIIU_MENU_MODELS")) != 0;
+    if (models && g_mobys_ready) vp.host_3d = [](const rac1::gs::Primitive&, int, int, bool) {};
+    // (the frame's picture the Vendor's screens put back, at its place in the 2D)
+    if (g_2d.back == kBackVendor)
+        vp.screen_picture = [](const rac1::gs::TexImage& img, const rac1::gs::Viewport& v) {
+            if (img.px.empty()) kept_draw(g_drawn_cb, g_drawn_db);
+            else slide_draw(img, v, g_drawn_cb, g_drawn_db);  // (the credits')
+        };
     return vp;
+}
+
+// ((2026-12-26) the MRP's mobys go where the game's chain has them (mrp_chain.h MrpChainFrame::moby_mark), as on the PC (orig_main.cpp's
+// pre_moby): the effects and the 2D chained before them - flames and pools on the ground, the Vendor's picture put back - under them, the rest
+// over them. Testing: RAC1_WIIU_MOBY_ORDER=0 all of it over them, as before)
+bool moby_order_on() {
+    static const bool on = std::getenv("RAC1_WIIU_MOBY_ORDER") == nullptr || std::atoi(std::getenv("RAC1_WIIU_MOBY_ORDER")) != 0;
+    return on && g_2d.have && g_2d.moby_order && g_2d.replica == nullptr && g_mobys_ready && g_menu_draw_mobys;
+}
+// whether effects (their type-7 ... prims marked fx) are chained before the mobys
+bool fx_before_mobys() {
+    if (!moby_order_on()) return false;
+    const rac1::MrpChainFrame& cf = rac1::mrp_chain_frame();
+    if (cf.moby_mark == SIZE_MAX) return false;
+    for (size_t i = 0; i < std::min(cf.moby_mark, cf.prims.size()); ++i)
+        if (cf.prims[i].fx != 0) return true;
+    return false;
+}
+// the 2D's primitives before the mobys: their end, 0 none (then the 2D is one piece, after them). Not with the 3D drawn smaller
+// (RAC1_WIIU_3D_SCALE): its buffers are not the 2D drawer's
+size_t moby_order_2d() {
+    if (!moby_order_on() || !g_menu_draw_2d || (g_menu_3d_scale < 1.0f && g_2d.back != kBackVendor)) return 0;
+    const rac1::MrpChainFrame& cf = rac1::mrp_chain_frame();
+    if (cf.moby_mark == SIZE_MAX) return 0;
+    for (size_t i = 0; i < std::min(cf.moby_mark, cf.prims.size()); ++i)
+        if (cf.prims[i].fx == 0) return cf.moby_mark;
+    return 0;
+}
+
+// ((2026-12-26) RAC1_WIIU_3D_FIRST, default 1) the chain's reading taken in the middle of the TV's drawing: the mobys' display lists, the sky
+// and the world - which read nothing of it - made while core 0 still reads the chain, the reader joined before what the chain gives (the
+// effects, the 2D, and their place under or over the mobys). Before, the main thread waited for the whole reading and only then began to
+// draw: 4 ms a frame on Kerwan, 11 on Novalis, 27 on Aridia. Only a level's plain frame: with a picture under it (a menu's, the Vendor's, a
+// fade's), a movie or the GS replica the order is the old one.
+bool g_chain_due = false;  // (this frame's not taken yet)
+uint64_t g_fog_last = 0;   // (FOGCOL at the last chain's end, for the next one's mobys)
+bool g_fog_known = false;
+
+// orig: (host) the frame's chain taken: its reader joined, the effects' vertices and the TV's 2D made from it
+void chain_take(bool has_movie, bool tm) {
+    auto t = std::chrono::steady_clock::now();
+    auto lap = [&](int slot) {
+        if (!tm) return;
+        g_tm[slot] += ms_since(t);
+        t = std::chrono::steady_clock::now();
+    };
+    const bool due = std::exchange(g_chain_due, false);
+    rac1::ctl::mark(rac1::ctl::kCJoin0);
+    const uint32_t came = OSGetTick();
+    rac1::mrp_chain_join();  // (the frame's chain read on the reader's worker)
+    if (due) rac1::mrp_world_wiiu_balance(static_cast<int32_t>(rac1::mrp_chain_read_end() - came) * 1000.0 / OSTimerClockSpeed);
+    rac1::ctl::mark(rac1::ctl::kCJoin1);
+    rac1::mrp_world_wiiu_chain_joined();  // (its registers kept for the next frame's world)
+    g_fog_last = rac1::mrp_chain_gs_reg(0x3d);
+    g_fog_known = true;
+    rac1::g_gx2_view.fog_ok = false;  // (this frame's own from here)
+    lap(kTmJoin);
+    if (!fx_worker_on()) rac1::mrp_fx_wiiu_prepare(rac1::mrp_chain_frame(), rac1::g_gx2_view.vp);
+    lap(kTmFxPrep);
+    static const int s_2d = std::getenv("RAC1_WIIU_2D") != nullptr ? std::atoi(std::getenv("RAC1_WIIU_2D")) : 2;
+    if (!has_movie && g_m2d_ready && g_menu_draw_2d && s_2d == 2) {  // (the part after the mobys; the one before them, seldom there: at its draw)
+        const GX2ColorBuffer* tv = WHBGfxGetTVColourBuffer();
+        const size_t pre = moby_order_2d();
+        if (pre == 0)
+            rac1::mrp_2d_gx2_prebuild(rac1::mrp_chain_frame(), tv, g_2d.fb_w, g_2d.fb_h, frame_viewport(tv), 0, SIZE_MAX,
+                                      !g_s3.ok && (g_mobys_ready || g_world_ready));  // (draw_frame's z_2d; another then: built again there)
+    }
+    lap(kTm2dBuild);
+    // ((2026-10-31) RAC1_WIIU_FX_WORKER: the effects' prepare handed to the world's worker on core 0 - after the 2D's build, which reads
+    // the same chain frame -, waited for before the effects' draws (draw_frame))
+    if (fx_worker_on()) {
+        std::memcpy(g_fx_vp, rac1::g_gx2_view.vp, sizeof g_fx_vp);
+        rac1::mrp_world_wiiu_side_post(fx_prepare_job, nullptr);
+    }
+    lap(kTmFxPrep);
+    rac1::ctl::mark(rac1::ctl::kFx1);
 }
 
 // the game's frame (4:3) centred on a colour buffer and its 2D drawn (the test triangle until the game's first frame)
@@ -1133,7 +1396,12 @@ void draw_frame(const GX2ColorBuffer* cb, GX2DepthBuffer* db, bool targets) {
         if (gs != s3_gfx_seen) g_menu_3d_scale = s3_gfx_seen = gs;
     }
     const bool tv = cb != WHBGfxGetDRCColourBuffer();
-    Scaled3d* s3 = tv && (g_mobys_ready || g_world_ready) ? s3_get(g_menu_3d_scale, cb, db) : nullptr;
+    g_drawn_cb = cb;
+    g_drawn_db = db;
+    if (g_2d.back == kBackMenu || (g_2d.back == kBackFade && g_kept_under)) kept_draw(cb, db);  // (the frame the menu opened on; the one a fade goes over)
+    // (over a kept picture the 3D goes straight onto the TV's frame: the smaller one, put over all of it, would hide the picture)
+    const bool over_picture = g_2d.back == kBackMenu || g_2d.back == kBackVendor || g_2d.back == kBackFade;
+    Scaled3d* s3 = tv && !over_picture && (g_mobys_ready || g_world_ready) ? s3_get(g_menu_3d_scale, cb, db) : nullptr;
     const GX2ColorBuffer* cb3 = s3 != nullptr ? &s3->cb : cb;  // (the 3D's buffers and frame)
     GX2DepthBuffer* db3 = s3 != nullptr ? &s3->db : db;
     const rac1::gs::Viewport vp3 = s3 != nullptr ? frame_viewport(cb3) : vp;
@@ -1195,6 +1463,7 @@ void draw_frame(const GX2ColorBuffer* cb, GX2DepthBuffer* db, bool targets) {
     if (g_world_ready) {
         if (g_tm_draw) rac1::ctl::mark(rac1::ctl::kDJoin0);  // ((2026-10-30) the cores' timeline: the TV's call)
         rac1::mrp_world_wiiu_join();  // (the frame's preparation's second half, on its worker core)
+        if (g_chain_due) rac1::mrp_world_wiiu_urgent(false);
         if (g_tm_draw) rac1::ctl::mark(rac1::ctl::kDJoin1);
         dlap(kTmWorldJoin);
         rac1::mrp_world_gx2_debug_frame(g_2d.game_frame);
@@ -1203,11 +1472,27 @@ void draw_frame(const GX2ColorBuffer* cb, GX2DepthBuffer* db, bool targets) {
         if (g_tm_draw) gpu_mark(kGmSky);
         rac1::gx2_flush(1);
         dlap(kTmSky);
-        rac1::mrp_world_gx2_draw(cb3, db3, vp3);
+        // (RAC1_NATIVE_WORLD=draw: the engine's world in its place, wiiu_native_world.h; refused or off: the port's)
+        if (!rac1::wiiu_native_world_draw(cb3, db3, vp3, tv)) rac1::mrp_world_gx2_draw(cb3, db3, vp3);
         if (g_tm_draw) gpu_mark(kGmWorld);
         rac1::gx2_flush(1);
         dlap(kTmWorld);
     }
+    if (g_chain_due) {  // (RAC1_WIIU_3D_FIRST: chain_take)
+        chain_take(false, g_tm_draw);
+        dt = std::chrono::steady_clock::now();
+    }
+    // ((2026-12-26) what the chain draws before its mobys, moby_order_on)
+    const bool pre_fx = g_world_ready && fx_before_mobys();
+    if (pre_fx) {
+        rac1::mrp_world_wiiu_side_join();  // (RAC1_WIIU_FX_WORKER: the effects' prepare done on core 0)
+        rac1::mrp_world_gx2_draw_fx(cb3, db3, vp3, 0);
+    }
+    // ((2026-12-26) the 2D Z-tested as the PC's against this frame's 3D, drawn into the picture's own depth buffer - mrp_2d_gx2_draw's `depth`:
+    // not with the smaller 3D, whose buffers lie in it)
+    const bool z_2d = s3 == nullptr && db != nullptr && (g_mobys_ready || g_world_ready);
+    const size_t pre_moby = s_2d != 3 ? moby_order_2d() : 0;
+    if (pre_moby != 0) rac1::mrp_2d_gx2_draw(rac1::mrp_chain_frame(), cb, g_2d.fb_w, g_2d.fb_h, vp, targets, 0, pre_moby, z_2d);
     if (g_mobys_ready && g_menu_draw_mobys) {
         if (!moby_dl) rac1::mrp_moby_gx2_debug_frame(g_2d.game_frame);
         // ((2026-10-30) RAC1_WIIU_SHADOWS_GPU: the drop shadows drawn by the GPU between the first chain's mobys and the deferred ones,
@@ -1228,7 +1513,7 @@ void draw_frame(const GX2ColorBuffer* cb, GX2DepthBuffer* db, bool targets) {
     rac1::mrp_world_wiiu_side_join();  // ((2026-10-31) RAC1_WIIU_FX_WORKER: the effects' prepare done on core 0)
     if (g_tm_draw) rac1::ctl::mark(rac1::ctl::kSideJ1);
     if (g_world_ready) {
-        rac1::mrp_world_gx2_draw_fx(cb3, db3, vp3);
+        rac1::mrp_world_gx2_draw_fx(cb3, db3, vp3, pre_fx ? 1 : -1);
         if (g_tm_draw) gpu_mark(kGmFx);
         rac1::gx2_flush(1);
         dlap(kTmFx);
@@ -1242,10 +1527,10 @@ void draw_frame(const GX2ColorBuffer* cb, GX2DepthBuffer* db, bool targets) {
         if (test_after) draw_test();
         return;
     }
-    // the 2D (the render targets: by the TV's first call per frame), after the world and the mobys (no depth: over them)
+    // the 2D (the render targets: by the TV's first call per frame), after the world and the mobys
     if (!g_menu_draw_2d) return;  // (the GamePad's debug menu)
     if (g_2d.replica != nullptr) rac1::gs::draw_gx2(*g_2d.replica, cb, g_2d.fb_w, g_2d.fb_h, &vp, targets);
-    else rac1::mrp_2d_gx2_draw(rac1::mrp_chain_frame(), cb, g_2d.fb_w, g_2d.fb_h, vp, targets);
+    else rac1::mrp_2d_gx2_draw(rac1::mrp_chain_frame(), cb, g_2d.fb_w, g_2d.fb_h, vp, targets, pre_moby, SIZE_MAX, z_2d);
     if (g_tm_draw) gpu_mark(kGm2d);
     dlap(kTm2d);
 }
@@ -1270,7 +1555,7 @@ uint64_t shot_wanted(uint64_t n) {
     if (due != 0) taken = due;
     return due;
 }
-void shot(const GX2ColorBuffer* cb, uint64_t n) {
+void shot(const GX2ColorBuffer* cb, uint64_t n, const char* what = "") {
     GX2Surface lin = cb->surface;
     lin.tileMode = GX2_TILE_MODE_LINEAR_ALIGNED;
     lin.aa = GX2_AA_MODE1X;
@@ -1286,17 +1571,22 @@ void shot(const GX2ColorBuffer* cb, uint64_t n) {
     GX2DrawDone();
     DCInvalidateRange(lin.image, lin.imageSize);
     char path[64];
-    std::snprintf(path, sizeof path, "shot_%llu.ppm", static_cast<unsigned long long>(n));
+    std::snprintf(path, sizeof path, "shot_%llu%s.ppm", static_cast<unsigned long long>(n), what);
     if (std::FILE* f = std::fopen(path, "wb")) {
-        std::fprintf(f, "P6\n%u %u\n255\n", lin.width, lin.height);
-        std::vector<uint8_t> row(lin.width * 3);
-        for (uint32_t y = 0; y < lin.height; ++y) {
-            const uint8_t* src = static_cast<const uint8_t*>(lin.image) + static_cast<size_t>(y) * lin.pitch * 4;
-            for (uint32_t x = 0; x < lin.width; ++x) {
-                row[3 * x] = src[4 * x];
-                row[3 * x + 1] = src[4 * x + 1];
-                row[3 * x + 2] = src[4 * x + 2];
-            }
+        // (RAC1_WIIU_SHOT_HALF: the TV's at half the width and height, a quarter of the bytes to fetch)
+        const uint32_t part = std::getenv("RAC1_WIIU_SHOT_HALF") != nullptr && lin.width > 854 ? 2 : 1;
+        const uint32_t w = lin.width / part, h = lin.height / part;
+        std::fprintf(f, "P6\n%u %u\n255\n", w, h);
+        std::vector<uint8_t> row(w * 3);
+        for (uint32_t y = 0; y < h; ++y) {
+            const uint8_t* src = static_cast<const uint8_t*>(lin.image) + static_cast<size_t>(y) * part * lin.pitch * 4;
+            const uint8_t* below = src + static_cast<size_t>(part - 1) * lin.pitch * 4;
+            const uint32_t next = (part - 1) * 4;
+            for (uint32_t x = 0; x < w; ++x)
+                for (uint32_t c = 0; c < 3; ++c) {
+                    const uint32_t at = x * part * 4 + c;
+                    row[3 * x + c] = static_cast<uint8_t>((src[at] + src[at + next] + below[at] + below[at + next] + 2) / 4);
+                }
             std::fwrite(row.data(), 1, row.size(), f);
         }
         std::fclose(f);
@@ -1429,34 +1719,27 @@ void wiiu_gfx_frame() {
     // With RAC1_WIIU_PREP_ON_MAIN=1 this join runs the job (or its first half, RAC1_WIIU_PREP_SPLIT): kept here)
     static const bool wjoin_late = std::getenv("RAC1_WIIU_WJOIN_LATE") != nullptr && std::atoi(std::getenv("RAC1_WIIU_WJOIN_LATE")) != 0 &&
                                    std::getenv("RAC1_WIIU_PREP_ON_MAIN") != nullptr && std::atoi(std::getenv("RAC1_WIIU_PREP_ON_MAIN")) == 0;
+    static const bool first_3d_on = std::getenv("RAC1_WIIU_3D_FIRST") == nullptr || std::atoi(std::getenv("RAC1_WIIU_3D_FIRST")) != 0;
+    // (the chain taken in draw_frame: chain_take, above it; the world's job, on the reader's core, before the rest of the reading)
+    g_chain_due = first_3d_on && prebuild_on && chain_2d && overlap && !has_movie && g_world_ready && g_mobys_ready && g_menu_draw_mobys &&
+                  g_2d.back == kBackNone && !wjoin_late && g_fog_known;
+    if (g_chain_due) {
+        rac1::g_gx2_view.fogcol = g_fog_last;
+        rac1::g_gx2_view.fog_ok = true;
+        rac1::mrp_world_wiiu_urgent(true);
+    }
+    // ((2026-12-26) RAC1_WIIU_MOBY_PREP_LATE: the mobys' draw list - frame_view makes it at its first reader - while the world's first half
+    // runs on another core; with the first half this thread's, after it: at the mobys' recording)
+    if (g_mobys_ready && g_world_ready && rac1::mrp_world_wiiu_head_posted()) rac1::mrp_moby_gx2_make();
     if (g_world_ready && !wjoin_late) {
         rac1::ctl::mark(rac1::ctl::kWJoin0);
         rac1::mrp_world_wiiu_join();  // (runs world prep on Core 1 while Core 0 runs mrp_chain and Core 2 runs game_thread)
         rac1::ctl::mark(rac1::ctl::kWJoin1);
         lap(kTmWorldJoin);
     }
-    if (prebuild_on && chain_2d) {
-        rac1::ctl::mark(rac1::ctl::kCJoin0);
-        rac1::mrp_chain_join();  // (the frame's chain read on the reader's worker)
-        rac1::ctl::mark(rac1::ctl::kCJoin1);
-        rac1::mrp_world_wiiu_chain_joined();  // (its registers kept for the next frame's world)
-        lap(kTmJoin);
-        if (!fx_worker_on()) rac1::mrp_fx_wiiu_prepare(rac1::mrp_chain_frame(), rac1::g_gx2_view.vp);
-        lap(kTmFxPrep);
-        static const int s_2d = std::getenv("RAC1_WIIU_2D") != nullptr ? std::atoi(std::getenv("RAC1_WIIU_2D")) : 2;
-        if (!has_movie && g_m2d_ready && g_menu_draw_2d && s_2d == 2) {
-            const GX2ColorBuffer* tv = WHBGfxGetTVColourBuffer();
-            rac1::mrp_2d_gx2_prebuild(rac1::mrp_chain_frame(), tv, g_2d.fb_w, g_2d.fb_h, frame_viewport(tv));
-        }
-        lap(kTm2dBuild);
-        // ((2026-10-31) RAC1_WIIU_FX_WORKER: the effects' prepare handed to the world's worker on core 0 - after the 2D's build, which reads
-        // the same chain frame -, waited for before the effects' draws (draw_frame))
-        if (fx_worker_on()) {
-            std::memcpy(g_fx_vp, rac1::g_gx2_view.vp, sizeof g_fx_vp);
-            rac1::mrp_world_wiiu_side_post(fx_prepare_job, nullptr);
-        }
-        lap(kTmFxPrep);
-        rac1::ctl::mark(rac1::ctl::kFx1);
+    if (prebuild_on && chain_2d && !g_chain_due) {
+        chain_take(has_movie, tm);
+        t = std::chrono::steady_clock::now();
     }
     // ((2026-11-01) RAC1_WIIU_FRAMES_IN_FLIGHT=2: only the frame before last waited for - the GPU still drawing the frame before while this
     // one's commands are made and queued behind it (the backends' rings sized for both: Gx2RingUse; the effects' vertices in three vectors,
@@ -1477,50 +1760,82 @@ void wiiu_gfx_frame() {
     static const bool gpu_sub = gpu_time && std::atoi(std::getenv("RAC1_WIIU_GPU_TIME")) >= 2;  // (the sky's / world's passes by kind too)
     g_gsub_on = gpu_sub;
     gpu_frame_begin(tm && gpu_time, g_frames);  // (the GPU's marks of two frames ago read, this frame's begun)
+    wiiu_ee_faults_log();
+    wiiu_heap_check("a frame");  // (testing: RAC1_WIIU_HEAP_CHECK)
     if (g_frames % 300 == 0) {  // (the memory left, on the log: a leak shows)
-        const struct mallinfo mi = mallinfo();
-        const unsigned exp_free_kb = static_cast<unsigned>(MEMGetTotalFreeSizeForExpHeap(MEMGetBaseHeapHandle(MEM_BASE_HEAP_MEM2)) / 1024);
-        const unsigned mall_free_kb = static_cast<unsigned>(static_cast<uint32_t>(mi.fordblks) / 1024);
-        const unsigned mall_used_kb = static_cast<unsigned>(static_cast<uint32_t>(mi.uordblks) / 1024);
-        std::printf("[wiiu] host frame %llu: %u KB free in the default heap (MEM2 exp: %u KB free, malloc: %u KB free, %u KB used); frames in flight %d "
+        const WiiuHeap h = wiiu_heap();  // (free: all that malloc may still give, in pieces the largest of which is the last figure)
+        const unsigned largest = std::max(h.big_largest, h.gap);
+        std::printf("[wiiu] host frame %llu: %u KB free in the default heap (malloc: %u KB free, %u KB used, the largest piece %u KB); frames in flight %d "
                     "(RAC1_WIIU_FRAMES_IN_FLIGHT %d), %llu waits for the frame before\n",
-                    static_cast<unsigned long long>(g_frames), exp_free_kb + mall_free_kb, exp_free_kb, mall_free_kb, mall_used_kb, rac1::g_gx2_in_flight,
+                    static_cast<unsigned long long>(g_frames), h.left() >> 10, h.left() >> 10, (h.small_used + h.big_used) >> 10, largest >> 10, rac1::g_gx2_in_flight,
                     frames_in_flight_env(), static_cast<unsigned long long>(g_wait_before));
-        // (testing, RAC1_WIIU_MEM_PROBE=1: the app's MEM2 - the system's bounds of it - and how far malloc's heap reaches into it, sbrk(0):
-        // what is left past the heap's end. malloc itself cannot tell: wut's sbrk does not refuse a block past the end)
+        // (testing, RAC1_WIIU_MEM_PROBE=1: malloc's memory, its two parts; RAC1_WIIU_HEAP_LOG=1: every block of it by its size)
         static const bool probe = std::getenv("RAC1_WIIU_MEM_PROBE") != nullptr && std::atoi(std::getenv("RAC1_WIIU_MEM_PROBE")) != 0;
         if (probe) {
-            uint32_t m2 = 0, m2_size = 0;
-            OSGetMemBound(OS_MEM2, &m2, &m2_size);
-            const uint32_t brk = static_cast<uint32_t>(reinterpret_cast<std::uintptr_t>(sbrk(0)));
-            std::printf("[wiiu] host frame %llu: MEM2 %08x..%08x (%u MB), the heap's end %08x: %u MB past it\n", static_cast<unsigned long long>(g_frames), m2,
-                        m2 + m2_size, m2_size >> 20, brk, brk >= m2 && brk <= m2 + m2_size ? (m2 + m2_size - brk) >> 20 : 0u);
+            char line[256];
+            wiiu_heap_line(line, sizeof line);
+            std::printf("[wiiu] host frame %llu: %s\n", static_cast<unsigned long long>(g_frames), line);
         }
+        wiiu_heap_log();
+        wiiu_stacks_log();
     }
     if (chain_2d && !prebuild_on) {
         rac1::mrp_chain_join();  // (the frame's chain read on the reader's worker)
         rac1::mrp_world_wiiu_chain_joined();  // (its registers kept for the next frame's world)
     }
     lap(kTmJoin);
-    WHBGfxBeginRender();
+    // ((2026-12-26) RAC1_WIIU_SWAP_LATE, default 1) the wait for a free scan buffer (WHBGfxBeginRender: at most one swap not shown yet) made
+    // before the copy into it, the frame's last command but the swap's - the only one that touches it: everything else is drawn into the TV's
+    // own colour buffer. Made here, before the frame's first command, a frame that started late waited for the display with nothing recorded
+    // (4 - 8 ms a cycle in every level's slow windows on the console), the next one starting later still. =0: here, as before
+    static const bool swap_late = std::getenv("RAC1_WIIU_SWAP_LATE") == nullptr || std::atoi(std::getenv("RAC1_WIIU_SWAP_LATE")) != 0;
+    if (!swap_late) WHBGfxBeginRender();
     rac1::ctl::mark(rac1::ctl::kBegin1);
     lap(kTmBegin);
     hiz_apply(WHBGfxGetTVDepthBuffer());  // (Gx2Perf::hiz: before the clears, which clear its hierarchical Z too)
     gpu_mark(kGmStart);
     WHBGfxBeginRenderTV();
-    WHBGfxClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    const int back = g_2d.have ? g_2d.back : kBackNone;
+    // (the pause menu's first frame; the Vendor's when no Scene frame was kept for it: the frame before's picture, before it is cleared)
+    if (!g_kept_under && back != g_back_before && (back == kBackMenu || (back == kBackVendor && !g_kept.valid))) kept_take(WHBGfxGetTVColourBuffer());
+    if (back != kBackFade) WHBGfxClearColor(0.0f, 0.0f, 0.0f, 1.0f);  // (a fade's packets go over the picture shown: draw_frame clears the depth)
     gpu_mark(kGmClear);
     g_tm_draw = tm;
     draw_frame(WHBGfxGetTVColourBuffer(), WHBGfxGetTVDepthBuffer(), g_2d.targets_due);
+    if (g_chain_due) {  // (a drawing that ended before the chain's place)
+        rac1::mrp_world_wiiu_urgent(false);
+        chain_take(false, tm);
+        rac1::mrp_world_wiiu_side_join();
+    }
     g_tm_draw = false;
+    // ((2026-12-27) the multiplayer's pages, notices and chat go over the finished picture, as in the PC's window (mp_page.h's page_present); the GamePad's
+    // screen is a copy of it. What a menu opened next keeps under it, and what a fade goes over, is the game's picture alone: taken before them)
+    const bool over = g_m2d_ready && rac1::mp::page_present_due(), under = over && (back == kBackNone || back == kBackFade);
+    if (back == kBackScene || under) kept_take(WHBGfxGetTVColourBuffer());
+    else if (back == kBackNone) g_kept.valid = false;
+    g_kept_under = under && g_kept.valid;
+    g_back_before = back;
     rac1::ctl::mark(rac1::ctl::kDraw1);
     if (g_m2d_ready) rac1::mrp_2d_gx2_prebuild_drop();
+    if (over) {
+        const GX2Surface& s = WHBGfxGetTVColourBuffer()->surface;
+        const rac1::gs::Viewport v = frame_viewport(WHBGfxGetTVColourBuffer());
+        rac1::mp::page_present(static_cast<int>(s.width), static_cast<int>(s.height), v.x, v.y, v.w, v.h);
+    }
     t = std::chrono::steady_clock::now();
     g_2d.targets_due = false;
+    if (swap_late) {
+        if (WHBGfxSwapHeld() != 0) GX2Flush();  // (the GPU draws meanwhile)
+        WHBGfxBeginRender();
+        rac1::ctl::mark(rac1::ctl::kSwapLate1);
+        lap(kTmBegin);
+    }
+    gpu_mark(kGmHold);
     WHBGfxFinishRenderTV();
     gpu_mark(kGmTvCopy);
     lap(kTmFinishTv);
-    if (const uint64_t due = shot_wanted(g_2d.game_frame)) shot(WHBGfxGetTVColourBuffer(), due);
+    const uint64_t shot_due = shot_wanted(g_2d.game_frame);
+    if (shot_due != 0) shot(WHBGfxGetTVColourBuffer(), shot_due);
     // (testing, RAC1_WIIU_DRC=0: the GamePad's screen cleared only, the frame drawn for the TV alone)
     static const bool drc = std::getenv("RAC1_WIIU_DRC") == nullptr || std::atoi(std::getenv("RAC1_WIIU_DRC")) != 0;
     // ((2026-10-28) the game's picture on the GamePad, RAC1_WIIU_GAMEPAD: 1 (the default) the TV's colour buffer copied down to the
@@ -1531,8 +1846,26 @@ void wiiu_gfx_frame() {
     static const int pad_mode = std::getenv("RAC1_WIIU_GAMEPAD") != nullptr ? std::atoi(std::getenv("RAC1_WIIU_GAMEPAD")) : 1;
     const bool menu_on = debug_menu_wanted() && !g_ending;
     if (menu_on) debug_menu_input();
+    // ((2026-12-28) an online game's chat: wiiu_pad_chat.h. Its picture is drawn when it changes, and copied from the GamePad's colour buffer
+    // between two of them; over the game's picture, and the debug menu, only its button)
+    const bool chat = drc && !g_ending && rac1::pad_chat_input(g_2d.game_frame);
     const bool menu = menu_on && debug_menu_shown();
-    if (!menu && drc && (pad_mode == 1 || (pad_mode == 2 && (g_frames & 1) != 0))) {
+    if (chat && !menu) {
+        const bool page = rac1::pad_chat_screen() == rac1::PadScreen::kChat;
+        if (!page || rac1::pad_chat_due()) {
+            WHBGfxBeginRenderDRC();
+            if (page ? rac1::pad_chat_whole() : !tv_on_pad()) WHBGfxClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+            if (page) rac1::pad_chat_draw();
+            pad_button_draw();
+            WHBGfxFinishRenderDRC();
+        } else {
+            GX2CopyColorBufferToScanBuffer(WHBGfxGetDRCColourBuffer(), GX2_SCAN_TARGET_DRC);
+        }
+        GX2SetContextState(WHBGfxGetDRCContextState());
+        // (testing, RAC1_WIIU_SHOT_PAD=1: the GamePad's picture with the TV's)
+        static const bool pad_shot = std::getenv("RAC1_WIIU_SHOT_PAD") != nullptr && std::atoi(std::getenv("RAC1_WIIU_SHOT_PAD")) != 0;
+        if (pad_shot && shot_due != 0) shot(WHBGfxGetDRCColourBuffer(), shot_due, "_pad");
+    } else if (!menu && drc && (pad_mode == 1 || (pad_mode == 2 && (g_frames & 1) != 0))) {
         GX2CopyColorBufferToScanBuffer(pad_mode == 1 ? WHBGfxGetTVColourBuffer() : WHBGfxGetDRCColourBuffer(), GX2_SCAN_TARGET_DRC);
         GX2SetContextState(WHBGfxGetDRCContextState());  // (as WHBGfxFinishRenderDRC after its copy)
     } else {
@@ -1541,6 +1874,7 @@ void wiiu_gfx_frame() {
         WHBGfxClearColor(0.0f, 0.0f, 0.0f, 1.0f);
         if (menu) {  // (the GamePad's debug menu in place of the game's picture there)
             debug_menu_draw(WHBGfxGetDRCColourBuffer(), g_menu_stats);
+            if (chat) pad_button_draw();
         } else if (drc) {
             draw_frame(WHBGfxGetDRCColourBuffer(), WHBGfxGetDRCDepthBuffer(), false);
         }
@@ -1569,6 +1903,7 @@ void wiiu_gfx_stop() {
     movie_tex_free();
     if (g_2d_ready) rac1::gs::draw_gx2_shutdown();
     if (g_m2d_ready) rac1::mrp_2d_gx2_shutdown();
+    rac1::pad_chat_shutdown();
     if (g_mobys_ready) rac1::mrp_moby_gx2_shutdown();
     if (g_world_ready) rac1::mrp_world_gx2_shutdown();
     GX2RDestroyBufferEx(&g_pos, GX2R_RESOURCE_BIND_NONE);

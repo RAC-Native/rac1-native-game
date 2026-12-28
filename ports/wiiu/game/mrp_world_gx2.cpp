@@ -44,6 +44,7 @@
 
 #include "gs_draw_gx2.h"
 #include "mrp_world_merge.inc"
+#include "wiiu_fx_direct.h"
 
 #include <game/ovl/ovl_common.h>
 #include <game/render/mrp_fx.h>
@@ -74,6 +75,7 @@
 #include <whb/gfx.h>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <chrono>
 #include <cstddef>
@@ -242,6 +244,31 @@ const WHBGfxShaderGroup* fast_pair(int path, bool at) {
     if (!g_gx2_perf.fast) return nullptr;
     if (!at && g_gx2_perf.nokill && g_fok[path][1]) return &g_fsh[path][1];
     return g_fok[path][0] ? &g_fsh[path][0] : nullptr;
+}
+// ((2026-12-26, the GPU's pixels) RAC1_WIIU_PACKED bit 1) the ties' / shrubs' packed pairs (mrp_world.vert built RAC1_PACKED +
+// mrp_world_s.frag): [0] with the alpha test, [1] without. For the merged draws with the batch's units bound, their batches
+// Plan::batch_packed
+WHBGfxShaderGroup g_psh[2]{};
+bool g_pok[2] = {};
+uint64_t g_pbatches = 0, g_pterrain = 0;  // (the log's: the batches drawn by them, the calls whose terrain is)
+void packed_load(const WHBGfxShaderGroup& main) {
+    if ((gx2_packed() & 1) == 0) return;
+    static const char* const kFile[2] = {"shaders/mrp_world_s.gsh", "shaders/mrp_world_s_noat.gsh"};
+    for (int k = 0; k < 2; ++k) {
+        g_pok[k] = gx2_pair_variant(kFile[k], main, g_psh[k]);
+        if (g_pok[k]) gx2_ps_early_z(g_psh[k].pixelShader, kFile[k]);
+    }
+}
+void packed_free() {
+    for (int k = 0; k < 2; ++k) {
+        if (g_pok[k]) WHBGfxFreeShaderGroup(&g_psh[k]);
+        g_psh[k] = WHBGfxShaderGroup{};
+        g_pok[k] = false;
+    }
+}
+const WHBGfxShaderGroup* packed_pair(bool at) {
+    if (!g_gx2_perf.fast || !g_pok[0]) return nullptr;
+    return !at && g_gx2_perf.nokill && g_pok[1] ? &g_psh[1] : &g_psh[0];
 }
 
 // The uniform blocks, appended to a ring in MEM2 (mrp_moby_gx2.cpp's): before the ring wraps over what the GPU may still read the
@@ -491,6 +518,14 @@ bool tex_make(GX2Texture& t, uint32_t w, uint32_t h, uint32_t layers, uint32_t l
             mem_free(s.image);
             return false;
         }
+    }
+    // (the GPU writes it: what this memory's last owner left in a core's caches must not be written back later, over the texels - a few 8 x 8
+    // blocks of a floor of the Arena's had another texture's in them, in one run or another. Zeroed, that no core keeps a line of it, and out)
+    std::memset(s.image, 0, s.imageSize);
+    DCFlushRange(s.image, s.imageSize);
+    if (s.mipmapSize > 0) {
+        std::memset(s.mipmaps, 0, s.mipmapSize);
+        DCFlushRange(s.mipmaps, s.mipmapSize);
     }
     return true;
 }
@@ -950,6 +985,11 @@ void gx2_shader_mode(GX2ShaderMode m, int who) {
     }
     GX2SetShaderModeEx(m, static_cast<uint32_t>(n), 0x40, 0, 0, static_cast<uint32_t>(248 - n), 0xc0);
 }
+// orig: (host) ((2026-12-26) RAC1_WIIU_PACKED) see mrp_world_gx2.h
+int gx2_packed() {
+    static const int bits = std::getenv("RAC1_WIIU_PACKED") != nullptr ? std::atoi(std::getenv("RAC1_WIIU_PACKED")) : 0;
+    return bits;
+}
 void gx2_ps_early_z(const GX2PixelShader* ps, const char* who) {
     if (ps == nullptr || !g_gx2_perf.earlyz) return;
     auto* p = const_cast<GX2PixelShader*>(ps);
@@ -1189,7 +1229,9 @@ namespace {
 // (byte 0 is R). Fewer components than four: the rest 0, w 1 (as WHB's). false: not made (`prog` freed)
 bool gpuv_fetch(const GX2VertexShader* vs, GX2FetchShader out[2], void* prog[2], const char* who) {
     const auto f32x4 = GX2_ATTRIB_FORMAT_FLOAT_32_32_32_32, f32x3 = GX2_ATTRIB_FORMAT_FLOAT_32_32_32, f32x1 = GX2_ATTRIB_FORMAT_FLOAT_32;
-    const auto u32x2 = static_cast<GX2AttribFormat>(GX2_ATTRIB_FLAG_INTEGER | GX2_ATTRIB_TYPE_32_32);
+    // (testing, RAC1_WIIU_CEMU=1: Cemu 2.6 gives a shader nothing for a pair of 32-bit integers; as floats their bits pass whole)
+    static const bool cemu = std::getenv("RAC1_WIIU_CEMU") != nullptr && std::atoi(std::getenv("RAC1_WIIU_CEMU")) != 0;
+    const auto u32x2 = cemu ? GX2_ATTRIB_FORMAT_FLOAT_32_32 : static_cast<GX2AttribFormat>(GX2_ATTRIB_FLAG_INTEGER | GX2_ATTRIB_TYPE_32_32);
     const auto u8x4 = GX2_ATTRIB_FORMAT_UINT_8_8_8_8;
     struct A {
         const char* name;
@@ -1242,10 +1284,203 @@ bool gpuv_fetch(const GX2VertexShader* vs, GX2FetchShader out[2], void* prog[2],
     return true;
 }
 
+// ((2026-12-26) the effects' short way, wiiu_fx_direct.h) the tfrags' vertex shader fed FxV's 32 bytes a vertex and, once an instance - a
+// batch is one -, what all the batch's vertices share: FxvBatch; and the index of its quads: (0, 1, 2) (1, 2, 3) of four, the triangles
+// of the GS's strip in its order, from any first vertex
+struct alignas(64) FxvBatch {
+    float lodq = 1.0f;
+    uint32_t word = 1, layer = 0;
+    uint32_t state[2] = {};
+};
+static_assert(sizeof(FxvBatch) == 64);
+bool g_fxv_ok = false;
+GX2FetchShader g_fxv_fetch{};
+void* g_fxv_prog = nullptr;
+void* g_fxv_quads = nullptr;
+constexpr uint32_t kFxvQuadsMax = 4096;
+void fxv_free() {
+    g_fxv_ok = false;
+    g_fxv_fetch = GX2FetchShader{};
+    mem_free(g_fxv_prog);
+    mem_free(g_fxv_quads);
+}
+// orig: (host) the fetch shader of FxV's vertices (and the batch's record) for the vertex shader `vs`; false: no memory
+bool fxv_fetch_make(const GX2VertexShader* vs, GX2FetchShader& out, void*& prog) {
+    static const bool cemu = std::getenv("RAC1_WIIU_CEMU") != nullptr && std::atoi(std::getenv("RAC1_WIIU_CEMU")) != 0;  // (as gpuv_fetch's)
+    const auto u32x2 = cemu ? GX2_ATTRIB_FORMAT_FLOAT_32_32 : static_cast<GX2AttribFormat>(GX2_ATTRIB_FLAG_INTEGER | GX2_ATTRIB_TYPE_32_32);
+    const uint32_t xyz1 = GX2_SEL_MASK(GX2_SQ_SEL_X, GX2_SQ_SEL_Y, GX2_SQ_SEL_Z, GX2_SQ_SEL_1), xyzw = GX2_SEL_MASK(GX2_SQ_SEL_X, GX2_SQ_SEL_Y, GX2_SQ_SEL_Z, GX2_SQ_SEL_W),
+                   xy01 = GX2_SEL_MASK(GX2_SQ_SEL_X, GX2_SQ_SEL_Y, GX2_SQ_SEL_0, GX2_SQ_SEL_1), x001 = GX2_SEL_MASK(GX2_SQ_SEL_X, GX2_SQ_SEL_0, GX2_SQ_SEL_0, GX2_SQ_SEL_1);
+    struct A {
+        const char* name;
+        uint32_t buffer, offset;
+        GX2AttribFormat format;
+        uint32_t mask;
+    };
+    const A attrs[] = {
+        {"aWorld", 0, offsetof(FxV, wp), GX2_ATTRIB_FORMAT_FLOAT_32_32_32, xyz1}, {"aFog", 0, offsetof(FxV, fog), GX2_ATTRIB_FORMAT_FLOAT_32, x001},
+        {"aStq", 0, offsetof(FxV, stq), GX2_ATTRIB_FORMAT_FLOAT_32_32_32, xyz1},  {"aRgba", 0, offsetof(FxV, rgba), GX2_ATTRIB_FORMAT_UINT_8_8_8_8, xyzw},
+        {"aLodQ", 1, offsetof(FxvBatch, lodq), GX2_ATTRIB_FORMAT_FLOAT_32, x001}, {"aTex", 1, offsetof(FxvBatch, word), u32x2, xy01},
+        {"aState", 1, offsetof(FxvBatch, state), u32x2, xy01},
+    };
+    GX2AttribStream streams[8]{};
+    uint32_t n = 0;
+    for (const A& a : attrs) {
+        const GX2AttribVar* var = nullptr;
+        for (uint32_t i = 0; i < vs->attribVarCount; ++i)
+            if (std::strcmp(vs->attribVars[i].name, a.name) == 0) var = &vs->attribVars[i];
+        if (var == nullptr) continue;  // (one the compiler dropped: not read)
+        GX2AttribStream& st = streams[n++];
+        st.location = var->location;
+        st.buffer = a.buffer;
+        st.offset = a.offset;
+        st.format = a.format;
+        st.type = a.buffer == 1 ? GX2_ATTRIB_INDEX_PER_INSTANCE : GX2_ATTRIB_INDEX_PER_VERTEX;
+        st.aluDivisor = a.buffer == 1 ? 1 : 0;
+        st.mask = a.mask;
+        st.endianSwap = a.format == GX2_ATTRIB_FORMAT_UINT_8_8_8_8 ? GX2_ENDIAN_SWAP_NONE : GX2_ENDIAN_SWAP_8_IN_32;
+    }
+    const uint32_t size = GX2CalcFetchShaderSizeEx(n, GX2_FETCH_SHADER_TESSELLATION_NONE, GX2_TESSELLATION_MODE_DISCRETE);
+    prog = mem_alloc(size, GX2_SHADER_PROGRAM_ALIGNMENT);
+    if (prog == nullptr) return false;
+    GX2InitFetchShaderEx(&out, static_cast<uint8_t*>(prog), n, streams, GX2_FETCH_SHADER_TESSELLATION_NONE, GX2_TESSELLATION_MODE_DISCRETE);
+    GX2Invalidate(GX2_INVALIDATE_MODE_CPU_SHADER, prog, size);
+    return true;
+}
+// orig: (host) false: not made (the effects' direct batches not drawn: said once)
+bool fxv_make(const GX2VertexShader* vs) {
+    const bool fetch = fxv_fetch_make(vs, g_fxv_fetch, g_fxv_prog);
+    const uint32_t ibytes = kFxvQuadsMax * 6u * static_cast<uint32_t>(sizeof(uint16_t));
+    g_fxv_quads = mem_alloc(ibytes, std::max<uint32_t>(GX2_INDEX_BUFFER_ALIGNMENT, 64));
+    if (!fetch || g_fxv_quads == nullptr) {
+        fxv_free();
+        std::printf("[wiiu] mrp_world_gx2: the effects' direct batches: no memory for their fetch shader and index\n");
+        return false;
+    }
+    auto* ix = static_cast<uint16_t*>(g_fxv_quads);
+    for (uint32_t q = 0; q < kFxvQuadsMax; ++q)
+        for (const uint32_t c : {0u, 1u, 2u, 1u, 2u, 3u}) *ix++ = static_cast<uint16_t>(4 * q + c);
+    GX2Invalidate(GX2_INVALIDATE_MODE_CPU_ATTRIBUTE_BUFFER, g_fxv_quads, ibytes);
+    g_fxv_ok = true;
+    return true;
+}
+
+// ((2026-12-26, the GPU's pixels) RAC1_WIIU_FX_PS, 1 by default; 0: the effects by the tfrags' fast pair, as before) the effects' own pairs,
+// mrp_fx.vert / mrp_fx.frag: a batch is one GS state, so the state is a block of the draw's (FxTerms) and not six inputs of each pixel -
+// two or three inputs for nine, 0.6 - 0.7 ms a layer of the 1080p screen for 1.9. [bits: 1 a texture, 2 the fogging, 4 the alpha test]
+struct FxPair {
+    WHBGfxShaderGroup sh{};
+    uint32_t terms = 0;     // FxTerms' place in the pixel shader
+    bool has_terms = false;  // (the colour alone has none)
+    bool ok = false;
+};
+FxPair g_fxs[8];
+bool g_fxs_ok = false;               // all of them, and their fetch shaders ([0] of GpuV's vertices, [1] of FxV's)
+GX2FetchShader g_fxs_fetch[2]{};
+void* g_fxs_prog[2] = {};
+struct alignas(16) FxTermsBlock {
+    float rgb[4], alpha[4], at[4], fog[4];
+};
+void fxs_free() {
+    for (FxPair& p : g_fxs) {
+        if (p.ok) WHBGfxFreeShaderGroup(&p.sh);
+        p = FxPair{};
+    }
+    for (int k = 0; k < 2; ++k) {
+        g_fxs_fetch[k] = GX2FetchShader{};
+        mem_free(g_fxs_prog[k]);
+    }
+    g_fxs_ok = false;
+}
+// orig: (host) the pairs loaded, each where the tfrags' own has its frame block and its texture (bound once for both)
+void fxs_load() {
+    static const bool on = std::getenv("RAC1_WIIU_FX_PS") == nullptr || std::atoi(std::getenv("RAC1_WIIU_FX_PS")) != 0;
+    if (!on) return;
+    static const char* const kFile[8] = {"shaders/mrp_fx_c.gsh",  "shaders/mrp_fx_t.gsh",  "shaders/mrp_fx_cf.gsh",  "shaders/mrp_fx_tf.gsh",
+                                         "shaders/mrp_fx_ca.gsh", "shaders/mrp_fx_ta.gsh", "shaders/mrp_fx_cfa.gsh", "shaders/mrp_fx_tfa.gsh"};
+    const char* why = nullptr;
+    int at = 0;
+    for (; at < 8 && why == nullptr; ++at) {
+        FxPair& p = g_fxs[at];
+        std::vector<uint8_t> gsh;
+        if (std::FILE* f = std::fopen(kFile[at], "rb")) {
+            std::fseek(f, 0, SEEK_END);
+            gsh.resize(static_cast<size_t>(std::ftell(f)));
+            std::fseek(f, 0, SEEK_SET);
+            if (std::fread(gsh.data(), 1, gsh.size(), f) != gsh.size()) gsh.clear();
+            std::fclose(f);
+        }
+        if (gsh.empty() || !WHBGfxLoadGFDShaderGroup(&p.sh, 0, gsh.data())) {
+            p.sh = WHBGfxShaderGroup{};
+            why = "not loaded";
+            break;
+        }
+        p.ok = true;
+        const GX2VertexShader* vs = p.sh.vertexShader;
+        const GX2PixelShader* ps = p.sh.pixelShader;
+        if (vs == nullptr || ps == nullptr || vs->mode != g_tsh.vertexShader->mode || ps->mode != vs->mode) {
+            why = "another uniform mode";
+            break;
+        }
+        bool frame = false, tex = (at & 1) == 0;
+        for (uint32_t i = 0; i < vs->uniformBlockCount; ++i)
+            frame = frame || (std::strcmp(vs->uniformBlocks[i].name, "TfragFrame") == 0 && vs->uniformBlocks[i].offset == g_tframe_loc.loc);
+        for (uint32_t i = 0; i < ps->samplerVarCount; ++i)
+            tex = tex || (std::strcmp(ps->samplerVars[i].name, "uTex") == 0 && ps->samplerVars[i].location == g_ttex_loc);
+        for (uint32_t i = 0; i < ps->uniformBlockCount; ++i)
+            if (std::strcmp(ps->uniformBlocks[i].name, "FxTerms") == 0) {
+                p.terms = ps->uniformBlocks[i].offset;
+                p.has_terms = true;
+            }
+        if (!frame || !tex || (at != 0 && !p.has_terms)) {
+            why = "its blocks or its texture not where they are looked for";
+            break;
+        }
+        gx2_ps_early_z(ps, kFile[at]);
+    }
+    if (why == nullptr) {  // (the fetch shaders by the vertex shader that reads all four attributes: the others read some of them, at the same places)
+        const GX2VertexShader* vs = g_fxs[7].sh.vertexShader;
+        GX2FetchShader two[2]{};
+        void* prog[2] = {};
+        if (!gpuv_fetch(vs, two, prog, "effects")) {
+            why = "no fetch shader";
+        } else {
+            g_fxs_fetch[0] = two[0];
+            g_fxs_prog[0] = prog[0];
+            mem_free(prog[1]);
+            GX2FetchShader fx{};
+            void* fp = nullptr;
+            if (!fxv_fetch_make(vs, fx, fp)) {
+                why = "no fetch shader";
+            } else {
+                g_fxs_fetch[1] = fx;
+                g_fxs_prog[1] = fp;
+            }
+        }
+    }
+    if (why != nullptr) {
+        std::printf("[wiiu] gx2 perf: the effects' own shaders (%s): %s: the tfrags' instead\n", kFile[std::min(at, 7)], why);
+        fxs_free();
+        return;
+    }
+    g_fxs_ok = true;
+    std::printf("[wiiu] gx2 perf: the effects' own shaders up (terms at %u, frame at %u, texture at %u)\n", g_fxs[7].terms, g_tframe_loc.loc, g_ttex_loc);
+}
+// the pair of batch `b` without the alpha test's bit, or -1: a state these do not take (the tfrags' pair then). A primitive of one colour
+// is the same interpolated; the reader's quads and the prepare's vertices are (mrp_fx.cpp), its lines and surfaces when IIP says so
+int fxs_of(const MrpFxWiiuBatch& b) {
+    if (!g_fxs_ok) return -1;
+    if ((b.dflags & 2u) == 0 && b.direct != 0 && b.direct != kFxvQuads) return -1;
+    const uint32_t atst = (b.dflags >> 4) & 7u;
+    if (b.ate && atst != 5 && atst != 6) return -1;  // (GEQUAL, GREATER)
+    return ((b.dflags & 1u) != 0 ? 1 : 0) | (b.fge ? 2 : 0);
+}
+
 void tvx_load();
 void tvx_free();
 // orig: (host) the tfrags' shaders, fetch shaders and geometry ring freed (the GPU done with them: the caller waited)
 void tfrag_free() {
+    fxv_free();
+    fxs_free();
     for (int k = 0; k < 2; ++k) {
         if (g_tfetch_prog[k] != nullptr) MEMFreeToDefaultHeap(g_tfetch_prog[k]);
         g_tfetch_prog[k] = nullptr;
@@ -1290,6 +1525,7 @@ void tfrag_init() {
         tfrag_free();
         return;
     }
+    fxv_make(vs);
     auto find = [](const GX2UniformBlock* blocks, uint32_t nb, const char* name, uint32_t min_size, BlockLoc& out) {
         for (uint32_t i = 0; i < nb; ++i)
             if (std::strcmp(blocks[i].name, name) == 0) {
@@ -1317,6 +1553,7 @@ void tfrag_init() {
     g_tready = true;
     if (!variant) variants_load(1, g_tsh);  // (its pixel shader's other builds, Gx2Perf; not for another build of the shaders)
     if (!variant) fast_load(1, g_tsh);      // (the fast pixel shader's pairs, Gx2Perf::fast)
+    if (!variant) fxs_load();               // ((2026-12-26) the effects' own pairs, RAC1_WIIU_FX_PS)
     if (!variant) tvx_load();               // ((2026-10-30) the tfrags' vertex shader's pairs, RAC1_WIIU_TFRAG_VS)
     gx2_ps_early_z(g_tsh.pixelShader, "mrp_tfrag");
     for (int k = 1; k < 4; ++k) gx2_ps_early_z(g_ps[1][k], "mrp_tfrag (another build)");
@@ -1331,9 +1568,10 @@ void tfrag_init() {
 // is the tfrags' fast pairs': its block and sampler where mrp_tfrag.gsh's are (the pairs refused otherwise)
 struct TfragVsGx2 {
     // ((2026-10-31) [2], [3]: the RAC1_TVS_ONE_SET builds, shaders/mrp_tfrag_vs1_fast[_noat].gsh - the frames of one view set; `one` this
-    // frame's: 2 or 0, added to the pair's index)
-    bool on = false, ok[4] = {};
-    WHBGfxShaderGroup sh[4]{};
+    // frame's: 2 or 0, added to the pair's index). ((2026-12-26) [4], [5]: RAC1_WIIU_PACKED bit 2, the one-set builds with the packed pixel
+    // shader, shaders/mrp_tfrag_vs1_s[_noat].gsh - `one` 4: the frames of one view set whose runs are all packed_ok)
+    bool on = false, ok[6] = {};
+    WHBGfxShaderGroup sh[6]{};
     int one = 0;
     uint64_t one_frames = 0;
     GX2FetchShader fetch{};
@@ -1353,7 +1591,7 @@ void tvx_tex_free(GX2Texture& t) {
     t = GX2Texture{};
 }
 void tvx_free() {
-    for (int k = 0; k < 4; ++k) {
+    for (int k = 0; k < 6; ++k) {
         if (g_tvx.ok[k]) WHBGfxFreeShaderGroup(&g_tvx.sh[k]);
         g_tvx.sh[k] = WHBGfxShaderGroup{};
         g_tvx.ok[k] = false;
@@ -1372,14 +1610,15 @@ void tvx_load() {
         std::printf("[wiiu] mrp_world_gx2: tfrag vertex shader off (RAC1_WIIU_TFRAG_VS=0): the CPU route\n");
         return;
     }
-    static const char* const kFile[4] = {"shaders/mrp_tfrag_vs_fast.gsh", "shaders/mrp_tfrag_vs_fast_noat.gsh", "shaders/mrp_tfrag_vs1_fast.gsh",
-                                         "shaders/mrp_tfrag_vs1_fast_noat.gsh"};
+    static const char* const kFile[6] = {"shaders/mrp_tfrag_vs_fast.gsh", "shaders/mrp_tfrag_vs_fast_noat.gsh", "shaders/mrp_tfrag_vs1_fast.gsh",
+                                         "shaders/mrp_tfrag_vs1_fast_noat.gsh", "shaders/mrp_tfrag_vs1_s.gsh", "shaders/mrp_tfrag_vs1_s_noat.gsh"};
     static const bool one_off = std::getenv("RAC1_WIIU_TFRAG_ONESET") != nullptr && std::atoi(std::getenv("RAC1_WIIU_TFRAG_ONESET")) == 0;
     // (testing, RAC1_WIIU_TFRAG_VS_TEST=<name>: the one-set pairs both loaded from shaders/<name>.gsh - a timing experiment's build)
     static const char* const test = std::getenv("RAC1_WIIU_TFRAG_VS_TEST");
     static char test_path[96];
-    for (int k = 0; k < 4; ++k) {
+    for (int k = 0; k < 6; ++k) {
         if (k >= 2 && (one_off || !g_tvx.ok[0])) break;
+        if (k >= 4 && ((gx2_packed() & 2) == 0 || test != nullptr)) break;  // ((2026-12-26) RAC1_WIIU_PACKED)
         const char* file = kFile[k];
         if (k >= 2 && test != nullptr) {
             std::snprintf(test_path, sizeof test_path, "shaders/%s.gsh", test);
@@ -1448,7 +1687,7 @@ void tvx_load() {
     uint32_t loc = 0;
     for (uint32_t i = 0; i < vs->attribVarCount; ++i)
         if (std::strcmp(vs->attribVars[i].name, "aCorner") == 0) loc = vs->attribVars[i].location;
-    for (int k = 1; k < 4; ++k) {
+    for (int k = 1; k < 6; ++k) {
         if (!g_tvx.ok[k]) continue;
         const GX2VertexShader* v1 = g_tvx.sh[k].vertexShader;
         for (uint32_t i = 0; i < v1->attribVarCount; ++i)
@@ -1466,6 +1705,7 @@ void tvx_load() {
             g_tvx.ok[k] = false;
         }
     }
+    if ((gx2_packed() & 2) != 0) std::printf("[wiiu] mrp_world_gx2: the terrain's packed pairs %s (RAC1_WIIU_PACKED)\n", g_tvx.ok[2] && g_tvx.ok[4] ? "on" : "NOT loaded");
     GX2AttribStream st{};
     st.location = loc;
     st.buffer = 0;
@@ -1485,8 +1725,21 @@ void tvx_load() {
     GX2Invalidate(GX2_INVALIDATE_MODE_CPU_SHADER, g_tvx.fetch_prog, size);
     g_tvx.on = true;
 }
+// orig: (host) ((2026-12-26) RAC1_WIIU_PACKED bit 2) whether every run of a frame's block (mrp_world_wiiu.inc kTvs*: the header, the view
+// sets, the draws, then the runs - (texture word, layer, draw_flags, FOGCOL)) is one the packed pixel shader draws
+bool tvx_packed_ok(const std::vector<uint32_t>& B) {
+    const size_t texels = B.size() / 4;
+    if (texels == 0) return false;
+    constexpr size_t kDraw = 3;  // (kTvsDrawTexels)
+    size_t run0 = texels;        // (the runs' first texel: the least of the draws' first runs - the draws end where the runs begin)
+    for (size_t t = B[0]; t + kDraw <= run0; t += kDraw) run0 = std::min<size_t>(run0, B[4 * t + 3]);
+    for (size_t t = run0; t < texels; ++t)
+        if (!mrpwm::packed_ok(B[4 * t], B[4 * t + 2])) return false;
+    return true;
+}
 // orig: (host) a vertex texture of `texels` texels of `comps` u32 each (RGBA32UI 4 / R32UI 1), 1 << `log2w` a row, linear; its words
-// written byte-swapped from `data` (the GPU reads little-endian words). false: no memory
+// written byte-swapped from `data` (the GPU reads little-endian words; RAC1_WIIU_CEMU=1: Cemu 2.6 turns an RGBA32UI's over itself, so
+// they are left as they are for its pictures). false: no memory
 bool tvx_tex_make(GX2Texture& t, uint32_t comps, uint32_t log2w, const uint32_t* data, size_t texels) {
     tvx_tex_free(t);
     GX2Surface& s = t.surface;
@@ -1507,11 +1760,12 @@ bool tvx_tex_make(GX2Texture& t, uint32_t comps, uint32_t log2w, const uint32_t*
     s.image = mem_alloc(s.imageSize, s.alignment);
     if (s.image == nullptr) return false;
     std::memset(s.image, 0, s.imageSize);
+    static const bool cemu = std::getenv("RAC1_WIIU_CEMU") != nullptr && std::atoi(std::getenv("RAC1_WIIU_CEMU")) != 0;
     auto* dst = static_cast<uint32_t*>(s.image);
     const uint32_t w = s.width;
     for (size_t i = 0; i < texels; ++i) {
         uint32_t* o = dst + ((i >> log2w) * s.pitch + (i & (w - 1))) * comps;
-        for (uint32_t c = 0; c < comps; ++c) o[c] = __builtin_bswap32(data[i * comps + c]);
+        for (uint32_t c = 0; c < comps; ++c) o[c] = cemu && comps == 4 ? data[i * comps + c] : __builtin_bswap32(data[i * comps + c]);
     }
     GX2Invalidate(GX2_INVALIDATE_MODE_CPU_TEXTURE, s.image, s.imageSize);
     return true;
@@ -1693,7 +1947,11 @@ const GX2Texture* sky_texture(const mrpwb::LevelView& L, int bucket, bool tile =
         std::printf("[wiiu] mrp_world_gx2: sky: bucket %d has no texels: drawn white\n", bucket);
         return &g_white;
     }
-    if (!tex_make(t, w, h, 1, 1, GX2_TILE_MODE_LINEAR_ALIGNED)) {
+    // ((2026-12-26) a world GIF stream's texture has its small levels too (vram_texture: the shrub far variants', seen from afar): the linear
+    // surface's levels, each at its own pitch - its width up to a power of two, to the linear surfaces' 64 texels)
+    const std::vector<std::vector<uint32_t>>* below = mrpwb::built_bucket_below(b);
+    const uint32_t levels = below != nullptr ? 1u + static_cast<uint32_t>(below->size()) : 1u;
+    if (!tex_make(t, w, h, 1, levels, GX2_TILE_MODE_LINEAR_ALIGNED)) {
         tex_free_one(t);
         std::printf("[wiiu] mrp_world_gx2: sky: no memory for a %u x %u texture\n", w, h);
         return &g_white;
@@ -1701,8 +1959,22 @@ const GX2Texture* sky_texture(const mrpwb::LevelView& L, int bucket, bool tile =
     auto* dst = static_cast<uint32_t*>(t.surface.image);
     for (uint32_t y = 0; y < h; ++y) std::memcpy(dst + static_cast<size_t>(y) * t.surface.pitch, px->data() + static_cast<size_t>(y) * w, w * 4u);
     GX2Invalidate(GX2_INVALIDATE_MODE_CPU_TEXTURE, t.surface.image, t.surface.imageSize);
+    if (levels > 1 && t.surface.mipmaps != nullptr) {
+        for (uint32_t l = 1; l < levels; ++l) {
+            const uint32_t lw = std::max(1u, w >> l), lh = std::max(1u, h >> l), pitch = (std::bit_ceil(lw) + 63u) & ~63u;
+            const uint32_t at = l == 1 ? 0u : t.surface.mipLevelOffset[l - 1];
+            const std::vector<uint32_t>& lp = (*below)[l - 1];
+            if (lp.size() < static_cast<size_t>(lw) * lh || at + (static_cast<size_t>(lh - 1) * pitch + lw) * 4u > t.surface.mipmapSize) {
+                std::printf("[wiiu] mrp_world_gx2: sky: bucket %d level %u outside its surface\n", bucket, l);
+                break;
+            }
+            auto* ld = reinterpret_cast<uint32_t*>(static_cast<uint8_t*>(t.surface.mipmaps) + at);
+            for (uint32_t y = 0; y < lh; ++y) std::memcpy(ld + static_cast<size_t>(y) * pitch, lp.data() + static_cast<size_t>(y) * lw, lw * 4u);
+        }
+        GX2Invalidate(GX2_INVALIDATE_MODE_CPU_TEXTURE, t.surface.mipmaps, t.surface.mipmapSize);
+    }
     bool tiled = false;
-    if (tile && sky_tiled_on()) {  // (RAC1_WIIU_SKY_TILED: the linear one copied into a tiled one by the GPU, then freed)
+    if (tile && levels == 1 && sky_tiled_on()) {  // (RAC1_WIIU_SKY_TILED: the linear one copied into a tiled one by the GPU, then freed)
         GX2Texture tt;
         if (tex_make(tt, w, h, 1, 1, GX2_TILE_MODE_DEFAULT)) {
             GX2CopySurface(&t.surface, 0, 0, &tt.surface, 0, 0);
@@ -1717,8 +1989,8 @@ const GX2Texture* sky_texture(const mrpwb::LevelView& L, int bucket, bool tile =
     }
     ++g_stex.made;
     g_stex.bytes += t.surface.imageSize;
-    std::printf("[wiiu] mrp_world_gx2: sky: level %d bucket %d: a %u x %u texture, %s (%zu made, %zu KB)\n", L.id, bucket, w, h, tiled ? "tiled" : "linear",
-                g_stex.made, g_stex.bytes / 1024);
+    std::printf("[wiiu] mrp_world_gx2: sky: level %d bucket %d: a %u x %u texture of %u levels, %s (%zu made, %zu KB)\n", L.id, bucket, w, h, levels,
+                tiled ? "tiled" : "linear", g_stex.made, g_stex.bytes / 1024);
     return &t;
 }
 // (RAC1_WIIU_SKY_TILED) the textures of the frame's sky batches made before a sky call sets its state: true when one was made (the GPU's
@@ -1736,6 +2008,20 @@ bool sky_textures_tile(const mrpwb::FrameView& F, const mrpwb::LevelView& L) {
     return made;
 }
 
+// the CPU path's indices copied to the ring. (testing, RAC1_WIIU_CEMU=1: Cemu 2.6 on Vulkan takes a flat value from a triangle's first
+// vertex, the console from its last, the one that has the triangle's texture and state: the last put first, the winding the same)
+void cpu_indices(uint32_t* dst, const uint32_t* src, size_t n) {
+    static const bool cemu = std::getenv("RAC1_WIIU_CEMU") != nullptr && std::atoi(std::getenv("RAC1_WIIU_CEMU")) != 0;
+    if (!cemu) {
+        std::memcpy(dst, src, n * sizeof(uint32_t));
+        return;
+    }
+    for (size_t i = 0; i + 3 <= n; i += 3) {
+        dst[i] = src[i + 2];
+        dst[i + 1] = src[i];
+        dst[i + 2] = src[i + 1];
+    }
+}
 // the sky's data a frame's first call wrote (its vertices / indices in the sky's ring, its frame block in the blocks' ring), reused by the
 // frame's next call while the frame and both rings' wraps are the same
 struct SkyCache {
@@ -2085,12 +2371,24 @@ bool mrp_world_gx2_init() {
     gx2_perf_init();
     if (!variant) variants_load(0, g_sh);  // (its pixel shader's other builds, Gx2Perf; not for another build of the shaders)
     if (!variant) fast_load(0, g_sh);      // (the fast pixel shader's pairs, Gx2Perf::fast)
+    if (!variant) packed_load(g_sh);       // (the packed ones, RAC1_WIIU_PACKED)
     gx2_ps_early_z(g_sh.pixelShader, "mrp_world");
     for (int k = 1; k < 4; ++k) gx2_ps_early_z(g_ps[0][k], "mrp_world (another build)");
     std::printf("[wiiu] mrp_world_gx2: up (blocks: frame %u draw %u pixel %u bytes; merged draws: mode %d)\n", g_frame_loc.size, g_draw_loc.size, g_pixel_loc.size, g_merge);
     tfrag_init();
     sky_init();
     return true;
+}
+
+// orig: (host) see mrp_world_gx2.h
+void mrp_world_gx2_drop_level() {
+    if (g_tex.loads == ~0ull && g_geo.loads == ~0ull && g_cols.tex.surface.image == nullptr) return;
+    GX2DrawDone();
+    tex_free();
+    geo_free();
+    cols_free();
+    g_mlevel = mrpwm::Level{};
+    g_mg = Merged{};
 }
 
 // orig: (host) see mrp_world_gx2.h
@@ -2113,6 +2411,7 @@ void mrp_world_gx2_shutdown() {
     sky_free();
     variants_free(0);
     fast_free(0);
+    packed_free();
     WHBGfxFreeShaderGroup(&g_sh);
     g_sh = WHBGfxShaderGroup{};
     g_ready = false;
@@ -2343,6 +2642,10 @@ void mrp_world_gx2_draw(const GX2ColorBuffer* cb, GX2DepthBuffer* db, const gs::
         }
         tfrag = g_tcache.vb != nullptr && g_tcache.tvs_blk != nullptr;
         g_tvx.one = F.tvs_block->size() >= 2 && (*F.tvs_block)[1] == 1 && g_tvx.ok[2] ? 2 : 0;  // ((2026-10-31) the one-set pairs)
+        if (g_tvx.one == 2 && g_tvx.ok[4] && tvx_packed_ok(*F.tvs_block)) {                      // ((2026-12-26) the packed ones)
+            g_tvx.one = 4;
+            ++g_pterrain;
+        }
     } else if (tfrag) {
         if (F.serial != g_tcache.serial || g_gring_wraps != g_tcache.gwraps || g_tcache.vb == nullptr) {
             const uint32_t vbytes = static_cast<uint32_t>(tverts.size() * sizeof(mrpwb::GpuV));
@@ -2382,7 +2685,7 @@ void mrp_world_gx2_draw(const GX2ColorBuffer* cb, GX2DepthBuffer* db, const gs::
             g_scache.serial = F.serial;
             if (auto* p = static_cast<uint8_t*>(sky_alloc(at_i + ibytes))) {
                 std::memcpy(p, sv.data(), vbytes);
-                std::memcpy(p + at_i, si.data(), ibytes);
+                cpu_indices(reinterpret_cast<uint32_t*>(p + at_i), si.data(), si.size());
                 GX2Invalidate(GX2_INVALIDATE_MODE_CPU_ATTRIBUTE_BUFFER, p, at_i + ibytes);
                 g_scache.vb = p;
                 g_scache.ib = p + at_i;
@@ -2844,6 +3147,9 @@ void mrp_world_gx2_draw(const GX2ColorBuffer* cb, GX2DepthBuffer* db, const gs::
         // the batch's shaders (a pass's): the fast pair (Gx2Perf::fast; not with the shade debug nor the grey test - mrp_world.frag's), else
         // the path's own vertex shader and pixel shader build
         const int sp = (b.tfrag || cpu_batch) ? 1 : 0;
+        // ((2026-12-26) RAC1_WIIU_PACKED: the merged draws whose units are bound, every draw of the batch one the packed pair says)
+        const bool packed = items && mrpwm::mode_units(g_merge) && dbg == 0 && bi < g_mg.plan.batch_packed.size() && g_mg.plan.batch_packed[bi] != 0 && packed_pair(true) != nullptr;
+        if (packed) ++g_pbatches;
         const GX2VertexShader* own_vs = (b.tfrag || cpu_batch) ? g_tsh.vertexShader : g_sh.vertexShader;
         auto use_shaders = [&](bool at) {
             SecTimer sec_(4);
@@ -2854,7 +3160,7 @@ void mrp_world_gx2_draw(const GX2ColorBuffer* cb, GX2DepthBuffer* db, const gs::
                 use_ps(p.pixelShader);
                 return;
             }
-            if (const WHBGfxShaderGroup* fp = shade == 0 && !grey ? fast_pair(sp, at) : nullptr) {
+            if (const WHBGfxShaderGroup* fp = shade == 0 && !grey ? (packed ? packed_pair(at) : fast_pair(sp, at)) : nullptr) {
                 use_vs(fp->vertexShader);
                 use_ps(fp->pixelShader);
             } else {
@@ -2993,6 +3299,10 @@ void mrp_world_gx2_draw(const GX2ColorBuffer* cb, GX2DepthBuffer* db, const gs::
                         static_cast<double>(g_tdraws) / 120.0, static_cast<double>(g_ttris) / 120.0, static_cast<double>(g_tbatches) / 120.0,
                         static_cast<unsigned long long>(g_tframes), g_tframes != 0 ? static_cast<double>(g_tverts) / static_cast<double>(g_tframes) : 0.0,
                         g_tframes != 0 ? g_troute_ms / static_cast<double>(g_tframes) : 0.0, g_troute_max, static_cast<unsigned long long>(g_gring_wraps));
+        if (gx2_packed() != 0)
+            std::printf("[wiiu] mrp_world_gx2: packed shaders (RAC1_WIIU_PACKED=%d), last 120 calls: %llu of %llu ties' / shrubs' batches, the terrain in %llu calls\n",
+                        gx2_packed(), static_cast<unsigned long long>(g_pbatches), static_cast<unsigned long long>(g_batches), static_cast<unsigned long long>(g_pterrain));
+        g_pbatches = g_pterrain = 0;
         std::fflush(stdout);
         g_draws = g_batches = g_tris = g_cmds = g_blocks = g_merged_calls = 0;
         g_plan_ms = 0.0;
@@ -3037,11 +3347,22 @@ void mrp_world_gx2_draw_sky(const GX2ColorBuffer* cb, GX2DepthBuffer* db, const 
     sky_draw_impl(cb, db, vp, false);
 }
 
+// orig: (host) see mrp_world_gx2.h
+void mrp_world_gx2_sky_flush() {
+    if (!g_sky_late.pending) return;
+    g_sky_late.pending = false;
+    ++g_sky_late.early;
+    sky_draw_impl(g_sky_late.cb, g_sky_late.db, g_sky_late.vp, true);  // (as mrp_world_gx2_draw's guard: nothing drawn yet)
+}
+
 namespace {
 // ((2026-11-01) the GPU's pixels) the sky's batches once a level on the log: per batch its kind (a host shell / the CPU path's), triangles,
 // blending, test, texture word, its texture's size and texels' alphas (0, below 0x80, 0x80 and up) and its vertices' alphas - what the
 // pixels it costs could be spared by
 void sky_info(const mrpwb::FrameView& F, const mrpwb::LevelView& L) {
+    // (testing, RAC1_WIIU_SKY_INFO=1. Until 2026-12-27 always: sixty lines, up to eight times a level, each time a frame of 45 - 60 ms)
+    static const bool on = std::getenv("RAC1_WIIU_SKY_INFO") != nullptr && std::atoi(std::getenv("RAC1_WIIU_SKY_INFO")) != 0;
+    if (!on) return;
     static uint64_t told = ~0ull;
     static int frames = 0, prints = 0;
     static size_t last_n = 0;
@@ -3100,6 +3421,10 @@ void sky_info(const mrpwb::FrameView& F, const mrpwb::LevelView& L) {
                     "below 0x80 %u, 0x80+ %u), vertex alpha %u..%u, pass2 %u, NDC box %.2f %.2f .. %.2f %.2f\n",
                     L.id, n++, b.host >= 0 ? "host shell" : "cpu", count, static_cast<unsigned long long>(b.key.prim), static_cast<unsigned long long>(b.key.alpha),
                     static_cast<unsigned long long>(b.key.test), word, b.key.bucket, w, h, a0, alow, ahigh, va_min, va_max, b.rk.pass2, bx0, by0, bx1, by1);
+        if (v0 != nullptr)
+            std::printf("[wiiu] mrp_world_gx2:   its last corner: wp %g %g %g, stq %g %g %g, lodq %g, rgba %02x %02x %02x %02x, layer %u, state %08x %08x; the texel in the middle %08x\n",
+                        v0->wp[0], v0->wp[1], v0->wp[2], v0->stq[0], v0->stq[1], v0->stq[2], v0->lodq, v0->rgba[0], v0->rgba[1], v0->rgba[2], v0->rgba[3], v0->layer,
+                        v0->state[0], v0->state[1], px != nullptr && !px->empty() ? (*px)[static_cast<size_t>(h / 2) * w + w / 2] : 0u);
     }
     std::fflush(stdout);
 }
@@ -3141,7 +3466,7 @@ void sky_draw_impl(const GX2ColorBuffer* cb, GX2DepthBuffer* db, const gs::Viewp
         auto* p = static_cast<uint8_t*>(sky_alloc(at_i + ibytes));
         if (p != nullptr) {
             std::memcpy(p, sv.data(), vbytes);
-            std::memcpy(p + at_i, si.data(), ibytes);
+            cpu_indices(reinterpret_cast<uint32_t*>(p + at_i), si.data(), si.size());
             GX2Invalidate(GX2_INVALIDATE_MODE_CPU_ATTRIBUTE_BUFFER, p, at_i + ibytes);
             g_scache.vb = p;
             g_scache.ib = p + at_i;
@@ -3423,18 +3748,23 @@ void sky_draw_impl(const GX2ColorBuffer* cb, GX2DepthBuffer* db, const gs::Viewp
 }  // namespace
 
 namespace {
+struct FxTexture {
+    GX2Texture t{};
+    uint32_t top = 255;  // its texels' greatest alpha
+};
 struct FxTextures {
     uint64_t loads = ~0ull;
-    std::unordered_map<uint64_t, GX2Texture> map;
+    std::unordered_map<uint64_t, FxTexture> map;
     size_t bytes = 0;
 } g_fxtex;
 
 void fx_tex_free() {
-    for (auto& [id, t] : g_fxtex.map) tex_free_one(t);
+    for (auto& [id, t] : g_fxtex.map) tex_free_one(t.t);
     g_fxtex = FxTextures{};
 }
 
-const GX2Texture* fx_texture(const mrpwb::LevelView& L, const gs::TexImage* ti) {
+const GX2Texture* fx_texture(const mrpwb::LevelView& L, const gs::TexImage* ti, uint32_t& top) {
+    top = 255;
     if (g_fxtex.loads != L.loads || g_fxtex.bytes > 8u * 1024u * 1024u) {
         GX2DrawDone();
         fx_tex_free();
@@ -3442,8 +3772,12 @@ const GX2Texture* fx_texture(const mrpwb::LevelView& L, const gs::TexImage* ti) 
     }
     if (ti == nullptr || ti->w <= 0 || ti->h <= 0 || ti->px.empty()) return &g_white;
     auto it = g_fxtex.map.find(ti->id);
-    if (it != g_fxtex.map.end()) return it->second.surface.image != nullptr ? &it->second : &g_white;
-    GX2Texture& t = g_fxtex.map[ti->id];
+    if (it != g_fxtex.map.end()) {
+        top = it->second.top;
+        return it->second.t.surface.image != nullptr ? &it->second.t : &g_white;
+    }
+    FxTexture& e = g_fxtex.map[ti->id];
+    GX2Texture& t = e.t;
     const uint32_t w = static_cast<uint32_t>(ti->w), h = static_cast<uint32_t>(ti->h);
     if (!tex_make(t, w, h, 1, 1, GX2_TILE_MODE_LINEAR_ALIGNED)) {
         tex_free_one(t);
@@ -3456,7 +3790,23 @@ const GX2Texture* fx_texture(const mrpwb::LevelView& L, const gs::TexImage* ti) 
         std::memcpy(dst + static_cast<size_t>(y) * t.surface.pitch, ti->px.data() + static_cast<size_t>(y) * w, w * 4u);
     GX2Invalidate(GX2_INVALIDATE_MODE_CPU_TEXTURE, t.surface.image, t.surface.imageSize);
     g_fxtex.bytes += t.surface.imageSize;
+    e.top = 0;
+    for (const uint32_t px : ti->px) e.top = std::max(e.top, px >> 24);
+    top = e.top;
     return &t;
+}
+
+// orig: (host) ((2026-12-27) RAC1_WIIU_FX_NOPASS, 1 the default) whether no pixel of a batch can pass its alpha test: the greatest alpha the
+// texture function makes of its colours' and its texels' (`top`) is a whole step below the reference. Smoke, flames, trails: what the passing
+// pixels alone write is then not drawn, nothing of it would be - the depth of a whole layer, half of what a cloud of particles cost
+bool fx_none_passes(const MrpFxWiiuBatch& b, uint32_t top) {
+    static const bool on = std::getenv("RAC1_WIIU_FX_NOPASS") == nullptr || std::atoi(std::getenv("RAC1_WIIU_FX_NOPASS")) != 0;
+    const uint32_t atst = (b.dflags >> 4) & 7u, aref = (b.dflags >> 8) & 0xffu;
+    if (!on || (atst != 5u && atst != 6u) || aref == 0) return false;  // (GEQUAL, GREATER)
+    const uint32_t fn = (b.word >> 1) & 3u, a = b.amax;
+    const bool texel = (b.dflags & 1u) != 0 && (b.word & 8u) != 0;  // (textured, TCC)
+    const uint32_t most = !texel ? a * 128u : fn == 0 ? a * top : fn == 2u ? (a + top) * 128u : top * 128u;
+    return most <= (aref - 1u) * 128u;
 }
 
 struct FxCache {
@@ -3464,16 +3814,106 @@ struct FxCache {
     void* vb = nullptr;
     uint32_t nverts = 0;
 } g_fxcache;
+uint64_t g_fxv_serial = ~0ull;  // the prepare whose direct vertices the GPU's caches were told of
 }  // namespace
 
-void mrp_world_gx2_draw_fx(const GX2ColorBuffer* cb, GX2DepthBuffer* db, const gs::Viewport& vp) {
+namespace {
+// orig: (host) testing (RAC1_WIIU_FX_STATS=1): the effects' layers over the screen (1: the whole screen once) by the shaders that draw them, and
+// of the batches whose alpha test still writes one of the two (drawn twice: their Z, their colour) the part whose quads can pass it at
+// all, and that of the batches none of whose can (fx_none_passes: drawn once): the mean and the most of 30 pictures, a line
+void fx_stats(const MrpFxWiiuView& fv, const float vp[16]) {
+    static const bool on = std::getenv("RAC1_WIIU_FX_STATS") != nullptr && std::atoi(std::getenv("RAC1_WIIU_FX_STATS")) != 0;
+    if (!on) return;
+    struct Sum {
+        double own = 0, old = 0, twice = 0, may = 0, quads = 0, may_quads = 0, batches = 0, may_batches = 0, once = 0;
+    };
+    static Sum sum, most;
+    static int n = 0;
+    Sum f;
+    auto point = [&](const float* wp, float o[2]) {
+        const float w = vp[3] * wp[0] + vp[7] * wp[1] + vp[11] * wp[2] + vp[15];
+        const float x = vp[0] * wp[0] + vp[4] * wp[1] + vp[8] * wp[2] + vp[12], y = vp[1] * wp[0] + vp[5] * wp[1] + vp[9] * wp[2] + vp[13];
+        if (w <= 1e-6f) return false;
+        o[0] = std::clamp(x / w, -1.0f, 1.0f);
+        o[1] = std::clamp(y / w, -1.0f, 1.0f);
+        return true;
+    };
+    auto tri = [&](const float* a, const float* b, const float* c) {
+        float p[3][2];
+        if (!point(a, p[0]) || !point(b, p[1]) || !point(c, p[2])) return 0.0;
+        return std::fabs(static_cast<double>((p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1]))) / 8.0;
+    };
+    const auto* D = static_cast<const FxV*>(fv.direct);
+    const auto* G = static_cast<const mrpwb::GpuV*>(fv.verts);
+    for (const MrpFxWiiuBatch& b : *fv.batches) {
+        double area = 0, may = 0;
+        uint32_t top = 0;
+        if (b.tex != nullptr)
+            for (const uint32_t t : b.tex->px) top = std::max(top, t >> 24);
+        else top = 128;
+        const uint32_t aref = (b.dflags >> 8) & 0xffu;
+        bool any = false;
+        if (b.direct == kFxvQuads && D != nullptr) {
+            for (uint32_t i = 0; i + 4 <= b.count; i += 4) {
+                const FxV* q = D + b.first + i;
+                const double a = tri(q[0].wp, q[1].wp, q[2].wp) + tri(q[1].wp, q[2].wp, q[3].wp);
+                const bool pass = std::max(q[0].rgba[3], q[2].rgba[3]) * top >= aref * 128u;
+                area += a;
+                may += pass ? a : 0.0;
+                any = any || pass;
+                if (b.pass2 != 0) f.quads += 1, f.may_quads += pass ? 1 : 0;
+            }
+        } else if (b.direct == kFxvIndexed && D != nullptr && fv.index != nullptr) {
+            for (uint32_t i = 0; i + 3 <= b.count; i += 3) {
+                const uint16_t* x = fv.index + b.first + i;
+                area += tri(D[b.base + x[0]].wp, D[b.base + x[1]].wp, D[b.base + x[2]].wp);
+            }
+            any = !fx_none_passes(b, top);
+            may = any ? area : 0.0;
+        } else if (b.direct == 0) {
+            for (uint32_t i = 0; i + 3 <= b.count; i += 3) area += tri(G[b.first + i].wp, G[b.first + i + 1].wp, G[b.first + i + 2].wp);
+            may = area;
+            any = true;
+        }
+        const bool once = b.pass2 != 0 && b.zwrite && fx_none_passes(b, top);
+        const double times = b.pass2 != 0 && b.zwrite && !once ? 2.0 : 1.0;
+        f.once += once ? area : 0.0;
+        (fxs_of(b) >= 0 ? f.own : f.old) += times * area;
+        if (b.pass2 != 0 && b.zwrite) {
+            f.twice += area;
+            f.may += may;
+            f.batches += 1;
+            f.may_batches += any ? 1 : 0;
+        }
+    }
+    auto each = [](Sum& a, const Sum& b, bool add) {
+        double Sum::*const all[] = {&Sum::own, &Sum::old, &Sum::twice, &Sum::may, &Sum::quads, &Sum::may_quads, &Sum::batches, &Sum::may_batches, &Sum::once};
+        for (const auto m : all) a.*m = add ? a.*m + b.*m : std::max(a.*m, b.*m);
+    };
+    each(sum, f, true);
+    each(most, f, false);
+    if (++n < 30) return;
+    std::printf("[fx-stats] 30 pictures, layers of the screen (mean / most): own shaders %.2f / %.2f, the tfrags' %.2f / %.2f; with a depth of their own %.2f / %.2f, of them able to pass "
+                "the test %.2f / %.2f, in batches where none can (drawn once) %.2f / %.2f; quads %.0f / %.0f, able %.0f / %.0f; batches %.1f, able %.1f\n",
+                sum.own / n, most.own, sum.old / n, most.old, sum.twice / n, most.twice, sum.may / n, most.may, sum.once / n, most.once, sum.quads / n, most.quads, sum.may_quads / n, most.may_quads,
+                sum.batches / n, sum.may_batches / n);
+    sum = most = Sum{};
+    n = 0;
+}
+}  // namespace
+
+void mrp_world_gx2_draw_fx(const GX2ColorBuffer* cb, GX2DepthBuffer* db, const gs::Viewport& vp, int part) {
     if (!g_ready || !g_tready || cb == nullptr) return;
     mrpwb::LevelView L;
     if (!mrpwb::level_view(L)) return;
     MrpShadowsWiiuView sv;
-    const bool have_sh = mrp_shadows_wiiu_view(sv) && sv.mark_floats >= 9;
+    const bool have_sh = part != 0 && mrp_shadows_wiiu_view(sv) && sv.mark_floats >= 9;
     MrpFxWiiuView fv;
-    const bool have_fx = mrp_fx_wiiu_view(fv) && fv.nverts >= 3;
+    bool have_fx = mrp_fx_wiiu_view(fv) && (fv.nverts >= 3 || fv.ndirect >= 2);
+    if (have_fx && part >= 0) {
+        have_fx = false;
+        for (const MrpFxWiiuBatch& b : *fv.batches) have_fx = have_fx || b.pre == (part == 0);
+    }
     if (!have_sh && !have_fx) return;
 
     ring_gpu_invalidate();
@@ -3552,6 +3992,7 @@ void mrp_world_gx2_draw_fx(const GX2ColorBuffer* cb, GX2DepthBuffer* db, const g
     }
 
     if (have_fx) {
+        if (win_w > 1000 && part != 0) fx_stats(fv, g_gx2_view.vp);
         const uint32_t vbytes = static_cast<uint32_t>(fv.nverts * sizeof(mrpwb::GpuV));
         // ((2026-10-31) RAC1_WIIU_FX_DIRECT, mrp_fx.cpp: the prepare's own vertices, 64-byte aligned and flushed by the core that wrote them -
         // read where they are, the GPU's attribute cache invalidated; else copied into the geometry ring as before)
@@ -3575,18 +4016,108 @@ void mrp_world_gx2_draw_fx(const GX2ColorBuffer* cb, GX2DepthBuffer* db, const g
             }
             g_fxcache.gwraps = g_gring_wraps;
         }
-        if (g_fxcache.vb != nullptr) {
-            GX2SetAttribBuffer(0, vbytes, sizeof(mrpwb::GpuV), g_fxcache.vb);
+        // ((2026-12-26) wiiu_fx_direct.h) the batches of the reader's own vertices: their records, one an attribute buffer read by instance
+        const FxvBatch* recs = nullptr;
+        if (fv.ndirect != 0 && g_fxv_ok) {
+            if (fv.serial != g_fxv_serial) {
+                g_fxv_serial = fv.serial;
+                GX2Invalidate(GX2_INVALIDATE_MODE_ATTRIBUTE_BUFFER, const_cast<void*>(fv.direct), static_cast<uint32_t>(fv.ndirect * sizeof(FxV)));
+            }
+            uint32_t nd = 0;
+            for (const MrpFxWiiuBatch& b : *fv.batches) nd += b.direct != 0 && (part < 0 || b.pre == (part == 0)) ? 1 : 0;
+            if (auto* r = nd != 0 ? static_cast<FxvBatch*>(geo_alloc(nd * static_cast<uint32_t>(sizeof(FxvBatch)))) : nullptr) {
+                recs = r;
+                for (const MrpFxWiiuBatch& b : *fv.batches) {
+                    if (b.direct == 0 || (part >= 0 && b.pre != (part == 0))) continue;
+                    *r = FxvBatch{};
+                    r->word = b.word;
+                    r->state[0] = b.dflags;
+                    r->state[1] = b.fogcol;
+                    ++r;
+                }
+                GX2Invalidate(GX2_INVALIDATE_MODE_CPU_ATTRIBUTE_BUFFER, const_cast<FxvBatch*>(recs), nd * static_cast<uint32_t>(sizeof(FxvBatch)));
+            }
+        }
+        if (g_fxcache.vb != nullptr || recs != nullptr) {
+            int cur_kind = -1;  // the vertices the GPU reads: 0 the prepare's, 1 the reader's
+            const GX2FetchShader* cur_fetch = nullptr;
+            // ((2026-12-26) the effects' own pairs, fxs_load) the block of the last batch drawn by them, written again when what it holds changes
+            // (the texture function and the test: the texture's word, the flags; FOGCOL when it fogs) or another took its place
+            const void* cur_terms = nullptr;
+            uint32_t terms_word = 0, terms_flags = 0, terms_fog = 0, terms_at = 0;
+            bool terms_bound = false;
+            auto use_fxs = [&](const MrpFxWiiuBatch& b, int k) {
+                const FxPair& fp = g_fxs[k];
+                if (fp.sh.vertexShader != cur_vs) {
+                    GX2SetVertexShader(fp.sh.vertexShader);
+                    cur_vs = fp.sh.vertexShader;
+                }
+                if (fp.sh.pixelShader != cur_ps) {
+                    GX2SetPixelShader(fp.sh.pixelShader);
+                    cur_ps = fp.sh.pixelShader;
+                }
+                if (!fp.has_terms) return;
+                const uint32_t fog = b.fge ? b.fogcol : 0u;
+                if (cur_terms == nullptr || b.word != terms_word || b.dflags != terms_flags || fog != terms_fog) {
+                    const SkyTermsBlock t = fast_terms_cpu(b.word, 0, b.dflags);
+                    FxTermsBlock tb{};
+                    for (int l = 0; l < 3; ++l) {
+                        tb.rgb[l] = t.v[1][l];
+                        tb.alpha[l] = t.v[2][l];
+                        tb.fog[l] = static_cast<float>((fog >> (8 * l)) & 0xffu) / 255.0f;
+                    }
+                    std::memcpy(tb.at, t.v[3], sizeof tb.at);
+                    cur_terms = block_of(&tb, sizeof tb, sizeof tb);
+                    terms_word = b.word, terms_flags = b.dflags, terms_fog = fog;
+                    terms_bound = false;
+                }
+                if (cur_terms != nullptr && (!terms_bound || terms_at != fp.terms)) {
+                    GX2SetPixelUniformBlock(fp.terms, sizeof(FxTermsBlock), cur_terms);
+                    terms_at = fp.terms;
+                    terms_bound = true;
+                }
+            };
             const GX2Texture* cur_tex = nullptr;
             uint32_t cur_sampler = ~0u;
             const int shade = g_render_shade;
+            // the batch's primitives in their order, as the state now set draws them
+            auto draw_batch = [&fv](const MrpFxWiiuBatch& b) {
+                if (b.direct == kFxvIndexed) {
+                    GX2DrawIndexedEx(GX2_PRIMITIVE_MODE_TRIANGLES, b.count, GX2_INDEX_TYPE_U16, fv.index + b.first, b.base, 1);
+                } else if (b.direct == kFxvQuads) {
+                    for (uint32_t at = 0; at < b.count; at += 4 * kFxvQuadsMax)
+                        GX2DrawIndexedEx(GX2_PRIMITIVE_MODE_TRIANGLES, std::min(b.count - at, 4 * kFxvQuadsMax) / 4 * 6, GX2_INDEX_TYPE_U16, g_fxv_quads, b.first + at, 1);
+                } else {
+                    GX2DrawEx(b.direct == kFxvLines ? GX2_PRIMITIVE_MODE_LINES : GX2_PRIMITIVE_MODE_TRIANGLES, b.count, b.first, 1);
+                }
+            };
             for (const MrpFxWiiuBatch& b : *fv.batches) {
-                if (b.count == 0 || static_cast<uint64_t>(b.first) + b.count > g_fxcache.nverts) continue;
+                if (part >= 0 && b.pre != (part == 0)) continue;
+                const FxvBatch* const rec = b.direct != 0 && recs != nullptr ? recs++ : nullptr;
+                if (b.count == 0 || (b.direct != 0 ? rec == nullptr || static_cast<uint64_t>(b.first) + b.count > (b.direct == kFxvIndexed ? fv.nindex : fv.ndirect)
+                                                   : g_fxcache.vb == nullptr || static_cast<uint64_t>(b.first) + b.count > g_fxcache.nverts))
+                    continue;
+                const int kind = b.direct != 0 ? 1 : 0;
+                static const bool split_env = std::getenv("RAC1_WIIU_FX_SPLIT") == nullptr || std::atoi(std::getenv("RAC1_WIIU_FX_SPLIT")) != 0;
+                const int own = shade == 0 && (b.pass2 == 0 || split_env) ? fxs_of(b) : -1;  // (the effects' own pair for it, -1: the tfrags')
+                const GX2FetchShader* const fetch = own >= 0 ? &g_fxs_fetch[kind] : kind == 1 ? &g_fxv_fetch : &g_tfetch[0];
+                if (fetch != cur_fetch) {
+                    GX2SetFetchShader(fetch);
+                    cur_fetch = fetch;
+                }
+                if (kind != cur_kind) {
+                    if (kind == 1) GX2SetAttribBuffer(0, static_cast<uint32_t>(fv.ndirect * sizeof(FxV)), sizeof(FxV), fv.direct);
+                    else GX2SetAttribBuffer(0, vbytes, sizeof(mrpwb::GpuV), g_fxcache.vb);
+                    cur_kind = kind;
+                }
+                if (rec != nullptr && own < 0) GX2SetAttribBuffer(1, sizeof(FxvBatch), sizeof(FxvBatch), rec);
                 gs::set_blend_gx2(b.prim, b.alpha);
                 const bool ztest = db != nullptr && b.ztest;
                 const bool zwrite = ztest && b.zwrite;
                 const GX2CompareFunction zf = b.ztst == 0 ? GX2_COMPARE_FUNC_NEVER : b.ztst == 2 ? GX2_COMPARE_FUNC_LEQUAL : GX2_COMPARE_FUNC_LESS;
-                const GX2Texture* t = fx_texture(L, b.tex.get());
+                uint32_t top = 255;
+                const GX2Texture* t = fx_texture(L, b.tex.get(), top);
+                const bool no_pass = b.pass2 != 0 && fx_none_passes(b, top);
                 if (g_ttex_ok && t != cur_tex) {
                     GX2SetPixelTexture(t, g_ttex_loc);
                     cur_tex = t;
@@ -3596,6 +4127,27 @@ void mrp_world_gx2_draw_fx(const GX2ColorBuffer* cb, GX2DepthBuffer* db, const g
                     GX2SetPixelSampler(&g_samplers[smp], g_ttex_loc);
                     cur_sampler = smp;
                 }
+                if (own >= 0) {  // (the same draws as below's: a test whose fail mode still writes one of the two in its two steps)
+                    const bool z_all = b.pass2 == 2;
+                    if (b.pass2 != 0 && zwrite && (z_all || !no_pass)) {
+                        use_fxs(b, own | (z_all ? 0 : 4));
+                        GX2SetDepthOnlyControl(TRUE, TRUE, zf);
+                        set_mask(none);
+                        draw_batch(b);
+                        set_mask(GX2_CHANNEL_MASK_RGBA);
+                    }
+                    if (z_all && no_pass) continue;
+                    if (b.pass2 != 0) {
+                        use_fxs(b, own | (z_all ? 4 : 0));
+                        GX2SetDepthOnlyControl(ztest ? TRUE : FALSE, FALSE, b.ztst == 0 ? GX2_COMPARE_FUNC_NEVER : GX2_COMPARE_FUNC_LEQUAL);
+                    } else {
+                        use_fxs(b, own | (b.ate ? 4 : 0));
+                        GX2SetDepthOnlyControl(ztest ? TRUE : FALSE, zwrite ? TRUE : FALSE, zf);
+                    }
+                    draw_batch(b);
+                    continue;
+                }
+                terms_bound = false;  // (the pixel block below goes where FxTerms is)
                 PixelBlock pb{};
                 pb.fog_col[0] = static_cast<float>(b.fogcol & 0xff) / 255.0f;
                 pb.fog_col[1] = static_cast<float>((b.fogcol >> 8) & 0xff) / 255.0f;
@@ -3603,11 +4155,32 @@ void mrp_world_gx2_draw_fx(const GX2ColorBuffer* cb, GX2DepthBuffer* db, const g
                 pb.a[0] = 1;
                 pb.a[1] = shade;
                 pb.a[2] = b.fge ? 1 : 0;
+                // ((2026-12-26) an alpha test whose fail mode still writes one of the two (AFAIL FB_ONLY / ZB_ONLY / RGB_ONLY: the particles',
+                // GEQUAL 128 RGB_ONLY), as the PC draws it (mrp_fx.cpp gl_draw_batches' split): first the Z of the batch's pixels the GS writes
+                // it for, then their colour against it, every primitive in its order. The opaque pixels first and the others over them
+                // put a far particle's core under the near ones' smoke: hard-edged pieces in the ship's trail. RAC1_WIIU_FX_SPLIT=0: that order)
+                if (b.pass2 != 0 && split_env && shade == 0 && g_gx2_perf.fast && g_gx2_perf.nokill && g_fok[1][0] && g_fok[1][1]) {
+                    const bool z_all = b.pass2 == 2;  // (ZB_ONLY: every pixel's Z, the passing ones' colour)
+                    if (void* blk = block_of(&pb, sizeof pb, g_tpixel_loc.size); blk != nullptr && g_tpixel_loc.found)
+                        GX2SetPixelUniformBlock(g_tpixel_loc.loc, g_tpixel_loc.size, blk);
+                    if (zwrite && (z_all || !no_pass)) {
+                        use_shaders(!z_all, true);
+                        GX2SetDepthOnlyControl(TRUE, TRUE, zf);
+                        set_mask(none);
+                        draw_batch(b);
+                        set_mask(GX2_CHANNEL_MASK_RGBA);
+                    }
+                    if (z_all && no_pass) continue;
+                    use_shaders(z_all, true);
+                    GX2SetDepthOnlyControl(ztest ? TRUE : FALSE, FALSE, b.ztst == 0 ? GX2_COMPARE_FUNC_NEVER : GX2_COMPARE_FUNC_LEQUAL);
+                    draw_batch(b);
+                    continue;
+                }
                 use_shaders(b.ate, shade == 0);
                 GX2SetDepthOnlyControl(ztest ? TRUE : FALSE, zwrite ? TRUE : FALSE, zf);
                 if (void* blk = block_of(&pb, sizeof pb, g_tpixel_loc.size); blk != nullptr && g_tpixel_loc.found)
                     GX2SetPixelUniformBlock(g_tpixel_loc.loc, g_tpixel_loc.size, blk);
-                GX2DrawEx(GX2_PRIMITIVE_MODE_TRIANGLES, b.count, b.first, 1);
+                draw_batch(b);
                 if (b.pass2 != 0) {
                     const uint32_t afail = b.pass2;
                     use_shaders(true, shade == 0);
@@ -3616,7 +4189,7 @@ void mrp_world_gx2_draw_fx(const GX2ColorBuffer* cb, GX2DepthBuffer* db, const g
                     pb.a[0] = 2;
                     if (void* blk = block_of(&pb, sizeof pb, g_tpixel_loc.size); blk != nullptr && g_tpixel_loc.found)
                         GX2SetPixelUniformBlock(g_tpixel_loc.loc, g_tpixel_loc.size, blk);
-                    GX2DrawEx(GX2_PRIMITIVE_MODE_TRIANGLES, b.count, b.first, 1);
+                    draw_batch(b);
                     set_mask(GX2_CHANNEL_MASK_RGBA);
                 }
             }
@@ -3764,10 +4337,204 @@ ShadowMask* shadow_mask(uint32_t w, uint32_t h) {
     std::printf("[wiiu] mrp_world_gx2: the drop shadows' mask %u x %u (%u KB, MEM2)\n", w, h, sf.imageSize / 1024);
     return m;
 }
+// ---- the prisms, indexed (RAC1_WIIU_SHADOWS_FAST: 1, the default; 0: mrp_drop_shadows_volumes' triangles, as before; 2: both, compared) ---
+// ((2026-12-27) mrp_drop_shadows_volumes' prisms with each outline point once, written where the GPU reads it: the triangles of Ratchet's
+// shadow are 2,800 vertices, 45 KB put into two vectors and copied, for 600 points - 0.8 ms of the main core a frame, on every level. The
+// same outlines, the same faces to the same side; the arcs' points by a turn from the one before, a cosine and a sine an arc)
+struct ShadowPrisms {
+    float* v = nullptr;     // x, y, z, the counters' step: the outlines' points, each in the upper plane, then in the lower one
+    const uint16_t *front = nullptr, *back = nullptr;  // the corners of the faces toward the camera, of the others (mrp_drop_shadows_volumes' order)
+    uint32_t verts = 0, nf = 0, nb = 0;
+    uint32_t prisms = 0, inside = 0;
+};
+uint32_t shadow_ring(int ring) { return static_cast<uint32_t>(std::clamp(ring, 6, 32)); }
+// (the most of a shape's outline points: its arcs' steps together are at most the ring's and two more, a point more an arc)
+uint32_t shadow_points_most(const DropShadowFrame& f, uint32_t ring) { return static_cast<uint32_t>(f.prims.size()) * (ring + 4); }
+inline float fmin2(float a, float b) { return a < b ? a : b; }
+inline float fmax2(float a, float b) { return a > b ? a : b; }
+// orig: (host) mrp_drop_shadows_volumes into `out`'s memory (its vertices from the index `first` on); `boxes`: DropShadowVolumes::boxes
+void shadow_prisms(const DropShadowFrame& f, const float cam[3], uint32_t ring, float step, uint32_t first, ShadowPrisms& out, std::vector<float>& boxes) {
+    boxes.clear();
+    static uint32_t s_ring = 0;
+    static float s_cos[40], s_sin[40], s_grow = 1.0f;
+    if (s_ring != ring) {
+        s_ring = ring;
+        for (uint32_t k = 0; k < ring; ++k) {
+            const float a = 6.2831853f * static_cast<float>(ring - 1) / static_cast<float>(ring) * static_cast<float>(k) / static_cast<float>(ring - 1);
+            s_cos[k] = std::cos(a);
+            s_sin[k] = std::sin(a);
+        }
+        s_grow = 1.0f / std::cos(3.14159265f / static_cast<float>(ring));
+    }
+    // (the corners' numbers put together here, in the cache; copied beside the vertices by the caller)
+    static std::vector<uint16_t> s_front, s_back;
+    const size_t most = 12 * static_cast<size_t>(shadow_points_most(f, ring));
+    if (s_front.size() < most) {
+        s_front.resize(most);
+        s_back.resize(most);
+    }
+    float o2[2 * 40];
+    float* v = out.v;
+    uint16_t* fi = s_front.data();
+    uint16_t* bi = s_back.data();
+    const auto line_zero = [](float* p) {
+        if ((reinterpret_cast<uintptr_t>(p) & 31u) == 0) __asm__ volatile("dcbz 0,%0" : : "r"(p) : "memory");
+    };
+    for (const DropShadowCaster& c : f.casters) {
+        const float* d = c.dir;
+        if (!(std::fabs(d[2]) > 0.05f) || c.z_near == c.z_far) continue;  // (a light along the ground; an empty slab)
+        float U[3], V[3];
+        {
+            const float ax[3] = {std::fabs(d[0]) < 0.9f ? 1.0f : 0.0f, std::fabs(d[0]) < 0.9f ? 0.0f : 1.0f, 0.0f};
+            U[0] = d[1] * ax[2] - d[2] * ax[1];
+            U[1] = d[2] * ax[0] - d[0] * ax[2];
+            U[2] = d[0] * ax[1] - d[1] * ax[0];
+            const float l = std::sqrt(U[0] * U[0] + U[1] * U[1] + U[2] * U[2]);
+            for (float& x : U) x /= l;
+            V[0] = d[1] * U[2] - d[2] * U[1];
+            V[1] = d[2] * U[0] - d[0] * U[2];
+            V[2] = d[0] * U[1] - d[1] * U[0];
+        }
+        const float zlo = std::min(c.z_near, c.z_far), zhi = std::max(c.z_near, c.z_far);
+        const float cu = cam[0] * U[0] + cam[1] * U[1] + cam[2] * U[2], cv = cam[0] * V[0] + cam[1] * V[1] + cam[2] * V[2];
+        // an outline point's line, u U + v V + t d, at a plane z: x and y are linear in u, v and z
+        const float kx = d[0] / d[2], ky = d[1] / d[2];
+        const float xu = U[0] - U[2] * kx, xv = V[0] - V[2] * kx, yu = U[1] - U[2] * ky, yv = V[1] - V[2] * ky;
+        const float hx = zhi * kx, hy = zhi * ky, lx = zlo * kx, ly = zlo * ky;
+        float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
+        const bool slab = cam[2] >= zlo && cam[2] <= zhi, over = cam[2] > zhi, under = cam[2] < zlo;
+        for (uint32_t i = c.first; i < c.first + c.count && i < f.prims.size(); ++i) {
+            const DropShadowPrim& p = f.prims[i];
+            const float a0u = p.c0[0] * U[0] + p.c0[1] * U[1] + p.c0[2] * U[2], a0v = p.c0[0] * V[0] + p.c0[1] * V[1] + p.c0[2] * V[2];
+            const float r0 = std::max(p.r0, 0.0f), r1 = std::max(p.r1, 0.0f);
+            bool one = !p.capsule;
+            float b0u = 0.0f, b0v = 0.0f, L = 0.0f;
+            if (p.capsule) {
+                b0u = p.c1[0] * U[0] + p.c1[1] * U[1] + p.c1[2] * U[2];
+                b0v = p.c1[0] * V[0] + p.c1[1] * V[1] + p.c1[2] * V[2];
+                L = std::sqrt((b0u - a0u) * (b0u - a0u) + (b0v - a0v) * (b0v - a0v));
+                if (!(L > std::fabs(r0 - r1) + 1e-4f)) one = true;  // (one circle holds the other: the larger alone)
+            }
+            float* o = o2;
+            if (one) {
+                const bool far = p.capsule && r1 > r0;
+                const float cu0 = far ? b0u : a0u, cv0 = far ? b0v : a0v, r = far ? r1 : r0;
+                if (!(r > 0.0f)) continue;
+                for (uint32_t k = 0; k < ring; ++k, o += 2) {
+                    o[0] = cu0 + r * s_grow * s_cos[k];
+                    o[1] = cv0 + r * s_grow * s_sin[k];
+                }
+            } else {
+                // (the outer tangents' points: the axis' direction e turned by al to either side, cos al = (r0 - r1) / L)
+                const float ce = (b0u - a0u) / L, se = (b0v - a0v) / L, ca = std::clamp((r0 - r1) / L, -1.0f, 1.0f), sa = std::sqrt(std::max(0.0f, 1.0f - ca * ca));
+                const float al = std::acos(ca);
+                const int nb = std::max(1, static_cast<int>(std::lround(static_cast<float>(ring) * al / 6.2831853f)));
+                const int na = std::max(1, static_cast<int>(std::lround(static_cast<float>(ring) * (6.2831853f - 2.0f * al) / 6.2831853f)));
+                const auto arc = [&](float cu0, float cv0, float r, float cs, float sn, float turn, int steps) {
+                    const float ct = std::cos(turn), st = std::sin(turn), g = r * s_grow;
+                    for (int k = 0;; ++k) {
+                        o[0] = cu0 + g * cs;
+                        o[1] = cv0 + g * sn;
+                        o += 2;
+                        if (k == steps) break;
+                        const float c1 = cs * ct - sn * st;
+                        sn = sn * ct + cs * st;
+                        cs = c1;
+                    }
+                };
+                arc(b0u, b0v, r1, ce * ca + se * sa, se * ca - ce * sa, 2.0f * al / static_cast<float>(nb), nb);
+                arc(a0u, a0v, r0, ce * ca - se * sa, se * ca + ce * sa, (6.2831853f - 2.0f * al) / static_cast<float>(na), na);
+            }
+            const uint32_t n = static_cast<uint32_t>(o - o2) / 2;
+            o[0] = o2[0];  // (the outline closed)
+            o[1] = o2[1];
+            const uint32_t base = first + static_cast<uint32_t>(v - out.v) / 4;
+            bool inside = slab;
+            for (uint32_t k = 0; k < n; ++k, v += 8) {
+                const float u = o2[2 * k], w = o2[2 * k + 1];
+                const float x = u * xu + w * xv, y = u * yu + w * yv;
+                x0 = fmin2(x0, x);
+                x1 = fmax2(x1, x);
+                y0 = fmin2(y0, y);
+                y1 = fmax2(y1, y);
+                line_zero(v);
+                v[0] = x + hx;
+                v[1] = y + hy;
+                v[2] = zhi;
+                v[3] = step;
+                v[4] = x + lx;
+                v[5] = y + ly;
+                v[6] = zlo;
+                v[7] = step;
+                // the side to the next point: toward the camera where that is right of the edge (the camera inside the outline: left of all)
+                const uint32_t a = base + 2 * k, b = k + 1 == n ? base : a + 2;
+                const bool fr = (o2[2 * k + 3] - w) * (cu - u) - (o2[2 * k + 2] - u) * (cv - w) > 0.0f;
+                if (fr) inside = false;
+                uint16_t*& at = fr ? fi : bi;
+                uint16_t* const q = at;
+                at += 6;
+                q[0] = static_cast<uint16_t>(a);
+                q[1] = static_cast<uint16_t>(a + 1);
+                q[2] = static_cast<uint16_t>(b);
+                q[3] = static_cast<uint16_t>(a + 1);
+                q[4] = static_cast<uint16_t>(b + 1);
+                q[5] = static_cast<uint16_t>(b);
+            }
+            ++out.prisms;
+            if (inside) ++out.inside;
+            // the caps: the upper one's outward side up, the lower one's down
+            uint16_t*& up = over ? fi : bi;
+            uint16_t*& down = under ? fi : bi;
+            for (uint32_t k = 2; k < n; ++k) {
+                up[0] = static_cast<uint16_t>(base);
+                up[1] = static_cast<uint16_t>(base + 2 * k - 2);
+                up[2] = static_cast<uint16_t>(base + 2 * k);
+                up += 3;
+                down[0] = static_cast<uint16_t>(base + 1);
+                down[1] = static_cast<uint16_t>(base + 2 * k + 1);
+                down[2] = static_cast<uint16_t>(base + 2 * k - 1);
+                down += 3;
+            }
+        }
+        if (x1 >= x0) boxes.insert(boxes.end(), {x0 + fmin2(hx, lx), y0 + fmin2(hy, ly), zlo, x1 + fmax2(hx, lx), y1 + fmax2(hy, ly), zhi});
+        else boxes.insert(boxes.end(), {1e30f, 1e30f, 1e30f, -1e30f, -1e30f, -1e30f});
+    }
+    out.verts = static_cast<uint32_t>(v - out.v) / 4;
+    out.front = s_front.data();
+    out.back = s_back.data();
+    out.nf = static_cast<uint32_t>(fi - s_front.data());
+    out.nb = static_cast<uint32_t>(bi - s_back.data());
+}
+// orig: (host) (testing, RAC1_WIIU_SHADOWS_FAST=2) the prisms against mrp_drop_shadows_volumes': the same faces to either side, how far their
+// corners and the casters' boxes
+struct ShadowCheck {
+    uint64_t frames = 0, faces = 0, lists = 0, inside = 0;
+    double box = 0.0, corner = 0.0;
+} g_shc;
+void shadow_check(const DropShadowFrame& f, const float cam[3], int ring, uint32_t first, const ShadowPrisms& P, const std::vector<float>& boxes) {
+    static DropShadowVolumes old;
+    mrp_drop_shadows_volumes(f, cam, ring, old);
+    ++g_shc.frames;
+    g_shc.faces += (P.nf + P.nb) / 3;
+    if (old.inside != P.inside) ++g_shc.inside;
+    if (old.front.size() != 3 * P.nf || old.back.size() != 3 * P.nb || old.boxes.size() != boxes.size()) {
+        if (g_shc.lists++ < 8)
+            std::printf("[wiiu] mrp_world_gx2: the prisms' faces DIFFER: %zu and %zu corners toward the camera and away, %u and %u here\n", old.front.size() / 3, old.back.size() / 3, P.nf, P.nb);
+        return;
+    }
+    for (size_t k = 0; k < boxes.size(); ++k) g_shc.box = std::max(g_shc.box, static_cast<double>(std::fabs(boxes[k] - old.boxes[k])));
+    const auto far = [&](const std::vector<float>& a, const uint16_t* ix, uint32_t n) {
+        for (uint32_t k = 0; k < n; ++k)
+            for (uint32_t q = 0; q < 3; ++q) g_shc.corner = std::max(g_shc.corner, static_cast<double>(std::fabs(P.v[4 * (ix[k] - first) + q] - a[3 * k + q])));
+    };
+    far(old.front, P.front, P.nf);
+    far(old.back, P.back, P.nb);
+}
 }  // namespace
 
 // orig: (host) see mrp_world_gx2.h
-bool mrp_world_gx2_shadows_wanted() { return g_ready && g_drop_shadows_gpu != 0 && mrp_drop_shadows_view() != nullptr && shadow_shaders(); }
+// (the shaders asked for at the first frame, not at the first shadow: read from the SD, 20 ms, in the middle of the game)
+bool mrp_world_gx2_shadows_wanted() { return g_ready && g_drop_shadows_gpu != 0 && shadow_shaders() && mrp_drop_shadows_view() != nullptr; }
 
 // orig: (host) see mrp_world_gx2.h
 bool mrp_world_gx2_draw_shadows(const GX2ColorBuffer* cb, GX2DepthBuffer* db, const gs::Viewport& vp) {
@@ -3783,8 +4550,38 @@ bool mrp_world_gx2_draw_shadows(const GX2ColorBuffer* cb, GX2DepthBuffer* db, co
     float cam[3];
     if (!mrp_drop_shadows_camera(g_gx2_view.vp, cam)) return false;
     static DropShadowVolumes vol;
-    mrp_drop_shadows_volumes(*f, cam, ring, vol);
-    if (vol.front.empty() && vol.back.empty()) return false;
+    static const int fast_mode = std::getenv("RAC1_WIIU_SHADOWS_FAST") != nullptr ? std::atoi(std::getenv("RAC1_WIIU_SHADOWS_FAST")) : 1;
+    // the vertices: the quads (the clear's 0, the inside prisms' step; a strip over the window, the scissor cuts it), the prisms'; the
+    // darkening's quad before them in the fast form, after them in the other
+    // (the counters' step: 1.25 / 255 - one count whether the colour buffer rounds or truncates the blend's result (the first build's
+    // 1 / 255 with a reverse subtract lost its counts: 0.99998 truncated; 2026-10-30, the console's picture), 255 faces before saturating)
+    constexpr float kStep = 1.25f / 255.0f;
+    constexpr uint32_t kQuads = 8, kDark = 4u * 32u;
+    const uint32_t points = shadow_points_most(*f, shadow_ring(ring));
+    const bool fast = fast_mode != 0 && debug != 3 && points != 0 && kQuads + 2 * points <= 0xffffu;
+    ShadowPrisms pr;
+    float *fast_vb = nullptr, *fast_dq = nullptr;
+    uint16_t* fast_ix = nullptr;
+    if (fast) {
+        auto* const p = static_cast<uint8_t*>(geo_alloc(kDark + (kQuads + 2 * points) * 16u));
+        if (p == nullptr) return false;
+        fast_dq = reinterpret_cast<float*>(p);
+        fast_vb = reinterpret_cast<float*>(p + kDark);
+        pr.v = fast_vb + 4 * kQuads;
+        shadow_prisms(*f, cam, shadow_ring(ring), kStep, kQuads, pr, vol.boxes);
+        vol.inside = pr.inside;
+        vol.prisms = pr.prisms;
+        if (fast_mode == 2) shadow_check(*f, cam, ring, kQuads, pr, vol.boxes);
+        if (pr.nf + pr.nb == 0) return false;
+        fast_ix = static_cast<uint16_t*>(geo_alloc((pr.nf + pr.nb) * 2u));
+        if (fast_ix == nullptr) return false;
+        std::memcpy(fast_ix, pr.front, pr.nf * 2u);
+        std::memcpy(fast_ix + pr.nf, pr.back, pr.nb * 2u);
+        DCFlushRange(fast_ix, (pr.nf + pr.nb) * 2u);
+    } else {
+        mrp_drop_shadows_volumes(*f, cam, ring, vol);
+        if (vol.front.empty() && vol.back.empty()) return false;
+    }
     const int win_w = static_cast<int>(cb->surface.width), win_h = static_cast<int>(cb->surface.height);
     // the world's viewport (top-left origin, as GX2's) and the shadows' rectangles on it: each caster's prisms' bounds projected (a corner
     // behind the camera, a prism holding it: the whole viewport), grown by the taps' reach twice (the clear's: every tap reads a cleared
@@ -3864,12 +4661,9 @@ bool mrp_world_gx2_draw_shadows(const GX2ColorBuffer* cb, GX2DepthBuffer* db, co
     for (const Rect& r : rects) all = Rect{std::min(all.x0, r.x0), std::min(all.y0, r.y0), std::max(all.x1, r.x1), std::max(all.y1, r.y1)};
 
     // the vertices: the quads (the clear's 0, the inside prisms' step; a strip over the window, the scissor cuts it), the faces (front, back)
-    // (the counters' step: 1.25 / 255 - one count whether the colour buffer rounds or truncates the blend's result (the first build's
-    // 1 / 255 with a reverse subtract lost its counts: 0.99998 truncated; 2026-10-30, the console's picture), 255 faces before saturating)
-    constexpr float kStep = 1.25f / 255.0f;
-    const uint32_t nf = static_cast<uint32_t>(vol.front.size() / 3), nb = static_cast<uint32_t>(vol.back.size() / 3);
-    const uint32_t nverts = 8 + nf + nb;
-    auto* vb = static_cast<float*>(geo_alloc(nverts * 16u + 4u * 32u));
+    const uint32_t nf = fast ? pr.nf : static_cast<uint32_t>(vol.front.size() / 3), nb = fast ? pr.nb : static_cast<uint32_t>(vol.back.size() / 3);
+    const uint32_t nverts = kQuads + (fast ? pr.verts : nf + nb);
+    auto* vb = fast ? fast_vb : static_cast<float*>(geo_alloc(nverts * 16u + kDark));
     if (vb == nullptr) return false;
     {
         float* q = vb;
@@ -3889,12 +4683,14 @@ bool mrp_world_gx2_draw_shadows(const GX2ColorBuffer* cb, GX2DepthBuffer* db, co
                 q += 4;
             }
         };
-        faces(vol.front);
-        faces(vol.back);
+        if (!fast) {
+            faces(vol.front);
+            faces(vol.back);
+        }
     }
     // the darkening's quad: over the whole window (the scissors cut it), clip x, y and the mask's u, v; the taps' step, the darkening,
     // 1 / the counter's step
-    float* dq = vb + nverts * 4;
+    float* dq = fast ? fast_dq : vb + nverts * 4;
     {
         const float pu = rad / static_cast<float>(win_w), pv = rad / static_cast<float>(win_h);
         const float corners[4][2] = {{0.0f, 0.0f}, {1.0f, 0.0f}, {0.0f, 1.0f}, {1.0f, 1.0f}};
@@ -3910,7 +4706,7 @@ bool mrp_world_gx2_draw_shadows(const GX2ColorBuffer* cb, GX2DepthBuffer* db, co
             o[7] = 255.0f;  // (the counts' difference x 255: whole counts)
         }
     }
-    GX2Invalidate(GX2_INVALIDATE_MODE_CPU_ATTRIBUTE_BUFFER, vb, nverts * 16u + 4u * 32u);
+    GX2Invalidate(GX2_INVALIDATE_MODE_CPU_ATTRIBUTE_BUFFER, fast ? dq : vb, nverts * 16u + kDark);
     ring_gpu_invalidate();
     struct alignas(16) VpBlock {
         float m[16];
@@ -3965,9 +4761,11 @@ bool mrp_world_gx2_draw_shadows(const GX2ColorBuffer* cb, GX2DepthBuffer* db, co
     GX2SetDepthOnlyControl(TRUE, FALSE, GX2_COMPARE_FUNC_LEQUAL);
     GX2SetVertexUniformBlock(g_shvol_loc.loc, g_shvol_loc.size, world_blk);
     if (debug != 2) {
-        if (nf != 0) GX2DrawEx(GX2_PRIMITIVE_MODE_TRIANGLES, nf, 8, 1);
+        if (nf != 0 && fast) GX2DrawIndexedEx(GX2_PRIMITIVE_MODE_TRIANGLES, nf, GX2_INDEX_TYPE_U16, fast_ix, 0, 1);
+        else if (nf != 0) GX2DrawEx(GX2_PRIMITIVE_MODE_TRIANGLES, nf, 8, 1);
         set_mask(GX2_CHANNEL_MASK_G);
-        if (nb != 0) GX2DrawEx(GX2_PRIMITIVE_MODE_TRIANGLES, nb, 8 + nf, 1);
+        if (nb != 0 && fast) GX2DrawIndexedEx(GX2_PRIMITIVE_MODE_TRIANGLES, nb, GX2_INDEX_TYPE_U16, fast_ix + nf, 0, 1);
+        else if (nb != 0) GX2DrawEx(GX2_PRIMITIVE_MODE_TRIANGLES, nb, 8 + nf, 1);
     }
     if (debug == 3) {  // (testing (b): the prisms' faces toward the camera, white, on the frame where they pass the depth test - no mask read)
         GX2SetColorBuffer(cb, GX2_RENDER_TARGET_0);
@@ -4032,6 +4830,13 @@ bool mrp_world_gx2_draw_shadows(const GX2ColorBuffer* cb, GX2DepthBuffer* db, co
                     "%.0f K pixels darkened in %.1f rectangles, CPU %.3f ms\n",
                     static_cast<unsigned long long>(g_shs.drawn), static_cast<double>(g_shs.casters) / n, static_cast<double>(g_shs.prisms) / n,
                     static_cast<double>(g_shs.tris) / n, static_cast<double>(g_shs.inside) / n, static_cast<double>(g_shs.pixels) / n / 1000.0, static_cast<double>(g_shs.rects) / n, g_shs.cpu_ms / n);
+        if (g_shc.frames != 0) {
+            std::printf("[wiiu] mrp_world_gx2: the prisms against the slower form, %llu frames: %llu faces, %llu frames with others, %llu with another place of the camera; "
+                        "the farthest corner %.7f, box %.7f\n",
+                        static_cast<unsigned long long>(g_shc.frames), static_cast<unsigned long long>(g_shc.faces), static_cast<unsigned long long>(g_shc.lists),
+                        static_cast<unsigned long long>(g_shc.inside), g_shc.corner, g_shc.box);
+            g_shc = ShadowCheck{};
+        }
         std::fflush(stdout);
         g_shs = ShadowStats{};
     }

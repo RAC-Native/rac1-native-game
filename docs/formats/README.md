@@ -321,7 +321,7 @@ and the sessions' items may come in another order).
 
 ## PS2 memory cards
 
-`src/formats/ps2_card/` (namespace `ps2_card`; it names no game and never looks inside a file) moves files on three
+The engine's module `ps2_card` (`rac/ps2_card/`, its docs/ps2-card.md; it names no game and never looks inside a file) moves files on three
 kinds of card through one interface (`card.h`: list, stat, read, write whole, make a directory, remove):
 
 - **a raw card image** (`card_image.h`): the 8 MB card's 16,384 pages, each 512 bytes and 16 spare bytes holding the
@@ -338,7 +338,7 @@ kinds of card through one interface (`card.h`: list, stat, read, write whole, ma
   change on the host and files in the card's root (the emulator ignores them), and counts the room as an image does.
 - **a product directory** (`product_dir.h`): a plain host folder laid out as a card's root, the port's own card folder.
 
-Host files are written to `<name>.tmp` and renamed over the old ones. The library's tests (`tests/unit/ps2_card_test`)
+Host files are written to `<name>.tmp` and renamed over the old ones. The library's tests (the engine's `tests/ps2_card`)
 check its image code against a real card image when one is given, and its folder card against a card image.
 
 ## Decoders kept but not used

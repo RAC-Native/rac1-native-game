@@ -12,6 +12,9 @@
 #include <game/ovl/ovl_common.h>
 #include <game/port_stubs.h>
 #include <game/render/mrp_lod.h>
+#if defined(__WIIU__)
+#include <game/ovl/step_fast.h>
+#endif
 
 #include <cmath>
 #include <cstring>
@@ -62,7 +65,11 @@ bool extra_view_near(uint32_t m, float fd) {
 // The ids of the queued mobys with flag 0x1000 go to 0x1aba00 (addresses, 0-terminated); the
 // class chains are linked in class order through +0x28. Returns the first moby (0 if none).
 // orig: 0x00250768
+#if defined(__WIIU__)
+static uint32_t moby_visible_queue_other() {
+#else
 uint32_t moby_visible_queue() {
+#endif
     for (uint32_t a = SPR; a < SPR + 0x700; a += 4) sw(a, 0);
     for (uint32_t a = SPR + 0x800; a < SPR + 0xc00; a += 4) sw(a, 0);
     for (uint32_t a = SPR + 0xc80; a < SPR + 0xd00; a += 4) sw(a, 0);
@@ -130,13 +137,171 @@ uint32_t moby_visible_queue() {
     return first;
 }
 
+#if defined(__WIIU__)
+namespace {
+// moby_visible_queue on the host's own words: the array eight records at a time, their second lines first (state, class, distance,
+// flags), each asked for while the one before it is looked at, then the places of the ones whose distance decides, asked for meanwhile:
+// most of its time was the two lines of every moby of the level coming from memory one after the other. The same tests in the same
+// order, the same words written.
+// orig: (host) 0x00250768, see above
+uint32_t moby_visible_queue_fast() {
+    uint32_t* const spr = stepfast::wr<uint32_t>(SPR, 0xd00);
+    const auto zero = [spr](uint32_t at, uint32_t n) {
+        uint32_t* const q = spr + at / 4;
+        if ((reinterpret_cast<uintptr_t>(q) & 31u) == 0) stepfast::lines_new(q, n);
+        else std::memset(q, 0, n);
+    };
+    zero(0, 0x700), zero(0x800, 0x400), zero(0xc80, 0x80);
+    uint8_t* const spr_b = reinterpret_cast<uint8_t*>(spr);
+    const float cx = camera_view().position.x, cy = camera_view().position.y, cz = camera_view().position.z;
+    uint32_t ids = 0x800;  // (in the scratchpad)
+    const auto id_put = [spr_b](uint32_t at, uint32_t id) { *reinterpret_cast<uint16_t*>(spr_b + (at ^ 2u)) = static_cast<uint16_t>(id); };
+    // queue_add: `s` the moby's word +0x20, `f` +0x34
+    const auto add = [spr, &ids](uint32_t m, uint32_t s, uint32_t f) {
+        uint32_t* const slot = spr + ((s >> 16) & 0xffu) * 2;
+        ids += (f & 0x1000u) != 0 ? 2u : 0u;
+        const uint32_t tail = slot[1];
+        slot[1] = m;
+        if (tail == 0) slot[0] = m;
+        else moby_set_next(tail, m);
+    };
+    const bool far_mobys = bug_fix_on(BUG_FIX_FAR_MOBYS) && !mp::players_on();
+    const bool all = g_mod_update_all;
+    const uint32_t base = lwu(OV(0x0015ffd8));
+    const uint32_t* const mobys = stepfast::rd<uint32_t>(base);
+    const bool ahead = stepfast::asks(1);
+    struct Due {
+        const uint32_t* p;
+        uint32_t s, d;
+    } due[8];
+    for (const uint32_t* p = mobys;; p += 8 * 0x40) {
+        uint32_t n = 0, k = 0;
+        for (; k < 8; ++k) {
+            const uint32_t* const q = p + k * 0x40;
+            if (ahead) stepfast::ahead(q + 0x120 / 4);
+            const uint32_t s = q[0x20 / 4];
+            if ((s & 0x80u) != 0) {
+                if ((s & 0xffu) == 0xffu) break;
+                continue;
+            }
+            if ((q[0x34 / 4] & 2u) != 0) continue;
+            uint32_t d = q[0x30 / 4] & 0xffffu;
+            if (d >= 0xffu || all) d = 0xffu;  // (+0x31 set, or no distance: not tested)
+            else if (ahead) stepfast::ahead(q);
+            due[n++] = {q, s, d};
+        }
+        for (uint32_t i = 0; i < n; ++i) {
+            const uint32_t* const q = due[i].p;
+            const uint32_t s = due[i].s, d = due[i].d, idx = static_cast<uint32_t>(q - mobys) >> 6, m = base + idx * 0x100;
+            if (d != 0xffu) {
+                const float* const at = reinterpret_cast<const float*>(q + 0x10 / 4);
+                const float dx = at[0] - cx, dy = at[1] - cy, dz = at[2] - cz;
+                const float fd = static_cast<float>(d);
+                float acc = fd * fd;
+                acc = acc - dx * dx;
+                acc = acc - dy * dy;
+                acc = acc - dz * dz;
+                if (!(acc > 0.0f) && (acc < 0.0f || std::signbit(acc)) && !extra_view_near(m, fd) && !(far_mobys && mrp_lod_moby_seen(m))) continue;
+            }
+            const int32_t group = static_cast<int8_t>((s >> 8) & 0xffu);
+            spr_b[static_cast<uint32_t>(0xc80 + group) ^ 3u] = 1;
+            if (!(group < 0)) continue;
+            id_put(ids, idx);
+            add(m, s, q[0x34 / 4]);
+        }
+        if (k < 8) break;
+    }
+    const uint32_t lists = OV(0x001ab840);
+    for (uint32_t g = 0; g < 0x70; ++g) {
+        if (spr_b[(0xc80 + g) ^ 3u] == 0) continue;
+        uint32_t p = lwu(lists + g * 4);
+        const uintptr_t list = reinterpret_cast<uintptr_t>(stepfast::rd<uint8_t>(p)) - p;
+        for (;;) {
+            const uint32_t e = *reinterpret_cast<const uint16_t*>(list + (p ^ 2u));
+            p += 2;
+            const uint32_t id = e & 0x7fffu;
+            id_put(ids, id);
+            const uint32_t* const q = mobys + id * 0x40;
+            const uint32_t s = q[0x20 / 4];
+            if ((s & 0x80u) == 0) add(id * 0x100 + base, s, q[0x34 / 4]);
+            if ((e & 0x8000u) != 0) break;
+        }
+    }
+    const uint32_t n = (ids - 0x800) / 2;
+    uint32_t* const out = stepfast::wr<uint32_t>(OV(0x001aba00), n * 4 + 4);
+    for (uint32_t i = 0; i < n; ++i) out[i] = static_cast<uint32_t>(*reinterpret_cast<const uint16_t*>(spr_b + ((0x800 + i * 2) ^ 2u))) * 0x100 + base;
+    out[n] = 0;
+    uint32_t first = 0, last = 0;
+    for (uint32_t c = 0; c != 0x700 / 4; c += 2) {
+        const uint32_t head = spr[c];
+        if (head == 0) continue;
+        const uint32_t tail = spr[c + 1];
+        if (first == 0) first = head;
+        else moby_set_next(last, head);
+        last = tail;
+        moby_set_next(tail, 0);
+    }
+    return first;
+}
+// orig: (host) RAC1_WIIU_STEP_FAST=2 (step_fast.h): both on the same mobys: the chain, the ids' list and the scratchpad bit for bit, the
+// first form's kept (they are the same words)
+[[gnu::noinline]] uint32_t moby_visible_queue_check() {
+    static stepfast::Check check("the visible mobys' queue");
+    static std::vector<uint32_t> now, then, spr0;
+    const auto keep = [](std::vector<uint32_t>& v, uint32_t first) {
+        v.clear();
+        v.push_back(first);
+        for (uint32_t m = first, n = 0; m != 0 && n < 8192; m = moby_next(m), ++n) v.push_back(m);
+        const uint32_t* const spr = stepfast::rd<uint32_t>(SPR);
+        v.insert(v.end(), spr, spr + 0xd00 / 4);
+        const uint32_t out = OV(0x001aba00);
+        for (uint32_t a = out;; a += 4) {
+            v.push_back(lwu(a));
+            if (v.back() == 0 || a - out > 0x8000) break;
+        }
+    };
+    {
+        const uint32_t* const spr = stepfast::rd<uint32_t>(SPR);
+        spr0.assign(spr, spr + 0xd00 / 4);
+    }
+    keep(now, moby_visible_queue_fast());
+    std::memcpy(stepfast::wr<uint32_t>(SPR, 0xd00), spr0.data(), 0xd00);
+    const uint32_t first = moby_visible_queue_other();
+    keep(then, first);
+    check.note(now == then);
+    return first;
+}
+}  // namespace
+// orig: 0x00250768 (the work in moby_visible_queue_fast above, or in the form before)
+uint32_t moby_visible_queue() {
+    const int mode = stepfast::mode();
+    return mode == 1 ? moby_visible_queue_fast() : mode == 2 ? moby_visible_queue_check() : moby_visible_queue_other();
+}
+#endif
 // The update of the visible mobys: the animation step (unless flag 0x40), the class update
 // function +0x74, the transform (unless flag 4), in queue order (+0x28).
 // orig: 0x00264848
 void moby_update_visible() {
     const uint32_t first = moby_visible_queue();
     sw(OV(0x0015ffe4), first);
+#if defined(__WIIU__)
+    // (a moby's record is eight lines and this pass wants them all: the ones the transform ends with asked for before the class's update,
+    // the next moby's first ones too; only asked for: which moby is next is read again after the update)
+    const bool ahead = stepfast::mode() == 1 && stepfast::asks(2);
+#endif
     for (uint32_t m = first; m != 0; m = moby_next(m)) {
+#if defined(__WIIU__)
+        if (ahead) {
+            const uint8_t* const p = stepfast::rd<uint8_t>(m);
+            stepfast::ahead(p + 0xe0);
+            if (const uint32_t next = moby_next(m); next != 0) {
+                const uint8_t* const q = stepfast::rd<uint8_t>(next);
+                stepfast::ahead(q + 0x60);
+                stepfast::ahead(q + 0x40);
+                stepfast::ahead(q + 0x20);
+            }
+        }
+#endif
         if (static_cast<int8_t>(lbu(m + 0x20)) < 0) continue;
         if (g_debug_moby_frozen != nullptr && g_debug_moby_frozen(m)) continue;  // host debug menu (not in the original)
         if (__builtin_expect(m == g_moby_held, false)) continue;  // (host: a room's movie shown, its object waits, frame_stages.h)

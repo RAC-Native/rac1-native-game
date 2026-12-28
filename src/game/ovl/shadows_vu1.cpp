@@ -13,7 +13,9 @@
 // clipped fans' GIF tag, w the screen scale k, 0x3ad / 0x3ae vf29 / vf30 the screen scale /
 // offset, 0x3af vf7 (fog min, max)); 0x3b3 the clipper's saved vi6 / vi7 / vi15 / Q, 0x3b4 /
 // 0x3cd its two polygon buffers, 0x3e6 its GIF packet (the fan's tag, then its vertices).
+#if defined(__WIIU__) || defined(RAC1_WIIU_VIEW_PC)
 #include <game/render/wiiu_view.h>
+#endif
 #if RAC1_WIIU_VIEW
 //
 // (host, 2026-10-31) The program's instructions are in shadows_vu1_body.inc, compiled twice: with the exact lane rules (`exact`, the

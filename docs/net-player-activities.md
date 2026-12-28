@@ -11,7 +11,7 @@ classes. Keep those in the game when adapting another chapter.
 | --- | --- | --- |
 | Output mode and mix, volumes, subtitles, language, vibration, adaptive triggers, menu layout and physical bindings | Local device | Apply presentation locally. Use reference values for shared computation. Preserve personal values when writing a save. |
 | Movement, aiming, camera settings and Quick Select configuration | Player | Apply edits to that hero through numbered events. Every machine can then run that hero with the same inputs. |
-| Buy all ammo, fast fades, skip policy and Quick Select pause | Session host | Apply four rule bits at a common tick. Only Co-op can pause for Quick Select. Shared continues running. |
+| Buy all ammo, fast fades, skip policy and Quick Select pause | Session host | Apply the rule bits at a common tick. The Quick Select pause is never sent: online the world does not stop, and it stays the host's own preference. |
 | Equipment requests | Player | Submit the changes from the private menu as ordered actions for that hero. |
 | Personal slot and recovery copy | Local device | Private Save Game screen at entry, including Shared before a meeting. An occupied slot requires confirmation. Circle opts out. |
 

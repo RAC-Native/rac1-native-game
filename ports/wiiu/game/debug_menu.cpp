@@ -58,7 +58,8 @@ bool rac1_wiiu_game_thread() {
 }
 
 void rac1_wiiu_quit();  // wiiu_input.cpp: the game asked to end by itself
-bool rac1_wiiu_last_vpad(VPADStatus* out);  // wiiu_input.cpp: the GamePad's last sample the game's pads read took
+bool rac1_wiiu_last_vpad(VPADStatus* out);        // wiiu_input.cpp: the GamePad's last sample, without a read
+bool rac1_wiiu_vpad(VPADStatus* out, bool menu);  // wiiu_input.cpp: the GamePad read, its samples shared with the game's pads
 
 namespace {
 
@@ -358,6 +359,7 @@ bool debug_menu_wanted() {
 }
 
 bool debug_menu_shown() { return g_shown; }
+void debug_menu_show(bool on) { g_shown = on; }
 
 int debug_menu_take_goto() { return g_goto_level.exchange(-1); }
 
@@ -533,15 +535,10 @@ void debug_menu_shutdown() {
 void debug_menu_input() {
     if (!g_up) return;
     VPADStatus v{};
-    VPADReadError e = VPAD_READ_SUCCESS;
-    // (VPAD's own sample buffer: the game's VPADRead takes the latest too - reading it here takes nothing from the game's buttons.
-    // The game thread reading the pads meanwhile: its last sample, VPAD read by one thread at a time)
+    // (never VPADRead here: it would take from the game the sample it hands out once - rac1_wiiu_vpad. The game thread at work, its last
+    // sample is recent enough)
     const bool game_running = rac1::game_thread::running();
-    if (game_running) {
-        if (!rac1_wiiu_last_vpad(&v)) return;
-    } else if (VPADRead(VPAD_CHAN_0, &v, 1, &e) != 1 || e != VPAD_READ_SUCCESS) {
-        return;
-    }
+    if (game_running ? !rac1_wiiu_last_vpad(&v) : !rac1_wiiu_vpad(&v, true)) return;
     const bool r3 = (v.hold & VPAD_BUTTON_STICK_R) != 0;
     const bool l3 = (v.hold & VPAD_BUTTON_STICK_L) != 0;
     const bool combo = r3 && l3;

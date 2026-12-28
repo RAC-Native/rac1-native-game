@@ -1413,7 +1413,7 @@ Built and proved exact on the PC that evening; measured on the console 2026-11-0
   plus the prepare: past 33 ms, and the catch-up spiral follows.
 - **RAC1_WIIU_HEAD_CORE=3 (auto; the default now, =2 as before; mrp_world_renderer.cpp head_post):** two helper threads, the core-2 one as
   before and one on core 1 at the main thread's priority + 1 (it runs in the main thread's waits - never above it: the trap of section 4
-  in STATO_LAVORI.md). orig_main.cpp hands the game thread's join to mrp_world_wiiu_game_timing: the main thread's wait for the game thread,
+  in the log of the time). orig_main.cpp hands the game thread's join to mrp_world_wiiu_game_timing: the main thread's wait for the game thread,
   and the game thread's idle time before the join. Smoothed (0.75 / 0.25): core 1 once the wait passes 2 ms; core 2 again once the idle
   passes the half's own time + 2 ms. Switching waits for the other helper's job first. "[mrpw] the world's first half: core 2 N frames,
   core 1 M" every 600 frames.
@@ -1785,3 +1785,24 @@ Measured (console, A/B against the night's numbers):
 | Daino's Arena, a challenge on (real time, after the load) | - | 16.7 most windows, single spikes to 33 / 69 |
 
 Left: the dark hills ring behind the arena's walls (a host mesh the Wii U does not draw yet).
+
+## From 26 to 60 frames a second: 26 to 28 December
+
+STATUS.md has the levels' figures. What was worth doing, and what was not:
+
+- **The world by rac-engine's renderer** (NATIVE_WORLD.md): a pixel takes 4 ALU groups instead of 16, and the game's memory is read for what changed only.
+- **The packed shaders** (`RAC1_WIIU_PACKED`): four or five inputs a pixel instead of eight or nine. Kerwan's GPU 29.7 -> 23.2 ms.
+- **The EE's memory at a fixed place** (`RAC1_WIIU_EE_DIRECT`, `wiiu_ee_map.cpp`): a game's access is one load or store, nothing looked up before it.
+- **Poses in pairs of singles, prepared by the game's thread where they are made** (`moby_pose_pairs.h`, `RAC1_WIIU_POSE_HERE`, `RAC1_WIIU_MOBY_LEAN`): 1.6 to 2 ms
+  off the main thread. 150,383 comparisons with the old form, 0 different.
+- **The mobys' short pixel shader** (`RAC1_WIIU_MOBY_MOD`): 7.9 -> 5.5 ms of the GPU; 2.7% of the pixels change, by 6 levels of 255 at most.
+- **Small things in plainer shapes** (`RAC1_NATIVE_GX2_STEPS`): on the second Veldin 833,000 of 948,000 triangles were things one or two pixels large. Within half a
+  pixel: the world 7.5 -> 4.9 ms, 930 pixels of the picture different.
+- **The floor looked for straight in the collision's cells** (`RAC1_WIIU_SEG_CELLS`, `collide_fast.h`): 960,000 comparisons, 0 different.
+- **The sound's voices in runs** (`RAC1_WIIU_SOUND_RUNS`), not a sample at a time: the same output bit for bit.
+- **The log on its own thread** (`wiiu_log.cpp`): a `printf` cost its thread about 0.8 ms, and some levels logged enough to lose frames.
+- **Models, fonts, icons and the shadows' shader made while the level loads**: the first look at a thing cost 40 to 210 ms.
+- **Vertices of 16 bytes** (`RAC1_NATIVE_GX2_STILL`): a bench of their own promised 4 ms, the game gave 0.5. A bench of one part promises nothing.
+- **`dcbt` on data read out of order** made it slower: 230 cycles a line for 134.
+
+A run's speed is counted at the television's flips (`RAC1_WIIU_FLIPS=1`), with `RAC1_WIIU_TIMING` and `RAC1_WIIU_GPU_TIME` off: they cost milliseconds.

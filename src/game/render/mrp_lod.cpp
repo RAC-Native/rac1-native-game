@@ -27,6 +27,8 @@
 #include <game/render/render_view.h>
 #include <runtime/kernel/ee_memory.h>
 #if defined(__WIIU__)
+#include <game/camera/cameras.h>
+#include <game/math/vecmath.h>
 #include <runtime/kernel/ee_journal.h>
 #endif
 #include <runtime/vu/vu0.h>
@@ -1251,6 +1253,24 @@ void mrp_lod_moby_shadow(void (*pass)(), size_t real_first, size_t real_count) {
 }
 
 #if defined(__WIIU__)
+// orig: (host) see mrp_lod.h
+void mrp_lod_note_projection([[maybe_unused]] bool view) {
+#if defined(RAC_PS2_EE_DIRECT) && RAC_PS2_EE_DIRECT
+    const uint32_t setup[][2] = {
+        {OV(0x0016ca40u), 0x230},                          // the projection block, the fov tangents and the clip matrices in it
+        {OV(0x0016cd00u), 0x40},                           // the cull tests' copies
+        {OV(0x001607e0u), 0x10}, {OV(0x00160bf0u), 4},     // the depth scale; the fog's slope
+        {OV(0x00160f70u), 0xc},  {OV(0x001c28f0u), 0x40},  // the LOD bands
+        {OV(0x001c2810u), 0x30}, {OV(0x001c2850u), 0xc},  {OV(0x001c28a0u), 0x30}, {OV(0x001c28e0u), 8},  // the packets' copies
+        {OV(0x001c2ad8u), 0x10}, {OV(0x001c2b28u), 0x10}, {OV(0x001c2b40u), 0x20}, {OV(0x001c4050u), 4}, {OV(0x001cad10u), 4},
+    };
+    for (const auto& r : setup) ee_journal_note(r[0], r[1]);
+    if (!view) return;
+    ee_journal_note(OV(0x00166c80u), 0x140);  // the view's matrices
+    ee_journal_note(OV(0x0016ccc0u), 0x40);   // its rows for the cull tests, the position
+#endif
+}
+
 namespace {
 // the A (0x166d00) the last real sky pass widened by mrp_lod_sky_widen_real projected with (mrp_lod_sky_real_a)
 std::array<float, 16> g_real_sky_a{};
@@ -1258,6 +1278,10 @@ bool g_real_sky_a_on = false;
 // orig: (host) the real pass `pass` with the frustum widened by `w` (patch_widen: the rows A kept) or, `projection`, the whole projection
 // (widen_projection, A widened too - its A copied to `a_out` after the pass); the patch's own writes journaled and put back after the pass
 // where it left them, the VU0 registers the setups leave kept as they were
+#if defined(__WIIU__)
+float g_own_tan[2] = {};
+bool g_own_tan_on = false;
+#endif
 void widen_real(void (*pass)(), float w, float wy, float lod_s, bool projection, float* a_out) {
     const Vu0Save vu0_saved(false);
     std::vector<EeByteRun> runs;
@@ -1278,7 +1302,12 @@ void widen_real(void (*pass)(), float w, float wy, float lod_s, bool projection,
 #endif
     const bool widen = w > 1.0f || wy > 1.0f;
     if (widen) {
+#if defined(__WIIU__)
+        for (uint32_t k = 0; k < 2; ++k) g_own_tan[k] = lwc1(OV(0x0016caf0u) + 4 * k);
+        g_own_tan_on = !projection;
+#endif
         ee_journal_begin();
+        mrp_lod_note_projection(true);
         if (projection) widen_projection(w, wy);
         else patch_widen(w, 0, wy);
         ee_journal_commit(runs);
@@ -1286,6 +1315,9 @@ void widen_real(void (*pass)(), float w, float wy, float lod_s, bool projection,
     vu0_saved.restore();
     pass();  // (patch_widen's g_patch set: a setup the pass calls gets the game's own tangent, then the patch again - MrpLodSetupScope)
     patch_clear();
+#if defined(__WIIU__)
+    g_own_tan_on = false;
+#endif
     if (a_out != nullptr)
         for (uint32_t k = 0; k < 16; ++k) a_out[k] = lwc1(OV(0x00166d00u) + 4 * k);
     // the game's bytes put back where they still hold the patch's (the game's own writes since kept), as render_view_projection_undo
@@ -1300,6 +1332,9 @@ void widen_real(void (*pass)(), float w, float wy, float lod_s, bool projection,
 #endif
 }
 }  // namespace
+
+// orig: (host) see mrp_lod.h
+const float* mrp_lod_moby_tangents() { return g_own_tan_on ? g_own_tan : nullptr; }
 
 // orig: (host) see mrp_lod.h
 void mrp_lod_moby_widen_real(void (*pass)(), float w) {
@@ -1326,6 +1361,67 @@ void mrp_lod_sky_widen_real(void (*pass)(), float w) {
 
 // orig: (host) see mrp_lod.h
 const float* mrp_lod_sky_real_a() { return g_real_sky_a_on ? g_real_sky_a.data() : nullptr; }
+
+namespace {
+// projection_setup's constants the stars' routine and its matrices take, for the inputs `key`: what the routine reads (0x15ed80, the block
+// 0x16ca40's planes, tangent, half sizes and fog) and the widening
+struct SkyProjectionKept {
+    bool on = false;
+    std::array<uint32_t, 15> key{};
+    Mat4 persp{}, proj{};  // 0x16cb00, 0x16cb40
+    uint32_t q[5][4] = {};  // 0x16cc40, 0x16caf0, 0x16cc20, 0x16cc50, 0x16cbe0
+} g_sky_projection;
+void sky_projection_take() {
+    SkyProjectionKept& k = g_sky_projection;
+    k.persp = M(OV(0x0016cb00u));
+    k.proj = M(OV(0x0016cb40u));
+    static const uint32_t at[5] = {OV(0x0016cc40u), OV(0x0016caf0u), OV(0x0016cc20u), OV(0x0016cc50u), OV(0x0016cbe0u)};
+    for (int i = 0; i < 5; ++i)
+        for (uint32_t j = 0; j < 4; ++j) k.q[i][j] = lwu(at[i] + 4 * j);
+}
+}  // namespace
+
+// orig: (host) see mrp_lod.h
+bool mrp_lod_sky_projection(float w, MrpSkyProjection& out) {
+    if (g_patch.type != kPatchNone || ee_journal_active() || lw(OV(0x0016c06cu)) != 0) return false;
+    const float wy = fill_widen_y();
+    const bool widen = w > 1.0f;  // (else the game's own, as the stars' run then)
+    SkyProjectionKept& k = g_sky_projection;
+    if (!widen) {
+        sky_projection_take();  // (the game's own, as it set them)
+        k.on = false;
+    } else {
+        const uint32_t s = OV(0x0016ca40u);
+        const float t = lwc1(s + 0xb0);
+        const std::array<uint32_t, 15> key = {lwu(0x0015ed80u), lwu(s + 0xa0),  lwu(s + 0xa4),  f2u(t),         f2u(g_debug_fov_y_base != nullptr ? g_debug_fov_y_base(t) : t),
+                                              lwu(s + 0x200),   lwu(s + 0x204), lwu(s + 0x208), lwu(s + 0x20c), lwu(s + 0x218),
+                                              lwu(s + 0x21c),   lwu(s + 0x228), lwu(s + 0x22c), f2u(w),         f2u(wy)};
+        if (!k.on || k.key != key) {
+            widen_real(sky_projection_take, w * wy, wy, 1.0f, true, nullptr);
+            k.key = key;
+            k.on = true;
+        }
+    }
+    uint32_t(*const to[5])[4] = {&out.size, &out.tan, &out.radius, &out.fog, &out.off};
+    for (int i = 0; i < 5; ++i) std::memcpy(*to[i], k.q[i], sizeof k.q[i]);
+    // render_view_setup's: the rotation from the camera's rows, times the two matrices, the second's rows moved by 0x16cbe0 times their w
+    const Vec4 r0 = camera_view().rows.r0.ref(), r1 = camera_view().rows.r1.ref(), r2 = camera_view().rows.r2.ref();
+    const Mat4 m{{{-r1.x, -r2.x, r0.x, 0.0f}, {-r1.y, -r2.y, r0.y, 0.0f}, {-r1.z, -r2.z, r0.z, 0.0f}, {0.0f, 0.0f, 0.0f, 1.0f}}};
+    Mat4 clip{}, a{};
+    mat4_mul(clip, k.persp, m);
+    mat4_mul(a, k.proj, m);
+    const float ox = u2f(k.q[4][0]), oy = u2f(k.q[4][1]), oz = u2f(k.q[4][2]);
+    for (Vec4& r : a.r) {
+        r.x = fpu_add(r.x, fpu_mul(r.w, ox));
+        r.y = fpu_add(r.y, fpu_mul(r.w, oy));
+        r.z = fpu_add(r.z, fpu_mul(r.w, oz));
+    }
+    static_assert(sizeof m == sizeof out.rot);
+    std::memcpy(out.rot, &m, sizeof out.rot);
+    std::memcpy(out.clip, &clip, sizeof out.clip);
+    std::memcpy(out.a, &a, sizeof out.a);
+    return true;
+}
 
 #endif
 // orig: (host)

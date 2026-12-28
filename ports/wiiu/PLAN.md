@@ -164,7 +164,7 @@ real factor; this is the number to decide on.
   level core / overlay parsers, VIF halfword and byte elements, VU1 MPG words, the drop shadows' unaligned
   doubleword, RAMHASH on big-endian.
 
-Next: the console run (timings: `/home/daino/progetti/rac1-scratch/wiiu/console_run.cfg`), then RAMHASH on the console
+Next: the console run (timings), then RAMHASH on the console
 against the PC (EE rounding on both), then the remaining edges (GS replica packets, the sky decoder).
 
 ## First console run (2026-10-27, morning)

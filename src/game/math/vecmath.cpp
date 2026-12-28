@@ -16,6 +16,10 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#if defined(__WIIU__)
+#include <game/math/euler_fast.h>
+#include <game/ovl/step_fast.h>
+#endif
 
 namespace rac1 {
 
@@ -27,11 +31,13 @@ constexpr OvConst<0x001c2420u> ADDR_ATAN_COEFFS{};   // 8 floats (t, t^3 .. t^15
 constexpr OvConst<0x001c2440u> ADDR_ATAN_OCTANTS{};  // 8 x {scale, offset}
 
 constexpr float f32(uint32_t bits) { return std::bit_cast<float>(bits); }
-// orig: (host) sqrtf(|v|) in the thread's mode; the Wii U: from the FPU's estimate, the same value (ppc_float.h)
+#if defined(__WIIU__)
+// orig: (host) sqrtf(|v|) in the thread's mode, from the FPU's estimate: the same value (ppc_float.h)
 #if RAC1_PPCF
 inline float root_abs(float v) { return ppcf::sqrt_abs(v); }
 #else
 inline float root_abs(float v) { return std::sqrt(std::fabs(v)); }
+#endif
 #endif
 constexpr float PI = f32(0x40490fdb);
 constexpr float HALF_PI = f32(0x3fc90fdb);
@@ -177,7 +183,11 @@ void mem_copy128(uint32_t dst, uint32_t src, int32_t n) {
 // --- scalars ------------------------------------------------------------------
 
 // vsqrt Q, vf1x (VU square root takes |x|) ; vaddq.x vf1, vf0, Q
+#if defined(__WIIU__)
 float sqrt_f(float v) { return 0.0f + root_abs(v); }
+#else
+float sqrt_f(float v) { return 0.0f + std::sqrt(std::fabs(v)); }
+#endif
 
 int32_t abs_i(int32_t v) { return v < 0 ? static_cast<int32_t>(0u - static_cast<uint32_t>(v)) : v; }
 float abs_f(float v) { return std::fabs(v); }
@@ -209,7 +219,11 @@ float asin_f(float v) {
     }
     const float one_minus = 1.0f - v;
     const float x2 = v * v;
+#if defined(__WIIU__)
     const float root = 0.0f + root_abs(one_minus);
+#else
+    const float root = 0.0f + std::sqrt(std::fabs(one_minus));
+#endif
     const float x3 = v * x2;
     const float c0 = ee_read<float>(ADDR_ASIN_COEFFS + 0), c1 = ee_read<float>(ADDR_ASIN_COEFFS + 4);
     const float c2 = ee_read<float>(ADDR_ASIN_COEFFS + 8), c3 = ee_read<float>(ADDR_ASIN_COEFFS + 12);
@@ -303,7 +317,11 @@ using vecmath_detail::vu_result;
 void vec3_reflect(Vec4& d, const Vec4& v, const Vec4& n) {
     const Vec4 a{vu_result(0.0f - v.x), vu_result(0.0f - v.y), vu_result(0.0f - v.z), v.w};
     const float l2 = vu_result(vu_result(n.x * n.x + n.y * n.y) + 1.0f * (n.z * n.z));
+#if defined(__WIIU__)
     const float q = vu_div(1.0f, root_abs(l2));
+#else
+    const float q = vu_div(1.0f, std::sqrt(std::fabs(l2)));
+#endif
     Vec4 u{vu_result(n.x * q), vu_result(n.y * q), vu_result(n.z * q), n.w};
     const float t = vu_result(vu_result(a.x * u.x + a.y * u.y) + 1.0f * (a.z * u.z));
     u = Vec4{vu_result(u.x * t), vu_result(u.y * t), vu_result(u.z * t), u.w};
@@ -345,13 +363,21 @@ float vec3_length(const Vec4& a) {
 #else
     const float l2 = (a.x * a.x + a.y * a.y) + 1.0f * (a.z * a.z);
 #endif
+#if defined(__WIIU__)
     return 0.0f + root_abs(l2);
+#else
+    return 0.0f + std::sqrt(std::fabs(l2));
+#endif
 }
 
 // orig: 0x001ff408
 float vec2_length(const Vec4& a) {
     const float l2 = a.x * a.x + a.y * a.y;
+#if defined(__WIIU__)
     return 0.0f + root_abs(l2);
+#else
+    return 0.0f + std::sqrt(std::fabs(l2));
+#endif
 }
 
 // orig: 0x001ff450
@@ -363,13 +389,21 @@ float vec3_distance(const Vec4& a, const Vec4& b) {
     const float x = a.x - b.x, y = a.y - b.y, z = a.z - b.z;
 #endif
     const float l2 = (x * x + y * y) + 1.0f * (z * z);
+#if defined(__WIIU__)
     return 0.0f + root_abs(l2);
+#else
+    return 0.0f + std::sqrt(std::fabs(l2));
+#endif
 }
 
 // orig: 0x001ff488
 float vec2_distance(const Vec4& a, const Vec4& b) {
     const float x = a.x - b.x, y = a.y - b.y;
+#if defined(__WIIU__)
     return 0.0f + root_abs(x * x + y * y);
+#else
+    return 0.0f + std::sqrt(std::fabs(x * x + y * y));
+#endif
 }
 
 // orig: 0x001ff500
@@ -383,7 +417,11 @@ void vec3_set_length(Vec4& d, const Vec4& a, float len) {
         d = Vec4{0.0f, 0.0f, 0.0f, a.w};
         return;
     }
+#if defined(__WIIU__)
     const float q = vu_div(len, root_abs(l2));  // vrsqrt
+#else
+    const float q = vu_div(len, std::sqrt(std::fabs(l2)));  // vrsqrt
+#endif
     d = Vec4{a.x * q, a.y * q, a.z * q, a.w};
 }
 
@@ -394,13 +432,21 @@ void vec2_set_length(Vec4& d, const Vec4& a, float len) {
         d = Vec4{0.0f, 0.0f, a.z, a.w};
         return;
     }
+#if defined(__WIIU__)
     const float q = vu_div(len, root_abs(l2));
+#else
+    const float q = vu_div(len, std::sqrt(std::fabs(l2)));
+#endif
     d = Vec4{a.x * q, a.y * q, a.z, a.w};
 }
 
 // orig: 0x001ff600
 int32_t vec2_clamp_length(Vec4& d, const Vec4& a, float max_len) {
+#if defined(__WIIU__)
     const float len = 0.0f + root_abs(a.x * a.x + a.y * a.y);
+#else
+    const float len = 0.0f + std::sqrt(std::fabs(a.x * a.x + a.y * a.y));
+#endif
     const float diff = max_len - len;
     if (std::bit_cast<uint32_t>(len) == 0) return 0;
     if (static_cast<int32_t>(std::bit_cast<uint32_t>(diff)) > 0) return 0;  // diff > +0
@@ -438,7 +484,11 @@ uint32_t vec_to_rgba(const Vec4& a) {
 
 // ((1 - t) * a + t * b) per RGBA byte, truncated, low 8 bits kept.
 // orig: 0x00200298
+#if defined(__WIIU__)
+static uint32_t rgba_lerp_cpp(uint32_t a, uint32_t b, float t) {
+#else
 uint32_t rgba_lerp(uint32_t a, uint32_t b, float t) {
+#endif
     const float inv = 1.0f - t;
     uint32_t out = 0;
     for (int i = 0; i < 4; ++i) {
@@ -449,6 +499,19 @@ uint32_t rgba_lerp(uint32_t a, uint32_t b, float t) {
     }
     return out;
 }
+#if defined(__WIIU__)
+// (the same ops, two bytes at a time: step_fast.h)
+uint32_t rgba_lerp(uint32_t a, uint32_t b, float t) {
+    const int mode = stepfast::mode();
+    if (mode == 0) return rgba_lerp_cpp(a, b, t);
+    const uint32_t c = stepfast::lerp_rgba(a, b, t);
+    if (__builtin_expect(mode == 2, 0)) {
+        static stepfast::Check check("rgba_lerp");
+        check.note(c == rgba_lerp_cpp(a, b, t));
+    }
+    return c;
+}
+#endif
 
 // --- matrices -------------------------------------------------------------------
 
@@ -766,15 +829,11 @@ struct EulerCache {
     bool used[kN];
 };
 bool euler_cache_on() {
-    // (RAC1_PERF_EULER_CACHE: the Wii U's default on - its game step, port/wiiu -, the PC's off)
-    static const bool on = [] {
-        const char* e = std::getenv("RAC1_PERF_EULER_CACHE");
 #if defined(__WIIU__) && !defined(RAC1_VU0_EXACT)
-        return e == nullptr || std::atoi(e) != 0;
+    static const bool on = std::getenv("RAC1_PERF_EULER_CACHE") == nullptr || std::atoi(std::getenv("RAC1_PERF_EULER_CACHE")) != 0;  // (its default on)
 #else
-        return e != nullptr && std::atoi(e) != 0;
+    static const bool on = std::getenv("RAC1_PERF_EULER_CACHE") != nullptr && std::atoi(std::getenv("RAC1_PERF_EULER_CACHE")) != 0;
 #endif
-    }();
     return on;
 }
 EulerCache& euler_cache() {
@@ -788,8 +847,13 @@ EulerCache& euler_cache() {
 }
 }  // namespace
 
+#if defined(__WIIU__)
+// orig: (host) the rows by the table above (the form before euler_rows below: RAC1_WIIU_STEP_FAST=0, an angle past 4096)
+static void euler_to_mat3_table(Mat4& d, const Vec4& angles) {
+#else
 // orig: 0x001ffa50
 void euler_to_mat3_vu(Mat4& d, const Vec4& angles) {
+#endif
     Vec4 r0, r1, r2;
     if (euler_cache_on()) {
         const uint32_t ax = std::bit_cast<uint32_t>(angles.x), ay = std::bit_cast<uint32_t>(angles.y), az = std::bit_cast<uint32_t>(angles.z);
@@ -808,6 +872,120 @@ void euler_to_mat3_vu(Mat4& d, const Vec4& angles) {
     }
     d.r[0] = r0; d.r[1] = r1; d.r[2] = r2;
 }
+#if defined(__WIIU__)
+namespace stepfast {
+namespace {
+// pi / 2 and 0 (what an angle's two sines are taken of), pi, -pi, the sine's four factors (vu_sin_kernel's), -1 and 1, zeros, 1 and 0
+alignas(32) constexpr uint32_t kSine[14] = {0x3fc90fdau, 0,           0x40490fdau, 0xc0490fdau, 0xbe2aaaa4u, 0x3c08873eu, 0xb94fb21du,
+                                            0x362e9c14u, 0xbf800000u, 0x3f800000u, 0,           0,           0x3f800000u, 0};
+}  // namespace
+
+// The two sines of an angle (vu_sin_kernel of the angle + pi / 2 and of the angle) side by side, op for op: the fold, the powers, the
+// sum from the left. For an angle within 4096 no op of theirs overflows, and a result under the smallest normal number is the signed
+// zero vu_clamp makes of it (the FPU's own NI mode). Three quarters of the mobys stand upright: one angle, or none, and no turn of the
+// rows then; the table's misses in the caches were longer than all of it.
+// orig: (host) see euler_fast.h
+bool euler_rows(const uint32_t* ang, float* rows) {
+    const uint32_t x = ang[0] << 1, y = ang[1] << 1, z = ang[2] << 1;  // (without their signs)
+    constexpr uint32_t kMost = 0x45800000u << 1, kLeast = 0x00800000u << 1, kOne = 0x3f800000u;
+    if (__builtin_expect(x > kMost || y > kMost || z > kMost, 0)) return false;
+    uint32_t* const r = reinterpret_cast<uint32_t*>(rows);
+    if ((x | y) < kLeast) {
+        if (z < kLeast) {
+            r[0] = kOne, r[1] = 0, r[2] = 0, r[3] = 0;
+            r[4] = 0, r[5] = kOne, r[6] = 0, r[7] = 0;
+            r[8] = 0, r[9] = 0, r[10] = kOne, r[11] = 0;
+            return true;
+        }
+        __asm__ volatile(
+            "psq_l 0,0(%[k]),0,0\n\tlfs 8,8(%[a])\n\tlfs 1,8(%[k])\n\tps_add 9,8,0\n\tlfs 2,12(%[k])\n\tps_sub 10,1,9\n\tps_sub 11,2,9\n\tps_sub 12,9,10\n\t"
+            "ps_sel 13,12,10,9\n\tps_sub 8,13,11\n\tpsq_l 3,16(%[k]),0,0\n\tps_sel 12,8,13,11\n\tps_mul 10,12,12\n\tpsq_l 4,24(%[k]),0,0\n\tps_mul 9,12,10\n\t"
+            "ps_mul 13,9,10\n\tps_muls0 11,9,3\n\tps_mul 8,13,10\n\tps_muls1 9,13,3\n\tps_add 13,12,11\n\tps_mul 12,8,10\n\tps_muls0 11,8,4\n\tps_add 10,13,9\n\t"
+            "psq_l 5,40(%[k]),0,0\n\tps_muls1 8,12,4\n\tps_add 9,10,11\n\tpsq_l 6,32(%[k]),0,0\n\tps_add 13,9,8\n\tpsq_l 7,48(%[k]),0,0\n\tps_merge10 12,13,13\n\t"
+            "ps_add 11,13,5\n\tps_madd 10,12,6,5\n\tpsq_st 11,0(%[r]),0,0\n\tpsq_st 5,8(%[r]),0,0\n\tpsq_st 10,16(%[r]),0,0\n\tpsq_st 5,24(%[r]),0,0\n\t"
+            "psq_st 5,32(%[r]),0,0\n\tpsq_st 7,40(%[r]),0,0\n\t"
+            :
+            : [k] "b"(kSine), [a] "b"(ang), [r] "b"(rows)
+            : "fr0", "fr1", "fr2", "fr3", "fr4", "fr5", "fr6", "fr7", "fr8", "fr9", "fr10", "fr11", "fr12", "fr13", "memory");
+        return true;
+    }
+    // (cos, sin, -sin, cos) of an angle
+    alignas(8) uint32_t cx[4], cyz[8];
+    if (x >= kLeast) {
+        __asm__ volatile(
+            "psq_l 0,0(%[k]),0,0\n\tlfs 7,0(%[a])\n\tlfs 1,8(%[k])\n\tps_add 8,7,0\n\tlfs 2,12(%[k])\n\tps_sub 9,1,8\n\tps_sub 10,2,8\n\tps_sub 11,8,9\n\t"
+            "ps_sel 12,11,9,8\n\tps_sub 13,12,10\n\tpsq_l 3,16(%[k]),0,0\n\tps_sel 7,13,12,10\n\tps_mul 11,7,7\n\tpsq_l 4,24(%[k]),0,0\n\tps_mul 9,7,11\n\t"
+            "ps_mul 8,9,11\n\tps_muls0 12,9,3\n\tps_mul 10,8,11\n\tps_muls1 13,8,3\n\tps_add 9,7,12\n\tps_mul 8,10,11\n\tps_muls0 7,10,4\n\tps_add 12,9,13\n\t"
+            "ps_muls1 11,8,4\n\tps_add 10,12,7\n\tpsq_l 5,40(%[k]),0,0\n\tpsq_l 6,32(%[k]),0,0\n\tps_add 13,10,11\n\tps_merge10 9,13,13\n\tps_add 8,13,5\n\t"
+            "ps_madd 7,9,6,5\n\tpsq_st 8,0(%[o]),0,0\n\tpsq_st 7,8(%[o]),0,0\n\t"
+            :
+            : [k] "b"(kSine), [a] "b"(ang), [o] "b"(cx)
+            : "fr0", "fr1", "fr2", "fr3", "fr4", "fr5", "fr6", "fr7", "fr8", "fr9", "fr10", "fr11", "fr12", "fr13", "memory");
+    } else {
+        cx[0] = cx[3] = kOne, cx[1] = cx[2] = 0;
+    }
+    if ((y | z) >= kLeast) {
+        __asm__ volatile(
+            "lfs 7,4(%[a])\n\tpsq_l 0,0(%[k]),0,0\n\tps_add 8,7,0\n\tlfs 9,8(%[a])\n\tps_add 10,9,0\n\tlfs 1,8(%[k])\n\tps_sub 11,1,8\n\tps_sub 12,1,10\n\t"
+            "lfs 2,12(%[k])\n\tps_sub 13,8,11\n\tpsq_l 4,24(%[k]),0,0\n\tps_sub 7,2,8\n\tps_sel 9,13,11,8\n\tps_sub 13,10,12\n\tpsq_l 3,16(%[k]),0,0\n\t"
+            "ps_sub 8,2,10\n\tps_sub 11,9,7\n\tps_sel 12,13,12,10\n\tpsq_l 6,32(%[k]),0,0\n\tps_sel 10,11,9,7\n\tps_sub 13,12,8\n\tps_mul 11,10,10\n\t"
+            "ps_sel 7,13,12,8\n\tps_mul 9,10,11\n\tps_mul 8,7,7\n\tps_muls0 12,9,3\n\tps_mul 13,7,8\n\tps_mul 9,9,11\n\tps_add 10,10,12\n\tps_muls0 12,13,3\n\t"
+            "ps_mul 13,13,8\n\tps_add 12,7,12\n\tps_muls1 7,9,3\n\tps_mul 9,9,11\n\tps_add 7,10,7\n\tps_mul 10,13,8\n\tps_mul 11,9,11\n\tpsq_l 5,40(%[k]),0,0\n\t"
+            "ps_muls0 9,9,4\n\tps_mul 8,10,8\n\tps_muls1 13,13,3\n\tps_muls1 11,11,4\n\tps_add 7,7,9\n\tps_muls0 9,10,4\n\tps_add 10,12,13\n\tps_muls1 12,8,4\n\t"
+            "ps_add 13,7,11\n\tps_add 8,10,9\n\tps_merge10 7,13,13\n\tps_add 11,8,12\n\tps_add 10,13,5\n\tps_merge10 9,11,11\n\tps_madd 12,7,6,5\n\t"
+            "ps_add 8,11,5\n\tps_madd 13,9,6,5\n\tpsq_st 10,0(%[o]),0,0\n\tpsq_st 12,8(%[o]),0,0\n\tpsq_st 8,16(%[o]),0,0\n\tpsq_st 13,24(%[o]),0,0\n\t"
+            :
+            : [k] "b"(kSine), [a] "b"(ang), [o] "b"(cyz)
+            : "fr0", "fr1", "fr2", "fr3", "fr4", "fr5", "fr6", "fr7", "fr8", "fr9", "fr10", "fr11", "fr12", "fr13", "memory");
+    }
+    r[0] = kOne, r[1] = 0, r[2] = 0, r[3] = 0;
+    r[4] = 0, r[5] = cx[0], r[6] = cx[1], r[7] = 0;
+    r[8] = 0, r[9] = cx[2], r[10] = cx[3], r[11] = 0;
+    // (rot_row's three rows at once: ((m0 r.x) + (m1 r.y)) + (m2 r.z) on the four lanes, every zero with the sign the ops give it)
+    const auto turn = [rows](const uint32_t* m) __attribute__((always_inline)) {
+        __asm__ volatile(
+            "psq_l 0,0(%[r]),0,0\n\tpsq_l 1,24(%[m]),0,0\n\tpsq_l 2,8(%[m]),0,0\n\tpsq_l 3,16(%[r]),0,0\n\tps_muls1 4,1,0\n\tps_muls0 5,2,0\n\t"
+            "psq_l 6,40(%[m]),0,0\n\tpsq_l 7,0(%[m]),0,0\n\tps_muls0 8,2,3\n\tpsq_l 9,32(%[r]),0,0\n\tps_muls1 10,1,3\n\tpsq_l 11,16(%[m]),0,0\n\t"
+            "ps_muls0 12,7,0\n\tps_muls0 13,7,3\n\tps_muls0 7,7,9\n\tps_muls1 1,1,9\n\tps_muls0 2,2,9\n\tps_add 4,5,4\n\tps_muls1 5,11,9\n\tps_add 9,8,10\n\t"
+            "ps_muls1 8,11,0\n\tlfs 10,40(%[r])\n\tlfs 0,24(%[r])\n\tps_muls1 3,11,3\n\tps_add 11,2,1\n\tpsq_l 1,32(%[m]),0,0\n\tps_add 2,12,8\n\t"
+            "ps_muls0 12,6,0\n\tps_add 8,7,5\n\tps_muls0 5,1,10\n\tps_muls0 7,1,0\n\tlfs 0,8(%[r])\n\tps_muls0 10,6,10\n\tps_muls0 1,1,0\n\tps_muls0 0,6,0\n\t"
+            "ps_add 6,8,5\n\tpsq_st 6,32(%[r]),0,0\n\tps_add 8,13,3\n\tps_add 5,11,10\n\tps_add 6,2,1\n\tps_add 3,8,7\n\tps_add 13,9,12\n\t"
+            "psq_st 5,40(%[r]),0,0\n\tpsq_st 6,0(%[r]),0,0\n\tps_add 11,4,0\n\tpsq_st 3,16(%[r]),0,0\n\tpsq_st 13,24(%[r]),0,0\n\tpsq_st 11,8(%[r]),0,0\n\t"
+            :
+            : [m] "b"(m), [r] "b"(rows)
+            : "fr0", "fr1", "fr2", "fr3", "fr4", "fr5", "fr6", "fr7", "fr8", "fr9", "fr10", "fr11", "fr12", "fr13", "memory");
+    };
+    if (y >= kLeast) {
+        alignas(8) const uint32_t m[12] = {cyz[0], 0, cyz[2], 0, 0, kOne, 0, 0, cyz[1], 0, cyz[3], 0};
+        turn(m);
+    }
+    if (z >= kLeast) {
+        alignas(8) const uint32_t m[12] = {cyz[4], cyz[5], 0, 0, cyz[6], cyz[7], 0, 0, 0, 0, kOne, 0};
+        turn(m);
+    }
+    return true;
+}
+}  // namespace stepfast
+
+// orig: (host) RAC1_WIIU_STEP_FAST=2 (step_fast.h): the rows by both forms, bit for bit; the table's kept
+[[gnu::noinline]] static void euler_to_mat3_other(Mat4& d, const Vec4& angles) {
+    uint32_t ang[3], old[12], now[12];
+    std::memcpy(ang, &angles, sizeof ang);
+    euler_to_mat3_table(d, angles);
+    if (stepfast::mode() != 2) return;
+    static stepfast::Check check("an Euler rotation's rows");
+    if (!stepfast::euler_rows(ang, reinterpret_cast<float*>(now))) {
+        ++check.other;
+        return;
+    }
+    std::memcpy(old, &d, sizeof old);
+    check.note(std::memcmp(old, now, sizeof old) == 0);
+}
+// orig: 0x001ffa50
+void euler_to_mat3_vu(Mat4& d, const Vec4& angles) {
+    if (stepfast::mode() != 1 || !stepfast::euler_rows(reinterpret_cast<const uint32_t*>(&angles), &d.r[0].x)) euler_to_mat3_other(d, angles);
+}
+#endif
 
 // orig: 0x001ffa70
 void euler_to_mat4_vu(Mat4& d, const Vec4& angles) {
@@ -851,7 +1029,11 @@ void quat_from_axis_angle(Vec4& d, int32_t axis, float angle) {
     const float c = cos_vu(angle);
     const float neg_s = -s;
     const float two_c = c + c;
+#if defined(__WIIU__)
     const float root = root_abs(std::fabs(two_c) + 2.0f);
+#else
+    const float root = std::sqrt(std::fabs(std::fabs(two_c) + 2.0f));
+#endif
     float x, w;
     if (std::signbit(two_c)) {
         x = 0.5f * root;
@@ -919,7 +1101,11 @@ void quat_nlerp(Vec4& d, const Vec4& a, const Vec4& b, float t) {
     const float dot = ((p.y * q.y + p.x * q.x) + 1.0f * (p.z * q.z)) + 1.0f * (p.w * q.w);
     if (std::signbit(dot)) r = Vec4{p.x - q.x, p.y - q.y, p.z - q.z, p.w - q.w};
     const float l2 = ((r.x * r.x + r.y * r.y) + 1.0f * (r.z * r.z)) + 1.0f * (r.w * r.w);
+#if defined(__WIIU__)
     const float k = vu_div(1.0f, root_abs(l2));  // vrsqrt
+#else
+    const float k = vu_div(1.0f, std::sqrt(std::fabs(l2)));  // vrsqrt
+#endif
     d = Vec4{r.x * k, r.y * k, r.z * k, r.w * k};
 }
 

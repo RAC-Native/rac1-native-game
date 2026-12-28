@@ -14,6 +14,9 @@
 #include <game/ovl/shadows.h>
 #include <game/ovl/variants_l6.h>
 #include <game/ovl/vu0_regs.h>
+#if defined(__WIIU__)
+#include <game/ovl/step_fast.h>
+#endif
 
 namespace rac1 {
 
@@ -65,7 +68,11 @@ uint32_t pad_to_quad(uint32_t at) {
 // VU0 does it in macro mode as the original (vf14..vf17 the matrix, vf20 / vf21 the edges' offsets, vf4 / vf5 the
 // coordinates, vf6 their step; vf1..vf3, vf10, vf11 the colour); the points and coordinates go through the scratchpad.
 // orig: L6:0x00216b88
+#if defined(__WIIU__)
+static void arc_strands_draw_vu0(uint32_t rec, uint32_t mat) {  // (the form before: arc_strands_draw_l6 below)
+#else
 void arc_strands_draw_l6(uint32_t rec, uint32_t mat) {
+#endif
     using namespace vu0m;
     Vf* r = vf();
     eer::vmacro();
@@ -183,6 +190,228 @@ void arc_strands_draw_l6(uint32_t rec, uint32_t mat) {
     }
 }
 
+#if defined(__WIIU__)
+namespace {
+// orig: (host) a strand's `n` points by paired singles: each point p.xyz (its w not looked at) as its two edges (z less and more k's 0.05)
+// through the rows `m` (vf14 .. vf17: ACC = r17, + r16 z, + r15 y, then + r14 x, each product rounded on its own) to `pts`, and their two
+// coordinates (u stepped first, v 0 and 1) to `uvs`. `k`: 1, 1, 0, 0, 0.05, 0.05, the step, 0, u, 0, u, 1; the last u left at k[8]. False
+// when some result has exponent 255: an operand had it (the VU0's rules differ there: the form before then)
+[[gnu::noinline]] bool arc_points(const float* m, const float* p, float* pts, float* uvs, uint32_t n, float* k) {
+    float bad;
+    __asm__ volatile(
+        "psq_l 10,0(%[k]),0,0\n\t"
+        "psq_l 12,8(%[k]),0,0\n\t"
+        "psq_l 20,0(%[m]),0,0\n\t"
+        "psq_l 21,8(%[m]),0,0\n\t"
+        "psq_l 22,16(%[m]),0,0\n\t"
+        "ps_mul 20,20,10\n\t"
+        "psq_l 23,24(%[m]),0,0\n\t"
+        "ps_mul 21,21,10\n\t"
+        "psq_l 24,32(%[m]),0,0\n\t"
+        "ps_mul 22,22,10\n\t"
+        "psq_l 25,40(%[m]),0,0\n\t"
+        "ps_mul 23,23,10\n\t"
+        "psq_l 26,48(%[m]),0,0\n\t"
+        "ps_mul 24,24,10\n\t"
+        "psq_l 27,56(%[m]),0,0\n\t"
+        "ps_mul 25,25,10\n\t"
+        "psq_l 13,16(%[k]),0,0\n\t"
+        "ps_mul 26,26,10\n\t"
+        "psq_l 29,24(%[k]),0,0\n\t"
+        "ps_mul 27,27,10\n\t"
+        "psq_l 30,32(%[k]),0,0\n\t"
+        "ps_mr 28,12\n\t"
+        "psq_l 31,40(%[k]),0,0\n\t"
+        "ps_mr 16,12\n\t"
+        "mtctr %[n]\n"
+        "1:\n\t"
+        "psq_l 0,0(%[p]),0,0\n\t"   // x y
+        "ps_add 30,30,29\n\t"       // (u, 0)
+        "psq_l 2,8(%[p]),0,0\n\t"   // z
+        "ps_add 31,31,29\n\t"       // (u, 1)
+        "addi %[p],%[p],16\n\t"
+        "ps_mul 0,0,10\n\t"         // (a denormal the signed zero)
+        "ps_mul 2,2,10\n\t"
+        "psq_st 30,0(%[uvs]),0,0\n\t"
+        "ps_add 0,0,12\n\t"         // x + 0, y + 0
+        "psq_st 31,8(%[uvs]),0,0\n\t"
+        "ps_sub 3,2,13\n\t"         // z - 0.05
+        "ps_add 4,2,13\n\t"         // z + 0.05
+        "ps_muls1 5,22,0\n\t"       // r15 y
+        "addi %[uvs],%[uvs],16\n\t"
+        "ps_muls0 9,24,3\n\t"       // r16 z
+        "ps_muls0 11,25,3\n\t"
+        "ps_muls0 14,24,4\n\t"
+        "ps_muls0 15,25,4\n\t"
+        "ps_muls1 6,23,0\n\t"
+        "ps_muls0 7,20,0\n\t"       // r14 x
+        "ps_add 9,26,9\n\t"         // r17 + r16 z
+        "ps_add 11,27,11\n\t"
+        "ps_add 14,26,14\n\t"
+        "ps_add 15,27,15\n\t"
+        "ps_muls0 8,21,0\n\t"
+        "ps_add 9,9,5\n\t"          // + r15 y
+        "ps_add 11,11,6\n\t"
+        "ps_add 14,14,5\n\t"
+        "ps_add 15,15,6\n\t"
+        "ps_add 9,9,7\n\t"          // + r14 x
+        "ps_add 11,11,8\n\t"
+        "ps_add 14,14,7\n\t"
+        "ps_add 15,15,8\n\t"
+        "psq_st 9,0(%[pts]),0,0\n\t"
+        "ps_madd 28,9,12,28\n\t"    // (an infinity or a NaN times 0: a NaN, kept to the end)
+        "psq_st 11,8(%[pts]),0,0\n\t"
+        "ps_madd 16,11,12,16\n\t"
+        "psq_st 14,16(%[pts]),0,0\n\t"
+        "psq_st 15,24(%[pts]),0,0\n\t"
+        "ps_madd 28,14,12,28\n\t"
+        "addi %[pts],%[pts],32\n\t"
+        "ps_madd 16,15,12,16\n\t"
+        "bdnz 1b\n\t"
+        "ps_madd 28,30,12,28\n\t"
+        "psq_st 30,32(%[k]),1,0\n\t"
+        "ps_add 28,28,16\n\t"
+        "ps_sum0 28,28,28,28\n\t"
+        "stfs 28,%[bad]"
+        : [p] "+b"(p), [pts] "+b"(pts), [uvs] "+b"(uvs), [bad] "=m"(bad)
+        : [m] "b"(m), [k] "b"(k), [n] "r"(n)
+        : "fr0", "fr2", "fr3", "fr4", "fr5", "fr6", "fr7", "fr8", "fr9", "fr10", "fr11", "fr12", "fr13", "fr14", "fr15", "fr16", "fr20", "fr21", "fr22",
+          "fr23", "fr24", "fr25", "fr26", "fr27", "fr28", "fr29", "fr30", "fr31", "ctr", "memory");
+    return !__builtin_isunordered(bad, bad);
+}
+
+// orig: (host) a word's exponent 255 (no number to this FPU)
+bool exp255(uint32_t u) { return (u & 0x7f800000u) == 0x7f800000u; }
+
+// orig: (host) arc_strands_draw_vu0 on the console's own FPU: the points by paired singles, straight to the scratchpad, the packets' lines
+// made in the cache, the colour lane by lane; the VU0 left as that form leaves it (its registers are the last strand's). False, nothing
+// that counts written, for what it does not do (an operand with exponent 255, a count or an address the class never has)
+bool arc_strands_draw_fast(uint32_t rec, uint32_t mat) {
+    using namespace vu0m;
+    const uint32_t count = lwu(rec + 0x14), step = lwu(rec + 0x1c), first_u = lwu(rec + 0x20), points = lwu(rec + 0x18);
+    const uint32_t cur = L6_ADDR(0x001611c0), begin = lwu(cur);
+    if (count - 1u >= 0x80u || ((points | begin | mat) & 15u) != 0 || exp255(step) || exp255(first_u)) return false;
+    Vf* const r = vf();
+    if (r[0].u[0] != 0 || r[0].u[1] != 0 || r[0].u[2] != 0 || r[0].u[3] != 0x3f800000u) return false;
+    eer::vmacro();
+    const uint32_t top = lwu(rec), base = lwu(rec + 4), strengths = lwu(rec + 8), low = lwu(rec + 0xc), high = lwu(rec + 0x10);
+    const float* const m = stepfast::rd<float>(mat);
+    float* const pts = stepfast::wr<float>(kSprPoints, count * 0x20);
+    float* const uvs = stepfast::wr<float>(kSprUvs, count * 0x10);
+    const float u0 = add(0.0f, u2f(first_u)), du = ppcf::daz(u2f(step));
+    // the colour's constants: 1 / base, 1 / (top - base), the two colours' bytes
+    const float base_f = itof(u2f(base), 1.0f), span_f = itof(u2f(top - base), 1.0f);
+    const float per_base = add(0.0f, div(1.0f, base_f)), q_span = div(1.0f, span_f), per_span = add(0.0f, q_span);
+    float c0[4], c1[4], acc_[4], col[4];
+    for (int i = 0; i < 4; ++i) {
+        c0[i] = itof(u2f((low >> (8 * i)) & 0xffu), 1.0f);
+        c1[i] = itof(u2f((high >> (8 * i)) & 0xffu), 1.0f);
+    }
+    const uint32_t verts = count << 1, unpack_n = verts << 16;
+    const uint32_t uv_bytes = verts * 8, rgba_bytes = (verts * 4 + 15u) & ~15u, xyz_bytes = (verts * 12 + 15u) & ~15u;
+    const uint32_t bytes = 0x50 + 0x10 + uv_bytes + 0x10 + rgba_bytes + 0x10 + xyz_bytes + 0x10;
+    const uint32_t* const head = stepfast::rd(L6_ADDR(0x001c47a0));
+    const uint32_t* const tag_uv = stepfast::rd(L6_ADDR(0x00160ec0));
+    const uint32_t* const tag_rgba = stepfast::rd(L6_ADDR(0x00160ee0));
+    const uint32_t* const tag_xyz = stepfast::rd(L6_ADDR(0x00160f00));
+    uint32_t start = begin;
+    alignas(8) float k[12] = {1.0f, 1.0f, 0.0f, 0.0f, 0.05f, 0.05f, du, 0.0f, u0, 0.0f, u0, 1.0f};
+    for (int32_t strand = 3; strand >= 0; --strand, start += bytes) {
+        k[8] = u0;
+        if (!arc_points(m, stepfast::rd<float>(points + ((static_cast<uint32_t>(strand) * count) << 4)), pts, uvs, count, k)) return false;
+        // the strand's colour
+        const uint32_t strength = lwu(strengths + static_cast<uint32_t>(strand) * 4);
+        float x;
+        if (static_cast<int32_t>(strength - base) > 0) x = mul(itof(u2f(strength - base), 1.0f), per_span);
+        else x = add(0.0f, sub(1.0f, mul(itof(u2f(strength), 1.0f), per_base)));
+        const float w = sub(1.0f, x);
+        uint32_t colour = 0;
+        for (int i = 0; i < 4; ++i) {
+            acc_[i] = mul(c0[i], w);
+            col[i] = madd(acc_[i], c1[i], x);
+            colour |= (ftoi(col[i], 1.0f) & 0xffu) << (8 * i);
+        }
+        // the packet
+        uint32_t* at = stepfast::wr(start, bytes);
+        stepfast::lines_new(at, bytes);
+        for (uint32_t i = 0; i < 20; ++i) at[i] = head[i];
+        at[0] |= (bytes >> 4) - 1;
+        at[4] |= verts;
+        at += 20;
+        at[0] = tag_uv[0], at[1] = tag_uv[1], at[2] = tag_uv[2], at[3] = tag_uv[3] | unpack_n;
+        at += 4;
+        typedef double Pair __attribute__((may_alias));
+        const Pair* s = reinterpret_cast<const Pair*>(uvs);
+        for (uint32_t i = 0; i < verts; i += 2, at += 4, s += 2) {
+            const double a = s[0], b = s[1];
+            reinterpret_cast<Pair*>(at)[0] = a;
+            reinterpret_cast<Pair*>(at)[1] = b;
+        }
+        at[0] = tag_rgba[0], at[1] = tag_rgba[1], at[2] = tag_rgba[2], at[3] = tag_rgba[3] | unpack_n;
+        at += 4;
+        for (uint32_t i = 0; i < verts; i += 2) at[i] = colour, at[i + 1] = colour;
+        for (uint32_t i = verts; i < rgba_bytes / 4; ++i) at[i] = 0;
+        at += rgba_bytes / 4;
+        at[0] = tag_xyz[0], at[1] = tag_xyz[1], at[2] = tag_xyz[2], at[3] = tag_xyz[3] | unpack_n;
+        at += 4;
+        uint32_t* const pos = at;
+        typedef uint32_t Word __attribute__((may_alias));
+        const Word* v = reinterpret_cast<const Word*>(pts);
+        for (uint32_t i = 0; i < verts; i += 2, at += 6, v += 8) {
+            const uint32_t x0 = v[0], y0 = v[1], z0 = v[2], x1 = v[4], y1 = v[5], z1 = v[6];
+            at[0] = x0, at[1] = y0, at[2] = z0, at[3] = x1, at[4] = y1, at[5] = z1;
+        }
+        for (uint32_t* const e = pos + xyz_bytes / 4; at != e; ++at) *at = 0;
+        at[0] = 0x15000000u | 0xe;  // (MSCALF 0xe)
+        at[1] = 0x11000000u;        // (FLUSH)
+        at[2] = 0, at[3] = 0;
+    }
+    sw(cur, start);
+    // the VU0 as the last strand leaves it
+    for (int i = 0; i < 4; ++i)
+        for (int j = 0; j < 4; ++j) r[14 + i].u[j] = f2u(m[4 * i + j]);
+    r[20] = r[0], r[21] = r[0];
+    r[20].v[2] = -0.05f, r[21].v[2] = 0.05f;
+    r[4].v[0] = k[8], r[4].v[1] = 0.0f;
+    r[5].v[0] = k[8], r[5].v[1] = 1.0f;
+    r[6].u[0] = step, r[6].u[1] = static_cast<uint32_t>(static_cast<int32_t>(step) >> 31), r[6].u[2] = 0, r[6].u[3] = 0;
+    r[11].v[0] = per_base, r[11].v[1] = static_cast<int32_t>(base) < 0 ? -1.0f : 0.0f, r[11].v[2] = 0.0f, r[11].v[3] = 0.0f;
+    r[10].v[0] = per_span, r[10].v[1] = static_cast<int32_t>(top - base) < 0 ? -1.0f : 0.0f, r[10].v[2] = 0.0f, r[10].v[3] = 0.0f;
+    uint32_t mac = 0;
+    for (int i = 0; i < 4; ++i) {
+        r[2].v[i] = c0[i], r[3].v[i] = c1[i];
+        acc().v[i] = acc_[i];
+        r[1].u[i] = ftoi(col[i], 1.0f);
+        const uint32_t c = f2u(col[i]);
+        mac |= ((c >> 31) << 4 | ((c & 0x7f800000u) == 0 ? 1u : 0u)) << (3 - i);
+    }
+    q() = q_span;
+    // (the last op's flags; the sticky zero and sign ones are always set: vf4.y 0, vf20.z -0.05)
+    regs().macflag = mac;
+    regs().statusflag = (regs().statusflag & 0xfc0u) | 0xc0u | status_bits(mac);
+    return true;
+}
+stepfast::Check g_arc_check("arc_strands_draw_l6");
+}  // namespace
+
+void arc_strands_draw_l6(uint32_t rec, uint32_t mat) {
+    const int mode = stepfast::mode();
+    if (mode == 0) return arc_strands_draw_vu0(rec, mat);
+    if (mode == 1) {
+        if (!arc_strands_draw_fast(rec, mat)) arc_strands_draw_vu0(rec, mat);
+        return;
+    }
+    stepfast::State s;
+    s.add(kSprPoints, 0x2000);
+    s.add(lwu(L6_ADDR(0x001611c0)), 4 * (0x80 + (lwu(rec + 0x14) & 0xffu) * 0x30));
+    s.add(L6_ADDR(0x001611c0), 4);
+    stepfast::compare(
+        g_arc_check, s, [&] { arc_strands_draw_vu0(rec, mat); },
+        [&] {
+            if (!arc_strands_draw_fast(rec, mat)) ++g_arc_check.other, arc_strands_draw_vu0(rec, mat);
+        });
+}
+#endif
 // Class 1035's draw, the barrier's nine bolts: the moby's rotation scaled by 0x161e0c, the GS state (the alpha blend of
 // 0x161dd0), the VU1 program 7 set up, then each bolt's frame (its rotation 0x1db060 + 0x10 k turned by the moby's, at its
 // offset 0x1dafd0 + 0x10 k through the moby's rotation, from the moby) and its strands: the level's points 0x1db0f0 (30

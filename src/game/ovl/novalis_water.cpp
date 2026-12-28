@@ -24,6 +24,9 @@
 #include <game/ovl/vu0_local.h>
 #include <game/render/mrp_fx.h>
 #include <game/camera/cameras.h>
+#if defined(__WIIU__)
+#include <game/ovl/step_fast.h>
+#endif
 
 namespace rac1 {
 
@@ -241,7 +244,12 @@ void nov_prim_list2_l1(int32_t n, uint32_t xyz, uint32_t rgba, uint32_t st, uint
 }
 
 // orig: L1:0x00262618
+#if defined(__WIIU__)
+// (the form before: nov_strip_verts_l1 below; `from`: only the points from there on, the console's form having done the others)
+static void nov_strip_verts_vu0(uint32_t rec, uint32_t from) {
+#else
 void nov_strip_verts_l1(uint32_t rec) {
+#endif
     if (vu0::running()) vu0::drain();
     vu0l::Vu u;
     u.load();
@@ -264,6 +272,13 @@ void nov_strip_verts_l1(uint32_t rec) {
     uint32_t out_col = 0x70003000u;
     uint32_t v1_hi0 = 0;
     uint32_t v1_hi1 = 0;
+#if defined(__WIIU__)
+    if (from != 0) {
+        count -= from, pts += from * 0x10u, uvs += from * 8u;
+        out_xyz += from * 0xcu, out_st1 += from * 8u, out_st2 += from * 8u, out_col += from * 4u;
+        v1_hi1 = f2u(fpu_sub(1.0f, lwc1(rec + 0x5cu)));  // (vf3.w, as a point before leaves it)
+    }
+#endif
 
     for (; count != 0; --count) {
         const uint32_t px = lwu(pts + 0x0u);
@@ -330,6 +345,71 @@ void nov_strip_verts_l1(uint32_t rec) {
 
     u.store();
 }
+#if defined(__WIIU__)
+namespace {
+// orig: (host) nov_strip_verts_vu0 on the console's own FPU: a point's angle is one of 512 (0, 8 .. 0xff8 of a turn's 4096), so the
+// VU0's sine and cosine programs' results are kept per angle; the last two points by the form before, which leaves the VU0's registers as
+// the whole of it does. False, with nothing done that it does not do again, for what this does not do
+bool nov_strip_verts_ps(uint32_t rec) {
+    const uint32_t count = lwu(rec + 0xcu), pts = lwu(rec), uvs = lwu(rec + 4u);
+    if (count - 3u > 0x100u - 3u || ((pts | uvs) & 3u) != 0 || vu0::running() || (vu0::global().st.statusflag & 0xc0u) != 0xc0u) return false;
+    static float sine[512][2];
+    static bool have = false;
+    if (!have) {
+        for (uint32_t i = 0; i < 512; ++i) {
+            const float a = vu0m::sub(vu0m::mul(vu0m::itof(u2f(i << 3), 1.0f / 4096.0f), u2f(0x40c90fdbu)), u2f(0x40490fdbu));
+            sine[i][0] = sin_vu(a);
+            sine[i][1] = 0.0f + cos_vu(a);
+        }
+        have = true;
+    }
+    using ppcf::daz;
+    const uint32_t col = lwu(rec + 0x30u), phase = lwu(rec + 0x50u);
+    const float amp = daz(lwc1(rec + 0x18u)), h = daz(lwc1(rec + 0x5cu)), h1 = 1.0f - h;
+    const float u1 = daz(lwc1(rec + 0x40u)), v1 = daz(lwc1(rec + 0x44u)), u2 = daz(lwc1(rec + 0x48u)), v2 = daz(lwc1(rec + 0x4cu));
+    const uint32_t n = count - 2;
+    const uint32_t* p = stepfast::rd(pts);
+    const float* uv = stepfast::rd<float>(uvs);
+    uint32_t* xyz = stepfast::wr(0x70000000u, count * 0xcu);
+    float* st1 = stepfast::wr<float>(0x70001000u, count * 8u);
+    float* st2 = stepfast::wr<float>(0x70002000u, count * 8u);
+    uint32_t* c = stepfast::wr(0x70003000u, count * 4u);
+    float bad = 0.0f;
+    for (uint32_t i = 0; i < n; ++i, p += 4, uv += 2, xyz += 3, st1 += 2, st2 += 2) {
+        const uint32_t px = p[0], py = p[1];
+        const float* w = sine[((((((px + py) >> 16) & 0xffu) << 6) + phase) & 0x1ffu)];
+        const float z = daz(u2f(p[2])) * h + daz(u2f(p[3])) * h1;
+        const float wx = w[0] * amp, wy = w[1] * amp, uu = daz(uv[0]), vv = daz(uv[1]);
+        const float a = (uu + u1) + wx, b = (vv + v1) + wy, e = (uu + u2) - wx, f = (vv + v2) - wy;
+        bad += ((z - z) + (a - a)) + ((b - b) + ((e - e) + (f - f)));
+        xyz[0] = px, xyz[1] = py, xyz[2] = f2u(z);
+        st1[0] = a, st1[1] = b;
+        st2[0] = e, st2[1] = f;
+        c[i] = col;
+    }
+    if (__builtin_isunordered(bad, bad)) return false;  // (an exponent 255 somewhere: the VU0's rules)
+    nov_strip_verts_vu0(rec, n);
+    return true;
+}
+stepfast::Check g_strip_check("nov_strip_verts_l1");
+}  // namespace
+
+void nov_strip_verts_l1(uint32_t rec) {
+    const int mode = stepfast::mode();
+    if (mode == 0) return nov_strip_verts_vu0(rec, 0);
+    if (mode == 1) {
+        if (!nov_strip_verts_ps(rec)) nov_strip_verts_vu0(rec, 0);
+        return;
+    }
+    stepfast::State s;
+    s.add(0x70000000u, 0x4000);
+    stepfast::compare(
+        g_strip_check, s, [&] { nov_strip_verts_vu0(rec, 0); },
+        [&] {
+            if (!nov_strip_verts_ps(rec)) ++g_strip_check.other, nov_strip_verts_vu0(rec, 0);
+        });
+}
+#endif
 
 // orig: L1:0x002b96e0
 void nov_strips_draw_l1(int32_t n, uint32_t recs) {
@@ -553,7 +633,12 @@ void nov_water_grid_update_l1(uint32_t tiles, int32_t n) {
 
 // (Shared: the same code on Rilgar, Umbris, Pokitaru, Hoven and Gemlik.)
 // orig: L1:0x00261df8 L5:0x00276da8 L7:0x00275568 L11:0x00273190 L12:0x00265fd0 L13:0x00259060
+#if defined(__WIIU__)
+// (the form before: nov_water_grid_light_l1 below; `last`: only its last vertex, the console's form having done the others)
+static void nov_water_grid_light_vu0(uint32_t tile, bool last) {
+#else
 void nov_water_grid_light_l1(uint32_t tile) {
+#endif
     if (vu0::running()) vu0::drain();
     vu0l::Vu u;
     u.load();
@@ -587,9 +672,21 @@ void nov_water_grid_light_l1(uint32_t tile) {
     uint32_t uv_out = 0x70000780u;
     uint32_t col_out = 0x70001088u;
 
+#if defined(__WIIU__)
+    int iy = 0, first = 0;
+    if (last) {
+        for (; iy < 16; ++iy, row_ptr += 0x60u) u.addbc(18, 18, u.lane(15, 1), vu0l::Y);
+        first = 16, uv_out += 288 * 8, col_out += 288 * 4;
+    }
+    for (; iy < 17; ++iy, row_ptr += 0x60u) {
+#else
     for (int iy = 0; iy < 17; ++iy, row_ptr += 0x60u) {
+#endif
         u.addbc(18, 17, u.lane(16, 2), vu0l::X);
         uint32_t h_ptr = row_ptr;
+#if defined(__WIIU__)
+        for (int ix = 0; ix < first; ++ix, h_ptr += 4u) u.addbc(18, 18, u.lane(15, 0), vu0l::X);
+#endif
         qmtc2_s32(u, 25, lwu(h_ptr));
         qmtc2_z_s32(u, 26, lwu(h_ptr - 0x4u));
         qmtc2_z_s32(u, 27, lwu(h_ptr + 0x4u));
@@ -597,7 +694,11 @@ void nov_water_grid_light_l1(uint32_t tile) {
         qmtc2_z_s32(u, 29, lwu(h_ptr + 0x60u));
         h_ptr += 4u;
 
+#if defined(__WIIU__)
+        for (int ix = first; ix < 17; ++ix, h_ptr += 4u, col_out += 4u, uv_out += 8u) {
+#else
         for (int ix = 0; ix < 17; ++ix, h_ptr += 4u, col_out += 4u, uv_out += 8u) {
+#endif
             u.addbc(18, 0, u.lane(25, 0), vu0l::Z);
             u.subbc(10, 18, u.lane(29, 2), vu0l::Z);
             u.subbc(11, 29, u.lane(27, 2), vu0l::Z);
@@ -668,6 +769,144 @@ void nov_water_grid_light_l1(uint32_t tile) {
     u.store();
 }
 
+#if defined(__WIIU__)
+namespace {
+// orig: (host) the constants of light_rows, a pair each (its registers f31, f30 ..)
+struct alignas(32) LightK {
+    float one[2], zero[2], half[2], hb[2], hc_k[2], two[2], d[2], l_xy[2], lz_425[2], cz2[2], tz[2], camz[2], a[2], k2[2], hi[2];
+};
+// orig: (host) `rows` rows of 2 n vertices of nov_water_grid_light_vu0, two a turn by paired singles (the turn made and put in order by
+// pstools/water_light.py; ~70 cycles a vertex, the FPU never waiting). `h` a row's first height, its neighbours beside it and in the rows
+// 0x60 bytes away; `x` per pair the view vector's x and its square; `row` per row (view y, twice the cells' dx dy) and view y squared;
+// `t` the shades (before their low byte is taken), `uv` the coordinates. A turn, for the heights c (cur), left / right l / r, up / down:
+//   normal   n = (dy (c - down) + dy (down - r) - (dy (c - up) + dy (up - l)), dx (c - down) - dx (c - up), 2 dx dy), times 1 / |n|
+//            (the products rounded on their own; the original's is its negative: rounding toward zero is the same both ways)
+//   shade    s = a - 4.25 (n . L + a) kept in 0 .. 1, + 65536.5
+//   view     w = (camera - vertex) / its length, d = n . w; the reflection 2 (w - d n) - w where d >= 0, w itself below
+//   uv       ((its x, y) k) 0.5 + 0.5
+// 1 / |n|: the VU0's RSQRT, 1 / S toward zero of the root S toward zero, by the FPU's estimate and one Newton step made high by 2^-20,
+// then twice the residual (exact: fused) times a half made low by 2^-18: the first leaves S or the float after it, the second S, for
+// every operand (checked on all of them: dtest/st2). `chk`: a lane below 0 or no number when a sum, or 1 / |w|, passes 2^40 or has
+// exponent 255 (then the form before). False then
+bool light_rows(const LightK& k, const float* h, const float* x, const float* row, float* t, float* uv, uint32_t rows, uint32_t n, float* chk) {
+    const uint32_t dh = 0x60u - 8u * n, dx = 16u * n;
+    __asm__ volatile(
+        "psq_l 31,0(%[k]),0,0\n\tpsq_l 30,8(%[k]),0,0\n\tpsq_l 29,16(%[k]),0,0\n\tpsq_l 28,24(%[k]),0,0\n\tpsq_l 27,32(%[k]),0,0\n\t"
+        "psq_l 26,40(%[k]),0,0\n\tpsq_l 25,48(%[k]),0,0\n\tpsq_l 24,56(%[k]),0,0\n\tpsq_l 23,64(%[k]),0,0\n\tpsq_l 22,72(%[k]),0,0\n\t"
+        "psq_l 21,80(%[k]),0,0\n\tpsq_l 20,88(%[k]),0,0\n\tpsq_l 19,96(%[k]),0,0\n\tpsq_l 18,104(%[k]),0,0\n\tpsq_l 17,112(%[k]),0,0\n\t"
+        "psq_l 12,0(%[chk]),0,0\n"
+        "2:\n\t"
+        "psq_l 14,-4(%[h]),0,0\n\tpsq_l 13,0(%[h]),0,0\n\tpsq_l 16,0(%[row]),0,0\n\tps_mul 14,14,31\n\tpsq_l 15,8(%[row]),0,0\n\t"
+        "ps_mul 13,13,31\n\tmtctr %[n]\n\taddi %[row],%[row],16\n"
+        "1:\n\t"
+            "ps_add 0,13,21\n\tpsq_l 1,-0x60(%[h]),0,0\n\tpsq_l 2,0x60(%[h]),0,0\n\tps_sub 3,20,0\n\tps_mul 4,1,31\n\tpsq_l 5,8(%[h]),0,0\n\tps_mul 6,2,31\n\t"
+            "ps_mul 7,3,3\n\tps_mul 8,5,31\n\tps_sub 9,13,4\n\tps_sub 10,4,14\n\tpsq_l 11,8(%[x]),0,0\n\tps_sub 0,13,6\n\tps_merge10 14,13,8\n\tps_add 1,11,15\n\t"
+            "ps_muls1 2,10,25\n\tps_sub 5,6,14\n\tps_muls0 4,9,25\n\tps_muls1 11,9,25\n\tps_muls1 10,5,25\n\tps_muls1 6,0,25\n\tps_add 9,11,2\n\t"
+            "ps_muls0 5,0,25\n\tps_add 11,6,10\n\tps_add 2,1,7\n\tps_sub 0,5,4\n\tps_sub 10,11,9\n\tps_rsqrte 6,2\n\tps_mul 7,0,0\n\tps_mul 1,10,10\n\t"
+            "ps_mul 4,6,6\n\tpsq_l 5,0(%[x]),0,0\n\tps_muls0 11,2,27\n\tps_add 9,1,7\n\tps_nmsub 1,11,4,28\n\tps_add 7,9,22\n\tps_mr 13,8\n\tps_madd 11,6,1,6\n\t"
+            "ps_rsqrte 4,7\n\tps_muls0 9,7,27\n\tps_sub 8,17,2\n\tps_mul 6,4,4\n\tps_mul 1,2,11\n\tps_muls0 11,11,27\n\tps_nmsub 6,9,6,28\n\tps_nmsub 9,1,1,2\n\t"
+            "ps_madd 4,4,6,4\n\tps_madd 6,9,11,1\n\tps_mul 1,7,4\n\tps_nmsub 9,6,6,2\n\tps_muls0 2,4,27\n\tps_nmsub 4,1,1,7\n\tps_madd 6,9,11,6\n\t"
+            "ps_madd 11,4,2,1\n\tps_div 9,31,6\n\tps_nmsub 4,11,11,7\n\tps_muls0 1,9,16\n\tps_mul 6,5,9\n\tps_madd 5,4,2,11\n\tps_sub 4,17,7\n\tps_mul 2,3,9\n\t"
+            "ps_div 11,31,5\n\tps_mul 7,10,11\n\tps_mul 3,0,11\n\tps_muls1 5,11,16\n\tps_mul 10,6,7\n\tps_mul 0,1,3\n\tps_muls1 11,3,24\n\tps_mul 2,2,5\n\t"
+            "ps_add 0,10,0\n\tps_muls0 10,5,23\n\tps_muls0 5,7,24\n\tps_add 2,0,2\n\tps_sub 0,17,9\n\tps_add 9,5,11\n\tps_mul 11,3,2\n\tps_mul 5,7,2\n\t"
+            "ps_add 3,9,10\n\tps_sub 7,1,11\n\tps_sub 9,6,5\n\tps_add 10,3,19\n\tps_msub 11,7,26,1\n\tps_msub 5,9,26,6\n\tps_muls1 3,10,23\n\tps_sel 7,2,11,1\n\t"
+            "ps_sel 9,2,5,6\n\tps_sub 10,19,3\n\tps_muls1 11,7,27\n\tps_muls1 1,9,27\n\tps_sel 5,10,10,30\n\tps_mul 2,11,29\n\tps_mul 6,1,29\n\tps_sub 3,31,5\n\t"
+            "ps_add 7,2,29\n\tps_sel 9,4,12,4\n\tps_sel 10,3,5,31\n\tps_add 11,6,29\n\tps_sel 1,8,9,8\n\tps_add 2,10,18\n\tps_merge11 4,11,7\n\t"
+            "ps_merge00 3,11,7\n\tpsq_st 2,0(%[t]),0,0\n\tps_sel 12,0,1,0\n\tpsq_st 4,8(%[uv]),0,0\n\tpsq_st 3,0(%[uv]),0,0\n\t"
+        "addi %[h],%[h],8\n\taddi %[x],%[x],16\n\taddi %[t],%[t],8\n\taddi %[uv],%[uv],16\n\t"
+        "bdnz 1b\n\t"
+        "add %[h],%[h],%[dh]\n\tsubf %[x],%[dx],%[x]\n\taddi %[uv],%[uv],-8\n\t"
+        "addic. %[rows],%[rows],-1\n\t"
+        "bne 2b\n\t"
+        "psq_st 12,0(%[chk]),0,0"
+        : [h] "+b"(h), [x] "+b"(x), [row] "+b"(row), [t] "+b"(t), [uv] "+b"(uv), [rows] "+b"(rows)
+        : [k] "b"(&k), [n] "r"(n), [dh] "r"(dh), [dx] "r"(dx), [chk] "b"(chk)
+        : "fr0", "fr1", "fr2", "fr3", "fr4", "fr5", "fr6", "fr7", "fr8", "fr9", "fr10", "fr11", "fr12", "fr13", "fr14", "fr15", "fr16", "fr17", "fr18",
+          "fr19", "fr20", "fr21", "fr22", "fr23", "fr24", "fr25", "fr26", "fr27", "fr28", "fr29", "fr30", "fr31", "ctr", "cr0", "xer", "memory");
+    return chk[0] >= 0.0f && chk[1] >= 0.0f;
+}
+
+// orig: (host) nov_water_grid_light_vu0 on the console's own FPU: its first 288 vertices by light_rows, the last by the form before (which
+// leaves the VU0's registers as the whole of it does). False, with nothing done that it does not do again, for what this does not do
+bool nov_water_grid_light_ps(uint32_t tile) {
+    if (vu0::running() || (vu0::global().st.statusflag & 0xc0u) != 0xc0u) return false;  // (the sticky flags its last vertex alone could miss)
+    using ppcf::daz;
+    const uint32_t c_base = OV(0x001ca880), cam = camera_view().position.ee_addr();
+    const float dx = daz(lwc1(c_base + 0x10u)), dy = daz(lwc1(c_base + 0x14u)), a = u2f(0x3f12b021u);
+    const float dxdy = dx * dy, cz = dxdy + dxdy, cz2 = cz * cz;
+    if (!(cz2 >= 0x1p-60f && cz2 <= 0x1p30f)) return false;
+    LightK k;
+    const auto two = [](float* p, float x, float y) { p[0] = x, p[1] = y; };
+    two(k.one, 1.0f, 1.0f), two(k.zero, 0.0f, 0.0f), two(k.half, 0.5f, 0.5f), two(k.two, 2.0f, 2.0f);
+    two(k.hb, u2f(0x3effffe0u), u2f(0x3effffe0u));             // (0.5 - 2^-20)
+    two(k.hc_k, u2f(0x3effffc0u), daz(lwc1(c_base + 0x18u)));  // (0.5 - 2^-19; the coordinates' scale)
+    two(k.d, dx, dy);
+    two(k.l_xy, daz(lwc1(c_base + 0x30u)), daz(lwc1(c_base + 0x34u)));
+    two(k.lz_425, daz(lwc1(c_base + 0x38u)), 4.25f);  // (vf14.w: 1 + 3.25)
+    two(k.cz2, cz2, cz2);
+    const float tz = daz(lwc1(tile + 8u)), cz_cam = daz(lwc1(cam + 8u));
+    two(k.tz, tz, tz), two(k.camz, cz_cam, cz_cam), two(k.a, a, a);
+    two(k.k2, u2f(0x47800040u), u2f(0x47800040u)), two(k.hi, 0x1p40f, 0x1p40f);
+    if (ppcf::special4(k.hc_k[1], k.l_xy[0], k.l_xy[1], k.lz_425[0])) return false;
+    // the vertices' view x per column, the rows' view y
+    alignas(8) float col[9][4], row[17][4];
+    const float cam_x = daz(lwc1(cam)), cam_y = daz(lwc1(cam + 4u));
+    float x = daz(lwc1(tile)) + daz(lwc1(c_base + 8u)), y = daz(lwc1(tile + 4u)) + daz(lwc1(c_base + 0xcu));
+    for (int i = 0; i < 9; ++i) {
+        for (int j = 0; j < 2; ++j, x += dx) {
+            const float v = cam_x - x;
+            col[i][j] = v, col[i][2 + j] = v * v;
+        }
+    }
+    for (int i = 0; i < 17; ++i, y += dy) {
+        const float v = cam_y - y;
+        row[i][0] = v, row[i][1] = cz, row[i][2] = row[i][3] = v * v;
+    }
+    // the words beyond the grid that the 18th vertex of a row (not one: written over by the next row's first) would read: zeros meanwhile
+    float* const grid = stepfast::wr<float>(0x70000000u, 0x720u);
+    uint32_t* const words = reinterpret_cast<uint32_t*>(grid);
+    uint32_t kept[19];
+    for (uint32_t i = 0; i < 17; ++i) kept[i] = words[(0xb8u + i * 0x60u) / 4], words[(0xb8u + i * 0x60u) / 4] = 0;
+    kept[17] = words[0x54 / 4], kept[18] = words[0x714 / 4];
+    words[0x54 / 4] = 0, words[0x714 / 4] = 0;
+    float* const uv = stepfast::wr<float>(0x70000780u, 289 * 8);
+    alignas(8) float t[17][18];
+    alignas(8) float chk[2] = {1.0f, 1.0f};
+    const bool ok = light_rows(k, grid + 0x70 / 4, col[0], row[0], t[0], uv, 16, 9, chk) &&
+                    light_rows(k, grid + (0x70 + 16 * 0x60) / 4, col[0], row[16], t[16], uv + 16 * 17 * 2, 1, 8, chk);
+    for (uint32_t i = 0; i < 17; ++i) words[(0xb8u + i * 0x60u) / 4] = kept[i];
+    words[0x54 / 4] = kept[17], words[0x714 / 4] = kept[18];
+    if (!ok) return false;
+    uint32_t* c = stepfast::wr(0x70001088u, 289 * 4);
+    for (int i = 0; i < 17; ++i) {
+        const uint32_t* s = reinterpret_cast<const uint32_t*>(t[i]);
+        for (int j = i < 16 ? 17 : 16; j != 0; --j) {
+            const uint32_t b = *s++ & 0xffu;
+            *c++ = b | b << 8 | b << 16;
+        }
+    }
+    nov_water_grid_light_vu0(tile, true);
+    return true;
+}
+stepfast::Check g_light_check("nov_water_grid_light_l1");
+}  // namespace
+
+void nov_water_grid_light_l1(uint32_t tile) {
+    const int mode = stepfast::mode();
+    if (mode == 0) return nov_water_grid_light_vu0(tile, false);
+    if (mode == 1) {
+        if (!nov_water_grid_light_ps(tile)) nov_water_grid_light_vu0(tile, false);
+        return;
+    }
+    stepfast::State s;
+    s.add(0x70000000u, 0x2000);
+    stepfast::compare(
+        g_light_check, s, [&] { nov_water_grid_light_vu0(tile, false); },
+        [&] {
+            if (!nov_water_grid_light_ps(tile)) ++g_light_check.other, nov_water_grid_light_vu0(tile, false);
+        });
+}
+#endif
 // (Shared: the same code on Rilgar, Umbris, Pokitaru, Hoven and Gemlik.)
 // orig: L1:0x002b8c08 L5:0x002cd5d0 L7:0x002cbb40 L11:0x002c7d78 L12:0x002bb708 L13:0x002af528
 void nov_water_grid_xyz_l1(uint32_t tile) {

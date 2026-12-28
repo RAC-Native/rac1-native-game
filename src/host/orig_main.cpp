@@ -47,6 +47,9 @@
 //   RAC1_VIEW_MOBY=<class>@<frame>,<distance>/.. (testing: from that frame the host view on the first live moby of that class)
 //   RAC1_MRP=1 (the Modern Rendering Pipeline for the mobys, the world and the sky: RAC1_MOBY_MRP=1 + RAC1_WORLD_MRP=1; either set
 // explicitly decides for its part)
+#ifdef RAC1_HAS_NATIVE_WORLD
+#include <native/world_adapter.h>
+#endif
 #include <game/ovl/mobys_state.h>
 #include <game/ovl/frame_stages.h>
 #include <game/hero/hero.h>
@@ -111,6 +114,9 @@
 #include <host/mod_code.h>
 #include <host/edit_mode.h>
 #include <host/host_window.h>
+#include <host/input_wait.h>
+#include <host/start_folder.h>
+#include <rac/crash/crash.h>
 #include <host/host_gpu_watch.h>
 #include <game/enhance/controls.h>
 #include <game/enhance/graphics.h>
@@ -154,7 +160,9 @@
 #include <game/render/mrp_scene.h>
 #include <game/render/mrp_lighting.h>
 #include <game/render/mrp_particles.h>
+#include <game/render/mrp_fxaa.h>
 #include <game/render/mrp_reflect.h>
+#include <game/render/mrp_waves.h>
 #include <game/render/mrp_rt.h>
 #include <game/render/mrp_moby_renderer.h>
 #include <game/render/mrp_shadows.h>
@@ -204,6 +212,7 @@ bool graphics_d3d12_chosen();   // (src/game/enhance/graphics.cpp)
 }
 #endif
 #include <runtime/vk/vk_shaders.h>
+#include <rac/crash/vulkan.h>
 #include <runtime/iop/snd989_iop.h>
 #include <game/enhance/voice_language.h>
 #include <runtime/iop/snd989_stream.h>
@@ -232,10 +241,12 @@ rac1::host_input::HostState rac1_wiiu_pad_state();  // ports/wiiu/game/wiiu_inpu
 bool rac1_wiiu_frame();                             // (ProcUI each host frame: false when the application closes)
 bool rac1_wiiu_picture();                           // ports/wiiu/game/wiiu_gfx.cpp: the picture is up (RAC1_WIIU_GFX)
 // (the frame's 2D for the picture: the game's frame size, its page, the page not drawn in a fade; `replica`: the GS replica walked
-// the frame's chain (RAC1_WIIU_REPLICA=1), its primitives drawn; nullptr: the MRP's chain reader read it, mrp_chain_frame drawn)
-void rac1_wiiu_picture_frame(const rac1::gs::Gs* replica, float fb_w, float fb_h, int screen_fbp, int skip_fbp, uint64_t game_frame);
+// the frame's chain (RAC1_WIIU_REPLICA=1), its primitives drawn; nullptr: the MRP's chain reader read it, mrp_chain_frame drawn; `moby_order`:
+// what the chain has before its mobys goes under them, as the PC's pre_moby)
+void rac1_wiiu_picture_frame(const rac1::gs::Gs* replica, float fb_w, float fb_h, int screen_fbp, int skip_fbp, uint64_t game_frame, int back, int menu_fbp, bool moby_order);
 void rac1_wiiu_time(int slot, double ms);  // (testing, RAC1_WIIU_TIMING: a stage's time of the host frame - wiiu_gfx.cpp)
-void rac1_wiiu_cycle();                    // (testing, RAC1_WIIU_TIMING: the cores' timeline, a cycle from a prepare to the next - wiiu_gfx.cpp)
+void rac1_wiiu_cycle(int mode);                    // (testing, RAC1_WIIU_TIMING: the cores' timeline, a cycle from a prepare to the next - wiiu_gfx.cpp)
+bool wiiu_tour_next(uint64_t frame, float at[4]);  // (testing, RAC1_WIIU_TOUR: the hero all over the level - ports/wiiu/game/wiiu_tour.h)
 bool rac1_wiiu_game_thread();  // ports/wiiu/game/debug_menu.cpp: the game's steps on the game thread beside the drawing (RAC1_WIIU_GAME_THREAD)
 void debug_menu_flush();       // (the GamePad menu's taps held while the game thread ran, flipped once it is joined)
 void debug_menu_game_frame();  // (the GamePad menu's Player cheats and one-shot actions, between game frames)
@@ -244,6 +255,7 @@ int debug_menu_take_goto();    // (the GamePad menu's Levels page level request,
 namespace rac1 {
 extern bool g_world_pass_ranges_on;  // src/game/ovl/overlay_entry.cpp: the world passes' chain ranges noted
 extern std::vector<std::pair<uint32_t, uint32_t>> g_world_pass_ranges;
+void mrp_world_wiiu_title(bool on);  // mrp_world_renderer.cpp: the frame is the boot's title's
 }  // namespace rac1
 #endif
 #include "sample_prof.h"
@@ -253,7 +265,9 @@ extern std::vector<std::pair<uint32_t, uint32_t>> g_world_pass_ranges;
 #include "sim_script.h"
 #include "update_check.h"
 #include "progress.h"
-#include "vk_safety.h"
+#if !defined(__WIIU__)
+#include <rac/safe_start/ask_glfw.h>
+#endif
 #include <platform/gpu_select.h>
 #include <_devtools/item_give_quiet.h>  // (header only: also without the dev tools)
 #if defined(__WIIU__)
@@ -271,6 +285,7 @@ extern std::vector<std::pair<uint32_t, uint32_t>> g_world_pass_ranges;
 #include <game/net/net_play.h>  // (testing: online play's lockstep, -DRAC1_NET_LOBBY=ON)
 #include <game/net/mp_page.h>   // (the Multiplayer page)
 #include <game/net/room_menu.h>  // (free mode: a player's own pause menu)
+#include <game/net/net_lobby.h>  // (lobby_aside: the waiting room while a level is read)
 #endif
 #include <_devtools/dev_unlocks.h>
 #endif
@@ -318,6 +333,7 @@ void audio_out_set_channels(int channels);
 void audio_out_set_hp(bool hp);
 void audio_out_set_alone(bool ok);
 void audio_out_set_slowed(bool on);
+void audio_out_vsync_unheard();
 void audio_out_watch();
 uint64_t audio_out_alone_total();
 #if defined(__WIIU__)
@@ -355,13 +371,15 @@ constexpr const char* PLAYER_ENV[] = {
 #else
     "RAC1_DEBUG_TOOLS", "RAC1_HEADLESS", "RAC1_ISO", "RAC1_MEMCARD_DIR", "RAC1_SAVES_DIR", "RAC1_SAVE_FORMAT", "RAC1_ADVANCED_FILE", "RAC1_GRAPHICS_FILE", "RAC1_CONTROLS_FILE",
 #endif
-    "RAC1_RENDERER", "RAC1_GPU", "RAC1_RELAUNCHED", "RAC1_WINDOW", "RAC1_FULLSCREEN", "RAC1_VSYNC", "RAC1_FPS_CAP", "RAC1_NO_AUDIO", "RAC1_AUDIO_DEVICE",
+    "RAC1_RENDERER", "RAC1_GPU", "RAC1_RELAUNCHED", "RAC1_WINDOW", "RAC1_FULLSCREEN", "RAC1_VSYNC", "RAC1_FPS_CAP", "RAC1_FRAME_QUEUE", "RAC1_LATENCY", "RAC1_NO_AUDIO", "RAC1_AUDIO_DEVICE",
     "RAC1_AUDIO_PERIOD_MS", "RAC1_AUDIO_PERIODS", "RAC1_MOVIE_VOLUME", "RAC1_PRIORITY", "RAC1_IOP_MIRROR",
     "RAC1_DUALSENSE_BT",  // (0: Windows, a Bluetooth DualSense left to DirectInput: docs/input.md)
     "RAC1_PROGRESS",  // (where progress.json goes for the launcher, or 0: docs/launcher.md)
     "RAC1_HD_TEXT",  // (0 keeps the disc sheets and the original Options masks)
     "RAC1_MODS", "RAC1_MODS_FILE",  // (0: every mod off; the Mods menu's choices file: docs/mods.md)
     "RAC1_PYTHON",  // (set by tools/setup.py for the setup mode: the Python it runs the overlay matcher with)
+    "RAC1_CRASH_MESSAGE", "RAC1_CRASH_DIR", "RAC1_CRASH_TEST", "RAC1_CRASH_FILE", "RAC1_CRASH_SHOWN",  // (the crash reports: host_window.h; the last two are their own)
+    "RAC1_SAFE_MODE",  // (0, 1 or ask: the question at the start after a crash, docs/vulkan.md)
     "RAC1_ASSETS",  // (the game's data elsewhere: src/io/asset_paths.h, docs/setup.md)
 };
 
@@ -459,6 +477,9 @@ static bool test_zero_fb(uint64_t frame) { return g_test_zero_fb_to != 0 && fram
 // not catch up
 double g_last_steps_ms = 0.0;
 #if defined(__WIIU__)
+uint64_t g_step_waits = 0;  // (the host frames that waited for their game frame to be due: RAC1_WIIU_STEP_WAIT)
+#endif
+#if defined(__WIIU__)
 // ((2026-10-29) the Wii U: a drawn game step - the last of a host frame, RAC1_DRAW_LAST_STEP - took 50-60 ms on Novalis, every host frame
 // counted as a stall: one game frame a host frame, the game in slow motion at ~11 game frames a second. A load's step takes far longer)
 constexpr double kStallMs = 250.0;
@@ -495,6 +516,25 @@ void mirror_test_vsync(const int16_t* movie, int movie_frames, float gl, float g
     }
 }
 
+// orig: (host) Options > Display > Game Speed over x1.00: the game's speed (1: none) in the host frame being run. Set by the main
+// loop between two host frames, the game thread joined; read by vsync_passed on the game's thread
+double g_fast_speed = 1.0;
+
+// orig: (host) with the game at `g_fast_speed`, whether this vsync makes no sound of its own: as many as leave 60 a second. Its
+// commands stay in the mirror's record and go with the next vsync's, so the music, the voices and the effects are heard at their own
+// pitch and tempo, each started at the game's moment (the slower speeds' reverse: audio_out_set_slowed)
+bool vsync_unheard() {
+    static double owed = 0.0;
+    if (g_fast_speed <= 1.0) {
+        owed = 0.0;
+        return false;
+    }
+    owed += 1.0 - 1.0 / g_fast_speed;
+    if (owed < 1.0) return false;
+    owed -= 1.0;
+    return true;
+}
+
 void vsync_passed() {
     ++g_vsyncs;
     ee_t1_vsync();
@@ -514,7 +554,11 @@ void vsync_passed() {
     float* const fmp = hp && mp != nullptr ? fmulti : nullptr;
 #if defined(__WIIU__)
     if (g_audio_dump == nullptr && !hp && snd989_iop_state_only()) {  // (the mirror plays the sound: the game's IOP's state alone, no mix)
+#if defined(RAC_PS2_SND989_IOP_TICK_START)
+        snd989_iop_tick_state_start(800);  // (beside this thread: what asks the game's IOP next waits for it)
+#else
         snd989_iop_tick_state(800);
+#endif
         std::memset(pcm, 0, sizeof(pcm));
     } else {
         snd989_iop_render(pcm, 800, mp, multi_ch, fp, fmp);
@@ -568,8 +612,10 @@ void vsync_passed() {
         mirror_test_vsync(movie, movie_frames, movie_gl, movie_gr, pcm);
         return;
     }
-    if (snd989_mirror_enabled()) snd989_mirror_vsync(movie, movie_frames, movie_gl, movie_gr, pcm);
-    else audio_out_push(pcm, multi_ch == dev_ch ? mp : nullptr, 800, multi_ch, fp, multi_ch == dev_ch ? fmp : nullptr);
+    if (snd989_mirror_enabled()) {
+        if (vsync_unheard() && movie_frames == 0) audio_out_vsync_unheard();
+        else snd989_mirror_vsync(movie, movie_frames, movie_gl, movie_gr, pcm);
+    } else audio_out_push(pcm, multi_ch == dev_ch ? mp : nullptr, 800, multi_ch, fp, multi_ch == dev_ch ? fmp : nullptr);
 }
 
 // The chain a blocking loop sent at its last Kicked vsync (the screen fade's frames: the kick 0x2a08c8 at the wait,
@@ -656,12 +702,35 @@ static void moby_skips_note(uint32_t start, uint32_t end, std::vector<rac1::gs::
     const MrpFrame& sf = mrp_scene();
     std::vector<rac1::gs::Gs::SkipRange> ranges;
     const bool merge = g_moby_pass_mrp && !g_moby_pass_mrp_verify;
+    // ((2026-12-26) the chain's reader only counts a range's programs: not read out of the scene's parts one by one - a cache miss each, up to
+    // 0.4 ms of every host frame with the game standing still -, but for the GS replica, which starts them)
+    static const bool each_program = std::getenv("RAC1_WIIU_REPLICA") != nullptr && std::atoi(std::getenv("RAC1_WIIU_REPLICA")) != 0;
+    auto programs = [&sf](rac1::gs::Gs::SkipRange& r, const MrpMoby& m) {
+        if (!each_program) {
+            r.mscals.resize(r.mscals.size() + m.part_count);
+            return;
+        }
+        for (uint32_t k = 0; k < m.part_count; ++k) r.mscals.push_back(sf.parts[m.part_first + k].mscal);
+    };
+    // ((2026-12-27) noted by the game's thread as it wrote them: mrp_scene.h MrpChainRun)
+    const bool noted = merge && !each_program && sf.chain_run_mobys == sf.mobys.size();
+    if (noted)
+        for (const MrpChainRun& c : sf.chain_runs) {
+            rac1::gs::Gs::SkipRange r;
+            r.first = c.first;
+            r.last = c.last;
+            r.mscals.resize(c.programs);
+            r.host_3d = c.rt;
+            r.moby = true;
+            ranges.push_back(std::move(r));
+        }
+    else
     for (const MrpMoby& m : sf.mobys)
         if (m.chain_end > m.chain_begin) {
             if (merge && !m.rt && !ranges.empty() && ranges.back().moby && ranges.back().host_3d == 0 && ranges.back().last + 1 == m.chain_begin) {
                 rac1::gs::Gs::SkipRange& b = ranges.back();
                 b.last = m.chain_end - 1;
-                for (uint32_t k = 0; k < m.part_count; ++k) b.mscals.push_back(sf.parts[m.part_first + k].mscal);
+                programs(b, m);
                 continue;
             }
 #else
@@ -676,7 +745,11 @@ static void moby_skips_note(uint32_t start, uint32_t end, std::vector<rac1::gs::
             rac1::gs::Gs::SkipRange r;
             r.first = m.chain_begin;
             r.last = m.chain_end - 1;
+#if defined(__WIIU__)
+            programs(r, m);
+#else
             for (uint32_t k = 0; k < m.part_count; ++k) r.mscals.push_back(sf.parts[m.part_first + k].mscal);
+#endif
             if (m.rt) r.host_3d = m.moby;  // a moby drawn into a render target: the MRP draws it there, in the GS's order
             r.moby = true;  // (Gs::moby_mark: where the MRP's mobys go in the primitives' order)
             ranges.push_back(std::move(r));
@@ -690,8 +763,9 @@ static void moby_skips_note(uint32_t start, uint32_t end, std::vector<rac1::gs::
     g_moby_skips_memo.start = start;
     g_moby_skips_memo.end = end;
 #if defined(__WIIU__)
-    g_moby_skips_memo.tags = merge;
-    g_moby_skips_memo.hash = merge ? chain_tags_hash(start, end, ranges) : chain_bytes_hash(start, end);
+    const bool tags = merge || (g_moby_mrp_skip_parts & 8) == 0;  // (the Vendor's screens': their chain's bytes are the frame's pictures too)
+    g_moby_skips_memo.tags = tags;
+    g_moby_skips_memo.hash = tags ? chain_tags_hash(start, end, ranges) : chain_bytes_hash(start, end);
     if (out != nullptr) out->insert(out->end(), ranges.begin(), ranges.end());
     g_moby_skips_memo.ranges = std::move(ranges);
 }
@@ -709,6 +783,9 @@ static void gs_prims_dump(const std::vector<rac1::gs::Primitive>& prims, uint64_
         char path[64];
         std::snprintf(path, sizeof path, "vram_%llu.bin", static_cast<unsigned long long>(game_frame));
         if (std::FILE* f = std::fopen(path, "wb")) {
+#if defined(__WIIU__)
+            mrp_chain_memory_settle();
+#endif
             std::fwrite(rac1::gs::local_memory().vram(), 1, size_t{4} << 20, f);
             std::fclose(f);
         }
@@ -734,7 +811,11 @@ static void gs_prims_dump(const std::vector<rac1::gs::Primitive>& prims, uint64_
 }
 // orig: (host) a game frame a host frame ran without drawing it: its moby skip ranges noted (the next frame may walk its chain)
 static void moby_skips_note_undrawn() {
+#if defined(__WIIU__)
+    if (!g_moby_mrp_skip || (g_moby_mrp_skip_parts & 9) == 0 || g_moby_mrp_skip_verify) return;  // (the skinning not skipped)
+#else
     if (!g_moby_mrp_skip || (g_moby_mrp_skip_parts & 8) == 0 || g_moby_mrp_skip_verify) return;  // (the skinning not skipped)
+#endif
     const uint32_t idx = lwu(OV(0x001611d0));
     const uint32_t start = lwu(OV(0x001611b8) + (idx & 1) * 4), end = lwu(OV(0x001611c0));
     if (start != 0 && end > start) moby_skips_note(start, end, nullptr);
@@ -1060,6 +1141,8 @@ struct HostPresents {
     bool have_last = false, reported = false;
     std::vector<double> gaps, waits;
     double ema_ms = 1000.0 / 60.0;
+    rac1::InputWait input_wait{"RAC1_"};  // (the wait for the display before the pad is read: input_wait.h)
+    double read_at = 0.0;                 // when the pad of the picture drawn last was read (its clock)
     void restart() {
         t0 = clk::now();
         gaps.clear();
@@ -1067,9 +1150,11 @@ struct HostPresents {
         reported = false;
     }
     void swap(GLFWwindow* w) {
+        input_wait.before_present(read_at);
         const auto a = clk::now();
         if (rac1::vk::is_active()) rac1::vk::end_frame();  // (the Vulkan renderer: its present)
         else glfwSwapBuffers(w);
+        input_wait.after_present();
         const auto b = clk::now();
         if (have_last) ema_ms = ema_ms * 0.9 + std::chrono::duration<double, std::milli>(b - last).count() * 0.1;
         const double since = std::chrono::duration<double>(b - t0).count();
@@ -1815,6 +1900,22 @@ struct ScenePicture {
             match_id = 0;
         }
     }
+    // a whole picture of the window's size over the frame being drawn (a private Vendor's background: the world's, just drawn)
+    static void put_whole(FrozenFrame& f) {
+        if (rac1::vk::is_active()) {
+            int win[4] = {0, 0, 0, 0};
+            rac1::vk::get_viewport(win);
+            rac1::vk::blit_image(f.vk_tex, 0, 0, f.w, f.h, rac1::vk::active_color_image(), 0, 0, f.w, f.h, VK_FILTER_NEAREST,
+                                 VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            rac1::vk::set_viewport(win[0], win[1], win[2], win[3]);
+            return;
+        }
+        GLint screen = 0;
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &screen);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, f.fbo);
+        glBlitFramebuffer(0, 0, f.w, f.h, 0, 0, f.w, f.h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(screen));
+    }
     // the replica's frame after the game put a picture back (gs_draw's Viewport::screen_picture)
     void draw(const rac1::gs::TexImage& img, const rac1::gs::Viewport& vp) {
         const bool same_view = view[0] == vp.x && view[1] == vp.y && view[2] == vp.w && view[3] == vp.h;
@@ -1857,6 +1958,7 @@ struct ScenePicture {
     }
 };
 ScenePicture g_scene_pic;
+FrozenFrame* g_room_vendor_bg = nullptr;  // (a player's own Vendor online: the world's picture behind it)
 // the game mode (0x15f5c4) when the last game update began: the mode whose code built the frame's packets
 int32_t g_mode_at_update = 0;
 
@@ -2036,7 +2138,11 @@ bool level_host_load(int level) {
     }
     LoadProf prof_all("level_host_load");
     std::optional<LoadProf> prof("  gs_texture_cache_clear, moby_models_release");
+#if defined(__WIIU__)
+    if (false) {  // (no OpenGL: its entry points are stand-ins, wiiu_gl_none.cpp)
+#else
     if (!rac1::vk::is_active() && glad_glDeleteTextures != nullptr) {
+#endif
         gs_texture_cache_clear();
         moby_models_release();
     }
@@ -2452,6 +2558,7 @@ void host_input_poll(GLFWwindow* win, bool cursor_free, bool rebinding) {
     rac1::menu_pointer::pointer().set_enabled(g_bindings.menu_mouse);  // (the window's one mouse: player 1's option)
     const bool menu = rac1::menu_pointer::open() && !cursor_free;
     if (menu && !g_menu_was) g_menu_resume = g_cursor_captured;
+    [[maybe_unused]] const bool captured_was = g_cursor_captured;
     if (g_cursor_captured && (!focused || cursor_free || menu || !g_bindings.mouse_look)) cursor_capture(win, false);
     g_menu_mouse = menu && !rebinding;
     {  // the menus' pointer
@@ -2463,13 +2570,38 @@ void host_input_poll(GLFWwindow* win, bool cursor_free, bool rebinding) {
             glfwGetWindowSize(win, &ww, &wh);
             glfwGetCursorPos(win, &x, &y);
             p.set_mapping(rac1::menu_pointer::mapping(static_cast<float>(ww), static_cast<float>(wh)));
-            p.sample(x, y, glfwGetMouseButton(win, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS, glfwGetMouseButton(win, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS,
+            bool left = glfwGetMouseButton(win, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+            if (ww > 0 && wh > 0 && focused && rac1::mp::page_mouse(static_cast<float>(x) / ww, static_cast<float>(y) / wh, left)) left = false;  // (another player's screen, over the menu)
+#endif
+            p.sample(x, y, left, glfwGetMouseButton(win, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS,
                      focused && !rebinding && x >= 0.0 && y >= 0.0 && x < ww && y < wh);
             menu_cursor(win, !focused ? -1 : !p.cursor_shown() ? -2 : rac1::menu_pointer::over_item() ? 1 : 0);
         } else {
             menu_cursor(win, -1);
         }
     }
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+    {  // the chat's Multiplayer panel in the play: the mouse free on it, then the game's again if it was
+        static bool quick_was = false, resume = false;
+        const bool quick = rac1::mp::page_quick_mouse();
+        if (quick && !quick_was) resume = captured_was;
+        if (quick && !rebinding && focused) {
+            int ww = 0, wh = 0;
+            double x = 0.0, y = 0.0;
+            glfwGetWindowSize(win, &ww, &wh);
+            glfwGetCursorPos(win, &x, &y);
+            if (ww > 0 && wh > 0)
+                rac1::mp::page_mouse(static_cast<float>(x) / static_cast<float>(ww), static_cast<float>(y) / static_cast<float>(wh),
+                                     glfwGetMouseButton(win, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS);
+        }
+        if (!quick && quick_was && resume && focused && !menu && !cursor_free && g_bindings.mouse_look && mouse_bound) {
+            cursor_capture(win, true);
+            g_capture_click_held = glfwGetMouseButton(win, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
+        }
+        quick_was = quick;
+    }
+#endif
     if (g_menu_was && !menu && !cursor_free) {  // (the menu left: the mouse the game's again, if it was or if it was used there)
         if ((g_menu_resume || rac1::menu_pointer::pointer().used()) && focused && g_bindings.mouse_look && mouse_bound) {
             cursor_capture(win, true);
@@ -3513,7 +3645,7 @@ void check_mrp_assets(bool moby, bool world) {
 }
 
 
-// orig: (host) Options > Display > Game Speed (accessibility, as R&C 2's): the game's speed for the next host frame, 1 .. 0.5. In
+// orig: (host) Options > Display > Game Speed (as R&C 2's, and faster): the game's speed for the next host frame, 0.5 .. 1.2. In
 // play only (game mode 0): the menus, the vendor, the cutscenes, the movies, the landing, the title, the loads and the game's
 // own waits (a fade, a dialogue's blocking loop) at full speed. Never while a multiplayer lobby or game is on: the machines
 // keep one pace. Called between two host frames, the game thread joined.
@@ -3578,17 +3710,28 @@ static int g_argc = 0;
 static char** g_argv = nullptr;
 static bool g_restart_after_exit = false;
 
+// The driver stopped the graphics card: nothing more can be drawn. The player is told instead of being left with a frozen picture
+// (not headless: a test's run goes on), and the next start asks whether to use safe mode.
+static bool g_lost_ends = false;
+static void device_lost(const char* where) {
+    if (g_lost_ends) rac::crash::device_lost(where);
+}
+
 #if defined(__WIIU__)
 #if defined(__WIIU__)
 #define RAC1_WIIU_TRACE(s) std::fprintf(stderr, "[wiiu-trace] %s (%u MB in use)\n", s, rac1::host_mem_mb())  // (the Wii U's bring-up: where the start stops)
 #else
 #define RAC1_WIIU_TRACE(s) ((void)0)
 #endif
-int main(int argc, char** argv) {
-    RAC1_WIIU_TRACE("main");
-#else
-int main(int argc, char** argv) {
 #endif
+int main(int argc, char** argv) {
+#if defined(__WIIU__)
+    RAC1_WIIU_TRACE("main");
+#endif
+    // (a crash: a report in a file and a message, no frozen fullscreen window: host_window.h)
+    bool played = !g_test_switches || g_debug_tools;  // (a player's window: not a test's run, nor a command's below)
+    for (int i = 1; i < argc; ++i) played = played && !rac1::save_cli::is_command(argv[i]) && std::strcmp(argv[i], "--setup") != 0 && std::strcmp(argv[i], "-s") != 0;
+    if (rac1::host_crash_start(played && std::getenv("RAC1_HEADLESS") == nullptr && std::getenv("RAC1_FRAMES") == nullptr)) return 0;
     g_argc = argc;  // (the restart: the game started again with these)
     g_argv = argv;
     // (Windows: the console's QuickEdit off - a click in the console window froze the game - and the timer at 1 ms;
@@ -3596,8 +3739,6 @@ int main(int argc, char** argv) {
     rac1::platform::process_begin();
     hi::set_game(hi::rac1_controls());
     std::atexit(rac1::platform::process_end);
-    // (a fatal error ends the process at once, its window out of the way: no frozen fullscreen window, host_window.h)
-    rac1::host_fatal_handlers_install();
     for (int i = 1; i < argc; ++i) {
         // the save converter (save_cli.h): run without the game, its status the process's
         if (rac1::save_cli::is_command(argv[i])) {
@@ -3609,6 +3750,9 @@ int main(int argc, char** argv) {
             return rac1::setup::run_setup(argc, argv);
         }
     }
+    // (started from another folder, as a double-click on the program does: its files are found all the same)
+    const bool quiet_start = std::getenv("RAC1_HEADLESS") != nullptr || std::getenv("RAC1_FRAMES") != nullptr;
+    if (played && !quiet_start) rac1::start_in_game_folder();
     rac1::ps2fpu::enter_ee_rounding();  // the EE's float rounding (toward zero) for everything the ports run
 #if defined(__WIIU__)
     RAC1_WIIU_TRACE("rounding");
@@ -3640,12 +3784,14 @@ int main(int argc, char** argv) {
     RAC1_WIIU_TRACE(have_disc ? "disc found" : disc_why.c_str());
 #endif
     if (!have_disc || !std::filesystem::exists(disc_boot_elf_path()) || !disc_has_level(level)) {
-        std::fprintf(stderr, "\nrac1-native: %s\n"
-                             "Run the setup again from the repository's root, with your disc image:\n"
-                             "  ./setup.sh --iso <path-to-your-iso>   (setup.cmd on Windows)\n"
-                             "and start the game from the repository's root.\n\n",
-                     have_disc ? ("the game's data is missing (" + rac1::io::asset_root() + "/).").c_str() : disc_why.c_str());
-        return 1;
+        return rac1::start_failed((have_disc ? "the game's data is missing (" + rac1::io::asset_root() + "/)." : disc_why) +
+#ifdef _WIN32
+                                      "\nRun setup.cmd in the game's folder again, with your disc image, then start the game with play.cmd.",
+#else
+                                      "\nRun the setup again from the repository's root, with your disc image:\n"
+                                      "  ./setup.sh --iso <path-to-your-iso>\nand start the game from the repository's root.",
+#endif
+                                  quiet_start);
     }
 #if defined(__WIIU__)
     // RAC1_NO_GRAPHICS=1: the game's update alone, no window, no GL / Vulkan context and nothing prepared or drawn, the
@@ -3669,6 +3815,11 @@ int main(int argc, char** argv) {
     int edit_port = 0;
     const bool edit = rac1::edit_mode::wanted(argc, argv, edit_port);
     if (edit && !rac1::edit_mode::start(edit_port)) return 1;
+#if !defined(__WIIU__)
+    // (how the player's last run ended, and this one noted from here: the question below. Not the editor's, which ends its game as it likes)
+    const rac::crash::LastRun last_run = played && !quiet_start && !edit ? rac::crash::last_run() : rac::crash::LastRun::kClosed;
+#endif
+    rac::crash::set(rac::crash::Field::kDisc, disc_boot_elf().c_str());
     // the game's own start (the boot module): by default in a window when no level is
     // asked for; RAC1_BOOT=0 / 1 decides
     bool boot = !headless && !level_asked;
@@ -3700,6 +3851,11 @@ int main(int argc, char** argv) {
     RAC1_WIIU_TRACE("init_memory");
 #endif
     init_memory();
+#if defined(__WIIU__)
+    // (rac-engine v0.1.29's Wii U backend took the memory above, 64 MB and its slack, for a custom level's session: no file kept in memory
+    // from then on, every level's sounds read from the card at their first use. The switch put back; nothing to do from the next engine on)
+    rac1::platform::memory_discard(nullptr, 0, 0);
+#endif
     rac1::session_start_tests();  // (testing: RAC1_SESSION_MEM, RAC1_SESSION_HEAP_TEST: game/enhance/session.h)
     rac1::mod_code_start();    // (the mods' plugins loaded: their errors in Options > Mods; none without a mod with code on)
     rac1::region_core_load();  // (another build's core, the PAL disc 2.00's: at the NTSC-U addresses the ports read; game/ovl/region_core.h)
@@ -3719,7 +3875,22 @@ int main(int argc, char** argv) {
         rac1::prof::set_gpu_api(&k_no_gpu);
     }
 #else
-    if (!glfwInit()) { std::fprintf(stderr, "rac1-native: GLFW init failed\n"); return 1; }
+    if (!glfwInit()) return rac1::start_failed("GLFW init failed", quiet_start);
+    if (!quiet_start || std::getenv("RAC1_SAFE_MODE") != nullptr) {
+        // the last run crashed: started normally or in safe mode, as the player answers (the engine's docs/crash-reports.md, "The next start")
+#if defined(__APPLE__)
+        constexpr const char* kSafeRenderer = "Metal";
+#else
+        constexpr const char* kSafeRenderer = "OpenGL";
+#endif
+        const rac::safe_start::Answer how = rac::safe_start::start("Ratchet & Clank", kSafeRenderer, last_run, load_controller_db);
+        if (how == rac::safe_start::Answer::kLeft) {  // (the question closed: no game)
+            glfwTerminate();
+            rac1::platform::process_end();
+            std::_Exit(0);
+        }
+        if (how == rac::safe_start::Answer::kSafe) rac1::graphics_set_safe_mode();
+    }
 #endif
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 6);
@@ -3784,31 +3955,19 @@ int main(int argc, char** argv) {
     const int env_fps_cap = std::getenv("RAC1_FPS_CAP") != nullptr ? std::atoi(std::getenv("RAC1_FPS_CAP")) : -1;
     GLFWwindow* window = nullptr;
     // Options > Graphics > Renderer (RAC1_RENDERER=vulkan): the Vulkan renderer (docs/vulkan.md), read once, here; OpenGL when
-    // Vulkan cannot start (no driver, no Vulkan 1.3, no device with what it needs, the build without its shaders) or when the
-    // last Vulkan run crashed in its start or lost its GPU (vk_safety.h: chosen by the row only). The reason in the log's
+    // Vulkan cannot start (no driver, no Vulkan 1.3, no device with what it needs, the build without its shaders) and in safe
+    // mode (above). The reason in the log's
     // "[renderer]" line (the launcher shows it) and in the Renderer row
     // (the row never chosen, `renderer auto`, the default: Vulkan in a window, OpenGL headless - the tests' renderer;
-    // RAC1_RENDERER=auto: the same path headless too, safety net included)
-    const char* renderer_env = std::getenv("RAC1_RENDERER");
+    // RAC1_RENDERER=auto: the same path headless too)
     const bool vk_auto = rac1::graphics_display().vulkan_auto;
 #if defined(__WIIU__)
     bool want_vk = !no_graphics && (rac1::graphics_display().vulkan || (vk_auto && !headless));
 #else
-    bool want_vk = rac1::graphics_display().vulkan || (vk_auto && !headless);
+    const bool want_vk = rac1::graphics_display().vulkan || (vk_auto && !headless);
 #endif
-    const bool vk_by_row = want_vk && (renderer_env == nullptr || vk_auto);
     rac1::RendererWhy renderer_why = rac1::RendererWhy::kNone;
     std::string renderer_text;
-    rac1::vk_safety::start(headless);
-    rac1::graphics_set_renderer_chosen_hook(rac1::vk_safety::cleared);
-    if (vk_by_row) {
-        const rac1::vk_safety::Marker m = rac1::vk_safety::found(&renderer_text);
-        if (m != rac1::vk_safety::Marker::kNone) {
-            want_vk = false;
-            renderer_why = m == rac1::vk_safety::Marker::kDeviceLost ? rac1::RendererWhy::kDeviceLost : rac1::RendererWhy::kStartFailed;
-            renderer_text += ". Options > Display > Renderer: choose it again to try it";
-        }
-    }
 #if defined(RAC1_HAVE_D3D12)
     // Options > Display > Renderer: DirectX 12, or RAC1_RENDERER=d3d12 (Windows): the Vulkan renderer's code on Direct3D 12 (the engine's docs/d3d12.md); Vulkan when it cannot start
     rac1::register_d3d12_shaders();  // (always: the Renderer row offers DirectX 12 only when the build has its shaders)
@@ -3818,7 +3977,6 @@ int main(int argc, char** argv) {
         glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
         window = glfwCreateWindow(win_w0, win_h0, "Ratchet & Clank - original runtime", fs_monitor, nullptr);
         const bool vsync0 = !headless && (env_vsync >= 0 ? env_vsync != 0 : rac1::graphics_display().vsync);
-        if (vk_by_row) rac1::vk_safety::starting();
         rac1::vk::set_gpu_choice(rac1::graphics_gpu_name(), rac1::graphics_gpu_uuid());  // (Options > Display > GPU; RAC1_GPU in vk::init)
         bool started = false;
 #if defined(RAC1_HAVE_D3D12)
@@ -3838,14 +3996,14 @@ int main(int argc, char** argv) {
         if (window != nullptr && (started || (rac1::vk::shaders::kAvailable ? rac1::vk::init(window, vsync0, headless)
                                                                              : rac1::vk::init_no_shaders()))) {
             if (!headless && fs_monitor == nullptr) host_window_on_monitor(window, rac1::graphics_display().monitor);
-            if (vk_by_row) rac1::vk::set_device_lost_hook(rac1::vk_safety::device_lost);
+            g_lost_ends = !headless;
+            rac1::vk::set_device_lost_hook(device_lost);
             if (vk_auto) std::printf("[renderer] auto: Vulkan (Options > Display > Renderer to choose)\n");
         } else {
 #if defined(__APPLE__)
             std::fprintf(stderr, "rac1-native: Metal could not start\n");  // (no OpenGL 4.6 on macOS)
             return 1;
 #endif
-            rac1::vk_safety::start_over();  // (vk::init's own checks: they fall back at every start)
             // (vk::InitFailure's kinds are RendererWhy's 1..6, in its order)
             static_assert(static_cast<int>(rac1::vk::InitFailure::kNoShaders) == static_cast<int>(rac1::RendererWhy::kNoShaders) &&
                           static_cast<int>(rac1::vk::InitFailure::kOther) == static_cast<int>(rac1::RendererWhy::kOther), "RendererWhy follows vk::InitFailure");
@@ -3859,8 +4017,24 @@ int main(int argc, char** argv) {
     }
     if (renderer_why != rac1::RendererWhy::kNone)
         std::fprintf(stderr, "[renderer] OpenGL instead of Vulkan: %s\n", renderer_text.empty() ? "Vulkan could not start" : renderer_text.c_str());
+#if !defined(__APPLE__)
+    if (rac1::graphics_safe_mode()) {
+        renderer_why = rac1::RendererWhy::kSafeMode;
+        std::printf("[renderer] OpenGL: safe mode, for this start\n");
+    }
+#endif
     rac1::graphics_set_renderer_running(window != nullptr, renderer_why);
     if (window != nullptr) rac1::graphics_set_gpu_running(rac1::vk::device_name(), true);  // (OpenGL: below, once its context is up)
+    if (window != nullptr) {  // (the crash report's)
+        rac::crash::set(rac::crash::Field::kGpu, rac1::vk::device_name().c_str());
+#if defined(__APPLE__)
+        rac::crash::set(rac::crash::Field::kRenderer, "Metal");
+#else
+        const bool d3d12 = rac1::vk::backend() == rac1::vk::Backend::kD3D12;
+        rac::crash::set(rac::crash::Field::kRenderer, d3d12 ? "Direct3D 12" : "Vulkan");
+        if (!d3d12) rac::crash::set_vulkan_device(rac1::vk::physical_device());
+#endif
+    }
 #if defined(__WIIU__)
     const bool gl_host = !no_graphics && window == nullptr;  // (the OpenGL renderer: the default)
 #else
@@ -3868,10 +4042,11 @@ int main(int argc, char** argv) {
 #endif
     if (gl_host) {
         window = glfwCreateWindow(win_w0, win_h0, "Ratchet & Clank - original runtime", fs_monitor, nullptr);
-        if (window == nullptr) { std::fprintf(stderr, "rac1-native: no OpenGL 4.6 window\n"); return 1; }
+        if (window == nullptr) return rac1::start_failed("no OpenGL 4.6 window: the graphics card or its driver does not have it. An update of the driver may help.", quiet_start);
         glfwMakeContextCurrent(window);
         if (!headless && fs_monitor == nullptr) host_window_on_monitor(window, rac1::graphics_display().monitor);
     }
+    glfwSetWindowCloseCallback(window, [](GLFWwindow*) { rac::crash::closing(); });  // (Alt+F4, the window's X: an end asked for, said at once)
     if (!headless) rac1::host_window_created(window);  // (not always on top: host_window.h)
     if (!headless) rac1::host_gpu_watch_start();  // (the GPU held by the system, in the log: host_gpu_watch.h)
     if (!headless) host_input_init(window);  // the controls: the controller database, the bindings
@@ -3888,10 +4063,15 @@ int main(int argc, char** argv) {
     if (gl_host) {
         if (headless) glfwSwapInterval(0);
         else host_apply_swap_interval(env_vsync >= 0 ? env_vsync != 0 : rac1::graphics_display().vsync, env_vsync >= 0 ? "start (RAC1_VSYNC)" : "start");
-        if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress))) { std::fprintf(stderr, "rac1-native: GL load failed\n"); return 1; }
-        if (!ShaderManager::get().init()) { std::fprintf(stderr, "rac1-native: shaders failed\n"); return 1; }
+        if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress))) return rac1::start_failed("GL load failed", quiet_start);
+        if (!ShaderManager::get().init()) return rac1::start_failed("shaders failed", quiet_start);
         rac1::gl_draws_init();  // (the driver in the log; the multi-draws' single-draw path, issue #113)
-        if (const GLubyte* gl_name = glGetString(GL_RENDERER); gl_name != nullptr) rac1::graphics_set_gpu_running(reinterpret_cast<const char*>(gl_name), false);
+        if (const GLubyte* gl_name = glGetString(GL_RENDERER); gl_name != nullptr) {
+            rac1::graphics_set_gpu_running(reinterpret_cast<const char*>(gl_name), false);
+            rac::crash::set(rac::crash::Field::kGpu, reinterpret_cast<const char*>(gl_name));
+        }
+        rac::crash::set(rac::crash::Field::kRenderer, "OpenGL");
+        if (const GLubyte* v = glGetString(GL_VERSION); v != nullptr) rac::crash::set(rac::crash::Field::kDriver, reinterpret_cast<const char*>(v));
     }
     sample_prof_start();  // (testing: RAC1_SAMPLE_PROF=<file>, see sample_prof.h)
 #if defined(__WIIU__)
@@ -3995,6 +4175,12 @@ int main(int argc, char** argv) {
 #endif
     }
     vu1::g_start_hook = [](vu1::Vu1& vu, uint32_t start, uint64_t hash, vu1::ProgramFn fn, const std::function<void(uint32_t)>& kick) -> bool {
+#if defined(__WIIU__)
+        if (mrp_chain_start_taken(&vu)) return true;  // (the chain reader made what it draws: ports/wiiu/game/wiiu_fx_direct.h)
+#endif
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+        if (mrp_chain_program_unneeded()) return true;
+#endif
         // the debug menu's layers on the VU emulation path (the MRP has its own): a hidden layer's program runs, its VU
         // state left as the game's, but kicks nothing to the GS replica
         if (!vu1_layer_shown(hash)) {
@@ -4185,9 +4371,8 @@ int main(int argc, char** argv) {
                 }
                 return true;
             })) {
-            std::fprintf(stderr, "rac1-native: cannot read the level from the disc (%s)\n",
-                         disc_source() == DiscSource::Image ? disc_path().c_str() : disc_files_dir());
-            return 1;
+            return rac1::start_failed(std::string("cannot read the level from the disc (") +
+                                          (disc_source() == DiscSource::Image ? disc_path().c_str() : disc_files_dir()) + ")", quiet_start);
         }
         std::printf("[orig] sound bank %08x\n", lwu(0x0015ed5c));
     }
@@ -4207,8 +4392,7 @@ int main(int argc, char** argv) {
 #endif
     if (boot) {  // the boot module: its own image, the ports relocated onto it
         if (!front_image_load()) {
-            std::fprintf(stderr, "rac1-native: cannot read the boot module from %s\n", disc_boot_elf_path().c_str());
-            return 1;
+            return rac1::start_failed("cannot read the boot module from " + std::string(disc_boot_elf_path()), quiet_start);
         }
         ovl_reloc_set_level(OVL_FRONT);
         coll_state_import();  // (the image's words of the collision's hit and hit list taken into their native state)
@@ -4371,6 +4555,26 @@ int main(int argc, char** argv) {
     // testing: RAC1_HERO_AT, between two game frames (the PC: the host frame's testing hooks; the Wii U: game_frames, its own
     // frame path not reaching those hooks)
     auto hero_at_step = [&]() {
+        // testing: RAC1_GIVE_ITEMS=<id>,.. at RAC1_GIVE_FRAME (60), RAC1_EQUIP=<id> ten frames after: the PC's hooks (below), the ids alone
+        static const char* give = std::getenv("RAC1_GIVE_ITEMS");
+        static const char* equip = std::getenv("RAC1_EQUIP");
+        static const uint64_t give_at = std::getenv("RAC1_GIVE_FRAME") != nullptr ? std::strtoull(std::getenv("RAC1_GIVE_FRAME"), nullptr, 10) : 60;
+        if ((give != nullptr || equip != nullptr) && !exiting && !ee_thread_suspended()) {
+            if (give != nullptr && frame >= give_at) {
+                for (const char* q = give; *q != 0;) {
+                    char* e = nullptr;
+                    const long id = std::strtol(q, &e, 0);
+                    if (e == q) break;
+                    devtools::item_give_quiet(static_cast<int32_t>(id), 0);
+                    q = *e == ',' ? e + 1 : e;
+                }
+                give = nullptr;
+            }
+            if (equip != nullptr && frame >= give_at + 10) {
+                hero_view().slot_requests[0] = static_cast<uint32_t>(std::strtol(equip, nullptr, 0));
+                equip = nullptr;
+            }
+        }
         // testing: RAC1_HERO_AT=<class>@<frame>[,dx,dy,dz]: at that game frame, in game mode 0,
         // the hero put by the game's own placement (0x216f90, as a respawn does) next to the first
         // moby of that class (its position + the offset, default 3 0 1), facing it. Only a place:
@@ -4417,6 +4621,16 @@ int main(int argc, char** argv) {
                 }
             }
         }
+        // testing: RAC1_WIIU_TOUR, places all over the level (wiiu_tour.h)
+        if (float at[4]; !exiting && !ee_thread_suspended() && lw(OV(0x0015f5c4)) == 0 && hero_view().respawn == 0 && hero_view().health != 0 && wiiu_tour_next(frame, at)) {
+            const uint32_t buf = ee_stack_alloc(0x20);
+            for (uint32_t k = 0; k < 3; ++k) swc1(buf + 4 * k, at[k]), sw(buf + 0x10 + 4 * k, 0);
+            swc1(buf + 0xc, 0.0f);
+            swc1(buf + 0x18, at[3]);
+            sw(buf + 0x1c, 0);
+            rac1::hero_place(buf, buf + 0x10, -1, 1);
+            ee_stack_free(0x20);
+        }
     };
 #endif
     // (testing, RAC1_REALTIME) the game's speed over the run, 60 = real time
@@ -4431,6 +4645,7 @@ int main(int argc, char** argv) {
                     static_cast<unsigned long long>(frame), static_cast<unsigned long long>(run_host_frames), secs, static_cast<double>(frame) / secs,
                     static_cast<double>(run_host_frames) / secs);
     };
+    double display_hz = 0.0, frame_period_ms = 0.0;  // (the display's refresh, looked at now and then; the host frames' slots, 0: none)
 #if defined(__WIIU__)
     while (running && (window == nullptr || !glfwWindowShouldClose(window))) {
         ++run_host_frames;
@@ -4441,6 +4656,13 @@ int main(int argc, char** argv) {
     while (running && !glfwWindowShouldClose(window)) {
         ++run_host_frames;
         rac1::prof::frame_mark();  // (the debug menu's profiler: the frame before ends, this one starts)
+        if (!headless) {  // V-Sync on: the display waited for before the events and the pad (input_wait.h). Not with the frame extrapolation: its presents have slots of their own
+            if (run_host_frames % 60 == 1) display_hz = host_refresh_hz(window);
+            const bool vsync = env_vsync >= 0 ? env_vsync != 0 : rac1::graphics_display().vsync;
+            int win_w = 0, win_h = 0;
+            glfwGetFramebufferSize(window, &win_w, &win_h);
+            presents.input_wait.before_input(vsync && !g_frame_extrap, display_hz, frame_period_ms, win_w, win_h);
+        }
         int prof_events = rac1::prof::begin(rac1::prof::kEvents);
         glfwPollEvents();
 #endif
@@ -4456,6 +4678,7 @@ int main(int argc, char** argv) {
                 } else {
                     std::printf("[restart] the game closes to start again\n");
                     g_restart_after_exit = true;
+                    rac::crash::closing();
                     glfwSetWindowShouldClose(window, GLFW_TRUE);
                 }
             }
@@ -4466,6 +4689,7 @@ int main(int argc, char** argv) {
             if (window != nullptr) glfwSetWindowShouldClose(window, GLFW_TRUE);
             else running = false;  // (no window: the Wii U)
 #else
+            rac::crash::closing();
             glfwSetWindowShouldClose(window, GLFW_TRUE);
 #endif
         }
@@ -4502,6 +4726,7 @@ int main(int argc, char** argv) {
                 rac1::graphics_host_window(cw, ch, is_fs);
             }
         }
+        double read_at = 0.0;  // when this host frame's pad was read (InputWait's clock)
         rac1::graphics_frame();
         rac1::update_check::poll();  // (the update check's answer, when it has come: to the main menu's notice)
         if (!headless) {
@@ -4512,6 +4737,7 @@ int main(int argc, char** argv) {
 #if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
             cursor_free = cursor_free || rac1::mp::page_wants_cursor();  // (the Multiplayer / pause / Vendor page: clickable)
 #endif
+            read_at = presents.input_wait.now();
             host_input_poll(window, cursor_free, g_remap.active());
             rac1::host_window_frame(window);  // (GLFW's fullscreen made it topmost again: an ordinary window, host_window.h)
         }
@@ -4581,8 +4807,10 @@ int main(int argc, char** argv) {
                 // the game never stops for it (a game frame not run would leave the IOP alone again)
                 static uint64_t alone_seen = 0;
                 const uint64_t alone_now = audio_out_alone_total();
-                if (game_speed == 1.0)  // (slowed by Game Speed the mirror plays alone between the vsyncs by design: nothing to take off)
-                    game_time = std::max(game_time - static_cast<double>(alone_now - alone_seen), std::min(game_time, 1.0));
+                // (slowed by Game Speed the mirror plays alone between the vsyncs by design: nothing to take off; faster, each of the
+                // mirror's frames is that much more than one of the game's)
+                if (game_speed >= 1.0)
+                    game_time = std::max(game_time - static_cast<double>(alone_now - alone_seen) * game_speed, std::min(game_time, 1.0));
 #if defined(__WIIU__)
                 {  // testing: RAC1_STALL_LOG: the frames the IOP's mirror played alone, and the game mode they were played in
                     static const double stall_log_ms = std::getenv("RAC1_STALL_LOG") != nullptr ? std::atof(std::getenv("RAC1_STALL_LOG")) : -1.0;
@@ -4611,6 +4839,20 @@ int main(int argc, char** argv) {
                     steps = max_steps;
                     game_time = std::min(game_time, 0.0);
                 }
+                // ((2026-12-26) RAC1_WIIU_STEP_WAIT, default 1) a host frame with no game frame due yet: the next one waited for here, as
+                // the PC does at the end of its host frame ("shows nothing new") - drawn at once, the picture shown twice was one the display
+                // could have had new, its drawing not beside an update. The host frames after a long one are shorter than 1/60 s now
+                // that the drawing starts without waiting for the display (RAC1_WIIU_SWAP_LATE). =0: as before
+                static const bool step_wait = std::getenv("RAC1_WIIU_STEP_WAIT") == nullptr || std::atoi(std::getenv("RAC1_WIIU_STEP_WAIT")) != 0;
+                if (step_wait && steps == 0 && speed > 0.05) {
+                    ++g_step_waits;
+                    std::this_thread::sleep_for(std::chrono::duration<double>(std::max(0.0, 0.5 - game_time) / (60.0 * speed) + 0.00002));
+                    const auto now1 = std::chrono::steady_clock::now();
+                    game_time += std::chrono::duration<double>(now1 - last).count() * 60.0 * speed;
+                    last = now1;
+                    steps = std::min(static_cast<int>(std::floor(game_time + 0.5)), 1);
+                    game_time -= steps;
+                }
 #else
                 steps = std::min(steps, 8);
 #endif
@@ -4631,8 +4873,34 @@ int main(int argc, char** argv) {
             iop_alone = false;
             game_time = 0.0;
         }
+#if defined(__WIIU__)
+        {  // testing: RAC1_WIIU_HOLD=<frame>:<host frames>[,...]: held so at that game frame, the same picture drawn again and again - its costs
+           // measured
+            static std::vector<std::pair<uint64_t, uint64_t>> holds = [] {
+                std::vector<std::pair<uint64_t, uint64_t>> v;
+                for (const char* e = std::getenv("RAC1_WIIU_HOLD"); e != nullptr && *e != 0;) {
+                    char* end = nullptr;
+                    const uint64_t at = std::strtoull(e, &end, 10), frames = *end == ':' ? std::strtoull(end + 1, &end, 10) : 60;
+                    v.emplace_back(at, frames);
+                    e = *end == ',' ? end + 1 : nullptr;
+                }
+                return v;
+            }();
+            for (auto& [at, left] : holds)
+                if (frame >= at && left != 0) {
+                    --left;
+                    if (left == 0) std::printf("[hold] frame %llu goes on\n", static_cast<unsigned long long>(frame));
+                    steps = 0;
+                    host_paused = true;
+                    iop_alone = false;
+                    game_time = 0.0;
+                    break;
+                }
+        }
+#endif
         audio_out_set_alone(iop_alone);
         audio_out_set_slowed(iop_alone && game_speed < 1.0);
+        g_fast_speed = iop_alone ? game_speed : 1.0;
         audio_out_watch();  // (the sound back after the device was unplugged, or was not there)
         g_last_steps_ms = 0.0;
         fprof.begin();
@@ -4647,6 +4915,7 @@ int main(int argc, char** argv) {
         // functions then use the state captured at its prepare (render_toggles.h g_draw_from_snapshot). Else (and for the frames not
         // pipelined: a movie, the boot's title, the full-screen menu, the level exit, the testing modes) prepare and draw in a row.
         struct FrameDraw {
+            double read_at = 0.0;  // when the pad of its game frame was read (HostPresents)
             int w = 0, h = 0, vx = 0, vy = 0, vw = 0, vh = 0;
             bool menu_mode = false, title = false, story = false, exiting = false;
             bool split_menu = false;  // (local split screen: a pause menu's frame, drawn for each view: g_split_menu_view)
@@ -4666,7 +4935,7 @@ int main(int argc, char** argv) {
             // a frame of the game a blocking loop renders and shows (EeVsyncFrame::Scene: the Vendor's screens before they
             // store its picture): drawn as a main loop's frame, its picture kept (g_scene_pic); `vendor_pic`: the screens draw over
             // the picture they stored (the GS's type-7 primitive drawn by g_scene_pic, the MRP's mobys left to the GS path)
-            bool scene = false, vendor_pic = false;
+            bool scene = false, vendor_pic = false, room_vendor = false;
             bool prev_chain = false;  // the chain walked is the frame before's (a frame that built none of its own)
             const std::vector<uint8_t>* movie_pic = nullptr;
             bool movie_hold = false;  // (free mode, F7 part 5: a movie that is another player's: this frame is a movie's in every way but the picture, the last world one kept)
@@ -4724,15 +4993,29 @@ int main(int argc, char** argv) {
 #ifdef RAC1_DEVTOOLS
         if (overlap && !headless && rac1::g_split_views >= 2) rac1::mp::players_pads_presample();
 #endif
+#if defined(__WIIU__)
+        bool chain_live = false;  // (the first update beside the chain's copy: mrp_chain_live_mode, a frame of the game's main loop alone)
+#endif
         auto game_frames = [&]() {
 #if defined(__WIIU__)
-            mrp_chain_wait_captured();  // ((2026-11-09) the workers' EE reads done before the update writes EE memory: at once, normally)
+            if (!chain_live) mrp_chain_wait_captured();  // ((2026-11-09) the workers' EE reads done before the update writes EE memory: at once, normally)
             rac1::mrp_world_wiiu_wait_ee();
 #endif
+            rac::crash::thread_start();  // (a stack overflow of the game thread reported too)
             rac1::snd989_rand_use_game();  // (the game's sound's random numbers: the game's sequence on whatever thread runs it)
             int prof_game = rac1::prof::begin(rac1::prof::kGameFrames);
             for (int k = 0; k < steps && running; ++k) {
+#if defined(__WIIU__)
+                if (k == 0 && mrp_chain_live_mode() == 2) mrp_chain_live_arm(game_frame, lw(0x0015ed84));  // (testing)
+                if (k != 0) mrp_chain_wait_captured();  // (the second update takes the chain's own buffer again)
+#endif
+#if defined(__WIIU__)
+                g_mrp_lod_frame_drawn = k == steps - 1 && !rac1::mp::room_menu_shown();  // (none under a room's own menu: the picture is the menu's)
+                static const bool s_last_step_only = rac1::g_draw_last_step_only;  // (as set at the start)
+                rac1::g_draw_last_step_only = s_last_step_only && !rac1::mp::players_draw_every_step();
+#else
                 g_mrp_lod_frame_drawn = k == steps - 1;  // (only the last game frame of the host frame is drawn)
+#endif
                 pad_packet(headless ? nullptr : window, game_frame, overlap ? k : -1);
     #ifdef RAC1_DEVTOOLS
                 if (!headless && dt::dev_menu_owns_input()) {
@@ -4747,6 +5030,9 @@ int main(int argc, char** argv) {
                 // (testing: online play, net_play.h: the frame held until every player's record for it is here; the
                 // packet then every machine's same)
                 if (!rac1::mp::net_game_frame(game_frame)) break;
+#if defined(__WIIU__)
+                rac1::mp::net_play_state_ran();
+#endif
     #endif
     #ifdef RAC1_DEVTOOLS
                 rac1::mp::players_pad(g_host_pad_packet);  // (testing: extra heroes, the menus of another player, multi-hero-n.md 12.19)
@@ -4764,13 +5050,26 @@ int main(int argc, char** argv) {
                    // before the update, for a frame the MRP will draw (not the title, the level exit, a movie, the debug diffs)
 #endif
                     int mw0 = 0, mh0 = 0;
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+                    // (on the Vendor's screens, game mode 5 once the picture is stored, only when the engine draws: the reader then knows the
+                    // filter their mobys' kicks leave, MrpChainInput::moby_filter; RAC1_VENDOR_MOBY_SKIP=0: not there either;
+#else
                     // (not on the Vendor's screens, game mode 5 once the picture is stored: their frames over it are drawn by the GS path;
+#endif
                     // in the level exit only in the loading screen's flight, which the MRP draws: s_mrp_skip_flight)
                     // In the flight only the skinning and the host's walk of its chain tags (parts 1 and 8): the sub-mesh fill and the
                     // texture slots are cheap there and write the flight's class data, kept as they were. The game state is then the
                     // same but for the bytes only the GS / VU1 path reads: the scratchpad and the frame's packets during the flight,
                     // and after it the packet ring's parts that the next level's own skipped mobys leave unwritten (the flight's
                     // skinned vertices before, older bytes now) - RAMHASH differs in those pages only.
+#ifdef RAC1_HAS_NATIVE_WORLD
+                    static const bool s_vendor_skip = native_world::ui_wanted() && mrp_chain_wanted() && std::getenv("RAC1_MRP_CHAIN_CHECK") == nullptr &&
+                                                      (std::getenv("RAC1_VENDOR_MOBY_SKIP") == nullptr || std::atoi(std::getenv("RAC1_VENDOR_MOBY_SKIP")) != 0);
+#else
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+                    static const bool s_vendor_skip = false;
+#endif
+#endif
                     const bool skip_exit = !exiting || (s_mrp_skip_flight && level_exit_loading_screen());
                     g_moby_mrp_skip_parts = exiting ? s_mrp_skip_parts & 9u : s_mrp_skip_parts;
 #if defined(__WIIU__)
@@ -4781,13 +5080,24 @@ int main(int argc, char** argv) {
 #endif
                     g_moby_mrp_skip = s_mrp_skip_mode != 0 && (mrp_moby_ready() || no_graphics_skip) && skip_boot && skip_exit && movie_hw_shown(mw0, mh0) == nullptr &&
                                       (lw(OV(0x0015f5c4)) != 5 || (lw(OV(0x001ca4c8)) == 0 && !ee_thread_suspended()));
+                    // ((2026-12-27) the Vendor's screens once their picture is stored: the game builds its mobys' GS work, but not their vertices, skinned for
+                    // VU1 programs this build does not have and read by nothing - 60 ms a frame, the Vendor's own model. RAC1_WIIU_VENDOR_SKIN=1: as before)
+                    static const bool vendor_skin = std::getenv("RAC1_WIIU_VENDOR_SKIN") != nullptr && std::atoi(std::getenv("RAC1_WIIU_VENDOR_SKIN")) != 0;
+                    if (!g_moby_mrp_skip && !vendor_skin && s_mrp_skip_mode == 1 && mrp_moby_ready() && skip_boot && !exiting && movie_hw_shown(mw0, mh0) == nullptr && vendor_picture_frame()) {
+                        g_moby_mrp_skip = true;
+                        g_moby_mrp_skip_parts = s_mrp_skip_parts & 1u;
+                    }
                     g_moby_mrp_skip_verify = g_moby_mrp_skip && s_mrp_skip_mode == 2;
                     // the MRP-only moby pass: with every skip on (the host's chain processing skipping the mobys' ranges)
                     g_moby_pass_mrp = s_moby_pass_mrp_mode != 0 && g_moby_mrp_skip && (g_moby_mrp_skip_parts & 0xf) == 0xf && !g_moby_mrp_skip_verify;
                     g_moby_pass_mrp_verify = g_moby_pass_mrp && s_moby_pass_mrp_mode == 2;
 #else
                     g_moby_mrp_skip = s_mrp_skip_mode != 0 && mrp_moby_ready() && !boot_active() && skip_exit && movie_hw_shown(mw0, mh0) == nullptr &&
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+                                      (lw(OV(0x0015f5c4)) != 5 || ((lw(OV(0x001ca4c8)) == 0 || s_vendor_skip) && !ee_thread_suspended()));
+#else
                                       (lw(OV(0x0015f5c4)) != 5 || (lw(OV(0x001ca4c8)) == 0 && !ee_thread_suspended()));
+#endif
                     g_moby_mrp_skip_verify = g_moby_mrp_skip && s_mrp_skip_mode == 2;
 #endif
                     // the MRP's drop shadows: the shadow pass's data captured on a frame the MRP draws (whatever the skipping; the boot's title loop too)
@@ -4806,6 +5116,11 @@ int main(int argc, char** argv) {
                     }
     #endif
                 mrp_scene_begin_frame();
+#if defined(__WIIU__)
+                // ((2026-12-26) the frame drawn is the last step's: with three steps a host frame the ranges the first one noted, in the same
+                // packet buffer, hid parts of the last one's 2D)
+                rac1::g_world_pass_ranges.clear();
+#endif
                 // A pause frame can reuse the DMA ring without running the moby pass.
                 // Its old upload range would then hide unrelated menu glyphs every
                 // other frame. Replayed chains have their own hash-checked skip memo.
@@ -4920,7 +5235,13 @@ int main(int argc, char** argv) {
                                             static_cast<unsigned long long>(flight_first));
                             flight_frames = 0;
                             exiting = false;
+#if defined(__WIIU__) && defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+                            rac1::mp::lobby_aside(true);
+#endif
                             running = level_enter(level_exit_files_read());
+#if defined(__WIIU__) && defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+                            rac1::mp::lobby_aside(false);
+#endif
                         }
                     } else if (boot_active() ? !boot_frame() : !overlay_frame()) {  // the main loop (or the boot's title loop) left (0x15f570): the level exit
 #if defined(__WIIU__)
@@ -4970,6 +5291,9 @@ int main(int argc, char** argv) {
                 mrp_scene_end_frame();
                 const bool game_frame_ended = !ee_thread_suspended();
                 if (game_frame_ended && k + 1 < steps) moby_skips_note_undrawn();  // (a game frame not drawn: the next may walk its chain)
+#if defined(__WIIU__)
+                if (k == 0 && mrp_chain_live_mode() == 2) mrp_chain_live_check();  // (testing)
+#endif
                 if (game_frame_ended) {  // the main loop's own vsync (overlay_frame's wait 0x122298)
                     vsync_passed();
                     hero_state_frame_end();  // (the hero's lent words taken back into its object: hero_state.h; RAC1_HERO=native only)
@@ -5003,6 +5327,7 @@ int main(int argc, char** argv) {
                     vs0 = g_vsyncs;
                 }
                 ++frame;
+                rac::crash::set_level(boot_active() ? -1 : lw(0x0015ed84));  // (0 at the title too, where no level is up)
                 rac1::progress::frame(lw(0x0015ed84), boot_active(), exiting);  // (the launcher's progress.json)
                 if (std::getenv("RAC1_CARD_LOG") != nullptr) {  // testing: the memory card's machines and screens as they change
                     uint32_t owned = 0;  // the items owned (0x13d4c0, 0x25 bytes) as a bit mask
@@ -5038,6 +5363,10 @@ int main(int argc, char** argv) {
                                 !ee_thread_suspended() ? "resumed: the caller went on, the game frame ended" : ee_thread_frame() == rac1::EeVsyncFrame::Held ? "suspended (held)" : "suspended (kicked)",
                                 lwu(OV(0x0015f3f8)), lw(OV(0x0015f5c4)));
                 was_suspended = ee_thread_suspended();
+    #if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+                rac1::g_session_steps = rac1::mp::net_play_stepping();
+                if (rac1::g_session_steps && !exiting && !ee_thread_suspended()) rac1::session_frame(frame);
+    #endif
                 if (ee_thread_suspended()) break;  // (a blocking loop's frame: shown before the game goes on, ADR 0012)
             }
             rac1::prof::end(prof_game);
@@ -5091,6 +5420,9 @@ int main(int argc, char** argv) {
                 rac1_wiiu_time(6, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tj).count());
 #endif
                 ++wiiu_overlapped;
+#if defined(__WIIU__)
+                chain_live = mrp_chain_live_mode() == 1;
+#endif
                 // (draw_reads_gs false: the drawing reads nothing of the GS's local memory - the 2D's textures decoded by the reader -, the
                 // update's GS transfers need not wait for it, game_thread::wait_draw)
                 rac1::game_thread::run_async(
@@ -5132,17 +5464,35 @@ int main(int argc, char** argv) {
             }
             if (!up) break;  // (the HOME menu's closing, the game asked to end: the game thread joined above)
         }
-        if (!steps_run) game_frames();
+        if (!steps_run) {
+#if defined(__WIIU__)
+            rac1::ctl::mark(rac1::ctl::kGt0);  // (in series, RAC1_WIIU_GAME_THREAD=0: the same zone of the timeline and of the counters, on this core)
+#endif
+            game_frames();
+#if defined(__WIIU__)
+            rac1::ctl::mark(rac1::ctl::kGt1);
+#endif
+        }
         if (no_graphics) {  // (nothing prepared nor drawn: the next game frame)
             fprof.end_frame();
             if (max_frames != 0 && frame >= max_frames) {
                 if (wiiu_overlapped != 0)
                     std::printf("[game-thread] %llu host frames ran their game frames on the game thread beside the drawing\n", static_cast<unsigned long long>(wiiu_overlapped));
+#if defined(__WIIU__)
+                std::printf("[game-thread] %llu host frames waited for a game frame to be due\n", static_cast<unsigned long long>(g_step_waits));
+#endif
                 rac1::game_thread::report();
                 break;
             }
 #if defined(__WIIU__)
-            const bool walk = walk_test || rac1_wiiu_picture();
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+            // (the host's state just taken, no game frame run on it yet: its frame packets' words name bytes that did not come with it - read as this
+            // frame's, 4 MB textures of nothing until the memory was over -; the picture on the screen stays)
+            const bool state_taken = rac1::mp::net_play_state_taken();
+#else
+            constexpr bool state_taken = false;
+#endif
+            const bool walk = walk_test || (rac1_wiiu_picture() && !state_taken);
 #else
             const bool walk = walk_test;
 #endif
@@ -5166,12 +5516,43 @@ int main(int argc, char** argv) {
                     if (lv != s_cache_level) {
                         if (s_cache_level != INT32_MIN) {
                             rac1::gs::memory_join();
+#if defined(__WIIU__)
+                            mrp_chain_memory_forget();
+#endif
                             const size_t decoded = rac1::gs::local_memory().clear_caches(), two_d = mrp_2d_clear_caches();
                             std::printf("[caches] level %d -> %d: dropped %zu decoded textures, %zu 2D textures\n", s_cache_level, lv, decoded, two_d);
                         }
                         s_cache_level = lv;
                     }
                 }
+#if defined(__WIIU__)
+                // (a room: this player's own pause menu, map or Vendor while the game goes on, room_menu.h: its updates here, the game's thread idle,
+                // on its own bytes; the frame is then made of its chain, and the world's bytes come back below, the picture noted. The skips as the
+                // same screen has them in single player)
+                bool room_menu = false;
+                if (rac1::mp::room_menu_ready() && !ee_thread_suspended() && !exiting && !boot_active()) {
+                    mrp_chain_join();
+                    rac1::mrp_world_wiiu_wait_ee();
+                    render_view_projection_undo();
+                    const bool vendor = rac1::mp::room_menu_vendor();
+                    g_moby_mrp_skip = s_mrp_skip_mode != 0 && mrp_moby_ready();
+                    g_moby_mrp_skip_parts = vendor ? s_mrp_skip_parts & 1u : s_mrp_skip_parts;
+                    g_moby_mrp_skip_verify = g_moby_pass_mrp_verify = false;
+                    g_moby_pass_mrp = s_moby_pass_mrp_mode != 0 && g_moby_mrp_skip && (g_moby_mrp_skip_parts & 0xf) == 0xf;
+                    g_split_shadows_on = false;
+                    g_mrp_lod_frame_drawn = true;
+                    mrp_shadows_begin_frame(false);
+                    mrp_scene_begin_frame();
+                    rac1::g_world_pass_ranges.clear();
+                    g_moby_upload_chain_first = g_moby_upload_chain_last = 0;
+                    rac1::mrpw::scene_begin_update();
+                    g_world_chain_forced = false;
+                    room_menu = rac1::mp::room_menu_frame();
+                    mrp_scene_end_frame();
+                    if (room_menu) g_mode_at_update = vendor ? 5 : 3;
+                }
+                if (!room_menu) rac1::mp::room_menu_world_video();  // (a scene of the world's over an open menu: its textures)
+#endif
                 const bool fade = ee_thread_suspended() && ee_thread_frame() != rac1::EeVsyncFrame::Scene;
                 const bool fade_held = fade && ee_thread_frame() == rac1::EeVsyncFrame::Held;
                 const uint32_t idx = lwu(OV(0x001611d0));
@@ -5189,7 +5570,7 @@ int main(int argc, char** argv) {
                 // Begin the moby frame before mrp_moby_ready() and mrp_chain_start() (matching chain_stage on PC) so that
                 // g_frame.active and g_level are updated before the chain worker on Core 0 reads mrp_moby_active().
                 mrp_chain_join();
-                rac1_wiiu_cycle();  // ((2026-10-30) the cores' timeline: the cycle before closed, this one's start - the chain's reader joined)
+                rac1_wiiu_cycle(g_mode_at_update);  // ((2026-10-30) the cores' timeline: the cycle before closed, this one's start - the chain's reader joined)
                 bool wiiu_world_prepared = false;  // (RAC1_WIIU_WORLD_FIRST: done after the sky's capture)
                 auto wiiu_world_first = [] {
                     static const bool on = std::getenv("RAC1_WIIU_WORLD_FIRST") == nullptr || std::atoi(std::getenv("RAC1_WIIU_WORLD_FIRST")) != 0;
@@ -5202,14 +5583,27 @@ int main(int argc, char** argv) {
                 };
                 const bool wiiu_title = boot_active();
                 const bool title_view = wiiu_title && mrp_title_view_swap_in();
+                mrp_world_wiiu_title(title_view);
                 const bool wiiu_flight = exiting && level_exit_loading_screen();
                 const bool wiiu_scene = ee_thread_suspended() && ee_thread_frame() == rac1::EeVsyncFrame::Scene;
                 int wiiu_mw = 0, wiiu_mh = 0;
                 const bool wiiu_movie = movie_hw_shown(wiiu_mw, wiiu_mh) != nullptr;
-                const bool wiiu_vendor_pic = !wiiu_title && !wiiu_scene && vendor_picture_frame();
-                const bool wiiu_menu_mode = lw(OV(0x0015f5c4)) == 3 && g_mode_at_update == 3;
-                mrp_moby_begin_frame((wiiu_title && !boot_in_title() && !wiiu_flight) || (exiting && !wiiu_flight) || wiiu_movie || fade || wiiu_vendor_pic,
+                // ((2026-12-26) the credits' too, as the PC's fd.vendor_pic: their slide sent whole into the frame every frame of game mode 7)
+                const bool wiiu_credits_pic = !wiiu_title && !wiiu_scene && credits_picture_frame() && g_mode_at_update == 7;
+                const bool wiiu_room_vendor = room_menu && rac1::mp::room_menu_vendor();  // (their closing frames too: no world's chain in that memory)
+                const bool wiiu_vendor_pic = (!wiiu_title && !wiiu_scene && vendor_picture_frame()) || wiiu_credits_pic || wiiu_room_vendor;
+                const bool wiiu_menu_mode = (lw(OV(0x0015f5c4)) == 3 && g_mode_at_update == 3) || (room_menu && !wiiu_room_vendor);
+                // ((2026-12-26) the Vendor's screens keep their mobys - the screens' frames, the weapon, the Vendor -: left out with the picture before)
+                mrp_moby_begin_frame((wiiu_title && !boot_in_title() && !wiiu_flight) || (exiting && !wiiu_flight) || wiiu_movie || fade || (wiiu_vendor_pic && replica),
                                      wiiu_menu_mode, wiiu_title && mrp_title_menu_drawn());
+                // (a frame of the game's main loop, whose drawing the next game frames may run beside: WiiuPend::plain)
+                const bool wiiu_plain = !room_menu && !replica && !fade && !ee_thread_suspended() && (!boot_active() || boot_in_title()) && !exiting && !wiiu_movie &&
+                                        !(lw(OV(0x0015f5c4)) == 3 && g_mode_at_update == 3) && !vendor_picture_frame() &&
+                                        !(credits_picture_frame() && g_mode_at_update == 7);
+                // ((2026-12-26) any other's: the next update only once it is drawn, its chain read where it lies - MrpChainInput::still; its
+                // update waits for the reading, game_frames. Not with the title's view put back below, a write. RAC1_WIIU_CHAIN_STILL=0: copied)
+                static const bool chain_still = std::getenv("RAC1_WIIU_CHAIN_STILL") == nullptr || std::atoi(std::getenv("RAC1_WIIU_CHAIN_STILL")) != 0;
+                const bool wiiu_still = chain_still && chain_async && !(wiiu_gt_on && wiiu_plain) && !title_view;
                 if (!fade_held && !already_kicked && start != 0 && end > start && !wiiu_movie) {
 #else
                 if (!fade_held && !already_kicked && start != 0 && end > start) {
@@ -5225,6 +5619,11 @@ int main(int argc, char** argv) {
                         rac1::gs::Gs::SkipRange r;
                         if (mrp_shadows_chain(r.first, r.last)) skips.push_back(std::move(r));
                     }
+#if defined(__WIIU__)
+                    if (!prev_chain && g_moby_mrp_skip && (g_moby_mrp_skip_parts & 9) == 1 && !g_moby_mrp_skip_verify) {
+                        moby_skips_note(start, end, nullptr);  // (the Vendor's screens': their ranges marked below, noted for the chain walked again)
+                    } else
+#endif
                     if (!prev_chain && g_moby_mrp_skip && (g_moby_mrp_skip_parts & 8) && !g_moby_mrp_skip_verify) {
                         moby_skips_note(start, end, &skips);
                     } else if (g_moby_skips_memo.start == start && g_moby_skips_memo.end == end && !g_moby_skips_memo.ranges.empty() &&
@@ -5264,6 +5663,7 @@ int main(int argc, char** argv) {
                             ci.skips.push_back(MrpChainInput::Skip{r.first, r.last, static_cast<uint32_t>(r.mscals.size()), r.host_3d, r.moby, true});
                         ci.regs_tag = world_first;
 #if defined(__WIIU__)
+                        ci.still = wiiu_still;
                         if (!prev_chain && !wiiu_menu_mode) {
                             if (auto layers = render_view_layers(); !layers.empty()) ci.layers = std::move(layers);
                             if (const auto notes = render_view_hud_notes(); !notes.empty()) {
@@ -5271,9 +5671,26 @@ int main(int argc, char** argv) {
                                 for (const HudNote& n : notes) ci.hud.push_back({n.first, n.last, n.side});
                             }
                         }
-                        if (wiiu_vendor_pic)
+                        if (wiiu_vendor_pic) {
+                            const bool bare = g_moby_mrp_skip && (g_moby_mrp_skip_parts & 1) != 0 && !g_moby_mrp_skip_verify;  // (no vertices in their chains)
                             for (MrpChainInput::Skip& s : ci.skips)
-                                if (s.moby) s.dry = false;
+                                if (s.moby) {
+                                    s.dry = false;
+                                    s.bare = bare;
+                                }
+                            // ((2026-12-26) as the PC's chain stage: the game builds these mobys' GS work, their ranges mark where the MRP's go in
+                            // the chain's order - after the picture put back - and their kicks' filter, which the panels' 2D takes)
+                            if (!prev_chain && mrp_moby_active() && (!g_moby_mrp_skip || (g_moby_mrp_skip_parts & 8) == 0))
+                                for (const MrpMoby& m : mrp_scene().mobys)
+                                    if (m.chain_end > m.chain_begin)
+                                        ci.skips.push_back(MrpChainInput::Skip{m.chain_begin, m.chain_end - 1, 0, m.rt ? m.moby : 0u, true, false, bare});
+                            // ((2026-12-26) the picture its screens stored and put back: a type-7 primitive at its place in the 2D, as on the PC)
+                            const uint32_t fr = lwu(0x0013cf20);
+                            ci.scr_bp = (fr & 0x1ff) * 32;
+                            ci.scr_bw = (fr >> 16) & 0x3f;
+                            ci.scr_h = lhu(0x001518d2);
+                            ci.scr_read = wiiu_credits_pic;  // (the credits' slide is the game's own picture: read from where it was sent)
+                        }
                         // (the MRP sky, mrp_world_sky.inc: its range walked in EE memory before the reader starts - their VU1 programs never
                         // run at once -, for mrp_world_wiiu_prepare)
                         mrp_chain_join();  // (the frame before's reading - waited for by the start anyway: not the sky's time)
@@ -5295,7 +5712,8 @@ int main(int argc, char** argv) {
                             }
                         }
                         const auto ts = std::chrono::steady_clock::now();
-                        mrp_world_wiiu_sky_capture(!prev_chain && !fade);
+                        // (a room's own menu, map or Vendor: the sky is the world's, whose update ran before them, and would hide the picture kept under them)
+                        mrp_world_wiiu_sky_capture(!prev_chain && !fade && !room_menu);
                         const auto tc0 = std::chrono::steady_clock::now();
                         rac1_wiiu_time(3, std::chrono::duration<double, std::milli>(tc0 - ts).count());
                         // ((2026-11-03) RAC1_WIIU_WORLD_FIRST, default 1: the world's prepare here, right after the sky's capture it reads -
@@ -5381,30 +5799,49 @@ int main(int argc, char** argv) {
                     rac1_wiiu_time(2, std::chrono::duration<double, std::milli>(tm1 - tm0).count());
                     if (mrp_moby_active()) mrp_moby_prepare(&mgv);
                     // ((2026-11-09) the EE reads the workers make on their cores meanwhile - the chain's copy, the world's prepare's
-                    // reads -: done before anything here or the game's update can write EE memory)
-                    mrp_chain_wait_captured();
-                    rac1::mrp_world_wiiu_wait_ee();
+                    // reads -: done before anything here or the game's update can write EE memory.
+                    // ((2026-12-26) not waited for here when the next host frame runs a plain update beside this frame's drawing: the game
+                    // stood still for the copy up to 1.7 ms a host frame, and near 60 updates a second each of them is worth ten - a host
+                    // frame is the time the game stands still / (1 - an update's time / 16.7). The world's reads are waited for on the game's
+                    // thread as it starts; the copy by the game's flip and by a second update: game_frames. The title's view put back
+                    // below is a write)
+                    if (!(wiiu_gt_on && wiiu_plain && !title_view && mrp_chain_live_mode() == 1)) {
+                        if (!wiiu_still) mrp_chain_wait_captured();
+                        rac1::mrp_world_wiiu_wait_ee();
+                    }
                     rac1::ctl::mark(rac1::ctl::kPrepEnd);
                     rac1_wiiu_time(1, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tm1).count());
                 }
                 const int screen_fbp = static_cast<int>(lwu(0x0013cf20) & 0x1ff);
+                // ((2026-12-26) what is under a frame with no world of its own, wiiu_gfx.cpp's Back: a fade over the picture shown, the pause menu
+                // over the frame it opened on, the Vendor's screens over the one they stored - their Scene frame, kept when drawn)
+                const int back = wiiu_movie ? 0 : fade ? 3 : wiiu_title ? 0 : wiiu_menu_mode ? 1 : wiiu_vendor_pic ? 2 : wiiu_scene ? 4 : 0;
+                // (the menu's render targets: the pages from the z buffer's up, as the PC's Viewport::rt_min_fbp - one nothing samples, an empty slot's
+                // item, is no picture on the screen either)
+                const int menu_fbp = wiiu_menu_mode ? static_cast<int>((lwu(0x0015ee88) & 0x003fffffu) >> 13) : -1;
                 rac1_wiiu_picture_frame(replica ? &gs : nullptr, static_cast<float>(lhu(0x001518d0)), static_cast<float>(lhu(0x001518d2)), screen_fbp, fade ? screen_fbp : -1,
-                                        game_frame);
+                                        game_frame, back, menu_fbp, mrp_moby_active() && !wiiu_movie && !fade && !wiiu_menu_mode && !wiiu_title);
                 if (title_view) {
                     mrp_title_view_swap_out();
+                }
+                if (room_menu) {  // (its chain read, its mobys taken: the world's bytes back for the update beside its drawing)
+                    render_view_projection_undo();
+                    rac1::mp::room_menu_frame_end();
                 }
 #endif
                 if (wiiu_gt_on) {  // (the game thread's switch: the frame drawn by the next host frame, beside its game frames - wiiu_pend)
                     int mw = 0, mh = 0;
                     wiiu_pend.on = true;
                     wiiu_pend.plain = !replica && !fade && !ee_thread_suspended() && (!boot_active() || boot_in_title()) && !exiting && movie_hw_shown(mw, mh) == nullptr &&
-                                      !(lw(OV(0x0015f5c4)) == 3 && g_mode_at_update == 3) && !vendor_picture_frame();
+                                      !(lw(OV(0x0015f5c4)) == 3 && g_mode_at_update == 3) && !vendor_picture_frame() &&
+                                      !(credits_picture_frame() && g_mode_at_update == 7);
                     wiiu_pend.level = lw(0x0015ed84);
                 }
             }
             if (!wiiu_pend.on) {
 #if defined(__WIIU__)
-                if (!rac1_wiiu_frame()) break;  // (the HOME menu's closing)
+                if (state_taken) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                else if (!rac1_wiiu_frame()) break;  // (the HOME menu's closing)
 #endif
             }
             if (realtime_test && steps == 0) std::this_thread::sleep_for(std::chrono::milliseconds(1));  // (ahead of the clock: no busy loop)
@@ -5501,12 +5938,13 @@ int main(int argc, char** argv) {
             // testing: RAC1_SESSION_TWIN (the open engine's twin run: game/enhance/twin.h)
             if (!exiting && !ee_thread_suspended()) {
                 rac1::twin_frame(frame);
-                rac1::session_frame(frame);  // (a session's unloads and tests: nothing unless a session's memory is on)
+                if (!rac1::g_session_steps) rac1::session_frame(frame);  // (a session's unloads and tests: nothing unless a session's memory is on)
                 rac1::world_probe_frame(frame);  // (testing: RAC1_COLL_PROBE, the collision probed on a grid)
                 rac1::lvd::registry_verify_frame(frame);  // (debugging: RAC1_LD_VERIFY, the native level registries against the EE tables)
             }
         };
         auto prepare = [&](FrameDraw& fd, bool snapshot) {
+            fd.read_at = read_at;
             RAC1_PROF_ZONE(kPrepare);
             {  // a level change: the textures decoded for the old level forgotten (the chain's walk and the drawing idle here)
                 static int32_t s_cache_level = INT32_MIN;
@@ -5564,8 +6002,12 @@ int main(int argc, char** argv) {
             render_view_rect(fd.w, fd.h, fd.vx, fd.vy, fd.vw, fd.vh);
             if (fd.w > 0 && fd.h > 0) {  // (the menus' mouse: where the frame is in the window)
                 const float iw = 1.0f / static_cast<float>(fd.w), ih = 1.0f / static_cast<float>(fd.h);
-                rac1::menu_pointer::view(static_cast<float>(fd.vx) * iw, static_cast<float>(fd.vy) * ih, static_cast<float>(fd.vw) * iw,
-                                         static_cast<float>(fd.vh) * ih, 1.0f / g_view_widen, static_cast<float>(lw(0x0013e504)));
+                float at[4] = {static_cast<float>(fd.vx) * iw, static_cast<float>(fd.vy) * ih, static_cast<float>(fd.vw) * iw, static_cast<float>(fd.vh) * ih};
+                float xscale = 1.0f / g_view_widen;
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+                rac1::mp::page_place(at, xscale);  // (beside the players' tiles)
+#endif
+                rac1::menu_pointer::view(at[0], at[1], at[2], at[3], xscale, static_cast<float>(lw(0x0013e504)));
             }
             render_view_projection(fd.w, fd.h);  // the debug menu's fov / widescreen on the game's projection
             // the full-screen menu (mode 3) draws no world: its background is the frame captured
@@ -5575,7 +6017,7 @@ int main(int argc, char** argv) {
             // in is the gameplay frame's chain: drawn as one, not as a menu frame - that was a frame of partial pictures)
             fd.menu_mode = lw(OV(0x0015f5c4)) == 3 && g_mode_at_update == 3;
 #if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
-            fd.menu_mode = fd.menu_mode || rac1::mp::room_menu_in();  // (its closing frame too: its memory has no world's chain)
+            fd.menu_mode = fd.menu_mode || (rac1::mp::room_menu_in() && !rac1::mp::room_vendor_in());  // (its closing frame too: its memory has no world's chain)
 #endif
             fd.movie_pic = movie_hw_shown(fd.mw, fd.mh);
             // (free mode, F7 part 5, docs/multiplayer-modes.md 15.17: a movie that belongs to another player of the room is not shown
@@ -5600,6 +6042,10 @@ int main(int argc, char** argv) {
             fd.fade_held = fd.fade && ee_thread_frame() == rac1::EeVsyncFrame::Held;
             // (the credits' slides too: the whole picture sent into the frame each frame, 0x1fc558; from their first own frame on)
             fd.vendor_pic = !fd.title && !fd.scene && (vendor_picture_frame() || (credits_picture_frame() && g_mode_at_update == 7));
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+            fd.room_vendor = rac1::mp::room_vendor_in();
+            fd.vendor_pic = fd.vendor_pic || fd.room_vendor;
+#endif
             const bool fade = fd.fade;
             const bool menu_mode = fd.menu_mode, title = fd.title;
             const std::vector<uint8_t>* movie_pic = fd.movie_pic;
@@ -5657,6 +6103,9 @@ int main(int argc, char** argv) {
                     // the MRP draws the mobys: their chain tags (UNPACK vertex data, DIRECT fade state) and the texture uploads
                     // 0x2555c0 built for the GS path are walked but not processed; the VU1's double buffer flips as before
                     moby_skips_note(start, end, &skips);  // (noted for the next frame, which may walk this chain again)
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+                    ci.moby_filter = fd.vendor_pic;
+#endif
                     if (std::getenv("RAC1_SKIP_DBG")) { std::fprintf(stderr, "[skipdbg] frame %llu chain %08x..%08x ranges:", static_cast<unsigned long long>(frame), start, end); for (auto& r : skips) { std::fprintf(stderr, " %08x-%08x(%zu:", r.first, r.last, r.mscals.size()); for (auto m : r.mscals) std::fprintf(stderr, "%x,", m); std::fprintf(stderr, ")"); } std::fprintf(stderr, "\n"); }
                 } else if (chain_runs && g_moby_skips_memo.start == start && g_moby_skips_memo.end == end && !g_moby_skips_memo.ranges.empty() &&
 #if defined(__WIIU__)
@@ -5837,6 +6286,9 @@ int main(int argc, char** argv) {
                 // (the boot's title scene too, once its level is loaded (the title loop), its main menu (game mode 3) included: the boot module draws its scene under it)
                 // (not on the Vendor's screens' frames that put their stored picture back: no world pass runs on them, and the passes
                 // noted last are an older frame's - their ranges skipped the screens' own packets at those addresses, issue #47 / #48)
+#ifdef RAC1_HAS_NATIVE_WORLD
+                native_world::g_frame = frame;
+#endif
                 mrp_world_begin_frame_async(movie_pic == nullptr && (fd.flight || ((title ? boot_in_title() : !menu_mode) && !exiting)) && !fade &&
                                                 !fd.vendor_pic && ce > cs,
                                             cs, ce);
@@ -5877,6 +6329,11 @@ int main(int argc, char** argv) {
             // the mobys the game draws into a render target (the menus' item models, 0x24ff08): the MRP draws them into it
             if (mrp_moby_active()) fd.gv.host_3d = [](const rac1::gs::Primitive& p, int tw, int th, bool) { mrp_moby_draw_target(p.fx_id, p.st.xyoffset, p.st.zbuf, tw, th); };
             if (fd.vendor_pic) fd.gv.screen_picture = [](const rac1::gs::TexImage& img, const rac1::gs::Viewport& vp) { g_scene_pic.draw(img, vp); };  // (the fade's black sprite over the render buffer, not shown)
+            // (a player's own Vendor online: the world's picture of this host frame behind, not one the game stored)
+            if (fd.room_vendor && last_shown.valid() && last_shown.w == w && last_shown.h == h) {
+                g_room_vendor_bg = &last_shown;
+                fd.gv.screen_picture = [](const rac1::gs::TexImage&, const rac1::gs::Viewport&) { ScenePicture::put_whole(*g_room_vendor_bg); };
+            }
             // the game's projected 3D over the window (its projection widened), but in the menu:
             // there the game draws with the menu's own 4:3 view (0x276368)
             // (with the MRP world the 3D is drawn wider than the game projected its own 3D during the update - the 4:3
@@ -6110,6 +6567,7 @@ int main(int argc, char** argv) {
             }
         };
         auto draw = [&](FrameDraw& fd) {
+            presents.read_at = fd.read_at;
             RAC1_PROF_ZONE(kDraw);
             w = fd.w;
             h = fd.h;
@@ -6202,6 +6660,7 @@ int main(int argc, char** argv) {
                         RAC1_PROF_ZONE(kMobyLists);
                         if (mrp_moby_active()) mrp_moby_prepare(&fd.gv);  // (the modern lighting: the mobys cast too)
                     }
+                    mrp_waves_frame(fd.frame);  // (Reactive Water: nothing unless asked)
                     mrp_lighting_shadow_pass();
                     {
                         RAC1_PROF_ZONE(kWorld);
@@ -6350,6 +6809,10 @@ int main(int argc, char** argv) {
                     mrp_fx_draw_surfaces(cf, w, h, &sv, pre_moby);
                 }
                 if (world_3d && g_ambient_particles > 0) mrp_particles_draw(fd.frame);  // (our ambient particles: nothing unless asked)
+                if (world_3d && rac1::graphics_fxaa()) {  // (Options > Display > Anti-Aliasing: on the 3D's own pixels, before the effects and the 2D)
+                    RAC1_PROF_ZONE(kFxaa);
+                    mrp_fxaa_pass(g_scaled_scene.on ? g_scaled_scene.scaled(gv) : gv);
+                }
                 if (g_scaled_scene.on) {  // the scaled 3D on the window; the effects and the 2D drawn over it at the window's resolution
                     RAC1_PROF_ZONE(kScaleResolve);
                     g_scaled_scene.end(w, h);
@@ -6447,6 +6910,9 @@ int main(int argc, char** argv) {
                 bool lazy = lazy_on && rac1::vk::is_active() && last_shown.valid() && last_shown.w == w && last_shown.h == h;
 #ifdef RAC1_DEVTOOLS
                 lazy = lazy && !(menu_imgui && dt::dev_menu_drawing());  // (drawn over the frame after this point)
+#ifdef RAC1_NET_LOBBY
+                lazy = lazy && !rac1::mp::screens_beside();  // (put in a part of the window after this point)
+#endif
 #endif
                 if (lazy) {
                     g_lazy_shown.pending = true;
@@ -6553,7 +7019,7 @@ int main(int argc, char** argv) {
 #ifdef RAC1_DEVTOOLS
             if (!headless && dt::dev_settings().speed != 1.0f) extrap_k = 1;
 #endif
-            if (game_speed < 1.0) extrap_k = 1;
+            if (game_speed != 1.0) extrap_k = 1;
         }
         {  // (Vulkan: the frames' GPU times and, in a window, the present feedback while extrapolating; FIFO when asked)
             static bool timing = false;
@@ -6768,7 +7234,6 @@ int main(int argc, char** argv) {
                 rac1::vk::take_present_times(shown);
                 X.shown(shown);
             }
-            if (rac1::vk::is_active()) rac1::vk_safety::frame_shown();
             X.report(false);
         };
         // the pipelined frame of the last host frame: drawn now, after this host frame's game frames (its scene built meanwhile)
@@ -7156,6 +7621,9 @@ int main(int argc, char** argv) {
             mrp_world_report();
             mrp_lod_report();
             mrp_fx_report();
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+            mrp_2d_report();
+#endif
             mrp_reflect_report();
             rac1::ps2fpu::raw_report();
             rac1::ovl_code_memo_report();
@@ -7203,11 +7671,12 @@ int main(int argc, char** argv) {
             // that ran no game frame"), and without a slot the presents came at the end of each frame's variable work (the
             // jitter HostPacer removes: 3 or 5 refreshes of a 240 Hz display for one game frame)
             static const bool pace_game = std::getenv("RAC1_PACE_GAME") == nullptr || std::atoi(std::getenv("RAC1_PACE_GAME")) != 0;
-            // (slowed by Game Speed: at the slower rate, one host frame a game frame, evenly spaced)
+            // (with Game Speed: at its rate, one host frame a game frame, evenly spaced; faster than the cap, some host frames run two)
             if (pace_game && !game_held && speed >= 1.0) pace_hz = cap > 0 ? std::min(pace_hz, 60.0 * speed * game_speed) : 60.0 * speed * game_speed;
             static const bool wayland = glfwGetPlatform() == GLFW_PLATFORM_WAYLAND;
             if (pace_hz <= 0.0 && vsync && wayland) pace_hz = host_refresh_hz(window);  // (no swap interval there: the display's rate; the game held, cap Unlimited)
         }
+        frame_period_ms = pace_hz > 0.0 ? 1000.0 / pace_hz : 0.0;
         {
             RAC1_PROF_ZONE(kPacing);
             // (a headless run paced only when RAC1_FPS_CAP asks: testing the audio at 60 fps; RAC1_REALTIME with RAC1_FPS_CAP=0: as a window with the cap Unlimited)
@@ -7217,7 +7686,6 @@ int main(int argc, char** argv) {
             RAC1_PROF_ZONE(kPresent);
             presents.swap(window);
         }
-        if (rac1::vk::is_active()) rac1::vk_safety::frame_shown();  // (the start marker gone after 600: vk_safety.h)
         fprof.mark(8);
         fprof.end_frame();
         if (!headless && pacer.legacy) {
@@ -7233,11 +7701,11 @@ int main(int argc, char** argv) {
             }
         }
     }
+    rac::crash::closing();
     pace_report();
     rac1::host_gpu_watch_stop();
     g_extrap.report(true);
     sample_prof_stop();
-    rac1::vk_safety::start_over();  // (closed normally: not a crash of the start)
     rac1::prof::shutdown();
     fprof.report();
     if (fprof.on && !pacer.legacy)
@@ -7254,6 +7722,9 @@ int main(int argc, char** argv) {
         g_split_done.vk_reset();
         g_scene_pic.vk_reset();
         movie_picture.vk_reset();
+#ifdef RAC1_HAS_NATIVE_WORLD
+        rac1::native_world::shutdown();
+#endif
         rac1::vk::shutdown();
     }
     rac1::rumble::shutdown();

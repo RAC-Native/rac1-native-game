@@ -16,9 +16,17 @@
 #include <runtime/gs/gs_types.h>
 
 #include <cstddef>
+#if defined(__WIIU__)
+#include <vector>
+#endif
 
 namespace rac1 {
 
+#if defined(__WIIU__)
+// The sharp form of a font's sheet (256 x 128 texels, as the GS has them) made now, for a picture `scale` times the GS's: 36 ms there, too
+// long for the frame that first writes with it. False: no font's sheet
+bool mrp_2d_font_ahead(std::vector<uint32_t>&& sheet, int scale);
+#endif
 // orig: (host) the primitives [from, to) of `f` that are not the effects' (mrp_fx draws those) over the current frame: the game's
 // fb_w x fb_h frame onto the viewport `vp` of the win_w x win_h window; with `depth`, the Z-tested ones against the host's depth
 // buffer (window depth = a + b Z)
@@ -27,6 +35,10 @@ void mrp_2d_draw(const MrpChainFrame& f, int win_w, int win_h, float fb_w, float
 // orig: (host) the 2D's GPU textures and render targets forgotten (a level change; the GPU idle for them: Vulkan's are destroyed
 // when the frames using them are done). Returns the textures' count before.
 size_t mrp_2d_clear_caches();
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+// orig: (host) (testing) a run's end: RAC1_2D_CENSUS, RAC1_NATIVE_UI
+void mrp_2d_report();
+#endif
 
 }  // namespace rac1
 

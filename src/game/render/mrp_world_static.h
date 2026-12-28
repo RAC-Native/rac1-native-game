@@ -64,6 +64,9 @@ void resident_colours_touch(bool shrub, uint32_t index);
 // a new source or too many notes: the whole table) and their changes queued; the notes cleared (`drop`: only cleared - the whole table
 // was just compared)
 void resident_colours_update_touched(ResidentColours& rc, const ColourSource& src, bool drop);
+// orig: (host) the ties (`shrub`: the shrubs) noted since then, left as they are, for another reader of the colours (the engine's world,
+// src/native/world_adapter.h); nullptr: too many notes, any may have changed
+const std::vector<uint32_t>* resident_colours_touched(bool shrub);
 // orig: (host) the Wii U port (2026-10-28): what the host's culling drew in the last prepared frame, for that relighting - the passes
 // relight only their visible entries (their lists come from the culling), so world_relight relights only these, a frame late. Kind 0
 // tfrag (the EE table's index), 1 tie, 2 shrub. Cleared and marked by the Wii U's prepare; a kind never marked since the last clear

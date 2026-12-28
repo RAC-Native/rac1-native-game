@@ -1,5 +1,8 @@
 // See mrp_2d.h.
 #include <game/render/mrp_2d.h>
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+#include <game/render/mrp_moby_renderer.h>
+#endif
 #include <ui/atlas.h>
 #include <game/render/texture_mods.h>
 #if defined(__WIIU__)
@@ -11,6 +14,9 @@
 #include <runtime/gs/gs_blend.h>
 #include <runtime/vk/vk_context.h>
 #include <runtime/vk/vk_shaders.h>
+#ifdef RAC1_HAS_NATIVE_WORLD
+#include <native/world_adapter.h>
+#endif
 
 #include <glad/glad.h>
 
@@ -438,6 +444,45 @@ int rt_scale_for(const Viewport& v, float fb_h) {
     }();
     if (s_env != 0) return s_env;
     return std::clamp(static_cast<int>(std::ceil(static_cast<float>(v.h) / std::max(fb_h, 1.0f) - 1.0f / 64.0f)), 1, 8);
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+}
+
+// RAC1_2D_CENSUS=1 (testing): the states the 2D's primitives are drawn with, each with how many and the call it was first seen in;
+// "3D": one a VU1 program kicked, or tested against the scene's depth (what a producer's range left to the 2D)
+struct Census {
+    struct Seen {
+        uint64_t count = 0, calls = 0, last = 0, first = 0;
+        uint64_t tex0 = 0;
+    };
+    std::map<std::string, Seen> states;
+    uint64_t calls = 0, dropped = 0, pictures = 0, host_3d = 0;
+    void add(const Primitive& p, const Key& k, bool layer, bool full) {
+        char s[256];
+        std::snprintf(s, sizeof s, "%s%s%s%s%s%s%s alpha %llx%s tfx %d tcc %d test %d/%d/%d/%d mask %08x z %d/%d/%d mips %d filter %d wrap %d%d hud %d%s%s from %x",
+                      p.vu ? "3D " : k.ztest && !k.to_rt ? "Z " : "2D ", p.type == 1 ? "line" : p.type == 3 ? "triangle" : "sprite", k.to_rt ? " into a target" : "", k.tex.rt >= 0 ? " of a target" : "",
+                      k.scr != 0 ? " of the screen" : "", k.dt != 0 ? " by the screen's alpha" : "", k.tme != 0 ? " textured" : "", static_cast<unsigned long long>(k.alpha), k.blend ? "" : " (off)",
+                      k.tme != 0 ? k.tfx : -1, k.tme != 0 ? k.tcc : -1, k.ate, k.ate != 0 ? k.atst : -1, k.ate != 0 ? k.aref : -1, k.ate != 0 ? k.afail : -1, k.fbmsk, k.ztest ? 1 : 0, k.ztst, k.zwrite ? 1 : 0, k.mip_n,
+                      k.lin, k.wrap_s, k.wrap_t, static_cast<int>(p.hud), layer ? " layer" : "", full ? " full" : "", p.vu ? p.vu_start : 0u);
+        Seen& e = states[s];
+        if (e.count++ == 0) e.first = calls, e.tex0 = p.st.tex0;
+        if (e.last != calls) e.last = calls, ++e.calls;
+    }
+    void print() const {
+        std::printf("[2d census] %llu calls, %zu states, %llu pictures, %llu of the host's 3D; at most %llu 3D primitives of no producer in a frame, not drawn\n", static_cast<unsigned long long>(calls), states.size(),
+                    static_cast<unsigned long long>(pictures), static_cast<unsigned long long>(host_3d), static_cast<unsigned long long>(dropped));
+        for (const auto& [s, e] : states)
+            std::printf("[2d census] %9llu in %6llu calls from %6llu: %s (tex0 %016llx)\n", static_cast<unsigned long long>(e.count), static_cast<unsigned long long>(e.calls),
+                        static_cast<unsigned long long>(e.first), s.c_str(), static_cast<unsigned long long>(e.tex0));
+        std::fflush(stdout);
+    }
+};
+Census* census() {
+    static Census* const c = [] {
+        if (std::getenv("RAC1_2D_CENSUS") == nullptr) return static_cast<Census*>(nullptr);
+        return new Census;
+    }();
+    return c;
+#endif
 }
 
 #if defined(__WIIU__)
@@ -449,21 +494,47 @@ std::shared_ptr<const texture_mods::Image> mod_texture(const TexImage* img);
 
 struct FontPage {
     std::shared_ptr<const TexImage> source, atlas;
+#if defined(__WIIU__)
+    int scale = 0;  // (the GamePad's picture has another)
+#endif
 };
 std::vector<std::unique_ptr<FontPage>> font_pages;
 const std::shared_ptr<const TexImage>* font_page(const std::shared_ptr<const TexImage>& source, int scale) {
     if (!source || source->w != 256 || source->h != 128 || !ui_atlas::enabled()) return nullptr;
+#if defined(__WIIU__)
+    auto same = [scale](const FontPage& f) { return f.scale == scale; };
+#else
+#if defined(__WIIU__)
+    auto same = [](const FontPage&) { return true; };
+#endif
+#endif
     for (auto& f : font_pages)
+#if defined(__WIIU__)
+        if (f->source == source && same(*f)) return f->atlas ? &f->atlas : nullptr;
+#else
         if (f->source == source) return f->atlas ? &f->atlas : nullptr;
+#endif
     if (!ui_atlas::font_sheet(source->px)) return nullptr;
     for (auto& f : font_pages)
+#if defined(__WIIU__)
+        if (f->source->px == source->px && same(*f)) {
+#else
         if (f->source->px == source->px) {
+#endif
             f->source = source;
             return f->atlas ? &f->atlas : nullptr;
         }
+#if defined(__WIIU__)
+    // (kept over the level changes, whose sheets are the same: a sheet's sharp form is 36 ms here; the oldest left for a ninth)
+    if (font_pages.size() >= 8) font_pages.erase(font_pages.begin());
+#else
     if (font_pages.size() >= 8) return nullptr;
+#endif
     auto& page = font_pages.emplace_back(std::make_unique<FontPage>());
     page->source = source;
+#if defined(__WIIU__)
+    page->scale = scale;
+#endif
     if (mod_texture(source.get())) return nullptr; // explicit texture replacements win
     auto image = std::make_shared<TexImage>();
     static uint64_t id = ui_atlas::host_id + 2;
@@ -518,7 +589,9 @@ void build(const MrpChainFrame& f, int win_w, int win_h, float FB_W, float FB_H,
     static int last_density = 0;
     const int density = std::clamp((v.h + 359) / 360, 2, 8);
     if (last_density != density) {
+#if !defined(__WIIU__)
         font_pages.clear();
+#endif
         last_density = density;
     }
     const std::vector<Primitive>& prims = f.prims;
@@ -681,6 +754,9 @@ void build(const MrpChainFrame& f, int win_w, int win_h, float FB_W, float FB_H,
             verts = {mk(p.v[0]), mk(p.v[1])};
         }
         const std::shared_ptr<const TexImage>* letters = nullptr;
+#if defined(__WIIU__)
+        bool glyph_cell = false;
+#endif
         // (the modern view, Viewport::sprite_clamp) a font glyph's bilinear sampling kept inside its own cell of the font's texture
         // (issue #76): a 16 x 16 or 24 x 16 texel cell at whole texels, drawn as a sprite or as a triangle whose texture coordinates
         // follow x and y apart; scaled up, its outer half texel no longer blends in the neighbouring glyphs' edges
@@ -712,6 +788,9 @@ void build(const MrpChainFrame& f, int win_w, int win_h, float FB_W, float FB_H,
             const float cw = s1 - s0, ch = t1 - t0;
             rect = rect && whole(s0) && whole(t0) && std::abs(ch - 16.0f) < 1.0f / 32.0f &&
                    (std::abs(cw - 16.0f) < 1.0f / 32.0f || std::abs(cw - 24.0f) < 1.0f / 32.0f);
+#if defined(__WIIU__)
+            glyph_cell = rect;
+#endif
             if (rect) {  // the clamp at the centres of the cell's outer texels
                 if (!from_rt) letters = font_page(p.tex, density);
                 const float inset = letters ? .5f * 256 / (*letters)->w : .5f;
@@ -888,6 +967,9 @@ void build(const MrpChainFrame& f, int win_w, int win_h, float FB_W, float FB_H,
             k.sc[2] = sx1 - sx0;
             k.sc[3] = static_cast<int>(static_cast<float>(y1 - y0 + 1) * sy);
         }
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+        if (Census* c = census()) c->add(p, k, p.layer, full_span);
+#endif
         const bool alone = scr_tex || date;  // (the screen copy it reads is of this primitive's box)
         if (alone || !have || !(k == cur) || out.items.empty() || out.items.back().kind != Item::kDraw) {
             Item it;
@@ -1501,6 +1583,9 @@ void vk_shutdown() {
     g_vk_layout = VK_NULL_HANDLE;
     if (g_vk_set_layout != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(vk::device(), g_vk_set_layout, nullptr);
     g_vk_set_layout = VK_NULL_HANDLE;
+#ifdef RAC1_HAS_NATIVE_WORLD
+    native_world::ui_panels_gone();
+#endif
     if (g_vk_vs != VK_NULL_HANDLE) vkDestroyShaderModule(vk::device(), g_vk_vs, nullptr);
     if (g_vk_fs != VK_NULL_HANDLE) vkDestroyShaderModule(vk::device(), g_vk_fs, nullptr);
     g_vk_vs = g_vk_fs = VK_NULL_HANDLE;
@@ -1680,6 +1765,87 @@ void vk_rt_depth(VkRt& r) {
     vk::transition_image(vk::cmd(), r.depth, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
 }
 
+#ifdef RAC1_HAS_NATIVE_WORLD
+// orig: (host) what a call's draws read of an alpha the engine does not keep: the pictures (by their number), the frame's (-1)
+std::set<int> alphas_read(const Built& b) {
+    std::set<int> s;
+    for (const Item& it : b.items) {
+        const Key& k = it.key;
+        if (it.kind != Item::kDraw) continue;
+        const uint32_t how = static_cast<uint32_t>(k.alpha & 0xff);
+        const bool cuts = k.ate != 0 && k.atst != 1 && (k.afail == 0 || k.afail == 2);
+        if (k.tme != 0 && k.tex.rt >= 0 && k.tcc != 0 && ((k.blend && (how >> 4) != 6) || cuts)) s.insert(k.tex.rt);
+        if (k.dt != 0 || (k.blend && (how >> 4 & 3) == 1)) s.insert(k.to_rt ? static_cast<int>(k.want) : -1);
+    }
+    return s;
+}
+// A run as the engine's interface takes it, its points after `points` (none: it changes nothing); what it lacks, or null
+const char* engine_run(const Built& b, const Item& it, const std::set<int>& alphas, native_world::UiRun& r, std::vector<native_world::UiPoint>& points) {
+    const Key& k = it.key;
+    if (it.kind != Item::kDraw) return it.kind == Item::kPicture ? "the frame's picture put back (known by the GS's memory)" : "objects in a panel";
+    const int target = k.to_rt ? static_cast<int>(k.want) : -1;
+    if (target >= 0 && alphas.contains(target)) return "into a panel whose alpha is read";
+    const VkRt* panel = nullptr;
+    if (k.tme != 0 && k.tex.rt >= 0) {
+        const auto at = g_vk_rt.find(static_cast<uint32_t>(k.tex.rt));
+        if (k.tex.rt == target || at == g_vk_rt.end() || at->second.color.image == VK_NULL_HANDLE) return "a panel that is not there";
+        if (alphas.contains(k.tex.rt)) return "a panel and its alpha";
+        panel = &at->second;
+    }
+    if (it.alone) return "by what is behind";
+    if (k.ztest && k.ztst == 0) return "another depth test";
+    const bool writes_depth = k.ztest && k.zwrite, cuts = k.ate != 0 && k.atst != 1;
+    if (writes_depth && cuts && k.afail == 2) return "the depth of what is not drawn";
+    if (cuts && k.atst != 5 && k.atst != 6 && (writes_depth || k.afail == 0 || k.afail == 2)) return "another alpha test";
+    if (k.lines) return "lines";
+    if (k.tme != 0 && k.mip_n > 0) return "a texture with levels";
+    if (k.tme != 0 && k.tfx > 1) return "a highlight";
+    if (k.fge != 0) return "fog";
+    if ((k.fbmsk & 0xffffffu) != 0) return "some of the colours alone";
+    const uint32_t how = static_cast<uint32_t>(k.alpha & 0xff);
+    const bool nothing = k.blend && how == 0x4a;  // (what is there stays: its alpha alone is another)
+    if (nothing && alphas.contains(target)) return "the alpha alone";
+    if (k.blend && how != 0x42 && how != 0x44 && how != 0x48 && how != 0x62 && how != 0x64 && how != 0x68 && !nothing) return "another blend";
+    r.first = static_cast<uint32_t>(points.size());
+    if (nothing && !writes_depth) return nullptr;
+    if (k.tme != 0 && panel == nullptr && (k.tex.img == nullptr || k.tex.img->w <= 0 || k.tex.img->h <= 0)) return "no texture";
+    if (cuts && (k.atst == 5 || k.atst == 6)) {  // (a test that fails may still write the colour)
+        const float cut = (static_cast<float>(k.aref) + (k.atst == 6 ? 0.5f : -0.125f)) / 128.0f;
+        (k.afail == 0 || k.afail == 2 ? r.cut : r.depth_cut) = cut;
+    }
+    if (nothing) r.opacity = 0;
+    else if (k.blend && (how >> 4) == 6) r.opacity = static_cast<float>(k.alpha >> 32 & 0xff) / 128.0f;
+    r.count = it.count;
+    for (int i = 0; i < 4; ++i) r.scissor[i] = k.sc[i] * (target >= 0 ? g_rt_s : 1);  // (a panel's: in the game's pixels)
+    r.narrow = k.sx, r.blends = k.blend, r.alpha = nothing ? 0x48 : how;
+    r.tests_depth = k.ztest && k.ztst != 1, r.writes_depth = writes_depth, r.nearer_alone = k.ztst == 3;
+    r.texture_alpha = k.tcc != 0, r.plain = k.tme != 0 && k.tfx == 1;
+    if (k.tme != 0) {
+        r.linear = k.lin != 0, r.repeat_u = k.wrap_s != 0, r.repeat_v = k.wrap_t != 0;
+        if (panel != nullptr) r.panel = panel->color.image, r.w = static_cast<uint32_t>(panel->w * panel->s), r.h = static_cast<uint32_t>(panel->h * panel->s), r.texture_alpha = false;
+        else r.texture = k.tex.img->id, r.w = static_cast<uint32_t>(k.tex.img->w), r.h = static_cast<uint32_t>(k.tex.img->h), r.texels = &k.tex.img->px;
+    }
+    for (uint32_t i = it.first; i < it.first + it.count; ++i) {
+        const V& v = b.verts[i];
+        const float q = b.verts[it.first + (i - it.first) / 3 * 3].q;
+        if (k.tme != 0 && v.q != q && !(v.q / q > 0)) {
+            points.resize(r.first);
+            return "behind the eye";
+        }
+        native_world::UiPoint p;
+        const bool has = k.tme != 0;  // (with no texture its place in one is whatever was left there, not even a number)
+        p.over = !has || v.q == q ? 1.0f : v.q / q;  // (text and panels are flat)
+        p.at[0] = v.x, p.at[1] = v.y, p.depth = v.d, p.uv[0] = has ? v.s / v.q : 0, p.uv[1] = has ? v.t / v.q : 0;
+        p.cell[0] = v.c0, p.cell[1] = v.c1, p.cell[2] = v.c2, p.cell[3] = v.c3;
+        const auto byte = [](float c, float unit) { return static_cast<uint32_t>(std::lround(std::clamp(c, 0.0f, 1.0f) * unit)); };
+        const float unit = k.tme != 0 ? 255.0f : 128.0f;  // (with no texture 255 is all of it)
+        p.rgba = byte(v.r, unit) | byte(v.g, unit) << 8 | byte(v.b, unit) << 16 | (r.plain && r.texture_alpha ? 0x80u : byte(v.a, 255.0f)) << 24;
+        points.push_back(p);
+    }
+    return nullptr;
+}
+#endif
+
 // orig: (host)
 void vk_submit(const Built& b, int win_w, int win_h, float FB_W, float FB_H, const Viewport& v) {
     vk_init();
@@ -1720,7 +1886,47 @@ void vk_submit(const Built& b, int win_w, int win_h, float FB_W, float FB_H, con
         vbuf = vk::alloc_ring(bytes, 16);
         std::memcpy(vbuf.ptr, b.verts.data(), bytes);
     }
+#ifdef RAC1_HAS_NATIVE_WORLD
+    bool engine = native_world::ui_wanted();
+    size_t engine_to = 0;  // (the items before it are drawn)
+    const std::set<int> alphas = engine ? alphas_read(b) : std::set<int>{};
+    std::vector<native_world::UiPoint> points;
+    std::vector<native_world::UiRun> runs;
+#endif
     for (const Item& it : b.items) {
+#ifdef RAC1_HAS_NATIVE_WORLD
+        const size_t at = static_cast<size_t>(&it - b.items.data());
+        if (at < engine_to) continue;
+        if (engine) {  // (as many as follow one another)
+            points.clear(), runs.clear();
+            const char* lacks = nullptr;
+            size_t to = at;
+            for (; to < b.items.size(); ++to) {
+                const Item& next = b.items[to];
+                if (next.kind == Item::kDraw && (next.key.to_rt != it.key.to_rt || (it.key.to_rt && (next.key.want != it.key.want || next.rt_w != it.rt_w || next.rt_h != it.rt_h)))) break;  // (into another)
+                native_world::UiRun r;
+                if ((lacks = engine_run(b, next, alphas, r, points)) != nullptr) break;
+                if (r.count != 0) runs.push_back(r);
+            }
+            if (to == at) {
+                if (it.kind != Item::kHost3d) native_world::ui_refused(lacks, std::max(it.count / 3, 1u));  // (the models: draw_panel_moby says)
+            } else {
+                bind_target(-1, false);
+                if (it.key.to_rt) {
+                    VkRt& r = vk_rt(static_cast<uint32_t>(it.key.want), it.rt_w, it.rt_h);
+                    if (std::any_of(runs.begin(), runs.end(), [](const native_world::UiRun& u) { return u.tests_depth || u.writes_depth; })) vk_rt_depth(r);
+                    bind_target(it.key.want, false);
+                    engine = native_world::draw_ui(points, runs, static_cast<float>(r.w), static_cast<float>(r.h), 0, 0, r.w * r.s, r.h * r.s, true);
+                } else {
+                    engine = native_world::draw_ui(points, runs, FB_W, FB_H, v.x, v.y, v.w, v.h);
+                }
+                if (engine) {
+                    engine_to = to;
+                    continue;
+                }
+            }
+        }
+#endif
         if (it.kind == Item::kPicture) {
             bind_target(-1, false);
             vk::set_scissor(false);
@@ -1735,7 +1941,11 @@ void vk_submit(const Built& b, int win_w, int win_h, float FB_W, float FB_H, con
             vk::set_viewport(0, 0, r.w * r.s, r.h * r.s);
             vk::set_scissor(false);
             if (it.host_first) vk::clear_attachments(false, nullptr, true, 1.0f, false, 0);
+#ifdef RAC1_HAS_NATIVE_WORLD
+            g_mrp_moby_target_engine = native_world::ui_wanted() && !alphas.contains(it.key.want) ? r.s : 0;
+#endif
             v.host_3d(*it.p, r.w, r.h, it.host_first);
+            g_mrp_moby_target_engine = 0;
             continue;
         }
         const Key& k = it.key;
@@ -2478,6 +2688,9 @@ void vk_shutdown() {
     g_vk_layout = VK_NULL_HANDLE;
     if (g_vk_set_layout != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(vk::device(), g_vk_set_layout, nullptr);
     g_vk_set_layout = VK_NULL_HANDLE;
+#ifdef RAC1_HAS_NATIVE_WORLD
+    native_world::ui_panels_gone();
+#endif
     if (g_vk_vs != VK_NULL_HANDLE) vkDestroyShaderModule(vk::device(), g_vk_vs, nullptr);
     if (g_vk_fs != VK_NULL_HANDLE) vkDestroyShaderModule(vk::device(), g_vk_fs, nullptr);
     g_vk_vs = g_vk_fs = VK_NULL_HANDLE;
@@ -2657,6 +2870,86 @@ void vk_rt_depth(VkRt& r) {
     vk::transition_image(vk::cmd(), r.depth, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
 }
 
+#ifdef RAC1_HAS_NATIVE_WORLD
+// orig: (host) what a call's draws read of an alpha the engine does not keep: the pictures (by their number), the frame's (-1)
+std::set<int> alphas_read(const Built& b) {
+    std::set<int> s;
+    for (const Item& it : b.items) {
+        const Key& k = it.key;
+        if (it.kind != Item::kDraw) continue;
+        const uint32_t how = static_cast<uint32_t>(k.alpha & 0xff);
+        const bool cuts = k.ate != 0 && k.atst != 1 && (k.afail == 0 || k.afail == 2);
+        if (k.tme != 0 && k.tex.rt >= 0 && k.tcc != 0 && ((k.blend && (how >> 4) != 6) || cuts)) s.insert(k.tex.rt);
+        if (k.dt != 0 || (k.blend && (how >> 4 & 3) == 1)) s.insert(k.to_rt ? static_cast<int>(k.want) : -1);
+    }
+    return s;
+}
+// A run as the engine's interface takes it, its points after `points` (none: it changes nothing); what it lacks, or null
+const char* engine_run(const Built& b, const Item& it, const std::set<int>& alphas, native_world::UiRun& r, std::vector<native_world::UiPoint>& points) {
+    const Key& k = it.key;
+    if (it.kind != Item::kDraw) return it.kind == Item::kPicture ? "the frame's picture put back (known by the GS's memory)" : "objects in a panel";
+    const int target = k.to_rt ? static_cast<int>(k.want) : -1;
+    if (target >= 0 && alphas.contains(target)) return "into a panel whose alpha is read";
+    const VkRt* panel = nullptr;
+    if (k.tme != 0 && k.tex.rt >= 0) {
+        const auto at = g_vk_rt.find(static_cast<uint32_t>(k.tex.rt));
+        if (k.tex.rt == target || at == g_vk_rt.end() || at->second.color.image == VK_NULL_HANDLE) return "a panel that is not there";
+        if (alphas.contains(k.tex.rt)) return "a panel and its alpha";
+        panel = &at->second;
+    }
+    if (it.alone) return "by what is behind";
+    if (k.ztest && k.ztst == 0) return "another depth test";
+    const bool writes_depth = k.ztest && k.zwrite, cuts = k.ate != 0 && k.atst != 1;
+    if (writes_depth && cuts && k.afail == 2) return "the depth of what is not drawn";
+    if (cuts && k.atst != 5 && k.atst != 6 && (writes_depth || k.afail == 0 || k.afail == 2)) return "another alpha test";
+    if (k.lines) return "lines";
+    if (k.tme != 0 && k.mip_n > 0) return "a texture with levels";
+    if (k.tme != 0 && k.tfx > 1) return "a highlight";
+    if (k.fge != 0) return "fog";
+    if ((k.fbmsk & 0xffffffu) != 0) return "some of the colours alone";
+    const uint32_t how = static_cast<uint32_t>(k.alpha & 0xff);
+    const bool nothing = k.blend && how == 0x4a;  // (what is there stays: its alpha alone is another)
+    if (nothing && alphas.contains(target)) return "the alpha alone";
+    if (k.blend && how != 0x42 && how != 0x44 && how != 0x48 && how != 0x62 && how != 0x64 && how != 0x68 && !nothing) return "another blend";
+    r.first = static_cast<uint32_t>(points.size());
+    if (nothing && !writes_depth) return nullptr;
+    if (k.tme != 0 && panel == nullptr && (k.tex.img == nullptr || k.tex.img->w <= 0 || k.tex.img->h <= 0)) return "no texture";
+    if (cuts && (k.atst == 5 || k.atst == 6)) {  // (a test that fails may still write the colour)
+        const float cut = (static_cast<float>(k.aref) + (k.atst == 6 ? 0.5f : -0.125f)) / 128.0f;
+        (k.afail == 0 || k.afail == 2 ? r.cut : r.depth_cut) = cut;
+    }
+    if (nothing) r.opacity = 0;
+    else if (k.blend && (how >> 4) == 6) r.opacity = static_cast<float>(k.alpha >> 32 & 0xff) / 128.0f;
+    r.count = it.count;
+    for (int i = 0; i < 4; ++i) r.scissor[i] = k.sc[i] * (target >= 0 ? g_rt_s : 1);  // (a panel's: in the game's pixels)
+    r.narrow = k.sx, r.blends = k.blend, r.alpha = nothing ? 0x48 : how;
+    r.tests_depth = k.ztest && k.ztst != 1, r.writes_depth = writes_depth, r.nearer_alone = k.ztst == 3;
+    r.texture_alpha = k.tcc != 0, r.plain = k.tme != 0 && k.tfx == 1;
+    if (k.tme != 0) {
+        r.linear = k.lin != 0, r.repeat_u = k.wrap_s != 0, r.repeat_v = k.wrap_t != 0;
+        if (panel != nullptr) r.panel = panel->color.image, r.w = static_cast<uint32_t>(panel->w * panel->s), r.h = static_cast<uint32_t>(panel->h * panel->s), r.texture_alpha = false;
+        else r.texture = k.tex.img->id, r.w = static_cast<uint32_t>(k.tex.img->w), r.h = static_cast<uint32_t>(k.tex.img->h), r.texels = &k.tex.img->px;
+    }
+    for (uint32_t i = it.first; i < it.first + it.count; ++i) {
+        const V& v = b.verts[i];
+        const float q = b.verts[it.first + (i - it.first) / 3 * 3].q;
+        if (k.tme != 0 && v.q != q && !(v.q / q > 0)) {
+            points.resize(r.first);
+            return "behind the eye";
+        }
+        native_world::UiPoint p;
+        const bool has = k.tme != 0;  // (with no texture its place in one is whatever was left there, not even a number)
+        p.over = !has || v.q == q ? 1.0f : v.q / q;  // (text and panels are flat)
+        p.at[0] = v.x, p.at[1] = v.y, p.depth = v.d, p.uv[0] = has ? v.s / v.q : 0, p.uv[1] = has ? v.t / v.q : 0;
+        p.cell[0] = v.c0, p.cell[1] = v.c1, p.cell[2] = v.c2, p.cell[3] = v.c3;
+        const auto byte = [](float c, float unit) { return static_cast<uint32_t>(std::lround(std::clamp(c, 0.0f, 1.0f) * unit)); };
+        const float unit = k.tme != 0 ? 255.0f : 128.0f;  // (with no texture 255 is all of it)
+        p.rgba = byte(v.r, unit) | byte(v.g, unit) << 8 | byte(v.b, unit) << 16 | (r.plain && r.texture_alpha ? 0x80u : byte(v.a, 255.0f)) << 24;
+        points.push_back(p);
+    }
+    return nullptr;
+}
+#endif
 // orig: (host)
 void vk_submit(const Built& b, int win_w, int win_h, float FB_W, float FB_H, const Viewport& v) {
     vk_init();
@@ -2697,7 +2990,47 @@ void vk_submit(const Built& b, int win_w, int win_h, float FB_W, float FB_H, con
         vbuf = vk::alloc_ring(bytes, 16);
         std::memcpy(vbuf.ptr, b.verts.data(), bytes);
     }
+#ifdef RAC1_HAS_NATIVE_WORLD
+    bool engine = native_world::ui_wanted();
+    size_t engine_to = 0;  // (the items before it are drawn)
+    const std::set<int> alphas = engine ? alphas_read(b) : std::set<int>{};
+    std::vector<native_world::UiPoint> points;
+    std::vector<native_world::UiRun> runs;
+#endif
     for (const Item& it : b.items) {
+#ifdef RAC1_HAS_NATIVE_WORLD
+        const size_t at = static_cast<size_t>(&it - b.items.data());
+        if (at < engine_to) continue;
+        if (engine) {  // (as many as follow one another)
+            points.clear(), runs.clear();
+            const char* lacks = nullptr;
+            size_t to = at;
+            for (; to < b.items.size(); ++to) {
+                const Item& next = b.items[to];
+                if (next.kind == Item::kDraw && (next.key.to_rt != it.key.to_rt || (it.key.to_rt && (next.key.want != it.key.want || next.rt_w != it.rt_w || next.rt_h != it.rt_h)))) break;  // (into another)
+                native_world::UiRun r;
+                if ((lacks = engine_run(b, next, alphas, r, points)) != nullptr) break;
+                if (r.count != 0) runs.push_back(r);
+            }
+            if (to == at) {
+                if (it.kind != Item::kHost3d) native_world::ui_refused(lacks, std::max(it.count / 3, 1u));  // (the models: draw_panel_moby says)
+            } else {
+                bind_target(-1, false);
+                if (it.key.to_rt) {
+                    VkRt& r = vk_rt(static_cast<uint32_t>(it.key.want), it.rt_w, it.rt_h);
+                    if (std::any_of(runs.begin(), runs.end(), [](const native_world::UiRun& u) { return u.tests_depth || u.writes_depth; })) vk_rt_depth(r);
+                    bind_target(it.key.want, false);
+                    engine = native_world::draw_ui(points, runs, static_cast<float>(r.w), static_cast<float>(r.h), 0, 0, r.w * r.s, r.h * r.s, true);
+                } else {
+                    engine = native_world::draw_ui(points, runs, FB_W, FB_H, v.x, v.y, v.w, v.h);
+                }
+                if (engine) {
+                    engine_to = to;
+                    continue;
+                }
+            }
+        }
+#endif
         if (it.kind == Item::kPicture) {
             bind_target(-1, false);
             vk::set_scissor(false);
@@ -2712,7 +3045,13 @@ void vk_submit(const Built& b, int win_w, int win_h, float FB_W, float FB_H, con
             vk::set_viewport(0, 0, r.w * r.s, r.h * r.s);
             vk::set_scissor(false);
             if (it.host_first) vk::clear_attachments(false, nullptr, true, 1.0f, false, 0);
+#ifdef RAC1_HAS_NATIVE_WORLD
+            g_mrp_moby_target_engine = native_world::ui_wanted() && !alphas.contains(it.key.want) ? r.s : 0;
+#endif
             v.host_3d(*it.p, r.w, r.h, it.host_first);
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+            g_mrp_moby_target_engine = 0;
+#endif
             continue;
         }
         const Key& k = it.key;
@@ -2982,25 +3321,36 @@ size_t pooled() {
 }  // namespace
 
 // orig: (host) see mrp_2d.h
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+void mrp_2d_report() {
+    if (const Census* c = census()) c->print();
+#endif
+#ifdef RAC1_HAS_NATIVE_WORLD
+    native_world::ui_report();
+#endif
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+}
+
+// orig: (host) see mrp_2d.h
+#endif
 void mrp_2d_draw(const MrpChainFrame& f, int win_w, int win_h, float fb_w, float fb_h, const gs::DepthMap* depth, const gs::Viewport* vp, size_t from, size_t to) {
     if (f.prims.empty() || from >= std::min(to, f.prims.size())) return;
     Viewport v;
     if (vp != nullptr) v = *vp;
     else { v.w = win_w; v.h = win_h; }
+#if defined(__WIIU__)
+    // (the host's own pictures alone come here, the multiplayer's pages: the game's frame is drawn by mrp_2d_gx2_draw, ports/wiiu/game/mrp_2d_gx2.h)
+    mrp_2d_gx2_over(f, fb_w, fb_h, v);
+#else
     ++g_frame_no;
     g_rt_s = rt_scale_for(v, fb_h);
-#if defined(__WIIU__)
-    build_frame(f, win_w, win_h, fb_w, fb_h, depth, v, from, to, g_built, mrp2d::BuildOptions{});
-    if (g_built.items.empty()) return;
-#if !defined(__WIIU__)  // (the Wii U draws with mrp_2d_gx2_draw, ports/wiiu/game/mrp_2d_gx2.h)
-    if (vk::is_active()) vk_submit(g_built, win_w, win_h, fb_w, fb_h, v);
-    else gl_submit(g_built, win_w, win_h, fb_w, fb_h, v);
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    if (Census* c = census()) {
+        ++c->calls;
+        c->dropped = std::max(c->dropped, f.dropped_3d);
+        for (size_t i = from; i < std::min(to, f.prims.size()); ++i) c->pictures += f.prims[i].type == 7, c->host_3d += f.prims[i].type == 8;
+    }
 #endif
-    evict();
-#if !defined(__WIIU__)
-    ts_print(g_gl_tex.size() + g_vk_tex.size(), pooled());
-#endif
-#else
     build(f, win_w, win_h, fb_w, fb_h, depth, v, from, to, g_built);
     if (g_built.items.empty()) return;
     if (vk::is_active()) vk_submit(g_built, win_w, win_h, fb_w, fb_h, v);
@@ -3010,10 +3360,23 @@ void mrp_2d_draw(const MrpChainFrame& f, int win_w, int win_h, float fb_w, float
 #endif
 }
 
+#if defined(__WIIU__)
+// orig: (none) -- enhancement (mrp_2d.h)
+bool mrp_2d_font_ahead(std::vector<uint32_t>&& sheet, int scale) {
+    if (!ui_atlas::enabled() || !ui_atlas::font_sheet(sheet)) return false;
+    for (const auto& f : font_pages)
+        if (f->scale == scale && f->source->px == sheet) return true;
+    auto source = std::make_shared<TexImage>();
+    source->w = 256;
+    source->h = 128;
+    source->px = std::move(sheet);
+    font_page(source, scale);
+    return true;
+}
+#endif
 // orig: (host) see mrp_2d.h
 size_t mrp_2d_clear_caches() {
 #if defined(__WIIU__)
-    font_pages.clear();
 #if defined(__WIIU__)
     return mrp_2d_gx2_clear_caches();
 #else
@@ -3109,6 +3472,9 @@ void rt_sizes_clear() { g_rt_size.clear(); }
         else glDeleteRenderbuffers(1, &id);
     }
     g_gl_rt_spare.clear();
+#ifdef RAC1_HAS_NATIVE_WORLD
+    if (!g_vk_rt_spare.empty()) native_world::ui_panels_gone();
+#endif
     for (auto& [k, im] : g_vk_rt_spare) vk::destroy_image(im);
     g_vk_rt_spare.clear();
     return n;

@@ -54,40 +54,6 @@ void Voice::DecodeSamples() {
       }
     }
 
-#if defined(__WIIU__)
-    mNAX++;
-
-    if ((mNAX & 0x7) == 0) {
-      if (mCurHeader.LoopEnd.get()) {
-        mNAX = mLSA;
-        mENDX = true;
-
-        if (!mCurHeader.LoopRepeat.get()) {
-          if (!mNoise)
-            mADSR.Stop();
-        }
-      }
-
-      UpdateBlockHeader();
-
-      mNAX++;
-    }
-  }
-}
-
-// rac1 (host): DecodeSamples without the samples: the same pushes (their values not made), the same position, loop and
-// end. (The ADPCM history is left as it was: only the samples read it.)
-void Voice::DecodeState() {
-  if (mSample == nullptr) {
-    while (mDecodeBuf.Size() < 16) {
-      mDecodeBuf.PushSkip(4);
-    }
-    return;
-  }
-
-  while (mDecodeBuf.Size() < 16) {
-    mDecodeBuf.PushSkip(4);
-#endif
     mNAX++;
 
     if ((mNAX & 0x7) == 0) {
@@ -226,24 +192,199 @@ s16Output Voice::Run(float* hp) {
   return s16Output{left, right};
 }
 #if defined(__WIIU__)
-// rac1 (host): Run's state for `n` samples (Synth::TickState): the noise's and the samples' values not made, nor the
-// last sample (the 5.1 / 7.1 placement's), nor the volumes' ramps (nothing but the samples reads them)
-bool Voice::RunState(int n) {
-  for (int i = 0; i < n; i++) {
-    if (Dead()) {
-      return false;
+// ---- rac1: a voice's samples in runs (Synth::TickBlock, TickState): what Run does a sample at a time, a step of the work at a time.
+// The envelope first (its levels do not depend on the samples), then the samples it needs decoded in a line, then the stretches of
+// one level interpolated and summed. The end of a sample is heard when its last group is decoded, before it is reached: DecodeRun
+// finds at which sample Run would have decoded it.
+
+// `words` words of a block, four samples each
+s16* Voice::DecodeWords(s16* o, int words) {
+  u8 shift = mCurHeader.Shift.get();
+  if (shift > 12)
+    shift = 9;
+  const std::array<s16, 2>& coef = adpcm_coefs[std::min<u8>(mCurHeader.Filter.get(), 4)];
+  const s32 c1 = coef[0], c2 = coef[1];
+  const int down = 16 + shift;
+  s32 h1 = mDecodeHist1, h2 = mDecodeHist2;
+  const u16* in = mSample + mNAX;
+  for (; words > 0; words--) {
+    u32 data = *in++;
+    for (int i = 0; i < 4; i++) {
+      s32 s = (static_cast<s32>(data << 28) >> down) + ((c1 * h1) >> 6) + ((c2 * h2) >> 6);
+      if (s != static_cast<s16>(s))
+        s = s < 0 ? INT16_MIN : INT16_MAX;
+      h2 = h1;
+      h1 = s;
+      *o++ = static_cast<s16>(s);
+      data >>= 4;
     }
-    if (!mNoise) {
-      DecodeState();
-      s32 step = mPitch;
-      step = std::min(step, 0x3FFF);
-      mCounter += step;
-      mDecodeBuf.PopSkip(mCounter >> 12);
-      mCounter &= 0xFFF;
-    }
-    mADSR.Run();
   }
-  return true;
+  mDecodeHist1 = static_cast<s16>(h1);
+  mDecodeHist2 = static_cast<s16>(h2);
+  return o;
+}
+
+int Voice::DecodeRun(int n, bool quiet, int& held, s16* o, int& heard) {
+  const u32 step = std::min<u32>(mPitch, 0x3FFF);
+  const int had = held;
+  // the groups that keep 16 samples ahead at each of `m` samples (Run decodes before it reads)
+  auto groups = [&](int m) {
+    const int ahead = had - static_cast<int>((mCounter + static_cast<u32>(m - 1) * step) >> 12);
+    return ahead >= 16 ? 0 : (16 - ahead + 3) >> 2;
+  };
+  int want = groups(n), g = 0;
+  heard = n;
+  if (mSample == nullptr) {
+    if (o != nullptr)
+      std::fill_n(o, want * 4, s16{0});
+    g = want;
+  }
+  while (g < want) {
+    const int words = std::min<int>(8 - (mNAX & 7), want - g);
+    if (o != nullptr) {
+      if (quiet)
+        o = std::fill_n(o, words * 4, s16{0});
+      else
+        o = DecodeWords(o, words);
+    }
+    mNAX += words;
+    g += words;
+    if ((mNAX & 0x7) == 0) {
+      if (mCurHeader.LoopEnd.get()) {
+        mNAX = mLSA;
+        mENDX = true;
+
+        if (!mCurHeader.LoopRepeat.get() && !quiet) {
+          // the voice's end, at the first sample that found fewer than 16 ahead without this group: silent from it on
+          const u32 at = static_cast<u32>(std::max(had + 4 * g - 19, 0)) << 12;
+          heard = at <= mCounter ? 0 : static_cast<int>((at - mCounter + step - 1) / step);
+          quiet = true;
+          if (mAlloc != AllocationType::Permanent) {  // (gone after it)
+            n = heard + 1;
+            want = std::max(groups(n), g);
+          }
+        }
+      }
+
+      UpdateBlockHeader();
+
+      mNAX++;
+    }
+  }
+  held = had + 4 * want;
+  return n;
+}
+
+bool Voice::RunState(int n) {
+  if (Dead())
+    return false;
+  const bool quiet = mADSR.GetPhase() == ADSR::Phase::Stopped;
+  int m = mADSR.RunBlock(n, mAlloc != AllocationType::Permanent, nullptr, nullptr);
+  if (!mNoise) {
+    int held = static_cast<int>(mDecodeBuf.Size()), heard;
+    const int run = m;
+    m = DecodeRun(run, quiet, held, nullptr, heard);
+    if (heard < run)
+      mADSR.Stop();
+    mCounter += static_cast<u32>(m) * std::min<u32>(mPitch, 0x3FFF);
+    mDecodeBuf.Hold(nullptr, static_cast<size_t>(held) - (mCounter >> 12));
+    mCounter &= 0xFFF;
+  }
+  return m == n || !Dead();
+}
+
+namespace {
+// `k` samples at one level: `line` the samples decoded, `c` where in them (12 bits of fraction), `v` the two volumes (kRamp: a pair
+// a sample), added to `a` (kTwo: and to `b`)
+template <bool kRamp, bool kTwo>
+void MixStretch(const s16* line, u32 c, u32 step, s32 level, int k, const s32* v, s32* __restrict a, s32* __restrict b) {
+  s32 vl = v[0], vr = v[1];
+  for (; k > 0; k--) {
+    const s16* p = line + (c >> 12);
+    const s16* t = interp_table[(c >> 4) & 0xFF].data();
+    c += step;
+    // (no clamp: the table's rows add to at most 32643 in size, so the sum stays inside 16 bits)
+    s32 s = ((p[0] * t[0]) >> 15) + ((p[1] * t[1]) >> 15) + ((p[2] * t[2]) >> 15) + ((p[3] * t[3]) >> 15);
+    s = (s * level) >> 15;
+    if constexpr (kRamp) {
+      vl = v[0];
+      vr = v[1];
+      v += 2;
+    }
+    const s32 l = (s * vl) >> 15, r = (s * vr) >> 15;
+    a[0] += l;
+    a[1] += r;
+    a += 2;
+    if constexpr (kTwo) {
+      b[0] += l;
+      b[1] += r;
+      b += 2;
+    }
+  }
+}
+}  // namespace
+
+bool Voice::RunBlock(int n, s32* a, s32* b) {
+  if (Dead())
+    return false;
+  if (mNoise) {
+    for (int i = 0; i < n; i++) {
+      if (Dead())
+        return false;
+      const s16Output o = Run();
+      a[2 * i] += o.left;
+      a[2 * i + 1] += o.right;
+      if (b != nullptr) {
+        b[2 * i] += o.left;
+        b[2 * i + 1] += o.right;
+      }
+    }
+    return true;
+  }
+  const bool quiet = mADSR.GetPhase() == ADSR::Phase::Stopped;
+  ADSR::Stretch run[kRunMax];
+  int runs;
+  const int lived = mADSR.RunBlock(n, mAlloc != AllocationType::Permanent, run, &runs);
+
+  s16 line[32 + 4 * kRunMax];  // (at most 4 consumed a sample)
+  int held = static_cast<int>(mDecodeBuf.Size()), heard;
+  for (int i = 0; i < held; i++)
+    line[i] = mDecodeBuf.Peek(i);
+  const int m = DecodeRun(lived, quiet, held, line + held, heard);
+  if (heard < lived)
+    mADSR.Stop();
+
+  s32 vol[2 * kRunMax];
+  const bool still = mVolume.left.Still() && mVolume.right.Still();
+  if (still) {
+    vol[0] = mVolume.left.GetCurrent();
+    vol[1] = mVolume.right.GetCurrent();
+  } else {
+    mVolume.left.RunBlock(m, vol);
+    mVolume.right.RunBlock(m, vol + 1);
+  }
+
+  const u32 step = std::min<u32>(mPitch, 0x3FFF);
+  if (!still || (vol[0] | vol[1]) != 0) {
+    for (int r = 0, i = 0; r < runs && i < heard; r++) {
+      const int k = std::min(run[r].n, heard - i);
+      if (run[r].level != 0) {
+        const u32 c = mCounter + static_cast<u32>(i) * step;
+        s32 *to = a + 2 * i, *too = b + 2 * i;
+        if (still)
+          b != nullptr ? MixStretch<false, true>(line, c, step, run[r].level, k, vol, to, too)
+                       : MixStretch<false, false>(line, c, step, run[r].level, k, vol, to, nullptr);
+        else
+          b != nullptr ? MixStretch<true, true>(line, c, step, run[r].level, k, vol + 2 * i, to, too)
+                       : MixStretch<true, false>(line, c, step, run[r].level, k, vol + 2 * i, to, nullptr);
+      }
+      i += k;
+    }
+  }
+  mCounter += static_cast<u32>(m) * step;
+  mDecodeBuf.Hold(line + (mCounter >> 12), static_cast<size_t>(held) - (mCounter >> 12));
+  mCounter &= 0xFFF;
+  return m == n || !Dead();
 }
 #endif
 }  // namespace snd

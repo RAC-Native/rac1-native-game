@@ -4,6 +4,9 @@
 #include <ui/atlas.h>
 
 #include <algorithm>
+#if defined(__WIIU__)
+#include <bit>
+#endif
 #include <cmath>
 #include <cstring>
 
@@ -98,7 +101,12 @@ void HdPainter::sprite(Box b, uint32_t col, const uint8_t *glyph) {
     z.y += b.h;
     if (glyph) {
         p.tex = atlas;
+#if defined(__WIIU__)
+        // (whole numbers: a C library's log2 may give 7.99.. for 256, the Wii U's does)
+        p.st.tex0 = 1 | (uint64_t(std::bit_width(unsigned(font.tw)) - 1) << 26) | (uint64_t(std::bit_width(unsigned(font.th)) - 1) << 30) | (1ull << 34);
+#else
         p.st.tex0 = 1 | (uint64_t(std::log2(font.tw)) << 26) | (uint64_t(std::log2(font.th)) << 30) | (1ull << 34);
+#endif
         p.st.tex1 = 32;
         p.st.clamp = 5;
         a.u = glyph[0];
@@ -253,6 +261,9 @@ void prepare_cues() {
     auto end = rac::ps2::snd989_bank_end([&](uint32_t at) {
         uint32_t word;
         std::memcpy(&word, data.data() + at, sizeof word);
+#if defined(__WIIU__)
+        word = __builtin_bswap32(word);  // (the disc's bytes: the PS2's order)
+#endif
         return word;
     });
     if (!end || end > data.size()) return;

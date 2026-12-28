@@ -174,7 +174,6 @@ void code_memo_clear() {
     for (std::atomic<uint64_t>& m : g_code_memo) m.store(0, std::memory_order_relaxed);
 }
 }  // namespace
-
 #if defined(__WIIU__)
 // The use sites' words (ovl_reloc.h's ov_word), from the linker's list of every use, each word once
 namespace {

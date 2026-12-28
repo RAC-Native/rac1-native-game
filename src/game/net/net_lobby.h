@@ -24,6 +24,12 @@ using RoomSettings = rac::net::GameSettings;
 
 // the lobby (made at the first call: the player's name from RAC1_NET_NAME or the OS user, the relay from RAC1_NET_RELAY)
 Lobby& lobby();
+#if defined(__WIIU__)
+void lobby_end();  // (the program's end: the game's threads are over, nothing asks for the lobby after it)
+// A level read by the game's thread, which pumps nothing meanwhile: up to 9 s here, and after 5 s without a word both ends of a waiting room give it
+// up. Between on and off a thread keeps the room's session going; what it is told stays in the lobby for the next lobby_frame
+void lobby_aside(bool on);
+#endif
 
 // once per host frame, on the main thread: the lobby's update, the start alone of an opened game, the join again after a
 // refusal for the level, and the play over the network once running (net_play_start, net_play_pump)

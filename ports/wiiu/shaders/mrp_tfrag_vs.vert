@@ -24,9 +24,15 @@ uniform usampler2D uImg;
 uniform usampler2D uPlan;
 uniform usampler2D uTCol;
 smooth out vec3 vStq;
+#ifdef RAC1_PACKED
+// (2026-12-26) the packed pixel shader's terms (mrp_world_s.frag)
+#pragma rac1_include mrp_world_s.glsl
+noperspective out vec4 vColor;
+#else
 #pragma rac1_include mrp_world_fast.glsl
 noperspective out vec4 vColor;
 flat out vec4 vFlat;
+#endif
 
 uint gImg;
 uint gPlan;
@@ -235,7 +241,9 @@ void main() {
     fast_terms(run.x, run.y, run.z, qq, fog);
     vStq = vec3(ss, tt, qq) * ws;
     vColor = vec4(rgba) / 255.0;
+#ifndef RAC1_PACKED
     vFlat = vColor;
+#endif
     gl_Position = mat4(fv(gSet + 4u), fv(gSet + 5u), fv(gSet + 6u), fv(gSet + 7u)) * P;
     if (adc) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);  // (the triangle's three corners the same point outside the view: not drawn)
 }

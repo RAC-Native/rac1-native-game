@@ -173,6 +173,7 @@ void purchase_buy() {
         const int32_t paid = round_price(cursor_item()) * got;
         const int32_t bought_item = cursor_item();
         inventory_view().ammo_bought[bought_item] = static_cast<uint32_t>(inventory_view().ammo_bought[bought_item] + got);
+        if (g_vendor_bought_hook != nullptr && got > 0) g_vendor_bought_hook(bought_item, true, got);
         vendor_remark(3);
         sw(BOLTS, static_cast<uint32_t>(lw(BOLTS) - paid));
         item_list_build(lw(VS + PDA) > 0 ? 1 : 0);
@@ -190,6 +191,7 @@ void purchase_buy() {
     item_give(cursor_item(), 1);
     const int32_t weapon = cursor_item();
     sw(VS + BOUGHT, static_cast<uint32_t>(weapon));
+    if (g_vendor_bought_hook != nullptr) g_vendor_bought_hook(weapon, false, 1);
     if (weapon == ITEM_DRONE_DEVICE) {
         hero_view().byte_1ff5 = 1;
     }
@@ -416,7 +418,9 @@ void list_update() {
     if (lw(CLOSING) == 1) {
         const int32_t t = lw(CLOSE_TIMER) - 1;
         sw(CLOSE_TIMER, static_cast<uint32_t>(t));
-        if (t == 0) {
+        if (t == 0 && g_vendor_private) {
+            sw(GAME_MODE, 0);  // (enhancement: over; its memory is dropped once this frame is drawn)
+        } else if (t == 0) {
             // the screens close: the Vendor's goodbye animation, the camera's rows, the moby of the hero's item in hand (if
             // any) given its class back
             sw(SKIP_DRAW, 1);
@@ -550,7 +554,7 @@ void demo_update() {
 // idle, its arms' nodes released and the screens left (into the bought weapon's demo when it has one)
 void open_close_update() {
     const int32_t state = lw(VS + STATE);
-    if (lw(VS + PDA) == 0 || state == 2) {
+    if ((lw(VS + PDA) == 0 && !g_vendor_private) || state == 2) {
         if (world_pass(2)) draw_lists_reset();
         if (world_pass(2)) {
             moby_update_visible();
@@ -567,7 +571,7 @@ void open_close_update() {
         swc1(FADE, f);
         if (f < 0.0f) swc1(FADE, 0.0f);
         sw(VS + FRAMES, static_cast<uint32_t>(lw(VS + FRAMES) + 1));
-        if (!(lw(VS + FRAMES) < frame_scale_i(0x28)) || lw(VS + PDA) != 0) {
+        if (!(lw(VS + FRAMES) < frame_scale_i(0x28)) || lw(VS + PDA) != 0 || g_vendor_private) {
             swc1(FADE, 0.0f);
             sw(VS + OPENED, 1);
             sw(VS + STATE, 1);
@@ -597,6 +601,7 @@ void open_close_update() {
         }
         hud_update(1);
     }
+    if (g_vendor_private) return;  // (enhancement: no world pass)
     if (!(frame_scale_i(0x24) < lw(VS + FRAMES))) draw_callback_add(OVF(0x0029f990), lwu(VS + VENDOR));
     if (lw(VS + PDA) == 0) {
         uid5_set_pvar_80(VS + CAM_POS);

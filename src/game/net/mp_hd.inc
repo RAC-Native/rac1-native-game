@@ -47,6 +47,12 @@ struct HdMenu {
     ui::ChatPane chat;
     ui::Toasts toasts;
     std::optional<ui::Keyboard> keys;
+    // The chat's second tab, the game chat's menu (Tab, or Select on the pad; mp_screens.h): the editor stays open under it, so what
+    // is written is kept and the game goes on, idled, exactly as while a message is written.
+    bool menu = false;
+    bool menu_last = false;  // the pad's own way in (Select held) opens the tab last used
+    int place = -1;      // the member whose window is being placed
+    int nav = 0;         // the keyboard's presses in the menu, as pad buttons
     Edit edit = Edit::Code;
     std::string directory;
     Txt server_status = Txt::kCount;
@@ -56,13 +62,17 @@ struct HdMenu {
     void browse();
     void pad(int &buttons, int press);
     void draw();
-    bool small() const { return keys && edit == Edit::Chat && physical && !large && screen == Screen::None; }
+    bool panel() const { return keys && edit == Edit::Chat && menu; }
+    void turn();  // from one tab to the other
+    void panel_pad(int press);
+    bool small() const { return keys && edit == Edit::Chat && !menu && physical && !large && screen == Screen::None; }
 };
 HdMenu hd;
 HdPainter paint;
 std::mutex display_lock;
 std::atomic<int> surface{0}, clicked{0};
 float hud_shift = 0;
+Box cover{};  // the editor or the panel, over the others' screens: the mouse is its own there (under display_lock)
 void hd_surface(Screen s, int row, uint32_t owner) {
     surface.store(int(s) * 256 + (row & 255));
     if (s == Screen::None) return;
@@ -86,7 +96,8 @@ void HdMenu::keyboard(Edit what) {
     edit = what;
     invalid = false;
     large = true;
-    opening = false;
+    opening = menu = false;
+    place = -1;
     quick = -1;
     physical = host_input::g_last_device == 2;
     switch (what) {
@@ -168,7 +179,7 @@ void hd_keys(host_input::HostState &devices, bool held, bool may_open) {
     if (hd.keys) {
         hd.typing_was = true;
         devices.keys.fill(false);
-        if (hd.edit == Edit::Chat && (devices.wheel_up || devices.wheel_down)) hd.chat.scroll(devices.wheel_up ? 2 : -2);  // the wheel: older, newer
+        if (hd.edit == Edit::Chat && !hd.menu && (devices.wheel_up || devices.wheel_down)) hd.chat.scroll(devices.wheel_up ? 2 : -2);  // the wheel: older, newer
         devices.wheel_up = devices.wheel_down = false;
         return;
     }
@@ -192,6 +203,7 @@ void hd_keys(host_input::HostState &devices, bool held, bool may_open) {
 void hd_char(uint32_t c, bool repeat) {
     if (hd.opening && repeat) return;  // the chat's key held: not text
     hd.opening = false;
+    if (hd.menu) return;
     if (c < 32 || c > 0x10ffff || (c >= 0xd800 && c <= 0xdfff)) return;
     std::string s;
     if (c < 128)
@@ -216,6 +228,23 @@ void hd_char(uint32_t c, bool repeat) {
 void hd_key(int key, int mods, const char *(*clipboard)()) {
     hd.physical = true;
     hd.invalid = false;
+    if (key == GLFW_KEY_TAB && hd.edit == Edit::Chat) return hd.turn();
+    if (hd.panel()) {
+        switch (key) {
+        case GLFW_KEY_UP: hd.nav |= Up; break;
+        case GLFW_KEY_DOWN: hd.nav |= Down; break;
+        case GLFW_KEY_LEFT: hd.nav |= Left; break;
+        case GLFW_KEY_RIGHT: hd.nav |= Right; break;
+        case GLFW_KEY_ENTER:
+        case GLFW_KEY_KP_ENTER: hd.nav |= Cross; break;
+        case GLFW_KEY_ESCAPE: hd.nav |= Back; break;
+        case GLFW_KEY_SPACE:
+        case GLFW_KEY_C: hd.nav |= Square; break;
+        case GLFW_KEY_PAGE_UP: hd.nav |= R1; break;
+        case GLFW_KEY_PAGE_DOWN: hd.nav |= L1; break;
+        }
+        return;
+    }
     if (key == GLFW_KEY_BACKSPACE) hd.keys->erase();
     if (key == GLFW_KEY_LEFT || key == GLFW_KEY_RIGHT) hd.keys->seek(key == GLFW_KEY_LEFT ? -1 : 1);
     if (key == GLFW_KEY_PAGE_UP || key == GLFW_KEY_PAGE_DOWN) hd.chat.scroll(key == GLFW_KEY_PAGE_UP ? 4 : -4);
@@ -246,7 +275,55 @@ void HdMenu::browse() {
                                                                                      : Txt::kHdConnected;
     }
 }
+#if defined(__WIIU__)
+// (mp_page.h's page_chat_*: written by the game's thread, read by the one that draws)
+struct PadChat {
+    std::mutex lock;
+    std::deque<ui::Message> messages;  // the last ones
+    uint64_t said = 0;                 // how many there were
+    std::vector<ChatPlayer> players;
+    std::vector<std::string> written;  // on the GamePad, not said yet
+    std::atomic<uint32_t> version{0};
+    std::atomic<bool> on{false};
+    std::atomic<bool> touch{false};    // page_chat_touch
+} pad_chat;
+bool pad_chat_touch() { return pad_chat.touch.load(); }
+void pad_chat_keep(const ui::Message& m) {
+    std::lock_guard lock(pad_chat.lock);
+    if (pad_chat.messages.size() == rac::net::kChatKept) pad_chat.messages.pop_front();
+    pad_chat.messages.push_back(m);
+    ++pad_chat.said;
+    pad_chat.version.fetch_add(1);
+}
+void pad_chat_step(bool in) {
+    if (pad_chat.on.exchange(in) != in) {
+        std::lock_guard lock(pad_chat.lock);
+        if (!in) pad_chat.messages.clear(), pad_chat.players.clear(), pad_chat.written.clear();
+        pad_chat.version.fetch_add(1);
+    }
+    if (!in) return;
+    std::vector<ChatPlayer> now;
+    for (const auto& p : hd.room.players) now.push_back({p.row.name, p.row.member, p.row.slot});
+    std::lock_guard lock(pad_chat.lock);
+    if (!std::equal(now.begin(), now.end(), pad_chat.players.begin(), pad_chat.players.end(),
+                    [](const ChatPlayer& a, const ChatPlayer& b) { return a.member == b.member && a.slot == b.slot && a.name == b.name; })) {
+        pad_chat.players = std::move(now);
+        pad_chat.version.fetch_add(1);
+    }
+}
+void pad_chat_send() {
+    std::vector<std::string> written;
+    {
+        std::lock_guard lock(pad_chat.lock);
+        written.swap(pad_chat.written);
+    }
+    for (const auto& text : written) chat_send(text);
+}
+#endif
 void HdMenu::update_chat(bool in) {
+#if defined(__WIIU__)
+    pad_chat_step(in);
+#endif
     if (!in) {
         if (was_session) {
             chat = {};
@@ -275,7 +352,11 @@ void HdMenu::update_chat(bool in) {
             line.text = txt(Txt::kChatArchiveEnded);
             channel = ui::Channel::kServer;
         }
+        if (channel == ui::Channel::kPlayer) game_chat()->say(line.member, line.text, now_us());
         chat.append({line, channel});
+#if defined(__WIIU__)
+        pad_chat_keep({line, channel});
+#endif
     }
     if (!g_chat_hint.empty()) {
         chat.append({{last, kNoMember, "", g_chat_hint, now_us()}, ui::Channel::kSystem});
@@ -285,7 +366,82 @@ void HdMenu::update_chat(bool in) {
         if (r.id > reply) {
             reply = r.id;
             chat.append({{last, kNoMember, "", r.text, now_us()}, ui::Channel::kSystem});
+#if defined(__WIIU__)
+            pad_chat_keep({{last, kNoMember, "", r.text, now_us()}, ui::Channel::kSystem});
+#endif
         }
+}
+
+constexpr int kTabChat = 500, kTabMenu = 501;
+void HdMenu::turn() {
+#if defined(__WIIU__)
+    return;  // (no tiles on the television: the chat is on the GamePad's screen, wiiu_pad_chat.cpp)
+#endif
+    opening = false;
+    menu = !menu;
+    menu_last = menu;
+    place = kick = -1;
+    nav = 0;
+    invalid = false;
+    game_chat()->open(menu);
+    std::printf("[mp] HD chat: the %s tab\n", menu ? "Multiplayer" : "Chat");
+}
+// The game chat's menu by the pad, the keyboard or the mouse: what each choice does is the engine's (rac/ui/game_chat.h)
+void HdMenu::panel_pad(int press) {
+    if (physical && host_input::g_last_device == 2) press = 0;  // (a mouse button is not the pad)
+    if (press) physical = false;
+    const bool by_pad = !physical;
+    press |= nav;
+    if (click >= 1000) press |= click - 1000;
+    nav = 0;
+    ChatItem item;
+    const bool clicked = screens_clicked(item);
+    if (place >= 0) {
+        const auto m = uint8_t(place);
+        auto chat = game_chat();
+        if (!chat->windows().is_open(m) || (press & (Cross | Back | Start))) {
+            place = -1;
+            chat->open(true);
+            return;
+        }
+        // the pad moves it while held, the keyboard by its key's repeats
+        const int by = by_pad ? held : press;
+        const float step = by_pad ? 4.f : 14.f, grow = by_pad ? 3.f : 12.f;
+        chat->windows().move(m, step * (!!(by & Right) - !!(by & Left)), step * (!!(by & Down) - !!(by & Up)));
+        if (by & (L1 | R1)) chat->windows().grow(m, by & R1 ? grow : -grow);
+        if (press & Square) chat->windows().next_corner(m);
+        return;
+    }
+    if (kick >= 0) {
+        if ((press & Cross) && room.confirm_kick(uint8_t(kick))) do_kick(uint8_t(kick));
+        if ((press & (Cross | Back)) || !room.confirm_kick(uint8_t(kick))) kick = -1;
+        return;
+    }
+    if (press & Back) {
+        keys.reset();
+        return;
+    }
+    if (press & Select) return turn();
+    if (press & Square) lobby_press(-2);
+    std::optional<ChatItem> ours;
+    {
+        auto chat = game_chat();
+        if (!chat->is_open()) chat->open(true);  // (the session was not there yet)
+        if (press & (Left | Right)) chat->move(press & Right ? 1 : -1, 0);
+        if (press & (Up | Down)) chat->move(0, press & Down ? 1 : -1);
+        if (clicked) ours = chat->act(item);
+        else if (press & Cross) ours = chat->press();
+        else if (press & (L1 | R1)) {  // a value the other way
+            const ChatAct a = chat->focus().act;
+            if (a == ChatAct::kShareQuality || a == ChatAct::kWatchQuality || a == ChatAct::kQuality || a == ChatAct::kLayout || a == ChatAct::kSide)
+                chat->press(press & R1 ? 1 : -1);
+        }
+        if (ours && ours->act == ChatAct::kPlace) chat->open(false);  // (its window, not its tile)
+    }
+    if (!ours) return;
+    if (ours->act == ChatAct::kText) turn();
+    if (ours->act == ChatAct::kPlace) place = ours->member;
+    if (ours->act == ChatAct::kRemove) kick = ours->member;
 }
 
 // Only forward original page actions. Suppress every button and axis used by
@@ -300,6 +456,8 @@ void HdMenu::pad(int &buttons, int press) {
     }
     if (keys) {
         buttons = 0;
+        if (panel()) return panel_pad(press);
+        if (edit == Edit::Chat && ((press & Select) || click == kTabMenu)) return turn();
         // A mouse button is not the pad: it neither types nor swaps the real keyboard for the one on screen.
         if (physical && edit == Edit::Chat && host_input::g_last_device == 2) press = 0;
         if (press) physical = false, invalid = false;
@@ -314,8 +472,7 @@ void HdMenu::pad(int &buttons, int press) {
         if (press & (L2 | R2)) keys->seek(press & L2 ? -1 : 1);
         if (edit == Edit::Chat) {
             if (press & R3) quick = quick < 0 ? 0 : -1;
-            if (press & Select) chat.scroll(4);
-            if (press & 32) chat.scroll(-4);
+            if (press & 32) chat.scroll(-1 << 20);  // (Circle: back to the newest)
         }
         if (quick >= 0)
             quick = cycle(quick, dx, 5);
@@ -379,13 +536,21 @@ void HdMenu::pad(int &buttons, int press) {
             }
             if (press & Back) buttons = Back;
             if (dy || dx) {
+#if defined(__WIIU__)
+                focus = 0;  // (no Local on the console: Online, then Settings)
+#else
                 focus = dy + dx > 0 ? 0 : 1;
+#endif
                 if (focus != row) buttons = focus > row ? Down : Up;
             }
             if (press & Cross) prefs = true, focus = 0;
         } else if (screen == Screen::Main) {
             focus = row;
+#if defined(__WIIU__)
+            if (dy + dx != 0) focus = 2, buttons = 0;
+#else
             if ((row == 1 && dy + dx > 0) || (row == 0 && dy + dx < 0)) focus = 2, buttons = 0;
+#endif
         }
         if (screen == Screen::Main && target == 2) {
             prefs = true;
@@ -459,8 +624,10 @@ void HdMenu::pad(int &buttons, int press) {
                 if (press & Cross) buttons = Cross;
                 break;
             case 1:
+#if !defined(__WIIU__)  // (the console's: the LAN, no choice)
                 p.listed = !p.listed;
                 prefs_write();
+#endif
                 break;
             case 2: p.max_players = 2 + cycle(p.max_players - 2, dx ? dx : 1, 3); break;
             case 3:
@@ -523,7 +690,11 @@ void tiles(Txt title, std::initializer_list<std::pair<Txt, Txt>> entries, int se
         if (selected == i) paint.highlight({60, y + 7, 392, 69});
         paint.hit({53, y, 406, 83}, i + 1);
         auto ink = i == selected ? Ink::kFocus : Ink::kSystem;
+#if defined(__WIIU__)
+        const int icons[][3] = {{100, 6, 0}, {102, 103, 6}, {102, 107, 0}};
+#else
         const int icons[][3] = {{100, 0, 6}, {102, 103, 6}, {102, 107, 0}};
+#endif
         paint.icon({83, y + 22, 40, 40}, icons[first][i], ink);
         paint.label({145, y + 12, 293, 33}, txt(name), ink, 1.22f, false);
         if (help != Txt::kCount) paint.text({145, y + 44, 293, 24}, txt(help));
@@ -566,6 +737,13 @@ void split_tiles(bool layouts, int row) {
     }
     standard_hints();
 }
+#if defined(__WIIU__)
+// (a game hosted on the console has no code: the address the home network's players may write)
+std::string own_address() {
+    char h[64] = {};
+    return gethostname(h, sizeof h - 1) == 0 && h[0] ? h : "-";
+}
+#endif
 void host_setup() {
     auto &p = lobby();
     heading(txt(Txt::kHostTitle));
@@ -588,13 +766,21 @@ void host_setup() {
         paint.text({49, y, 252, 23}, txt(label), active ? Ink::kText : Ink::kMuted);
         paint.label({305, y, 156, 23}, value, active ? Ink::kFocus : Ink::kMuted, .88f);
     };
+#if defined(__WIIU__)
+    field(1, Txt::kHdAccess, "LAN");
+#else
     field(1, Txt::kHdAccess, txt(p.listed ? Txt::kPublic : Txt::kHdFriends));
+#endif
     field(2, Txt::kHdMax, std::to_string(p.max_players));
     field(3, Txt::kHdPause, hd.mode ? "-" : yes(p.pause), !hd.mode);
     field(4, Txt::kHdRoomName, p.game_name[0] ? p.game_name : p.name);
     field(5, Txt::kHdArchive, yes(hd.archive), net_play_chat_archive_offered());
     // (who can get in, said in full before the game is opened: Public is what a new player starts with)
+#if defined(__WIIU__)
+    paint.label({45, 315, 422, 19}, txt(Txt::kWiiuHostHelp), Ink::kFocus, .82f);
+#else
     paint.label({45, 315, 422, 19}, txt(p.listed ? Txt::kPublicHelp : Txt::kFriendsOnlyHelp), p.listed ? Ink::kFocus : Ink::kText, .82f);
+#endif
     button({39, 335, 434, 29}, 26, txt(Txt::kHdNext), hd.focus == 6);
     hint(43, 120, 16, Cross, Txt::kHdSelect);
     hint(175, 174, Start, Start, Txt::kHdNext);
@@ -711,7 +897,7 @@ void chat_box(Box b, bool compact) {
     paint.panel(b);
     paint.text({b.x + 13, b.y + 6, 110, 21}, txt(Txt::kHdChat), Ink::kSystem);
     if (!compact || hd.keys) {
-        const char *controls = !hd.keys ? "L2 / R2" : hd.physical ? "PgUp / PgDn" : "Select / O";
+        const char *controls = !hd.keys ? "L2 / R2" : hd.physical ? "PgUp / PgDn" : "R Stick";
         paint.label({b.x + b.w - 151, b.y + 6, 138, 21}, std::string(controls) + "  " + txt(Txt::kHdHistory), Ink::kMuted, .7f);
     }
     paint.rect({b.x + 12, b.y + 27, b.w - 24, 1}, 0x604f7769);
@@ -771,6 +957,16 @@ void people(Box box, bool pause) {
         }
     }
 }
+void kick_question() {
+    paint.targets.clear();
+    paint.hit({122, 224, 126, 31}, 1000 + Cross);
+    paint.hit({268, 224, 125, 31}, 1000 + Back);
+    paint.panel({98, 159, 316, 117});
+    for (auto &r : lobby().lobby->rows())
+        if (r.member == hd.kick) paint.label({111, 178, 290, 32}, std::string(txt(Txt::kRemove)) + " " + r.name + "?", Ink::kFocus, 1.1f);
+    paint.legend({122, 224, 126, 31}, 16, txt(Txt::kHdOK));
+    paint.legend({268, 224, 125, 31}, 18, txt(Txt::kBack));
+}
 void room_page(bool pause) {
     auto &p = lobby();
     auto &l = *p.lobby;
@@ -811,7 +1007,11 @@ void room_page(bool pause) {
             paint.label({276, 281, 186, 23}, std::string(txt(Txt::kHdHost)) + "  " + r.name, Ink::kText, .9f);
             auto connection = std::string(txt(r.direct ? Txt::kHdDirect : Txt::kRelay));
             if (r.ping_ms) connection += "  " + std::to_string(r.ping_ms) + " ms";
+#if defined(__WIIU__)
+            paint.label({276, 306, 186, 24}, host ? own_address() : connection, Ink::kFocus, .88f);
+#else
             paint.label({276, 306, 186, 24}, host ? code : connection, Ink::kFocus, .88f);
+#endif
             paint.label({276, 332, 186, 23}, host ? std::string("L1 / R1  ") + txt(Txt::kPlayers) : txt_level(lw(0x0015ed84)), Ink::kMuted, .83f);
         } else
             paint.icon({351, 292, 36, 36}, 100, Ink::kSystem);
@@ -820,8 +1020,13 @@ void room_page(bool pause) {
         const auto state = players         ? std::string(txt(Txt::kPlayers))
                            : known || host ? std::string(txt_level(level)) + "   /   " + txt(modes[mode])
                                            : txt_state(l.state());
+#if defined(__WIIU__)
+        paint.text({45, 80, 265, 23}, state + (host ? "   /   LAN" : ""));
+        paint.label({321, 81, 143, 23}, host ? own_address() : code.empty() ? "-" : code, Ink::kFocus, 1.15f);
+#else
         paint.text({45, 80, 265, 23}, state + (host ? "   /   " + std::string(txt(p.listed ? Txt::kPublic : Txt::kHdFriends)) : ""));
         paint.label({321, 81, 143, 23}, code.empty() ? "-" : code, Ink::kFocus, 1.15f);
+#endif
         const auto archive = host ? net_play_chat_archive_state() : std::string();
         bool saving = host ? net_play_chat_archive_wanted() : !hd.room.archive_server.empty();
         auto value = saving && !hd.room.archive_server.empty() ? hd.room.archive_server : std::string(yes(saving));
@@ -862,16 +1067,7 @@ void room_page(bool pause) {
             paint.label({48, 233, 411, 21}, reason, Ink::kFocus, .88f);
         }
     }
-    if (hd.kick >= 0) {
-        paint.targets.clear();
-        paint.hit({122, 224, 126, 31}, 1000 + Cross);
-        paint.hit({268, 224, 125, 31}, 1000 + Back);
-        paint.panel({98, 159, 316, 117});
-        for (auto &r : l.rows())
-            if (r.member == hd.kick) paint.label({111, 178, 290, 32}, std::string(txt(Txt::kRemove)) + " " + r.name + "?", Ink::kFocus, 1.1f);
-        paint.legend({122, 224, 126, 31}, 16, txt(Txt::kHdOK));
-        paint.legend({268, 224, 125, 31}, 18, txt(Txt::kBack));
-    }
+    if (hd.kick >= 0) kick_question();
 }
 void typed_text(Box b) {
     auto &k = *hd.keys;
@@ -906,9 +1102,45 @@ void suggest(Box b) {
 // The line written under the small pane, in the play.
 void chat_line() {
     chat_box({19, 265, 281, 117}, true);
+    {
+        const std::string tab = std::string("Tab  ") + txt(Txt::kTabMultiplayer);
+        const float w = paint.measure(tab) * .72f + 16;
+        paint.rect({19, 417, w, 15}, 0x50141010);
+        paint.label({27, 417, w - 12, 15}, tab, Ink::kSystem, .72f, false);
+    }
     paint.panel({19, 385, 281, 30});
     typed_text({31, 387, 257, 26});
     suggest({27, 357, 265, 21});
+}
+// The two tabs, at the right of the editor's and the panel's first line.
+void tabs(Box b, bool menu) {
+    const float key = 40, w = (b.w - key) / 2;
+    paint.label({b.x, b.y, key - 4, b.h}, hd.physical ? "Tab" : "Select", Ink::kText, .75f);
+    for (int i = 0; i < 2; ++i) {
+        Box t{b.x + key + w * i, b.y, w - 4, b.h};
+        paint.label(t, txt(i ? Txt::kTabMultiplayer : Txt::kHdChat), menu == !!i ? Ink::kFocus : Ink::kMuted, .9f);
+        if (menu == !!i) paint.rect({t.x + 6, t.y + t.h, t.w - 12, 1}, 0x806affff);
+        paint.hit(t, i ? kTabMenu : kTabChat);
+    }
+}
+// What the game chat's menu says of the game: its mode and planet, and the host's code
+ScreensSay panel_say() {
+    auto &p = lobby();
+    auto &l = *p.lobby;
+    ScreensSay say;
+    GameSettings gs;
+    const bool host = l.is_host(), known = p.settings(gs);
+    const auto ps = net_play_status();
+    const int mode = ps.active ? (ps.free_mode ? (ps.independent ? 2 : 1) : 0)
+                     : host    ? (p.open_independent ? 2 : p.open_free ? 1 : 0)
+                               : known && gs.independent ? 2 : known && gs.driver != GameSettings::kHeroes ? 1 : 0;
+    const int level = ps.active ? int(lw(0x0015ed84)) : host ? int(p.room_level) : gs.level;
+    say.about = txt(modes[mode]);
+    if (ps.active || known || host) say.about += std::string("   /   ") + txt_level(level);
+    if (host) say.code = l.code();
+    say.keyboard = hd.physical;
+    say.place = hd.panel() ? hd.place : -1;
+    return say;
 }
 void keyboard_view() {
     auto &k = *hd.keys;
@@ -921,6 +1153,9 @@ void keyboard_view() {
     constexpr Txt fields[] = {Txt::kKeysCode, Txt::kHdAddress, Txt::kYourName, Txt::kServer, Txt::kRelay, Txt::kHdRoomName, Txt::kHdChatOpen};
     paint.text({53, y + 8, 236, 23}, txt(hd.invalid ? Txt::kHdInvalid : fields[int(hd.edit)]), Ink::kSystem);
     if (code) paint.label({300, y + 8, 160, 23}, std::string(hd.physical ? "Tab  " : "Select  ") + txt(Txt::kHdSwitch), Ink::kFocus, .83f);
+#if !defined(__WIIU__)  // (the console has the chat alone)
+    if (chat) tabs({258, y + 8, 206, 22}, false);
+#endif
     paint.rect({49, y + 34, 414, 32}, 0x80070403);
     typed_text({56, y + 35, 400, 30});
     if (hd.physical) {
@@ -950,13 +1185,18 @@ void keyboard_view() {
     if (chat) suggest({48, y - 37, 416, 24});
 }
 void HdMenu::draw() {
+    cover = !keys || small() || (menu && kick < 0) ? Box{} : Box{34, 23, 444, 399};
     switch (screen) {
     case Screen::Main:
         if (prefs)
             settings(focus);
         else
+#if defined(__WIIU__)
+            tiles(Txt::kTitle, {{Txt::kHdOnline, Txt::kHdOnlineBlurb}, {Txt::kSettings, Txt::kHdPrefsBlurb}}, focus == 2 ? 1 : 0, 0);
+#else
             tiles(Txt::kTitle, {{Txt::kHdOnline, Txt::kHdOnlineBlurb}, {Txt::kHdLocal, Txt::kHdLocalBlurb}, {Txt::kSettings, Txt::kHdPrefsBlurb}},
                   focus, 0);
+#endif
         if (!prefs && server_status != Txt::kCount) paint.label({372, 30, 104, 23}, txt(server_status), Ink::kSystem, .78f);
         break;
     case Screen::Online:
@@ -1001,6 +1241,10 @@ void HdMenu::draw() {
     }
     if (small())
         chat_line();
+    else if (panel()) {  // (mp_game_chat.cpp draws it, over the whole window)
+        paint.targets.clear();
+        if (kick >= 0) kick_question();
+    }
     else if (keys)
         keyboard_view();
     float y = screen == Screen::None ? 32 : 4;
@@ -1018,6 +1262,8 @@ void hd_frame(unsigned long long frame, uint8_t *packet, int game_mode) {
     // The Multiplayer pages, the chat and the toasts are these for everyone, whatever HD Menus (Daino, 22/12): that option is the pause menu's and the settings' style only
     const auto ps = net_play_status();
     if (game_mode != -1 && game_mode != 3 && !room_menu_on()) surface = 0;
+    // (the title's question - New Game over a card with saves: Yes / No - is drawn without the menu under it: no page over it either, until the menu is back)
+    if (game_mode == -1 && lw(OV(0x0015f5c4)) == 4) surface = 0;
     int page = surface.load();
     Screen screen = Screen(page / 256);
     hd.row = page % 256;
@@ -1040,7 +1286,10 @@ void hd_frame(unsigned long long frame, uint8_t *packet, int game_mode) {
         hd.toasts.push(text, now_us(), 4'000'000);
         active = true;
     }
-    if (screen == Screen::None && !in && !hd.was_session && !active && g_banners.empty() && !hd.keys) return;
+    if (screen == Screen::None && !in && !hd.was_session && !active && g_banners.empty() && !hd.keys) {
+        g_quick_mouse.store(false, std::memory_order_relaxed);
+        return;
+    }
     active = true;
     hd.update_chat(in);
     auto &l = *lobby().lobby;
@@ -1048,6 +1297,41 @@ void hd_frame(unsigned long long frame, uint8_t *packet, int game_mode) {
         auto session = l.session();
         int limit = session ? session->roster().max_players : 0;
         hd.room.refresh(l.rows(), limit ? limit : lobby().max_players, l.is_host(), hd.server);
+    }
+    {  // the game chat follows the session, and a player who begins to share is said once
+        static bool had = false;
+        if (in || had) {
+            std::vector<ChatPerson> people;
+            if (in)
+                for (auto &player : hd.room.players) {
+                    if (player.couch) continue;
+                    const auto &r = player.row;
+                    ChatPerson who;
+                    who.member = r.member, who.colour = r.slot & 3, who.name = r.name;
+                    who.self = r.local, who.host = r.host, who.relay = !r.local && !r.direct, who.removable = player.kickable;
+                    if (!r.local && r.ping_ms) who.ping_ms = r.ping_ms;
+                    people.push_back(std::move(who));
+                }
+            {
+                auto chat = game_chat();
+                if (!hd.panel()) chat->open(false);
+                chat->accompany(in && (screen == Screen::Room || screen == Screen::Pause || screen == Screen::Players));
+            }
+            std::vector<std::string> news;
+            screens_update(people, in ? panel_say() : ScreensSay{}, news);
+            for (auto &name : news) {
+                char text[160];
+                std::snprintf(text, sizeof text, txt(Txt::kScreenNews), name.c_str());
+                hd.toasts.push(text, now_us(), 5'000'000);
+            }
+        }
+        had = in;
+        if (frame % 60 == 0) {  // (its choices and the windows' places are kept for the next time)
+            bool moved = false;
+            auto layout = screens_layout(moved);
+            if (moved) g_screens_layout = layout;
+            if (game_chat()->settings_changed() || moved) prefs_write();
+        }
     }
     for (auto &b : g_banners)
         if (b.until > hd.banner) {
@@ -1071,24 +1355,28 @@ void hd_frame(unsigned long long frame, uint8_t *packet, int game_mode) {
         if (packet[4] < 64) raw |= Left;
         if (packet[4] > 192) raw |= Right;
     }
-    if (hd.keys && hd.edit == Edit::Chat) {  // the right stick up and down: older and newer messages
+    if (hd.keys && hd.edit == Edit::Chat && !hd.menu) {  // the right stick up and down: older and newer messages
         static int stick = 0;
         int dir = packet[3] < 64 ? 1 : packet[3] > 192 ? -1 : 0;
         stick = dir ? stick + 1 : 0;
         if (dir && (stick == 1 || (stick > 15 && stick % 4 == 0))) hd.chat.scroll(dir);
     }
-    // A vote needs the physical Select state. Deferring it to release for
+    // A vote or an invitation (a race, a duel) needs the physical Select state. Deferring it to release for
     // chat splits the chord into two unrelated inputs. On completion wait
     // for the chord to be released before passing it to gameplay or chat.
-    if (hd.voting && !ps.trip && (hd.held & Select)) hd.released |= hd.held & (Select | Cross | 0x20);
-    hd.voting = ps.trip != 0;
+    const bool voting = ps.trip || race::invited(ps.my_player) || duel::rules.asked(ps.my_player);
+    if (hd.voting && !voting && (hd.held & Select)) hd.released |= hd.held & (Select | Cross | 0x20);
+    hd.voting = voting;
     hd.released &= raw;
     raw &= ~hd.released;
     int buttons = raw;
     if (in && !hd.voting && !hd.keys && screen == Screen::None && game_mode == 0 && !room_menu_on()) {
         if (raw & Select) {
             buttons &= ~Select;
-            if (++hd.select_ticks == 25) hd.keyboard(Edit::Chat);
+            if (++hd.select_ticks == 25) {
+                hd.keyboard(Edit::Chat);
+                if (hd.menu_last) hd.turn();
+            }
         } else {
             if (hd.select_ticks && hd.select_ticks < 25) buttons |= Select;
             hd.select_ticks = 0;
@@ -1109,6 +1397,8 @@ void hd_frame(unsigned long long frame, uint8_t *packet, int game_mode) {
     }
     bool modal = hd.keys || hd.kick >= 0;
     hd.pad(buttons, press);
+    // the mouse is the player's own over the game while the panel is open, or while they write with others' screens open
+    g_quick_mouse.store(screen == Screen::None && (hd.panel() || (hd.keys && hd.edit == Edit::Chat && screens_any())), std::memory_order_relaxed);
     if (modal && !hd.keys && hd.kick < 0) hd.released |= raw;
     if ((consuming || hd.keys) && !buttons && (press || hd.click))
         paint.sound(hd.invalid ? ui::Cue::kError : press & Back ? ui::Cue::kBack : press & (Cross | Start) ? ui::Cue::kOpen : ui::Cue::kMove);
@@ -1133,14 +1423,87 @@ void hd_frame(unsigned long long frame, uint8_t *packet, int game_mode) {
 }
 } // namespace
 
+static float g_page_at[4] = {0, 0, 1, 1};  // the pages' 4:3 in the window, 0 .. 1 (under display_lock)
+bool page_quick_mouse() { return g_quick_mouse.load(std::memory_order_relaxed); }
+bool page_mouse(float x, float y, bool down) {
+    static bool was = false;
+    const bool pressed = down && !was;
+    was = down;
+    int over = 0;
+    bool covered = false;
+    {
+        std::lock_guard lock(display_lock);
+        const float px = (x - g_page_at[0]) / g_page_at[2] * 512, py = (y - g_page_at[1]) / g_page_at[3] * 448;
+        auto in = [&](const Box &b) { return px >= b.x && px < b.x + b.w && py >= b.y && py < b.y + b.h; };
+        for (auto &[b, a] : paint.targets)
+            if (in(b)) over = a;
+        covered = over || in(cover);
+    }
+    // a page, the panel or the editor is drawn over the others' screens: they have the mouse where they are, unless it holds a window
+    if ((!covered || screens_held()) && screens_mouse(x, y, down)) return true;
+    if (!page_quick_mouse() || !over || !pressed) return false;
+    clicked.store(over);
+    return true;
+}
+bool page_place(float (&view)[4], float &xscale) {
+    if (!screens_beside() && screens_page().w == 1 && screens_page().h == 1) return false;
+    if (surface.load() / 256 != int(Screen::None)) {  // (a page of ours, 4:3)
+        std::lock_guard lock(display_lock);
+        std::copy(std::begin(g_page_at), std::end(g_page_at), view);
+        xscale = 1;
+    } else {
+        const ScreensPlace g = screens_game();
+        view[0] = g.x, view[1] = g.y, view[2] = g.w, view[3] = g.h;
+    }
+    return true;
+}
+#if defined(__WIIU__)
+bool page_present_due() {
+    std::lock_guard lock(display_lock);
+    return !paint.frame.prims.empty();
+}
+bool page_chat_on() { return pad_chat.on.load(); }
+void page_chat_touch(bool there) { pad_chat.touch.store(there); }
+uint32_t page_chat_version() { return pad_chat.version.load(); }
+std::vector<ChatPlayer> page_chat_players() {
+    std::lock_guard lock(pad_chat.lock);
+    return pad_chat.players;
+}
+std::vector<ui::Message> page_chat_since(uint64_t& said) {
+    std::lock_guard lock(pad_chat.lock);
+    const uint64_t n = std::min<uint64_t>(pad_chat.said - std::min(said, pad_chat.said), pad_chat.messages.size());
+    said = pad_chat.said;
+    return {pad_chat.messages.end() - static_cast<long>(n), pad_chat.messages.end()};
+}
+void page_chat_say(std::string text) {
+    std::lock_guard lock(pad_chat.lock);
+    if (pad_chat.on.load() && pad_chat.written.size() < 8) pad_chat.written.push_back(std::move(text));
+}
+#endif
 void page_present(int w, int h, int x, int y, int vw, int vh) {
+#if !defined(__WIIU__)  // (no tiles nor windows over the console's picture)
+    screens_present(w, h, x, y, vw, vh);  // (first: the picture given to others is the game's alone)
+#endif
     std::lock_guard lock(display_lock);
     if (paint.frame.prims.empty()) return;
     gs::Viewport vp;
-    vp.w = std::min(vw, vh * 4 / 3);
-    vp.h = vh;
-    vp.x = std::max(x, x + (vw - vp.w) / 2 - int(hud_shift * vp.w / 512));
-    vp.y = y;
+    const int wide = std::min(vw, vh * 4 / 3);
+#if defined(__WIIU__)
+    const ScreensPlace page;
+#else
+    const ScreensPlace page = screens_page();
+#endif
+    if (page.w == 1 && page.h == 1) {
+        vp.w = wide, vp.h = vh;
+        vp.x = std::max(x, x + (vw - vp.w) / 2 - int(hud_shift * vp.w / 512));
+        vp.y = y;
+    } else {  // the room the game chat's tiles leave; what is at the picture's left stays at its left
+        const float room_w = page.w * w, room_h = page.h * h;
+        vp.w = int(std::min(room_w, room_h * 4 / 3)), vp.h = vp.w * 3 / 4;
+        const float side = (room_w - vp.w) / 2, shift = vw > wide ? hud_shift * wide / 512 * side / ((vw - wide) / 2.f) : 0;
+        vp.x = int(page.x * w + std::max(0.f, side - shift)), vp.y = int(page.y * h + (room_h - vp.h) / 2);
+    }
     vp.sprite_clamp = true;
+    g_page_at[0] = float(vp.x) / w, g_page_at[1] = float(vp.y) / h, g_page_at[2] = float(vp.w) / w, g_page_at[3] = float(vp.h) / h;
     mrp_2d_draw(paint.frame, w, h, 512, 448, nullptr, &vp);
 }

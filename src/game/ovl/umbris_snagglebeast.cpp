@@ -4,6 +4,9 @@
 // fix 33 (the walk flags tested with `& 4` and `& 2` in place of `== 4` and `== 2`, at L7:0x315a94 and L7:0x313b70), which
 // the PAL 2.00 disc's own code runs whatever the fix's row says. Addresses are Umbris's (`orig: L7:`); Umbris-only data is
 // L7_ADDR, level data and collision hits go through Stage 5's facades, and the base ELF's addresses are bare.
+#if defined(__WIIU__)
+#define RAC1_PPCF_FAR 1  // (umb_class1106_update_l7: past 32 KB with its vectors inline)
+#endif
 #include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>

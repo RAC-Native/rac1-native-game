@@ -2118,6 +2118,9 @@ void tfrag_colours_touch(uint32_t index) {
     if (g_ttouch.empty() || g_ttouch.back() != index) g_ttouch.push_back(index);
 }
 
+// orig: (host) see mrp_world_wiiu.inc
+const std::vector<uint32_t>* tfrag_colours_touched() { return g_ttouch_over ? nullptr : &g_ttouch; }
+
 // orig: (host) see mrp_world_wiiu.inc: the noted entries in their colours' order (tfrag_colours_update's dirty ranges merge in it)
 void tfrag_colours_update_touched(TfragColours& c, const TfragLevel& L, bool drop) {
     const bool none = g_ttouch.empty() && !g_ttouch_over;

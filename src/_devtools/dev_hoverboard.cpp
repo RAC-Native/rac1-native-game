@@ -131,6 +131,17 @@ bool segment(const V3& a, const V3& b, V3& hit, V3& n) {
     collide_vu_save(regs);
     const CollState results = g_coll_state;  // (the game's last hit and hit list: the journal puts back only their EE words)
     ee_journal_begin();
+#if defined(__WIIU__)
+    // (what the query writes, told to the journal: its block, the posed mobys' ring and joints, its stamp on the mobys it looked at,
+    // the scratchpad)
+#if defined(RAC_PS2_EE_DIRECT) && RAC_PS2_EE_DIRECT
+    ee_journal_note(OV(0x00173e40), 0x80);
+    ee_journal_note(lwu(OV(0x00173e40) + 8), 8 * 8);
+    ee_journal_note(lwu(OV(0x00173e40) + 4), 8 * 0x800);
+    for (uint32_t m = lwu(OV(0x0015ffd8)); lbu(m + 0x20) != 0xff; m += 0x100) ee_journal_note(m + 0x9c, 4);
+    ee_journal_note(SPR_BASE, SPR_SIZE);
+#endif
+#endif
     const bool got = segment_collide_v(s, e, floor_flags(), hero_view().moby.as<uint32_t>(), nullptr) != 0;
     if (got) {
         const Vec4 p = coll_hit_point();

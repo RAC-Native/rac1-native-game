@@ -124,6 +124,135 @@ vec2 normal_of(uint i) {
     vec4 v = uNormals[i >> 1];
     return (i & 1u) != 0u ? v.zw : v.xy;
 }
+#ifdef RAC1_NO_BRANCH
+// ((2026-12-26, the GPU's vertices) no branches: on Latte each control-flow instruction is a clause switch, ~40 clocks of latency a
+// wavefront, and few wavefronts run at once (the vertex shaders' GPRs / this shader's); the joint / blend / unresolved cases as weights
+// instead - a joint 1, 0, 0; unresolved 0, 0, 0; a blend of two w0, w1, 0 - of three rows always read, the same sums: x 1 and + 0 change
+// nothing. A joint past the block's count: weight 0, as joint_row's zero row)
+vec3 slot_weights(uvec4 jt, uvec4 wt, int count) {
+    vec3 w = vec3(wt.xyz) * (1.0 / 256.0);
+    float n = float(jt.w);
+    w = n < 2.0 ? vec3(n, 0.0, 0.0) : w;
+    w.z = n < 3.0 ? 0.0 : w.z;
+    return vec3(int(jt.x) < count ? w.x : 0.0, int(jt.y) < count ? w.y : 0.0, int(jt.z) < count ? w.z : 0.0);
+}
+void matrix_of(uvec4 jt, uvec4 wt, int first, int count, out vec4 m[4]) {
+    vec3 w = slot_weights(jt, wt, count);
+    ivec3 b = (ivec3(jt.xyz) + ivec3(first)) << 2;
+    vec3 a0 = J[b.x].xyz * w.x, a1 = J[b.x + 1].xyz * w.x, a2 = J[b.x + 2].xyz * w.x, a3 = J[b.x + 3].xyz * w.x;
+    a0 = a0 + J[b.y].xyz * w.y;
+    a1 = a1 + J[b.y + 1].xyz * w.y;
+    a2 = a2 + J[b.y + 2].xyz * w.y;
+    a3 = a3 + J[b.y + 3].xyz * w.y;
+    m[0] = vec4(a0 + J[b.z].xyz * w.z, 0.0);
+    m[1] = vec4(a1 + J[b.z + 1].xyz * w.z, 0.0);
+    m[2] = vec4(a2 + J[b.z + 2].xyz * w.z, 0.0);
+    m[3] = vec4(a3 + J[b.z + 3].xyz * w.z, 0.0);
+}
+// the position: ((R0 x + R1 y) + R2 z) + R3, truncated (FTOI0, saturating), the EE's s16
+vec3 skin_pos(vec4 m[4], ivec3 p) {
+    vec3 a = m[0].xyz * float(p.x);
+    a = a + m[1].xyz * float(p.y);
+    a = a + m[2].xyz * float(p.z);
+    a = a + m[3].xyz;
+    // (in floats, the vector units' instructions: the integer part, then its low 16 bits with their sign - exact, as each step's
+    // operands are whole numbers x the float's step)
+    a = trunc(clamp(a, -2147483648.0, 2147483520.0));
+    return a - floor((a + 32768.0) * (1.0 / 65536.0)) * 65536.0;
+}
+// FTOI4, saturating
+int ftoi4(float f) {
+    return int(clamp(f * 16.0, -2147483648.0, 2147483520.0));
+}
+
+void main() {
+    int first = pInfo.x, count = pInfo.y;
+    vec4 m[4];
+    matrix_of(aJoint, aWeight, first, count, m);
+    vec3 q = skin_pos(m, aPosN.xyz);
+
+    // the lighting (skin_packet: the VU0 program's second half and the EE's colour step)
+    uint nb = uint(aPosN.w) & 0xffffu;
+    vec2 ta = normal_of(nb & 0xffu), te = normal_of((nb >> 8) & 0xffu);
+    float nx = ta.x * te.x;
+    float ny = ta.y * te.x;
+    float nw = te.y;
+    vec4 n = m[0] * nx;
+    n = n + m[1] * ny;
+    n = n + m[2] * nw;
+    float len2 = n.x * n.x + n.y * n.y;
+    len2 = len2 + n.z * n.z;
+    float qn = len2 > 0.0 ? 1.0 / sqrt(len2) : 3.4028235e38;
+    vec4 d = pLight[0] * n.x;
+    d = d + pLight[1] * n.y;
+    d = d + pLight[2] * n.z;
+    vec4 dk = d * (-abs(pLight[6]));
+    d = max(d, dk);
+    vec4 a = pLight[3] * d.x;
+    a = a + pLight[4] * d.y;
+    a = a + pLight[5] * d.z;
+    vec4 lc = a * qn;
+    lc = vec4(a.x == 0.0 ? 0.0 : lc.x, a.y == 0.0 ? 0.0 : lc.y, a.z == 0.0 ? 0.0 : lc.z, a.w == 0.0 ? 0.0 : lc.w) + pLight[7];
+    vec4 h = vec4((floatBitsToInt(lc) << 16) >> 16);
+    // ((h x the colour's byte: 24 bits, exact in a float; >> 7 and & 0xff as floors)
+    vec4 pr = floor(clamp(h * vec4(aRgba), -32768.0, 32767.0) * (1.0 / 128.0));
+    vec4 col = pr - floor(pr * (1.0 / 256.0)) * 256.0;
+    col = (pInfo.z & 1) != 0 ? trunc(pSub) : col;
+
+    // the VU1 program (micro 0x22d, mrp::vu1_vertex / kick_triangles)
+    float uProj = uProjFog.x;
+    vec4 p = pRows[3];
+    p = p + pRows[0] * q.x;
+    p = p + pRows[1] * q.y;
+    p = p + pRows[2] * q.z;
+    float Q = uProj / p.w;
+    float qq = Q;
+    if ((aWeight.w & 1u) != 0u) {  // STQ x Q twice: the Q of another slot
+        vec4 m2[4];
+        matrix_of(aQ2Joint, aQ2Weight, first, count, m2);
+        vec3 q2 = skin_pos(m2, aQ2Pos.xyz);
+        float w2 = pRows[3].w;
+        w2 = w2 + pRows[0].w * q2.x;
+        w2 = w2 + pRows[1].w * q2.y;
+        w2 = w2 + pRows[2].w * q2.z;
+        qq = Q * (uProj / w2);
+    }
+    vec3 stq = vec3(float(aUv.x) * (1.0 / 4096.0) * qq, float(aUv.y) * (1.0 / 4096.0) * qq, 1.0 * qq);
+    float X = p.x * Q + uOffset.x;
+    float Y = p.y * Q + uOffset.y;
+    int xi = ftoi4(X), yi = ftoi4(Y);
+
+    if (uModeV.x == 0) {
+        gl_Position = mat4(pClip[0], pClip[1], pClip[2], pClip[3]) * vec4(q, 1.0);
+    } else {
+        // the GS's frame: x = (X16 - XYOFFSET) / 16 px (the VU's 1/16 px snap), the host's depth a + b Z as homogeneous
+        // coordinates with w = 1 / Q = p.w / proj (x w, y w, z w all linear in p) so that the GPU clips at the near plane what
+        // the VU's clipping program (0x00a) clips; behind the camera (w <= 0) no snap
+        float wq = p.w / uProj;
+        float X1 = uFrame.x * 0.5;
+        float sx = uFrame.z / X1, sy = 1.0 / (uFrame.y * 0.5);
+        vec2 c = vec2(uXyOff.x / 16.0 + X1, uXyOff.y / 16.0 + uFrame.y * 0.5);  // the frame's centre in GS units
+        vec2 xy = wq > 0.0 ? vec2(float(xi), float(yi)) / 16.0 * wq : vec2(p.x + uOffset.x * wq, p.y + uOffset.y * wq);
+        float zc = (2.0 * (uXyOff.z + uXyOff.w * uOffset.z) - 1.0) * wq + 2.0 * uXyOff.w * p.z;  // (2 (a + b Z) - 1) w, Z = p.z Q + offset.z
+        gl_Position = vec4((xy.x - c.x * wq) * sx, (uFrame.w != 0.0 ? 1.0 : -1.0) * (xy.y - c.y * wq) * sy, zc, wq);
+    }
+    if (uModeV.y == 1) gl_Position = vec4(vec2(aPosN.xy) / 2048.0, 0.5, 1.0);
+    if (uModeV.y == 2) {  // (testing: a triangle over the screen from the vertex's index alone)
+        int k = gl_VertexID % 3;
+        gl_Position = vec4(k == 1 ? 3.0 : -1.0, k == 2 ? 3.0 : -1.0, 0.5, 1.0);
+    }
+    // the fog: the VU1 program's F = min(max(T.w + offset.w, floor), 255) (the moby's, micro 0x22d) or, in the clipping program
+    // (0x00a: pInfo.w bit 0), min(max(p.w + offset.w, floor), 255) per vertex; the XYZF2's F is the integer part
+    vFog = floor(min(max(((pInfo.w & 1) != 0 ? p.w : pRows[3].w) + uOffset.w, uProjFog.y), 255.0));
+    vColor = col / 255.0;
+    vStq = stq;
+#ifdef RAC1_FAST
+    moby_fast_terms(pCmd.y, pCmd.z, pCmd.w);
+#else
+    vCmd = pCmd;
+#endif
+}
+#else
 vec4 joint_row(uint j, int r, int first, int count) {
     return int(j) < count ? J[(first + int(j)) * 4 + r] : vec4(0.0);
 }
@@ -251,3 +380,4 @@ void main() {
     vCmd = pCmd;
 #endif
 }
+#endif

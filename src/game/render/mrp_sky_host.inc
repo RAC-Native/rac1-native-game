@@ -371,6 +371,17 @@ bool model_make(SkyHostModel& m, int level, uint32_t asset) {
         m.tex0.push_back(((0x2000ull + static_cast<uint64_t>(k)) & 0x3fff) + ((tbw & 0x3f) << 14) + (0x13ull << 20) + ((static_cast<uint64_t>(tw) & 0xf) << 26) +
                          ((static_cast<uint64_t>(th) & 0xf) << 30) + (1ull << 34) + (((0x3000ull + static_cast<uint64_t>(k)) & 0x3fff) << 37));
     }
+#if defined(__WIIU__)
+    // ((2026-12-26) and as 0x28bd58 makes it for the stars, from its template: the same fields left out)
+    const uint64_t tmpl = (static_cast<uint64_t>(lwu(OV(0x001604e0u))) | static_cast<uint64_t>(lwu(OV(0x001604e0u) + 4)) << 32) & 0x1fffffffffffffffull;
+    for (int32_t k = 0; k < ntex; ++k) {
+        const uint32_t e = entries + 16 * static_cast<uint32_t>(k);
+        const uint32_t tw = lbu(e + 0xc), th = lbu(e + 0xe);
+        const uint64_t tbw = 1u << (static_cast<uint32_t>(std::max(static_cast<int32_t>(tw) - 6, 0)) & 31);
+        m.stars_tex0.push_back(tmpl | ((0x2000ull + static_cast<uint64_t>(k)) & 0x3fff) | tbw << 14 | static_cast<uint64_t>(tw) << 26 |
+                               static_cast<uint64_t>(th) << 30 | ((0x3000ull + static_cast<uint64_t>(k)) & 0x3fff) << 37);
+    }
+#endif
     for (int32_t i = 0; i < nshell; ++i) {
         SkyHostShell s;
         const uint32_t hdr = lwu(asset + 0x20 + 4 * static_cast<uint32_t>(i));
@@ -463,6 +474,20 @@ void stars_run() {
     ee_journal_begin();
     const uint32_t asset = lwu(OV(0x0016051cu));
     const uint32_t e = lwu(asset + 0x10);
+#if defined(__WIIU__)
+#if defined(RAC_PS2_EE_DIRECT) && RAC_PS2_EE_DIRECT
+    {  // (what this and 0x28bd58 write, told to the journal: rac/ps2/ee_memory.h ee_journal_note)
+        const uint32_t entries = 16u * static_cast<uint32_t>(std::max<int32_t>(lh(asset + 0xc), 0)), stars = lhu(asset + 8);
+        ee_journal_note(e, entries);                        // the entries' TEX0s
+        ee_journal_note(lwu(asset + 0x1c), 0x20u * stars);  // the stars' seen bytes
+        ee_journal_note(lwu(OV(0x001611c0u)), 0xe0u + 0x40u * stars + 0x20u * (stars / 30u));  // the chain; its pointer
+        ee_journal_note(OV(0x001611c0u), 4);
+        ee_journal_note(OV(0x0016cd80u) + 16u * lwu(OV(0x0015f418u)), entries);  // the uploads' list; its count, the texture memory's next block
+        ee_journal_note(OV(0x0015f418u), 4);
+        ee_journal_note(0x0015ee74u, 4);
+    }
+#endif
+#endif
     for (int32_t k = 0; k < lh(asset + 0xc); ++k) sd(e + 16 * static_cast<uint32_t>(k), 0);  // (0x28b680's: the stars' TEX0s given now)
     const uint32_t first = lwu(OV(0x001611c0u));
     ovl_28bd58_tr();
@@ -479,6 +504,192 @@ void stars_run() {
     v0.st = vs;
     v0.run = vrun;
 }
+
+#if defined(__WIIU__)
+// ---- the stars, made by the host ----
+// ((2026-12-26) RAC1_WIIU_STARS: 1, the default; 0: stars_run; 2, testing: both, compared) the run of 0x28bd58 under the EE journal - 0.6 -
+// 0.8 ms of the main thread with the game held, every frame of a sky with stars - replaced: what the routine reads is copied at the stream's
+// making (the projection and the view: mrp_lod_sky_projection; the stars' entries; its packets' constants), and its packets are made from the
+// copies by sky_host_stars, on the thread that runs the capture: the same arithmetic (sky_hand.cpp's sprites) on registers of its own, the
+// same words but each star's TEX0, which names its entry (SkyHostModel::stars_tex0) instead of the VRAM blocks the frame gave it
+struct StarsIn {
+    struct Star {
+        uint32_t p[4];  // x, y, z, the size
+        uint32_t rgba, angle, b3;
+        uint32_t tex;
+    };
+    MrpSkyProjection pr;
+    std::vector<Star> stars;  // (those with a texture: the others are never drawn)
+    std::vector<uint8_t> used;
+    uint32_t tag[5][4];       // 0x160780, 0x160790, 0x1607a0, 0x1607b0, 0x1607c0
+    uint32_t block = 0;       // the boot data's block at 0x101080: its quadwords
+} g_stars_in;
+bool g_stars_due = false;     // (g_stars_in taken, its packets not made yet)
+SkyStream g_stars_made;
+std::vector<uint32_t> g_stars_words;
+int stars_mode() {
+    static const int m = std::getenv("RAC1_WIIU_STARS") != nullptr ? std::atoi(std::getenv("RAC1_WIIU_STARS")) : 1;
+    return m;
+}
+// orig: (host) (main thread, the game's update done) the copies; false: not now (mrp_lod_sky_projection), or entries it does not know
+bool stars_take(uint32_t asset, float widen) {
+    StarsIn& in = g_stars_in;
+    g_stars_due = false;
+    in.stars.clear();
+    in.used.assign(g_model.stars_tex0.size(), 0);
+    const uint32_t n = lhu(asset + 8), e = lwu(asset + 0x1c);
+    if (n == 0) return true;  // (the routine returns at once)
+    if (ee_ram_ptr_read(e) == nullptr || ee_ram_ptr_read(e + 0x20 * n - 1) == nullptr || !mrp_lod_sky_projection(widen, in.pr)) return false;
+    in.stars.reserve(n);
+    for (uint32_t k = 0; k < n; ++k) {
+        const uint32_t at = e + 0x20 * k;
+        const int32_t tex = static_cast<int8_t>(lbu(at + 2));
+        if (tex < 0) continue;
+        if (static_cast<size_t>(tex) >= in.used.size()) return false;
+        in.used[static_cast<size_t>(tex)] = 1;
+        in.stars.push_back({{lwu(at + 0x10), lwu(at + 0x14), lwu(at + 0x18), lwu(at + 0x1c)}, lwu(at + 4), lwu(at + 8), lbu(at + 3), static_cast<uint32_t>(tex)});
+    }
+    static const uint32_t tags[5] = {OV(0x00160780u), OV(0x00160790u), OV(0x001607a0u), OV(0x001607b0u), OV(0x001607c0u)};
+    for (int t = 0; t < 5; ++t)
+        for (uint32_t j = 0; j < 4; ++j) in.tag[t][j] = lwu(tags[t] + 4 * j);
+    in.block = lwu(0x00101070u);
+    g_stars_due = true;
+    return true;
+}
+// orig: (host) 0x28bd58 on the copies: its packets as it lays them out in the ring, walked from there as the ring is
+void stars_make(const StarsIn& in, SkyStream& s) {
+    using namespace vu0l;
+    std::vector<uint32_t>& w = g_stars_words;
+    w.clear();
+    const auto quad = [&w](const uint32_t* q) { w.insert(w.end(), q, q + 4); };
+    Vu u;
+    std::memset(static_cast<void*>(u.vf), 0, sizeof u.vf);
+    std::memset(static_cast<void*>(&u.acc), 0, sizeof u.acc);
+    u.q = 0.0f;
+    u.mac = u.status = u.clip = 0;
+    u.vf[0].v[3] = 1.0f;
+    const auto set = [&u](int r, const uint32_t* q) { u.set_words(r, q[0], q[1], q[2], q[3]); };
+    const auto row = [&u](int r, const float* q) { std::memcpy(static_cast<void*>(&u.vf[r]), q, 16); };
+    const auto store = [&](int r) {
+        const uint32_t q[4] = {u.word(r, 0), u.word(r, 1), u.word(r, 2), u.word(r, 3)};
+        quad(q);
+    };
+    set(25, in.pr.size), set(26, in.pr.tan), set(27, in.pr.radius);
+    for (int r = 0; r < 3; ++r) row(29 + r, in.pr.rot[r]);
+    // the packets' head: the REF of the boot data's block, the frame's constants
+    const uint32_t ref[4] = {0x30000000u | (in.block & 0xffffu), 0x00101080u, 0, 0};
+    quad(ref);
+    quad(in.tag[0]);
+    for (int r = 1; r <= 4; ++r) row(r, in.pr.clip[r - 1]);
+    for (int r = 1; r <= 3; ++r) u.mulbc(r, r, 1024.0f, XYZW);
+    for (int r = 1; r <= 4; ++r) store(r);
+    quad(in.pr.fog), quad(in.pr.off), quad(in.tag[1]);
+    size_t head = w.size();
+    w.resize(head + 4);
+    uint32_t count4 = 0;
+    const auto close = [&] {
+        const uint32_t qwc = static_cast<uint32_t>(w.size() - head) / 4;
+        quad(in.tag[3]);
+        std::copy_n(in.tag[2], 4, w.begin() + static_cast<std::ptrdiff_t>(head));
+        w[head] = (w[head] & ~0xffffu) | (qwc & 0xffffu);
+        w[head + 3] = (w[head + 3] & ~0xff0000u) | ((qwc - 1) & 0xffu) << 16;
+        w[head + 15] = count4;
+    };
+    for (const StarsIn::Star& st : in.stars) {
+        set(1, st.p);
+        u.rotate(2, 29, 30, 31, 1, XYZ);  // the position in the view
+        // in the view: |x|, |y| (less the sprite's size) against z times the view's slopes
+        const float size = u2f(st.p[3]);
+        u.mulbc(4, 27, size, XY);
+        u.abs(3, 2, XY);
+        u.mulbc(5, 26, u.lane(2, 2), XY);
+        u.sub(3, 3, 4, XY);
+        u.sub(3, 5, 3, XY);
+        if (u.negative(3, 1) || u.negative(3, 0)) continue;
+        // the sprite's size on the screen, turned by its angle (the programs 0x190 / 0x192)
+        u.vf[10].v[0] = size;
+        u.mulbc(10, 10, u.lane(25, 3), X);
+        u.div(u.lane(10, 0), u.lane(2, 2));
+        u.addbc(11, 0, u.q, XY);
+        u.mulbc(11, 11, cos_vu(u2f(st.angle)), X);
+        u.mulbc(11, 11, sin_vu(u2f(st.angle)), Y);
+        const uint64_t t0 = g_model.stars_tex0[st.tex];
+        const uint32_t q[16] = {st.p[0], st.p[1], st.p[2], 0, st.rgba & 0xffu, (st.rgba >> 8) & 0xffu, (st.rgba >> 16) & 0xffu, st.rgba >> 24,
+                                u.word(11, 0), u.word(11, 1), st.b3, 0, static_cast<uint32_t>(t0), static_cast<uint32_t>(t0 >> 32), 0, 0};
+        w.insert(w.end(), q, q + 16);
+        count4 += 4;
+        if (count4 < 0x78) continue;
+        close();  // 30 sprites: the batch closed, the next one started
+        count4 = 0;
+        head = w.size();
+        w.resize(head + 4);
+    }
+    if (count4 != 0) close();
+    else w.resize(head);
+    quad(in.tag[4]);
+    constexpr uint32_t kAt = 0x01000000u;  // (an address of theirs alone: the block's REF is far below)
+    const uint32_t bytes = static_cast<uint32_t>(4 * w.size());
+    s.ok = sky_capture_walk(kAt, kAt + bytes, s, reinterpret_cast<const uint8_t*>(w.data()), bytes);
+}
+// orig: (host) (RAC1_WIIU_STARS=2) the packets of stars_run (g_stars) and those made from the copies, word by word
+void stars_check() {
+    static uint64_t frames = 0, stars = 0, bad = 0, shown = 0;
+    ++frames;
+    const auto differs = [&](const char* what, size_t tag, size_t word, uint32_t a, uint32_t b) {
+        ++bad;
+        if (shown++ < 24) std::printf("[stars-check] frame %llu: %s, tag %zu word %zu: %08x, the game's %08x\n", static_cast<unsigned long long>(frames), what, tag, word, b, a);
+    };
+    const SkyStream& o = g_stars;
+    static const SkyStream none;
+    const bool due = g_stars_due;
+    if (due) stars_make(g_stars_in, g_stars_made);
+    const SkyStream& m = due ? g_stars_made : none;
+    const uint32_t entries = lwu(g_ops.asset + 0x10);
+    if (o.tags.size() != m.tags.size()) differs("tags", 0, 0, static_cast<uint32_t>(o.tags.size()), static_cast<uint32_t>(m.tags.size()));
+    for (size_t t = 0; t < std::min(o.tags.size(), m.tags.size()); ++t) {
+        const auto [oa, ol] = o.tags[t];
+        const auto [ma, ml] = m.tags[t];
+        if (ol != ml) differs("a tag's bytes", t, 0, ol, ml);
+        const uint32_t n = std::min(ol, ml) / 4;
+        for (uint32_t k = 0; k < n; ++k) {
+            uint32_t a = 0, b = 0;
+            std::memcpy(&a, o.bytes.data() + oa + 4 * k, 4);
+            std::memcpy(&b, m.bytes.data() + ma + 4 * k, 4);
+            // (a tag's bytes: a quadword with its codes, then the stars, sixteen words each: the TEX0 of the star i at 16 * (i + 1))
+            if (k >= 16 && k % 16 == 0 && k + 1 < n) {
+                uint32_t ah = 0, bh = 0;
+                std::memcpy(&ah, o.bytes.data() + oa + 4 * k + 4, 4);
+                std::memcpy(&bh, m.bytes.data() + ma + 4 * k + 4, 4);
+                const uint64_t made = b | static_cast<uint64_t>(bh) << 32, t0 = a | static_cast<uint64_t>(ah) << 32;
+                const auto& names = g_model.stars_tex0;
+                if (const auto it = std::find(names.begin(), names.end(), made); it != names.end()) {  // (its entry, and all but the blocks and CLD)
+                    ++stars;
+                    uint32_t at = 0;
+                    for (const auto& [v, e] : o.sky_tex)
+                        if (v == t0) at = e;
+                    const uint32_t entry = entries + 16 * static_cast<uint32_t>(it - names.begin());
+                    if (at != entry) differs("a star's texture entry", t, k, at, entry);
+                    constexpr uint64_t kSame = ~(0x3fffull | 0x3fffull << 37 | 7ull << 61);
+                    if ((made & kSame) != (t0 & kSame)) differs("a star's TEX0", t, k, a, b);
+                    ++k;
+                    continue;
+                }
+            }
+            if (a != b) differs("a word", t, k, a, b);
+        }
+    }
+    if (due && !o.tags.empty() && std::memcmp(g_stars_a.data(), g_stars_in.pr.a, sizeof g_stars_in.pr.a) != 0) {
+        uint32_t x[16], y[16];
+        std::memcpy(x, g_stars_a.data(), 64);
+        std::memcpy(y, g_stars_in.pr.a, 64);
+        for (size_t k = 0; k < 16; ++k)
+            if (x[k] != y[k]) differs("the matrix A", 0, k, x[k], y[k]);
+    }
+    if (frames % 120 == 1)
+        std::printf("[stars-check] %llu frames, %llu stars drawn, %llu words differ\n", static_cast<unsigned long long>(frames), static_cast<unsigned long long>(stars),
+                    static_cast<unsigned long long>(bad));
+}
+#endif
 
 }  // namespace
 
@@ -506,6 +717,18 @@ void sky_host_forget() { g_ops.fresh = false; }
 const SkyHostModel* sky_host_model() { return g_model_ok ? &g_model : nullptr; }
 
 // orig: (host) see mrp_world_wiiu.inc
+const SkyStream* sky_host_stars() {
+#if defined(__WIIU__)
+    if (!g_stars_due) return nullptr;
+    g_stars_due = false;
+    stars_make(g_stars_in, g_stars_made);
+    return g_stars_made.ok ? &g_stars_made : nullptr;
+#else
+    return nullptr;
+#endif
+}
+
+// orig: (host) see mrp_world_wiiu.inc
 bool sky_host_stream(SkyStream& s, float widen) {
     s.ok = false;
     s.bytes.clear();
@@ -513,6 +736,7 @@ bool sky_host_stream(SkyStream& s, float widen) {
     s.shells.clear();
     s.sky_tex.clear();
     s.outside = 0;
+    s.stars_tag = ~0u;
     if (!g_ops.fresh) return false;
     g_ops.fresh = false;
     const uint32_t asset = lwu(OV(0x0016051cu));
@@ -547,11 +771,32 @@ bool sky_host_stream(SkyStream& s, float widen) {
             }
         } else if (op.kind == 1) {
             const auto t0 = std::chrono::steady_clock::now();
+#if defined(__WIIU__)
+            // (taken now, made by the capture: sky_host_stars. A second stars' op of the same frame - none known - as before)
+            if (stars_mode() == 1 && s.stars_tag == ~0u && stars_take(asset, widen)) {
+                if (g_stars_due) {
+                    s.stars_tag = static_cast<uint32_t>(s.tags.size());
+                    std::memcpy(a.data(), g_stars_in.pr.a, sizeof g_stars_in.pr.a);
+                    const uint32_t e = lwu(asset + 0x10);
+                    for (size_t k = 0; k < g_stars_in.used.size(); ++k)
+                        if (g_stars_in.used[k] != 0) s.sky_tex.emplace_back(g_model.stars_tex0[k], e + 16 * static_cast<uint32_t>(k));
+                }
+                g_stars_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                ++g_stars_runs;
+                continue;
+            }
+#endif
             if (widen > 1.0f) mrp_lod_sky_widen_real(stars_run, widen);
             else stars_run();
             g_stars_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
             ++g_stars_runs;
             if (!g_stars_ok) continue;
+#if defined(__WIIU__)
+            if (stars_mode() == 2 && stars_take(asset, widen)) {
+                stars_check();
+                g_stars_due = false;
+            }
+#endif
             a = g_stars_a;
             for (const auto& [at, len] : g_stars.tags) {
                 const size_t to = s.bytes.size();

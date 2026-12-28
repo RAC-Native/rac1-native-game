@@ -20,6 +20,11 @@
 #include <vector>
 
 namespace rac1 {
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+
+// orig: (host) see sky_ee.h
+SkyObserver g_sky_observer;
+#endif
 
 namespace {
 
@@ -263,6 +268,9 @@ uint32_t ovl_28bae0_tr(uint32_t a0) {
 uint32_t ovl_28b848_tr(uint32_t a0) {
     const uint32_t sky = lwu(OV(kSkyPtrAddr));
     if (static_cast<int32_t>(a0) >= lh(sky + 0x6)) return 0u;
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    if (g_sky_observer.shell != nullptr) g_sky_observer.shell(a0);  // (host)
+#endif
     const uint32_t shell = lwu(sky + 0x20 + (a0 << 2));
     if (lwu(shell + 0x4) != 0) {
         return ovl_28bae0_tr(shell);
@@ -720,6 +728,9 @@ TrRet ovl_28b1a0_tr(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, 
 
 // orig: 0x0028b680 — begin sky pass: reserve opening DMA link, reset GS texture allocator, clear cached TEX0 words
 void ovl_28b680_tr() {
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    if (g_sky_observer.begin != nullptr) g_sky_observer.begin();  // (host)
+#endif
     const uint32_t cur = lwu(OV(0x001611c0u));
     sw(OV(0x00160530u), cur);
     sw(OV(0x001611c0u), cur + 0x10);

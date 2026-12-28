@@ -23,17 +23,21 @@ namespace rac1::vu0m {
 using Vf = VUVector;
 // orig: (helper) LQC2 / SQC2
 RAC1_HOT_INLINE Vf lqc2(uint32_t a) {
+#if !defined(RAC_PS2_EE_DIRECT)  // (the direct form: no page to look at, each float straight into its register)
     if (__builtin_expect((a & 0xfffu) <= 0xff0u, 1)) return ee_read<Vf>(a);
+#endif
     Vf r;
     for (int i = 0; i < 4; ++i) r.v[i] = lwc1(a + 4 * static_cast<uint32_t>(i));
     return r;
 }
 // orig: (helper) SQC2
 RAC1_HOT_INLINE void sqc2(uint32_t a, const Vf& r) {
+#if !defined(RAC_PS2_EE_DIRECT)
     if (__builtin_expect((a & 0xfffu) <= 0xff0u, 1)) {
         ee_write<Vf>(a, r);
         return;
     }
+#endif
     for (int i = 0; i < 4; ++i) swc1(a + 4 * static_cast<uint32_t>(i), r.v[i]);
 }
 // orig: (helper) the lane ops by the VU rules, rule by rule: the operands clamped (vuc), the op, the result clamped. Out of line:

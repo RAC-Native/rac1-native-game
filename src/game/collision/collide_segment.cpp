@@ -5,8 +5,13 @@
 #include <game/collision/collide_hit.h>
 #include <game/bridge/guard.h>
 #if defined(__WIIU__)
+#include <game/collision/collide_fast.h>
+#endif
+#if defined(__WIIU__)
 #include <platform/per_thread.h>
 #endif
+#include <game/ovl/hit_hook.h>
+#include <bit>
 #include <cstdio>
 #include <vector>
 
@@ -79,9 +84,20 @@ int32_t segment_collide_v(const Vec4& start, const Vec4& end, uint32_t flags, ui
     const uint32_t SPR = 0x70000000u, OUTB = OV(0x00173e40), GRID = OV(0x0019b7e0);
     const int32_t q0 = lw(OUTB + 0x10);
     const L3 s0f = L3{start.x, start.y, start.z}, e0f = L3{end.x, end.y, end.z};
+#if defined(__WIIU__)
+    const int fast = stepfast::mode();  // (RAC1_WIIU_STEP_FAST: collide_fast.h)
+    const bool inside = fast != 0 && seg_inside(start, end);  // (the two tests of that below passed, and no operand for these first operations to clamp)
+    L3 mn = s0f, mx = e0f;
+    if (!inside) {
+        mn = L3{fminv(s0f.x, e0f.x), fminv(s0f.y, e0f.y), fminv(s0f.z, e0f.z)};
+        mx = L3{fmaxv(s0f.x, e0f.x), fmaxv(s0f.y, e0f.y), fmaxv(s0f.z, e0f.z)};
+    }
+    const L3 ps = inside ? cmuls(s0f, 1024.0f) : muls(s0f, 1024.0f), pe = inside ? cmuls(e0f, 1024.0f) : muls(e0f, 1024.0f);
+#else
     const L3 mn = L3{fminv(s0f.x, e0f.x), fminv(s0f.y, e0f.y), fminv(s0f.z, e0f.z)};
     const L3 mx = L3{fmaxv(s0f.x, e0f.x), fmaxv(s0f.y, e0f.y), fmaxv(s0f.z, e0f.z)};
     const L3 ps = muls(s0f, 1024.0f), pe = muls(e0f, 1024.0f);   // vf30 / vf31
+#endif
     // vf28 / vf29 are the contact registers (g_vu) the other routines store from: this one loads the end points into them
     // (lqc2 at 0x1efc74 / 0x1efc7c) and converts them in place (vftoi0 at 0x1efd08 / 0x1efd20), before its first exits, so
     // every return leaves them so (a later contact that sets only vf25 / vf26 stores these, not an older contact's)
@@ -96,11 +112,21 @@ int32_t segment_collide_v(const Vec4& start, const Vec4& end, uint32_t flags, ui
     sw(OUTB + 0x10, query);
     if (__builtin_expect(g_coll_query_hook != nullptr, false)) g_coll_query_hook(3);
     g_vu.v28 = is_f;
+#if defined(__WIIU__)
+    if (!inside)
+#endif
     if (neg(qsub(mn.x, 0.0f)) || neg(qsub(mn.y, 0.0f)) || neg(qsub(mn.z, 0.0f))) return 0;
     const uint32_t tree = lwu(OUTB);
     g_vu.v29 = ie_f;
+#if defined(__WIIU__)
+    if (!inside)
+#endif
     if (!(neg(qsub(mx.x, 1024.0f)) && neg(qsub(mx.y, 1024.0f)) && neg(qsub(mx.z, 1024.0f)))) return 0;
+#if defined(__WIIU__)
+    const L3 seg = inside ? csub3(pe, ps) : sub3(pe, ps);
+#else
     const L3 seg = sub3(pe, ps);   // vf13
+#endif
     const L3 zero{0.0f, 0.0f, 0.0f};
     uint32_t s5 = 0, s6 = 0;
     // vf25..vf27 from the previous contact; vf28 / vf29 still hold the end points as integers
@@ -122,10 +148,30 @@ int32_t segment_collide_v(const Vec4& start, const Vec4& end, uint32_t flags, ui
     uint32_t crossings = 0;
     for (uint32_t ax = 0; ax < 3; ++ax) crossings += static_cast<uint32_t>(std::abs(static_cast<int32_t>(c1[ax]) - static_cast<int32_t>(c0[ax])));
     const bool long_segment = crossings >= 126;
+#if defined(__WIIU__)
+    // the level's cells one at a time, each looked at where the scene has it (seg_level), in place of the lists and the buffers below
+    const CollTreeScene* const plain = inside && (flags & 1) == 0 && !long_segment && seg_cells_on() ? coll_scene_tree_plain(tree) : nullptr;
+    const bool lists = plain == nullptr || fast == 2;
+    SegNear hit{0, 1.0f, v25, v26, v27, v28, v29};
+    uint32_t seen = 0;     // the cells it came to
+    bool unmade = false;   // the buffers' words and the vertices of those cells are not there: seg_level_left makes them for who reads them
+    if (plain != nullptr) {
+        if (crossings == 0 && is[0] == ie[0] && is[1] == ie[1] && is[2] == ie[2]) return 0;
+        CellSteps steps(ps, seg, c0, c1, 0, 3);
+        seen = seg_level(*plain, steps, ps, pe, seg, flags, hit);
+        if (!lists) s6 = hit.what, best = hit.best, v25 = hit.v25, v26 = hit.v26, v27 = hit.v27, v28 = hit.v28, v29 = hit.v29, unmade = true;
+    }
+#endif
     if (long_segment) img.load_from_spr();
+#if defined(__WIIU__)
+    CollTreeSrc cells(tree, (flags & 1) == 0 && lists);
+    if (lists) {
+#endif
     img.sw(SPR + 0x3800, 0);
     img.sw(SPR + 0x3804, cellw);
+#if !defined(__WIIU__)
     CollTreeSrc cells(tree, (flags & 1) == 0);  // (the collision scene's or EE memory's: collision_scene.h)
+#endif
     if ((flags & 1) == 0) {
         const CollTreeScene::Cell chunk = cells.cell(static_cast<int32_t>(c0[0] & 0xffff), static_cast<int32_t>(c0[1]), static_cast<int32_t>(c0[2]));
         bufs.clear_head(0);
@@ -198,6 +244,9 @@ int32_t segment_collide_v(const Vec4& start, const Vec4& end, uint32_t flags, ui
     img.sw(list + 8, 0x3f800000u);  // (sd: t = 1, cell 0)
     img.sw(list + 0xc, 0);
     if (!long_segment) img.sw(list + 0x10, 0);  // (the level's look-ahead reads the word past the terminator and drops it: defined in the stack image; when long_segment loaded the scratchpad, w[] is already defined and the original does not write +0x10)
+#if defined(__WIIU__)
+    }
+#endif
     // triangles [tri, tend) (tri_word(t): the word of bytes a, b, c, flags) over `verts` (relative to org; the segment
     // relative: a, b)
     auto tri_scan = [&](uint32_t tri, uint32_t tend, auto&& tri_word, const L3& a, const L3& b, const L3& org, uint32_t obj) {
@@ -237,6 +286,104 @@ int32_t segment_collide_v(const Vec4& start, const Vec4& end, uint32_t flags, ui
             v29 = add3(e3, wv1);
         }
     };
+#if defined(__WIIU__)
+    const auto make_left = [&] {
+        CollTreeSrc src(tree);
+        seg_level_left(src, CellSteps(ps, seg, c0, c1, 0, 3), ps, seg, seen, bufs, verts);
+        unmade = false;
+    };
+    // the same scan over words in the host's memory, by operations on results alone (seg, a, b, best, the vertices): each made when it is
+    // first asked for, the quotient after the two ends' sides
+    auto tris_crossed = [&](const uint32_t* tri, const uint32_t* tend, const L3& a, const L3& b, const L3& org, uint32_t obj) {
+        const L3 A = a, B = b, D = seg;
+        const uint32_t fl = flags;
+        for (; tri != tend; ++tri) {
+            const uint32_t tw = *tri, tf = tw >> 24;
+            if (__builtin_expect(unmade, 1) && __builtin_expect((tw & 0xff) >= verts.n || ((tw >> 8) & 0xff) >= verts.n || ((tw >> 16) & 0xff) >= verts.n, 0)) make_left();
+            const CollVerts::Vert &c0 = verts[tw & 0xff], &c1 = verts[(tw >> 8) & 0xff], &c2 = verts[(tw >> 16) & 0xff];
+            if ((c0.oc & c1.oc & c2.oc) != 0 || (fl & 0x80 & tf) != 0) continue;
+            if ((fl & 0x20) != 0 && (((fl >> 8) ^ tf) & 0x1f) == 0) continue;
+            const L3 v1 = c0.p;
+            const L3 e2 = csub3(c1.p, v1), e3 = csub3(c2.p, v1);
+            const L3 n = copm(e3, e2);
+            const float de = chsum(cmul3(csub3(v1, B), n));
+            if ((fl & 0x10) == 0 && !(de > 0.0f)) continue;
+            const float ds = chsum(cmul3(csub3(v1, A), n));
+            if ((fl & 0x10) == 0 ? !below(ds) : below(ds) == below(de)) continue;
+            const float q = cdiv(ds, chsum(cmul3(D, n)));
+            if (!(best - q > 0.0f)) continue;
+            const L3 hp = cmadds(csub3(A, v1), D, q);
+            if (below(chsum(cmul3(copm(hp, e2), n))) || below(chsum(cmul3(copm(e3, hp), n))) || below(chsum(cmul3(copm(csub3(hp, e2), csub3(e3, e2)), n)))) continue;
+            const L3 wv1 = cadd3(v1, org);
+            s6 = tf + 0x1000;
+            s5 = obj;
+            best = cadd(0.0f, q);
+            v25 = cadd3(hp, wv1);
+            v26 = cadd3(n, zero);
+            v27 = cadd3(zero, wv1);
+            v28 = cadd3(e2, wv1);
+            v29 = cadd3(e3, wv1);
+        }
+    };
+    // =2: that scan against the one before it, on the same state
+    auto tris_both = [&](const uint32_t* tri, const uint32_t* tend, uint32_t t0, auto&& word, const L3& a, const L3& b, const L3& org, uint32_t obj) {
+        struct Near {
+            uint32_t s5, s6;
+            float best;
+            L3 v25, v26, v27, v28, v29;
+        };
+        const Near was{s5, s6, best, v25, v26, v27, v28, v29};
+        tris_crossed(tri, tend, a, b, org, obj);
+        const Near now{s5, s6, best, v25, v26, v27, v28, v29};
+        s5 = was.s5, s6 = was.s6, best = was.best, v25 = was.v25, v26 = was.v26, v27 = was.v27, v28 = was.v28, v29 = was.v29;
+        tri_scan(t0, t0 + static_cast<uint32_t>(tend - tri) * 4, word, a, b, org, obj);
+        const Near then{s5, s6, best, v25, v26, v27, v28, v29};
+        g_tris_check.note(std::memcmp(&now, &then, sizeof now) == 0);
+    };
+    if (!lists) {
+    } else if (fast != 0 && (flags & 1) == 0 && !long_segment) {  // (a long one's lists may hold words that are no result)
+        // the walk below, by operations on results alone, the words of a chunk read in its buffer
+        uint32_t buf = 1;
+        for (uint32_t e = SPR + 0x3800;; e += 8) {
+            const uint32_t t = img.lw(e), tnext = img.lw(e + 8), cw = img.lw(e + 4);
+            if (t == 0x3f800000u) break;
+            if (s6 != 0 && !(static_cast<int64_t>(static_cast<uint64_t>(fbits(best)) << 32) - static_cast<int64_t>(static_cast<uint64_t>(t) << 32) > 0)) break;
+            const uint32_t ncw = img.lw(e + 0xc);
+            buf ^= 1;
+            if (tnext != 0x3f800000u) {
+                const CollTreeScene::Cell chunk = cells.cell(static_cast<int32_t>(ncw & 0xff), static_cast<int32_t>((ncw >> 8) & 0xff), static_cast<int32_t>(ncw >> 16));
+                const uint32_t other = buf ^ 1;
+                bufs.clear_head(other);
+                if (chunk.word != 0) cells.fetch(bufs, other, chunk);
+            }
+            const uint32_t* const w = bufs.w[buf];
+            const uint32_t head = w[0], nt = head & 0xffu, nv = (head >> 16) & 0xffu, nq = head >> 24;
+            if (nv == 0) continue;
+            const float ta = stepfast::daz(u2f(t)), tb = stepfast::daz(u2f(tnext));  // (a crossing's t: 0 .. 1)
+            const L3 pin = cadd3(cmuls(seg, ta), ps), pout = cadd3(cmuls(seg, tb), ps);
+            const int32_t ci[3] = {static_cast<int32_t>(((cw & 0xff) << 12) + 0x800), static_cast<int32_t>((((cw >> 8) & 0xff) << 12) + 0x800), static_cast<int32_t>((((cw >> 16) & 0xff) << 12) + 0x800)};
+            const L3 org = L3{static_cast<float>(ci[0]), static_cast<float>(ci[1]), static_cast<float>(ci[2])};
+            const int32_t ri[3] = {qftoi0(pin.x) - ci[0], qftoi0(pin.y) - ci[1], qftoi0(pin.z) - ci[2]};
+            const int32_t ro[3] = {qftoi0(pout.x) - ci[0], qftoi0(pout.y) - ci[1], qftoi0(pout.z) - ci[2]};
+            int16_t blo[3], bhi[3];
+            for (uint32_t k = 0; k < 3; ++k) {
+                blo[k] = h16(std::min(ri[k], ro[k]) - 1);
+                bhi[k] = h16(std::max(ri[k], ro[k]) + 1);
+            }
+            const L3 a = csub3(ps, org), b = csub3(pe, org);
+            coll_chunk_vertices(bufs, buf, blo, bhi, verts);
+            auto word = [&bufs, buf](uint32_t tt) { return bufs.word(buf, tt); };
+            const uint32_t* const tris = w + 1 + nv;
+            const uint32_t t0 = 4 + nv * 4;
+            if (fast == 2) tris_both(tris, tris + nt, t0, word, a, b, org, tree);
+            else tris_crossed(tris, tris + nt, a, b, org, tree);
+            if (nq == 0) continue;
+            coll_chunk_quads(bufs, buf, t0, t0 + nt * 4, nq);
+            if (fast == 2) tris_both(tris, tris + nq, t0, word, a, b, org, tree);
+            else tris_crossed(tris, tris + nq, a, b, org, tree);
+        }
+    } else
+#endif
     if ((flags & 1) == 0) {
         uint32_t buf = 1;  // the entry's chunk buffer (0x70000000 + buf * 0x1000 in the original): the first entry's is 0
         for (uint32_t e = SPR + 0x3800;; e += 8) {
@@ -275,10 +422,25 @@ int32_t segment_collide_v(const Vec4& start, const Vec4& end, uint32_t flags, ui
             tri_scan(t0, t0 + nq * 4, word, a, b, org, tree);
         }
     }
+#if defined(__WIIU__)
+    if (plain != nullptr && lists) {  // (=2: that walk against this one, and what it would leave against what this one left)
+        const SegNear was{s6, best, v25, v26, v27, v28, v29};
+        CollChunkBufs b2{};
+        CollVerts v2{};
+        CollTreeSrc src(tree);
+        seg_level_left(src, CellSteps(ps, seg, c0, c1, 0, 3), ps, seg, seen, b2, v2);
+        bool same = std::memcmp(&was, &hit, sizeof was) == 0 && v2.n == verts.n && std::memcmp(v2.v, verts.v, v2.n * sizeof v2.v[0]) == 0;
+        for (uint32_t b = 0; b < 2; ++b) same = same && b2.used[b] == bufs.used[b] && std::memcmp(b2.w[b], bufs.w[b], b2.used[b] * 4) == 0;
+        g_level_check.note(same);
+    }
+#endif
     // the mobys: grid cells (16 units) along the segment, from the cells list
     s5 = 0;
     const float len2 = hsum(mul3(seg, seg));
     const float inv2 = qdiv(1.0f, len2);
+#if defined(__WIIU__)
+    if (lists)
+#endif
     {
         auto gcell = [](uint32_t cw) {
             const uint32_t x = (cw & 0xff) >> 2, y = ((cw >> 8) & 0xff) >> 2;
@@ -296,13 +458,39 @@ int32_t segment_collide_v(const Vec4& start, const Vec4& end, uint32_t flags, ui
         }
         img.sw(out, 0xffffffffu);
     }
+#if defined(__WIIU__)
+    if (plain != nullptr) {  // (the same cells, from their own crossings: every fourth side of those of x and y)
+        CellSteps steps(ps, seg, c0, c1, 2, 2);
+        uint32_t at = (0x3800u - 0x3000u) / 4;
+        bool same = true;
+        for (float t = 0.0f; t != 1.0f; t = steps.next(), ++at) {
+            const uint32_t g = (steps.cellw & 0xffu) | (steps.cellw >> 8 & 0xffu) << 16;
+            if (lists) same = same && img.w[at] == g;
+            else img.w[at] = g;
+        }
+        if (lists) g_level_check.note(same && img.w[at] == 0xffffffffu);
+        else img.w[at] = 0xffffffffu;
+    }
+#endif
     const L3 sdir = muls(seg, inv2);   // vf21
     const uint32_t mobys = lwu(OV(0x00166c00u - 0x6c28));
     uint32_t s0 = SPR;
+#if defined(__WIIU__)
+    const MobyWalk walk(GRID, mobys);
+    const SegReach reach(ps, add3(zero, ps), seg, sdir);
+#endif
     // the joint positions a primitive record reads through s0: while s0 is still the scratchpad and no moby_pose_matrices of
     // this query ran (a moby without joints in the selected set), the original reads the chunk buffers' words there
     bool posed = false;
+    const uint32_t heroes = rec != nullptr || (flags & ~0x10u) == 0 ? g_hit_heroes.count : 0;
+#if defined(__WIIU__)
+    auto jword = [&](uint32_t a) {
+        if (!posed && unmade) make_left();
+        return !posed ? bufs.spr_word(a) : lwu(a);
+    };
+#else
     auto jword = [&](uint32_t a) { return !posed ? bufs.spr_word(a) : lwu(a); };
+#endif
     auto jl3 = [&](uint32_t a) { return L3{u2f(jword(a)), u2f(jword(a + 4)), u2f(jword(a + 8))}; };
     for (uint32_t ce = SPR + 0x3800;; ce += 4) {
         const uint32_t gv = img.lw(ce);
@@ -311,8 +499,35 @@ int32_t segment_collide_v(const Vec4& start, const Vec4& end, uint32_t flags, ui
         uint32_t id = (static_cast<uint32_t>(lhu(c)) << 5) + GRID + 0x4000;
         const uint32_t cend = id + static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(lbu(c + 2))) * 2);
         img.sw(ce, cend);
-        for (; id != cend; id += 2) {
-            const uint32_t m = (static_cast<uint32_t>(lhu(id)) << 8) + mobys;
+#if defined(__WIIU__)
+        ReachTold told;
+        for (uint32_t next = id, other = 0;; id = next) {
+            bool near = false;  // (the sphere tested, and in reach: the ones out of it passed over)
+            if (fast == 1 && walk.ok) id = seg_next(walk, reach, id, cend, best, near);
+            uint32_t m;
+            if (id != cend) {
+                m = (static_cast<uint32_t>(lhu(id)) << 8) + mobys;
+                next = id + 2;
+            } else if (other != heroes) {
+                m = g_hit_heroes.moby[other++];  // (a duel's: hit_hook.h)
+                next = id;
+                near = false;
+            } else {
+                break;
+            }
+            if (m == ignore) continue;
+            if (!near) {
+                near = seg_reaches(m, ps, seg, sdir, best);
+                if (fast == 2 && walk.ok && id != cend) reach_check(told, id, near, [&](bool& sure) { return seg_next(walk, reach, id, cend, best, sure); });
+            }
+            if (!near || ((flags & 9) != 0 && (lhu(m + 0x34) & 0x4000) == 0)) continue;
+            const uint32_t col = lwu(m + 0x94);
+            if (col == 0) continue;
+#else
+        for (uint32_t other = 0; id != cend || other != heroes;) {
+            uint32_t m;
+            if (id != cend) m = (static_cast<uint32_t>(lhu(id)) << 8) + mobys, id += 2;
+            else m = g_hit_heroes.moby[other++];  // (a duel's: hit_hook.h)
             if (m == ignore) continue;
             const L3 cm = l3(m);
             const float rr = qmul(lwc1(m + 0xc), lwc1(m + 0xc));
@@ -326,6 +541,7 @@ int32_t segment_collide_v(const Vec4& start, const Vec4& end, uint32_t flags, ui
             const float ov = qmadd(qmadd(qsub(nq.x, rr), 1.0f, nq.y), 1.0f, nq.z);
             if (col == 0) continue;
             if (static_cast<int32_t>(fbits(ov)) > 0) continue;
+#endif
             const uint32_t prev = moby_query_stamp(m);
             moby_set_query_stamp(m, query);
             if (prev == query) continue;
@@ -364,6 +580,17 @@ int32_t segment_collide_v(const Vec4& start, const Vec4& end, uint32_t flags, ui
                 const L3 vhi = L3{fmaxv(a.x, b.x), fmaxv(a.y, b.y), fmaxv(a.z, b.z)};
                 const uint32_t vbase = col + lwu(col + 4) + 0x10;
                 int32_t k = 0;
+#if defined(__WIIU__)
+                const uint32_t tb = lwu(col + 8);
+                if (const uint32_t n = fast != 0 && ((vbytes | tb) & 3u) == 0 ? verts_count(vbase, vbytes) : 0; n != 0) {
+                    verts_turned(verts.room(n), stepfast::rd(vbase), n, S0, S1, S2, vlo, vhi);  // (less than the cache below asks for a look)
+                    if (fast == 2) verts_check(verts, vbase, n, S0, S1, S2, vlo, vhi);
+                    const uint32_t t0 = vbase + vbytes;
+                    const uint32_t* const tris = stepfast::rd(t0);
+                    if (fast == 2) tris_both(tris, tris + (tb >> 2), t0, coll_tri_word_ee, a, b, mp, m);
+                    else tris_crossed(tris, tris + (tb >> 2), a, b, mp, m);
+                } else {
+#endif
                 const uint32_t nb = (vbytes + 0xf) & ~0xfu;   // the bytes the loop below reads (vbytes as a count > 0)
                 const MeshCacheEntry* ce = nullptr;
                 if (mesh_cache_mode() != 0 && static_cast<int32_t>(vbytes) > 0 && nb <= 0x1000 && (vbase & 3) == 0) {
@@ -423,7 +650,13 @@ int32_t segment_collide_v(const Vec4& start, const Vec4& end, uint32_t flags, ui
                     }
                 }
                 const uint32_t t0 = vbase + vbytes;
+#if defined(__WIIU__)
+                if (unmade) make_left();
+#endif
                 tri_scan(t0, t0 + lwu(col + 8), coll_tri_word_ee, a, b, mp, m);
+#if defined(__WIIU__)
+                }
+#endif
             }
             if ((flags & 2) != 0 || lwu(col + 4) == 0) continue;
             auto rot = [&](const L3& v) { return madds(madds(muls(R0, v.x), R1, v.y), R2, v.z); };
@@ -565,6 +798,7 @@ int32_t segment_collide_v(const Vec4& start, const Vec4& end, uint32_t flags, ui
     coll_hit_mirror(out, kHitMoby | kHitFlags | kHitPoint | kHitNormal | kHitTri);  // (+0x30 as it was: segment_collide leaves it)
     g_vu = VuContact{v25, v26, v27, v28, v29};
     if (s5 == 0 || rec == nullptr || (lhu(s5 + 0x34) & 0x4000) == 0) return 1;
+    if (g_hit_hook && g_hit_hook(s5, rec[5], std::bit_cast<float>(rec[7]))) return 1;
     const uint32_t next = lwu(OUTB + 0x14);
     const int32_t old = static_cast<int8_t>(lbu(s5 + 0xa4));
     if (old >= 0) {

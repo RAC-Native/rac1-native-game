@@ -2,6 +2,7 @@
 #include <game/enhance/section_world.h>
 #if defined(__WIIU__)
 #include "io/host_endian.h"
+#include "io/read_whole.h"
 #endif
 
 #include <formats/scene_wad.h>
@@ -9,11 +10,13 @@
 #include <game/enhance/session.h>
 #include <io/asset_paths.h>
 #include <game/math/vecmath.h>
+#include <game/ovl/moby_pass.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/world_lighting.h>
 #include <runtime/kernel/ee_memory.h>
+#include <runtime/vu/vu0.h>
 
 #include <algorithm>
 #include <atomic>
@@ -31,12 +34,16 @@ namespace {
 
 double now_ms() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
+#if defined(__WIIU__)
+bool read_all(const std::string& path, std::vector<uint8_t>& out) { return io::read_whole(path, out); }
+#else
 bool read_all(const std::string& path, std::vector<uint8_t>& out) {
     std::ifstream f(path, std::ios::binary);
     if (!f) return false;
     out.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
     return true;
 }
+#endif
 
 uint32_t rd32(const std::vector<uint8_t>& v, size_t o) {
     uint32_t x = 0;
@@ -120,6 +127,25 @@ struct Swap {
     }
 };
 
+// The lighting's VU0 micro programs in their place while this lives, as level_load sends them before it lights the level. A frame that draws
+// the world ends by sending them again (overlay_entry.cpp), one of the pause menu or of the Vendor does not: the last ones it sent are the
+// skinning's (moby_pass_start), at the same addresses, and a step taken then ran those - a program that never came to its end, 50 million
+// instructions a call: the game stood still. The skinning's go back after the step if they were there
+struct LightPrograms {
+    bool others;
+    LightPrograms() {
+        if (vu0::running()) vu0::drain();
+        const auto was = vu0::global().micro;
+        vif0_send(0x00100ae0);
+        others = was != vu0::global().micro;
+    }
+    ~LightPrograms() {
+        if (!others) return;
+        if (vu0::running()) vu0::drain();
+        vif0_send(0x00100080);
+    }
+};
+
 constexpr uint32_t kBatch = 256;      // (instances a step)
 constexpr uint32_t kLightBatch = 24;   // (tie instances lit a step: about 1 ms)
 constexpr int32_t kTfragBatch = 96;    // (tfrag entries lit a step)
@@ -142,6 +168,21 @@ bool world_read(int level, bool pal, bool coll, bool sky, WorldBytes& out, std::
         v.assign(wad.begin() + o, wad.begin() + o + n);
         return true;
     };
+#if defined(__WIIU__)
+    // (unpacked from where they lie in the file read, which goes once its asset data is out: a copy of each packed part, the asset data's
+    // 16 MB, beside the file and what it unpacks to, was 83 MB at once)
+    auto unpack = [&](int i, std::vector<uint8_t>& v) {
+        const uint32_t o = rd32(wad, 8 * static_cast<size_t>(i)), n = rd32(wad, 8 * static_cast<size_t>(i) + 4);
+        return static_cast<size_t>(o) + n <= wad.size() && decompress_wad(std::span<const std::byte>(reinterpret_cast<const std::byte*>(wad.data()) + o, n), v);
+    };
+    if (part(4, out.hud) && !unpack(6, out.hud_set)) out.hud_set.clear();
+    std::vector<uint8_t> core;
+    if (!part(2, out.index) || out.index.size() < 0xc0 || !unpack(10, core)) {
+        err = std::string(dir) + "data.wad: its asset data cannot be read";
+        return false;
+    }
+    std::vector<uint8_t>().swap(wad);
+#else
     // (stage 10) its HUD: the header and its level's set (a boss's health bar's pictures)
     if (part(4, out.hud) && part(6, packed) &&
         !decompress_wad(std::span<const std::byte>(reinterpret_cast<const std::byte*>(packed.data()), packed.size()), out.hud_set))
@@ -152,6 +193,7 @@ bool world_read(int level, bool pal, bool coll, bool sky, WorldBytes& out, std::
         err = std::string(dir) + "data.wad: its asset data cannot be read";
         return false;
     }
+#endif
     out.core = core.size();
     const std::vector<uint8_t>& I = out.index;
     auto H = [&](uint32_t f) { return rd32(I, f); };
@@ -459,7 +501,10 @@ bool world_build_step(WorldBuild& w, const WorldBytes& b, const std::string& own
         uint32_t v = 0x70000000u;
         for (int32_t i = w.k; i < end; ++i, v += 2) sh(v, static_cast<uint32_t>(i));
         sh(v, 0xffff);
-        if (end > w.k) world_tie_lighting(0x70000000u);
+        if (end > w.k) {
+            const LightPrograms programs;
+            world_tie_lighting(0x70000000u);
+        }
         w.k = end;
         if (w.k >= static_cast<int32_t>(w.tie_n)) {
             w.k = 0;
@@ -553,7 +598,10 @@ bool world_build_step(WorldBuild& w, const WorldBytes& b, const std::string& own
         uint32_t v = 0x70000000u;
         for (int32_t k = w.k; k < end; ++k, v += 2) sh(v, static_cast<uint32_t>(k));
         sh(v, 0xffff);
-        if (end > w.k) world_shrub_lighting(0x70000000u);
+        if (end > w.k) {
+            const LightPrograms programs;
+            world_shrub_lighting(0x70000000u);
+        }
         for (int32_t k = w.k; k < end; ++k) {
             uint32_t a = lwu(OV(0x001604a0)) + static_cast<uint32_t>(k) * 0x60;
             int32_t r = 0, g = 0, bl = 0;
@@ -584,6 +632,7 @@ bool world_build_step(WorldBuild& w, const WorldBytes& b, const std::string& own
             int32_t c = 0;
             for (; c < kTfragBatch && w.k < n; ++c, ++w.k, v += 2) sh(v, static_cast<uint32_t>(w.k));
             sh(v, 0xffff);
+            const LightPrograms programs;
             world_tfrag_lighting(0x70003000u);
         }
         if (w.k >= n) {

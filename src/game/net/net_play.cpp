@@ -1,6 +1,7 @@
 // src/game/net/net_play.cpp - rac1 over the network (net_play.h). Host code, no game function.
 #include <game/net/net_play.h>
 #include "players.h"
+#include "duel.h"
 #include "race.h"
 #include "profile.h"
 #include "rac1_sim_id.h"
@@ -8,7 +9,6 @@
 #include <game/enhance/session_fix.h>
 #include <game/save/save_system.h>
 
-#include <runtime/level/host_layout.h>
 #include <runtime/gs/gs_memory.h>
 #include <runtime/iop/snd989_iop.h>
 
@@ -36,6 +36,8 @@
 #include <game/ovl/ovl.h>  // (g_host_pad_packet)
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/frame_stages.h>
+#include <game/enhance/mod_state.h>
+#include <host/level_slots.h>  // (a level mod's level: level_slots_current_key)
 #include <game/boot/front_end.h>  // (boot_active, boot_skip_to: a guest on the title goes to the host's level)
 #include <game/lib/libcdvd.h>
 #include <game/ovl/cutscene.h>      // (level_exit_to)
@@ -67,6 +69,10 @@
 #include <game/render/skins.h>
 #include <game/net/free_vendor.h>
 #include <game/net/room_menu.h>
+#if defined(__WIIU__)
+#include <game/net/room_menu_zones.h>
+#endif
+#include <game/net/mp_screens.h>  // (ScreensNow)
 #include <game/net/chat_commands.h>  // (the chat's commands: run at a tick, below)
 #include <game/net/mp_texts.h>
 #include <platform/platform.h>  // (data_dir: the chat's file)
@@ -106,6 +112,7 @@ void room_end_now(unsigned long long game_frame);  // (F4b, below)
 AutoFrameHook g_auto_frame = nullptr;
 
 namespace {
+void screens_update_locked();                   // (the players' screens, below)
 void chat_archive_update_locked(uint64_t now);  // (the chat's copy on the server, below)
 
 using namespace rac::net;
@@ -115,7 +122,6 @@ int member_player(uint32_t member);  // (below)
 constexpr size_t kRecord = kPadRecordSize;  // online-n0.md: the 6-byte packet, a flags byte, four int16 (the engine's, 9.23)
 static_assert(kRecord == 15);
 constexpr size_t kPage = kStatePage;
-constexpr uint32_t kTexHeapEnd = 0x03c00000;  // host_layout::TEX_HEAP's textures end here (the shadow run's room follows)
 constexpr uint32_t kGamePages = 8192;  // the game's 32 MB (what the desync hash covers, as RAC1_RAMHASH)
 constexpr uint32_t kSprPages = 4;
 constexpr uint32_t kPagesPerBlock = kStatePagesPerBlock;  // (16 MiB a block at most)
@@ -158,6 +164,10 @@ enum : uint32_t {
     kMsgFixOffer,  // guest -> host, as its play starts: u32 the session fixes this build has (bit i: kSessionFixes[i])
     kMsgFixes,     // the play's lead -> each member that offered: u32 the tick, u32 the fixes the play runs from that tick on
     kMsgFixTable,  // free mode, the session's host -> each guest: u8 a member, u32 its offer (the host's own too)
+    // the level mod's level a machine is on (after 0.9.2's types; kMsgProbe's and kMsgRetry's readers take no longer
+    // message, so it goes in one of its own):
+    kMsgLevelMod,  // before a guest's kMsgProbe, and before the lead's kMsgRetry or kMsgRefuse: u32 level_slots_current_key()
+    kMsgModWait,   // lead -> a newcomer whose request it holds (mod_state_hold), every 2 s: the state comes later, wait on
 };
 constexpr uint16_t kProfileAction = 0x105, kRulesAction = 0x106;
 struct RoomEvent : ProgressEvent {
@@ -204,9 +214,17 @@ StateSource state_source(bool for_hash) {
     StateSource s;
     const uint32_t ram = for_hash ? kGamePages : ram_pages();
     s.pages = ram + kSprPages;
+#if defined(__WIIU__)
+    static uint8_t nowhere[kPage];  // (what a room's own menu keeps above the game's memory is this machine's: neither given nor taken)
+    s.page = [ram](uint32_t p) {
+        if (p < ram) return room_zones_own(p * kPage) ? nowhere : ee_get_ram_base() + static_cast<size_t>(p) * kPage;
+        return ee_get_scratchpad_base() + static_cast<size_t>(p - ram) * kPage;
+    };
+#else
     s.page = [ram](uint32_t p) {
         return p < ram ? ee_get_ram_base() + static_cast<size_t>(p) * kPage : ee_get_scratchpad_base() + static_cast<size_t>(p - ram) * kPage;
     };
+#endif
     s.flush = [] { sim_state::flush(); };
     s.import = [] { sim_state::import(); };
     return s;
@@ -297,6 +315,7 @@ struct Play {
     std::unique_ptr<Progress> progress;  // free (NetDriver::kFree): the campaign's progress, no lockstep
     std::unique_ptr<Chat> chat;          // the players' messages, as long as the session (the lobby's: it outlives the play)
     Session* chat_session = nullptr;     // the session the chat was made for
+    std::unique_ptr<rac::net::ScreenShare> screens;  // the players' screens: made and dropped with the chat (screens_with_chat_locked)
     const void* chat_owner = nullptr;    // the lobby's model when the chat is the lobby's (net_play_chat_session); null: the play's own
     Session* (*chat_probe)() = nullptr;  // the lobby's session as it is now (a lobby's chat is checked against it before it is used)
     std::unique_ptr<Presence> presence;  // free: where everyone is (multiplayer-modes.md 12.5)
@@ -334,6 +353,11 @@ struct Play {
     uint32_t held_tick = 0;
     int32_t room_level = -1;             // the level the arrival rule looked at last, and since when it is there quiet
     unsigned long long room_level_since = 0;
+    bool arriving = false;               // (alone, its room on this planet about to be made or joined: room_step)
+    unsigned long long merge_since = 0;  // (this machine alone in its room, another's room on the planet seen since: room_merge)
+    // whether this machine's hero keeps its place when it joins a room (guest_send_hashes): it came to this planet in this
+    // session, or was in a room here. The level loads at the session's start and at the last room's end
+    uint64_t loads_at_start = ~0ull, loads_at_room_end = ~0ull;
     std::string room_end_why;            // a room's end asked (in an event): done at the next frame boundary (room_end_now)
     uint8_t gone_host = kNoMember;       // the host of the room this machine left last, its directory entry as it was then (the
     int32_t gone_level = -1;             // room's level) and until when that entry is taken for an old one (room_stale)
@@ -346,7 +370,9 @@ struct Play {
     Consent trip;
     uint8_t held_votes[kMaxHeroes + 1]{};
     int destination = 0;  // Co-op proposal under consideration
-    int departing = 0;    // shared by all peers after consent, local only in a Shared room
+    uint32_t destination_mod = 0;  // ... the level mod's level on it (level_slots_current_key), 0 the game's own
+    int departing = 0;    // the level + 1, 0 none: shared by all peers after consent, local only in a Shared room
+    uint32_t departing_mod = 0;
     uint32_t flight_origin = 0;  // reject a stale choice if a story exit intervened
     bool reload_pending = false;         // a /reload applied at a tick: the level change is made at the next frame boundary (reload_step)
     uint32_t presence_logged = 0;        // (the directory's version last logged)
@@ -424,6 +450,7 @@ std::atomic<int> g_end_reason{-1};        // (net_play_end_reason)
 // Play: the session that was refused is gone by the time the guest is there. RAC1_NET_TRAVEL=0: off (told to go first)
 struct Travel {
     int32_t level = -1;                 // the level to go to; -1 none
+    uint32_t mod = 0;                   // ... a level mod's on that base level (level_slots_current_key), 0 the game's own
     bool asked = false;                 // its change asked (the boot's skip or the game's level change): the load under way
     uint32_t quiet = 0;                 // game frames in a row on that level, in play and quiet
     bool rejoin = false;                // a drop-in refusal: the lobby joins again once there (net_play_travel_done)
@@ -434,9 +461,11 @@ bool travel_on() {
     const char* v = std::getenv("RAC1_NET_TRAVEL");
     return v == nullptr || std::strcmp(v, "0") != 0;
 }
-bool travel_to(int32_t level);  // (below, with transfer_quiet)
+bool travel_to(int32_t level, uint32_t mod = 0);  // (below, with transfer_quiet)
+std::map<uint8_t, uint32_t> g_level_mods;  // (each member's last kMsgLevelMod; none: a build before it)
 
 void chat_hist_take_locked();  // (the chat's history, below)
+void screens_with_chat_locked();
 // ---- the session's language (Daino 22/12: machines of different languages play together) ----
 // The language word 0x15ed88 decides what the levels load (their text block, copied into EE memory before the rest of the
 // level's data: another language, another memory) and what the game's code reads by it. So a game over the network runs
@@ -597,11 +626,12 @@ struct Transfer {
     TransferBuffer incoming;
     membership::Manifest stage;
     StateJournal journal;
-    Bytes prior_players, prior_sound, prior_card;
+    Bytes prior_players, prior_sound, prior_card, prior_mods;
+    bool prior_mods_shared = false;
     uint64_t prior_clock = 0, prior_cursor = 0, prior_hash = 0;
     bool prior_joined = false;
     uint64_t checksum = 0, since = 0, progress = 0, retry = 0;
-    bool installed = false, journal_live = false, start = false;
+    bool installed = false, journal_live = false, start = false, mods_put = false;
 };
 Transfer tx;
 struct Links {
@@ -658,7 +688,7 @@ void reset_locked() {
     g.lockstep.reset();
     g.progress.reset();
     g.presence.reset();
-    if (g.chat_owner == nullptr) g.chat.reset(), g.chat_session = nullptr;  // (the lobby's chat stays: its session does, net_play_chat_session)
+    if (g.chat_owner == nullptr) g.chat.reset(), g.chat_session = nullptr, screens_with_chat_locked();  // (the lobby's chat stays: its session does, net_play_chat_session)
     g.presence_logged = 0;
     if (g.free_mode && !g.independent) {
         progress_map_counting(false, 0);
@@ -732,6 +762,7 @@ void reset_locked() {
     g.resync_tick = -1;
     g.resync_since = g.resync_next = g.resync_last = 0;
     g.resync_close = g.resyncs = 0;
+    g_mod_state_shared = false;
     g.at_resync.clear();
     g.joins.clear();
     g.join_bodies.clear();
@@ -863,6 +894,12 @@ void fixes_at(uint32_t tick) {
     // (said on every machine, the host's too, whether or not the set changes: a support log shows each machine's rules)
     g_session_fixes = g_fixes_at.mask;
     fixes_say(tick, g_session_fixes);
+    if (!duel::known()) duel::close();
+}
+// the same rules at a join, before the newcomer's state is taken and before the tick's inputs are read: a duel that they no
+// longer allow ends here, as a machine that does not know duels cannot read a state with one in it
+void fixes_end_duel(uint32_t tick) {
+    if (g_fixes_at.set && g_fixes_at.tick <= tick && (g_fixes_at.mask >> static_cast<int>(SessionFix::kDuel) & 1u) == 0) duel::close();
 }
 // Co-op over the network (Daino, 18/12): each player's pause menu and Vendor are its own and the world goes on, as in a free
 // room; what they change reaches every machine as a room's events do, the session's host numbering them (lead) and its
@@ -1151,6 +1188,69 @@ void parts_compare(uint8_t member, const std::vector<uint8_t>& d, bool reply) {
 
 void enter_playing();
 uint32_t planet() { return boot_active() ? kTitleLevel : ee_read<uint32_t>(kLevelWord); }
+// a directory entry's level mod's level (info[2..5]; 0: the game's own, or a build before it)
+uint32_t presence_mod(const PresenceEntry& x) {
+    uint32_t key = 0;
+    if (x.info.size() >= 6) get_le_into(key, x.info.data() + 2);
+    return key;
+}
+// (info[6] bit 0: on a level mod's level, and its state cannot be given or taken now: no room with it yet, room_step)
+bool presence_mod_busy(const PresenceEntry& x) { return x.info.size() >= 7 && (x.info[6] & 1u) != 0; }
+// the level mod's level this machine is on (0: the game's own, or the title)
+uint32_t planet_mod() { return boot_active() ? 0 : level_slots_current_key(); }
+bool send_level_mod(uint8_t to) {
+    const uint32_t key = planet_mod();
+    uint8_t body[4];
+    put_le(body, key);
+    return reliable(to, kMsgLevelMod, body, sizeof body);
+}
+// the level mod's level member `m` said it is on; 0 when it said none (the game's own level, or a build before kMsgLevelMod)
+uint32_t level_mod_of(uint8_t m) {
+    const auto it = g_level_mods.find(m);
+    return it != g_level_mods.end() ? it->second : 0;
+}
+// the lead on a level mod's level names one this machine does not have on: said, and the play ends here
+bool level_mod_missing(uint32_t mod) {
+    if (mod == 0 || !level_slots_id_of_key(mod).empty()) return false;
+    fail("the host is on a level mod's level that is not on here");
+    return true;
+}
+
+// a level mod's running state (mod_state.h) goes with the state being served: the rule as it stands from the transfer's tick on
+bool mod_state_given() {
+    const uint32_t mask = g_fixes_at.set ? g_fixes_at.mask : g_session_fixes;
+    return mod_state_active() && ((mask >> static_cast<int>(SessionFix::kModState) & 1u) != 0 || session_fix(SessionFix::kModState));
+}
+constexpr uint32_t kModStateBit = 1u << static_cast<int>(SessionFix::kModState);
+// member `m` offered the rule. A build before it, a member behind a session's host before it (no table), did not: on a level
+// whose mod runs code it cannot stay in the play, its copy of the mod would go its own way
+bool mod_state_knows(uint8_t m) {
+    const auto it = g_fix_offers.find(m);
+    return it != g_fix_offers.end() && (it->second & kModStateBit) != 0;
+}
+// what a member that comes in waits for before its state can go over, "" nothing (said once a reason)
+bool mod_state_hold(const char* who) {
+    static std::string said;
+    const char* why = mod_state_wait(true);
+    // (the others flew here with this machine and have not its state yet, mod_state_members: them first)
+    if (why[0] == 0 && mod_state_active() && !g_mod_state_shared && !links.active.empty()) why = "the players that flew here";
+    if (why[0] != 0 && said != why) std::printf("[net] game frame %llu: %s waits for the level mod: %s\n", g.game_frame, who, why), std::fflush(stdout);
+    said = why;
+    return why[0] != 0;
+}
+// the same for members whose request is in already: each held frozen, so told that the wait goes on (its own watchdog is 60 s,
+// a wave can be longer)
+bool mod_state_hold_requests(const char* who) {
+    if (!mod_state_hold(who)) return false;
+    static uint64_t next = 0;
+    if (const uint64_t t = now_us(); t >= next) {
+        next = t + 2'000'000;
+        for (const auto& [m, request] : g.requests)
+            if (!links.active.count(static_cast<uint8_t>(m)) && mod_state_knows(static_cast<uint8_t>(m)))
+                (void)reliable(static_cast<uint8_t>(m), kMsgModWait, nullptr, 0);
+    }
+    return true;
+}
 
 void begin_transfer(uint32_t tick) {
     tx = {};
@@ -1166,11 +1266,17 @@ void backup_install() {
     tx.prior_card = mc_net_image();
     tx.prior_sound = snd989_iop_net_table();
     if (g.driver == NetDriver::kHeroes) tx.prior_players = players_net_state();
+    tx.prior_mods = mod_state_take();
+    tx.prior_mods_shared = g_mod_state_shared;
     tx.installed = true;
 }
+#if defined(__WIIU__)
+bool g_state_taken = false;  // (net_play_state_taken)
+#endif
 void discard_transfer() {
     if (tx.installed && tx.barrier.decision != membership::Decision::commit) {
         std::printf("[net] reverting transfer before tick %u (%s)\n", tx.barrier.tick, tx.barrier.reason.c_str());
+        g_mod_state_shared = tx.prior_mods_shared;
         // Joining profiles and sound on continuing peers are staged
         // until commit, so withdrawing a slot needs no destructive reset.
         if (tx.newcomer != kNoMember) {
@@ -1187,10 +1293,15 @@ void discard_transfer() {
             }
             tx.journal.swap(state_source(false));
             mrpw::scene_begin_update();
+#if defined(__WIIU__)
+            g_state_taken = false;
+#endif
         }
         if (!tx.prior_card.empty() && !mc_net_mount(tx.prior_card)) fail("cannot restore the previous virtual card");
         if (!tx.prior_players.empty() && !players_set_net_state(tx.prior_players)) fail("cannot restore the previous players");
         if (!tx.prior_sound.empty() && !snd989_iop_net_reset(tx.prior_sound).empty()) fail("cannot restore the previous sound table");
+        if (tx.mods_put)
+            if (const auto why = mod_state_put(tx.prior_mods); !why.empty()) fail("cannot restore the level mod's state: " + why);
         g.joined_play = tx.prior_joined;
         const bool restored = state_hash() == tx.prior_hash && mc_net_image() == tx.prior_card;
         std::printf("[net] prior RAM and virtual card restored=%d\n", int(restored));
@@ -1379,8 +1490,22 @@ bool transfer_message(const SessionEvent& e) {
         const auto level = r.u32();
         if (!nonce || !r.ok() || r.left() || g.session->roster().of_member(from).empty()) return true;
         const bool no_relay = g.room && !g.session->is_host() && from != kHostMember && !g.session->can_relay_block();
+        // (a build that names no level mod would be sent to the base level, the game's own, and ask from there for ever)
+        // (nor one that does not send a mod's running state: its offer went before this, on the same channel)
+        if (((planet_mod() != 0 && g_level_mods.count(from) == 0) || (mod_state_active() && !mod_state_knows(from))) &&
+            g.session->is_host() && !g.room) {
+            std::printf("[net] member %u removed: this game is on a level mod's level, its version cannot go there\n", static_cast<unsigned>(from));
+            std::fflush(stdout);
+            g.session->kick(from);
+            say(NetWord::kRemovedVersion);
+            return true;
+        }
         if (!g.lockstep || !lead() || !links.lease || links.issued == 65535 || no_relay ||
-            level != planet() || !g.room_end_why.empty()) {
+            level != planet() || level_mod_of(from) != planet_mod() ||
+            (mod_state_active() && !mod_state_knows(from)) || !g.room_end_why.empty() ||
+            // (not now, for a wave's own enemies or a section: it plays on alone and asks again, instead of waiting frozen)
+            mod_state_hold("a member that asks to join")) {
+            send_level_mod(from);
             reply(from, kMsgRetry, nonce, planet());
             return true;
         }
@@ -1400,9 +1525,16 @@ bool transfer_message(const SessionEvent& e) {
         if (e.type == kMsgRetry || value != binding(g.session->member()) || !generation || now_us() > links.probe_expiry) {
             if (g.room) room_end("room offer expired");
             else {
-                if (e.type == kMsgRetry && value != planet()) travel_to(static_cast<int32_t>(value));
+                uint64_t again = 30;  // (the host on a level mod's level it cannot give now: each ask holds a frame or more, so less often)
+                if (e.type == kMsgRetry) {
+                    const uint32_t mod = level_mod_of(from);
+                    if (level_mod_missing(mod)) return true;
+                    // (a lead before kMsgLevelMod says none: only the number counts, as it did)
+                    if (value != planet() || (g_level_mods.count(from) != 0 && mod != planet_mod())) travel_to(static_cast<int32_t>(value), mod);
+                    else if (mod_state_active()) again = 120, g.waited_quiet = true, say(NetWord::kWaitingQuiet);
+                }
                 g.phase = Phase::kGuestSend;
-                g.send_after = g.game_frame + 30;
+                g.send_after = g.game_frame + again;
             }
             return true;
         }
@@ -1506,6 +1638,7 @@ void on_event(SessionEvent e) {
     if (g.free_mode && g.progress && g.progress->on_event(e)) return;
     if (g.free_mode && g.presence && g.presence->on_event(e)) return;
     if (g.chat && g.chat->on_event(e)) return;
+    if (g.screens && g.screens->on_event(e)) return;
     switch (e.kind) {
         case SessionEvent::Kind::kMessage:
             if (scoped(e.type)) {
@@ -1523,6 +1656,17 @@ void on_event(SessionEvent e) {
                 }
                 if (g.lockstep->generation(e.member) != id) break;
                 e.data.erase(e.data.begin(), e.data.begin() + 8);
+            }
+            if (e.type == kMsgLevelMod) {
+                if (e.data.size() >= 4) g_level_mods[e.member] = Reader(e.data.data(), e.data.size()).u32();
+                break;
+            }
+            if (e.type == kMsgModWait) {
+                if (from_lead(e) && !lead() && g.phase == Phase::kGuestWait && !tx.barrier.id) {
+                    g.wait_since = g.room_heard = now_us();
+                    say(NetWord::kWaitingQuiet);
+                }
+                break;
             }
             if (transfer_message(e)) break;
             if (g.room != 0 && from_lead(e)) g.room_heard = now_us();
@@ -1625,7 +1769,7 @@ void on_event(SessionEvent e) {
                 get_le_into(ev.value, e.data.data() + 6);
                 const int own = member_player(e.member);
                 const int of = static_cast<int>(ev.kind == kMenuAction ? ev.value >> 32 : ev.id >> 16);
-                if (coop_events() && (ev.kind == kTripOffer || ev.kind == kTripVote)) {
+                if (coop_events() && (ev.kind == kTripOffer || ev.kind == kTripLevelOffer || ev.kind == kTripVote)) {
                     // A remote machine may speak for any of its local pads, never another member.
                     if (of >= 1 && of <= kMaxHeroes && links.active.count(e.member) &&
                         (binding(e.member) & (15u << (4 * slot_of_hero(of))))) g.actions.push_back(ev);
@@ -1645,7 +1789,9 @@ void on_event(SessionEvent e) {
                     room_end("refused by the room's host");
                     break;
                 }
-                if (travel_to(static_cast<int32_t>(level))) {  // (U2: this session left, the lobby joins again once there)
+                const uint32_t mod = level_mod_of(e.member);
+                if (level_mod_missing(mod)) break;
+                if (travel_to(static_cast<int32_t>(level), mod)) {  // (U2: this session left, the lobby joins again once there)
                     g_travel.rejoin = true;
                     g_scene_skip_hook = net_play_travelling;
                     g.leave_now = true;
@@ -1661,6 +1807,7 @@ void on_event(SessionEvent e) {
             break;
         case SessionEvent::Kind::kMemberJoined:
             g_fix_offers.erase(e.member);  // (a new machine: only what it offers itself counts)
+            g_level_mods.erase(e.member);
             if (tx.barrier.id) {
                 std::printf("[net] member %u connected during transfer %llu\n", e.member, static_cast<unsigned long long>(tx.barrier.id));
                 std::fflush(stdout);
@@ -1669,6 +1816,7 @@ void on_event(SessionEvent e) {
             break;
         case SessionEvent::Kind::kMemberLeft:
             g_fix_offers.erase(e.member);  // (its number may come back as another machine's, with its own offer or none)
+            g_level_mods.erase(e.member);
             g.message = "member " + std::to_string(e.member) + " left (its players now idle)";
             std::printf("[net] game frame %llu: member %u left (%s%s%s)\n", g.game_frame, static_cast<unsigned>(e.member),
                         reason_name(e.reason), e.detail.empty() ? "" : ": ", e.detail.c_str());
@@ -1848,11 +1996,13 @@ void pump_locked() {
         if (g.progress) g.progress->update(now_us());
         if (g.presence) g.presence->update(now_us());
         if (g.chat) g.chat->update(now_us());
+        screens_update_locked();
         chat_archive_update_locked(now_us());
         return;
     }
     if (!g.lockstep || g.phase == Phase::kOff || g.phase == Phase::kEnded) return;
     if (g.chat) g.chat->update(now_us());
+    screens_update_locked();
     chat_archive_update_locked(now_us());
     // (diagnostics for the windowed join that timed out, docs/multi-hero.md 24: a machine that does not pump the network
     // for 5 s is dropped by its peers; a gap over 1 s is logged with the phase it fell in)
@@ -1930,6 +2080,8 @@ void pump_locked() {
                 drop_peer(m, "accepted slot or level changed");
                 break;
             }
+            // (a level mod's state goes with the game's: a wave's own classes, a section, waited out before it comes in)
+            if (mod_state_active() && mod_state_knows(m) && mod_state_hold_requests("a member that joins")) continue;
             links.accepted.erase(m);
             if (!g.lockstep->admit(m)) {
                 drop_peer(m, "cannot bind offered slots");
@@ -2050,7 +2202,10 @@ void guest_send_hashes() {
                 profile::encode(body.data() + body.size() - online::kBytes, i);
             }
             profile::published();
-            const auto part = players_own_part();
+            // (Daino, 26/12: a newcomer's hero is at the planet's start with full health; one that was playing on this planet
+            // in this session already keeps its place, which goes with its part: players.cpp arrive())
+            const uint64_t loads = lvd::registry_loads();
+            const auto part = players_own_part_joining(g.free_mode && (loads != g.loads_at_start || loads == g.loads_at_room_end));
             players_set_part(my_player(), part);
             body.insert(body.end(), part.begin(), part.end());
             if (std::getenv("RAC1_HEADLESS") && std::getenv("RAC1_NET_TEST_BAD_PART")) body.pop_back();
@@ -2070,7 +2225,7 @@ void guest_send_hashes() {
         Bytes probe;
         append_le(probe, links.nonce);
         append_le(probe, level);
-        if (!reliable(lead_member(), kMsgProbe, probe.data(), probe.size())) return fail("room probe failed");
+        if (!send_level_mod(lead_member()) || !reliable(lead_member(), kMsgProbe, probe.data(), probe.size())) return fail("room probe failed");
     } else if (!block(lead_member(), kMsgHashes, request.data(), request.size())) return fail("repair request failed");
     {
         g.phase = Phase::kGuestWait;
@@ -2213,9 +2368,16 @@ void travel_step(unsigned long long game_frame) {
     if (g_travel.level < 0 || ee_thread_suspended()) return;
     g_travel.frame = game_frame;
     const int32_t level = g_travel.level;
+    // (a level mod's level: chosen before the change, as the ship's row and RAC1_GOTO do, or its base level loads; the game's own
+    // chosen too, or a machine on a level mod's level going to that level's base would load the mod's again)
+    const auto choose = [] {
+        if (g_travel.mod != 0) level_slots_choose_id(level_slots_id_of_key(g_travel.mod));
+        else level_slots_choose_own();
+    };
     if (boot_active()) {
         if (!g_travel.asked) {
             g_travel.asked = true;
+            choose();
             boot_skip_to(level);
             std::printf("[net] game frame %llu: from the title to the host's level %d\n", game_frame, level);
             std::fflush(stdout);
@@ -2223,7 +2385,7 @@ void travel_step(unsigned long long game_frame) {
         return;
     }
     const bool left = ee_read<int32_t>(ovl_xlate_data(0x0015f570u)) != 0;  // (the level left: its exit under way)
-    if (ee_read<int32_t>(kLevelWord) == level && !left) {
+    if (ee_read<int32_t>(kLevelWord) == level && planet_mod() == g_travel.mod && !left) {
         g_travel.quiet = transfer_quiet() ? g_travel.quiet + 1 : 0;
         if (g_travel.quiet == kTravelQuietFrames) {
             std::printf("[net] game frame %llu: on the host's level %d, quiet\n", game_frame, level);
@@ -2236,14 +2398,16 @@ void travel_step(unsigned long long game_frame) {
     g_travel.asked = true;
     std::printf("[net] game frame %llu: going to the host's level %d (from %d)\n", game_frame, level, ee_read<int32_t>(kLevelWord));
     std::fflush(stdout);
+    choose();
     level_change_request(0, level);
     level_exit_to(level);
 }
 bool travel_there() { return g_travel.level >= 0 && g_travel.quiet >= kTravelQuietFrames; }
-// a host's answer naming its level: go there (true), or not (travel off, or no such level: the title screen's too)
-bool travel_to(int32_t level) {
+// a host's answer naming its level: go there (true), or not (travel off, or no such level: the title screen's too). `mod`: a level
+// mod's level on it (level_slots_current_key), 0 the game's own
+bool travel_to(int32_t level, uint32_t mod) {
     if (!travel_on() || !membership::level_exists(level)) return false;
-    if (g_travel.level != level) g_travel = Travel{level};
+    if (g_travel.level != level || g_travel.mod != mod) g_travel = Travel{level, mod};
     return true;
 }
 
@@ -2333,7 +2497,7 @@ struct Serving {
     uint32_t level = 0;
     uint32_t n = 0;          // pages: RAM, then the scratchpad
     uint64_t hash = 0;       // the state's, after the modules' flush
-    std::vector<uint8_t> sound, card, parts, heroes, controls;
+    std::vector<uint8_t> sound, card, parts, heroes, controls, mods;
 };
 Serving serving_now() {
     projection_home();
@@ -2354,6 +2518,11 @@ Serving serving_now() {
     // (the memory card: its contents answer the game's card calls, whose results are the simulation's)
     s.card = mc_net_image();
     s.parts.assign(1, 0);
+    if (mod_state_given()) {
+        s.mods = mod_state_take();
+        std::printf("[net] the level mod's state: %zu bytes\n", s.mods.size());
+    }
+    g_mod_state_shared = !s.mods.empty();
     return s;
 }
 // Only the roster can assign a joining profile to a hero. Secondary local pads
@@ -2429,6 +2598,7 @@ Served serve_member(uint8_t member, const std::vector<uint8_t>& req, const Servi
     auto refuse = [&] {
         uint8_t body[4];
         put_le(body, s.level);
+        send_level_mod(member);
         reliable(member, kMsgRefuse, body, sizeof body);
         if (level_only) g.refused_at[member] = now_us();
         else if (g.session->is_host() && !g.room) g.session->kick(member);
@@ -2442,10 +2612,10 @@ Served serve_member(uint8_t member, const std::vector<uint8_t>& req, const Servi
     if (their_level != s.level || their_n != s.n || !tail_ok) return refuse();
     const StateSource src = state_source(false);  // (the engine's page state, 9.23)
     std::vector<uint32_t> differ = state_pages_differing(src, req.data() + 8, s.n);
-    // (the host's own copy of the level's render assets, host_layout.h CORE to the textures' end: no part of the game's state,
-    // made by each machine from its disc when the level loads, and empty on the Wii U, which draws from other files. Sent, it
-    // was 17 of a joining console's 18 MB, and a console's zeros over a PC's copy)
-    std::erase_if(differ, [](uint32_t p) { return p >= host_layout::CORE / kPage && p < kTexHeapEnd / kPage; });
+    // (not the host's copy of the level's render assets, host_layout.h's CORE to the end of TEX_HEAP's textures: each machine makes it from its
+    // disc when the level loads, and it is no part of the game's state. A Wii U draws from other files and has none there: a PC sent it all)
+    constexpr uint32_t kTexturesEnd = 0x03c00000;
+    std::erase_if(differ, [](uint32_t p) { return p >= host_layout::CORE / kPage && p < kTexturesEnd / kPage; });
     membership::Manifest m;
     const bool packed = g.session->is_host() || member == kHostMember ? g.session->state_pack_with(member)
                                                                       : g.session->state_pack_with(kHostMember) && !pack_guests_off();
@@ -2464,16 +2634,19 @@ Served serve_member(uint8_t member, const std::vector<uint8_t>& req, const Servi
     if (g.driver == NetDriver::kHeroes) m.parts = s.parts;
     m.heroes = s.heroes;
     m.controls = s.controls;
+    m.mods = s.mods;  // (empty unless every member agreed the rule)
     if (!prepare(member, m)) return refuse();
     room_send_pending(member);
     g.pages_moved += sent;
     std::printf("[net] member %u: %u pages in %zu KB (%s)\n", static_cast<unsigned>(member), sent, bytes / 1024, packed ? "packed" : "raw");
+#if defined(__WIIU__)
     // (where they are, per MB of the EE's memory: a state much larger than usual names the part that differs)
     std::map<uint32_t, uint32_t> per_mb;
     for (uint32_t p : differ) ++per_mb[p / ((1u << 20) / kPage)];
     std::string where;
     for (const auto& [mb, k] : per_mb) where += " " + std::to_string(mb) + ":" + std::to_string(k);
     std::printf("[net] member %u: the pages per MB:%s\n", static_cast<unsigned>(member), where.c_str());
+#endif
     return Served::kServed;
 }
 
@@ -2489,6 +2662,9 @@ void host_serve() {
         }
     }
     links.accepted.clear();
+    // (the save the host loaded from the waiting room has its player's volumes in the sound groups; sent as they were, every guest found another
+    // state than the host's after its own playing() had put them at the reference level, and was turned away: "final canonical state mismatch")
+    if (g.driver == NetDriver::kHeroes) profile::reference_groups();
     if (!g.free_mode) {  // (the session's rules for the play's start, before any state goes)
         std::vector<uint8_t> members;
         for (const auto& [member, req] : g.requests) members.push_back(static_cast<uint8_t>(member));
@@ -2545,7 +2721,10 @@ bool joins_at(uint32_t tick) {
                 std::vector<uint8_t> members{j.member};
                 for (const auto& [member_id, generation] : links.active)
                     if (member_id != j.member) members.push_back(static_cast<uint8_t>(member_id));
-                fixes_give(tick, members, g_session_fixes);  // (never on again within a play: a fix off stays off to its end)
+                // (never on again within a play: a fix off stays off to its end. But mod-state, no behaviour of the game's:
+                // on again with the state that goes over, here when nobody else is in, else at a repair: mod_state_members)
+                fixes_give(tick, members, g_session_fixes | (members.size() == 1 ? kModStateBit : 0u));
+                fixes_end_duel(tick);
             }
             begin_transfer(tick);
             tx.newcomer = j.member;
@@ -2634,7 +2813,24 @@ bool joins_at(uint32_t tick) {
 // mismatch, at a frame the state may go over at (in play, no dialogue stream: a scene playing at the host is waited out);
 // when they keep coming, each waits longer than the one before. Called before the game frame of tick ls.tick(), its
 // checksum sent; false: the frame held
+// The lead, on a level whose mod runs code: a member that does not know the mod's state is let go (it was in the play before
+// the flight here; one that comes in is stopped at its probe), and the rule, off since such a member's join, comes on again
+// with a repair, which gives every machine the mod's state. So does a flight here together (g_mod_state_shared). True while
+// that repair is needed: asked anew each frame, since a join under way gives the state too
+bool mod_state_members() {
+    if (!lead() || g.phase != Phase::kPlaying || !mod_state_active() || tx.barrier.id || g.resync_tick >= 0) return false;
+    for (const auto& [m, generation] : links.active) {
+        if (mod_state_knows(m)) continue;
+        std::printf("[net] member %u removed: this level's mod runs code, and its version does not send that code's state\n", static_cast<unsigned>(m));
+        std::fflush(stdout);
+        drop_peer(m, "no mod-state on a level mod's level");
+        say(NetWord::kRemovedVersion);
+        return false;  // (links.active changed: the others at the next frame)
+    }
+    return !links.active.empty() && !g_fixes_at.set && ((g_session_fixes & kModStateBit) == 0 || !g_mod_state_shared);
+}
 bool resync_step() {
+    const bool mods_want = mod_state_members();
     Lockstep& ls = *g.lockstep;
     uint32_t t = 0;
     const uint64_t now = now_us();
@@ -2646,7 +2842,10 @@ bool resync_step() {
         test_repair = false;
         g.resync_want = true;
     }
-    if (lead() && g.resync_want && g.resync_tick < 0 && now >= g.resync_next && quiet && !joining && g.held_all.empty() && ls.resync()) {
+    // (nor at a join's own tick, just served: the newcomer is not among a repair's members there, and would wait for its state)
+    const bool past_joins = g.joins.empty() || ls.tick() > g.joins.back().tick;
+    if (lead() && (g.resync_want || mods_want) && g.resync_tick < 0 && now >= g.resync_next && quiet && mod_state_wait(false)[0] == 0 && !joining &&
+        past_joins && g.held_all.empty() && ls.resync()) {
         g.resync_since = now;
         std::printf("[net] game frame %llu: the host gives its state again (last mismatch: %s)\n", g.game_frame,
                     g.last_desync.empty() ? "none" : g.last_desync.c_str());
@@ -2691,8 +2890,12 @@ bool resync_step() {
             return true;
         });
     }
+    if (mod_state_active() && (g_session_fixes & kModStateBit) == 0 && !g_fixes_at.set && !members.empty() && !join_here &&
+        std::all_of(members.begin(), members.end(), mod_state_knows))
+        fixes_give(ls.tick(), members, g_session_fixes | kModStateBit);
     begin_transfer(ls.tick());
     backup_install();
+    const bool shared_before = g_mod_state_shared;
     for (const auto& f : g.at_resync) f();
     g.at_resync.clear();
     Serving s = serving_now();
@@ -2726,7 +2929,7 @@ bool resync_step() {
         return false;
     }
     g.resync_want = false;
-    ++g.resyncs;
+    if (shared_before || !g_mod_state_shared) ++g.resyncs;  // (else the first giving after a flight together: guest_apply)
     const uint64_t done = now_us();
     g.resync_close = g.resync_last != 0 && done - g.resync_last < 60'000'000 ? std::min(g.resync_close + 1, 6u) : 0;
     g.resync_last = done;
@@ -2755,12 +2958,23 @@ void guest_apply() {
     save_system::online_follow(true);
     tx.journal.swap(src);
     tx.journal_live = true;
+#if defined(__WIIU__)
+    g_state_taken = true;
+#endif
     mrpw::scene_begin_update();
     g.pages_moved = m.count;
     if (state_hash() != m.hash) return tx.barrier.cancel("post-import state mismatch");
     if (!mc_net_mount(m.card)) return tx.barrier.cancel("invalid virtual card");
     g.card_mounted = true;
     if (const auto why = snd989_iop_net_reset(m.sound); !why.empty()) return tx.barrier.cancel(why);
+    if (!m.mods.empty()) {
+        if (const auto why = mod_state_check(m.mods); !why.empty()) return tx.barrier.cancel("the level mod's state does not fit: " + why);
+        tx.mods_put = true;
+        if (const auto why = mod_state_put(m.mods); !why.empty()) return tx.barrier.cancel("the level mod's state does not fit: " + why);
+        std::printf("[net] the level mod's state taken: %zu bytes\n", m.mods.size());
+    }
+    const bool first_mods = g.last_tick >= 0 && !g_mod_state_shared && !m.mods.empty();
+    g_mod_state_shared = !m.mods.empty();
     g.clock_base = m.clock;
     g.seq_applied = m.cursor;
     g.room_events.erase(g.room_events.begin(), g.room_events.upper_bound(m.cursor));
@@ -2772,10 +2986,16 @@ void guest_apply() {
     const bool newcomer = !m.heroes.empty() && !m.parts.empty() && m.parts.front();
     g.heroes_state = std::move(m.heroes);
     g.controls_state = std::move(m.controls);
+    const auto sent_groups = profile::groups_now();  // (a host up to 0.9.2 sends its own volumes at a start from the waiting room: host_serve)
     enter_playing();
     if (g.phase != Phase::kPlaying) return;
+    if (first_mods) --g.resyncs;  // (after a flight together: nothing had drifted apart, nothing to say)
     if (newcomer) install_join(m.parts);
-    if (state_hash() != m.hash) return tx.barrier.cancel("final canonical state mismatch");
+    const auto groups = profile::groups_now();
+    profile::groups_put(sent_groups);
+    const bool as_sent = state_hash() == m.hash;
+    profile::groups_put(groups);
+    if (!as_sent) return tx.barrier.cancel("final canonical state mismatch");
     test_gate("installed");
     if (std::getenv("RAC1_HEADLESS") && std::getenv("RAC1_NET_TEST_ABORT"))
         return tx.barrier.cancel("injected abort after install");
@@ -3058,9 +3278,13 @@ void net_play_start(Session& session, NetDriver driver, bool drop_in, bool indep
     // shares none, each machine its own campaign)
     g_sim_base = RAC1_SIM_BASE;
     g_net_session = !independent;
+#if defined(__WIIU__)
+    snd989_streams_in_step(!independent);
+#endif
     g_session_fixes = 0;  // (the released behaviour until the host gives the play's rules)
     g_fixes_at = {};
     g_fix_offers.clear();
+    g_level_mods.clear();
     for (const SessionFixInfo& f : kSessionFixes)
         std::printf("[net] session fix %s: %s\n", f.id, session_fix(static_cast<SessionFix>(&f - kSessionFixes)) ? "on" : "off (the released behaviour)");
     keepalive_start();
@@ -3077,6 +3301,7 @@ void net_play_start(Session& session, NetDriver driver, bool drop_in, bool indep
         g.chat = std::make_unique<Chat>(session);
         g.chat_session = &session;
         g.chat_owner = nullptr;
+        screens_with_chat_locked();
     }
     g.driver = driver;
     if (driver == NetDriver::kHeroes || (driver == NetDriver::kFree && !independent)) {
@@ -3084,6 +3309,8 @@ void net_play_start(Session& session, NetDriver driver, bool drop_in, bool indep
         online::session = true;
         online::host = session.is_host();
         online::original = online::desired = online::applied = g.queued = g.announced = online::read_rules();
+        // (online nothing stops the world: the quick select's pause stays the host's preference, never the session's rule)
+        if (online::host) online::applied = online::never_paused(online::original);
         save_system::online_begin(session.is_host());
         if (session.is_host() && driver == NetDriver::kFree && !announce_rules()) g.announced = 0xff;
         g.card_mounted = true;
@@ -3123,6 +3350,7 @@ void net_play_start(Session& session, NetDriver driver, bool drop_in, bool indep
                     independent ? "each machine its own campaign, nothing shared, no rooms" : "progress shared, rooms on one planet");
         std::fflush(stdout);
         g.free_mode = true;
+        g.loads_at_start = lvd::registry_loads();
         if (!independent) {
             g_finale_credits_hook = finale_credits;  // (F8: this machine's finale ends the game for everyone)
             g_end_choice_hook = end_choice_pad;      // (F8 part 2: the end menu's answer for everyone)
@@ -3162,6 +3390,9 @@ void net_play_start(Session& session, NetDriver driver, bool drop_in, bool indep
 
 void net_play_stop() {
     g_net_session = false;
+#if defined(__WIIU__)
+    snd989_streams_in_step(false);
+#endif
     g_session_fixes = 0;
     std::lock_guard<std::mutex> lock(g.mutex);
     discard_transfer();
@@ -3172,6 +3403,7 @@ void net_play_stop() {
 bool net_play_active() { return g.phase != Phase::kOff; }
 
 bool net_play_lockstep() { return g.lockstep != nullptr && g.phase != Phase::kOff && g.phase != Phase::kEnded && g.phase != Phase::kFailed; }
+bool net_play_stepping() { return g.lockstep != nullptr && g.phase == Phase::kPlaying; }
 bool net_play_change(std::function<void()> f) {
     std::lock_guard<std::mutex> lock(g.mutex);
     if (g.lockstep == nullptr || g.phase == Phase::kOff || g.phase == Phase::kEnded || g.phase == Phase::kFailed) return false;
@@ -3192,7 +3424,16 @@ bool g_lobby_hold = false;       // (net_play_hold)
 uint64_t g_host_hold_until = 0;  // (net_play_hold_host)
 uint32_t g_quiet_frames = 0;     // (net_play_quiet_frames)
 void net_play_go(int32_t level) {
-    if (!travel_to(level)) return;
+    // (free mode: the host's directory entry says when its level is a level mod's. Co-op's lobby knows only the number: the
+    // host's first answer, kMsgRetry, sends this machine on)
+    uint32_t mod = 0;
+    {
+        std::lock_guard<std::mutex> lock(g.mutex);
+        const PresenceEntry* const x = g.presence && g.session != nullptr ? g.presence->find(kHostMember) : nullptr;
+        if (x != nullptr && x->level == level) mod = presence_mod(*x);
+    }
+    if (level_slots_id_of_key(mod).empty()) mod = 0;
+    if (!travel_to(level, mod)) return;
     g_travel.rejoin = true;
     g_scene_skip_hook = net_play_travelling;  // (no scene of his own on the way: the host's game is waiting or going on)
 }
@@ -3244,10 +3485,13 @@ void net_play_pump() {
 void presence_frame(unsigned long long game_frame) {
     if (!g.presence) return;
     const bool loading = boot_active() || ee_read<int32_t>(ovl_xlate_data(0x0015f570u)) != 0;  // (the title, a level loading: progress_map.cpp's in_play)
-    // (its room and whether it hosts it: info[0], F4b)
+    // (its room and whether it hosts it: info[0], F4b; info[2..5] the level mod's level it is on, presence_mod)
+    const uint32_t mod = loading ? 0 : planet_mod();
     g.presence->set(g.room, loading ? -1 : ee_read<int32_t>(kLevelWord),
                     static_cast<uint8_t>(std::min<uint32_t>(ee_read<uint32_t>(ovl_xlate_data(0x0015f5c4u)), 0xff)),
-                    {static_cast<uint8_t>(g.room != 0 && lead() ? 1 : 0), static_cast<uint8_t>(lw(0x0015ed88) + 1)});
+                    {static_cast<uint8_t>(g.room != 0 && lead() ? 1 : 0), static_cast<uint8_t>(lw(0x0015ed88) + 1),
+                     static_cast<uint8_t>(mod), static_cast<uint8_t>(mod >> 8), static_cast<uint8_t>(mod >> 16), static_cast<uint8_t>(mod >> 24),
+                     static_cast<uint8_t>(!loading && mod_state_wait(true)[0] != 0 ? 1 : 0)});
     // (info[1]: the language + 1. A guest plays in the host's: taken before its levels load, the session's language)
     if (g.session != nullptr && !g.session->is_host())
         if (const PresenceEntry* const h = g.presence->find(kHostMember); h != nullptr && h->info.size() >= 2 && h->info[1] != 0)
@@ -3364,7 +3608,7 @@ void room_join(uint8_t host, unsigned long long game_frame) {
 void room_wait_check() {
     if (g.room == 0 || lead() || (g.phase != Phase::kGuestSend && g.phase != Phase::kGuestWait) || !g.presence) return;
     const PresenceEntry* const x = g.presence->find(g.room_host);
-    if (x == nullptr || x->level != g.room_level || x->room != g.room) return room_end("the room's host is not there any more");
+    if (x == nullptr || x->level != g.room_level || presence_mod(*x) != planet_mod() || x->room != g.room) return room_end("the room's host is not there any more");
     if (g.phase == Phase::kGuestWait && now_us() - g.room_heard > kRoomAnswerUs) {
         room_end("no answer from the room's host");
     }
@@ -3401,7 +3645,7 @@ void room_end_now(unsigned long long game_frame) {
     std::printf("[free] game frame %llu: room %u left (%s): alone again, hero %d this machine's\n", game_frame,
                 static_cast<unsigned>(g.room), g.room_end_why.c_str(), mine);
     std::fflush(stdout);
-    if (played) players_go_alone(mine);
+    if (played) players_go_alone(mine), g.loads_at_room_end = lvd::registry_loads();
     room_menu_drop("room ended");
     players_scene_play(false);
     g.lockstep.reset();
@@ -3419,6 +3663,7 @@ void room_end_now(unsigned long long game_frame) {
     g.resync_tick = -1;
     g.resync_since = g.resync_next = g.resync_last = 0;
     g.resync_close = 0;
+    g_mod_state_shared = false;
     g.at_resync.clear();
     g.refused_at.clear();
     g.room_end_why.clear();
@@ -3490,6 +3735,9 @@ public:
             case Say::kNoGame: t = Txt::kCmdNoGame; break;
             case Say::kNotNow: t = Txt::kCmdNotNow; break;
             case Say::kReloaded: t = Txt::kCmdReloaded; break;
+            case Say::kHelpDuel: t = Txt::kCmdHelpDuel; break;
+            case Say::kNoRival: t = Txt::kCmdNoRival; break;
+            case Say::kOldRival: t = Txt::kCmdOldRival; break;
             case Say::kNone: return {};
         }
         std::string s = txt(t);
@@ -3521,7 +3769,13 @@ public:
     }
     Say respawn_check() override { return world_check(); }
     Say reload_check() override { return reload_world_check(); }
+    Say duel_check(const Origin& who) override {
+        if (const Say why = world_check(); why != Say::kNone) return why;
+        const bool in = duel::rules.fights(who.hero) && duel::rules.phase != duel::Phase::kResult;
+        return in || duel::possible() ? Say::kNone : duel::known() ? Say::kNoRival : Say::kOldRival;
+    }
     // (from here on at a tick, under the lock, on every machine of the world alike)
+    void duel(const Origin& who) override { duel::toggle(who.hero); }
     void respawn(const Origin& who) override {
         std::printf("[cmd] game frame %llu: hero %d (%s) respawns\n", g.game_frame, who.hero, who.name.c_str());
         std::fflush(stdout);
@@ -3623,7 +3877,7 @@ void room_give_events() {
             online::applied = g.queued = online::desired;
         } else if (lead() && g.phase == Phase::kPlaying && g.queued != online::desired) {
             g.queued = online::desired;
-            g.actions.push_back(ProgressEvent{kRulesAction, g.queued, 0});
+            g.actions.push_back(ProgressEvent{kRulesAction, online::never_paused(g.queued), 0});
         }
     }
     if (events_on() && g.phase == Phase::kPlaying && profile::changed()) {
@@ -3644,14 +3898,15 @@ void room_give_events() {
         return g.progress != nullptr && g.room != 0 && g.progress->poll(out);
     };
     while (g.seq_given - g.seq_applied < 24 && take(ev)) {
-        if (ev.kind == kTripOffer) {
+        if (ev.kind == kTripOffer || ev.kind == kTripLevelOffer) {
             // Derive the electorate here, never from a guest's request. Include
             // every local pad of every admitted member, even before its first input.
             uint32_t mask = 0;
             for (const auto& p : g.session->roster().players)
                 if (p.slot < kMaxHeroes && (p.member == lead_member() || links.active.count(p.member)))
                     mask |= Consent::bit(coop_player_id(hero_of_slot(p.slot)));
-            ev.value = (ev.value & UINT32_MAX) | (uint64_t(mask) << 32);
+            if (ev.kind == kTripOffer) ev.value = (ev.value & UINT32_MAX) | (uint64_t(mask) << 32);
+            else ev.value = (ev.value & 0xffffffff000000ffull) | (uint64_t(mask & 0xffffffu) << 8);
         }
         g.room_events[++g.seq_given] = ev;
         for (const auto& [member, generation] : links.active) room_send_event(member, g.seq_given, ev);
@@ -3663,9 +3918,13 @@ void room_send_pending(uint8_t member) {
 }
 
 // The map can stay open while a character or the world changes state.
-bool can_fly_to(int level) {
-    if (level <= 0 || level >= 19 || reload_world_check() != Say::kNone || planet() == uint32_t(level) ||
+// `mod`: a level mod's level on `level` (level_slots_current_key), 0 the game's own. The ship's list has it whatever planets are
+// unlocked. Not asked here: whether this machine has the mod on, which is not the same on every machine
+bool can_fly_to(int level, uint32_t mod) {
+    if (level < (mod != 0 ? 0 : 1) || level >= 19 || reload_world_check() != Say::kNone ||
+        (planet() == uint32_t(level) && planet_mod() == mod) ||
         ee_read<int32_t>(ovl_xlate_data(0x0015f570u)) != 0 || ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u)) != 0) return false;
+    if (mod != 0) return true;
     for (uint32_t i = 0; i < 20; ++i) {
         const int unlocked = ee_read<int32_t>(0x0013d510 + i * 4);
         if (!unlocked) break;
@@ -3677,6 +3936,16 @@ bool can_fly_to(int level) {
 namespace {
 bool room_action_locked(uint16_t kind, uint32_t id, uint64_t value);
 
+// A Co-op flight with a level mod's level at either end: every machine has to know what the offer means. A machine that does not
+// knows no level mod's running state either (0.9.2 and before)
+bool trip_levels_known() { return session_fix(SessionFix::kModState); }
+// a flight that does not leave is said on this machine: the map had closed as if it did
+void trip_say(Txt line) {
+    std::printf("[flight] said here: %s\n", txt(line));
+    std::fflush(stdout);
+    chat_reply_add(txt(line));
+}
+
 // Select is normally the private map. While voting it is a modifier so
 // jumping or firing on its own cannot answer a travel request.
 void trip_pad(int hero, uint8_t* pad) {
@@ -3684,7 +3953,7 @@ void trip_pad(int hero, uint8_t* pad) {
     const uint8_t buttons = ~pad[1] & 0x60;
     const uint8_t pressed = buttons & ~g.held_votes[hero];
     g.held_votes[hero] = buttons;
-    if (!g.trip.serial() || race::invited(hero) || (pad[0] & 1)) return;
+    if (!g.trip.serial() || race::invited(hero) || duel::rules.asked(hero) || (pad[0] & 1)) return;
     pad[0] |= 1;
     pad[1] |= 0x60;
     if (pressed)
@@ -3702,10 +3971,12 @@ void trip_step(uint32_t tick, const std::vector<uint8_t>& records) {
     }
     const auto result = g.trip.advance(tick, present);
     if (result == Consent::Result::waiting) return;
-    if (result == Consent::Result::unanimous && can_fly_to(g.destination)) {
-        g.departing = g.destination;
+    if (result == Consent::Result::unanimous && can_fly_to(g.destination, g.destination_mod) &&
+        ((g.destination_mod == 0 && planet_mod() == 0) || trip_levels_known())) {
+        g.departing = g.destination + 1;
+        g.departing_mod = g.destination_mod;
         g.flight_origin = planet();
-    }
+    } else trip_say(Txt::kTripOff);
     std::printf("[trip] tick %u planet=%d %s (result %d)\n", tick, g.destination,
                 g.departing ? "unanimous" : "cancelled", int(result));
 }
@@ -3726,13 +3997,24 @@ bool room_seq_take(const std::vector<uint8_t>& all, unsigned long long game_fram
         auto it = g.room_events.find(s);
 
         const RoomEvent& x = it->second;
-        if (coop_events() && (x.kind == kTripOffer || x.kind == kTripVote)) {
+        if (coop_events() && (x.kind == kTripOffer || x.kind == kTripLevelOffer || x.kind == kTripVote)) {
             const int hero = int(x.id >> 16), action = int(x.id & 0xffff);
+            const bool levels = x.kind == kTripLevelOffer, offer = levels || x.kind == kTripOffer;
+            const uint32_t from = uint32_t(x.value) & (levels ? 0xffu : UINT32_MAX), mod = levels ? uint32_t(x.value >> 32) : 0;
+            const uint32_t voters = levels ? uint32_t(x.value) >> 8 : uint32_t(x.value >> 32);
             if (hero >= 1 && hero <= kMaxHeroes) {
-                if (x.kind == kTripOffer && uint32_t(x.value) == planet() && can_fly_to(action) &&
-                    g.trip.propose(s, tick, 1800, coop_player_id(hero), uint32_t(x.value >> 32))) {
+                if (offer && from == planet() && (!levels || trip_levels_known()) && can_fly_to(action, mod) &&
+                    g.trip.propose(s, tick, 1800, coop_player_id(hero), voters)) {
                     g.destination = action;
-                    std::printf("[trip] tick %u player=%d proposed=%d electorate=%x\n", tick, hero, action, g.trip.required());
+                    g.destination_mod = mod;
+                    std::printf("[trip] tick %u player=%d proposed=%d electorate=%x", tick, hero, action, g.trip.required());
+                    if (mod != 0) std::printf(" level mod %08x", mod);
+                    std::printf("\n");
+                    // (which mods are on is each machine's own: one without this level's answers no, and all of them stay)
+                    if (mod != 0 && !level_slots_key_on(mod, action)) {
+                        room_action_locked(kTripVote, uint32_t(my_player()) << 16, s);
+                        trip_say(Txt::kTripNoMod);
+                    }
                 } else if (x.kind == kTripVote && action <= 1 && g.trip.answer(x.value, coop_player_id(hero), action == 1))
                     std::printf("[trip] tick %u player=%d vote=%d\n", tick, hero, action);
             }
@@ -3760,7 +4042,8 @@ bool room_seq_take(const std::vector<uint8_t>& all, unsigned long long game_fram
             std::fflush(stdout);
         } else if (x.kind == kVendorAction) {
             free_vendor_buy(static_cast<int>(x.id >> 16), static_cast<int32_t>((x.id >> 8) & 0xff), (x.id & 1) != 0,
-                            static_cast<int32_t>(x.value), game_frame);
+                            static_cast<int32_t>(x.value), game_frame, (x.id & 2) != 0);
+            room_vendor_answer(static_cast<int>(x.id >> 16));
         } else if (x.kind == kMenuAction) {
             room_menu_apply(x.id, x.value, game_frame);
         } else if (x.kind == kCommandAction) {
@@ -3791,7 +4074,10 @@ uint64_t room_join_after() {
     static const uint64_t n = std::getenv("RAC1_ROOM_JOIN_AFTER") ? std::strtoull(std::getenv("RAC1_ROOM_JOIN_AFTER"), nullptr, 10) : 2;
     return n;
 }
+constexpr unsigned long long kRoomFormAfter = 60;    // frames in play before a room is made here
+constexpr unsigned long long kRoomFormAnyway = 300;  // the same when the one that should make it does not
 void room_step(unsigned long long game_frame) {
+    g.arriving = false;
     if (!g.presence || g.room != 0 || g.lockstep || g.independent) return;  // (independent: no rooms, 16)
     if (std::getenv("RAC1_FREE_ROOMS") != nullptr && std::strcmp(std::getenv("RAC1_FREE_ROOMS"), "0") == 0) return;
     const int32_t busy = ee_read<int32_t>(ovl_xlate_data(0x0015f570u)), mode = ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u));
@@ -3806,12 +4092,26 @@ void room_step(unsigned long long game_frame) {
     // (a room already on this level: entered at the flight's end, kRoomJoinAfter frames in play, so this machine does not
     // play on alone and then jump into the room's world; forming a new room waits a second, as before)
     const uint8_t me = g.session->member();
+    // (the same level: a level mod's and its base level have one number, and are two places)
+    const auto same = [level](const PresenceEntry& x) { return x.level == level && presence_mod(x) == planet_mod(); };
+    // (a level whose mod runs code: only with a machine that gives that code's state, and only while both can, not in a wave
+    // with enemies of its own: until then each plays on alone. The offers come through the session's host: one before the
+    // rule leaves it out of them, and nobody forms a room here)
+    const bool coded = mod_state_active();
+    const auto here = [&](const PresenceEntry& x) {
+        return same(x) && (!coded || x.member == me || (mod_state_knows(x.member) && !presence_mod_busy(x)));
+    };
+    if (coded)
+        if (const char* const why = mod_state_wait(true); why[0] != 0) return arrival_why(game_frame, std::string("the level mod: ") + why);
+    // (until the room is there the original's own menus would stop the game, and nobody could come in: mp_page.cpp keeps
+    // them for the room. Never for long: a room that cannot be made leaves the player its menus)
+    g.arriving = game_frame < g.room_level_since + 2 * kRoomFormAnyway;
     bool room_here = false;
     for (const PresenceEntry& x : g.presence->table())
-        room_here = room_here || (x.member != me && x.level == level && x.room != 0 && !x.info.empty() && x.info[0] == 1 && !room_stale(x));
-    if (game_frame < g.room_level_since + (room_here ? room_join_after() : 60)) return;
+        room_here = room_here || (x.member != me && here(x) && x.room != 0 && !x.info.empty() && x.info[0] == 1 && !room_stale(x));
+    if (game_frame < g.room_level_since + (room_here ? room_join_after() : kRoomFormAfter)) return;
     const PresenceEntry* mine = g.presence->find(me);
-    if (mine == nullptr || mine->level != level) {  // (the directory has not seen this machine here yet)
+    if (mine == nullptr || !here(*mine)) {  // (the directory has not seen this machine here yet)
         arrival_why(game_frame, "the directory has this machine " + std::string(mine == nullptr ? "nowhere" : "on level " + std::to_string(mine->level)) +
                                     ", not on level " + std::to_string(level));
         return;
@@ -3822,7 +4122,10 @@ void room_step(unsigned long long game_frame) {
     for (const PresenceEntry& x : g.presence->table()) {
         seen += " m" + std::to_string(x.member) + ":L" + std::to_string(x.level) + "/r" + std::to_string(x.room) +
                 (!x.info.empty() && x.info[0] == 1 ? "h" : "");
-        if (x.member == me || x.level != level || room_stale(x)) continue;
+        if (x.member == me || !here(x) || room_stale(x)) continue;
+        // (testing: RAC1_NET_TEST_ROOM_ALONE=1, the room already here not seen until this machine's own is made: room_merge)
+        static bool blind = std::getenv("RAC1_NET_TEST_ROOM_ALONE") != nullptr;
+        if (std::exchange(blind, false)) return room_form(game_frame);
         if (x.room != 0 && !x.info.empty() && x.info[0] == 1) {
             room_join(x.member, game_frame);
             return;
@@ -3834,12 +4137,43 @@ void room_step(unsigned long long game_frame) {
         others = true;
         if (x.room == 0) lowest = std::min(lowest, x.member);
     }
-    if (others && lowest == me) {
+    // (alone on the planet too, Daino 26/12: online the game never stops. In a room of one the menus, the map and the Vendor
+    // are this player's own as with others, and whoever comes enters at once, whatever this player is doing)
+    if (!others || lowest == me || game_frame >= g.room_level_since + kRoomFormAnyway) {
         room_form(game_frame);
         return;
     }
     arrival_why(game_frame, std::string(others ? "waiting for member " + std::to_string(lowest) + " to form" : "alone on level " + std::to_string(level)) +
                                 "; directory:" + seen);
+}
+
+// two rooms on one planet (two machines that came at the same moment and did not see each other yet, or a room made while
+// another's end was not known here): a machine alone in its room lets it go for the other's. The higher member at once, the
+// lower after a while, if the other has not (it is not alone, or its player is in a menu). Then room_step joins as at an
+// arrival, the hero where it is
+void room_merge(unsigned long long game_frame) {
+    const auto idle = [] {
+        return g.free_mode && g.room != 0 && lead() && g.phase == Phase::kPlaying && g.presence && links.active.empty() && links.accepted.empty() &&
+               links.offered.empty() && g.requests.empty() && !tx.barrier.id && !g.departing && g.room_end_why.empty() && g.actions.empty() &&
+               g.seq_given == g.seq_applied && !room_menu_on() && !mod_state_active() && !boot_active() &&
+               ee_read<int32_t>(ovl_xlate_data(0x0015f570u)) == 0 && ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u)) == 0;
+    };
+    const uint8_t me = g.session->member();
+    const PresenceEntry* other = nullptr;
+    if (idle())
+        for (const PresenceEntry& x : g.presence->table())
+            if (x.member != me && x.level == static_cast<int32_t>(planet()) && presence_mod(x) == planet_mod() && x.room != 0 &&
+                !x.info.empty() && x.info[0] == 1 && !room_stale(x) && (other == nullptr || x.member < other->member))
+                other = &x;
+    if (other == nullptr) {
+        g.merge_since = 0;
+        return;
+    }
+    if (g.merge_since == 0) g.merge_since = game_frame;
+    if (game_frame < g.merge_since + (other->member < me ? 2 : 180)) return;
+    g.merge_since = 0;
+    room_end("another room on this planet");
+    room_end_now(game_frame);
 }
 
 namespace {
@@ -3866,6 +4200,10 @@ void skins_frame() {
 }
 }  // namespace
 
+#if defined(__WIIU__)
+bool net_play_state_taken() { return g_state_taken; }
+void net_play_state_ran() { g_state_taken = false; }
+#endif
 bool net_game_frame(unsigned long long game_frame) {
     stall_stack_note_thread();
     {  // (testing: RAC1_NET_TEST_STALL=<frame>:<ms>, the game's thread stopped there: the stall's stack in the log)
@@ -3933,6 +4271,7 @@ bool net_game_frame(unsigned long long game_frame) {
     }
     room_wait_check();
     room_end_now(game_frame);  // (F4b: a room's end asked in an event)
+    room_merge(game_frame);
     if (g.free_mode) {  // (free: the progress seen before the frame; applied only alone: in a room at a tick, F4d)
         if (g.progress_hold) {  // (F8 part 2: Challenge Mode's new game loaded and in play before its bytes count)
             const bool loading = boot_active() || ee_read<int32_t>(ovl_xlate_data(0x0015f570u)) != 0;
@@ -4038,6 +4377,13 @@ bool net_game_frame(unsigned long long game_frame) {
                 g.waited_quiet = true;
                 return true;
             }
+            // (a level mod's level: what this machine makes of it at its start, and its own wave's enemies gone, before the host's
+            // state can be put on it: put on them it would not fit, and the join would be refused)
+            if (mod_state_hold("this machine")) {
+                if (!g.waited_quiet) say(NetWord::kWaitingQuiet);
+                g.waited_quiet = true;
+                return true;
+            }
             g_travel = Travel{};  // (there: this ask is the one the host answers)
             guest_send_hashes();
             return false;
@@ -4048,7 +4394,7 @@ bool net_game_frame(unsigned long long game_frame) {
                 // driver's reset at the transfer stops every stream; a cutscene waiting for its dialog stream, 0x15172a
                 // == 3 in cutscene_start, would then wait for ever. Until then the host plays on alone: the guests'
                 // hashes are compared with the pages as they are when it serves)
-                if (!transfer_quiet()) {
+                if (!transfer_quiet() || mod_state_hold_requests("the play's start")) {
                     if (!g.waited_quiet) g.message = "waiting for a quiet frame (in play, no dialog stream) to send the state", say(NetWord::kWaitingQuiet);
                     g.waited_quiet = true;
                     return true;
@@ -4126,9 +4472,13 @@ bool net_game_frame(unsigned long long game_frame) {
     // never against the menu's private RAM. Room teardown notifies peers
     // and restores this machine's own hero before the planet load.
     if (g.departing && (coop_events() || (g.room && !tx.barrier.id && !g.resync_want && g.resync_tick < 0))) {
-        const int to = std::exchange(g.departing, 0);
+        const int to = std::exchange(g.departing, 0) - 1;
+        const uint32_t mod = std::exchange(g.departing_mod, 0);
         const bool alone = g.room != 0;
-        if (planet() == g.flight_origin && can_fly_to(to)) {
+        if (planet() != g.flight_origin || !can_fly_to(to, mod)) {
+            std::printf("[flight] from %u to %d (level mod %08x) cannot leave now: planet %u\n", g.flight_origin, to, mod, planet());
+            trip_say(Txt::kTripOff);
+        } else {
             if (alone) {
                 std::printf("[trip] Shared member=%u hero=%d from=%u to=%d after tick %lld\n",
                             unsigned(g.session->member()), my_player(), planet(), to, static_cast<long long>(g.last_tick));
@@ -4137,6 +4487,9 @@ bool net_game_frame(unsigned long long game_frame) {
             } else {
                 room_menu_drop("leaving together");
             }
+            // (as travel_step: the level mod's level chosen before the change, or its base level loads; the game's own too)
+            if (mod != 0) level_slots_choose_id(level_slots_id_of_key(mod));
+            else level_slots_choose_own();
             level_change_request(0, to);
             level_exit_to(to);
             if (alone) return true;  // room_end_now released ls
@@ -4174,6 +4527,7 @@ bool net_game_frame(unsigned long long game_frame) {
         std::this_thread::sleep_for(std::chrono::microseconds(500));
         return false;
     }
+    fixes_end_duel(ls.tick());  // (every machine at the same point of the tick)
     if (ls.needs_input()) {
         std::vector<uint8_t> mine(ls.local_count() * kRecord, 0);
         if (!mine.empty() && coop_events()) trip_pad(my_player(), g_host_pad_packet);
@@ -4272,14 +4626,20 @@ bool net_play_room_action(uint16_t kind, uint32_t id, uint64_t value) {
 namespace {
 bool room_action_locked(uint16_t kind, uint32_t id, uint64_t value) {
     if (!events_on() || !g.session || g.phase != Phase::kPlaying) return false;
-    if (g.room && (kind == kTripOffer || kind == kTripVote)) {
+    const uint32_t mod = kind == kTripLevelOffer ? uint32_t(value >> 32) : 0;
+    if (g.room && (kind == kTripOffer || kind == kTripLevelOffer || kind == kTripVote)) {
         // Private intent only. No vote or remote command can move a Shared player.
         const int to = int(id & 0xffff);
-        if (kind != kTripOffer || int(id >> 16) != my_player() || value != planet() ||
-            to <= 0 || to >= 19 || g.departing) return false;
-        g.departing = to;
+        if (kind == kTripVote || int(id >> 16) != my_player() || uint32_t(value) != planet() || (mod != 0 && !level_slots_key_on(mod, to)) ||
+            to < (mod != 0 ? 0 : 1) || to >= 19 || g.departing) return false;
+        g.departing = to + 1;
+        g.departing_mod = mod;
         g.flight_origin = uint32_t(value);
         return true;
+    }
+    if (kind == kTripLevelOffer && !trip_levels_known()) {
+        trip_say(Txt::kTripOldVersion);
+        return false;
     }
     ProgressEvent ev;
     ev.kind = kind;
@@ -4369,6 +4729,7 @@ bool chat_valid_locked() {
         g.chat.reset();
         g.chat_session = nullptr;
         g.chat_owner = nullptr;
+        screens_with_chat_locked();
         return false;
     }
     return true;
@@ -4383,6 +4744,8 @@ public:
     void respawn(const Origin&) override {}
     Say reload_check() override { return Say::kNoGame; }
     void reload(const Origin&) override {}
+    Say duel_check(const Origin&) override { return Say::kNoGame; }
+    void duel(const Origin&) override {}
 };
 }  // namespace
 
@@ -4493,6 +4856,42 @@ void chat_archive_update_locked(uint64_t now) {
 #endif
 }
 }  // namespace
+// ---- the players' screens (mp_screens.h, docs/multiplayer-screens.md) ----
+namespace {
+std::shared_ptr<rac::net::ScreenFeed> screen_feed() {
+    static const auto feed = std::make_shared<rac::net::ScreenFeed>();
+    return feed;
+}
+// (under the lock) one for the chat's session, whenever that changes; what this machine shared ends with it
+void screens_with_chat_locked() {
+    g.screens.reset();
+    if (g.chat != nullptr && g.chat_session != nullptr) g.screens = std::make_unique<rac::net::ScreenShare>(*g.chat_session, screen_feed());
+}
+void screens_update_locked() {
+    if (g.screens == nullptr) return;
+    g.screens->update(now_us());
+    static uint64_t told = 0;  // (the log: what this machine's screen costs, while somebody watches)
+    if (g.screens->kbps() > 0 && now_us() - told > 10'000'000) {
+        told = now_us();
+        const auto& st = g.screens->stats();
+        std::printf("[mp] screen: %d kbit/s now, %llu pictures, %llu KB sent, %llu KB passed on, %llu dropped, %llu refused\n", g.screens->kbps(),
+                    static_cast<unsigned long long>(st.pictures_sent), static_cast<unsigned long long>(st.bytes_sent / 1024),
+                    static_cast<unsigned long long>(st.passed_on / 1024), static_cast<unsigned long long>(st.dropped), static_cast<unsigned long long>(st.refused));
+        std::fflush(stdout);
+    }
+}
+}  // namespace
+rac::net::ScreenFeed& net_play_screen_feed() { return *screen_feed(); }
+void net_play_with_screens(const std::function<void(rac::net::ScreenShare*, bool)>& with) {
+    std::lock_guard<std::mutex> lock(g.mutex);
+    if (!chat_valid_locked() || g.screens == nullptr || g.chat_session->ended()) return with(nullptr, false);
+    const bool was = g.screens->offering();
+    with(g.screens.get(), !g.screens->available() && g.chat_session->member() != kNoMember);
+    if (g.screens->offering() == was) return;
+    std::printf("[mp] screen: %s\n", was ? "no longer shared" : "shared with the other players");
+    std::fflush(stdout);
+}
+
 bool net_play_chat_say(const std::string& text) {
     std::lock_guard<std::mutex> lock(g.mutex);
     return chat_valid_locked() && g.chat->say(text);
@@ -4530,6 +4929,7 @@ bool net_play_chat_session(Session* session, const void* owner, Session* (*probe
         g.chat.reset();
         g.chat_session = nullptr;
         g.chat_owner = nullptr;
+        screens_with_chat_locked();
     }
     if (session == nullptr) return false;
     if (g.chat == nullptr) {
@@ -4537,6 +4937,7 @@ bool net_play_chat_session(Session* session, const void* owner, Session* (*probe
         g.chat_session = session;
         g.chat_owner = owner;
         g.chat_probe = probe;
+        screens_with_chat_locked();
     } else if (g.chat_session == session && g.chat_owner == nullptr) {  // (made by net_play_start for this session: the lobby's from now on)
         g.chat_owner = owner;
         g.chat_probe = probe;
@@ -4547,12 +4948,16 @@ bool net_play_chat_session(Session* session, const void* owner, Session* (*probe
 }
 bool net_play_chat_event(const SessionEvent& e) {
     std::lock_guard<std::mutex> lock(g.mutex);
-    return g.phase == Phase::kOff && chat_valid_locked() && g.chat->on_event(e);
+    if (g.phase != Phase::kOff || !chat_valid_locked()) return false;
+    if (g.chat->on_event(e)) return true;
+    if (g.screens && g.screens->on_event(e)) return true;
+    return false;
 }
 void net_play_chat_update(uint64_t now) {
     std::lock_guard<std::mutex> lock(g.mutex);
     if (g.phase == Phase::kOff && chat_valid_locked()) {
         g.chat->update(now);
+        screens_update_locked();
         chat_archive_update_locked(now);
     }
 }
@@ -4589,9 +4994,11 @@ NetPlayStatus net_play_status() {
     st.independent = g.independent;
     st.room = g.room;
     st.coop_own = coop_events();
+    st.arriving = g.phase == Phase::kFree && g.arriving;
     if (st.coop_own && g.trip.serial()) {
         st.trip = g.trip.serial();
         st.destination = g.destination;
+        st.destination_mod = g.destination_mod;
         st.accepted = std::popcount(g.trip.agreed());
         st.voters = std::popcount(g.trip.required());
     }

@@ -69,6 +69,10 @@ extern bool g_wiiu_sky_at_prepare;
 // orig: (host) the Wii U: the frame's chain read (its reader joined, ports/wiiu/game/wiiu_gfx.cpp): its GS registers at the first world
 // pass kept for the next frame's preparation, which then does not wait for the reader (RAC1_WIIU_REGS_LAST=0: it waits, as before)
 void mrp_world_wiiu_chain_joined();
+// orig: (host) ((2026-12-26) the Wii U, RAC1_WIIU_3D_FIRST) the preparation's worker above the chain's reader, which shares its core, or its
+// equal again: its job done first - not after the reading - while the main thread draws what does not read the chain. On: before the
+// frame's first mrp_world_wiiu_join
+void mrp_world_wiiu_urgent(bool on);
 // ((2026-11-02) the Wii U) called at the end of the preparation's second half, on the core that ran it, once the frame is readable
 // (frame_view): the backend's CPU work on the frame done there while its data is in that core's cache (mrp_world_gx2.cpp: the merged
 // draws' plan). nullptr: none
@@ -93,6 +97,11 @@ void mrp_world_wait_captured();
 void mrp_world_drop_frame();
 // orig: (host) true when the frame's world is the MRP's (begin_frame built its scene)
 bool mrp_world_active();
+#if defined(__WIIU__)
+// orig: (host) (the Wii U, RAC1_NATIVE_WORLD=draw: ports/wiiu/game/wiiu_native_world.cpp) the world's fog colour this frame, as
+// mrp_world_draw gives it to the engine
+uint32_t mrp_world_native_fog();
+#endif
 // orig: (host) draws the frame's world into the bound framebuffer, viewport `vp`
 void mrp_world_draw(int win_w, int win_h, const gs::Viewport* vp);
 // orig: (host) the viewport the last frame's world was drawn into (x, y, w, h: GL's, the render scale's buffer when scaled); false: none
@@ -110,6 +119,15 @@ void mrp_world_program_kick(const uint8_t* data, uint32_t qwc);
 void mrp_world_after_chain(int win_w, int win_h, const gs::Viewport* vp, const gs::Gs& gs, float fb_w, float fb_h, uint64_t frame, const gs::DepthMap* depth);
 // orig: (host) the totals at the run's end
 void mrp_world_report();
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+// orig: (host) whether the engine draws all of this frame's world, the game's scene of it not built (RAC1_NATIVE_LEAN); something of such a
+// frame was the game's to draw after all: the next ones' built
+bool mrp_world_lean();
+// Asked once by the game's frame before its world passes: whether nobody will read what they build (the engine has drawn this level
+// alone for a while). The frame that follows is then the engine's whatever is asked. RAC1_NATIVE_PASSES=0: never
+bool mrp_world_passes_unneeded();
+void mrp_world_lean_missed(const char* what);
+#endif
 
 }  // namespace rac1
 

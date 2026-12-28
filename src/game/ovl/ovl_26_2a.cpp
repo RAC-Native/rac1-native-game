@@ -17,6 +17,9 @@
 #include <game/ovl/ovl_common.h>
 #include <game/sound/sound_slots.h>
 #include <game/camera/cameras.h>
+#if defined(__WIIU__)
+#include <game/render/mrp_chain.h>
+#endif
 
 namespace rac1 {
 
@@ -97,6 +100,9 @@ void sub_002a07f8() {
     const uint32_t a = lwu(OV(0x00173e04));
     const uint32_t b = lwu(OV(0x00173e08));
     const uint32_t v = a + lwu(OV(0x001611cc)) - lwu(OV(0x0015f578));
+#if defined(__WIIU__)
+    mrp_chain_buffer_taken(a);  // (as sub_002a0858's: a fade or a level's load takes the first buffer again in the middle of an update)
+#endif
     sw(OV(0x001611b8), a);
     sw(OV(0x001611bc), b);
     sw(OV(0x001611d0), 0);
@@ -122,6 +128,9 @@ void sub_002a0858() {
     const uint32_t c = lwu(OV(0x0015f578));
     const uint32_t cur = lwu(OV(0x001611c0));
     const uint32_t buf = lwu(OV(0x001611b8) + (idx << 2));
+#if defined(__WIIU__)
+    mrp_chain_buffer_taken(buf);  // (the host's copy of the chain in it, still under way: waited for, as the game waits for its DMA)
+#endif
     sw(OV(0x001611c4), cur);
     const uint32_t v = buf + a - c;
     sw(OV(0x001611d0), idx);

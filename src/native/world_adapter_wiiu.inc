@@ -1,0 +1,682 @@
+// src/native/world_adapter_wiiu.inc: (host) RAC1_NATIVE_WORLD=draw on the Wii U (ports/wiiu/NATIVE_WORLD.md): world_adapter.cpp's update(), ready() and
+// drawing there, included by it in place of its own. The level is read by the same readers and drawn by the same renderer; what is not the same:
+//
+// - whose core: update() on core 2's thread while the game is stopped: the reads of its memory and nothing else, since the game's update waits
+//   for them. prepare_gx2() (what is seen, its instances) after the game is let go, on the world's worker (core 0; RAC1_NATIVE_GX2_CORE0=0: the
+//   drawing's thread where it joins the world), or on the head's with RAC1_WIIU_HEAD_CORE=2 / 3; ready() and draw_gx2() on the drawing's
+//   (GX2's alone). Never two of them at once: the drawing waits for it, the next reads are posted after the drawing. begin_gx2() between
+//   them, on the drawing's thread.
+// - what a frame reads of the game's memory: not every word of the level's tables and colours (~3 MB: several ms here) but the tables' own
+//   places (tables_quick), what a class holds, the colours the game says it made again (the relighting's notes), and a share of all the rest
+//   so that each thing is looked at every RAC1_NATIVE_GX2_EVERY frames.
+// - memory: an allocation that fails ends the game (wiiu_stubs.cpp): measured before the level is read and before it is loaded; what only
+//   the load needs is let go as it goes.
+namespace {
+struct WiiuKnobs {
+    int stage = 4;        // RAC1_NATIVE_GX2_STAGE: 1 the level read and loaded, 2 each frame worked out too, 3 the GPU's state set and put back
+                          // too, nothing drawn by it so far; 4 the world drawn
+    uint32_t every = 30;  // RAC1_NATIVE_GX2_EVERY: in how many frames all of the level is looked at again (its colours: twice as many)
+    uint32_t hurried = 8; // RAC1_NATIVE_GX2_HURRIED: times as many while the frame waits for the game's thread (g_hurried): what the game
+                          // lights again it notes, and no thing of any level was found elsewhere so far; 1: always the same
+    bool sky_late = true; // RAC1_NATIVE_GX2_SKY_LATE: the game's sky after what covers, where nothing was drawn; 0: first
+    bool near_first = true;  // RAC1_NATIVE_GX2_NEAR: what covers drawn from the nearest on (WorldRenderer::near_first); 0: in the level's order
+    float steps = 0;         // RAC1_NATIVE_GX2_STEPS: hundredths of a pixel a small thing's shape may be from its own (WorldClass::steps); 0: every one as it is
+    bool steps_now = false;  // RAC1_NATIVE_GX2_STEPS_NOW: they are worked out as the level is loaded (testing: the same picture at the same frame); 0: while it is played
+    uint32_t log = 120;   // RAC1_NATIVE_GX2_LOG: a line of figures every so many frames; 0 none
+};
+uint32_t number_of(const char* name, uint32_t otherwise) {
+    const char* e = std::getenv(name);
+    return e != nullptr && *e != 0 ? static_cast<uint32_t>(std::max(0, std::atoi(e))) : otherwise;
+}
+const WiiuKnobs& knobs() {
+    static const WiiuKnobs k = [] {
+        WiiuKnobs n;
+        n.stage = static_cast<int>(number_of("RAC1_NATIVE_GX2_STAGE", 4));
+        n.every = std::max(1u, number_of("RAC1_NATIVE_GX2_EVERY", 30));
+        n.hurried = std::max(1u, number_of("RAC1_NATIVE_GX2_HURRIED", 8));
+        n.sky_late = number_of("RAC1_NATIVE_GX2_SKY_LATE", 1) != 0;
+        n.near_first = number_of("RAC1_NATIVE_GX2_NEAR", 1) != 0;
+        n.steps = static_cast<float>(number_of("RAC1_NATIVE_GX2_STEPS", 50)) / 100.0f;
+        n.steps_now = number_of("RAC1_NATIVE_GX2_STEPS_NOW", 0) != 0;
+        n.log = number_of("RAC1_NATIVE_GX2_LOG", 120);
+        return n;
+    }();
+    return k;
+}
+
+constexpr uint32_t kNone = ~0u;
+// (kept free while a level is read, and while its buffers are made: most of what is taken then is given back at the end. Blarg's, the largest,
+// is read with 199 MB left of which it takes 105 at the most, and leaves 130)
+constexpr uint64_t kReadFloor = 64ull << 20, kLoadFloor = 48ull << 20;
+int kind_of(WorldKind k) { return k == WorldKind::Terrain ? 0 : k == WorldKind::Tie ? 1 : 2; }  // (the relighting's: mrp_world_static.h)
+
+struct Track {  // where a thing of the capture came from
+    WorldKind kind = WorldKind::Tie;
+    uint32_t at = 0;          // its entry in the game's tables
+    uint32_t own = 0;         // its place where the game lights it: a tie's and a chunk's its entry's, a shrub's its data's
+    uint32_t sum = 0;         // of all the capture has of it
+    uint32_t source = kNone;  // its colours, in Capture::sources
+};
+struct WiiuLevel {
+    std::vector<Track> things;           // by instance
+    std::vector<uint32_t> records;       // by class, the game's (the terrain has none)
+    std::vector<uint32_t> source_of[3];  // by kind and place, in Capture::sources
+    uint32_t quick = 0, other = 0;       // tables_quick() as the level was read; another one since,
+    uint32_t other_for = 0;              // for so many frames
+    uint32_t refused = 0, refused_for = 0;
+    uint32_t next_thing = 0, next_source = 0;
+    std::array<uint32_t, 4> places{};    // table_places() as the level was read
+    bool again = false;                  // to be read again (begin_gx2)
+    std::vector<Relit> relit;
+    std::vector<Moved> moved;            // since the last frame worked out
+    std::vector<uint32_t> seen;
+    uint64_t prepared = ~0ull;           // the game's frame that `seen`, Live::view and Live::list are for
+    // since the last line of figures
+    uint32_t frames = 0, relit_n = 0, moved_n = 0, turns_n = 0;  // (turns_n: colours changed without a note)
+    double ms_read = 0, ms_prepare = 0, ms_draw = 0;
+} g_wiiu;
+
+// (the game's threads round toward zero, and the drawing's may too: this is no part of the game)
+struct RoundToNearest {
+    double was;
+    RoundToNearest() {
+        __asm__ volatile("mffs %0" : "=f"(was));
+        __asm__ volatile("mtfsf 0x01, %0" : : "f"(std::bit_cast<double>(uint64_t{4})));  // XE 0, NI 1 (subnormals as nothing, as the game
+                                                                                         // has them), RN 0; (not mtfsfi: Cemu has none)
+    }
+    ~RoundToNearest() { __asm__ volatile("mtfsf 0xff, %0" : : "f"(was)); }
+};
+
+struct Sum32 {
+    uint32_t v = 0x811c9dc5u;
+    bool good = true;  // all of it in the game's memory
+    void word(uint32_t x) { v = (v ^ x) * 0x9e3779b1u, v ^= v >> 15; }
+    void words(uint32_t at, uint32_t n) {
+        const uint8_t* p = bytes(at, n);
+        if (p == nullptr) {
+            good = false;
+            return;
+        }
+        uint32_t x;
+        for (uint32_t i = 0; i < n; i += 4) std::memcpy(&x, p + i, 4), word(x);
+    }
+};
+// What the capture has of a thing: tables_sum()'s words
+uint32_t sum_of(const Track& t) {
+    Sum32 s;
+    if (t.kind == WorldKind::Terrain) {
+        s.words(t.at, 0x30);
+        s.word(ru(t.at + 0x30));
+        s.words(t.at + 0x38, 8);
+        return s.v;
+    }
+    s.words(t.at, 0x18);
+    if (t.kind == WorldKind::Tie) {
+        s.word(rh(t.at + 0x18));
+        s.words(ru(t.at + 0x10), 0x40);
+    } else {
+        s.word(rh(t.at + 0x18) | rb(t.at + 0x1a) << 16);
+        s.word(rh(t.at + 0x1c));
+        s.words(ru(OV(0x0016049cu)) + 0x40 * rh(t.at + 0x18), 0x40);
+    }
+    return s.v;
+}
+
+// Where the tables are and how much each class has: another level, another sum. 0: no level in memory, or no terrain drawn (which the
+// capture would then not have)
+uint32_t tables_quick() {
+    g_outside = 0;
+    const uint32_t ties = ru(OV(0x00160fbcu)), shrubs = ru(OV(0x0016048cu)), chunks = ru(OV(0x00160f50u));
+    if (ties > 4096 || shrubs > 4096 || chunks >= 8192 || ru(OV(0x00169ff0u) + 0x10) == 0) return 0;
+    Sum32 s;
+    uint32_t things = chunks;
+    s.word(ties), s.word(shrubs), s.word(chunks);
+    s.word(ru(OV(0x00160f4cu))), s.word(ru(OV(0x00160fc0u))), s.word(ru(OV(0x0016049cu))), s.word(ru(OV(0x001604a0u)));
+    for (uint32_t i = 0; i < ties && g_outside == 0; ++i) {
+        const uint32_t rec = ru(OV(0x001c5800u) + 4 * i), n = rh(rec + 0x26);
+        s.word(rec), s.word(ru(rec + 0x28)), s.word(n);
+        things += n;
+    }
+    for (uint32_t i = 0; i < shrubs && g_outside == 0; ++i) {
+        const uint32_t rec = ru(OV(0x001bc030u) + 4 * i), n = rh(rec + 0x16);
+        s.word(rec), s.word(ru(rec + 0x18)), s.word(ru(rec + 0x1c)), s.word(n);
+        things += n;
+    }
+    return g_outside == 0 && things != 0 && things <= 1u << 16 ? s.v | 1u : 0;
+}
+
+// Where the terrain's, the ties', the shrubs' and the shrubs' colours' tables are
+std::array<uint32_t, 4> table_places() { return {ru(OV(0x00160f4cu)), ru(OV(0x00160fc0u)), ru(OV(0x0016049cu)), ru(OV(0x001604a0u))}; }
+
+// The capture's things in the game's tables, in its readers' order
+void track(const Capture& c, WiiuLevel& w) {
+    w.things.assign(c.instances.size(), Track{});
+    w.records.assign(c.classes.size(), 0);
+    for (auto& s : w.source_of) s.clear();
+    const uint32_t ties = ru(OV(0x00160fc0u)), chunks = ru(OV(0x00160f4cu));
+    uint32_t source = 0, tie = 0, shrub = 0;
+    for (size_t k = 0; k < c.classes.size(); ++k) {
+        const WorldClass& cls = c.classes[k];
+        uint32_t at = chunks, step = 0x40;
+        if (cls.kind == WorldKind::Tie) {
+            w.records[k] = ru(OV(0x001c5800u) + 4 * tie++);
+            at = ru(w.records[k] + 0x28), step = 0x20;
+        } else if (cls.kind == WorldKind::Shrub) {
+            w.records[k] = ru(OV(0x001bc030u) + 4 * shrub++);
+            at = ru(w.records[k] + 0x18), step = 0x20;
+        }
+        std::vector<uint32_t>& of = w.source_of[kind_of(cls.kind)];
+        for (uint32_t n = 0; n < cls.instance_count; ++n, at += step) {
+            const size_t i = cls.first_instance + n;
+            Track& t = w.things[i];
+            t.kind = cls.kind;
+            t.at = at;
+            t.own = cls.kind == WorldKind::Tie ? (at - ties) / 0x20 : cls.kind == WorldKind::Shrub ? rh(at + 0x18) : n;
+            t.sum = sum_of(t);
+            const size_t end = i + 1 < c.instances.size() ? c.instances[i + 1].colours : c.colours.size();
+            if (end == c.instances[i].colours) continue;  // (it has no colours)
+            t.source = source++;
+            if (t.own >= 1u << 16) continue;
+            if (of.size() <= t.own) of.resize(t.own + 1, kNone);
+            of[t.own] = t.source;
+        }
+    }
+    if (source != c.sources.size()) {  // (it cannot be: then no note is worth anything, and the rest is by turns as ever)
+        std::fprintf(stderr, "[native world] %u things with colours, %zu read\n", source, c.sources.size());
+        for (auto& s : w.source_of) s.clear();
+        for (Track& t : w.things) t.source = kNone;
+    }
+}
+
+// What a class holds that the game may change
+void read_classes(Capture& c, const WiiuLevel& w) {
+    const float ties = rf(OV(0x00160fe0u)), shrubs = rf(OV(0x001604a4u)), terrain = rf(OV(0x00160f80u)) * kUnit;
+    for (size_t k = 0; k < c.classes.size(); ++k) {
+        WorldClass& cls = c.classes[k];
+        const uint32_t rec = w.records[k];
+        if (cls.kind == WorldKind::Terrain) {
+            cls.max_distance = terrain;
+            continue;
+        }
+        const bool tie = cls.kind == WorldKind::Tie;
+        const uint32_t flags = rh(rec + (tie ? 0x24 : 0x14));
+        cls.hidden = (flags & (tie ? 9 : 1)) != 0;
+        cls.sway = static_cast<uint8_t>(flags >> 1 & 3);
+        cls.max_distance = tie ? ties : shrubs;
+        for (uint32_t j = 0; tie && j < 3; ++j) cls.lod[j] = rf(rec + 0x10 + 4 * j);
+    }
+}
+// A thing whose entry changed, as the capture's readers have it
+void read_thing(Capture& c, WiiuLevel& w, uint32_t i) {
+    const Track& t = w.things[i];
+    WorldInstance& in = c.instances[i];
+    if (t.kind == WorldKind::Terrain) {
+        const uint32_t data = ru(t.at + 0x10), corners = data + rh(t.at + 0x38);
+        in.bounds = sphere(t.at, kUnit);
+        in.zone = static_cast<uint8_t>(rb(t.at + 0x3b));
+        in.zone_groups = static_cast<uint8_t>(rb(t.at + 0x3a));
+        in.far_switch = static_cast<float>(rb(t.at + 0x27));
+        if (t.source != kNone) c.sources[t.source].at = data + rh(t.at + 0x1e);
+        if (t.own < c.boxes.size())
+            for (uint32_t j = 0; j < 8; ++j) c.boxes[t.own].corner[j] = {rs(corners + 8 * j) / 16.0f, rs(corners + 8 * j + 2) / 16.0f, rs(corners + 8 * j + 4) / 16.0f};
+        return;
+    }
+    in.bounds = sphere(t.at, 1.0f);
+    if (t.kind == WorldKind::Tie) {
+        const uint32_t data = ru(t.at + 0x10);
+        in.distance = rf(t.at + 0x14);
+        in.zone = static_cast<uint8_t>(rb(t.at + 0x19));
+        in.zone_groups = static_cast<uint8_t>(rb(t.at + 0x18));
+        in.phase = static_cast<uint16_t>(data >> 9 & 511);
+        if (t.source != kNone) c.sources[t.source].at = data + 0x40;
+        c.placements[i] = placement(data);
+    } else {
+        in.distance = rf(t.at + 0x10);
+        in.far_switch = static_cast<float>(rb(t.at + 0x17));
+        c.placements[i] = placement(ru(OV(0x0016049cu)) + 0x40 * t.own);
+        if (rh(t.at + 0x18) != t.own) w.again = true;  // (another shrub's data: its far picture and its colours are others)
+    }
+    w.moved.push_back({i, c.placements[i], in.bounds});
+}
+// (read_colours' for one run of them)
+void look_at_colours(Live& l, uint32_t i) {
+    const Capture::Source& s = l.cap.sources[i];
+    const uint8_t* p = bytes(s.at & ~3u, 4 * s.n);
+    if (p == nullptr || std::memcmp(p, &l.raw[s.first], 4 * static_cast<size_t>(s.n)) == 0) return;
+    std::memcpy(&l.raw[s.first], p, 4 * static_cast<size_t>(s.n));
+    if (l.waits.size() != l.cap.sources.size()) l.waits.assign(l.cap.sources.size(), 0);
+    if (std::exchange(l.waits[i], uint8_t{1}) == 0) l.relit.push_back(i);
+}
+// The next `n` things and `colours` runs of colours, all of them by turns
+void look_around(Live& l, WiiuLevel& w, uint32_t n, uint32_t colours) {
+    const auto things = static_cast<uint32_t>(w.things.size()), sources = static_cast<uint32_t>(l.cap.sources.size());
+    for (n = std::min(n, things); n != 0; --n) {
+        const uint32_t i = w.next_thing < things ? w.next_thing : 0;
+        w.next_thing = i + 1;
+        Track& t = w.things[i];
+        const uint32_t sum = sum_of(t);
+        if (sum == t.sum) continue;
+        t.sum = sum;
+        ++w.moved_n;
+        read_thing(l.cap, w, i);
+    }
+    const size_t noted = l.relit.size();
+    for (colours = std::min(colours, sources); colours != 0; --colours) {
+        const uint32_t i = w.next_source < sources ? w.next_source : 0;
+        w.next_source = i + 1;
+        look_at_colours(l, i);
+    }
+    w.turns_n += static_cast<uint32_t>(l.relit.size() - noted);
+}
+
+// The tables are the level's as it was read, elsewhere: as many things of as many classes. So they are for a player who joined: the host's
+// memory, received whole, has them where the host's own load put them
+bool same_things(const Capture& c) {
+    g_outside = 0;
+    uint32_t tie = 0, shrub = 0;
+    for (const WorldClass& k : c.classes) {
+        uint32_t n = 0;
+        if (k.kind == WorldKind::Terrain) n = ru(OV(0x00160f50u));
+        else if (k.kind == WorldKind::Tie) n = rh(ru(OV(0x001c5800u) + 4 * tie++) + 0x26);
+        else n = rh(ru(OV(0x001bc030u) + 4 * shrub++) + 0x16);
+        if (g_outside != 0 || n != k.instance_count) return false;
+    }
+    return tie == ru(OV(0x00160fbcu)) && shrub == ru(OV(0x0016048cu)) && g_outside == 0;
+}
+// The level as it was read followed to where its tables are now: the shapes and the textures stay, each thing's place and colours are
+// looked at there. (Read again, it takes some 100 MB, which a session leaves on no level, and a second)
+void follow(Live& l, WiiuLevel& w, uint32_t quick) {
+    const auto start = std::chrono::steady_clock::now();
+    Capture& c = l.cap;
+    const std::array<uint32_t, 4> was = std::exchange(w.places, table_places()), now = w.places;
+    track(c, w);
+    const size_t moved = w.moved.size(), relit = l.relit.size();
+    for (uint32_t i = 0; i < w.things.size(); ++i) {
+        const Track& t = w.things[i];
+        if (t.kind == WorldKind::Shrub && t.source != kNone) c.sources[t.source].at = now[3] + 0x60 * t.own;
+        const WorldInstance in = c.instances[i];
+        const Placement at = c.placements[i];
+        read_thing(c, w, i);
+        if (t.kind != WorldKind::Terrain && std::memcmp(&at, &c.placements[i], sizeof at) == 0 && std::memcmp(&in.bounds, &c.instances[i].bounds, sizeof in.bounds) == 0) w.moved.pop_back();
+    }
+    for (uint32_t i = 0; i < c.sources.size(); ++i) look_at_colours(l, i);
+    w.quick = quick, w.other_for = 0;
+    std::printf("[native world] frame %llu, level %d: its tables are elsewhere (terrain %08x, was %08x; ties %08x, %08x; shrubs %08x, %08x; their colours %08x, %08x): followed, %zu things and %zu runs "
+                "of colours not as they were, %.1f ms\n",
+                static_cast<unsigned long long>(g_frame), l.level, now[0], was[0], now[1], was[1], now[2], was[2], now[3], was[3], w.moved.size() - moved, l.relit.size() - relit, ms_since(start));
+    std::fflush(stdout);
+}
+
+uint64_t texel_bytes(const std::vector<mrp::Texture> (&all)[3], uint64_t& largest) {
+    std::map<std::pair<uint32_t, uint32_t>, uint64_t> by_size;
+    uint64_t sum = 0;
+    for (const auto& table : all)
+        for (const mrp::Texture& t : table) {
+            const uint64_t n = 4ull * t.width * t.height * 85 / 64;  // (four mips)
+            sum += n;
+            largest = std::max(largest, by_size[{t.width, t.height}] += n);
+        }
+    return sum;
+}
+double mb(uint64_t bytes) { return static_cast<double>(bytes) / (1 << 20); }
+// (a level refused for want of memory is asked for again while it is played: at a player's joining the state before and the one received
+// lie beside each other for some seconds, 60 MB that come back)
+struct Retry {
+    int level = -1;
+    uint32_t tries = 0;
+    uint64_t at = 0;  // the game's frame to try again at; 0: none
+} g_retry;
+constexpr uint32_t kTries = 20, kTryEvery = 150;
+bool room_for(uint64_t bytes, const char* what, int level, uint64_t floor) {
+    const uint64_t left = ::rac::platform::memory_left();
+    std::printf("[native world] level %d: %s about %.1f MB, %.1f left\n", level, what, mb(bytes), mb(left));
+    if (left >= bytes + floor) return true;
+    if (g_retry.level != level) g_retry = Retry{level};
+    g_retry.at = g_retry.tries < kTries ? g_frame + kTryEvery : 0;
+    ++g_retry.tries;
+    std::fprintf(stderr, "[native world] level %d is the game's to draw%s: too little memory (%.1f MB kept free)\n", level, g_retry.at != 0 ? " for now" : "", mb(floor));
+    return false;
+}
+
+// The level read for the first time (or again: WiiuLevel::again)
+void read_level(Live& l, WiiuLevel& w, uint32_t quick, const mrpw::World& world, const std::vector<mrp::Texture> (&textures)[3], int level) {
+    if (quick == w.refused && ++w.refused_for % 30 != 0) return;
+    w.refused = quick;
+    if (tables_sum() == 0) return;  // (no level: what the last one left)
+    const auto start = std::chrono::steady_clock::now();
+    l.world = &world, l.level = level;
+    if (texture_mods::on()) {  // (a mod's textures are not among those read here)
+        l.failed = true;
+        std::fprintf(stderr, "[native world] level %d is the game's to draw: a mod has textures of its own\n", level);
+        return;
+    }
+    uint64_t largest = 0;
+    const uint64_t texels = texel_bytes(textures, largest);
+    l.failed = !room_for(texels + 2 * largest + (48ull << 20), "reading it takes", level, kReadFloor);
+    if (l.failed) return;
+    capture(world, textures, level);
+    l.cap = std::move(g_cap);
+    g_cap = Capture{};
+    l.failed = !l.cap.ready;
+    if (l.failed) return;
+    l.raw = l.cap.colours;
+    track(l.cap, w);
+    w.quick = quick, w.places = table_places();
+    ++l.rebuilds;
+    std::printf("[native world] frame %llu, level %d: read, %zu things of %zu classes, %zu vertices, %zu indices, %zu colours, %.1f MB of texels in %zu arrays, %.0f ms\n",
+                static_cast<unsigned long long>(g_frame), level, l.cap.instances.size(), l.cap.classes.size(), l.cap.mesh.vertices.size() + l.cap.mesh.terrain.size(), l.cap.mesh.indices.size(),
+                l.cap.colours.size(), mb(texels), l.cap.mesh.arrays.size(), ms_since(start));
+    std::fflush(stdout);
+}
+
+bool prepare(Live& l, WiiuLevel& w, const float view_proj[16], uint32_t fog_colour, std::vector<uint32_t> (*seen)[3]) {
+    if (!l.loaded || l.failed || l.frame != g_frame || g_gpu.renderer == nullptr) return false;
+    const auto start = std::chrono::steady_clock::now();
+    const RoundToNearest nearest;
+    take_colours(l, w.relit);
+    w.relit_n += static_cast<uint32_t>(w.relit.size());
+    g_gpu.renderer->change(w.relit, l.cap.wind, w.moved);
+    w.relit.clear(), w.moved.clear();
+    l.view = view_for(l.cap, view_proj, fog_colour);
+    l.view.detail_error = knobs().steps * 2.0f * l.view.tan_x / 1920.0f;
+    cull_world(l.made, l.view, l.list);
+    if (knobs().near_first) g_gpu.renderer->near_first(l.view, l.list);
+    g_gpu.renderer->prepare(l.view, l.list, w.seen);
+    if (seen != nullptr)
+        for (const Group& g : l.list.groups) {
+            std::vector<uint32_t>& out = (*seen)[kind_of(l.cap.classes[g.cls].kind)];
+            for (uint32_t i = g.first; i < g.first + g.count; ++i) out.push_back(w.things[l.list.items[i].instance].own);
+        }
+    w.prepared = g_frame;
+    w.ms_prepare += ms_since(start);
+    return true;
+}
+
+// The level's plainer shapes (world_steps.h), some seconds' work: done while it is played, on the time core 0 has left, by a thread behind all others there, from what the
+// load lets go. Until then every thing is drawn in its own shape, which is the same picture.
+struct Plainer {
+    rac1::PinnedThread thread;
+    std::atomic<bool> stop{false}, done{false};
+    bool busy = false;
+    std::vector<Vertex> vertices;
+    std::vector<uint32_t> indices;
+    std::vector<Range> ranges;
+    std::vector<Mesh> meshes;
+    std::vector<WorldClass> classes;       // (each with one instance: its first)
+    std::vector<WorldInstance> instances;
+    std::vector<Placement> placements;
+    WorldSteps steps;
+    StillMeshes still;
+    gpu::Buffer* buffer = nullptr;
+    std::chrono::steady_clock::time_point from;
+    double ms = 0;
+};
+Plainer g_plainer;
+
+void plainer_work() {
+    Plainer& p = g_plainer;
+    const auto start = std::chrono::steady_clock::now();
+    const RoundToNearest nearest;
+    const WorldLevel level{p.classes, p.instances, p.placements, {}, 0};
+    WorldMeshes m{p.vertices, {}, p.indices, p.ranges, p.meshes, {}, {}, {}};
+    if (world_steps(level, m, p.steps, &p.stop)) {
+        m.step_indices = p.steps.indices, m.step_ranges = p.steps.ranges;
+        still_meshes(level, m, p.still);
+        const size_t bytes = 4 * p.still.step_indices.size();
+        if (bytes != 0 && !p.stop && ::rac::platform::memory_left() > bytes + kLoadFloor) p.buffer = g_gpu.device->make_buffer(gpu::BufferKind::Index, bytes);
+        if (p.buffer != nullptr) std::memcpy(p.buffer->ptr, p.still.step_indices.data(), bytes), DCFlushRange(p.buffer->ptr, static_cast<uint32_t>(bytes));
+    }
+    std::vector<Vertex>().swap(p.vertices);
+    std::vector<uint32_t>().swap(p.indices);
+    std::vector<uint32_t>().swap(p.steps.indices);
+    std::vector<StillVertex>().swap(p.still.vertices);
+    std::vector<uint32_t>().swap(p.still.indices);
+    p.ms = ms_since(start);
+    p.done.store(true, std::memory_order_release);
+}
+void plainer_start(Capture& c) {
+    Plainer& p = g_plainer;
+    if (::rac::platform::memory_left() < 16 * c.mesh.indices.size() + kLoadFloor) return;  // (its lists, and what it makes)
+    p.vertices = std::move(c.mesh.vertices), p.indices = std::move(c.mesh.indices);
+    p.ranges = c.mesh.ranges, p.meshes = c.mesh.meshes, p.classes = c.classes;
+    p.instances.resize(p.classes.size()), p.placements.resize(p.classes.size());
+    for (size_t k = 0; k < p.classes.size(); ++k) {
+        WorldClass& w = p.classes[k];
+        if (w.instance_count != 0) p.instances[k] = c.instances[w.first_instance], p.placements[k] = c.placements[w.first_instance], w.first_instance = static_cast<uint32_t>(k), w.instance_count = 1;
+    }
+    p.stop = false, p.done = false, p.busy = true;
+    p.from = std::chrono::steady_clock::now();
+    if (knobs().steps_now) plainer_work();
+    else if (!p.thread.start(0, 29, "native world shapes", plainer_work, 128u * 1024u)) p.busy = false;
+}
+// The shapes of the level at hand from the next frame on, once they are there
+void plainer_take(Live& l) {
+    Plainer& p = g_plainer;
+    if (!p.busy || !p.done.load(std::memory_order_acquire)) return;
+    if (p.thread.joinable()) p.thread.join();
+    p.busy = false;
+    if (gpu::Buffer* const b = std::exchange(p.buffer, nullptr); b != nullptr) {
+        g_gpu.device->wrote(b, 0, b->size);
+        g_gpu.renderer->set_steps(b, std::move(p.still.steps), true);
+        for (size_t k = 0; k < l.cap.classes.size(); ++k) std::copy_n(p.steps.shapes.begin() + static_cast<ptrdiff_t>(k * kWorldSteps), kWorldSteps, l.cap.classes[k].steps);
+    }
+    std::printf("[native world] level %d: plainer shapes after %.1f s, %.0f ms from first to last, %zu indices, %.1f MB left\n", l.level, ms_since(p.from) / 1000.0, p.ms, p.still.step_indices.size(),
+                mb(::rac::platform::memory_left()));
+    std::vector<uint32_t>().swap(p.still.step_indices);
+}
+void plainer_stop() {
+    Plainer& p = g_plainer;
+    if (!p.busy) return;
+    p.stop = true;
+    if (p.thread.joinable()) p.thread.join();
+    p.busy = false;
+    if (gpu::Buffer* const b = std::exchange(p.buffer, nullptr); b != nullptr) g_gpu.device->destroy(b);
+}
+
+// The level's buffers and textures made, what they were made from let go
+bool load_level_gx2(Live& l, void (*room)()) {
+    Capture& c = l.cap;
+    const auto start = std::chrono::steady_clock::now();
+    if (room != nullptr && knobs().stage >= 4) room();
+    uint64_t texels = 0, largest = 0;
+    for (const auto& t : c.texels) texels += 4 * t.size(), largest = std::max<uint64_t>(largest, 4 * t.size());
+    const uint64_t buffers = c.mesh.vertices.size() * sizeof(Vertex) + c.mesh.terrain.size() * sizeof(TerrainVertex) + 4 * c.mesh.indices.size() +
+                             kSlots * (4 * c.colours.size() + sizeof(Placement) * c.instances.size()) + 4 * c.colours.size();
+    // (each array's texels go once it is made: what is taken more than now is the largest one's image, a few layers' staging and linear copy)
+    if (!room_for(largest + 2 * kUploadStep + buffers + (4ull << 20), "loading it takes", l.level, kLoadFloor)) return false;
+    g_gpu.device->wait_idle();
+    std::string note = "out of memory";
+    std::vector<Relit> taken;  // (in the colours it is loaded with)
+    take_colours(l, taken);
+    bool ok = true;
+    for (size_t i = 0; ok && i < c.mesh.arrays.size(); ++i) {
+        TexArray& a = c.mesh.arrays[i];
+        a.image = make_array(a.w, a.h, static_cast<uint32_t>(a.textures.size()), c.mips[i], c.texels[i]);
+        ok = a.image != nullptr;
+        std::vector<uint32_t>().swap(c.texels[i]);
+    }
+    if (ok) {
+        const std::vector<Texture> images = textures_of(c);
+        l.made = {c.classes, c.instances, c.placements, c.boxes, ++g_generation};
+        const WorldMeshes meshes{c.mesh.vertices, c.mesh.terrain, c.mesh.indices, c.mesh.ranges, c.mesh.meshes, images, c.stand_ins, c.colours};
+        ok = g_gpu.renderer->load(l.made, meshes, note);
+    }
+    if (!ok) {
+        std::fprintf(stderr, "[native world] level %d is the game's to draw: %s\n", l.level, note.c_str());
+        return false;
+    }
+    if (knobs().steps > 0.0f) plainer_start(c);
+    std::vector<Vertex>().swap(c.mesh.vertices);  // (the renderer has its own)
+    std::vector<TerrainVertex>().swap(c.mesh.terrain);
+    std::vector<uint32_t>().swap(c.mesh.indices);
+    std::printf("[native world] level %d: loaded, %.1f MB of textures, %.1f of buffers, %.0f ms, %.1f MB left\n", l.level, mb(texels), mb(buffers), ms_since(start), mb(::rac::platform::memory_left()));
+    std::fflush(stdout);
+    return true;
+}
+
+void drop_level(Live& l) {
+    plainer_stop();
+    if (g_gpu.device != nullptr) {
+        g_gpu.device->wait_idle();
+        drop_textures(l.cap);
+    }
+    g_gpu.renderer.reset();
+    Live next;
+    next.rebuilds = l.rebuilds, next.draws = l.draws, next.colours = l.colours;
+    l = std::move(next);
+    g_wiiu = WiiuLevel{};
+}
+void give_up(Live& l) {  // (none of it is needed any more: the game draws this level)
+    const void* const world = l.world;
+    const int level = l.level;
+    drop_level(l);
+    l.world = world, l.level = level, l.failed = true;
+}
+bool ready_gx2(Live& l, void (*room)()) {
+    if (!drawing() || !l.cap.ready || l.failed || l.frame != g_frame) return false;
+    if (l.loaded) return true;
+    if (!start_gpu() || !load_level_gx2(l, room)) return give_up(l), false;
+    return l.loaded = true;
+}
+void figures(Live& l, WiiuLevel& w) {
+    const uint32_t every = knobs().log;
+    if (++w.frames < every || every == 0) return;
+    const WorldRenderer::Stats& s = g_gpu.renderer->stats();
+    const double n = w.frames;
+    std::printf("[native world] %u frames, ms each: read %.2f, worked out %.2f, drawn %.2f; %u colours (%u by turns) and %u places changed; now %s, %llu of them the terrain's, %llu from the small vertices (%u draws); %.0f MB left\n", w.frames, w.ms_read / n, w.ms_prepare / n,
+                w.ms_draw / n, w.relit_n, w.turns_n, w.moved_n, account(l.list.visible, s).c_str(), static_cast<unsigned long long>(s.terrain_triangles), static_cast<unsigned long long>(s.still_triangles), s.still, mb(::rac::platform::memory_left()));
+    w.frames = w.relit_n = w.moved_n = w.turns_n = 0;
+    w.ms_read = w.ms_prepare = w.ms_draw = 0;
+}
+}  // namespace
+
+// orig: (host) see world_adapter.h
+bool g_hurried = false;
+
+// orig: (host) see world_adapter.h
+void update(const mrpw::World& world, const std::vector<mrp::Texture> (&textures)[3], int level, const std::vector<uint32_t>* const (&notes)[3]) {
+    const std::lock_guard<std::mutex> hold(g_wiiu_lock);
+    if (g_gpu.failed || knobs().stage < 1) return;
+    const auto start = std::chrono::steady_clock::now();
+    Live& l = g_live;
+    WiiuLevel& w = g_wiiu;
+    l.frame = ~0ull;
+    if (l.world != nullptr && (l.world != &world || l.level != level)) {  // (it cannot be: begin_gx2 comes before another level's load)
+        w.again = true;
+        return;
+    }
+    if (l.failed) {
+        if (g_retry.at != 0 && g_retry.level == level && g_frame >= g_retry.at) g_retry.at = 0, w.again = true;
+        return;
+    }
+    const uint32_t quick = tables_quick();
+    if (quick == 0) return;  // (no level in memory: the game's to draw)
+    if (l.world == nullptr) {
+        read_level(l, w, quick, world, textures, level);
+        if (!l.cap.ready) return;
+    } else {
+        read_frame(l.cap);
+        if (quick == w.quick) {
+            w.other_for = 0;
+            read_classes(l.cap, w);
+            bool all = false;
+            for (int k = 0; k < 3; ++k) {
+                if (notes[k] == nullptr) {  // (too many to be noted)
+                    all = true;
+                    continue;
+                }
+                const std::vector<uint32_t>& of = w.source_of[k];
+                for (const uint32_t own : *notes[k])
+                    if (own < of.size() && of[own] != kNone) look_at_colours(l, of[own]);
+            }
+            const auto things = static_cast<uint32_t>(w.things.size()), sources = static_cast<uint32_t>(l.cap.sources.size()), every = knobs().every * (g_hurried ? knobs().hurried : 1);
+            look_around(l, w, (things + every - 1) / every, all ? sources : (sources + 2 * every - 1) / (2 * every));
+        } else {  // (other tables: the level drawn as it was read until they stay the same for a while, then followed or read again)
+            if (quick != w.other) w.other = quick, w.other_for = 0;
+            if (++w.other_for == 8 && same_things(l.cap)) {
+                follow(l, w, quick);
+            } else if (w.other_for == 8) {
+                std::printf("[native world] frame %llu, level %d: its tables are others, read again\n", static_cast<unsigned long long>(g_frame), level);
+                w.again = true;
+            }
+        }
+        w.ms_read += ms_since(start);
+    }
+    l.frame = g_frame;
+}
+
+// orig: (host) see world_adapter.h
+void begin_gx2(bool new_level) {
+    const std::lock_guard<std::mutex> hold(g_wiiu_lock);
+    if (new_level) g_retry = Retry{};
+    if ((new_level || g_wiiu.again) && (g_live.world != nullptr || g_live.loaded)) drop_level(g_live);
+    if (knobs().stage >= 1 && g_gpu.renderer == nullptr && !g_gpu.failed) start_gpu();  // (without its shaders nothing is read either)
+}
+// orig: (host) see world_adapter.h
+bool loaded_gx2() { return knobs().stage >= 4 && g_live.loaded && !g_live.failed && g_live.frame == g_frame; }
+
+// orig: (host) see world_adapter.h
+bool prepare_gx2(const float view_proj[16], uint32_t fog_colour, std::vector<uint32_t> (*seen)[3]) {
+    const std::lock_guard<std::mutex> hold(g_wiiu_lock);
+    return prepare(g_live, g_wiiu, view_proj, fog_colour, seen);
+}
+
+// orig: (host) see world_adapter.h
+bool ready() {
+    const std::lock_guard<std::mutex> hold(g_wiiu_lock);
+    return ready_gx2(g_live, nullptr);
+}
+
+// orig: (host) see world_adapter.h
+bool draw_gx2(const GameTarget& t, int x, int y, int w, int h, const float view_proj[16], uint32_t fog_colour) {
+    const std::lock_guard<std::mutex> hold(g_wiiu_lock);
+    Live& l = g_live;
+    WiiuLevel& s = g_wiiu;
+    if (w <= 0 || h <= 0 || knobs().stage < 1) return false;
+    g_wiiu_restore = t.restore;  // (the load's uploads change the GPU's state behind the game's context)
+    if (!ready_gx2(l, t.room) || knobs().stage < 2) return false;
+    if (s.prepared != g_frame && !prepare(l, s, view_proj, fog_colour, nullptr)) return false;  // (the level's first frame, just loaded)
+    if (knobs().stage < 3) return figures(l, s), false;
+    const auto start = std::chrono::steady_clock::now();
+    plainer_take(l);
+    ++g_wiiu_frames;
+    const int slot = static_cast<int>(evk::frame_index());
+    const ::rac::gx2::Gx2Target target{static_cast<const GX2ColorBuffer*>(t.colour), static_cast<GX2DepthBuffer*>(t.depth), t.after, t.user};
+    g_wiiu_target = &target;
+    const Rect4 at{x, y, w, h};
+    const bool sky_late = knobs().sky_late && t.sky != nullptr;
+    if (!sky_late && t.sky != nullptr) t.sky();
+    const auto over_sky = [&] {  // (after what covers: the game's sky with its own states, then the rest with ours again)
+        if (t.mark != nullptr) t.mark(0);
+        if (!sky_late) return true;
+        gpu::Device& d = *g_gpu.device;
+        d.leave_rendering();
+        d.end_external();
+        t.sky();
+        d.begin_external(&target, slot, false);
+        if (!d.join_rendering(0, 0, 0)) return false;
+        d.set_viewport(static_cast<float>(x), static_cast<float>(y), static_cast<float>(w), static_cast<float>(h), 0.0f, 1.0f);
+        const int x0 = std::max(x, 0), y0 = std::max(y, 0);
+        d.set_scissor({x0, y0, static_cast<uint32_t>(std::max(x + w - x0, 0)), static_cast<uint32_t>(std::max(y + h - y0, 0))});
+        return true;
+    };
+    const bool ok = in_game(at, slot, true, [&] { return g_gpu.renderer->begin_frame(slot, {}, l.cap.wind), true; }, [&] {
+        if (knobs().stage < 4) return false;
+        const bool drawn = g_gpu.renderer->draw(l.view, l.list, over_sky, s.seen);
+        if (t.mark != nullptr) t.mark(1);
+        return drawn;
+    });
+    g_wiiu_target = nullptr;
+    s.ms_draw += ms_since(start);
+    ++l.draws;
+    figures(l, s);
+    return ok;
+}
+
+// orig: (host) see world_adapter.h
+void give_up_gx2() {
+    const std::lock_guard<std::mutex> hold(g_wiiu_lock);
+    if (g_live.world == nullptr || g_live.failed) return;
+    std::fprintf(stderr, "[native world] level %d is the game's to draw from here on: a frame of it was not drawn\n", g_live.level);
+    give_up(g_live);
+}

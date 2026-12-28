@@ -48,6 +48,9 @@ RAC1_PPCF_INLINE bool special(float r) {
     const float t = r - r;
     return __builtin_expect(__builtin_isunordered(t, t), 0);
 }
+// orig: (host) the forms that need no test of their results (plain operands, no overflow) are taken: always here (the PC's twins:
+// RAC1_PPCF_TWIN)
+constexpr bool on() { return true; }
 // orig: (host) any of three or four results
 RAC1_PPCF_INLINE bool special3(float a, float b, float c) {
     const float t = (a - a) + (b - b) + (c - c);
@@ -186,7 +189,11 @@ struct Text {
             if (m0 != 0 && m1 != 0) op("fadds 12,12,13");
         }
         op("fcmpu 0,#,#", t, t);
+#if defined(RAC1_PPCF_FAR)  // (a file with a function past the 32 KB a conditional branch reaches)
+        put("bnu+ 0,.+8\n\tb %l");
+#else
         put("bun- 0,%l");
+#endif
         num(label);
         put("\n\t");
     }
@@ -383,6 +390,7 @@ RAC1_PPCF_INLINE float daz(float x) {
     return (u & 0x7f800000u) == 0 ? std::bit_cast<float>(u & 0x80000000u) : x;
 }
 RAC1_PPCF_INLINE bool special(float r) { return !g_twin || (std::bit_cast<uint32_t>(r) & 0x7f800000u) == 0x7f800000u; }
+inline bool on() { return g_twin; }
 RAC1_PPCF_INLINE bool special3(float a, float b, float c) { return special(a) || special(b) || special(c); }
 RAC1_PPCF_INLINE bool special4(float a, float b, float c, float d) { return special(a) || special(b) || special(c) || special(d); }
 RAC1_PPCF_INLINE float sel(float t, float a, float b) { return t >= 0.0f ? a : b; }

@@ -16,6 +16,7 @@
 #include <game/render/mrp_world_backend.inc>
 #endif
 #include <game/render/mrp_reflect.h>
+#include <game/render/mrp_waves.h>
 #include <game/render/mrp_rt.h>
 #include <game/render/mrp_world_renderer.h>
 #include <game/render/render_toggles.h>
@@ -24,6 +25,9 @@
 #include <runtime/vk/vk_context.h>
 #include <runtime/vk/vk_shaders.h>
 #include <runtime/vu/vu1.h>
+#ifdef RAC1_HAS_NATIVE_WORLD
+#include <native/world_adapter.h>
+#endif
 
 #include <glad/glad.h>
 
@@ -31,9 +35,9 @@
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
-
 #if defined(__WIIU__)
 #include <coreinit/cache.h>
+#include <ports/wiiu/game/wiiu_fx_direct.h>
 #endif
 
 #include <algorithm>
@@ -99,6 +103,9 @@ struct Note {
     uint32_t first = 0, end = 0;
     int32_t vu7 = -1;
     uint32_t vin = 0, vn = 0;
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    uint32_t q0 = 0, q1 = 0;  // (kMrpFxQuad, kMrpFxSparkles) its quads in the engine's list (src/native/world_adapter.h)
+#endif
 };
 struct Notes {
     std::vector<Note> list;
@@ -148,6 +155,9 @@ struct FrameNote {
     uint8_t kind = 0;
     uint32_t view = 0;
     uint32_t vin = 0, vn = 0;
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    uint32_t q0 = 0, q1 = 0;  // (as Note's)
+#endif
 };
 struct Frame {
     std::vector<View> views;
@@ -610,9 +620,29 @@ void atlas_note_id(Atlas& A, int l, uint64_t id) {
     A.by_id[id] = l;
 }
 
+#ifdef RAC1_HAS_NATIVE_WORLD
+std::unordered_map<int, const gs::TexImage*> g_layer_tex;  // (mrp_fx_draw's: the textures of the layers it draws with)
+#endif
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+int atlas_layer_of(const gs::TexImage& t);
+// orig: (host) the layer holding texture `t`, noted
+int atlas_layer(const gs::TexImage& t) {
+    const int l = atlas_layer_of(t);
+#endif
+#ifdef RAC1_HAS_NATIVE_WORLD
+    if (l >= 0) g_layer_tex[l] = &t;
+#endif
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    return l;
+}
+#endif
 // orig: (host) the layer holding texture `t` (uploaded at its first use; the atlas grown, its layers copied, up to its cap; then the
 // least recently drawn layer reused); -1: too big, or every layer drawn with this frame
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+int atlas_layer_of(const gs::TexImage& t) {
+#else
 int atlas_layer(const gs::TexImage& t) {
+#endif
     const bool use_vk = vk::is_active();
     Atlas& A = use_vk ? g_vk_atlas : g_atlas;
     const uint64_t now = g_st.frames;
@@ -738,6 +768,21 @@ glm::dmat4 rows_matrix(double s) {
     return P;
 }
 
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+// orig: (host) the quads the engine has noted of the pass running now
+uint32_t quads_noted() {
+#endif
+#ifdef RAC1_HAS_NATIVE_WORLD
+    return native_world::effects_noted();
+#else
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    return 0;
+#endif
+#endif
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+}
+
+#endif
 // orig: (host) the producer's input as world points, for the vertex check (RAC1_MRP_FX_VERIFY)
 void note_inputs(Notes& N, Note& n, uint32_t a, uint32_t b) {
     n.vin = static_cast<uint32_t>(N.vin.size());
@@ -762,6 +807,9 @@ void note_inputs(Notes& N, Note& n, uint32_t a, uint32_t b) {
 
 // orig: (host) see mrp_fx.h
 void mrp_fx_frame_begin() {
+#ifdef RAC1_HAS_NATIVE_WORLD
+    native_world::effects_frame_begin();
+#endif
     g_real.clear();
     for (Notes& N : g_shadow) N.clear();
     g_window = false;
@@ -839,6 +887,9 @@ void mrp_fx_note_vu7(uint32_t qw) {
 // orig: (host) see mrp_fx.h
 MrpFxScope::MrpFxScope(uint8_t kind, uint32_t a, uint32_t b) : kind_(kind), first_(0), on_(g_window) {
     if (!on_) return;
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    quads_ = quads_noted();
+#endif
     first_ = lwu(OV(0x001611c0u));
     if (g_env_verify) {  // (the producer's input, read before it runs)
         Notes& N = notes_now();
@@ -864,6 +915,12 @@ MrpFxScope::~MrpFxScope() {
     Notes& N = notes_now();
     const size_t before = N.list.size();
     mrp_fx_note(kind_, first_, end);
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    if (end > first_ && !N.list.empty() && N.list.back().end == end) {
+        if (N.list.size() > before) N.list.back().q0 = quads_;
+        N.list.back().q1 = quads_noted();
+    }
+#endif
     if (g_env_verify && N.list.size() > before) {
         N.list.back().vin = pending_vin_;
         N.list.back().vn = pending_vn_;
@@ -966,6 +1023,33 @@ void mrp_fx_particles_patch(bool begin) {
         g_patched = false;
     }
 }
+#if defined(__WIIU__)
+namespace {
+// ((2026-12-26) the effects' short way, ports/wiiu/game/wiiu_fx_direct.h) the frame's particles' projection in their program's terms
+FxParticleView g_fx_direct_view;
+bool g_fx_direct_view_ok = false;
+// orig: (host) from `V` (not made: the particles go the long way this frame)
+void fx_direct_view_make(const View& V) {
+    g_fx_direct_view_ok = false;
+    if (!V.ok || V.zscale != 1.0) return;
+    FxParticleView& P = g_fx_direct_view;
+    for (int c = 0; c < 4; ++c)
+        for (int r = 0; r < 4; ++r) P.m[4 * c + r] = static_cast<float>(V.fwd[c][r]);
+    P.k = static_cast<float>(V.k);
+    for (int i = 0; i < 3; ++i) {
+        P.off[i] = static_cast<float>(V.off[i]);
+        P.cam[i] = static_cast<float>(V.base[i]);
+    }
+    for (int i = 0; i < 2; ++i) {  // a step across the screen, the point's depth kept: a move in the world that changes nothing else
+        const glm::dvec4 h = V.fwd * glm::dvec4(glm::dvec3(V.inv[i]), 0.0);
+        if (!(std::fabs(h.x - (i == 0 ? 1.0 : 0.0)) < 1e-5 && std::fabs(h.y - (i == 1 ? 1.0 : 0.0)) < 1e-5 && std::fabs(h.w) * 4096.0 < 1e-4 * std::fabs(V.k))) return;
+        float* const o = i == 0 ? P.ix : P.iy;
+        for (int l = 0; l < 3; ++l) o[l] = static_cast<float>(V.inv[i][l] / V.k);
+    }
+    g_fx_direct_view_ok = true;
+}
+}  // namespace
+#endif
 
 // orig: (host) see mrp_fx.h
 bool mrp_fx_chain_ranges(bool active, const std::vector<int>& subs, std::vector<MrpChainInput::Fx>& ranges, std::vector<MrpChainInput::Vu7>& vu7) {
@@ -1021,6 +1105,9 @@ bool mrp_fx_chain_ranges(bool active, const std::vector<int>& subs, std::vector<
     const glm::dvec3 cam(static_cast<float>(camera_view().position.x), static_cast<float>(camera_view().position.y), static_cast<float>(camera_view().position.z));
     const glm::dvec3 off(lwc1(OV(0x0016cbe0u)), lwc1(OV(0x0016cbe4u)), lwc1(OV(0x0016cbe8u)));
     F.views[kMrpFxParticles] = make_view(rows_matrix(1024.0), off, lwc1(OV(0x0016cc50u)), 1.0, cam);
+#if defined(__WIIU__)
+    fx_direct_view_make(F.views[kMrpFxParticles]);
+#endif
     F.views[kMrpFxQuad] = make_view(rows_matrix(lwc1(OV(0x00160be8u))), off, lwc1(OV(0x00160bf0u)), 1.0, cam);  // (vf30.z, vf31.x)
     // (0x1fead8: X / Y + 0x8000 / 16, Z x 0x3f7fec57 + 0x16cbe8)
     F.views[kMrpFxSparkles] = make_view(rows_matrix(1024.0), glm::dvec3(2048.0, 2048.0, off.z), lwc1(OV(0x0016cc50u)), static_cast<double>(u2f(0x3f7fec57u)), cam);
@@ -1047,7 +1134,11 @@ bool mrp_fx_chain_ranges(bool active, const std::vector<int>& subs, std::vector<
             r.kind = n.kind;
             r.id = static_cast<uint32_t>(F.notes.size());
             ranges.push_back(r);
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+            F.notes.push_back(FrameNote{n.kind, view, vin_base + n.vin, n.vn, n.q0, n.q1});
+#else
             F.notes.push_back(FrameNote{n.kind, view, vin_base + n.vin, n.vn});
+#endif
             ++g_st.notes[n.kind];
         }
     };
@@ -1060,6 +1151,19 @@ bool mrp_fx_chain_ranges(bool active, const std::vector<int>& subs, std::vector<
     }
     F.slots = fx_sub ? g_slots_shadow : g_slots_real;
     F.cam = cam;
+#ifdef RAC1_HAS_NATIVE_WORLD
+    // the particles the engine draws from their records: their program not run (RAC1_FX_VU_RUN=1: run all the same). As
+    // engine_effects will ask: one pass of them (and its stand-in for a wider view), none hidden for the host's own
+    static const bool runs = std::getenv("RAC1_FX_VU_RUN") != nullptr && std::atoi(std::getenv("RAC1_FX_VU_RUN")) != 0;
+    if (!runs && mrp_world_lean() && native_world::particles_certain() && (!mrp_lighting_active() || native_world::lights()) && g_ambient_particles == 0 && g_render_shade == 0 &&
+        vk::is_active() && !g_env_verify) {
+        const auto passes = [&](bool widened) {
+            return std::count_if(ranges.begin(), ranges.end(), [&](const MrpChainInput::Fx& r) { return r.kind == kMrpFxParticles && (r.sub != 0) == widened; });
+        };
+        if (passes(false) <= 1 && passes(true) <= 1)
+            for (MrpChainInput::Fx& r : ranges) r.engine = r.kind == kMrpFxParticles;
+    }
+#endif
     return !ranges.empty() || !vu7.empty();
 }
 
@@ -1200,7 +1304,11 @@ void verify_vertex(const FrameNote& fn, const View& V, double X, double Y, doubl
 
 // the frame's work in the primitives' order: a run of the 2D's (gs_draw from..to: mrp_2d), of the MRP's effects' batches, or of
 // VU1 program 7's surfaces' batches (kMrpFxVu7)
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+enum : int { kStepGs = 0, kStepFx = 1, kStepVu7 = 2, kStepEngine = 3, kStepSurfaces = 4 };  // (the last two: drawn by the engine)
+#else
 enum : int { kStepGs = 0, kStepFx = 1, kStepVu7 = 2 };
+#endif
 struct Step {
     int kind = kStepGs;
     size_t from = 0, to = 0;  // primitives (gs) or batches (MRP)
@@ -1271,6 +1379,9 @@ struct Vu7Emissive {
     // the level's list changes, every few seconds on Pokitaru, and the water drawn at the height of that frame then jumped)
     std::mutex z_m;
     std::unordered_map<uint64_t, std::pair<float, float>> z_range;
+    // (Reactive Water: each class's tagged seas' layers drawn since the level started, one or several)
+    std::mutex layers_m;
+    std::unordered_map<uint32_t, std::set<uint64_t>> layers;
 } g_e7;
 uint64_t e7_key(uint32_t cls, uint32_t tbp) { return static_cast<uint64_t>(cls) << 32 | tbp; }
 // orig: (host) the key of a point of a class's sea that is not flat in z_range (its place to a 16th of a unit)
@@ -1373,10 +1484,11 @@ bool build_vu7(const MrpChainFrame& gs, const gs::Primitive& p) {
         bool ok = false, fst = false;
         int layer = 0, tw = 1, th = 1;
         BKey k;
-        uint32_t flags = 0, emis = 0, avg = 0;
+        uint32_t flags = 0, emis = 0, avg = 0, fix = 0;
         uint64_t key = 0;
         bool still = false;
     };
+    const bool waves = mrp_waves_wants_water();
     auto state = [&](const gs::DrawState& st, const std::shared_ptr<const gs::TexImage>& tex) {
         State S;
         S.st = &st;
@@ -1426,6 +1538,24 @@ bool build_vu7(const MrpChainFrame& gs, const gs::Primitive& p) {
             if (sea && ((S.flags >> 24) & 3u) == 2u && S.tw <= 256 && S.th <= 256) {
                 S.flags |= 1u << 27;
                 S.avg = tex_average(*tex, field(st.tex0, 34, 1) != 0);
+            }
+            if (sea && waves) {
+                // (Reactive Water: the waves show on every tagged sea, however the GS blends it. The oceans and the rivers - Rilgar's harbour
+                // and canals, Novalis's, Hoven's - are ALPHA 0x64, by a fixed alpha: composed in the shader as the 0x44 ones are, the
+                // same picture. Any other blend is left to the GS's state, without waves)
+                const bool fixed = S.k.blend && (st.alpha & 0xff) == 0x64;
+                if (fixed) {
+                    S.k.dual = true;
+                    S.k.blend = false;
+                    S.k.alpha = 0;
+                    S.flags = (S.flags & ~(3u << 24)) | 2u << 24 | 1u << 29;
+                    S.fix = static_cast<uint32_t>(field(st.alpha, 32, 8));
+                }
+                if (((S.flags >> 24) & 3u) != 3u) S.flags |= 1u << 28;
+                const std::lock_guard<std::mutex> lg(g_e7.layers_m);
+                std::set<uint64_t>& l = g_e7.layers[cls];
+                l.insert(S.key);
+                if (l.size() > 1) S.flags |= 1u << 30;
             }
         }
         S.ok = true;
@@ -1587,7 +1717,7 @@ bool build_vu7(const MrpChainFrame& gs, const gs::Primitive& p) {
             v.tex[1] = static_cast<uint32_t>(S.tw) | static_cast<uint32_t>(S.th) << 16;
         }
         v.tex[2] = S.flags;
-        v.tex[3] = static_cast<uint32_t>(S.st->fogcol & 0xffffff);
+        v.tex[3] = static_cast<uint32_t>(S.st->fogcol & 0xffffff) | S.fix << 24;
         v.fogc[0] = b.fog[0];
         v.fogc[1] = b.fog[1];
         v.emis = S.emis;
@@ -1665,6 +1795,13 @@ bool build_vu7(const MrpChainFrame& gs, const gs::Primitive& p) {
             area += 0.5 * std::fabs((q[1].x - q[0].x) * (q[2].y - q[0].y) - (q[2].x - q[0].x) * (q[1].y - q[0].y));
         }
         for (uint32_t i = 0; i < b.n; ++i) zsum += std::isfinite(still_z[i]) ? still_z[i] : pre[i].wp[2];
+        if (mrp_waves_wants_water()) {  // (Reactive Water, mrp_waves.h: where the water stands, for what moves in it)
+            thread_local std::vector<float> xyz;
+            xyz.clear();
+            for (const auto& T : tris)
+                for (const uint32_t i : T) xyz.insert(xyz.end(), {pre[i].wp[0], pre[i].wp[1], std::isfinite(still_z[i]) ? still_z[i] : pre[i].wp[2]});
+            mrp_waves_note_water(b.tag & 0xffffu, xyz.data(), tris.size());
+        }
         mrp_reflect_note_water(still_flat ? still_z[0] : static_cast<float>(zsum / std::max<uint32_t>(b.n, 1u)), static_cast<float>(area), still_flat, box);
     }
     enum : uint8_t { kNone = 0, kStrip = 1, kFan = 2 };
@@ -1861,8 +1998,9 @@ void main() {
 
 // the effects' fragment shader (the GS's texture lookup, texture function, fog, alpha test, blending) with the program's fog - its
 // clamp per pixel - and, with the modern lighting, the sun's shadows, the point lights and the emissive surfaces
-const char* kV7Fs = R"(#version 460 core
+const std::string kV7FsText = R"(#version 460 core
 #define SH_SPLIT 1
+#define RAC_LOOK_WAVES 1
 smooth in vec3 vStq;
 noperspective in vec4 vColor;
 flat in vec4 vFlat;
@@ -1873,7 +2011,7 @@ flat in uint vEmis;
 uniform sampler2DArray uAtlas;
 uniform int uShade;
 uniform int uPass;
-)" RAC1_SHADOW_FS R"(
+)" + mrp_shadow_fs() + R"(
 layout(location = 0, index = 0) out vec4 FragColor;
 layout(location = 0, index = 1) out vec4 FragFactor;
 ivec2 wrapc(ivec2 c, ivec2 sz, bool rs, bool rt) {
@@ -1946,22 +2084,33 @@ void main() {
         if (!pass && uPass == 0 && (afail == 0u || afail == 2u)) discard;
         if (!pass && uPass == 1 && afail != 2u) discard;
     }
-    float as = min(o.a * (255.0 / 128.0), 1.0);
+    float as = min(o.a * (255.0 / 128.0), 1.0), aw = as;
     uint bk = (fl >> 24) & 3u;
+    // (Reactive Water, mrp_waves.h: flag 28 a sea that shows the waves, 29 one the GS blends by a fixed alpha - FOGCOL's top byte - and
+    // not its texture's, 30 one of its class's several layers)
+    bool wave = ((fl >> 28) & 1u) != 0u, fixa = ((fl >> 29) & 1u) != 0u;
+    if (fixa) as = min(float(vTex.w >> 24) / 128.0, 1.0);
+    if (wave && ((fl >> 30) & 1u) != 0u) wv_layer();
     if (bk == 1u || bk == 2u) {
         vec3 pm = o.rgb * as;
         if (bk == 2u && wat && sm_w_open > 0.0) {  /* (Surface Detail's water standing for what lies under it: over its own average) */
             pm += clamp(o.rgb + dav, 0.0, 1.0) * ((1.0 - as) * sm_w_open);
             as += (1.0 - as) * sm_w_open;
         }
-        FragColor = vec4(pm, as);
+        float whole = 1.0;
+        if (wave && bk == 2u) wv_over(pm, as);  /* (what lies under less at a flat angle, and bent; the waves' own light) */
+        else if (wave) wv_over(pm, whole);      /* (added to the picture: the light alone) */
+        FragColor = vec4(pm, fixa ? aw : as);
         FragFactor = vec4(bk == 1u ? 1.0 : 1.0 - as);
     } else {
+        float whole = 1.0;
+        if (wave) wv_over(o.rgb, whole);
         FragColor = vec4(o.rgb, as);
         FragFactor = vec4(0.0);
     }
 }
 )";
+const char* const kV7Fs = kV7FsText.c_str();
 
 GLuint g7_prog = 0, g7_vao = 0, g7_vbo = 0;
 GLint g7_loc_vp = -1, g7_loc_atlas = -1, g7_loc_shade = -1, g7_loc_pass = -1;
@@ -2216,6 +2365,11 @@ size_t mrp_fx_clear_caches() {
         g_e7.z_range.clear();
     }
     mrp_reflect_level_reset();  // (Water Reflections: the cube map made again)
+    mrp_waves_level_reset();    // (Reactive Water: flat)
+    {
+        const std::lock_guard<std::mutex> lg(g_e7.layers_m);
+        g_e7.layers.clear();
+    }
     const size_t n = static_cast<size_t>(g_atlas.used + g_vk_atlas.used);
     if (g_atlas.tex != 0) glDeleteTextures(1, &g_atlas.tex);
     g_atlas = Atlas{};
@@ -2256,6 +2410,100 @@ namespace {
 int g_pass = 0;
 // a program-7 batch's primitive (type 9) whose surface writes Z: the levels' seas, lava, sand (drawn before the ambient particles)
 bool z_surface(const gs::Primitive& p) { return p.type == 9 && field(p.st.test, 16, 1) != 0 && field(p.st.zbuf, 32, 1) == 0; }
+#ifdef RAC1_HAS_NATIVE_WORLD
+// What of the frame's effects can be the engine's to draw (src/native/world_adapter.h)
+struct EngineEffects {
+    bool any = false, particles = false;
+};
+// orig: (host) `plain`: a picture the engine can draw. Not its to draw: particles of two passes, or some hidden (our rain and snow for them)
+EngineEffects engine_effects(const std::vector<gs::Primitive>& prims, size_t from, size_t to, bool plain) {
+    EngineEffects e;
+    if (!plain || g_pass == 1 || !vk::is_active() || !native_world::drawing() || (mrp_lighting_active() && !native_world::lights())) return e;
+    e.any = true;
+    const gs::Primitive* first = nullptr;
+    for (size_t pi = from; pi < to; ++pi) {
+        const gs::Primitive& p = prims[pi];
+        if (p.fx != kMrpFxParticles || p.sub == 2 || p.fx_id >= g_frame.notes.size() || (p.type != 3 && p.type != 6 && p.type != 1 && p.type != 10)) continue;
+        if (first == nullptr) first = &p;
+        else if (p.fx_id != first->fx_id || p.sub != first->sub) return e;
+        if (g_ambient_particles > 0 && mrp_particles_hide_fx(kMrpFxParticles, p.st.tex0, p.type)) return e;
+    }
+    e.particles = true;
+    return e;
+}
+// orig: (host) the steps drawn as triangles in the world given to the engine, those whose states it has (src/native/world_adapter.h)
+template <class Vertex>
+void give_surfaces(Step& step, const std::vector<Batch>& batches, const std::vector<Vertex>& from) {
+    static std::vector<native_world::SurfacePoint> points;
+    static std::vector<native_world::SurfaceRun> runs;
+    points.clear(), runs.clear();
+    for (size_t i = step.from; i < step.to; ++i) {
+        const Batch& b = batches[i];
+        if (b.count == 0) continue;
+        if (b.key.lines) return;
+        for (uint32_t k = b.first; k + 2 < b.first + b.count; k += 3) {
+            const Vertex& a = from[k];
+            float least = 0, most = 255;
+            if constexpr (std::is_same_v<Vertex, V7>) least = a.fogc[0], most = a.fogc[1];
+            if (runs.empty() || k == b.first || std::memcmp(a.tex, from[k - 3].tex, sizeof a.tex) != 0 || least != runs.back().fog_least || most != runs.back().fog_most) {
+                native_world::SurfaceRun r;
+                r.first = static_cast<uint32_t>(points.size());
+                r.flags = a.tex[2], r.fog_colour = a.tex[3], r.fog_least = least, r.fog_most = most, r.alpha = b.key.alpha;
+                r.tests_depth = b.key.ztest && b.key.ztst >= 2, r.writes_depth = b.key.zwrite;
+                if ((r.flags & 1) != 0) {
+                    const int layer = static_cast<int>(a.tex[0]);
+                    const auto it = g_layer_tex.find(layer);
+                    if (it == g_layer_tex.end()) return;
+                    r.texels = &it->second->px, r.w = static_cast<uint32_t>(it->second->w), r.h = static_cast<uint32_t>(it->second->h);
+                    r.texture = g_vk_atlas.hash[static_cast<size_t>(layer)];
+                }
+                runs.push_back(r);
+            }
+            float q[3];
+            for (uint32_t c = 0; c < 3; ++c) {
+                const Vertex& v = from[k + c];
+                native_world::SurfacePoint p;
+                float w = 1;
+                if constexpr (std::is_same_v<Vertex, FV>) w = v.wp[3], p.fog = v.fog;
+                else p.fog = v.fogw;
+                if (!(std::fabs(w) > 1.0e-30f)) return;
+                for (int l = 0; l < 3; ++l) p.at[l] = v.wp[l] / w;
+                q[c] = v.stq[2];
+                p.uv[0] = v.stq[0] / q[c], p.uv[1] = v.stq[1] / q[c];
+                std::memcpy(p.rgba, v.rgba, 4);
+                points.push_back(p);
+            }
+            // (program 7's are in the world before its division: one Q for a triangle, or its texture is bent on purpose)
+            if constexpr (std::is_same_v<Vertex, V7>)
+                if ((a.tex[2] & 1) != 0 && std::max(std::fabs(q[1] - q[0]), std::fabs(q[2] - q[0])) > 1.0e-3f * std::fabs(q[0])) return;
+            runs.back().count += 3;
+        }
+    }
+    native_world::EffectRange r;
+    if (!runs.empty() && native_world::add_surfaces(points, runs, r)) step = Step{kStepSurfaces, r.first, r.first + r.count};
+}
+// orig: (host) an effect's primitive for the check
+native_world::EffectPrim checked_effect(const gs::Primitive& p, const View& V) {
+    native_world::EffectPrim o;
+    const gs::DrawState& st = p.st;
+    const double ox = static_cast<double>(field(st.xyoffset, 0, 16)) / 16.0, oy = static_cast<double>(field(st.xyoffset, 32, 16)) / 16.0;
+    o.corners = p.type == 3 ? 3 : 2;
+    for (int i = 0; i < o.corners; ++i) {
+        const gs::Vertex& a = p.v[static_cast<size_t>(i)];
+        const glm::dvec4 w = world_of(V, static_cast<double>(a.x) + ox, static_cast<double>(a.y) + oy, static_cast<double>(a.z));
+        for (int l = 0; l < 3; ++l) o.at[i][l] = static_cast<float>(w[l] / w.w);
+        const float q = a.q != 0.0f ? a.q : 1.0f;
+        o.uv[i][0] = a.s / q, o.uv[i][1] = a.t / q;
+        if (field(st.prim, 8, 1) != 0 && p.tex != nullptr) o.uv[i][0] = a.u / static_cast<float>(p.tex->w), o.uv[i][1] = a.v / static_cast<float>(p.tex->h);
+        o.rgba[i][0] = a.r, o.rgba[i][1] = a.g, o.rgba[i][2] = a.b, o.rgba[i][3] = a.a;
+    }
+    o.alpha = static_cast<uint32_t>(st.alpha), o.test = static_cast<uint32_t>(st.test), o.prim = static_cast<uint32_t>(st.prim), o.clamp = static_cast<uint32_t>(st.clamp);
+    o.writes_z = field(st.zbuf, 32, 1) == 0;
+    o.fog = p.v[0].fog;
+    o.texels = p.tex != nullptr ? &p.tex->px : nullptr;
+    return o;
+}
+#endif
 }  // namespace
 
 // orig: (host) see mrp_fx.h
@@ -2303,6 +2551,9 @@ void mrp_fx_draw(const MrpChainFrame& gs, int win_w, int win_h, const gs::Viewpo
     g_steps.clear();
     g_v7.clear();
     g_b7.clear();
+#ifdef RAC1_HAS_NATIVE_WORLD
+    g_layer_tex.clear();
+#endif
     if (from == 0 || g_e7.gen == 0) vu7_emissive_refresh();
     float vpm[16];
     mrp_world_view_proj(vpm);
@@ -2312,6 +2563,9 @@ void mrp_fx_draw(const MrpChainFrame& gs, int win_w, int win_h, const gs::Viewpo
     const bool vu_mode = g_mrp_world_projection != 0;
     g_v7_depth = render_gs_depth(g_v7_da, g_v7_db);
     uint64_t env_xyoff = 0;
+#ifdef RAC1_HAS_NATIVE_WORLD
+    const EngineEffects engine = engine_effects(prims, from, to, vp != nullptr && !vu_mode && g_render_shade == 0);
+#endif
     // the run in progress: kStepGs from gs_from, or an MRP step (its batches from g_steps.back().from)
     int run = kStepGs;
     size_t gs_from = from;
@@ -2320,11 +2574,19 @@ void mrp_fx_draw(const MrpChainFrame& gs, int win_w, int win_h, const gs::Viewpo
         if (run == kStepGs) {
             if (pi > gs_from) g_steps.push_back(Step{kStepGs, gs_from, pi});
         } else {
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+            if (run != kStepEngine) g_steps.back().to = run == kStepFx ? g_batches.size() : g_b7.size();
+#else
             g_steps.back().to = run == kStepFx ? g_batches.size() : g_b7.size();
+#endif
         }
         run = kind;
         if (kind == kStepGs) {
             gs_from = pi;
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+        } else if (kind == kStepEngine) {
+            g_steps.push_back(Step{kStepEngine, 0, 0});
+#endif
         } else if (kind == kStepFx) {
             g_steps.push_back(Step{kStepFx, g_batches.size(), g_batches.size()});
             g_batches.push_back(Batch{});  // (a new step starts a new batch)
@@ -2337,6 +2599,40 @@ void mrp_fx_draw(const MrpChainFrame& gs, int win_w, int win_h, const gs::Viewpo
             g_b7.back().count = 0;
         }
     };
+#ifdef RAC1_HAS_NATIVE_WORLD
+    struct Checked {
+        native_world::EffectKind kind;
+        native_world::EffectRange range;
+        std::vector<native_world::EffectPrim> prims;
+    };
+    std::map<uint32_t, Checked> checked;
+    uint32_t engine_id = ~0u;  // the note last asked about; whether it is the engine's
+    bool engine_has = false;
+    // whether the engine draws a primitive's note: all of it in its first one's place
+    const auto engines = [&](const gs::Primitive& p, const FrameNote& fn, size_t pi) {
+        if (fn.kind != kMrpFxParticles && fn.kind != kMrpFxQuad && fn.kind != kMrpFxSparkles) return false;
+        if (p.fx_id != engine_id) {
+            engine_id = p.fx_id;
+            const auto kind = fn.kind == kMrpFxParticles ? native_world::EffectKind::Particles : native_world::EffectKind::Quads;
+            native_world::EffectRange r;
+            engine_has = engine.any && (fn.kind != kMrpFxParticles || engine.particles) && native_world::effects_range(p.sub == 1, kind, fn.q0, fn.q1, r);
+            if (engine_has && native_world::effects_are_the_games()) {
+                if (native_world::checking_effects()) checked[p.fx_id] = Checked{kind, r, {}};
+                engine_has = false;
+            }
+            if (engine_has) {
+                switch_to(kStepEngine, pi);
+                Step& s = g_steps.back();
+                if (s.from == s.to) s.from = r.first, s.to = r.first + r.count;
+                else if (s.to == r.first) s.to += r.count;
+                else g_steps.push_back(Step{kStepEngine, r.first, r.first + r.count});
+            }
+        }
+        if (!engine_has && !checked.empty())
+            if (const auto it = checked.find(p.fx_id); it != checked.end()) it->second.prims.push_back(checked_effect(p, g_frame.views[fn.view]));
+        return engine_has;
+    };
+#endif
     for (size_t pi = from; pi < to; ++pi) {
         const gs::Primitive& p = prims[pi];
         // the MRP's: fx, not the real block's while the effects shadow's stands in for it (as gs::draw: those are dropped)
@@ -2355,14 +2651,27 @@ void mrp_fx_draw(const MrpChainFrame& gs, int win_w, int win_h, const gs::Viewpo
             }
             continue;
         }
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+        if (p.type != 3 && p.type != 6 && p.type != 1 && p.type != 10) continue;
+#else
         if (p.type != 3 && p.type != 6 && p.type != 1) continue;
+#endif
         if (p.fx_id >= g_frame.notes.size()) continue;
         const FrameNote& fn = g_frame.notes[p.fx_id];
+#ifdef RAC1_HAS_NATIVE_WORLD
+        if (p.type == 10) {  // (particles whose program did not run: the engine's, or not drawn this once)
+            if (!engines(p, fn, pi)) mrp_world_lean_missed("the particles");
+            continue;
+        }
+#endif
         const View& V = g_frame.views[fn.view];
         const gs::DrawState& st = p.st;
         // (the game's rain / snow, where our ambient particles replace it: not drawn - the game made it as ever)
         if (g_ambient_particles > 0 && mrp_particles_hide_fx(fn.kind, st.tex0, p.type)) continue;
         const bool tme = field(st.prim, 4, 1) != 0, fst = field(st.prim, 8, 1) != 0;
+#ifdef RAC1_HAS_NATIVE_WORLD
+        if (engines(p, fn, pi)) continue;
+#endif
         int layer = 0, tw = 1, th = 1;
         if (tme) {
             if (p.tex == nullptr) continue;
@@ -2462,6 +2771,15 @@ void mrp_fx_draw(const MrpChainFrame& gs, int win_w, int win_h, const gs::Viewpo
     }
     switch_to(kStepGs, to);  // (the run in progress closed)
     if (gs_from < to) g_steps.push_back(Step{kStepGs, gs_from, to});
+#ifdef RAC1_HAS_NATIVE_WORLD
+    for (const auto& [id, c] : checked) native_world::check_effects(c.kind, c.range, c.prims);
+    if (native_world::surfaces_wanted() && vp != nullptr && !vu_mode && g_render_shade == 0 && vk::is_active() && native_world::drawing())
+        for (Step& s : g_steps) {
+            if (s.kind == kStepVu7) {
+                if (!mrp_lighting_active()) give_surfaces(s, g_b7, g_v7);  // (else lit, shadowed and mirroring: the game's)
+            } else if (s.kind == kStepFx) give_surfaces(s, g_batches, g_v);
+        }
+#endif
     const auto t1 = clock::now();
     g_st.ms_build += std::chrono::duration<double, std::milli>(t1 - t0).count();
     if (g_env_debug && g_st.frames % 60 == 1)
@@ -2504,6 +2822,18 @@ void mrp_fx_draw(const MrpChainFrame& gs, int win_w, int win_h, const gs::Viewpo
             continue;
         }
         if (g_env_hide) continue;  // (testing)
+#ifdef RAC1_HAS_NATIVE_WORLD
+        if (sp.kind == kStepEngine) {
+            native_world::draw_effects({static_cast<uint32_t>(sp.from), static_cast<uint32_t>(sp.to - sp.from)}, vp->x, vp->y, vp->w, vp->h);
+            continue;
+        }
+#endif
+#ifdef RAC1_HAS_NATIVE_WORLD
+        if (sp.kind == kStepSurfaces) {
+            native_world::draw_surfaces({static_cast<uint32_t>(sp.from), static_cast<uint32_t>(sp.to - sp.from)}, vp->x, vp->y, vp->w, vp->h);
+            continue;
+        }
+#endif
         if (sp.kind == kStepVu7) {  // program 7's surfaces
             if (g_v7.empty() || sp.from >= sp.to) continue;
             RAC1_PROF_ZONE(kSeas);
@@ -2903,10 +3233,11 @@ void wiiu_fx_state(const gs::DrawState& st, const std::shared_ptr<const gs::TexI
     const uint32_t atst = static_cast<uint32_t>(field(st.test, 1, 3));
     const uint32_t aref = static_cast<uint32_t>(field(st.test, 4, 8));
     const uint32_t afail = static_cast<uint32_t>(field(st.test, 12, 2));
-    const bool ate = field(st.test, 0, 1) != 0 && atst != 1 && !(atst == 5 && aref == 0);
     const uint32_t ztst = static_cast<uint32_t>(field(st.test, 17, 2));
     const bool ztest = field(st.test, 16, 1) != 0 && ztst != 1;
     const bool zwrite = ztest && field(st.zbuf, 32, 1) == 0;
+    // (the test on; not where its failing pixels keep their colour - AFAIL FB_ONLY, RGB_ONLY - and no Z is written: it changes nothing)
+    const bool ate = field(st.test, 0, 1) != 0 && atst != 1 && !(atst == 5 && aref == 0) && (zwrite || (afail & 1u) == 0);
     const uint32_t pass2 = (ate && zwrite) ? afail : 0u;
     const uint32_t wms = static_cast<uint32_t>(field(st.clamp, 0, 2));
     const uint32_t wmt = static_cast<uint32_t>(field(st.clamp, 2, 2));
@@ -2914,7 +3245,7 @@ void wiiu_fx_state(const gs::DrawState& st, const std::shared_ptr<const gs::TexI
     const uint32_t mmin = static_cast<uint32_t>(field(st.tex1, 6, 3));
     const uint32_t sampler = (mmag != 0 ? 1u : 0u) | (mmin != 0 ? 2u : 0u) | ((wms & 1u) == 0 ? 4u : 0u) | ((wmt & 1u) == 0 ? 8u : 0u);
     word = tme ? ((static_cast<uint32_t>(field(st.tex0, 35, 2)) << 1) | (static_cast<uint32_t>(field(st.tex0, 34, 1)) << 3)) : 1u;
-    dflags = (tme ? 1u : 0u) | (iip ? 2u : 0u) | (fge ? 4u : 0u) | ((ate ? (pass2 != 0 ? 2u : 1u) : 0u) << 3) | (atst << 4) | (aref << 8);
+    dflags = (tme ? 1u : 0u) | (iip ? 2u : 0u) | (fge ? 4u : 0u) | (ate ? 8u : 0u) | (atst << 4) | (aref << 8);
     b.prim = st.prim;
     b.test = st.test;
     b.alpha = st.alpha;
@@ -2934,7 +3265,9 @@ bool wiiu_fx_same_batch(const MrpFxWiiuBatch& a, const MrpFxWiiuBatch& b) {
     const bool ab = (a.prim & (1ull << 6)) != 0, bb = (b.prim & (1ull << 6)) != 0;
     if (ab != bb) return false;
     if (ab && (a.alpha & 0xff000000ffull) != (b.alpha & 0xff000000ffull)) return false;
-    return a.ztest == b.ztest && a.ztst == b.ztst && a.zwrite == b.zwrite && a.ate == b.ate && a.fge == b.fge && a.pass2 == b.pass2 &&
+    // (one record for all its vertices; the prepare's have theirs each, and a batch still one: the effects' own shaders' block)
+    if (a.direct != b.direct || a.word != b.word || a.dflags != b.dflags || (a.direct != 0 && a.base != b.base)) return false;
+    return a.ztest == b.ztest && a.ztst == b.ztst && a.zwrite == b.zwrite && a.ate == b.ate && a.fge == b.fge && a.pass2 == b.pass2 && a.pre == b.pre &&
            a.sampler == b.sampler && (!a.fge || a.fogcol == b.fogcol) &&
            ((a.tex == nullptr && b.tex == nullptr) || (a.tex != nullptr && b.tex != nullptr && a.tex->id == b.tex->id));
 }
@@ -2944,12 +3277,297 @@ void wiiu_fx_append_batch(const MrpFxWiiuBatch& cur, uint32_t first, uint32_t co
     if (!g_wiiu_fx_batches.empty() && wiiu_fx_same_batch(g_wiiu_fx_batches.back(), cur) &&
         g_wiiu_fx_batches.back().first + g_wiiu_fx_batches.back().count == first) {
         g_wiiu_fx_batches.back().count += count;
+        g_wiiu_fx_batches.back().amax = std::max(g_wiiu_fx_batches.back().amax, cur.amax);
         return;
     }
     MrpFxWiiuBatch b = cur;
     b.first = first;
     b.count = count;
     g_wiiu_fx_batches.push_back(std::move(b));
+}
+}  // namespace
+
+namespace {
+// ((2026-12-26) the effects' short way, ports/wiiu/game/wiiu_fx_direct.h) the frames' direct vertices, written by the chain reader: as many
+// buffers as the prepare's above; the next one taken only once the last was handed to a picture, so that the one taken is never one of
+// the pictures the GPU may still be drawing
+struct FxDirectBuf {
+    FxV* p = nullptr;
+    uint32_t cap = 0, n = 0;
+    uint16_t* ix = nullptr;  // (the surfaces' indices)
+    uint32_t ixcap = 0, nix = 0, ixat = 0;  // (ixat: where the last room given starts)
+};
+FxDirectBuf g_fx_direct[3];
+int g_fx_direct_cur = 0;     // the reader's
+int g_fx_direct_shown = -1;  // the prepared batches' (-1: none of theirs direct)
+bool g_fx_direct_used = false;
+uint32_t g_fx_direct_want = 8192, g_fx_index_want = 16384;
+uint32_t g_fx_direct_need = 0, g_fx_index_need = 0;
+}  // namespace
+
+int mrp_fx_direct_mode() {
+    static const int mode = std::getenv("RAC1_WIIU_FX_PARTICLES") != nullptr ? std::atoi(std::getenv("RAC1_WIIU_FX_PARTICLES")) : 1;
+    return mode;
+}
+
+int mrp_fx_surfaces_mode() {
+    static const int mode = std::getenv("RAC1_WIIU_FX_SURFACES") != nullptr ? std::atoi(std::getenv("RAC1_WIIU_FX_SURFACES")) : 1;
+    return mode;
+}
+
+int mrp_fx_kicks_mode() {
+    static const int mode = std::getenv("RAC1_WIIU_FX_KICKS") != nullptr ? std::atoi(std::getenv("RAC1_WIIU_FX_KICKS")) : 1;
+    return mode;
+}
+
+bool mrp_fx_kick_view(uint32_t id, FxKickView& K) {
+    if (id >= g_frame.notes.size()) return false;
+    const View& V = g_frame.views[g_frame.notes[id].view];
+    if (!V.ok || V.zscale == 0.0) return false;
+    // (world_of in one step: V.inv (X - off.x, Y - off.y, (Z - off.z) / zscale, k))
+    for (int l = 0; l < 4; ++l) {
+        K.a[l] = V.inv[0][l];
+        K.b[l] = V.inv[1][l];
+        K.c[l] = V.inv[2][l] / V.zscale;
+        K.d[l] = V.inv[3][l] * V.k - V.inv[0][l] * V.off.x - V.inv[1][l] * V.off.y - K.c[l] * V.off.z;
+        if (!std::isfinite(K.a[l]) || !std::isfinite(K.b[l]) || !std::isfinite(K.c[l]) || !std::isfinite(K.d[l])) return false;
+    }
+    for (int l = 0; l < 3; ++l) K.base[l] = V.base[l];
+    return true;
+}
+
+void mrp_fx_direct_begin() {
+    if (g_fx_direct_used) g_fx_direct_cur = (g_fx_direct_cur + 1) % wiiu_fx_vectors();
+    g_fx_direct_used = false;
+    FxDirectBuf& b = g_fx_direct[g_fx_direct_cur];
+    g_fx_direct_want = std::max(g_fx_direct_want, g_fx_direct_need + g_fx_direct_need / 2);
+    g_fx_direct_need = 0;
+    if (b.cap < g_fx_direct_want) {
+        ::operator delete(b.p, std::align_val_t{64});
+        b.p = static_cast<FxV*>(::operator new(static_cast<size_t>(g_fx_direct_want) * sizeof(FxV), std::align_val_t{64}, std::nothrow));
+        b.cap = b.p != nullptr ? g_fx_direct_want : 0;
+    }
+    b.n = 0;
+    if (mrp_fx_surfaces_mode() == 0 && mrp_fx_kicks_mode() == 0) return;
+    g_fx_index_want = std::max(g_fx_index_want, g_fx_index_need + g_fx_index_need / 2);
+    g_fx_index_need = 0;
+    if (b.ixcap < g_fx_index_want) {
+        ::operator delete(b.ix, std::align_val_t{64});
+        b.ix = static_cast<uint16_t*>(::operator new(static_cast<size_t>(g_fx_index_want) * sizeof(uint16_t), std::align_val_t{64}, std::nothrow));
+        b.ixcap = b.ix != nullptr ? g_fx_index_want : 0;
+    }
+    b.nix = 0;
+}
+
+const FxParticleView* mrp_fx_direct_view(uint32_t id) {
+    return g_fx_direct_view_ok && id < g_frame.notes.size() && g_frame.notes[id].view == kMrpFxParticles ? &g_fx_direct_view : nullptr;
+}
+
+FxV* mrp_fx_direct_room(uint32_t n, uint32_t& first) {
+    FxDirectBuf& b = g_fx_direct[g_fx_direct_cur];
+    n = (n + 1) & ~1u;  // (each chunk on a 64-byte boundary)
+    g_fx_direct_need += n;
+    if (b.p == nullptr || b.n + n > b.cap) {
+        g_fx_direct_need = std::max(g_fx_direct_need, b.cap + n);
+        return nullptr;
+    }
+    first = b.n;
+    b.n += n;
+    return b.p + first;
+}
+
+void mrp_fx_direct_done(const FxV* v, uint32_t n) { DCFlushRangeNoSync(const_cast<FxV*>(v), n * static_cast<uint32_t>(sizeof(FxV))); }
+
+uint16_t* mrp_fx_direct_index_room(uint32_t n, bool join, uint32_t& first) {
+    FxDirectBuf& b = g_fx_direct[g_fx_direct_cur];
+    const uint32_t at = join ? b.nix : (b.nix + 15u) & ~15u;  // (a draw's first index on a cache line)
+    g_fx_index_need += n + 16;
+    if (b.ix == nullptr || at + n > b.ixcap) {
+        g_fx_index_need = std::max(g_fx_index_need, b.ixcap + n + 16);
+        return nullptr;
+    }
+    b.ixat = at;  // (`nix` only once they are written: a room not used leaves the last draw's end where a join looks for it)
+    first = at;
+    return b.ix + at;
+}
+
+void mrp_fx_direct_index_done(uint32_t n) {
+    FxDirectBuf& b = g_fx_direct[g_fx_direct_cur];
+    b.nix = b.ixat + n;
+}
+const uint16_t* mrp_fx_direct_index(uint32_t at) { return g_fx_direct[g_fx_direct_cur].ix + at; }
+
+void mrp_fx_direct_end() {
+    const FxDirectBuf& b = g_fx_direct[g_fx_direct_cur];
+    if (b.nix != 0) DCFlushRange(b.ix, b.nix * static_cast<uint32_t>(sizeof(uint16_t)));
+    else if (b.n != 0) DCFlushRange(b.p, 32);  // (its sync: the vertices' lines, mrp_fx_direct_done's, written)
+}
+
+bool mrp_fx_surface_view(const float key[21], bool world, FxSurfaceView& V) {
+    if (V.key != key) std::memcpy(V.key, key, sizeof V.key);
+    V.ok = false;
+    const double k = key[16];
+    if (k == 0.0 || !std::isfinite(k)) return false;
+    for (int i = 0; i < 20; ++i)
+        if (!std::isfinite(key[i])) return false;
+    // (k and a point's w have one sign in front of the eye, the game's a minus: turned, that the frame's tests see a positive w there)
+    const double sign = k < 0.0 ? -1.0 : 1.0;
+    V.sign = static_cast<float>(sign);
+    for (int c = 0; c < 4; ++c) {
+        const double w = key[4 * c + 3];
+        V.x[c] = static_cast<float>(sign * (k * key[4 * c] + static_cast<double>(key[17]) * w));
+        V.y[c] = static_cast<float>(sign * (k * key[4 * c + 1] + static_cast<double>(key[18]) * w));
+        V.z[c] = static_cast<float>(sign * (k * key[4 * c + 2] + static_cast<double>(key[19]) * w));
+        V.w[c] = static_cast<float>(sign * w);
+    }
+    V.same = world;
+    V.affine = false;
+    if (!world) {  // (the test and the way back of the long way's batches, mrp_fx_wiiu_prepare)
+        glm::dmat4 Me;
+        for (int c = 0; c < 4; ++c) Me[c] = glm::dvec4(key[4 * c] * k, key[4 * c + 1] * k, key[4 * c + 2] * k, key[4 * c + 3]);
+        const glm::dmat4& Ge = g_frame.vu7_ge;
+        auto wsize = [](const glm::dmat4& A) { return std::max({std::fabs(A[0][3]), std::fabs(A[1][3]), std::fabs(A[2][3]), std::fabs(A[3][3]), 1e-30}); };
+        const double sm = wsize(Me), sg = wsize(Ge);
+        bool same = true;
+        for (int r = 0; r < 4 && same; ++r) {
+            const double row = std::max({std::fabs(Ge[0][r]), std::fabs(Ge[1][r]), std::fabs(Ge[2][r]), std::fabs(Ge[3][r])}) / sg;
+            for (int c = 0; c < 4 && same; ++c)
+                if (std::fabs(Me[c][r] / sm - Ge[c][r] / sg) > 1e-5 * std::max(row, 1e-12)) same = false;
+        }
+        V.same = same;
+        if (!same) {
+            const glm::dmat4 U = g_frame.vu7_geinv * Me;
+            const double u = U[3][3];
+            V.affine = std::fabs(u) > 1e-30 && (std::fabs(U[0][3]) + std::fabs(U[1][3]) + std::fabs(U[2][3])) * 4096.0 < 1e-7 * std::fabs(u);
+            for (int r = 0; r < 4; ++r)
+                for (int c = 0; c < 4; ++c) {
+                    V.u[r][c] = V.affine ? U[c][r] / u : U[c][r];
+                    if (!std::isfinite(V.u[r][c])) return false;
+                }
+        }
+    }
+    V.ok = true;
+    return true;
+}
+
+bool mrp_fx_direct_screen(uint32_t id, const float wp[3], double s[4]) {
+    if (id >= g_frame.notes.size()) return false;
+    const View& V = g_frame.views[g_frame.notes[id].view];
+    const glm::dvec3 p(wp[0], wp[1], wp[2]);
+    if (!((V.fwd * glm::dvec4(p - V.base, 1.0)).w * V.k > 0.0)) return false;
+    const glm::dvec3 q = screen_of(V, p);
+    for (int l = 0; l < 3; ++l) s[l] = q[l];
+    s[3] = V.off.z;
+    return true;
+}
+
+namespace {
+// orig: (host) testing (RAC1_WIIU_FX_SURFACES=2): the batch `id` of program 7 as the short way made it (its vertices and indices in the frame's
+// buffer) against the vertices the long way just did, [from, mid) its fans' and [mid, end) its strip's: the same triangles in the same order,
+// their points, S / T / Q, colours and fog. A line every 2,000 batches ("[fx-direct] surfaces")
+void wiiu_surface_check(const MrpChainFrame& gs, uint32_t id, const FxVerts& v, uint32_t from, uint32_t mid) {
+    static uint64_t batches = 0, verts = 0, count_bad = 0, wp_bad = 0, st_bad = 0, colour_bad = 0, fog_bad = 0, fans = 0;
+    static double wp_max = 0.0, fog_max = 0.0;
+    const auto it = std::lower_bound(gs.fx_check.begin(), gs.fx_check.end(), id, [](const MrpChainFrame::FxCheck& c, uint32_t b) { return c.batch < b; });
+    if (it == gs.fx_check.end() || it->batch != id) return;
+    const FxDirectBuf& buf = g_fx_direct[g_fx_direct_cur];
+    ++batches;
+    for (int part = 0; part < 2; ++part) {
+        const MrpChainFrame::FxDirect& d = part == 0 ? it->fans : it->whole;
+        const uint32_t a = part == 0 ? from : mid, n = (part == 0 ? mid : static_cast<uint32_t>(v.size())) - a;
+        if (part == 0) fans += n / 3;
+        if (n != d.count) {
+            if (++count_bad <= 8)
+                std::printf("[fx-direct] surfaces: a batch of %u vertices, start %x: %u %s corners the long way, %u the short one\n", gs.vu7_batches[id].n, gs.vu7_batches[id].start, n,
+                            part == 0 ? "fans'" : "strip's", d.count);
+            continue;
+        }
+        for (uint32_t i = 0; i < n; ++i) {
+            const mrpwb::GpuV& x = v[a + i];
+            const FxV& y = buf.p[d.base + buf.ix[d.first + i]];
+            ++verts;
+            double e = 0.0;
+            for (int l = 0; l < 3; ++l) e = std::max(e, std::fabs(static_cast<double>(x.wp[l]) - y.wp[l]) / std::max(1.0, std::fabs(static_cast<double>(x.wp[l]))));
+            wp_max = std::max(wp_max, e);
+            if (!(e <= 2e-7)) ++wp_bad;
+            if (x.stq[0] != y.stq[0] || x.stq[1] != y.stq[1] || x.stq[2] != y.stq[2]) ++st_bad;
+            if (std::memcmp(x.rgba, y.rgba, 4) != 0) ++colour_bad;
+            const double f = (gs.vu7_batches[id].st.prim >> 5 & 1u) != 0 ? std::fabs(static_cast<double>(x.fog) - y.fog) : 0.0;
+            fog_max = std::max(fog_max, f);
+            if (f != 0.0) ++fog_bad;
+        }
+    }
+    if (batches % 2000 == 0)
+        std::printf("[fx-direct] surfaces: %llu batches compared, %llu corners (%llu cut triangles): counts %llu, points %llu (largest %.2g, relative), S / T / Q %llu, "
+                    "colours %llu, fog %llu (%.0f)\n",
+                    static_cast<unsigned long long>(batches), static_cast<unsigned long long>(verts), static_cast<unsigned long long>(fans),
+                    static_cast<unsigned long long>(count_bad), static_cast<unsigned long long>(wp_bad), wp_max, static_cast<unsigned long long>(st_bad),
+                    static_cast<unsigned long long>(colour_bad), static_cast<unsigned long long>(fog_bad), fog_max);
+}
+
+// orig: (host) testing (RAC1_WIIU_FX_KICKS=2): the primitive `prim` as the short way made it (indices into the frame's buffer) against the
+// vertices the long way just did from `from`: the same corners in the same order, their points, S / Q and T / Q, colours and fog. A line
+// every 20,000 primitives ("[fx-direct] kicks")
+void wiiu_kick_check(const MrpChainFrame& gs, size_t prim, const FxVerts& v, uint32_t from) {
+    static uint64_t prims = 0, verts = 0, count_bad = 0, wp_bad = 0, st_bad = 0, colour_bad = 0, fog_bad = 0;
+    static double wp_max = 0.0, st_max = 0.0;
+    const auto it = std::lower_bound(gs.kick_check.begin(), gs.kick_check.end(), prim, [](const MrpChainFrame::KickCheck& c, size_t p) { return c.prim < p; });
+    if (it == gs.kick_check.end() || it->prim != prim) return;
+    const FxDirectBuf& buf = g_fx_direct[g_fx_direct_cur];
+    const uint32_t n = static_cast<uint32_t>(v.size()) - from;
+    ++prims;
+    if (n != it->run.count) ++count_bad;
+    for (uint32_t i = 0; i < std::min(n, it->run.count); ++i) {
+        const mrpwb::GpuV& x = v[from + i];
+        const FxV& y = buf.p[it->run.base + buf.ix[it->run.first + i]];
+        ++verts;
+        double e = 0.0, s = 0.0;
+        for (int l = 0; l < 3; ++l) e = std::max(e, std::fabs(static_cast<double>(x.wp[l]) - y.wp[l]) / std::max(1.0, std::fabs(static_cast<double>(x.wp[l]))));
+        for (int l = 0; l < 2; ++l) {
+            const double a = static_cast<double>(x.stq[l]) / x.stq[2], b = static_cast<double>(y.stq[l]) / y.stq[2];
+            s = std::max(s, std::fabs(a - b) / std::max(1.0, std::fabs(a)));
+        }
+        wp_max = std::max(wp_max, e);
+        if (!(e <= 2e-7)) ++wp_bad;
+        if (field(gs.prims[prim].st.prim, 4, 1) != 0) {
+            st_max = std::max(st_max, s);
+            if (!(s <= 1e-6)) ++st_bad;
+        }
+        if (std::memcmp(x.rgba, y.rgba, 4) != 0) ++colour_bad;
+        if (x.fog != y.fog) ++fog_bad;
+    }
+    if (prims % 20000 == 0)
+        std::printf("[fx-direct] kicks: %llu primitives compared, %llu corners: counts %llu, points %llu (largest %.2g, relative), S / Q and T / Q %llu (%.2g), "
+                    "colours %llu, fog %llu\n",
+                    static_cast<unsigned long long>(prims), static_cast<unsigned long long>(verts), static_cast<unsigned long long>(count_bad),
+                    static_cast<unsigned long long>(wp_bad), wp_max, static_cast<unsigned long long>(st_bad), st_max, static_cast<unsigned long long>(colour_bad),
+                    static_cast<unsigned long long>(fog_bad));
+}
+// orig: (host) testing (RAC1_WIIU_FX_STATS=1): what the prepares had to make, a line every 60 ("[fx-prep]"): the primitives by kind and way
+void wiiu_prepare_note(const MrpChainFrame& gs, size_t verts, size_t batches) {
+    static const bool on = std::getenv("RAC1_WIIU_FX_STATS") != nullptr && std::atoi(std::getenv("RAC1_WIIU_FX_STATS")) != 0;
+    if (!on) return;
+    static uint32_t calls = 0;
+    static uint64_t by[kMrpFxKinds][5] = {}, nv = 0, nb = 0, nd = 0, ni = 0;
+    for (const gs::Primitive& p : gs.prims)
+        if (p.fx != 0 && p.fx < kMrpFxKinds) ++by[p.fx][p.type == 10 ? 0 : p.type == 9 ? 1 : p.type == 6 ? 2 : p.type == 3 ? 3 : 4];
+    nv += verts;
+    nb += batches;
+    nd += g_fx_direct[g_fx_direct_cur].n;
+    ni += g_fx_direct[g_fx_direct_cur].nix;
+    if (++calls < 60) return;
+    static const char* const kName[kMrpFxKinds] = {"", "particles", "quads", "sparkles", "lists", "surfaces"};
+    std::printf("[fx-prep] a frame (of %u):", calls);
+    for (int k = 1; k < kMrpFxKinds; ++k) {
+        if (by[k][0] + by[k][1] + by[k][2] + by[k][3] + by[k][4] == 0) continue;
+        std::printf(" %s: %.1f runs made by the reader, %.1f batches, %.1f sprites, %.1f triangles, %.1f others;", kName[k], static_cast<double>(by[k][0]) / calls,
+                    static_cast<double>(by[k][1]) / calls, static_cast<double>(by[k][2]) / calls, static_cast<double>(by[k][3]) / calls, static_cast<double>(by[k][4]) / calls);
+    }
+    std::printf(" vertices %.0f here, %.0f by the reader (%.0f indices); %.1f batches\n", static_cast<double>(nv) / calls, static_cast<double>(nd) / calls,
+                static_cast<double>(ni) / calls, static_cast<double>(nb) / calls);
+    std::memset(by, 0, sizeof by);
+    nv = nb = nd = ni = 0;
+    calls = 0;
 }
 }  // namespace
 
@@ -2967,7 +3585,8 @@ void mrp_fx_wiiu_prepare(const MrpChainFrame& gs, const float* vpm_opt) {
     g_wiiu_fx_verts.clear();
     g_wiiu_fx_batches.clear();
     ++g_wiiu_fx_serial;
-    if (!g_render_fx || !gs.fx_external || (g_frame.notes.empty() && gs.vu7_batches.empty())) return;
+    g_fx_direct_shown = -1;
+    if (!g_render_fx || !gs.fx_external || (g_frame.notes.empty() && gs.vu7_batches.empty() && gs.fx_direct.empty())) return;
     float vpm[16];
     if (vpm_opt != nullptr) std::memcpy(vpm, vpm_opt, sizeof(vpm));
     else mrp_world_view_proj(vpm);
@@ -2981,6 +3600,21 @@ void mrp_fx_wiiu_prepare(const MrpChainFrame& gs, const float* vpm_opt) {
     for (size_t pi = 0; pi < prims.size(); ++pi) {
         const gs::Primitive& p = prims[pi];
         if (p.fx == 0 || p.sub == 2) continue;
+        const bool pre = gs.moby_mark != SIZE_MAX && pi < gs.moby_mark;
+        if (p.type == 10) {  // (vertices the reader made: wiiu_fx_direct.h)
+            if (p.fx_id >= gs.fx_direct.size() || (field(p.st.prim, 4, 1) != 0 && p.tex == nullptr)) continue;
+            const MrpChainFrame::FxDirect& d = gs.fx_direct[p.fx_id];
+            MrpFxWiiuBatch wb;
+            wb.pre = pre;
+            wiiu_fx_state(p.st, p.tex, wb, wb.word, wb.dflags);
+            wb.direct = d.kind;
+            wb.base = d.base;
+            wb.amax = d.amax;
+            wiiu_fx_append_batch(wb, d.first, d.count);
+            g_fx_direct_shown = g_fx_direct_cur;
+            g_fx_direct_used = true;
+            continue;
+        }
         if (p.fx == kMrpFxVu7) {
             if (p.type != 9 || p.fx_id >= gs.vu7_batches.size()) continue;
             const gs::Vu7Batch& b = gs.vu7_batches[p.fx_id];
@@ -3069,8 +3703,11 @@ void mrp_fx_wiiu_prepare(const MrpChainFrame& gs, const float* vpm_opt) {
                 const float inv_tw = tex != nullptr && tex->w > 0 ? 1.0f / static_cast<float>(tex->w) : 1.0f;
                 const float inv_th = tex != nullptr && tex->h > 0 ? 1.0f / static_cast<float>(tex->h) : 1.0f;
                 MrpFxWiiuBatch wb;
+                wb.pre = pre;
                 uint32_t word = 1u, dflags = 0u;
                 wiiu_fx_state(st, tex, wb, word, dflags);
+                wb.word = word, wb.dflags = dflags;
+                const bool flat = (dflags & 2u) == 0;  // (IIP 0: the last vertex's colour the triangle's, written in all three: the same interpolated)
                 const uint32_t first = static_cast<uint32_t>(g_wiiu_fx_verts.size());
                 for (size_t t = 0; t < tris.size(); ++t) {
                     if (how[t] != want) continue;
@@ -3092,7 +3729,8 @@ void mrp_fx_wiiu_prepare(const MrpChainFrame& gs, const float* vpm_opt) {
                             gv.stq[2] = s.st[2] != 0.0f ? s.st[2] : 1.0f;
                         }
                         gv.lodq = 1.0f;
-                        for (int l = 0; l < 4; ++l) gv.rgba[l] = s.rgba[l];
+                        const gs::Vu7Vertex& sc = flat ? vin[b.first + tris[t][2]] : s;
+                        for (int l = 0; l < 4; ++l) gv.rgba[l] = sc.rgba[l];
                         gv.fog = v_fog[i];
                         gv.word = word;
                         gv.layer = 0;
@@ -3104,8 +3742,11 @@ void mrp_fx_wiiu_prepare(const MrpChainFrame& gs, const float* vpm_opt) {
                 const uint32_t count = static_cast<uint32_t>(g_wiiu_fx_verts.size()) - first;
                 wiiu_fx_append_batch(wb, first, count);
             };
+            const uint32_t check_from = static_cast<uint32_t>(g_wiiu_fx_verts.size());
             if (b.start == 0xe && any_fan) emit_vu7(b.st_fan, b.tex_fan, kFan);
+            const uint32_t check_mid = static_cast<uint32_t>(g_wiiu_fx_verts.size());
             if (any_strip) emit_vu7(b.st, b.tex, kStrip);
+            if (!gs.fx_check.empty()) wiiu_surface_check(gs, p.fx_id, g_wiiu_fx_verts, check_from, check_mid);
             continue;
         }
         if ((p.type != 3 && p.type != 6) || p.fx_id >= g_frame.notes.size()) continue;
@@ -3117,8 +3758,10 @@ void mrp_fx_wiiu_prepare(const MrpChainFrame& gs, const float* vpm_opt) {
         const double inv_tw = tme && p.tex->w > 0 ? 1.0 / static_cast<double>(p.tex->w) : 1.0;
         const double inv_th = tme && p.tex->h > 0 ? 1.0 / static_cast<double>(p.tex->h) : 1.0;
         MrpFxWiiuBatch wb;
+        wb.pre = pre;
         uint32_t word = 1u, dflags = 0u;
         wiiu_fx_state(st, p.tex, wb, word, dflags);
+        wb.word = word, wb.dflags = dflags;
         const double ox = static_cast<double>(field(st.xyoffset, 0, 16)) / 16.0, oy = static_cast<double>(field(st.xyoffset, 32, 16)) / 16.0;
         auto mk_from_wp = [&](const glm::dvec4& wp, double X, double Y, uint32_t z, float s, float t, float q, const gs::Vertex& col) {
             mrpwb::GpuV gv{};
@@ -3182,10 +3825,14 @@ void mrp_fx_wiiu_prepare(const MrpChainFrame& gs, const float* vpm_opt) {
                 const double X = static_cast<double>(pv.x) + ox, Y = static_cast<double>(pv.y) + oy;
                 g_wiiu_fx_verts.push_back(mk_from_wp(world_of(V, X, Y, static_cast<double>(pv.z)), X, Y, pv.z, s2[0], s2[1], pv.q, pv));
             }
+            if ((dflags & 2u) == 0)  // (IIP 0: the last vertex's colour in all three)
+                for (size_t at = g_wiiu_fx_verts.size() - 3; at < g_wiiu_fx_verts.size() - 1; ++at) std::memcpy(g_wiiu_fx_verts[at].rgba, g_wiiu_fx_verts.back().rgba, 4);
         }
         const uint32_t count = static_cast<uint32_t>(g_wiiu_fx_verts.size()) - first;
+        if (!gs.kick_check.empty()) wiiu_kick_check(gs, pi, g_wiiu_fx_verts, first);
         wiiu_fx_append_batch(wb, first, count);
     }
+    wiiu_prepare_note(gs, g_wiiu_fx_verts.size(), g_wiiu_fx_batches.size());
 }
 
 namespace {
@@ -3243,8 +3890,12 @@ bool mrp_fx_wiiu_view(MrpFxWiiuView& out) {
     const FxVerts& g_wiiu_fx_verts = g_wiiu_fx_vb[g_wiiu_fx_cur];
     out.verts = g_wiiu_fx_verts.data();
     out.nverts = g_wiiu_fx_verts.size();
+    out.direct = g_fx_direct_shown >= 0 ? g_fx_direct[g_fx_direct_shown].p : nullptr;
+    out.ndirect = g_fx_direct_shown >= 0 ? g_fx_direct[g_fx_direct_shown].n : 0;
+    out.index = g_fx_direct_shown >= 0 ? g_fx_direct[g_fx_direct_shown].ix : nullptr;
+    out.nindex = g_fx_direct_shown >= 0 ? g_fx_direct[g_fx_direct_shown].nix : 0;
     out.batches = &g_wiiu_fx_batches;
-    return !g_wiiu_fx_verts.empty() && !g_wiiu_fx_batches.empty();
+    return (!g_wiiu_fx_verts.empty() || out.ndirect != 0) && !g_wiiu_fx_batches.empty();
 }
 
 #endif

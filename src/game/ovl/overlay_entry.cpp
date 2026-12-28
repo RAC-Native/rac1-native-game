@@ -24,6 +24,7 @@
 #include <game/ovl/credits_tr.h>
 #if defined(__WIIU__)
 #include <game/ovl/game_skips.h>
+#include <game/ovl/step_fast.h>
 #endif
 #include <game/ovl/screen_flash.h>
 #include <game/ovl/memory_card.h>
@@ -43,6 +44,9 @@
 #include <game/render/mrp_fx.h>
 #include <game/render/mrp_lod.h>
 #include <game/render/mrp_scene.h>
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+#include <game/render/mrp_world_renderer.h>
+#endif
 #include <game/render/mrp_world_scene.h>
 #if defined(__WIIU__)
 #include <game/render/mrp_world_static.h>
@@ -427,12 +431,35 @@ static bool tfrag_pass_off() {
 // frame costs a scan of the three tables' flags. RAC1_WIIU_RELIGHT=0 (or the GamePad menu's Picture page) leaves the colours of the
 // load, as before; the summary line "[relight]" every 600 frames.
 bool g_world_relight = std::getenv("RAC1_WIIU_RELIGHT") == nullptr || std::atoi(std::getenv("RAC1_WIIU_RELIGHT")) != 0;
+#if defined(__WIIU__)
+uint32_t g_lit_marks = 0;  // (declared where counted: effect_light.cpp's light_assign, ovl_23.cpp's region_release)
+#endif
 namespace {
 struct RelightStats {
     uint64_t frames = 0, entries[3] = {}, max_frame = 0;
     double us = 0.0, max_us = 0.0;
 };
 RelightStats g_relight_stats;
+#if defined(__WIIU__)
+// ((2026-12-27) a table with no mark in it is not gone through every frame: only the point lights mark (light_assign and region_release,
+// which count in g_lit_marks), and on most levels nothing ever is, for 0.1 to 0.5 ms a frame of lines read from memory. Each call looks at
+// a thirty-second of the table all the same, whatever is drawn; once it has seen every entry unmarked since the count last moved, or
+// the table did, there is nothing for relight_flagged. RAC1_WIIU_RELIGHT_QUIET=0: always gone through)
+struct QuietTable {
+    uint32_t marks = ~0u, table = 0, count = 0, next = 0, clean = 0;  // (clean: entries unmarked one after the other, up to all of them)
+};
+template <typename Marked>
+bool relight_quiet(QuietTable& q, uint32_t table, uint32_t count, const Marked& marked) {
+    static const bool on = std::getenv("RAC1_WIIU_RELIGHT_QUIET") == nullptr || std::atoi(std::getenv("RAC1_WIIU_RELIGHT_QUIET")) != 0;
+    if (!on) return false;
+    if (q.marks != g_lit_marks || q.table != table || q.count != count) q = {g_lit_marks, table, count, 0, 0};
+    for (uint32_t n = count / 32 + 1; n != 0; --n) {
+        q.clean = marked(q.next) ? 0 : std::min(q.clean + 1, count);
+        q.next = q.next + 1 == count ? 0 : q.next + 1;
+    }
+    return q.clean == count;
+}
+#endif
 // `count` entries of `stride` bytes from `table`: those whose byte `dirty` is set or halfword `nib` is not 0xffff listed (by their index,
 // or the halfword `index_at` when not 0: the shrubs' +0x18, as their culling lists them) at `list` and relit by `light`, each noted for the
 // MRP's resident colours (`touch`: 0 a tie, 1 a shrub, -1 none - the tfrags' are compared every frame); only those the host drew last
@@ -449,16 +476,24 @@ uint32_t relight_flagged(void (*light)(uint32_t), uint32_t table, int32_t count,
     // one entry: listed and relit when flagged and drawn; true when the frame's share is done (the Wii U's)
 #if defined(__WIIU__)
     static uint32_t s_cursor[3] = {0, 0, 0};
-    constexpr uint32_t kMaxPerFrame = 64;
+    // (the ties and shrubs by paired singles, wiiu_world_light.cpp, take some 5 us each, not 250: as many as the game would, for all it matters)
+    const uint32_t kMaxPerFrame = kind != 0 && stepfast::mode() != 0 ? 512 : 64;
     const uint32_t ucount = static_cast<uint32_t>(count);
     const uint32_t start = s_cursor[kind] < ucount ? s_cursor[kind] : 0;
     uint32_t next_cursor = 0;
 #endif
+    auto marked = [&](uint32_t i) {
+        const uint32_t e = table + i * stride;
+        return !(tp != nullptr ? tp[ee_byte_addr(i * stride + dirty)] == 0 && *reinterpret_cast<const uint16_t*>(tp + ee_half_addr(i * stride + nib)) == 0xffffu
+                               : lbu(e + dirty) == 0 && lhu(e + nib) == 0xffffu);
+    };
+#if defined(__WIIU__)
+    static QuietTable s_quiet[3];
+    if (relight_quiet(s_quiet[kind], table, ucount, marked)) return s_cursor[kind] = 0;
+#endif
     auto visit = [&](uint32_t i) {
         const uint32_t e = table + i * stride;
-        if (tp != nullptr ? tp[ee_byte_addr(i * stride + dirty)] == 0 && *reinterpret_cast<const uint16_t*>(tp + ee_half_addr(i * stride + nib)) == 0xffffu
-                          : lbu(e + dirty) == 0 && lhu(e + nib) == 0xffffu)
-            return false;
+        if (!marked(i)) return false;
         const uint32_t index = index_at != 0 ? lhu(e + index_at) : i;
         if (mrpw::relight_visible(kind, index) == 0) return false;
         sh(list + n * 2, index);
@@ -623,6 +658,26 @@ void world_pass(void (*pass)(), int kind) {
 // the host's sky drawing instead (the default) running it changes the frame (it updates state the mobys' pass reads: the default image
 // differs from the one without it by a sub-pixel shift of one prop)
 static void sky_pass() { sky_render(); }
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+
+// orig: (host) the colours of the static things with lights of `n` records of `stride` bytes at `table` made again, as the passes' relight
+// lists have them made (a thing with a flag at `flag` or lights at `lights`), but for all of them: the passes did not run, so the
+// ones in view are not known. `list`: the pass's list in EE memory, 511 indices at a time
+static void relight_all(uint32_t table, uint32_t n, uint32_t stride, uint32_t flag, uint32_t lights, uint32_t list, void (*light)(uint32_t)) {
+    uint32_t k = 0;
+    auto go = [&] {
+        sh(list + 2 * k, 0xffff);
+        if (k != 0) light(list);
+        k = 0;
+    };
+    for (uint32_t i = 0, r = table; i < n; ++i, r += stride) {
+        if (lbu(r + flag) == 0 && lhu(r + lights) == 0xffff) continue;
+        sh(list + 2 * k++, i);
+        if (k == 511) go();
+    }
+    go();
+}
+#endif
 bool sky_wanted() {
 #if defined(__WIIU__)
     if (!mrp_world_wiiu_sky_pass_wanted()) return false;  // (the Wii U's picture without its sky, mrp_world_sky.inc)
@@ -791,17 +846,31 @@ void render_frame() {
         prof_mark_end(OV(0x0015f350), 0xe);
         prof_mark(OV(0x0015f350), 0xe);
     }
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    // (host) the world passes' lists and packets are for the PS2's drawing: none when the engine draws (the sky's pass runs: above)
+    const bool passes = !(g_world_mrp && mrp_world_passes_unneeded());
+    if ((flags() & 2) != 0 && passes) world_pass(world_tfrag_pass, 0);
+#else
     if ((flags() & 2) != 0) world_pass(world_tfrag_pass, 0);
+#endif
     packet_mark(0x02010000);
     if ((flags() & 4) != 0) {
         if (lw(0x0015ed80) != 0) TODO_PORT(0x00295d48, "ties, PAL (VU1)")();
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+        else if (passes) world_pass(world_tie_pass, 1);
+#else
         else world_pass(world_tie_pass, 1);
+#endif
     }
     packet_mark(0x02020000);
     if (lw(EN + 0x34) != 0 && lw(OV(0x0015f42c)) != 0) draw_list_block_run(0);
     prof_mark(OV(0x0015f360), 6);
     prof_mark_end(OV(0x0015f360), 6);
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    if ((flags() & 8) != 0 && passes) world_pass(world_shrub_pass, 2);
+#else
     if ((flags() & 8) != 0) world_pass(world_shrub_pass, 2);
+#endif
     packet_mark(0x02040000);
     if (lw(EN + 0x44) != 0 && lw(OV(0x0015f330)) != 0) TODO_PORT(0x001f9f78, "screen effects list")(OV(0x0015f330u));
     if ((flags() & 0x20) != 0) {
@@ -891,8 +960,17 @@ void render_frame() {
             world_relight(0);  // (host: the pass off, its relighting from the flags - g_world_relight)
 #else
         if (lw(EN + 0x10) != 0) {
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+            if (passes) {
+                world_tfrag_lighting(OV(0x001c5400u));
+                world_tfrag_end();
+            } else {
+                relight_all(lwu(OV(0x00160f4c)), lwu(OV(0x00160f50)), 0x40, 0x35, 0x36, OV(0x001c5400u), world_tfrag_lighting);
+            }
+#else
             world_tfrag_lighting(OV(0x001c5400u));
             world_tfrag_end();
+#endif
 #endif
         }
         prof_mark(OV(0x001e7a00), 2);
@@ -909,8 +987,18 @@ void render_frame() {
                 TODO_PORT(0x00295c50, "tie lighting, PAL")();
                 TODO_PORT(0x00295bf8, "tie end, PAL")();
             } else {
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+                if (passes) {
+                    world_tie_lighting(OV(0x001c7300u));
+                    world_tie_end();
+                } else {
+                    const uint32_t ties = lwu(OV(0x00160fc0));
+                    relight_all(ties, (lwu(OV(0x00160fc4)) - ties) / 0x20, 0x20, 0x1b, 0x1e, OV(0x001c7300u), world_tie_lighting);
+                }
+#else
                 world_tie_lighting(OV(0x001c7300u));
                 world_tie_end();
+#endif
             }
 #if defined(__WIIU__)
         } else if (lw(EN + 0x18) != 0 && lw(0x0015ed80) == 0) {
@@ -930,8 +1018,18 @@ void render_frame() {
             world_relight(2);  // (host: the culling skipped, its relighting from the flags - g_world_relight)
 #else
         if (lw(EN + 0x20) != 0) {
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+            if (passes) {
+                world_shrub_lighting(OV(0x001bcfb0u));
+                world_shrub_end();
+            } else {
+                const uint32_t shrubs = lwu(OV(0x00160494));
+                relight_all(shrubs, (lwu(OV(0x00160498)) - shrubs) / 0x20, 0x20, 0x1b, 0x1e, OV(0x001bcfb0u), world_shrub_lighting);
+            }
+#else
             world_shrub_lighting(OV(0x001bcfb0u));
             world_shrub_end();
+#endif
 #endif
         }
         prof_mark(OV(0x001e7a18), 7);

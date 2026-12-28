@@ -100,6 +100,8 @@ void tfrag_colours_touch(uint32_t index);
 // orig: (host) the noted entries' colours compared alone (tfrag_colours_update's; a new level or too many notes: all of them), the
 // notes cleared (`drop`: only cleared - every entry was just compared)
 void tfrag_colours_update_touched(TfragColours& c, const TfragLevel& L, bool drop);
+// orig: (host) the noted entries, left as they are (as resident_colours_touched, mrp_world_static.h); nullptr: too many
+const std::vector<uint32_t>* tfrag_colours_touched();
 
 // What scene_from_static reads of EE memory besides its arguments: the tfrag pass's view and VU1 constants (tfrag_pass_vu), the tie A
 // alpha-test state packet's qwords (0x1c2a30 / 0x1c2a40) and the shrub A fog constants (0x1c2ad8)
@@ -138,9 +140,15 @@ struct SkyStream {
     std::vector<std::pair<uint64_t, uint32_t>> sky_tex;
     std::array<float, 16> sky_a{};
     std::vector<SkyHostMark> shells;  // (the host sky's; none in a capture)
+    uint32_t stars_tag = ~0u;         // ((2026-12-26) the host sky's stars, a stream of their own made later - sky_host_stars -: before this tag)
 };
 // orig: (host) the walk of sky_capture without its codes run (main thread: EE memory); false: nothing walked
 bool sky_capture_copy(uint32_t first, uint32_t end, const SceneAddrs& ad, SkyStream& s);
+// orig: (host) ((2026-12-26) RAC1_WIIU_SKY_LATER) its two halves: what it takes besides the range (main thread), and the range's walk - on the
+// chain's worker, beside the game's next update, the range's buffer kept from the game meanwhile as the chain's (mrp_chain_buffer_taken).
+// `own`: the addresses first .. first + own_bytes read there in place of EE memory (the stars' packets made by the host)
+void sky_capture_names(const SceneAddrs& ad, SkyStream& s);
+bool sky_capture_walk(uint32_t first, uint32_t end, SkyStream& s, const uint8_t* own = nullptr, uint32_t own_bytes = 0);
 // orig: (host) the codes of a copied range run as sky_capture runs them (its private VU1: never while another thread runs VU1 programs).
 // `vu`: the private VU1 to run them on (null: the capture's own)
 bool sky_capture_run(const SkyStream& s, SceneFrame& out, bool reset, vu1::Vu1** vu = nullptr);
@@ -179,6 +187,7 @@ struct SkyHostModel {
     std::vector<SkyHostCorner> corners;
     std::vector<SkyHostShell> shells;
     std::vector<uint64_t> tex0;  // per texture entry: a TEX0 of its format (TBP / CBP the entry's own, CLD 0: never one the game makes)
+    std::vector<uint64_t> stars_tex0;  // ((2026-12-26)) the same as the stars' routine makes it (0x28bd58: its template 0x1604e0), TBP / CBP the entry's own
 };
 // orig: (host) the model of the stream last made (null: none); valid until the next sky_host_stream (the prepare's worker joined first)
 const SkyHostModel* sky_host_model();
@@ -186,6 +195,9 @@ const SkyHostModel* sky_host_model();
 // ops the last sky_host_frame noted, the stars' data made by 0x28bd58 (in the widened view `widen` > 1, mrp_lod_sky_widen_real; its EE
 // writes put back), the model made again at a new level. false: no ops this frame, or a level without a host variant
 bool sky_host_stream(SkyStream& s, float widen);
+// orig: (host) ((2026-12-26) RAC1_WIIU_STARS, default 1) the stars of the stream sky_host_stream made last (its stars_tag): their packets made now
+// from the copies it took - 0x28bd58's arithmetic, nothing of the game's memory written nor read but the boot data's block -, on any one thread
+const SkyStream* sky_host_stars();
 // orig: (host) sky_host_frame noted ops not yet taken by sky_host_stream (this host frame's: the pass was not run); sky_host_forget
 // drops them (no stream made this host frame)
 bool sky_host_pending();

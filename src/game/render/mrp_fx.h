@@ -81,6 +81,9 @@ private:
     uint32_t first_;
     bool on_;
     uint32_t pending_vin_ = 0, pending_vn_ = 0;  // (the vertex check's input)
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    uint32_t quads_ = 0;                         // (the engine's quads noted before it)
+#endif
 };
 // orig: (host) a draw list's callback wrote [first, end) of the chain in the update running now (the real block or a shadow's): its
 // VU1 program 7 batches are the MRP's (kMrpFxVu7); `cls` the moby class of its argument (0: not a moby), the emissive surfaces' key
@@ -149,14 +152,25 @@ struct MrpFxWiiuBatch {
     uint64_t prim = 0, test = 0, alpha = 0, zbuf = 0;
     uint32_t fogcol = 0, pass2 = 0, sampler = 0, ztst = 2;
     bool ztest = false, zwrite = false, ate = false, fge = false;
+    bool pre = false;  // ((2026-12-26) chained before the moby pass: under the MRP's mobys, MrpChainFrame::moby_mark)
     std::shared_ptr<const gs::TexImage> tex;
     uint32_t first = 0, count = 0;
+    // ((2026-12-26) the effects' short way, ports/wiiu/game/wiiu_fx_direct.h) not 0 (FxV's kFxvQuads...): first / count of the view's
+    // direct vertices, with what they all share: the texture's word, the state's flags (mrp_tfrag.vert's aTex, aState)
+    uint8_t direct = 0;
+    uint32_t word = 0, dflags = 0;
+    uint32_t base = 0;  // (kFxvIndexed: first / count are indices', counted from this vertex)
+    uint8_t amax = 255;  // ((2026-12-27) the greatest alpha of its vertices' colours, 255 not known: whether any pixel can pass its alpha test)
 };
 
 struct MrpFxWiiuView {
     uint64_t serial = 0;
     const void* verts = nullptr;  // const mrpwb::GpuV*
     size_t nverts = 0;
+    const void* direct = nullptr;  // const FxV*
+    size_t ndirect = 0;
+    const uint16_t* index = nullptr;
+    size_t nindex = 0;
     const std::vector<MrpFxWiiuBatch>* batches = nullptr;
 };
 
@@ -164,6 +178,42 @@ struct MrpFxWiiuView {
 void mrp_fx_wiiu_prepare(const MrpChainFrame& gs, const float* vpm_opt = nullptr);
 // orig: (host) reads the latest prepared Wii U GX2 effects snapshot
 bool mrp_fx_wiiu_view(MrpFxWiiuView& out);
+
+// ((2026-12-26) the effects' short way, ports/wiiu/game/wiiu_fx_direct.h: the chain reader's side)
+struct FxV;
+struct FxParticleView;
+// orig: (host) RAC1_WIIU_FX_PARTICLES: 0 the long way, 1 (the default) the short one, 2 (testing) both, compared
+int mrp_fx_direct_mode();
+// orig: (host) the reader at the start of a frame: the vertices' buffer the GPU is done with, empty
+void mrp_fx_direct_begin();
+// orig: (host) the particles' projection, for the chain range `id` of theirs (null: not one, or no view this frame)
+const FxParticleView* mrp_fx_direct_view(uint32_t id);
+// orig: (host) room for `n` vertices of the frame's (`first`: their index in its buffer), 32-byte aligned; null: full (more the next frame)
+FxV* mrp_fx_direct_room(uint32_t n, uint32_t& first);
+// orig: (host) `n` vertices written at `v`: on their way out of this core's data cache, for the GPU (mrp_fx_direct_end waits for them)
+void mrp_fx_direct_done(const FxV* v, uint32_t n);
+// orig: (host) room for `n` 16-bit indices of the frame's (`first`: their index in its buffer), `join`: right after the last ones written; null: full
+uint16_t* mrp_fx_direct_index_room(uint32_t n, bool join, uint32_t& first);
+// orig: (host) `n` of them written
+void mrp_fx_direct_index_done(uint32_t n);
+// orig: (host) testing: the frame's index at `at`
+const uint16_t* mrp_fx_direct_index(uint32_t at);
+// orig: (host) the reader at the end of a frame: all that it wrote in the GPU's reach
+void mrp_fx_direct_end();
+// orig: (host) RAC1_WIIU_FX_SURFACES, as RAC1_WIIU_FX_PARTICLES: VU1 program 7's surfaces
+int mrp_fx_surfaces_mode();
+// orig: (host) how the points of a surface with these constants (vf18..vf21, vf31.w, vf30) reach the screen and the world. `world`: they are
+// the world's already (the prim lists'); else they are when its screen matrix is the frame's. false: no such way (the long one then)
+struct FxSurfaceView;
+bool mrp_fx_surface_view(const float key[21], bool world, FxSurfaceView& V);
+// orig: (host) RAC1_WIIU_FX_KICKS, as the two above: the triangles and sprites that packets of the game's own kick in an effects' range (the quad
+// drawer's glows, decals and canopies, the sparkles); how that range's points on the GS's frame go back to the world. false: no such view
+struct FxKickView;
+int mrp_fx_kicks_mode();
+bool mrp_fx_kick_view(uint32_t id, FxKickView& V);
+// orig: (host) testing: a world point on the GS's frame by the projection of the chain range `id` (X, Y, Z; [3] the Z its depth is counted
+// from); false: behind the camera
+bool mrp_fx_direct_screen(uint32_t id, const float wp[3], double s[4]);
 
 #endif
 }  // namespace rac1

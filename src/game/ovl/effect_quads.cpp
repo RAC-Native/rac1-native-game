@@ -10,6 +10,10 @@
 #include <game/level/level_read.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/quad_draw.h>
+#if defined(__WIIU__)
+#include <game/ovl/quad_fast.h>
+#include <game/ovl/step_fast.h>
+#endif
 
 namespace rac1 {
 
@@ -234,6 +238,59 @@ int16_t& h16ref(uint32_t a) { return *static_cast<int16_t*>(ee_ram_ptr(a)); }
 #endif
 }  // namespace
 
+#if defined(__WIIU__)
+namespace {
+// A smoke quad's four corners at once (smoke_wisps_draw's `corner`): the vertices (x, y fy, z fz, 1) on the basis by paired singles, their uvs
+// (s + h, t) and colours, in the descriptor `q`
+struct WispFace {
+    const float *v, *s, *t;  // (a vertex 16 bytes, its two coordinates 8 bytes a vertex)
+    uint32_t idx[4], colour[4];
+};
+// orig: (host) a byte of the EE's memory, read in place
+[[gnu::always_inline]] inline uint32_t wisp_byte(uint32_t a) { return *stepfast::rd<uint8_t>(a ^ 3u); }
+// orig: (host) false when an operand had exponent 255: `corner` does them again
+[[gnu::noinline]] bool wisp_corners(uint32_t q, const WispFace& f, float h, float fy, float fz, uint32_t basis) {
+    float* const d = stepfast::wr<float>(q, 0x70);
+    const float dh = stepfast::daz(h), y = stepfast::daz(fy), z = stepfast::daz(fz);
+    alignas(8) float p[16];
+    float odd = 0.0f;
+    for (uint32_t k = 0; k < 4; ++k) {
+        const uint32_t i = f.idx[k];
+        const float* const a = f.v + i * 4;
+        p[k * 4] = a[0];
+        p[k * 4 + 1] = stepfast::daz(a[1]) * y;
+        p[k * 4 + 2] = stepfast::daz(a[2]) * z;
+        p[k * 4 + 3] = 1.0f;
+        const float u = stepfast::daz(f.s[i * 2]) + dh;
+        odd += u - u;
+        d[20 + k * 2] = u;
+        d[21 + k * 2] = f.t[i * 2];
+        reinterpret_cast<uint32_t*>(d)[16 + k] = f.colour[k];
+    }
+    return stepfast::points4(stepfast::rd<float>(basis), p, d) && stepfast::plain(odd);
+}
+// orig: (host) RAC1_WIIU_STEP_FAST (step_fast.h): 1, true when the corners are done; 0 or 2 (the corners kept, for wisp_same after the loop that
+// follows), false
+uint32_t g_wisp_now[28];
+bool g_wisp_kept = false;
+bool wisp_face(uint32_t q, const WispFace& f, float h, float fy, float fz, uint32_t basis) {
+    const int mode = stepfast::mode();
+    if (mode == 0) return false;
+    const bool ok = wisp_corners(q, f, h, fy, fz, basis);
+    if (mode == 1) return ok;
+    g_wisp_kept = ok;
+    std::memcpy(g_wisp_now, stepfast::rd<uint32_t>(q), sizeof(g_wisp_now));
+    return false;
+}
+// orig: (host) =2: the descriptor's points, colours and uvs as `corner` leaves them against wisp_corners'
+[[gnu::noinline]] void wisp_same(uint32_t q) {
+    static stepfast::Check check("a smoke quad's corners");
+    if (stepfast::mode() != 2) return;
+    if (!g_wisp_kept) ++check.other;
+    check.note(!g_wisp_kept || std::memcmp(g_wisp_now, stepfast::rd<uint32_t>(q), sizeof(g_wisp_now)) == 0);
+}
+}  // namespace
+#endif
 // The frame as the original lays it out: +0 the vent's position, +0x10 the z axis, +0x20.. the
 // camera-facing basis (d, right, up, position), +0x60.. the reversed one, +0xa0 the descriptor.
 // orig: 0x002d73e8
@@ -292,11 +349,22 @@ void smoke_wisps_draw(uint32_t m) {
         if (lbu(OV(0x001d2d10) + u) != 0) {  // rising: two quads
             sd(q + 0x88, 0x8000000044ull);
             for (uint32_t j = 2; j < 4; ++j) {
+#if defined(__WIIU__)
+                WispFace face{stepfast::rd<float>(OV(0x001e12c0)), stepfast::rd<float>(OV(0x001e1444)), stepfast::rd<float>(OV(0x001e1440)), {}, {}};
+                for (uint32_t k = 0; k < 4; ++k) {
+                    face.idx[k] = *stepfast::rd(OV(0x001e1380) + 0x10 * j + 4 * k);
+                    face.colour[k] = static_cast<uint32_t>(alpha24 * wisp_byte(OV(0x001619a8) + face.idx[k])) | rgb;
+                }
+                if (!wisp_face(q, face, lwc1(hp), fy, fz, basis))
+#endif
                 for (uint32_t k = 0; k < 4; ++k) {
                     const uint32_t idx = lwu(OV(0x001e1380) + 0x10 * j + 4 * k);
                     const uint32_t col = static_cast<uint32_t>(alpha24 * lbu(OV(0x001619a8) + idx)) | rgb;
                     corner(k, OV(0x001e12c0) + (idx << 4), fy, fz, basis, fpu_add(lwc1(OV(0x001e1444) + (idx << 3)), lwc1(hp)), lwc1(OV(0x001e1440) + (idx << 3)), col);
                 }
+#if defined(__WIIU__)
+                wisp_same(q);
+#endif
                 quad_draw(q, 0);
             }
             i = static_cast<int32_t>(u + 1);
@@ -322,10 +390,19 @@ void smoke_wisps_draw(uint32_t m) {
         }
         sd(q + 0x88, 0x8000000048ull);
         const uint32_t a = static_cast<uint32_t>(fade) << 24;
+#if defined(__WIIU__)
+        WispFace face{stepfast::rd<float>(OV(0x001e11a0)), stepfast::rd<float>(OV(0x001e11e0)), stepfast::rd<float>(OV(0x001e11e4)), {0, 1, 2, 3}, {}};
+        const uint32_t tint = lwu(pv + 0x38);
+        for (uint32_t k = 0; k < 4; ++k) face.colour[k] = static_cast<uint32_t>(a * wisp_byte(OV(0x001619a0) + k)) | tint;
+        if (!wisp_face(q, face, -lwc1(hp), fy, fz, basis))  // (s - h: s and the number with the other sign)
+#endif
         for (uint32_t k = 0; k < 4; ++k) {
             const uint32_t col = static_cast<uint32_t>(a * lbu(OV(0x001619a0) + k)) | lwu(pv + 0x38);
             corner(k, OV(0x001e11a0) + 0x10 * k, fy, fz, basis, fpu_sub(lwc1(OV(0x001e11e0) + 8 * k), lwc1(hp)), lwc1(OV(0x001e11e4) + 8 * k), col);
         }
+#if defined(__WIIU__)
+        wisp_same(q);
+#endif
         quad_draw(q, 0);
         i = static_cast<int32_t>(u + 1);
     }
@@ -337,12 +414,23 @@ void smoke_wisps_draw(uint32_t m) {
     swc1(sp + 0x58, fpu_sub(lwc1(sp + 0x58), lwc1(pv + 0x50)));
     if (lh(pv + 0x42) == 0) {
         for (uint32_t j = 0; j < 6; ++j) {
+#if defined(__WIIU__)
+            WispFace face{stepfast::rd<float>(OV(0x001e1200)), stepfast::rd<float>(OV(0x001e13e4)), stepfast::rd<float>(OV(0x001e13e0)), {}, {}};
+            for (uint32_t k = 0; k < 4; ++k) {
+                face.idx[k] = *stepfast::rd(OV(0x001e1380) + 0x10 * j + 4 * k);
+                face.colour[k] = static_cast<uint32_t>(wisp_byte(OV(0x001619a8) + face.idx[k]) * 0xff000000u) | rgb;
+            }
+            if (!wisp_face(q, face, lwc1(OV(0x00161374)), lwc1(pv + 0x48), lwc1(pv + 0x4c), sp + 0x20))
+#endif
             for (uint32_t k = 0; k < 4; ++k) {
                 const uint32_t idx = lwu(OV(0x001e1380) + 0x10 * j + 4 * k);
                 const uint32_t col = static_cast<uint32_t>(lbu(OV(0x001619a8) + idx) * 0xff000000u) | rgb;
                 corner(k, OV(0x001e1200) + (idx << 4), lwc1(pv + 0x48), lwc1(pv + 0x4c), sp + 0x20, fpu_add(lwc1(OV(0x001e13e4) + (idx << 3)), lwc1(OV(0x00161374))),
                        lwc1(OV(0x001e13e0) + (idx << 3)), col);
             }
+#if defined(__WIIU__)
+            wisp_same(q);
+#endif
             quad_draw(q, 0);
         }
     }

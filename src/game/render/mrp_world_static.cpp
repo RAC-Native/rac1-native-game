@@ -160,6 +160,9 @@ void resident_colours_touch(bool shrub, uint32_t index) {
 }
 
 // orig: (host) see mrp_world_static.h
+const std::vector<uint32_t>* resident_colours_touched(bool shrub) { return g_touch_over ? nullptr : &g_touch[shrub ? 1 : 0]; }
+
+// orig: (host) see mrp_world_static.h
 void resident_colours_update_touched(ResidentColours& rc, const ColourSource& src, bool drop) {
     const bool none = g_touch[0].empty() && g_touch[1].empty() && !g_touch_over;
     if (drop || none) {

@@ -19,14 +19,14 @@ Everything builds outside the source tree; nothing of the game is needed (no PC 
 
 ```sh
 # the console app (devkitPPC + wut): rac1-link.rpx, and rac1-link.wuhb when wut-tools' wuhbtool is installed
-/opt/devkitpro/portlibs/wiiu/bin/powerpc-eabi-cmake -S ports/wiiu/link/console -B ~/progetti/rac1-scratch/rac1-link/build-wiiu
-cmake --build ~/progetti/rac1-scratch/rac1-link/build-wiiu -j 3
-/opt/devkitpro/tools/bin/readrpl -i ~/progetti/rac1-scratch/rac1-link/build-wiiu/rac1-link.rpx   # imports
+/opt/devkitpro/portlibs/wiiu/bin/powerpc-eabi-cmake -S ports/wiiu/link/console -B build/rac1-link/build-wiiu
+cmake --build build/rac1-link/build-wiiu -j 3
+/opt/devkitpro/tools/bin/readrpl -i build/rac1-link/build-wiiu/rac1-link.rpx   # imports
 
 # the PC stand-in and the loopback test (~450 MB of temporary files in --work, deleted at the end)
-cmake -S ports/wiiu/link/host -B ~/progetti/rac1-scratch/rac1-link/build-host && cmake --build ~/progetti/rac1-scratch/rac1-link/build-host -j 3
-python3 ports/wiiu/link/pc/test_loopback.py --host-bin ~/progetti/rac1-scratch/rac1-link/build-host/rac1-link-host \
-    --work ~/progetti/rac1-scratch/rac1-link/loopback
+cmake -S ports/wiiu/link/host -B build/rac1-link/build-host && cmake --build build/rac1-link/build-host -j 3
+python3 ports/wiiu/link/pc/test_loopback.py --host-bin build/rac1-link/build-host/rac1-link-host \
+    --work build/rac1-link/loopback
 ```
 
 The `.rpx` imports only system libraries: coreinit, nsysnet, nn_ac, nn_nets2 (somemopt), proc_ui, sysapp, vpad.
@@ -36,33 +36,33 @@ The `.rpx` imports only system libraries: coreinit, nsysnet, nn_ac, nn_nets2 (so
 Start it with Aroma's wiiload plugin; its screen and its UDP log (port 4405) show the IP and the **pairing code**.
 
 ```sh
-L=~/progetti/rac1-scratch/rac1-link
+L=build/rac1-link
 # 1. send and start it, and keep its UDP log (wiiu-run.sh checks FTP port 21 first; see below without FTPiiU)
-WIIU_IP=192.168.0.16 WIIU_TIMEOUT=3600 ports/wiiu/tools/wiiu-run.sh $L/build-wiiu/rac1-link.rpx &
+WIIU_IP=$WIIU_IP WIIU_TIMEOUT=3600 ports/wiiu/tools/wiiu-run.sh $L/build-wiiu/rac1-link.rpx &
 #    without FTPiiU:   socat -u UDP-RECV:4405,reuseaddr - | tee $L/console.log &
-#                      WIILOAD=tcp:192.168.0.16 /opt/devkitpro/tools/bin/wiiload $L/build-wiiu/rac1-link.rpx
+#                      WIILOAD=tcp:$WIIU_IP /opt/devkitpro/tools/bin/wiiload $L/build-wiiu/rac1-link.rpx
 
 # 2. find it and pair (the code is on the TV, and in the UDP log as "Pairing code: NNNNNN")
 python3 ports/wiiu/link/pc/rac1_link.py discover
-python3 ports/wiiu/link/pc/rac1_link.py --console 192.168.0.16 pair --code NNNNNN
+python3 ports/wiiu/link/pc/rac1_link.py --console $WIIU_IP pair --code NNNNNN
 
 # 3. measure: small first, then the real numbers (one --mb per mode; 64 MiB at 1 MiB/s is about a minute)
-python3 ports/wiiu/link/pc/rac1_link.py --console 192.168.0.16 bench --mode all --mb 64
-python3 ports/wiiu/link/pc/rac1_link.py --console 192.168.0.16 bench --mode all --mb 1024
-python3 ports/wiiu/link/pc/rac1_link.py --console 192.168.0.16 bench --mode sd --mb 256 --files 1000 --chunk-kib 256
-python3 ports/wiiu/link/pc/rac1_link.py --console 192.168.0.16 bench --mode sd --mb 256 --fwrite
+python3 ports/wiiu/link/pc/rac1_link.py --console $WIIU_IP bench --mode all --mb 64
+python3 ports/wiiu/link/pc/rac1_link.py --console $WIIU_IP bench --mode all --mb 1024
+python3 ports/wiiu/link/pc/rac1_link.py --console $WIIU_IP bench --mode sd --mb 256 --files 1000 --chunk-kib 256
+python3 ports/wiiu/link/pc/rac1_link.py --console $WIIU_IP bench --mode sd --mb 256 --fwrite
 
 # 4. socket options (apply from the next connection), then measure the network again
-python3 ports/wiiu/link/pc/rac1_link.py --console 192.168.0.16 config --rcvbuf 262144 --winscale 1 --sack 1
-python3 ports/wiiu/link/pc/rac1_link.py --console 192.168.0.16 bench --mode net --mb 256
+python3 ports/wiiu/link/pc/rac1_link.py --console $WIIU_IP config --rcvbuf 262144 --winscale 1 --sack 1
+python3 ports/wiiu/link/pc/rac1_link.py --console $WIIU_IP bench --mode net --mb 256
 #    somemopt applies from the next start of rac1-link: config --somemopt 1, then quit and start it again
 
 # 5. a real file with resume (interrupt it with Ctrl-C or HOME, run it again), then the state on the card
-python3 ports/wiiu/link/pc/rac1_link.py --console 192.168.0.16 send some-big-file.bin --dest rac1-native/test/big.bin
-python3 ports/wiiu/link/pc/rac1_link.py --console 192.168.0.16 status
+python3 ports/wiiu/link/pc/rac1_link.py --console $WIIU_IP send some-big-file.bin --dest rac1-native/test/big.bin
+python3 ports/wiiu/link/pc/rac1_link.py --console $WIIU_IP status
 
 # 6. back to the Wii U Menu (wiiu-run.sh then prints the log and exits)
-python3 ports/wiiu/link/pc/rac1_link.py --console 192.168.0.16 quit
+python3 ports/wiiu/link/pc/rac1_link.py --console $WIIU_IP quit
 ```
 
 Without `--console` the PC broadcasts and takes the only console that answers (then the last one used). The pairing

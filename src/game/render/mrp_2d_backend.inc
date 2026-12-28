@@ -127,6 +127,8 @@ namespace rac1 {
 // ports/wiiu/game/mrp_2d_gx2.cpp: what mrp_2d_clear_caches / mrp_2d_texture_count do on the Wii U (its GX2 textures)
 size_t mrp_2d_gx2_clear_caches();
 size_t mrp_2d_gx2_texture_count();
+// ... and what mrp_2d_draw does there: a picture of the host's own over the TV's finished one (mrp_2d_gx2.h)
+void mrp_2d_gx2_over(const MrpChainFrame& f, float fb_w, float fb_h, const gs::Viewport& vp);
 }  // namespace rac1
 #endif
 

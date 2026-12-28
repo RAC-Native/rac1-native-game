@@ -22,7 +22,7 @@ namespace rac1 {
 struct GraphicsDisplay {
     bool vulkan = false;  // the Graphics page's Renderer row chosen (true: Vulkan, false: OpenGL); read once, at the window's making
     // the Renderer row never chosen (`renderer auto`, the default; RAC1_RENDERER=auto): Vulkan in a window, OpenGL headless
-    // (RAC1_RENDERER=auto: Vulkan headless too, `vulkan` set); OpenGL when Vulkan cannot start or the safety net says not to
+    // (RAC1_RENDERER=auto: Vulkan headless too, `vulkan` set); OpenGL when Vulkan cannot start
     bool vulkan_auto = false;
     bool fullscreen = false;
     int window_w = 960, window_h = 720;  // the size in window mode
@@ -34,14 +34,16 @@ struct GraphicsDisplay {
 // (the Monitor row's values; the list is not fixed, and its order is not stable between sessions)
 void graphics_set_monitors(std::vector<std::string> names);
 // Why the renderer running is not the Renderer row's choice (the row's value says "Vulkan (OpenGL)", its help why):
-// vk::init's failures (vk_context.h InitFailure, in its order), the safety net's markers (host/vk_safety.h), RAC1_RENDERER
-enum class RendererWhy { kNone, kNoShaders, kNoDriver, kNoVulkan13, kNoDevice, kMissing, kOther, kStartFailed, kDeviceLost, kEnv };
+// vk::init's failures (vk_context.h InitFailure, in its order), safe mode (graphics_set_safe_mode), RAC1_RENDERER
+enum class RendererWhy { kNone, kNoShaders, kNoDriver, kNoVulkan13, kNoDevice, kMissing, kOther, kSafeMode, kEnv };
 // orig: (none) — enhancement: the renderer the host runs, once, after making its window (OpenGL when Vulkan could not
-// start or a marker of the last run said not to try, with why)
+// start or in safe mode, with why)
 void graphics_set_renderer_running(bool vulkan, RendererWhy why);
-// orig: (none) — enhancement: the host's function called when the player chooses the Renderer row again (the safety net's
-// markers removed)
-void graphics_set_renderer_chosen_hook(void (*fn)());
+// orig: (none) — enhancement: this run in safe mode, chosen by the player after a crash (the engine's docs/crash-reports.md, "The next
+// start"), before the window is made: OpenGL (macOS: Metal) and the defaults of a first start in a small 4:3 window, whatever the preferences
+// say. The preferences file then takes only the rows the player changes in this run (never the window's size)
+void graphics_set_safe_mode();
+bool graphics_safe_mode();
 // orig: (none) — enhancement: the preferences read and applied to the renderer (view mode, aspect,
 // field of view, level of detail), once; nothing read while every enhancement is off (headless
 // runs, the oracle): the defaults
@@ -51,9 +53,12 @@ bool graphics_grid_menus();
 // orig: (none) — enhancement: Options > Display > Pause on Focus Loss: the host holds the game while its window does not have
 // the focus (orig_main.cpp, with the engine's rac/ui/focus.h), Off unless turned on. The host's alone: nothing in the EE's memory
 bool graphics_focus_pause();
-// orig: (none) — enhancement: Options > Display > Game Speed (accessibility): the game's speed in play, in percent (100, the
-// default, down to 50). The host runs that many fewer game frames a second (orig_main.cpp); as above, the host's alone
+// orig: (none) — enhancement: Options > Display > Game Speed: the game's speed in play, in percent (100, the
+// default, down to 50 and up to 120). The host runs that many fewer or more game frames a second (orig_main.cpp); as above, the host's alone
 int graphics_game_speed();
+// orig: (none) — enhancement: Options > Display > Anti-Aliasing: FXAA over the 3D (render/mrp_fxaa.h), Off unless turned on. The
+// host's alone too. RAC1_FXAA=0 or 1 over it (testing)
+bool graphics_fxaa();
 // orig: (none) — enhancement: the window settings now, and a counter bumped each time the page
 // changes one of them (the host applies them when it changes)
 const GraphicsDisplay& graphics_display();

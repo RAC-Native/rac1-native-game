@@ -17,6 +17,12 @@
 #include <game/ovl/particle_16_spawn.h>
 
 #include <algorithm>
+#if defined(__WIIU__)
+#include <game/enhance/leveldata.h>
+#include <game/enhance/session.h>
+#include <game/enhance/twin.h>
+#include <game/ovl/step_fast.h>
+#endif
 
 namespace rac1 {
 
@@ -27,11 +33,46 @@ int16_t& h16(uint32_t a) { return ee_ref<int16_t>(a); }
 int16_t& h16(uint32_t a) { return *static_cast<int16_t*>(ee_ram_ptr(a)); }
 #endif
 }  // namespace
+#if defined(__WIIU__)
+namespace {
+// orig: (host) the walk below on the console (RAC1_WIIU_STEP_FAST): the pool read in place, a type's function kept from one particle to the
+// next
+void particles_walk() {
+    uint32_t* const next = stepfast::wr(OV(0x00160190), 4);
+    uint32_t* const end = stepfast::wr(OV(0x00160194), 4);
+    const uint32_t* const types = stepfast::rd(OV(0x001b1e80));
+    const bool ahead = stepfast::asks(4);
+    uint32_t p = *stepfast::rd(OV(0x0016016c));
+    uint32_t stop = ((*stepfast::rd(OV(0x00160174)) + 1u) << 6) + p;
+    *end = stop;
+    uint32_t of = 0;
+    MobyFn fn = nullptr;
+    while (p != stop) {
+        const uint32_t* const r = stepfast::rd(p);
+        if (ahead) stepfast::ahead(r + 0x100 / 4), stepfast::ahead(r + 0x120 / 4);
+        const uint32_t head = *r;  // (its type, its flags: 0x80 free)
+        const uint32_t at = p;
+        p += 0x40;
+        if ((head & 0x8000u) != 0) continue;
+        *next = p;
+        const uint32_t to = types[static_cast<int8_t>(head)];
+        if (to != of) fn = ovl_moby_fn_resolve(to), of = to;
+        if (__builtin_expect(fn == nullptr || g_twin_moby != 0 || g_spawn_watch || g_ld_world, 0)) ovl_call_moby_fn(to, at);
+        else fn(at);
+        p = *next;
+        stop = *end;
+    }
+}
+}  // namespace
+#endif
 
 // Every live particle's type function, in pool order. The walk's next record (0x160190) and its
 // end (0x160194) live in memory: a type function that frees or spawns sees them.
 // orig: 0x00267c08
 void particles_update() {
+#if defined(__WIIU__)
+    if (stepfast::mode() != 0) return particles_walk();
+#endif
     const uint32_t NEXT = OV(0x00160190), END = OV(0x00160194);
     uint32_t p = lwu(OV(0x0016016c));
     uint32_t end = static_cast<uint32_t>((lw(OV(0x00160174)) + 1) << 6) + p;
@@ -70,7 +111,11 @@ void particle_13_update(uint32_t p) {
 // last 8 frames (x min(8, left) / 8). Kerwan's ambient particles (its type 0x16 at L3:0x255cc8, the same code): unported, they never
 // died and filled the 2048-slot pool, and no other particle (the Blaster's glows) could be spawned there.
 // orig: 0x00267b10
+#if defined(__WIIU__)
+static void particle_16_vu0(uint32_t p) {
+#else
 void particle_16_update(uint32_t p) {
+#endif
     using namespace vu0m;
     const uint32_t q = p + 0x20;
     const int32_t left = static_cast<int32_t>(lh(p + 0xa)) - 1;
@@ -104,12 +149,68 @@ void particle_16_update(uint32_t p) {
     swc1(p + 0xc, fpu_add(lwc1(p + 0xc), lwc1(q + 0x1c)));
     sw(p + 4, col);
 }
+#if defined(__WIIU__)
+namespace {
+// orig: (host) what a particle's type function may write but for the particles it spawns, for RAC1_WIIU_STEP_FAST=2: its record, the pool's
+// numbers and the busy maps (free_particle)
+void particle_state(stepfast::State& s, uint32_t p) {
+    s.regs = false;
+    s.add(p, 0x40);
+    s.add(OV(0x0016016c), 0x10);
+    s.add(OV(0x001b1880), 0x200);
+}
+// orig: (host) particle_16_update on the record in place, one test of its results for the VU0's rules; false: nothing written, the form above's
+bool particle_16_ps(uint32_t p) {
+    uint32_t* const r = stepfast::wr(p, 0x40);
+    float* const f = reinterpret_cast<float*>(r);
+    const int32_t left = (static_cast<int32_t>(r[2]) >> 16) - 1, total = static_cast<int16_t>(r[14]);
+    if (left <= 0) {
+        free_particle(p);
+        return true;
+    }
+    if (total == 0) return false;
+    using stepfast::daz;
+    const stepfast::TwoInts n = stepfast::two_ints(left, total);
+    const float t = n.a / n.b;
+    const float vw = daz(f[11]);
+    const float x = daz(f[4]) + daz(f[8]), y = daz(f[5]) + daz(f[9]), z = daz(f[6]) + daz(f[10]);
+    const float vz = daz(f[10]) + vw, size = daz(f[3]) + daz(f[15]);
+    if (!stepfast::plain(((x - x) + (y - y)) + ((z - z) + (vz - vz)) + (size - size))) return false;
+    static constexpr float kFade[9] = {0.0f, 0.125f, 0.25f, 0.375f, 0.5f, 0.625f, 0.75f, 0.875f, 1.0f};
+    const uint32_t c = left < 8 ? stepfast::lerp_rgba<true>(r[13], r[12], t, kFade[left]) : stepfast::lerp_rgba(r[13], r[12], t);
+    const uint32_t w = r[2];
+    r[2] = (w & 0xff00u) | ((w + 1u) & 0xffu) | static_cast<uint32_t>(left) << 16;
+    r[1] = c;
+    f[3] = size;
+    f[4] = x, f[5] = y, f[6] = z;
+    f[10] = vz;
+    return true;
+}
+stepfast::Check g_particle_16_check("particle_16_update");
+}  // namespace
+// (the form before; =2: both)
+[[gnu::noinline]] static void particle_16_other(uint32_t p) {
+    if (stepfast::mode() != 2) return particle_16_vu0(p);
+    stepfast::State s;
+    particle_state(s, p);
+    stepfast::compare(g_particle_16_check, s, [&] { particle_16_vu0(p); }, [&] {
+        if (!particle_16_ps(p)) ++g_particle_16_check.other, particle_16_vu0(p);
+    });
+}
+void particle_16_update(uint32_t p) {
+    if (stepfast::mode() != 1 || !particle_16_ps(p)) particle_16_other(p);
+}
+#endif
 
 // Type 0x15 (the hit flash 0x26cbb0 spawns): over its frames it shrinks and lerps its colour
 // (+0x30 to +0x34) and falls under gravity; with +0x3a set it sheds a child every other frame
 // thrown off at a random angle, else its speed drops 4%.
 // orig: 0x0026ccb0
+#if defined(__WIIU__)
+static void particle_15_vu0(uint32_t p) {
+#else
 void particle_15_update(uint32_t p) {
+#endif
     const uint32_t q = p + 0x20;
     if (timer_tick_i16(h16(p + 0xa)) != 0) {
         free_particle(p);
@@ -138,6 +239,77 @@ void particle_15_update(uint32_t p) {
     }
     vec3_scale(V(q), V(q), u2f(0x3f75c28fu));
 }
+#if defined(__WIIU__)
+namespace {
+// orig: (host) particle_15_update's child, as above
+[[gnu::noinline]] void particle_15_shed(uint32_t p) {
+    const uint32_t q = p + 0x20;
+    Vec4 d;
+    d.x = rand_range_f(-1.0f, 1.0f);
+    d.y = rand_range_f(-1.0f, 1.0f);
+    d.z = rand_range_f(-1.0f, 1.0f);
+    d.w = 0.0f;
+    const float len = vec3_length(V(q));
+    vec3_set_length(d, d, len * rand_range_f(u2f(0x3e570a3du), 0.25f));
+    vec3_add(d, d, V(q));
+    vec3_scale(d, d, rand_range_f(0.75f, u2f(0x3f733333u)));
+    const int32_t n = frame_scale_i(rand_range(0xf, 0x14));
+    spawn_particle_15_v(V(p + 0x10), d, lwu(p + 4), lwu(q + 0x14), static_cast<uint32_t>(n), 0, lwc1(p + 0xc));
+}
+// orig: (host) particle_15_update on the record in place, its two quotients together, one test of its results for the PS2's rules; false:
+// nothing written, the form above's
+bool particle_15_ps(uint32_t p) {
+    uint32_t* const r = stepfast::wr(p, 0x40);
+    float* const f = reinterpret_cast<float*>(r);
+    const int32_t was = static_cast<int32_t>(r[2]) >> 16;
+    if (was <= 1) {
+        if (was != 0) r[2] &= 0xffffu;
+        free_particle(p);
+        return true;
+    }
+    const uint32_t life = r[14];  // (+0x38: the frames it had, +0x3a: sheds)
+    const int32_t left = was - 1, total = static_cast<int16_t>(life);
+    if (total == 0) return false;
+    using stepfast::daz;
+    const stepfast::TwoInts n = stepfast::two_ints(left, total);
+    const stepfast::TwoQuotients q = stepfast::two_near(n.a * f[15], n.a, n.b);
+    const float vx = daz(f[8]), vy = daz(f[9]);
+    const float x = daz(f[4]) + vx, y = daz(f[5]) + vy, z = daz(f[6]) + daz(f[10]);
+    const float vz = f[10] - *stepfast::rd<float>(0x0015ed64u) * u2f(0x3a83126fu);
+    const float k = u2f(0x3f75c28fu);
+    const float wx = vx * k, wy = vy * k, wz = vz * k;
+    if (!stepfast::plain(((x - x) + (y - y)) + ((z - z) + (q.a - q.a)) + ((wx - wx) + (wy - wy)) + (wz - wz))) return false;
+    const uint32_t c = stepfast::lerp_rgba(r[13], r[12], q.b);
+    r[2] = (r[2] & 0xffffu) | static_cast<uint32_t>(left) << 16;
+    f[3] = q.a;
+    r[1] = c;
+    f[4] = x, f[5] = y, f[6] = z;
+    if ((life >> 16) != 0 && (*stepfast::rd(OV(0x0015f5cc)) & 1u) != 0) {
+        f[10] = vz;
+        particle_15_shed(p);
+        return true;
+    }
+    f[8] = wx, f[9] = wy, f[10] = wz;
+    return true;
+}
+stepfast::Check g_particle_15_check("particle_15_update");
+}  // namespace
+// (the form before; =2: both)
+[[gnu::noinline]] static void particle_15_other(uint32_t p) {
+    if (stepfast::mode() != 2) return particle_15_vu0(p);
+    stepfast::State s;
+    particle_state(s, p);
+    s.add(lwu(0x0012f76cu) + 0x58u, 4);  // (libc_rand's seed)
+    const uint32_t child = lwu(OV(0x0016016c)) + (std::min(lwu(OV(0x00160170)), 0x7ffu) << 6);  // (the record a child takes)
+    if (child != p) s.add(child, 0x40);
+    stepfast::compare(g_particle_15_check, s, [&] { particle_15_vu0(p); }, [&] {
+        if (!particle_15_ps(p)) ++g_particle_15_check.other, particle_15_vu0(p);
+    });
+}
+void particle_15_update(uint32_t p) {
+    if (stepfast::mode() != 1 || !particle_15_ps(p)) particle_15_other(p);
+}
+#endif
 
 namespace {
 // orig: (helper) repeated in 0x00274a70 — the level bounds it keeps its particles in: 2 .. 1021 on every axis

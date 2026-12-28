@@ -13,6 +13,10 @@
 #include <platform/core_timeline.h>
 #include <platform/pinned_thread.h>
 #endif
+#if defined(__WIIU__)
+#include <ports/wiiu/game/wiiu_fx_direct.h>
+#include <ports/wiiu/game/wiiu_gs_uploads.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -25,10 +29,13 @@
 #include <exception>
 #include <mutex>
 #include <thread>
-
 #if defined(__WIIU__)
 #include <coreinit/core.h>
+#include <cstddef>
+#include <map>
+#include <utility>
 #include <coreinit/thread.h>
+#include <coreinit/time.h>
 #endif
 
 namespace rac1 {
@@ -85,6 +92,9 @@ struct Capture {
     MrpChainInput in;
     std::vector<uint8_t> bytes;
     std::vector<std::array<uint32_t, 3>> spans;  // (address as asked, offset, length; 0xffffffff: none)
+#if defined(__WIIU__)
+    bool still = false;  // (MrpChainInput::still: no copy, the bytes read where they lie)
+#endif
 };
 
 // The skip ranges sorted by `first`: the range holding the tag at `addr` (-1: none)
@@ -206,6 +216,12 @@ class Reader : public vu1::StartObserver {
 public:
     MrpChainFrame frame;
     uint64_t regs[0x80] = {};
+#if RAC1_WIIU_VIEW
+    // TEX1 as the 3D passes leave it (MMAG / MMIN linear, L 0, K -7: the game's own word for its textures): their programs, which write it,
+    // are not run here - the MRP draws the world and the mobys -, and the game's 2D writes none: the title's letters and panels, with no
+    // effect's pass before them to write it, were sampled at the nearest texel
+    Reader() { regs[0x14] = regs[0x15] = 0x0000ff9000000260ull; }
+#endif
 
     void read(const Capture& c) {
         const MrpChainInput& in = c.in;
@@ -229,6 +245,17 @@ public:
 #if RAC1_WIIU_VIEW
         frame.regs_at_ok = false;
 #endif
+#if defined(__WIIU__)
+        frame.fx_direct.clear();
+        frame.fx_check.clear();
+        frame.kick_check.clear();
+        surf_made_[0] = surf_made_[1] = false;
+        kicks_.id = kNoVertex;
+        kicks_.np = SIZE_MAX;
+        kicks_.left = 0;
+        const bool direct = mrp_fx_direct_mode() != 0 || mrp_fx_surfaces_mode() != 0 || mrp_fx_kicks_mode() != 0;
+        if (direct) mrp_fx_direct_begin();
+#endif
         tag_left_ = 0;
         scr_prim_ = -1;
         skip_started_.assign(in.skips.size(), false);
@@ -249,6 +276,14 @@ public:
             }
         } side_widen{in.side_widen};
         gs::LocalMemory& mem = gs::local_memory();
+#if defined(__WIIU__)
+        if (c.still) {
+            const uint8_t* const ram = static_cast<const uint8_t*>(ee_ram_ptr_read(0));
+            uploads_.begin(ram, ram + ee_ram_size());  // (the bytes there until the reading's end)
+        } else {
+            uploads_.begin(c.bytes.data(), c.bytes.data() + c.bytes.size());
+        }
+#endif
         // the state a substitute's reading changes, put back before its real range (the uploads: the memory's undo)
         struct Saved {
             vu1::Vu1 vu;
@@ -270,7 +305,12 @@ public:
         uint32_t tags_seen = 0;
         w.stop = &too_long;
         w.run(
+#if defined(__WIIU__)
+            [&c, &at, &w](uint32_t a, uint32_t) -> const uint8_t* {
+                if (c.still) return w.sub_mem(a);
+#else
             [&c, &at](uint32_t a, uint32_t) -> const uint8_t* {
+#endif
                 if (at < c.spans.size() && c.spans[at][0] == a) {
                     const auto& sp = c.spans[at++];
                     return sp[2] == 0xffffffffu ? nullptr : c.bytes.data() + sp[1];
@@ -281,13 +321,25 @@ public:
                 if (event == 1) {  // a substitute's reading starts: the state kept
                     saved.reset(new Saved{vu_, {}, cur_, queue_, mem.transfer_state(), tag_left_, tag_flg_, tag_nreg_, tag_reg_, tag_regs_});
                     std::memcpy(saved->regs, regs, sizeof regs);
+#if defined(__WIIU__)
+                    uploads_.undo_begin();
+#else
                     mem.undo_begin();
+#endif
                 } else if (event == 2 && saved != nullptr) {  // its end: the state put back, the real range read
+#if defined(__WIIU__)
+                    uploads_.undo_restore();
+#else
                     mem.undo_restore();
+#endif
                     vu_ = saved->vu;
                     std::memcpy(regs, saved->regs, sizeof regs);
                     cur_ = saved->cur;
                     queue_ = saved->queue;
+#if defined(__WIIU__)
+                    ++gen_;
+                    kicks_.made[0] = kicks_.made[1] = kicks_.made[2] = kNoVertex;
+#endif
                     mem.set_transfer_state(saved->xfer);
                     tag_left_ = saved->tag_left;
                     tag_flg_ = saved->tag_flg;
@@ -363,11 +415,19 @@ public:
                 // the tag's VIF codes (its upper 64 bits; its lower half, not sent to the VIF, as two NOPs), then its data from
                 // the next quadword, one stream
                 t_moby_state = skip >= 0 && in.skips[static_cast<size_t>(skip)].moby;  // (dry here is false)
+#if defined(__WIIU__)
+                bare_ = t_moby_state && in.skips[static_cast<size_t>(skip)].bare;
+#endif
                 // (host) the tag and its data read where they are when the data follows the tag (a CNT / NEXT...): the stream from
                 // the tag's upper half, its quadwords as the copy's (RAC1_PERF_GS_MEM=0: always copied)
                 static const bool in_place = std::getenv("RAC1_PERF_GS_MEM") == nullptr || std::atoi(std::getenv("RAC1_PERF_GS_MEM")) != 0;
                 if (in_place && (d == nullptr || d == t + 16)) {
                     vif_stream(t, 16u + (d != nullptr ? qwc * 16u : 0u), 8u);
+#if defined(__WIIU__)
+                } else if (in_place && (r32(t + 12) >> 24 & 0x7e) == 0x50 && (r32(t + 12) & 0xffff) == qwc) {  // (a REF's data all the GIF's - the textures' -: read where it is)
+                    vif_stream(t, 12u, 8u);
+                    gif(d, qwc);
+#endif
                 } else {
                     buf_.assign(16, 0);
                     std::memcpy(buf_.data() + 8, t + 8, 8);
@@ -378,10 +438,27 @@ public:
                     vif_stream(buf_.data(), static_cast<uint32_t>(buf_.size()));
 #endif
                 }
+#if defined(__WIIU__)
+                // (a mobys' range read here - the Vendor's screens': its VU1 programs, which set TEX1 to bilinear for every textured part, are
+                // not in this build: what the 2D after the range samples with set here, as they leave it)
+                if (t_moby_state) {
+                    regs[0x14] = regs[0x15] = 0x0000ff9000000260ull;
+                    ++gen_;
+                }
+                bare_ = false;
+#endif
                 t_moby_state = false;
             });
         if (scr_prim_ >= 0) screen_picture();
+#if defined(__WIIU__)
+        if (saved != nullptr) uploads_.undo_end();
+        uploads_.end();
+#else
         if (saved != nullptr) mem.undo_end();  // (a chain that ended inside a substitute)
+#endif
+#if defined(__WIIU__)
+        if (direct) mrp_fx_direct_end();
+#endif
 #if RAC1_WIIU_VIEW
         prims_end();
         frame_hash();
@@ -398,12 +475,83 @@ public:
 #if RAC1_WIIU_VIEW
         if (vu7_req_set_) vu7_host_after();
 #endif
+#if defined(__WIIU__)
+        direct_taken_ = false;
+        if (direct_cmp_.on) particles_compare();
+        if (surf_cmp_.on) surface_compare();
+#endif
         vu7_drop_ = false;
         if (vu1_t0_ >= 0.0) rac1::prof::detail::part_add(rac1::prof::kPartChainVu1, rac1::prof::detail::part_now() - vu1_t0_);
         vu1_t0_ = -1.0;
     }
+#if defined(__WIIU__)
+    bool direct_taken(const void* vu) const { return vu == &vu_ && direct_taken_; }
+#endif
+#if defined(__WIIU__)
+    GsUploads& uploads() { return uploads_; }
+#endif
 
 private:
+#if defined(__WIIU__)
+    GsUploads uploads_;  // ((2026-12-26) in front of the GS's local memory)
+    // ((2026-12-26) the effects' short way, wiiu_fx_direct.h) the particles' chunk of the start under way made into vertices here: true, its
+    // program is not run. RAC1_WIIU_FX_PARTICLES=2 (testing): both, compared after it
+    bool direct_taken_ = false;
+    std::vector<FxRun> druns_;
+    struct DirectCompare {
+        bool on = false;
+        FxEnd end;
+        const FxV* v = nullptr;
+        uint32_t first = 0, verts = 0;
+        size_t prims = 0;  // the primitives before the program's
+        uint64_t chunks = 0, checked = 0, count_bad = 0, state_bad = 0, colour_bad = 0, tex_bad = 0, end_bad = 0, out = 0, xy_bad = 0, z_bad = 0, st_bad = 0;
+        double xy_max = 0.0, z_max = 0.0, st_max = 0.0;
+    } direct_cmp_;
+    uint64_t direct_chunks_ = 0, direct_long_ = 0;
+    bool particles_direct(vu1::Vu1& vu);
+    void particles_prims(const std::vector<FxRun>& runs);
+    void particles_compare();
+    // the same for program 7's surfaces (RAC1_WIIU_FX_SURFACES): a kept batch's, or a prim list's
+    FxSurfaceView surf_view_[2];  // (a kept batch's constants last met this frame, a prim list's)
+    bool surf_made_[2] = {};
+    uint8_t surf_sides_[0x150] = {};
+    enum { kWhyTransfer, kWhyBatch, kWhyRange, kWhyView, kWhyMips, kWhyRoom, kWhys };
+    uint64_t surfaces_ = 0, surf_verts_ = 0, surf_state_ = 0, surf_kept_ = 0, surf_long_ = 0, surf_why_[kWhys] = {};
+    struct SurfaceCompare {  // (RAC1_WIIU_FX_SURFACES=2: a prim list's batch, the program's own packet against it)
+        bool on = false;
+        const FxV* v = nullptr;
+        const uint16_t* ix = nullptr;
+        uint32_t count = 0, id = 0, cut = 0;
+        size_t prims = 0;
+        uint64_t batches = 0, skipped = 0, checked = 0, count_bad = 0, state_bad = 0, colour_bad = 0, fog_bad = 0, out = 0, xy_bad = 0, z_bad = 0, st_bad = 0;
+        double xy_max = 0.0, z_max = 0.0, st_max = 0.0, fog_max = 0.0;
+        gs::DrawState st;
+    } surf_cmp_;
+    bool surface_direct(vu1::Vu1& vu, uint32_t start);
+    void surface_compare();
+    void state_now(uint32_t prim0, DrawState& s) const;
+    bool surface_joins(const DrawState& s, const std::shared_ptr<const TexImage>& tex, uint32_t base, uint8_t fx) const;
+    void surface_run(const DrawState& s, const std::shared_ptr<const TexImage>& tex, uint32_t base, uint8_t fx, uint32_t start, bool join, uint32_t first, uint32_t count);
+    // ((2026-12-27) the same for the triangles and the sprites that packets of the game's own kick in an effects' range (RAC1_WIIU_FX_KICKS)
+    static constexpr uint32_t kNoVertex = 0xffffffffu;
+    struct Kicks {
+        uint32_t id = kNoVertex;  // the range this view is of
+        bool ok = false;
+        FxKickView view;
+        // what the last one was drawn under, to go on with while nothing of it changes: the registers', the marks', the primitives' count
+        uint32_t gen = 0, marks = 0, base = 0;
+        size_t np = SIZE_MAX;
+        bool fst = false, flat = false, none = false;
+        double ox = 0.0, oy = 0.0, itw = 1.0, ith = 1.0;
+        DrawState st;
+        std::shared_ptr<const TexImage> tex;
+        FxV* room = nullptr;  // the vertices taken from the frame's buffer: the next one's place, its index, how many are left
+        uint32_t at = 0, left = 0;
+        uint32_t made[3] = {kNoVertex, kNoVertex, kNoVertex}, rgba[3] = {};  // queue_'s, made already: their indices, the colours they have
+    } kicks_;
+    uint32_t gen_ = 0;  // (one more at every change of a register that is not a vertex's)
+    bool kick_direct(uint64_t prim, int type);
+#endif
 #if RAC1_WIIU_VIEW
     // (RAC1_WIIU_VU7_HOST, shadows_vu1.h) the kept batch's request to program 7's port, taken back after its start
     Vu7HostRequest vu7_req_;
@@ -421,6 +569,9 @@ private:
     std::vector<bool> skip_started_;
     bool sub_wide_ = false, sub_drop_ = false;
     bool sub_skip_ = false;  // (a substitute's HUD part: nothing of it drawn, MrpChainInput::keep)
+#if defined(__WIIU__)
+    bool bare_ = false;  // (in a moby range without its vertices: MrpChainInput::Skip::bare)
+#endif
     uint8_t fx_now_ = 0;
     uint32_t fx_id_ = 0;
     bool layer_now_ = false;
@@ -538,6 +689,9 @@ private:
 
     std::vector<uint8_t> buf_;
     void vif_stream(const uint8_t* p, uint32_t n, uint32_t i = 0);  // (from byte i)
+#if defined(__WIIU__)
+    void vif_bare(const uint8_t* p, uint32_t n, uint32_t i);
+#endif
     void gif(const uint8_t* p, uint32_t qwc);
     void packed(const uint8_t* q, uint32_t reg);
     void write_reg(uint32_t reg, uint64_t v);
@@ -547,8 +701,47 @@ private:
     void mscal(uint32_t code);
 };
 
+#if defined(__WIIU__)
+// orig: (host) ((2026-12-27) the Wii U) a tag of a moby range whose vertices the game did not write (MrpChainInput::Skip::bare: the Vendor's
+// screens): its GIF packets read, its programs' starts only their double buffer's flips - they are not in this build -, its UNPACKs' data
+// passed over. What is left of the last quadword after a packet's data is padding the skinning would have written, the buffer's older
+// bytes here, not codes (as mrp_scene.cpp decode_chain_to reads it): taken for codes, one now and then started a program on whatever the
+// VU's memory held, and the GIF tag it kicked took the rest of the frame's 2D for its own data - the screens without their texts, for a frame
+void Reader::vif_bare(const uint8_t* p, uint32_t n, uint32_t i) {
+    bool took = false;
+    while (i + 4 <= n && !(took && n - i < 16)) {
+        const uint32_t code = r32(p + i);
+        i += 4;
+        const uint32_t cmd = (code >> 24) & 0x7f, imm = code & 0xffff;
+        if (cmd == 0x50 || cmd == 0x51) {
+            const uint32_t q = imm == 0 ? 65536 : imm;
+            i = (i + 15) & ~15u;
+            const uint32_t take = std::min(q * 16, n - std::min(n, i));
+            gif(p + i, take / 16);
+            i += q * 16;
+            took = true;
+        } else if (cmd == 0x14 || cmd == 0x15 || cmd == 0x17) {
+            vu1::flip_buffers(vu_, cmd == 0x17 ? vu_.next_pc : imm);
+            if (cmd != 0x17) vu_.next_pc = imm;
+            ++frame.flips;
+        } else if (const uint32_t nb = vu1::vif_data_bytes(vu_, code); nb != 0) {
+            i += nb;
+            took = true;
+        } else if (cmd == 0x01) {  // (STCYCL: the UNPACKs' sizes)
+            vu1::vif1_command(vu_, code, p + i, nullptr);
+        }
+    }
+}
+
+#endif
 // orig: (host)
 void Reader::vif_stream(const uint8_t* p, uint32_t n, uint32_t i) {
+#if defined(__WIIU__)
+    if (__builtin_expect(bare_, 0)) {
+        vif_bare(p, n, i);
+        return;
+    }
+#endif
     while (i + 4 <= n) {
         const uint32_t code = r32(p + i);
         i += 4;
@@ -680,7 +873,11 @@ void Reader::gif(const uint8_t* p, uint32_t qwc) {
             const ctl::CatScope cs(ctl::kCatXfer);
 #endif
             const rac1::prof::PartTimer part(rac1::prof::kPartChainUploads);
+#if defined(__WIIU__)
+            uploads_.transfer_data(regs[0x50], regs[0x51], regs[0x52], q, take * 16);
+#else
             gs::local_memory().transfer_data(regs[0x50], regs[0x51], regs[0x52], q, take * 16);
+#endif
             tag_left_ -= take;
             i += take - 1;
         }
@@ -724,6 +921,9 @@ void Reader::packed(const uint8_t* q, uint32_t d) {
 // orig: (host)
 void Reader::write_reg(uint32_t reg, uint64_t v) {
     reg &= 0x7f;
+#if defined(__WIIU__)
+    if (constexpr uint32_t kVertexRegs = 0x343eu; (reg > 0x1f || (kVertexRegs >> reg & 1u) == 0) && regs[reg] != v) ++gen_;  // (RGBAQ .. XYZ2, FOG, XYZF3, XYZ3)
+#endif
     regs[reg] = v;
     switch (reg) {
     case 0x00: queue_.clear(); break;  // PRIM
@@ -750,7 +950,12 @@ void Reader::write_reg(uint32_t reg, uint64_t v) {
         if (field(v, 0, 2) == 0) {
 #if RAC1_WIIU_VIEW
             const ctl::CatScope cs(ctl::kCatXfer);
+#if defined(__WIIU__)
+            ++gen_;  // (a texture may be another from here)
+            uploads_.transfer_start();
+#else
             gs::local_memory().transfer_start();
+#endif
             if (in_->scr_bw != 0) screen_transfer(field(regs[0x50], 32, 14));
         } else {
             const ctl::CatScope cs(ctl::kCatXfer);
@@ -759,7 +964,11 @@ void Reader::write_reg(uint32_t reg, uint64_t v) {
             if (in_->scr_bw != 0) screen_transfer(field(regs[0x50], 32, 14));
         } else {
 #endif
+#if defined(__WIIU__)
+            uploads_.transfer_stop();
+#else
             gs::local_memory().transfer_stop();
+#endif
         }
         break;
     default: break;
@@ -783,6 +992,9 @@ void Reader::vertex_kick(const Vertex& vin, bool draw) {
     v.x = (v.x - static_cast<float>(field(off, 0, 16))) / 16.0f;
     v.y = (v.y - static_cast<float>(field(off, 32, 16))) / 16.0f;
     queue_.push_back(v);
+#if defined(__WIIU__)
+    if (queue_.size() <= 3) kicks_.made[queue_.size() - 1] = kNoVertex;
+#endif
     const int type = field(regs[0x00], 0, 3);
     int need = 0, assembled = 0;
     switch (type) {
@@ -797,7 +1009,11 @@ void Reader::vertex_kick(const Vertex& vin, bool draw) {
     // its GS state, not an effect of a real range a substitute stood in for (the substitute's are drawn)
     const bool keep = draw && type != 0 && !(vu_kick_ && (vu7_drop_ || kicks_dropped_)) && !(sub_drop_ && fx_now_ != 0) && !sub_skip_;
     if (draw && type != 0 && vu_kick_ && kicks_dropped_) ++frame.dropped_3d;
+#if defined(__WIIU__)
+    if (keep && !(fx_now_ != 0 && kick_direct(prim, type))) {
+#else
     if (keep) {
+#endif
         if (scr_prim_ >= 0) screen_picture();  // (the frame's picture put back before this primitive)
 #if RAC1_WIIU_VIEW
         Primitive& p = new_prim();
@@ -825,7 +1041,11 @@ void Reader::vertex_kick(const Vertex& vin, bool draw) {
         s.xyoffset = off;
         p.v.assign(queue_.end() - need, queue_.end());
         if (field(prim, 4, 1) != 0) {
+#if defined(__WIIU__)
+            GsUploads& mem = uploads_;
+#else
             gs::LocalMemory& mem = gs::local_memory();
+#endif
             // mipmapping (TEX1 MXL > 0, MMIN *_MIPMAP_*): the levels the primitive's vertices span (LCM 0: log2(1 / |Q|) << L + K;
             // LCM 1: K), rounded, clamped to MXL; level n's base / width from MIPTBP1, its size halved n times
             const uint32_t mxl = std::min(field(s.tex1, 2, 3), 3u);
@@ -889,8 +1109,19 @@ void Reader::vertex_kick(const Vertex& vin, bool draw) {
     }
     switch (type) {
     case 2: queue_.erase(queue_.begin(), queue_.end() - 1); break;
+#if defined(__WIIU__)
+    case 4:
+        queue_.erase(queue_.begin());
+        for (int i = 0; i < 2; ++i) kicks_.made[i] = kicks_.made[i + 1], kicks_.rgba[i] = kicks_.rgba[i + 1];
+        break;
+    case 5:
+        queue_.erase(queue_.begin() + 1);
+        kicks_.made[1] = kicks_.made[2], kicks_.rgba[1] = kicks_.rgba[2];
+        break;
+#else
     case 4: queue_.erase(queue_.begin()); break;
     case 5: queue_.erase(queue_.begin() + 1); break;
+#endif
     default: queue_.clear(); break;
     }
 }
@@ -925,7 +1156,15 @@ void Reader::screen_picture() {
 #if RAC1_WIIU_VIEW
     const ctl::CatScope cs(ctl::kCatTex);
 #endif
+#if defined(__WIIU__)
+    // (the picture is the port's own copy of the frame shown, wiiu_gfx.cpp: the local memory's not read, only its place in the 2D kept -
+    // but for the credits' slides, MrpChainInput::scr_read)
+    static const std::shared_ptr<const gs::TexImage> its_place = std::make_shared<gs::TexImage>();
+    frame.prims[static_cast<size_t>(scr_prim_)].tex =
+        in.scr_read ? uploads_.picture_ct32(in.scr_bp, in.scr_bw, in.scr_bw * 64, in.scr_h) : its_place;
+#else
     frame.prims[static_cast<size_t>(scr_prim_)].tex = gs::local_memory().picture_ct32(in.scr_bp, in.scr_bw, in.scr_bw * 64, in.scr_h);
+#endif
     scr_prim_ = -1;
 }
 
@@ -935,6 +1174,16 @@ void Reader::screen_picture() {
 // orig: (host)
 void Reader::before(vu1::Vu1& vu, uint32_t start, uint64_t hash) {
     vu1_t0_ = rac1::prof::on() ? rac1::prof::detail::part_now() : -1.0;  // (the profiler's part: the VU1 programs)
+#if defined(__WIIU__)
+    if (start == 0x14 && hash == 0x901435981696d0d3ull) {  // (the particle program: particles_vu1.cpp)
+        direct_taken_ = particles_direct(vu);
+        return;
+    }
+    if ((start == 0xc || start == 0xe) && hash == kMrpVu7Hash && surface_direct(vu, start)) {  // (program 7: shadows_vu1.cpp)
+        direct_taken_ = true;
+        return;
+    }
+#endif
     const MrpChainInput& in = *in_;
     if (!vu7_now_ || sub_drop_ || hash != in.vu7_hash || in.vu7_kind == 0 || (start != 0xc && start != 0xe)) return;
     const VUState& st = vu.st;
@@ -975,7 +1224,11 @@ void Reader::before(vu1::Vu1& vu, uint32_t start, uint64_t hash) {
 #if RAC1_WIIU_VIEW
             const ctl::CatScope cs(ctl::kCatTex);
 #endif
+#if defined(__WIIU__)
+            tex = uploads_.texture_at_kick(s.tex0, s.texa);
+#else
             tex = gs::local_memory().texture_at_kick(s.tex0, s.texa);
+#endif
             if (mip != nullptr) *mip = std::min(field(s.tex1, 2, 3), 3u) != 0 && field(s.tex1, 6, 3) >= 2;
         }
     };
@@ -1178,6 +1431,550 @@ void Reader::frame_hash() {
 #endif
 }
 
+#if defined(__WIIU__)
+// The particles' chunk the start on `vu` would read, made into the GPU's vertices (wiiu_fx_direct.h): its runs as type-10 primitives in
+// their place in the frame's order, the VU1's double buffer and the GS's registers as the program and its packets leave them. Outside
+// the effects' ranges (a real range a substitute stands in for): that state alone.
+// orig: (host)
+bool Reader::particles_direct(vu1::Vu1& vu) {
+    const int mode = mrp_fx_direct_mode();
+    if (mode == 0) return false;
+    const bool range = (fx_now_ != 0 || vu7_now_) && !sub_drop_ && !sub_skip_;
+    const uint64_t t1 = regs[0x14];
+    const FxParticleView* V = range && fx_now_ == kMrpFxParticles ? mrp_fx_direct_view(fx_id_) : nullptr;
+    FxChunk c;
+    ++direct_chunks_;
+    // (a GIF transfer under way; TEX1's mipmaps: the long way)
+    const bool ok = tag_left_ == 0 && (!range || V != nullptr) && !(field(t1, 2, 3) != 0 && field(t1, 6, 3) >= 2) && fx_particles_chunk(vu.st, V, c);
+    FxV* out = nullptr;
+    uint32_t first = 0;
+    if (ok && range) out = mrp_fx_direct_room(c.verts(), first);
+    if (!ok || (range && out == nullptr)) {
+        ++direct_long_;
+        if (direct_long_ == 1 || direct_long_ % 1000 == 0)
+            std::printf("[fx-direct] %llu of %llu particle chunks the long way (the last: transfer %d, range %d, view %d, chunk %d, room %d)\n",
+                        static_cast<unsigned long long>(direct_long_), static_cast<unsigned long long>(direct_chunks_), tag_left_ != 0, range, V != nullptr, ok,
+                        out != nullptr);
+        return false;
+    }
+    FxEnd end;
+    fx_particles_end(vu.st, c, end);
+    if (range) {
+        druns_.clear();
+        fx_particles_write(vu.st, *V, c, out, first, druns_);
+        mrp_fx_direct_done(out, c.verts());
+    }
+    if (mode == 2) {
+        if (range) {
+            DirectCompare& d = direct_cmp_;
+            d.on = true;
+            d.end = end;
+            d.v = out;
+            d.first = first;
+            d.verts = c.verts();
+            d.prims = np_;
+        }
+        return false;
+    }
+    if (range) particles_prims(druns_);
+    else frame.dropped_3d += 2 * c.quads + c.lines;
+    vu.st.vi[15] = static_cast<int16_t>(c.from);
+    regs[0x00] = end.prim;
+    regs[0x42] = end.alpha;
+    regs[0x01] = end.rgba[0] | static_cast<uint32_t>(end.rgba[1]) << 8 | static_cast<uint32_t>(end.rgba[2]) << 16 | static_cast<uint64_t>(end.rgba[3]) << 24;
+    cur_.r = end.rgba[0];
+    cur_.g = end.rgba[1];
+    cur_.b = end.rgba[2];
+    cur_.a = end.rgba[3];
+    if (end.quads) {
+        regs[0x06] = end.tex0;
+        cur_.s = end.stq[0];
+        cur_.t = end.stq[1];
+        cur_.q = end.stq[2];
+    }
+    queue_.clear();  // (the strip's last two vertices: every packet of the game's starts with its PRIM)
+    ++gen_;
+    return true;
+}
+
+// orig: (host) the GS state a kick under the PRIM `prim0` would have now
+void Reader::state_now(uint32_t prim0, DrawState& s) const {
+    const uint64_t prim = field(regs[0x1a], 0, 1) ? prim0 : (regs[0x1b] & ~7ull) | (prim0 & 7u);
+    const int ctx = field(prim, 9, 1);
+    s.prim = prim;
+    s.tex0 = regs[0x06 + ctx];
+    s.clamp = regs[0x08 + ctx];
+    s.tex1 = regs[0x14 + ctx];
+    s.miptbp1 = regs[0x34 + ctx];
+    s.alpha = regs[0x42 + ctx];
+    s.test = regs[0x47 + ctx];
+    s.scissor = regs[0x40 + ctx];
+    s.fba = regs[0x4a + ctx];
+    s.frame = regs[0x4c + ctx];
+    s.zbuf = regs[0x4e + ctx];
+    s.texa = regs[0x3b];
+    s.colclamp = regs[0x46];
+    s.pabe = regs[0x49];
+    s.fogcol = regs[0x3d];
+    s.dthe = regs[0x45];
+    s.xyoffset = regs[0x18 + ctx];
+}
+
+// orig: (host) the runs as primitives, with the state a kick of their packets would have now
+void Reader::particles_prims(const std::vector<FxRun>& runs) {
+    if (scr_prim_ >= 0) screen_picture();
+    for (const FxRun& r : runs) {
+        Primitive& p = new_prim();
+        p.type = 10;
+        DrawState& s = p.st;
+        state_now(r.prim, s);
+        if (r.kind == kFxvQuads) s.tex0 = r.tex0;
+        s.alpha = r.alpha;
+        const uint64_t prim = s.prim;
+        if (field(prim, 4, 1) != 0) {
+            const ctl::CatScope cs(ctl::kCatTex);
+            p.tex = uploads_.texture_at_kick(s.tex0, s.texa);
+        }
+        p.vu = true;
+        p.vu_start = 0x14;
+        p.sub = sub_wide_ ? 1 : 0;
+        p.wide = sub_wide_;
+        p.fx = fx_now_;
+        p.fx_id = static_cast<uint32_t>(frame.fx_direct.size());
+        p.layer = layer_now_;
+        p.hud = hud_now_;
+        p.proj = proj_now_;
+        frame.fx_direct.push_back(MrpChainFrame::FxDirect{r.kind, r.first, r.count, 0, r.amax});
+    }
+}
+
+// orig: (host) whether a run of a surface's under `s` may go on from the last primitive: the same state, texture and marks, its indices the
+// last written (one draw of both, in their order)
+bool Reader::surface_joins(const DrawState& s, const std::shared_ptr<const TexImage>& tex, uint32_t base, uint8_t fx) const {
+    if (np_ == 0 || scr_prim_ >= 0 || np_ == frame.moby_mark || np_ == frame.fx_mark) return false;
+    const Primitive& p = frame.prims[np_ - 1];
+    if (p.type != 10 || p.fx != fx || p.fx_id + 1 != frame.fx_direct.size()) return false;
+    const MrpChainFrame::FxDirect& d = frame.fx_direct.back();
+    return d.kind == kFxvIndexed && d.base == base && p.tex == tex && p.sub == (sub_wide_ ? 1 : 0) && p.layer == layer_now_ && p.hud == hud_now_ && p.proj == proj_now_ &&
+           std::memcmp(&p.st, &s, sizeof s) == 0;
+}
+
+// orig: (host) the run as a primitive of its own, or as more of the last one
+void Reader::surface_run(const DrawState& s, const std::shared_ptr<const TexImage>& tex, uint32_t base, uint8_t fx, uint32_t start, bool join, uint32_t first, uint32_t count) {
+    if (join) {
+        frame.fx_direct.back().count += count;
+        return;
+    }
+    if (scr_prim_ >= 0) screen_picture();
+    Primitive& p = new_prim();
+    p.type = 10;
+    p.st = s;
+    p.tex = tex;
+    p.vu = true;
+    p.vu_start = start;
+    p.sub = sub_wide_ ? 1 : 0;
+    p.wide = sub_wide_;
+    p.fx = fx;
+    p.fx_id = static_cast<uint32_t>(frame.fx_direct.size());
+    p.layer = layer_now_;
+    p.hud = hud_now_;
+    p.proj = proj_now_;
+    frame.fx_direct.push_back(MrpChainFrame::FxDirect{kFxvIndexed, first, count, base, 0});
+}
+
+// The triangle or the sprite whose last vertex was just kicked in an effects' range, under `prim`, made into the GPU's (wiiu_fx_direct.h
+// FxKickView): what mrp_fx_wiiu_prepare makes of its primitive. A strip's vertex is made once, by the first triangle that has it; under a
+// flat PRIM with the last one's colour, again if that is another. false: the long way (lines, mipmaps, a range without a view, no room)
+// orig: (host)
+bool Reader::kick_direct(uint64_t prim, int type) {
+    const int mode = mrp_fx_kicks_mode();
+    if (mode == 0 || type < 3 || fx_now_ == kMrpFxVu7) return false;  // (kMrpFxVu7: only its batches are drawn)
+    if (vu_kick_ && (mrp_fx_direct_mode() == 2 || mrp_fx_surfaces_mode() == 2)) return false;  // (testing: compared with these programs' primitives)
+    Kicks& K = kicks_;
+    if (K.id != fx_id_) {
+        K.id = fx_id_;
+        K.ok = mrp_fx_kick_view(fx_id_, K.view);
+    }
+    if (!K.ok) return false;
+    if (scr_prim_ >= 0) screen_picture();
+    const uint32_t marks = static_cast<uint32_t>(fx_now_) << 16 | static_cast<uint32_t>(hud_now_) << 8 | (layer_now_ ? 1u : 0u) | (proj_now_ ? 2u : 0u) | (sub_wide_ ? 4u : 0u);
+    bool same = K.np == np_ && K.gen == gen_ && K.marks == marks && np_ != frame.moby_mark && np_ != frame.fx_mark;
+    if (!same) {
+        K.np = SIZE_MAX;
+        K.made[0] = K.made[1] = K.made[2] = kNoVertex;
+        const int ctx = field(prim, 9, 1);
+        const bool tme = field(prim, 4, 1) != 0;
+        K.fst = field(prim, 8, 1) != 0;
+        const uint64_t tex1 = regs[0x14 + ctx];
+        if (tme && !K.fst && field(tex1, 2, 3) != 0 && field(tex1, 6, 3) >= 2) return false;
+        state_now(static_cast<uint32_t>(regs[0x00]), K.st);
+        K.flat = field(prim, 3, 1) == 0;
+        K.st.prim = (K.st.prim & ~7ull) | 8u | 3u;  // (triangles, each vertex with its colour)
+        K.tex = nullptr;
+        if (tme) {
+            const ctl::CatScope cs(ctl::kCatTex);
+            K.tex = uploads_.texture_at_kick(K.st.tex0, K.st.texa);
+        }
+        K.none = tme && K.tex == nullptr;
+        K.itw = K.tex != nullptr && K.tex->w > 0 ? 1.0 / K.tex->w : 1.0;
+        K.ith = K.tex != nullptr && K.tex->h > 0 ? 1.0 / K.tex->h : 1.0;
+        K.ox = field(K.st.xyoffset, 0, 16) / 16.0;
+        K.oy = field(K.st.xyoffset, 32, 16) / 16.0;
+        K.gen = gen_;
+        K.marks = marks;
+    }
+    const size_t next = mode == 2 ? np_ + 1 : np_;  // (the primitives' count at the next one: the long way's own among them)
+    if (K.none) {  // (no texture to draw it with: nothing)
+        K.np = next;
+        return mode == 1;
+    }
+    if (K.left < 4) {
+        K.room = mrp_fx_direct_room(64, K.at);
+        if (K.room == nullptr) return false;
+        K.left = 64;
+    }
+    const auto rgba_of = [](const Vertex& v) {
+        uint32_t c;
+        std::memcpy(&c, &v.r, 4);
+        return c;
+    };
+    static_assert(offsetof(Vertex, g) == offsetof(Vertex, r) + 1 && offsetof(Vertex, b) == offsetof(Vertex, r) + 2 && offsetof(Vertex, a) == offsetof(Vertex, r) + 3);
+    const auto make = [&K](double X, double Y, uint32_t z, double s, double t, double q, uint32_t rgba, uint8_t fog) {
+        fx_kick_vertex(K.view, X, Y, z, s, t, q, rgba, static_cast<float>(fog), K.room);
+        ++K.room;
+        --K.left;
+        return K.at++;
+    };
+    uint32_t c[4], n = 3, low, amax = 0;
+    const size_t last = queue_.size() - 1;
+    if (type == 6) {
+        const Vertex &a = queue_[last - 1], &b = queue_[last];
+        const float qa = a.q != 0.0f ? a.q : 1.0f;
+        const double as = K.fst ? a.u * K.itw : static_cast<double>(a.s / qa * b.q), at = K.fst ? a.v * K.ith : static_cast<double>(a.t / qa * b.q);
+        const double bs = K.fst ? b.u * K.itw : static_cast<double>(b.s), bt = K.fst ? b.v * K.ith : static_cast<double>(b.t), q = K.fst || b.q == 0.0f ? 1.0 : b.q;
+        const double X0 = a.x + K.ox, X1 = b.x + K.ox, Y0 = a.y + K.oy, Y1 = b.y + K.oy;
+        const uint32_t rgba = rgba_of(b);
+        c[0] = make(X0, Y0, b.z, as, at, q, rgba, b.fog);
+        c[1] = make(X1, Y0, b.z, bs, at, q, rgba, b.fog);
+        c[2] = make(X0, Y1, b.z, as, bt, q, rgba, b.fog);
+        c[3] = make(X1, Y1, b.z, bs, bt, q, rgba, b.fog);
+        n = 6;
+        low = c[0];
+        amax = b.a;
+    } else {
+        const uint32_t flat = rgba_of(queue_[last]);
+        low = kNoVertex;
+        for (uint32_t i = 0; i < 3; ++i) {
+            const Vertex& v = queue_[last - 2 + i];
+            const uint32_t rgba = K.flat ? flat : rgba_of(v);
+            if (K.made[i] == kNoVertex || K.rgba[i] != rgba) {
+                K.made[i] = K.fst ? make(v.x + K.ox, v.y + K.oy, v.z, v.u * K.itw, v.v * K.ith, 1.0, rgba, v.fog)
+                                  : make(v.x + K.ox, v.y + K.oy, v.z, v.s, v.t, v.q != 0.0f ? v.q : 1.0f, rgba, v.fog);
+                K.rgba[i] = rgba;
+            }
+            c[i] = K.made[i];
+            low = std::min(low, c[i]);
+            amax = std::max<uint32_t>(amax, K.flat ? queue_[last].a : v.a);
+        }
+    }
+    const uint32_t base = low & ~0x7fffu;  // (16-bit indices, counted from here)
+    const bool join = mode == 1 && ((same && base == K.base) || surface_joins(K.st, K.tex, base, fx_now_));
+    uint32_t first = 0;
+    uint16_t* const ix = mrp_fx_direct_index_room(n, join, first);
+    if (ix == nullptr) {
+        K.np = SIZE_MAX;
+        return false;
+    }
+    ix[0] = static_cast<uint16_t>(c[0] - base);
+    ix[1] = static_cast<uint16_t>(c[1] - base);
+    ix[2] = static_cast<uint16_t>(c[2] - base);
+    if (n == 6) {
+        ix[3] = static_cast<uint16_t>(c[1] - base);
+        ix[4] = static_cast<uint16_t>(c[3] - base);
+        ix[5] = static_cast<uint16_t>(c[2] - base);
+    }
+    mrp_fx_direct_index_done(n);
+    if (mode == 2) {
+        frame.kick_check.push_back(MrpChainFrame::KickCheck{static_cast<uint32_t>(np_), MrpChainFrame::FxDirect{kFxvIndexed, first, n, base, static_cast<uint8_t>(amax)}});
+        K.np = next;
+        K.base = base;
+        return false;
+    }
+    surface_run(K.st, K.tex, base, fx_now_, 0, join, first, n);
+    MrpChainFrame::FxDirect& d = frame.fx_direct.back();
+    d.amax = std::max(d.amax, static_cast<uint8_t>(amax));
+    K.np = np_;
+    K.base = base;
+    return true;
+}
+
+// Program 7's batch the start 0xc / 0xe on `vu` would read, made into the GPU's vertices and indices (wiiu_fx_direct.h): a kept batch of the
+// draw lists' ranges (drawn as mrp_fx draws the kept ones, from its input), a prim list's (its input: the world's points), or neither (a
+// range a substitute stands in for: the state its packet leaves alone). false: the long way.
+// orig: (host)
+bool Reader::surface_direct(vu1::Vu1& vu, uint32_t start) {
+    const int mode = mrp_fx_surfaces_mode();
+    if (mode == 0) return false;
+    VUState& st = vu.st;
+    const bool kept = vu7_now_ && !sub_drop_ && in_->vu7_kind != 0;
+    const bool list = !kept && fx_now_ == kMrpFxPrimList && !sub_drop_ && !sub_skip_;
+    const bool other = !kept && !list && (fx_now_ != 0 || vu7_now_) && !sub_drop_ && !sub_skip_;  // (another producer's range)
+    const uint8_t fx = kept ? in_->vu7_kind : fx_now_;
+    ++surfaces_;
+    FxSurface s;
+    int why = tag_left_ != 0 ? kWhyTransfer : other ? kWhyRange : fx_surface_batch(st, start, s) ? -1 : kWhyBatch;
+    DrawState ds, df;
+    std::shared_ptr<const TexImage> tex, texf;
+    FxV* out = nullptr;
+    uint32_t first = 0, base = 0;
+    uint8_t all = 0, amax = 255;
+    const auto mips = [](const DrawState& d) { return field(d.prim, 4, 1) != 0 && field(d.tex1, 2, 3) != 0 && field(d.tex1, 6, 3) >= 2; };
+    const auto texture = [this](const DrawState& d) {
+        if (field(d.prim, 4, 1) == 0) return std::shared_ptr<const TexImage>();
+        const ctl::CatScope cs(ctl::kCatTex);
+        return std::shared_ptr<const TexImage>(uploads_.texture_at_kick(d.tex0, d.texa));
+    };
+    const uint32_t fan_prim = field(st.vf[31].u[1], 14, 1) != 0 ? field(st.vf[31].u[1], 15, 11) : s.prim;  // (the cut triangles' own tag's)
+    if (why < 0 && (kept || list)) {
+        FxSurfaceView& V = surf_view_[list ? 1 : 0];
+        bool& made = surf_made_[list ? 1 : 0];
+        if (!made || !fx_surface_view_is(st, V)) {
+            float key[21];
+            fx_surface_view_key(st, key);
+            mrp_fx_surface_view(key, list, V);
+            made = true;
+        }
+        state_now(s.prim, ds);
+        if (start == 0xe) state_now(fan_prim, df);
+        if (!V.ok) why = kWhyView;
+        else if (list && (mips(ds) || (start == 0xe && mips(df)))) why = kWhyMips;
+        else if ((out = mrp_fx_direct_room(s.n, first)) == nullptr) why = kWhyRoom;
+        if (why < 0) {
+            base = first & ~0x7fffu;  // (16-bit indices, counted from here: consecutive batches in one draw)
+            all = fx_surface_write(st, s, V, (field(ds.prim, 5, 1) | (start == 0xe ? field(df.prim, 5, 1) : 0u)) != 0, out, surf_sides_, amax);
+            mrp_fx_direct_done(out, s.n);
+        }
+    }
+    MrpChainFrame::FxDirect cut, whole;
+    uint32_t cuts = 0;
+    if (why < 0 && (kept || list)) {
+        const uint32_t room = 3 * s.triangles();
+        // (the type apart: triangles all)
+        ds.prim = (ds.prim & ~7ull) | 3u;
+        tex = texture(ds);
+        if (start == 0xe && (all & kFxOutBand) != 0) {
+            df.prim = (df.prim & ~7ull) | 3u;
+            texf = texture(df);
+            const bool join = mode == 1 && surface_joins(df, texf, base, fx);
+            uint32_t at = 0;
+            uint16_t* const ix = mrp_fx_direct_index_room(room, join, at);
+            if (ix == nullptr) why = kWhyRoom;
+            else if ((cuts = fx_surface_fans(s, surf_sides_, first - base, ix)) != 0) {
+                mrp_fx_direct_index_done(cuts);
+                cut = MrpChainFrame::FxDirect{kFxvIndexed, at, cuts, base, amax};
+                if (mode == 1) {
+                    surface_run(df, texf, base, fx, start, join, at, cuts);
+                    frame.fx_direct.back().amax = std::max(frame.fx_direct.back().amax, amax);
+                }
+            }
+        }
+        if (why < 0) {
+            const bool join = mode == 1 && surface_joins(ds, tex, base, fx);
+            uint32_t at = 0;
+            uint16_t* const ix = mrp_fx_direct_index_room(room, join, at);
+            if (ix == nullptr) {
+                if (cuts == 0) why = kWhyRoom;  // (its cut triangles taken already: the others wait for the next frame's larger buffer)
+            } else if (const uint32_t n = fx_surface_whole(s, all, surf_sides_, first - base, ix); n != 0) {
+                mrp_fx_direct_index_done(n);
+                whole = MrpChainFrame::FxDirect{kFxvIndexed, at, n, base, amax};
+                if (mode == 1) {
+                    surface_run(ds, tex, base, fx, start, join, at, n);
+                    frame.fx_direct.back().amax = std::max(frame.fx_direct.back().amax, amax);
+                }
+            }
+        }
+    }
+    if (why >= 0) {
+        ++surf_long_;
+        ++surf_why_[why];
+    } else {
+        if (kept) ++surf_kept_;
+        else if (!list) ++surf_state_;
+        if (kept || list) surf_verts_ += s.n;
+    }
+    if ((why >= 0 && (surf_long_ == 1 || surf_long_ % 1000 == 0)) || surfaces_ == 2000 || surfaces_ % 50000 == 0)
+        std::printf("[fx-direct] surfaces: %llu batches (%llu kept, %llu for their state alone), %llu vertices; the long way %llu: a transfer under way %llu, the batch %llu, "
+                    "another range %llu, the view %llu, mipmaps %llu, no room %llu\n",
+                    static_cast<unsigned long long>(surfaces_), static_cast<unsigned long long>(surf_kept_), static_cast<unsigned long long>(surf_state_),
+                    static_cast<unsigned long long>(surf_verts_), static_cast<unsigned long long>(surf_long_), static_cast<unsigned long long>(surf_why_[kWhyTransfer]),
+                    static_cast<unsigned long long>(surf_why_[kWhyBatch]), static_cast<unsigned long long>(surf_why_[kWhyRange]),
+                    static_cast<unsigned long long>(surf_why_[kWhyView]), static_cast<unsigned long long>(surf_why_[kWhyMips]), static_cast<unsigned long long>(surf_why_[kWhyRoom]));
+    if (why >= 0) return false;
+    if (mode == 2) {
+        if (kept) {
+            frame.fx_check.push_back(MrpChainFrame::FxCheck{static_cast<uint32_t>(frame.vu7_batches.size()), cut, whole});
+        } else if (list) {
+            SurfaceCompare& c = surf_cmp_;
+            c.on = true;
+            c.v = out - (first - base);
+            c.ix = whole.count != 0 ? mrp_fx_direct_index(whole.first) : nullptr;
+            c.count = whole.count;
+            c.cut = cuts;
+            c.id = fx_id_;
+            c.prims = np_;
+            c.st = ds;
+        }
+        return false;
+    }
+    if (!kept && !list) frame.dropped_3d += s.triangles();
+    ctl::vu7_kick_note(s.n);
+    // the state its packet leaves in the GS and the GIF, the program's in the VU1
+    write_reg(0x00, s.prim);
+    const float* const l = reinterpret_cast<const float*>(&st.mem[(s.x + 1 + 3 * (s.n - 1)) << 4]);
+    uint32_t c[4];
+    std::memcpy(c, l + 4, 16);
+    packed(reinterpret_cast<const uint8_t*>(c), 0x1);
+    const VUVector* const m = &st.vf[18];
+    const float w = m[0].f[3] * l[8] + m[1].f[3] * l[9] + m[2].f[3] * l[10] + m[3].f[3];
+    const float q = w != 0.0f ? st.vf[31].f[3] / w : 0.0f;
+    cur_.s = l[0] * q;
+    cur_.t = l[1] * q;
+    cur_.q = l[2] * q;
+    tag_flg_ = 0;
+    tag_nreg_ = 3;
+    tag_regs_ = 0x412;
+    tag_reg_ = 0;
+    st.vi[15] = static_cast<int16_t>(st.xtop);
+    std::memcpy(&st.vf[31], &st.mem[0x3acu << 4], 16);
+    return true;
+}
+
+// orig: (host) RAC1_WIIU_FX_SURFACES=2: a prim list's batch against the triangles the program's packet made, on the GS's frame (the direct
+// ones' corners projected with the range's own view): not where it cut some (its fans' polygons are others)
+void Reader::surface_compare() {
+    SurfaceCompare& d = surf_cmp_;
+    d.on = false;
+    ++d.batches;
+    if (d.cut != 0) {
+        ++d.skipped;
+    } else {
+        const size_t n = np_ - d.prims;
+        if (3 * n != d.count) {
+            if (++d.count_bad <= 8) std::printf("[fx-direct] a prim list's batch: %zu triangles the long way, %u the short one\n", n, d.count / 3);
+        } else {
+            for (size_t i = 0; i < n; ++i) {
+                const Primitive& p = frame.prims[d.prims + i];
+                DrawState t = p.st;
+                t.prim = (t.prim & ~7ull) | 3u;
+                if (std::memcmp(&t, &d.st, sizeof t) != 0) ++d.state_bad;
+                const double ox = static_cast<double>(field(t.xyoffset, 0, 16)) / 16.0, oy = static_cast<double>(field(t.xyoffset, 32, 16)) / 16.0;
+                for (size_t j = 0; j < 3; ++j) {
+                    const FxV& a = d.v[d.ix[3 * i + j]];
+                    const Vertex& b = p.v[j];
+                    ++d.checked;
+                    if (a.rgba[0] != b.r || a.rgba[1] != b.g || a.rgba[2] != b.b || a.rgba[3] != b.a) ++d.colour_bad;
+                    if (field(t.prim, 5, 1) != 0) {
+                        const double f = std::fabs(static_cast<double>(a.fog) - b.fog);
+                        d.fog_max = std::max(d.fog_max, f);
+                        if (f > 0.0) ++d.fog_bad;
+                    }
+                    double s[4];
+                    if (!mrp_fx_direct_screen(d.id, a.wp, s) || !(s[0] >= 0.0 && s[0] < 4095.0 && s[1] >= 0.0 && s[1] < 4095.0 && s[2] >= 0.0 && s[2] < 16777215.0)) {
+                        ++d.out;
+                        continue;
+                    }
+                    const double xy = std::max(std::fabs(s[0] - (static_cast<double>(b.x) + ox)), std::fabs(s[1] - (static_cast<double>(b.y) + oy)));
+                    const double z = std::fabs(s[2] - static_cast<double>(b.z));
+                    d.xy_max = std::max(d.xy_max, xy);
+                    d.z_max = std::max(d.z_max, z);
+                    if (xy > 0.13) ++d.xy_bad;
+                    if (z > 4.0 + 5e-6 * std::fabs(s[2] - s[3])) ++d.z_bad;
+                    if (field(t.prim, 4, 1) != 0) {
+                        const double e = std::max(std::fabs(static_cast<double>(a.stq[0]) / a.stq[2] - static_cast<double>(b.s) / b.q),
+                                                  std::fabs(static_cast<double>(a.stq[1]) / a.stq[2] - static_cast<double>(b.t) / b.q));
+                        d.st_max = std::max(d.st_max, e);
+                        if (!(e < 1e-5 * std::max(1.0, std::fabs(static_cast<double>(a.stq[0])) + std::fabs(static_cast<double>(a.stq[1]))))) ++d.st_bad;
+                    }
+                }
+            }
+        }
+    }
+    if (d.batches % 1000 == 0)
+        std::printf("[fx-direct] prim lists: %llu batches compared (%llu with cut triangles: not), %llu corners: counts %llu, states %llu, colours %llu, fog %llu (%.0f), S / T %llu (%.2g), "
+                    "x / y %llu (largest %.3f px), Z %llu (%.1f); %llu off the frame's 16 bits or behind\n",
+                    static_cast<unsigned long long>(d.batches), static_cast<unsigned long long>(d.skipped), static_cast<unsigned long long>(d.checked),
+                    static_cast<unsigned long long>(d.count_bad), static_cast<unsigned long long>(d.state_bad), static_cast<unsigned long long>(d.colour_bad),
+                    static_cast<unsigned long long>(d.fog_bad), d.fog_max, static_cast<unsigned long long>(d.st_bad), d.st_max, static_cast<unsigned long long>(d.xy_bad), d.xy_max,
+                    static_cast<unsigned long long>(d.z_bad), d.z_max, static_cast<unsigned long long>(d.out));
+}
+
+// orig: (host) RAC1_WIIU_FX_PARTICLES=2: the chunk's vertices against the primitives the program's packets made: their corners on the GS's
+// frame (the direct ones' projected with the range's own view), their Z, colours, S / T / Q, TEX0, ALPHA and PRIM, in the same order
+void Reader::particles_compare() {
+    DirectCompare& d = direct_cmp_;
+    d.on = false;
+    ++d.chunks;
+    const auto& prims = frame.prims;
+    size_t at = d.prims;
+    const double ox = static_cast<double>(field(regs[0x18], 0, 16)) / 16.0, oy = static_cast<double>(field(regs[0x18], 32, 16)) / 16.0;
+    for (const FxRun& r : druns_) {
+        const uint32_t step = r.kind == kFxvLines ? 2 : 4, np = r.kind == kFxvLines ? 1 : 2;
+        for (uint32_t i = 0; i < r.count; i += step) {
+            for (uint32_t k = 0; k < np; ++k, ++at) {
+                if (at >= np_) {
+                    ++d.count_bad;
+                    continue;
+                }
+                const Primitive& p = prims[at];
+                const size_t nv = r.kind == kFxvLines ? 2 : 3;
+                if (p.v.size() != nv || p.type != (nv == 2 ? 1 : 3)) {
+                    ++d.count_bad;
+                    continue;
+                }
+                if (p.st.alpha != r.alpha || (p.st.prim & 0x7ff) != r.prim || (r.kind == kFxvQuads && p.st.tex0 != r.tex0)) ++d.state_bad;
+                for (size_t j = 0; j < nv; ++j) {
+                    const FxV& a = d.v[r.first - d.first + i + k + j];
+                    const Vertex& b = p.v[j];
+                    ++d.checked;
+                    if (a.rgba[0] != b.r || a.rgba[1] != b.g || a.rgba[2] != b.b || a.rgba[3] != b.a) ++d.colour_bad;
+                    double s[4];
+                    if (!mrp_fx_direct_screen(fx_id_, a.wp, s)) {
+                        ++d.out;
+                        continue;
+                    }
+                    if (!(s[0] >= 0.0 && s[0] < 4095.0 && s[1] >= 0.0 && s[1] < 4095.0 && s[2] >= 0.0 && s[2] < 16777215.0)) {  // (the packet's 16 bits wrapped)
+                        ++d.out;
+                        continue;
+                    }
+                    const double xy = std::max(std::fabs(s[0] - (static_cast<double>(b.x) + ox)), std::fabs(s[1] - (static_cast<double>(b.y) + oy)));
+                    const double z = std::fabs(s[2] - static_cast<double>(b.z));
+                    d.xy_max = std::max(d.xy_max, xy);
+                    d.z_max = std::max(d.z_max, z);
+                    if (xy > 0.13) ++d.xy_bad;
+                    if (z > 4.0 + 5e-6 * std::fabs(s[2] - s[3])) ++d.z_bad;
+                    if (r.kind == kFxvQuads) {
+                        const double e = std::max(std::fabs(static_cast<double>(a.stq[0]) / a.stq[2] - static_cast<double>(b.s) / b.q),
+                                                  std::fabs(static_cast<double>(a.stq[1]) / a.stq[2] - static_cast<double>(b.t) / b.q));
+                        d.st_max = std::max(d.st_max, e);
+                        if (!(e < 1e-5)) ++d.st_bad;
+                    }
+                }
+            }
+        }
+    }
+    if (at != np_) ++d.count_bad;
+    if (regs[0x00] != d.end.prim || regs[0x42] != d.end.alpha || (d.end.quads && (regs[0x06] != d.end.tex0 || cur_.s != d.end.stq[0] || cur_.t != d.end.stq[1] || cur_.q != d.end.stq[2])) ||
+        cur_.r != d.end.rgba[0] || cur_.g != d.end.rgba[1] || cur_.b != d.end.rgba[2] || cur_.a != d.end.rgba[3])
+        ++d.end_bad;
+    if (d.chunks % 200 == 0)
+        std::printf("[fx-direct] %llu chunks compared (%llu of %llu the long way), %llu vertices: counts %llu, states %llu, end states %llu, colours %llu, S / T %llu (%.2g), "
+                    "x / y %llu (largest %.3f px), Z %llu (%.1f); %llu off the frame's 16 bits or behind\n",
+                    static_cast<unsigned long long>(d.chunks), static_cast<unsigned long long>(direct_long_), static_cast<unsigned long long>(direct_chunks_),
+                    static_cast<unsigned long long>(d.checked), static_cast<unsigned long long>(d.count_bad), static_cast<unsigned long long>(d.state_bad),
+                    static_cast<unsigned long long>(d.end_bad), static_cast<unsigned long long>(d.colour_bad), static_cast<unsigned long long>(d.st_bad), d.st_max,
+                    static_cast<unsigned long long>(d.xy_bad), d.xy_max, static_cast<unsigned long long>(d.z_bad), d.z_max, static_cast<unsigned long long>(d.out));
+}
+#endif
 // The capture: the walk's tags and data copied in its order (the game's thread)
 // orig: (host)
 void capture(MrpChainInput&& in, Capture& c) {
@@ -1196,6 +1993,10 @@ void capture(MrpChainInput&& in, Capture& c) {
     if (c.in.subs.size() > static_cast<size_t>(kMaxSubs)) c.in.subs.resize(kMaxSubs);
     c.bytes.clear();
     c.spans.clear();
+#if defined(__WIIU__)
+    c.still = c.in.still;
+    if (c.still) return;
+#endif
     Walk w(c.in);
     w.run(
         [&c, &w](uint32_t a, uint32_t len) -> const uint8_t* {
@@ -1222,6 +2023,7 @@ struct Worker {
     // ((2026-11-09) RAC1_WIIU_CHAIN_CAPTURE_W) the capture left to the job: its input, and whether it is still to be made
     MrpChainInput pending;
     bool capture_pending = false;
+    void (*before)() = nullptr;  // (mrp_chain_before_copy's, for this job)
 #endif
 #else
     std::thread th;
@@ -1243,6 +2045,11 @@ Reader g_reader;
 Capture g_capture;
 Worker g_worker;
 bool g_used = false;
+#if defined(__WIIU__)
+std::atomic<uint32_t> g_copying{0};  // (the start of the chain the worker is to copy, 0 when it has)
+std::atomic<void (*)()> g_before{nullptr};  // (mrp_chain_before_copy's, for the next start)
+std::atomic<uint32_t> g_read_end{0};        // (OSGetTick at the last reading's end)
+#endif
 
 // orig: (host)
 void Worker::loop() {
@@ -1259,18 +2066,21 @@ void Worker::loop() {
         try {
             const rac1::prof::Job prof_job(rac1::prof::kWorkerChain);  // (the debug menu's profiler: the job's time)
 #if defined(__WIIU__)
+            if (auto* const fn = std::exchange(before, nullptr); fn != nullptr) fn();
             if (capture_pending) {  // (the game's update waits for this copy: mrp_chain_wait_captured)
                 try {
                     capture(std::move(pending), g_capture);
                 } catch (...) {
                     lk.lock();
                     capture_pending = false;
+                    g_copying.store(0, std::memory_order_release);
                     cv.notify_all();
                     lk.unlock();
                     throw;
                 }
                 lk.lock();
                 capture_pending = false;
+                g_copying.store(0, std::memory_order_release);
                 cv.notify_all();
                 lk.unlock();
             }
@@ -1284,6 +2094,9 @@ void Worker::loop() {
         } catch (...) {
             error = std::current_exception();
         }
+#if defined(__WIIU__)
+        g_read_end.store(OSGetTick(), std::memory_order_relaxed);
+#endif
         lk.lock();
         busy = false;
         cv.notify_all();
@@ -1305,8 +2118,10 @@ void mrp_chain_start(MrpChainInput&& in, bool async) {
         Worker& w = g_worker;
         std::lock_guard<std::mutex> lk(w.m);
         if (w.th.joinable()) {
+            g_copying.store(in.start, std::memory_order_release);
             w.pending = std::move(in);
             w.capture_pending = true;
+            w.before = g_before.exchange(nullptr);
             __asm__ volatile("mffs %0" : "=f"(w.fpscr));
             w.error = nullptr;
             w.busy = true;
@@ -1315,6 +2130,9 @@ void mrp_chain_start(MrpChainInput&& in, bool async) {
             return;
         }
     }
+#endif
+#if defined(__WIIU__)
+    if (auto* const fn = g_before.exchange(nullptr); fn != nullptr) fn();
 #endif
     capture(std::move(in), g_capture);
     g_used = true;
@@ -1370,13 +2188,110 @@ void mrp_chain_join() {
 
 // orig: (host) see mrp_chain.h
 #if defined(__WIIU__)
+#if defined(__WIIU__)
+static void live_check_if_armed();
+#endif
 void mrp_chain_wait_captured() {
 #if defined(__WIIU__)
+    live_check_if_armed();
     Worker& w = g_worker;
     std::unique_lock<std::mutex> lk(w.m);
-    w.cv.wait(lk, [&w] { return !w.capture_pending; });
+    w.cv.wait(lk, [&w] { return !w.capture_pending && !(w.busy && g_capture.still); });  // (still: read where it lies, the reading itself waited for)
 #endif
 }
+
+#if defined(__WIIU__)
+// orig: (host) see mrp_chain.h
+void mrp_chain_before_copy(void (*fn)()) { g_before.store(fn); }
+
+// orig: (host) (declared where used: wiiu_gfx.cpp) when the worker's last reading ended, in OSGetTick's units
+uint32_t mrp_chain_read_end();
+uint32_t mrp_chain_read_end() { return g_read_end.load(std::memory_order_relaxed); }
+
+// orig: (host) see mrp_chain.h
+int mrp_chain_live_mode() {
+    static const int mode = std::getenv("RAC1_WIIU_CHAIN_LIVE") != nullptr ? std::atoi(std::getenv("RAC1_WIIU_CHAIN_LIVE")) : 1;
+    return mode;
+}
+
+// orig: (host) see mrp_chain.h
+void mrp_chain_buffer_taken(uint32_t start) {
+    if (start == g_capture.in.start) live_check_if_armed();
+    if (g_copying.load(std::memory_order_acquire) == start && start != 0) mrp_chain_wait_captured();
+}
+
+// (testing: the check's frame and level; armed at the start of an update, off at its first wait for the copy or at its end: game thread only)
+static bool g_live_armed = false;
+static uint64_t g_live_frame = 0;
+static int g_live_level = 0;
+
+// orig: (host) see mrp_chain.h
+void mrp_chain_live_arm(uint64_t frame, int level) {
+    g_live_armed = true;
+    g_live_frame = frame;
+    g_live_level = level;
+}
+
+static void live_check();
+static void live_check_if_armed() {
+    if (!g_live_armed) return;
+    g_live_armed = false;
+    live_check();
+}
+// orig: (host) see mrp_chain.h
+void mrp_chain_live_check() { live_check_if_armed(); }
+
+static void live_check() {
+    const uint64_t frame = g_live_frame;
+    const int level = g_live_level;
+    struct Place {
+        uint32_t frames = 0, spans = 0, bytes = 0;
+        uint64_t last = ~0ull;
+    };
+    static std::map<uint32_t, Place> places;  // (by 4 KB of the game's memory)
+    static uint64_t checked = 0, changed = 0, all_bytes = 0;
+    static int told = 0;
+    mrp_chain_wait_captured();
+    const Capture& c = g_capture;
+    if (!g_used || c.spans.empty()) return;
+    ++checked;
+    bool any = false;
+    uint32_t tag = 0;
+    for (const std::array<uint32_t, 3>& sp : c.spans) {
+        if (sp[2] == 16) tag = sp[0];  // (a tag, or a quadword of data: near enough to tell where in the chain it was)
+        if ((sp[0] & kSubFlag) != 0 || sp[2] == 0xffffffffu) continue;
+        all_bytes += sp[2];
+        const uint8_t* now = static_cast<const uint8_t*>(ee_ram_ptr_read(sp[0]));
+        const uint8_t* was = c.bytes.data() + sp[1];
+        if (now == nullptr || std::memcmp(now, was, sp[2]) == 0) continue;
+        any = true;
+        uint32_t first = 0, n = 0;
+        for (uint32_t i = 0; i < sp[2]; ++i)
+            if (now[i] != was[i]) {
+                if (n++ == 0) first = i;
+            }
+        Place& p = places[(sp[0] + first) >> 12];
+        ++p.spans;
+        p.bytes += n;
+        if (p.last != frame) p.last = frame, ++p.frames;
+        if (told < 40 && p.frames <= 2 && p.spans <= 4) {
+            ++told;
+            std::printf("[chain-live] level %d frame %llu: %08x, %u bytes, asked for near the tag %08x (the chain %08x .. %08x): %u of them changed by the update, "
+                        "the first at +%x\n",
+                        level, static_cast<unsigned long long>(frame), sp[0], sp[2], tag, c.in.start, c.in.end, n, first);
+        }
+    }
+    if (any) ++changed;
+    if (checked % 300 == 0) {
+        std::printf("[chain-live] level %d: %llu updates checked, %.0f KB a chain, %llu found something changed", level, static_cast<unsigned long long>(checked),
+                    static_cast<double>(all_bytes) / 1024.0 / static_cast<double>(checked), static_cast<unsigned long long>(changed));
+        int k = 0;
+        for (const auto& [page, p] : places)
+            if (k++ < 12) std::printf("; %05x000: %u frames, %u spans, %u bytes", page, p.frames, p.spans, p.bytes);
+        std::printf("%s\n", places.size() > 12 ? "; and others" : "");
+    }
+}
+#endif
 
 // orig: (host) see mrp_world_wiiu.inc
 void mrp_chain_wait_idle() {
@@ -1402,6 +2317,9 @@ void mrp_chain_clear() {
     g_reader.frame.prims.clear();
     g_reader.frame.vu7_batches.clear();
     g_reader.frame.vu7_verts.clear();
+#if defined(__WIIU__)
+    g_reader.frame.fx_direct.clear();
+#endif
     g_reader.frame.fx_mark = g_reader.frame.moby_mark = SIZE_MAX;
     g_reader.frame.fx_external = false;
 #if RAC1_WIIU_VIEW
@@ -1416,10 +2334,23 @@ void mrp_chain_set_used(bool used) { g_used = used; }
 
 // orig: (host) see mrp_chain.h
 bool mrp_chain_reading_moby_state() { return t_moby_state; }
+#if defined(__WIIU__)
+// orig: (host) see mrp_chain.h
+bool mrp_chain_start_taken(const void* vu) { return g_reader.direct_taken(vu); }
+// orig: (host) see mrp_chain.h
+void mrp_chain_memory_settle() { g_reader.uploads().settle(); }
+// orig: (host) see mrp_chain.h
+void mrp_chain_memory_forget() { g_reader.uploads().forget(); }
+#endif
 
 // orig: (host) see mrp_chain.h
 uint64_t mrp_chain_gs_reg(uint32_t r) { return g_used ? g_reader.regs[r & 0x7f] : gs::gs_global().reg(r); }
 
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+// orig: (host) see mrp_chain.h (this reader runs every program it meets: none left out)
+bool mrp_chain_program_unneeded() { return false; }
+
+#endif
 // orig: (host) see mrp_chain.h
 bool mrp_chain_wanted() {
     static const bool env_off = [] {

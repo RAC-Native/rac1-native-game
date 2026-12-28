@@ -125,6 +125,11 @@ void world_hand::hand_check(HandCheck& c, const std::function<bool()>& hand, con
     Side before, fast, ref;
     before.take();
     ee_journal_begin();
+#if defined(__WIIU__)
+#if defined(RAC_PS2_EE_DIRECT) && RAC_PS2_EE_DIRECT
+    ee_journal_note_all();
+#endif
+#endif
     if (!hand()) std::fprintf(stderr, "%s %s: the hand-written routine did not run\n", c.tag, c.name);
     fast.take();
     std::memcpy(ram_fast.get(), ee_get_ram_base(), RAM_BYTES);

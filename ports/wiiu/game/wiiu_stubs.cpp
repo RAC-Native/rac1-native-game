@@ -68,6 +68,7 @@ void glfwDestroyWindow(GLFWwindow*) {}
 int glfwWindowShouldClose(GLFWwindow*) { return GLFW_TRUE; }
 void glfwPollEvents(void) {}
 void glfwSetWindowShouldClose(GLFWwindow*, int) {}
+GLFWwindowclosefun glfwSetWindowCloseCallback(GLFWwindow*, GLFWwindowclosefun) { return nullptr; }
 void glfwSwapBuffers(GLFWwindow*) {}
 void glfwSwapInterval(int) {}
 void glfwMakeContextCurrent(GLFWwindow*) {}
@@ -135,27 +136,37 @@ const unsigned char* glfwGetJoystickHats(int, int* count) {
 }
 }
 
-// (diagnostics) operator new that says why an allocation failed: the size asked, the default heap's free memory, the
-// caller, before the bad_alloc (which itself needs memory)
+// operator new, which nearly nothing above it expects to fail: a block that does not fit has the files kept in memory dropped (they are read
+// from the card again) and is asked for once more; then the size asked, who asked and what is left of the memory are said - on the system's
+// log and the UDP log (OSReport alone does not reach that one) -, and the bad_alloc thrown: the game ends in the Wii U Menu (wiiu_main.cpp's
+// back_to_menu), or whoever can do without the block goes on (sections.cpp's request). It was an OSFatal: the whole console stopped
+#include "wiiu_heap.h"
+
 #include <coreinit/debug.h>
-#include <coreinit/memdefaultheap.h>
-#include <coreinit/memexpheap.h>
 #include <cstdio>
 #include <cstdlib>
 #include <new>
+#include <rac/platform/platform.h>
 #include <whb/log.h>
 
 void* operator new(std::size_t n) {
     if (void* p = std::malloc(n == 0 ? 1 : n)) return p;
-    // (on the system's log, the UDP log and the error screen: OSReport alone does not reach the UDP log)
-    char msg[200];
-    std::snprintf(msg, sizeof msg, "rac1-wiiu: operator new(%u) failed; caller %p; MEM2 default heap free %u, largest %u", static_cast<unsigned>(n),
-                  __builtin_return_address(0), static_cast<unsigned>(MEMGetTotalFreeSizeForExpHeap(MEMGetBaseHeapHandle(MEM_BASE_HEAP_MEM2))),
-                  static_cast<unsigned>(MEMGetAllocatableSizeForExpHeapEx(MEMGetBaseHeapHandle(MEM_BASE_HEAP_MEM2), 4)));
+    static volatile bool dropping = false;
+    if (!dropping && n >= 65536) {
+        dropping = true;
+        for (int g = 0; g < 4; ++g) rac::platform::keep_in_memory(g, {});
+        dropping = false;
+        if (void* p = std::malloc(n)) {
+            WHBLogPrintf("rac1-wiiu: operator new(%u): the files kept in memory dropped for it", static_cast<unsigned>(n));
+            return p;
+        }
+    }
+    static char heap[256], msg[400];
+    wiiu_heap_line(heap, sizeof heap);
+    std::snprintf(msg, sizeof msg, "rac1-wiiu: operator new(%u) failed; caller %p; %s", static_cast<unsigned>(n), __builtin_return_address(0), heap);
     OSReport("%s\n", msg);
     WHBLogPrintf("%s", msg);
-    OSFatal(msg);
-    return nullptr;
+    throw std::bad_alloc();
 }
 void* operator new[](std::size_t n) { return operator new(n); }
 void operator delete(void* p) noexcept { std::free(p); }

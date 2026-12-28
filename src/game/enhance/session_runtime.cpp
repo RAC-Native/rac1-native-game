@@ -1,4 +1,5 @@
 // See session_runtime.h.
+#include <game/enhance/mod_state.h>
 #include <game/ovl/mobys_state.h>
 #include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
@@ -896,5 +897,48 @@ bool session_rt_pc_item(uint32_t id, const uint8_t* p, uint32_t size) {
     g_loaded = std::move(L);
     return true;
 }
+
+// orig: (host) see mod_state.h: the checkpoint, the policy, what the hero spawned, the arrival's records (the hero's, the
+// placed objects')
+template <class A>
+void mod_state_session_rt(A& a, bool commit) {
+    a.same(g_session_rt, "a session");
+    if (!g_session_rt || !a.ok()) return;
+    const uint32_t base = lwu(OV(0x0015ffd8));
+    Checkpoint cur = g_rt.cur;
+    int32_t policy = g_rt.policy;
+    uint32_t respawns = g_rt.respawns;
+    a(cur.name), a(cur.pos), a(cur.yaw), a(cur.section);
+    a(policy), a(respawns);
+    a.need(cur.name.size() < 256 && cur.section >= 0 && (cur.section == 0 || cur.section < sections_count()) &&
+               (policy == SESSION_RESPAWN_RESET || policy == SESSION_RESPAWN_KEEP),
+           "the checkpoint");
+    Placed hero = g_rt.hero;
+    bool hero_ok = g_rt.hero_ok;
+    a(hero_ok), a(hero.moby), a(hero.rec);
+    a.seq(hero.pv, 0x2000, [&](uint8_t& b) { a(b); });
+    a.need(mod_state_moby_ok(hero.moby, base), "the hero's record");
+    // (the giver's own arrival's: a crate its save keeps broken was not placed there, one this machine's keeps was)
+    std::vector<Placed> placed = g_rt.placed;
+    a.seq(placed, 2048, [&](Placed& p) {
+        a(p.moby), a(p.uid), a(p.flags), a(p.wl), a(p.rec);
+        a.seq(p.pv, 0x2000, [&](uint8_t& b) { a(b); });
+        a(p.left_alive), a(p.flags34);
+        a.need(p.moby != 0 && mod_state_moby_ok(p.moby, base) && p.uid >= -1 && p.uid < 0x800, "a placed object");
+    });
+    std::vector<std::pair<uint32_t, Kid>> kids(g_kids.begin(), g_kids.end());
+    a.seq(kids, 4096, [&](std::pair<uint32_t, Kid>& k) {
+        a(k.first), a(k.second.cptr), a(k.second.cls);
+        a.need(k.first != 0 && mod_state_moby_ok(k.first, base), "a spawn of the hero's");
+    });
+    if constexpr (A::reading)
+        if (commit && a.ok()) {
+            g_rt.cur = cur, g_rt.policy = policy, g_rt.respawns = respawns, g_rt.hero = std::move(hero), g_rt.hero_ok = hero_ok;
+            g_rt.placed = std::move(placed);
+            g_kids = std::map<uint32_t, Kid>(kids.begin(), kids.end());
+        }
+}
+template void mod_state_session_rt(ModStateOut&, bool);
+template void mod_state_session_rt(ModStateIn&, bool);
 
 }  // namespace rac1

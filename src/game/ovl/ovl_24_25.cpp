@@ -1,4 +1,5 @@
 // Ported overlay code 0x00240000..0x0025ffff.
+#include <game/ovl/hit_hook.h>
 #include <game/ovl/race_hooks.h>
 #include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
@@ -8,6 +9,9 @@
 #include <game/enhance/session.h>
 #include <game/enhance/session_runtime.h>
 #include <game/lib/libc.h>
+#if defined(__WIIU__)
+#include <game/net/room_menu_zones.h>
+#endif
 #include <game/ovl/ovl_reloc.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -20,6 +24,10 @@
 #include <cstdlib>
 #include <algorithm>
 #include <game/sound/sound_slots.h>
+#if defined(__WIIU__)
+#include <game/math/euler_fast.h>
+#include <game/ovl/step_fast.h>
+#endif
 
 namespace rac1 {
 
@@ -909,6 +917,7 @@ int32_t sub_00256de0_v(const Vec4& pos, float* t, int32_t* idx) {
 // instructions, proved by batch 410.)
 void sub_00259bc8_vv(uint32_t moby, uint32_t a, uint32_t b, const Vec4& pos, const Vec4& dir, float strength) {
     if (g_race_hooks && !g_race_hooks->hit(moby, a)) return;
+    if (g_hit_hook && g_hit_hook(moby, b, strength)) return;
     const uint32_t s = coll_contact_next();
     const uint32_t cur = lbu(moby + 0xa4);
     if (cur != 0xff) {
@@ -1441,12 +1450,19 @@ static void grid_copy_blocks(uint32_t dst, uint32_t src, int32_t n) {
 }
 }  // namespace
 
+#if defined(__WIIU__)
+bool g_moby_grid_apart = false;  // orig: (host) see room_menu_zones.h
+
+#endif
 // orig: 0x00250b20 — move a moby (id +0xac) in the 64x64 spatial grid from its cell rect
 // +0xa0 to `rect` (packed bytes x0, y0, x1, y1; negative = none): remove its id from the cells
 // it leaves (shrinking or freeing their block runs), store the new rect, and add it to the cells
 // it enters (growing the runs, allocated from the bitmap 0x1ab7e0). A missing id hits the
 // original's `teq` trap; the port stops removing from that cell instead.
 void moby_grid_move64(uint32_t moby, uint64_t rect64) {
+#if defined(__WIIU__)
+    if (__builtin_expect(g_moby_grid_apart, false)) return;  // (host)
+#endif
     const uint32_t rect = static_cast<uint32_t>(rect64);
     const uint32_t id = lw(moby + 0xac);
     if (static_cast<int32_t>(lw(moby + 0xa0)) >= 0) {
@@ -1940,6 +1956,9 @@ static int32_t vftoi0(float f) {
 // world position +0x00 = rows * (anim root offset * scale +0x2c) + pos +0x10 * 1024 (offset from
 // the anim header, blended by +0x54 while switching anims, cached in +0xf0/+0x71), frame
 // counter +0xa8; then re-file the moby in the 16 m grid when its cell rect changed.
+#if defined(__WIIU__)
+[[gnu::noinline]]
+#endif
 static void moby_transform_core(uint32_t m, bool keep_rows) {
     if (static_cast<int8_t>(lbu(m + 0x20)) < 0) return;
     const uint32_t flags = lhu(m + 0x34);
@@ -2030,10 +2049,111 @@ static void moby_transform_core(uint32_t m, bool keep_rows) {
     if ((rect & 0xc0c0u) != 0) return;
     moby_grid_move64(m, rect);
 }
+#if defined(__WIIU__)
+namespace {
+// What the console's form below did of a moby: nothing (left to moby_transform_core), all of it, all but filing it under its new cells
+enum class Placed { kNo, kDone, kMoved };
+alignas(8) constexpr float kPlace[2] = {1.0f, 1024.0f};
+
+// moby_transform_core by paired singles, in the moby's record itself: the rows (euler_fast.h), then the offset x scale turned by them and
+// the place x 1024 added, each product chopped on its own, each operand x 1 first (a denormal the zero the PS2 reads); the line of the
+// first two rows made in the cache, not read, before they are written, the third row's asked for while the angles are worked out. A
+// result with exponent 255 has an operand with it: left to the core, as a moby between two anims or on a new one - nothing that the core
+// reads is written before that is known.
+// orig: (host) 0x00250df8, see above
+[[gnu::always_inline]] inline Placed moby_transform_ps(uint32_t m, bool keep_rows, uint32_t& rect) {
+    uint32_t* const p = stepfast::wr<uint32_t>(m, 0x100);
+    if ((p[0x20 / 4] & 0x80u) != 0) return Placed::kDone;
+    const uint32_t flags = p[0x34 / 4], anims = p[0x50 / 4];
+    const uint32_t cur = (anims >> 16) & 0xffu;
+    if (cur != anims >> 24) return Placed::kNo;
+    float* rows = reinterpret_cast<float*>(p + 0xc0 / 4);
+    alignas(8) float kept[12];
+    const bool mirrored = (flags & 0x8000u) != 0;
+    if (keep_rows || (flags & 0x100u) != 0) {
+        for (int k = 0; k < 12; ++k) kept[k] = stepfast::daz(rows[k]);
+        rows = kept;
+    } else {
+        if ((reinterpret_cast<uintptr_t>(rows) & 31u) == 0) {
+            stepfast::ahead(p + 0xe0 / 4);
+            __asm__ volatile("dcbz 0,%0" : : "r"(rows) : "memory");
+        }
+        if (!stepfast::euler_rows(p + 0x40 / 4, rows)) return Placed::kNo;
+    }
+    if (mirrored) rows[4] = 0.0f - rows[4], rows[5] = 0.0f - rows[5], rows[6] = 0.0f - rows[6];
+    if (((p[0x70 / 4] >> 8) & 0xffu) != cur) return Placed::kNo;
+    alignas(8) uint32_t n[8];  // (x, y and the radius as whole numbers: n[1], n[3], n[5]; n[6] the results' differences with themselves)
+    __asm__ volatile(
+        "psq_l 3,0(%[p]),0,0\n\tpsq_l 4,8(%[f]),0,0\n\tlfs 1,0(%[k])\n\tlfs 5,0(%[s])\n\tpsq_l 6,0(%[f]),0,0\n\tpsq_l 7,8(%[r]),0,0\n\tps_mul 8,5,1\n\t"
+        "ps_mul 9,6,1\n\tpsq_l 10,16(%[r]),0,0\n\tps_mul 11,4,1\n\tps_mul 12,3,1\n\tps_muls0 13,9,8\n\tpsq_l 5,0(%[r]),0,0\n\tps_muls0 6,11,8\n\t"
+        "lfs 2,4(%[k])\n\tpsq_l 4,24(%[r]),0,0\n\tlfs 3,8(%[p])\n\tps_muls0 9,5,13\n\tpsq_l 8,32(%[r]),0,0\n\tpsq_l 11,40(%[r]),0,0\n\tps_muls1 5,4,13\n\t"
+        "ps_muls1 4,10,13\n\tps_muls0 10,8,6\n\tps_muls0 8,7,13\n\tps_add 7,9,4\n\tps_mul 13,12,2\n\tps_add 9,8,5\n\tps_muls0 4,11,6\n\tps_add 12,7,10\n\t"
+        "ps_mul 8,3,1\n\tps_add 5,9,4\n\tps_add 11,12,13\n\tps_mul 10,8,2\n\tps_merge11 7,6,6\n\tps_merge11 3,11,11\n\tps_add 4,5,10\n\tps_sub 9,11,11\n\t"
+        "psq_st 11,0(%[w]),0,0\n\tfctiwz 12,11\n\tstfd 12,0(%[n])\n\tps_merge01 13,4,6\n\tpsq_st 13,8(%[w]),0,0\n\tfctiwz 8,3\n\tfctiwz 5,7\n\t"
+        "ps_sub 10,13,13\n\tstfd 8,8(%[n])\n\tps_add 11,9,10\n\tstfd 5,16(%[n])\n\tps_sum0 0,11,11,11\n\t"
+        "stfs 0,24(%[n])"
+        :
+        : [k] "b"(kPlace), [p] "b"(p + 0x10 / 4), [f] "b"(p + 0xf0 / 4), [s] "b"(p + 0x2c / 4), [r] "b"(rows), [w] "b"(p), [n] "b"(n)
+        : "fr0", "fr1", "fr2", "fr3", "fr4", "fr5", "fr6", "fr7", "fr8", "fr9", "fr10", "fr11", "fr12", "fr13", "memory");
+    if (__builtin_expect(n[6] != 0, 0)) return Placed::kNo;
+    if (rows == kept && mirrored) std::memcpy(p + 0xd0 / 4, kept + 4, 12);
+    moby_set_pose_count(m, moby_pose_count(m) + 1);
+    if (p[0x94 / 4] == 0) return Placed::kDone;
+    const auto cell = [](uint32_t v) { return (v >> 14) & 0xffu; };
+    const uint32_t ix = n[1], iy = n[3], radius = n[5];
+    rect = cell(ix - radius) | cell(iy - radius) << 8 | cell(ix + radius) << 16 | cell(iy + radius) << 24;
+    if (rect == p[0xa0 / 4] && (rect >> 31) == 0) return Placed::kDone;  // (the word there is a signed one)
+    return (rect & 0xc0c0u) != 0 ? Placed::kDone : Placed::kMoved;
+}
+
+// orig: (host) RAC1_WIIU_STEP_FAST=2 (step_fast.h): the record by both forms, bit for bit, and whether it is to be filed again; the core's kept
+[[gnu::noinline]] void moby_transform_check(uint32_t m, bool keep_rows) {
+    static stepfast::Check check("a moby's transform");
+    uint32_t before[64], old[64];
+    uint32_t* const p = stepfast::wr<uint32_t>(m, 0x100);
+    std::memcpy(before, p, sizeof before);
+    const uint32_t key0 = moby_pose_key(m);
+    moby_transform_core(m, keep_rows);
+    std::memcpy(old, p, sizeof old);
+    const uint32_t key1 = moby_pose_key(m);
+    std::memcpy(p, before, sizeof before);
+    moby_set_pose_key(m, key0);
+    uint32_t rect = 0;
+    const Placed r = moby_transform_ps(m, keep_rows, rect);
+    bool same = true;
+    if (r == Placed::kNo) ++check.other;
+    else {
+        for (uint32_t i = 0; i < 64; ++i)
+            if (i != 0xa0 / 4) same = same && p[i] == old[i];
+        same = same && moby_pose_key(m) == key1 && old[0xa0 / 4] == (r == Placed::kMoved ? rect : before[0xa0 / 4]);
+    }
+    std::memcpy(p, old, sizeof old);
+    moby_set_pose_key(m, key1);
+    check.note(same);
+}
+[[gnu::always_inline]] inline void moby_transform(uint32_t m, bool keep_rows) {
+    const int mode = stepfast::mode();
+    if (mode == 1) {
+        uint32_t rect;
+        const Placed r = moby_transform_ps(m, keep_rows, rect);
+        if (r == Placed::kDone) return;
+        if (r == Placed::kMoved) return moby_grid_move64(m, rect);
+    } else if (mode == 2) {
+        return moby_transform_check(m, keep_rows);
+    }
+    moby_transform_core(m, keep_rows);
+}
+}  // namespace
+// orig: 0x00250df8 (entry; the work is in moby_transform_ps above, or in moby_transform_core)
+void moby_update_transform(uint32_t m) { moby_transform(m, false); }
+// orig: 0x00250f98 — moby_update_transform keeping the rotation rows +0xc0..0xe0 as they are
+void moby_update_transform_kept(uint32_t m) { moby_transform(m, true); }
+#else
 // orig: 0x00250df8 (entry; the work is in moby_transform_core above)
 void moby_update_transform(uint32_t m) { moby_transform_core(m, false); }
 // orig: 0x00250f98 — moby_update_transform keeping the rotation rows +0xc0..0xe0 as they are
 void moby_update_transform_kept(uint32_t m) { moby_transform_core(m, true); }
+#endif
 
 namespace {
 // "in a vehicle/turret" test shared by the map conditions (sub-states 0x11/0x12 or +0x12e4 == 1)
@@ -3305,6 +3425,197 @@ static float dot4y(const Q4& a, const Q4& b) {  // vaddax.y, vmaddaz.y, vmaddw.y
     return vmadd(vmadd(vadd(p.v[1], p.v[0]), 1.0f, p.v[2]), 1.0f, p.v[3]);
 }
 static bool fneg(float f) { uint32_t u; std::memcpy(&u, &f, 4); return (u & 0x80000000u) != 0; }
+#if RAC1_PPCF
+// ---- The masked pose's steps on the scratchpad's words in place (the Wii U's game step: Quartu's class 44 and its like ask for a chain's
+// point several times a frame, each time the whole skeleton posed on the scratchpad: 4 ms a frame there, 2026-12-26) ----
+// The same operations in the same order on plain floats. What the VU's rules would change cannot arise where the operands are the keys'
+// own (a halfword times 2^-15 or 2^-12, an integer) and the weights in weight_plain's range: no denormal operand, no overflow. A float
+// the class's file gives goes through ppcf::daz, and a joint one of whose results has exponent 255 takes the rule-by-rule form above.
+// The scratchpad ends word for word the same.
+namespace masked {
+constexpr uint32_t S = 0x70000000u;
+constexpr uint32_t kJoints = 112;  // (the records of so many end before the frames' copies at +0x2000)
+RAC1_HOT_INLINE float* at(uint32_t a) { return static_cast<float*>(ee_ram_ptr(a)); }
+RAC1_HOT_INLINE uint32_t word(const float* p) {
+    uint32_t u;
+    std::memcpy(&u, p, 4);
+    return u;
+}
+RAC1_HOT_INLINE void put(float* p, uint32_t u) { std::memcpy(p, &u, 4); }
+RAC1_HOT_INLINE float* rec(float* base, uint32_t r) { return base + ((r - S) >> 2); }  // the record at the scratchpad's address r
+// a halfword (the low 16 bits of h) as a float with no integer conversion: signed times 2^-15, unsigned times 2^-12 (<< 3, 1.15), signed
+RAC1_HOT_INLINE float s15(uint32_t h) { return u2f(0x43800000u | ((h ^ 0x8000u) & 0xffffu)) - 257.0f; }
+RAC1_HOT_INLINE float u12(uint32_t h) { return u2f(0x45000000u | (h & 0xffffu)) - 2048.0f; }
+RAC1_HOT_INLINE float s0(uint32_t h) { return u2f(0x4b000000u | ((h ^ 0x8000u) & 0xffffu)) - 8421376.0f; }
+RAC1_HOT_INLINE bool weight_plain(float w) {
+    const float a = __builtin_fabsf(w);
+    return a == 0.0f || (a >= 0x1p-40f && a <= 2.0f);
+}
+// the joints' records before the frames: scales 1, the bind pose's translation twice (its w, the parent's address, then times 0). The
+// bind pose's loop takes four joints a step, past the last one
+static void records(uint32_t n) {
+    float* r = at(S);
+    const float* b = at(S + 0x2000);
+    const uint32_t n4 = (n + 3) & ~3u;
+    for (uint32_t i = 0; i < n4; ++i, r += 16, b += 4) {
+        if (i < n) {
+            r[0] = 1.0f, r[1] = 1.0f, r[2] = 1.0f, r[3] = 0.0f;
+            r[4] = 1.0f, r[5] = 1.0f, r[6] = 1.0f, r[7] = 0.0f;
+        }
+        const uint32_t x = word(b), y = word(b + 1), z = word(b + 2), w = word(b + 3);
+        put(r + 8, x), put(r + 9, y), put(r + 10, z), put(r + 11, w);
+        put(r + 12, x), put(r + 13, y), put(r + 14, z), put(r + 15, w & 0x80000000u);
+    }
+}
+// frame A's and frame B's records (a, b: rotations then translations) into the joints' records, the joints with a rotation and those with a
+// translation each in a list from +0x2000 / +0x2004 through the records' words +0xc / +0x3c
+static void lists(const float* a, int32_t a_rot, int32_t a_pos, const float* b, int32_t b_rot, int32_t b_pos) {
+    float* const base = at(S);
+    float* link = base + 0x800;
+    for (int32_t c = a_rot; c != 0; --c, a += 2) {
+        const uint32_t w0 = word(a), w1 = word(a + 1);
+        if ((w1 >> 31) == 0) continue;
+        const uint32_t j = (w1 >> 16) & 0xffu;
+        float* const r = base + j * 16;
+        put(link, S + j * 64);
+        link = r + 3;
+        put(r + 7, (w1 >> 30) - 1);
+        r[0] = u12(w0), r[1] = u12(w0 >> 16), r[2] = u12(w1), r[3] = 0.0f;
+    }
+    float* plink = base + 0x801;
+    for (int32_t c = a_pos; c != 0; --c, a += 2) {
+        const uint32_t w0 = word(a), w1 = word(a + 1);
+        const uint32_t j = (w1 >> 16) & 0xffu;
+        float* const r = base + j * 16;
+        put(plink, S + j * 64);
+        plink = r + 15;
+        r[8] = s0(w0), r[9] = s0(w0 >> 16), r[10] = s0(w1);
+    }
+    put(plink, 0);
+    for (int32_t c = b_rot; c != 0; --c, b += 2) {
+        const uint32_t w0 = word(b), w1 = word(b + 1);
+        if ((w1 >> 31) == 0) continue;
+        const uint32_t j = (w1 >> 16) & 0xffu;
+        float* const r = base + j * 16;
+        const uint32_t next = word(r + 3);
+        r[4] = u12(w0), r[5] = u12(w0 >> 16), r[6] = u12(w1);
+        put(r + 7, (w1 >> 30) - 1);
+        if (next != 0) continue;
+        put(link, S + j * 64);
+        link = r + 3;
+        put(link, 0);
+    }
+    for (int32_t c = b_pos; c != 0; --c, b += 2) {
+        const uint32_t w0 = word(b), w1 = word(b + 1);
+        const uint32_t j = (w1 >> 16) & 0xffu;
+        float* const r = base + j * 16;
+        const uint32_t next = word(r + 15);
+        r[12] = s0(w0), r[13] = s0(w0 >> 16), r[14] = s0(w1);
+        if (next != 0) continue;
+        put(plink, S + j * 64);
+        plink = r + 15;
+        put(plink, 0);
+    }
+}
+// the listed joints' two frames blended: the rotations into +0x10, the translations into +0x20
+static void blend_lists(float t, float tw) {
+    float* const base = at(S);
+    for (uint32_t a = word(base + 0x800); a != 0;) {
+        float* const r = rec(base, a);
+        r[4] = r[0] * tw + r[4] * t;
+        r[5] = r[1] * tw + r[5] * t;
+        r[6] = r[2] * tw + r[6] * t;
+        a = word(r + 3);
+    }
+    for (uint32_t a = word(base + 0x801); a != 0;) {
+        float* const r = rec(base, a);
+        const float x = ppcf::daz(r[8]) * tw + ppcf::daz(r[12]) * t, y = ppcf::daz(r[9]) * tw + ppcf::daz(r[13]) * t,
+                    z = ppcf::daz(r[10]) * tw + ppcf::daz(r[14]) * t;
+        if (__builtin_expect(ppcf::special3(x, y, z), 0)) {
+            const Q4 p = lq4(a + 0x20), q = lq4(a + 0x30);
+            Q4 o = p;
+            for (int i = 0; i < 3; ++i) o.v[i] = vmadd(vmul(p.v[i], tw), q.v[i], t);
+            sq4(a + 0x20, o);
+        } else {
+            r[8] = x, r[9] = y, r[10] = z;
+        }
+        a = word(r + 15);
+    }
+}
+// the key quaternions of the first `count` joints, two joints a step: the two frames' blended (the shorter way and normalised unless
+// `linear`), or the one frame's
+static void keys2(const float* a, const float* b, int32_t count, bool linear, float t, float tw) {
+    float* r = at(S);
+    for (int32_t c = (count + 1) & ~1; c > 0; --c, a += 2, b += 2, r += 16) {
+        const uint32_t a0 = word(a), a1 = word(a + 1), b0 = word(b), b1 = word(b + 1);
+        const float ax = s15(a0), ay = s15(a0 >> 16), az = s15(a1), aw = s15(a1 >> 16);
+        const float bx = s15(b0), by = s15(b0 >> 16), bz = s15(b1), bw = s15(b1 >> 16);
+        if (linear) {
+            r[0] = ax * tw + bx * t, r[1] = ay * tw + by * t, r[2] = az * tw + bz * t, r[3] = aw * tw + bw * t;
+            continue;
+        }
+        const float d = ((ay * by + ax * bx) + az * bz) + aw * bw;
+        const float s = (std::bit_cast<uint32_t>(d) >> 31) != 0 ? -t : t;  // (b times -1 before its weight: the weight's sign)
+        const float x = ax * tw + bx * s, y = ay * tw + by * s, z = az * tw + bz * s, w = aw * tw + bw * s;
+        const float q = vrsqrt1(((x * x + y * y) + z * z) + w * w);
+        r[0] = x * q, r[1] = y * q, r[2] = z * q, r[3] = w * q;
+    }
+}
+static void keys1(const float* a, int32_t count) {
+    float* r = at(S);
+    for (int32_t c = (count + 1) & ~1; c > 0; --c, a += 2, r += 16) {
+        const uint32_t a0 = word(a), a1 = word(a + 1);
+        r[0] = s15(a0), r[1] = s15(a0 >> 16), r[2] = s15(a1), r[3] = s15(a1 >> 16);
+    }
+}
+// the one frame's rotations and translations
+static void single(const float* a, int32_t a_rot, int32_t a_pos) {
+    float* const base = at(S);
+    for (int32_t c = a_rot; c != 0; --c, a += 2) {
+        const uint32_t w0 = word(a), w1 = word(a + 1);
+        if ((w1 >> 31) == 0) continue;
+        float* const r = base + ((w1 >> 16) & 0xffu) * 16;
+        r[4] = u12(w0), r[5] = u12(w0 >> 16), r[6] = u12(w1);
+        put(r + 7, (w1 >> 30) - 1);
+    }
+    for (int32_t c = a_pos; c != 0; --c, a += 2) {
+        const uint32_t w0 = word(a), w1 = word(a + 1);
+        float* const r = base + ((w1 >> 16) & 0xffu) * 16;
+        r[12] = 0.0f, r[13] = 0.0f, r[14] = 0.0f, r[15] = 1.0f;
+        r[8] = s0(w0), r[9] = s0(w0 >> 16), r[10] = s0(w1);
+    }
+}
+// a joint's record (its quaternion, scale and translation, the parent's record at +0x2c) to its matrix in place; false, nothing
+// written: a result with exponent 255, the rules' form to do it. The quaternion and the scale are the steps' above (no denormal)
+static bool matrix(uint32_t a) {
+    static const float kIdentity[16] = {1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f};
+    float* const r = at(a);
+    const float x = r[0], y = r[1], z = r[2], w = r[3];
+    const float x2 = x + x, y2 = y + y, z2 = z + z;
+    const float a0 = x2 * w, a1 = y2 * w, a2 = z2 * w, b0 = x2 * x, b1 = y2 * x, b2 = z2 * x;
+    const float c1 = y2 * y, c2 = z2 * y, d2 = z2 * z;
+    float m[4][4];
+    m[0][0] = (1.0f - c1) - d2, m[0][1] = b1 - a2, m[0][2] = b2 + a1, m[0][3] = 0.0f;
+    m[1][0] = (0.0f + a2) + b1, m[1][1] = (1.0f - b0) - d2, m[1][2] = c2 - a0, m[1][3] = 0.0f;
+    m[2][0] = (0.0f - a1) + b2, m[2][1] = (0.0f + a0) + c2, m[2][2] = (1.0f - b0) - c1, m[2][3] = 0.0f;
+    if (word(r + 7) != 0) {
+        const float sx = ppcf::daz(r[4]), sy = ppcf::daz(r[5]), sz = ppcf::daz(r[6]);
+        m[0][0] *= sx, m[0][1] *= sx, m[0][2] *= sx;
+        m[1][0] *= sy, m[1][1] *= sy, m[1][2] *= sy;
+        m[2][0] *= sz, m[2][1] *= sz, m[2][2] *= sz;
+    }
+    m[3][0] = 0.0f + ppcf::daz(r[8]), m[3][1] = 0.0f + ppcf::daz(r[9]), m[3][2] = 0.0f + ppcf::daz(r[10]), m[3][3] = 1.0f;
+    const uint32_t par = word(r + 11);
+    const float* const p = par != 0 ? at(par) : kIdentity;
+    float o[4][4];
+    if (!ppcf::rotate<15, false>(o[0], o[0], p, p + 4, p + 8, m[0]) || !ppcf::rotate<15, false>(o[1], o[1], p, p + 4, p + 8, m[1]) ||
+        !ppcf::rotate<15, false>(o[2], o[2], p, p + 4, p + 8, m[2]) || !ppcf::transform<15, false>(o[3], o[3], p, p + 4, p + 8, p + 12, m[3], 1.0f))
+        return false;
+    std::memcpy(r, o, 64);
+    return true;
+}
+}  // namespace masked
+#endif
 }  // namespace
 
 // orig: 0x00254108 — the moby's joint matrices on the scratchpad for the joints flagged in
@@ -3334,9 +3645,20 @@ void moby_pose_matrices_masked(uint32_t m, uint32_t mask) {
     if (blend != 0) spr_dma_to(0x2000 + n * 16 + static_cast<uint32_t>(na) * 16, fb, nb);
     const int32_t na_rot = lh(fa - 6), na_pos = lh(fa - 2), nb_rot = lh(fb - 6), nb_pos = lh(fb - 2);
     const Q4 one{{1.0f, 1.0f, 1.0f, 0.0f}};
+#if !defined(__WIIU__)
     for (uint32_t r = S; r != S + n * 64; r += 0x40) { sq4(r, one); sq4(r + 0x10, one); }
+#endif
     const int32_t d = ((static_cast<int32_t>(lbu(m + 0x51)) - lbu(m + 0x50)) & 0xfffe) + (static_cast<int32_t>(lbu(m + 0x52)) - lbu(m + 0x53));
     const bool linear = d == 0;
+#if RAC1_PPCF
+    const bool in_place = ppcf::on() && n <= masked::kJoints;
+    if (in_place) masked::records(n);
+    else
+#endif
+#if defined(__WIIU__)
+    {
+    for (uint32_t r = S; r != S + n * 64; r += 0x40) { sq4(r, one); sq4(r + 0x10, one); }
+#endif
     uint32_t bs = S + 0x2000, br = S - 0x100;
     int32_t bc = static_cast<int32_t>(n);
     do {
@@ -3351,10 +3673,23 @@ void moby_pose_matrices_masked(uint32_t m, uint32_t mask) {
         }
         bs += 0x40;
     } while (bc > 0);
+#if defined(__WIIU__)
+    }
+#endif
     const float t = lwc1(m + 0x54), tw = vsub(1.0f, t);
     const int32_t count = lbu(mask + 0x7f);
     const Q4 zero4 = {};
     sq4(S + 0x2000, zero4);
+#if RAC1_PPCF
+    if (in_place && blend != 0 && count <= static_cast<int32_t>(masked::kJoints) && masked::weight_plain(t) && masked::weight_plain(tw)) {
+        masked::lists(masked::at(ka + n * 8), na_rot, na_pos, masked::at(kb + n * 8), nb_rot, nb_pos);
+        masked::blend_lists(t, tw);
+        masked::keys2(masked::at(ka), masked::at(kb), count, linear, t, tw);
+    } else if (in_place && blend == 0 && count <= static_cast<int32_t>(masked::kJoints)) {
+        masked::single(masked::at(ka + n * 8), na_rot, na_pos);
+        masked::keys1(masked::at(ka), count);
+    } else
+#endif
     if (blend != 0) {
         // frame A: rotations (records with the top bit set) and translations into linked lists
         uint32_t a = ka + n * 8, tail = S + 0x1ff4;
@@ -3509,6 +3844,12 @@ void moby_pose_matrices_masked(uint32_t m, uint32_t mask) {
         const uint32_t rec = j;
         j += 0x40;
         if (f == 0) continue;
+#if RAC1_PPCF
+        if (masked::matrix(rec)) {
+            if (j == end) break;
+            continue;
+        }
+#endif
         Q4 r0, r1, r2;
         quat_rows(lq4(rec), r0, r1, r2);
         const uint32_t scaled = lwu(rec + 0x1c), par = lwu(rec + 0x2c);
@@ -3825,6 +4166,13 @@ void moby_hit_record_v(uint32_t m, const uint8_t* rec) {
         uint32_t source;
         std::memcpy(&source, rec + 0x10, 4);
         if (!g_race_hooks->hit(m, source)) return;
+    }
+    if (g_hit_hook) {
+        uint32_t kinds;
+        float strength;
+        std::memcpy(&kinds, rec + 0x14, 4);
+        std::memcpy(&strength, rec + 0x1c, 4);
+        if (g_hit_hook(m, kinds, strength)) return;
     }
     const int32_t slot = static_cast<int32_t>(coll_contact_next());
     const uint32_t cur = lbu(m + 0xa4);

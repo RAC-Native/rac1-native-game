@@ -17,6 +17,7 @@
 #include <game/render/mrp_fx.h>
 #include <game/render/mrp_lod.h>
 #include <game/render/render_view.h>
+#include <game/ovl/vendor_tr.h>
 
 namespace rac1 {
 
@@ -417,8 +418,9 @@ void hud_draw() {
     // real run, not in the widened view's effects shadow (mrp_lod_effects_shadow runs this pass first, its packets put back); not on
     // the Vendor's screens, game mode 5, whose 4:3 layout the bolts element is a part of)
     const bool wide = render_view_hud_wide() && mrp_lod_shadow_slot() < 0 && lw(OV(0x0015f5c4)) != 5;
+    const bool behind = g_vendor_private_open && !g_vendor_private;  // enhancement: behind a player's own Vendor (vendor_tr.h)
     for (uint32_t e = OV(0x0017dc50), i = 0; i < 13; ++i, e += 0x90)
-        if (lwu(e + 0x18) != 0) {
+        if (lwu(e + 0x18) != 0 && !behind) {
             // (side 3: the help panel 0x237200, centred - a translated message can be wider than the 4:3 frame: drawn past its
             // sides, gs::Primitive::hud 3)
             const uint8_t side = !wide || hud_race_bar(e) ? 0 : lwu(e + 0x18) == OVF(0x00237200) ? 3 : hud_element_side(e);

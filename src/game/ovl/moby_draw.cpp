@@ -19,11 +19,15 @@
 #include <game/ovl/ovl_common.h>
 #if defined(__WIIU__)
 #include <game/ovl/moby_pass.h>
+#include <game/ovl/step_fast.h>
 #include <game/ovl/vu0_macro.h>
 #include <game/ovl/vu0_regs.h>
 
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <type_traits>
 #include <vector>
 #else
 #include <game/ovl/vu0_macro.h>
@@ -41,6 +45,9 @@ uint32_t g_moby_draw_mscal = 0;
 uint32_t g_moby_draw_lod = 0;
 MobyDrawSkip g_moby_draw_skip = nullptr;
 MobyDrawParts g_moby_draw_parts = {};
+#if defined(__WIIU__)
+MobyDrawUse g_moby_draw_use = {};
+#endif
 
 namespace {
 
@@ -83,13 +90,24 @@ void chain_gs_state(uint32_t& sp) {
 
 #if defined(__WIIU__)
 // orig: (host) the MRP-only pass (moby_pass.h): the moby's parts as the loop builds them, for the observer
-std::vector<MobyDrawPart> g_parts;
-MobyDrawPart g_part;  // the part being built (its MSCAL ends it)
+// (made in their places: a part starts with no matrix, no DIRECT - the two words that say so - and the rest as the place last held
+// it, which the observer reads only where those say it is there)
+std::vector<MobyDrawPart> g_parts(64);  // (its room, grown to the longest list)
+uint32_t g_parts_n = 0;                 // the parts ended
+MobyDrawPart* g_part = g_parts.data();  // the part being built (its MSCAL ends it)
+// orig: (host) the next part's place
+void part_begin(uint32_t n) {
+    if (n == g_parts.size()) g_parts.resize(2 * g_parts.size());
+    g_parts_n = n;
+    g_part = &g_parts[n];
+    g_part->matrix_dest = 0;
+    g_part->gs_qwc = 0;
+}
 // orig: (host) the part's model-to-view upload (VU1 `dest`: the rows v15..v18 as the chain gets them)
 void part_matrix(uint32_t dest, const Vf* rows) {
-    g_part.matrix_dest = static_cast<uint16_t>(dest);
+    g_part->matrix_dest = static_cast<uint16_t>(dest);
     for (int r = 0; r < 4; ++r)
-        for (int i = 0; i < 4; ++i) g_part.matrix[4 * r + i] = f2u(rows[r].v[i]);
+        for (int i = 0; i < 4; ++i) g_part->matrix[4 * r + i] = f2u(rows[r].v[i]);
 }
 // orig: (host) the part's DIRECT (chain_gs_state's packet: the template 0x3f00 carries the DIRECT, 0x3f10 the GIF tag, then `g`)
 void part_gs(const Q128& g) {
@@ -97,18 +115,17 @@ void part_gs(const Q128& g) {
     uint32_t qwc = 0;
     for (const uint32_t c : {static_cast<uint32_t>(t.hi), static_cast<uint32_t>(t.hi >> 32)})
         if (((c >> 24) & 0x7e) == 0x50) qwc = (c & 0xffff) == 0 ? 0x10000 : c & 0xffff;
-    g_part.gs_qwc = qwc < 2 ? qwc : 2;
+    g_part->gs_qwc = qwc < 2 ? qwc : 2;
     const uint64_t q[4] = {gif.lo, gif.hi, g.lo, g.hi};
     for (int i = 0; i < 4; ++i) {
-        g_part.gs[2 * i] = static_cast<uint32_t>(q[i]);
-        g_part.gs[2 * i + 1] = static_cast<uint32_t>(q[i] >> 32);
+        g_part->gs[2 * i] = static_cast<uint32_t>(q[i]);
+        g_part->gs[2 * i + 1] = static_cast<uint32_t>(q[i] >> 32);
     }
 }
 // orig: (host) the part's MSCAL
 void part_end(uint32_t mscal) {
-    g_part.mscal = static_cast<uint16_t>(mscal);
-    g_parts.push_back(g_part);
-    g_part = MobyDrawPart();
+    g_part->mscal = static_cast<uint16_t>(mscal);
+    part_begin(g_parts_n + 1);
 }
 
 #include "moby_draw_fast.inc"
@@ -132,12 +149,56 @@ const bool g_fast_loop = [] {
 #endif
 }();
 
+#if defined(__WIIU__)
+// The MRP-only pass's room (2026-12-21). The real pass here draws the widened view's and the LOD slider's mobys itself
+// (mrp_lod_moby_widen_real: no shadow run), into what the world left of the frame's packet buffer, sized for the game's own 4:3
+// view (1.4 to 1.7 MB, packet_rings.h): where the world fills most of it (Blarg's station towards its window, the ship's landing)
+// the loop stopped at its limit and the mobys after it - the ship, Ratchet, Clank - were not drawn. That pass writes no chain part,
+// only walks their places (the records' words): it walks them in the PC's shadow run's room instead (host_layout.h: unused here,
+// outside what the network compares; a half for each of the two buffers), and a moby takes one NEXT tag of the frame's buffer - the
+// chain itself stays there, a DMA address being under 32 MB -, the rest left to what comes after (the uploads, the drop shadows,
+// the particles, the HUD). RAC1_WIIU_MOBY_ROOM=0: the places in the frame's buffer, as before.
+constexpr uint32_t kMobyRoom = 0x03c00000u, kMobyRoomHalf = 0x00170000u;
+const bool g_moby_room = std::getenv("RAC1_WIIU_MOBY_ROOM") == nullptr || std::atoi(std::getenv("RAC1_WIIU_MOBY_ROOM")) != 0;
+// (2026-12-26) No capacity of the host's ends the pass any more. With the draw distance at its maximum Kerwan's crowded views walked more
+// than the room's 1.4 MB of parts: the pass ended there without a word, and with it every moby that waits for its drop shadow - Ratchet,
+// Clank, the enemies: they are drawn last - was missing while the game went on.
+//  - The room: nothing is ever written in it (`chain` is false), so the places go round when they reach its end.
+//  - The skinning records: past the frame's ring (0x1e000 bytes, ~500 mobys) they go on in a second one, the PC's shadow run's (unused
+//    here); who walks the records takes the next one's place from moby_ring_next (mrp_scene.cpp skip_next).
+//  - The 48 places of the mobys with a drop shadow (0x3000..0x3300): a moby past them is drawn at once, without its shadow (the
+//    original, sized for its own view, leaves the moby out).
+// RAC1_WIIU_MOBY_MORE=0: the pass ends there, as before (counted: moby_pass.cpp's line).
+constexpr uint32_t kMobyRing2 = 0x03f40000u, kMobyRing2End = 0x04000000u;
+const bool g_moby_more = std::getenv("RAC1_WIIU_MOBY_MORE") == nullptr || std::atoi(std::getenv("RAC1_WIIU_MOBY_MORE")) != 0;
+uint32_t g_ring_from = 0;  // the frame's ring's place where the second one takes over (0: not in this pass)
+// orig: (host) the ring full at `t9`: the second one from now on (false: none left)
+bool ring_more(uint32_t& t9) {
+    if (!g_moby_more || t9 >= kMobyRing2) return false;
+    sq(t9, kZero);  // (the frame's ring ended here for whoever walks it without moby_ring_next)
+    g_ring_from = t9;
+    t9 = kMobyRing2;
+    ++g_moby_draw_use.rings;
+    return true;
+}
+
+// orig: (host) RAC1_WIIU_STEP_FAST: the loop with the forms below (moby_draw_loop sets it), and the mobys they left to the loop's code
+bool g_loop_step = false;
+uint32_t g_loop_left = 0;
+#include "moby_draw_step.inc"
+#endif
+
 // The loop, on the flag sink `fl`: the VU0's flags in locals (LocalFlags) or none (NoFlags, moby_draw_fast.inc).
 // orig: 0x002559c0
 template <class FL>
 uint32_t draw_loop(FL& fl, uint32_t a0_in, uint32_t a1_in, int32_t a2_in, uint32_t a3_in) {
     // orig: (host) the MRP-only pass: the parts given to the observer (`mrp`), the mobys' chain parts written or not (`chain`)
     const bool mrp = g_moby_pass_mrp, chain = !mrp || g_moby_pass_mrp_verify;
+    const bool roomy = !chain && g_moby_room;  // (the parts' places in the room: kMobyRoom)
+    const uint32_t room_lo = kMobyRoom + (lwu(OV(0x001611d0)) & 1u) * kMobyRoomHalf;
+    const uint32_t room_hi = room_lo + kMobyRoomHalf - 0x10000u;  // (the original's margin before the end)
+    uint32_t room = room_lo;
+    if (a1_in < kMobyRing2) g_ring_from = 0;
 #else
 }  // namespace
 
@@ -159,7 +220,11 @@ uint32_t moby_draw_loop_tr(uint32_t a0_in, uint32_t a1_in, int32_t a2_in, uint32
     uint64_t t7 = 0;
     const Q128 tmpl = lq(OV(0x00160810));
     const uint32_t sp_hi = lwu(OV(0x001611c8));  // the packet buffer's limit
+#if defined(__WIIU__)
+    uint32_t t9_hi = moby_ring_end(t9) - 0x400;  // (host: the skinning ring's end, below; the second ring's when the records are there)
+#else
     const uint32_t t9_hi = packet_joint_end() - 0x400;  // (host: the skinning ring's end: a record is at most 0x400 bytes; the original never bounded it)
+#endif
     sq(SPR + 0x3f40, tmpl);
     v[11].v[0] = vu0m::add(v[0].v[0], v[0].v[3]);
     v[11].v[1] = vu0m::sub(v[0].v[1], v[0].v[3]);
@@ -240,6 +305,17 @@ uint32_t moby_draw_loop_tr(uint32_t a0_in, uint32_t a1_in, int32_t a2_in, uint32
             v1 += 0x20;
         }
     }
+#if defined(__WIIU__)
+    // (host: moby_draw_step.inc; not with the VU0's flags kept)
+    const bool quick = std::is_same_v<FL, NoFlags> && g_loop_step;
+    bool placed = false;  // (the moby's first two parts' matrices there already)
+    MobyScan scan;
+    MobyBody body;
+    if (quick) {
+        scan.begin(v, s5, s7, ra);
+        if (roomy) body.begin(v);
+    }
+#endif
 
     // The registers the loop carries (named as the original's).
     uint64_t at = 0, v0 = 0, v1 = 0, a0 = 0, a1 = 0, a2 = 0, a3 = 0, t0 = 0, t1 = 0, t2 = 0, t3 = 0, t4 = 0, t5 = 0;
@@ -253,6 +329,7 @@ uint32_t moby_draw_loop_tr(uint32_t a0_in, uint32_t a1_in, int32_t a2_in, uint32
 
 L_255d18:
 #if defined(__WIIU__)
+    if (quick && scan.on) s8 = scan.next(s8 + 0x100) - 0x100;  // (host: past the mobys not drawn)
     v0 = sx(static_cast<uint32_t>(lh(s8 + 0x132) > 0 ? lod_read(s8 + 0x100, lh(s8 + 0x132), 0x7fff) : lh(s8 + 0x132)));  // (the next moby's)
 #else
     v0 = sx(static_cast<uint32_t>(lh(s8 + 0x132)));
@@ -333,9 +410,22 @@ L_255e48:
     g_moby_draw_parts = MobyDrawParts{};  // (host)
     chain_begin = sp;
 #if defined(__WIIU__)
-    if (mrp) {
-        g_parts.clear();
-        g_part = MobyDrawPart();
+    if (mrp) part_begin(0);
+    placed = false;
+    if (quick && body.on && static_cast<int32_t>(sp_hi - sp) >= 0 && t9 < t9_hi && room <= room_hi) {
+        if (body.run(s8, v, t8 ^ 0x400u, static_cast<uint32_t>(a3) + 0x3a00, static_cast<uint32_t>(t1) + SPR + 0x2600)) {
+            s2 = 2, s3 |= 0x14000000u;
+            t8 ^= 0x400;
+            sp = room;
+            s1 = body.s1, s0 = body.s0, t5 = body.t5, t6 = body.t6, t6_hi = body.t6_hi, t7 = body.t7;
+            placed = true;
+            if (body.blend == 0) goto L_2562f8;
+            t2 = ld(s8 + 0x38);
+            if ((t2 & 0xff) >= 0x7f) t2 &= ~0xffull;
+            at = body.at, v1 = body.blend;
+            goto L_two_sets;
+        }
+        ++g_loop_left;
     }
 #endif
     at = sx(static_cast<uint32_t>(lw(static_cast<uint32_t>(a3) + 0x3a00)));
@@ -373,7 +463,20 @@ L_255e48:
     v[15] = vu0m::lqc2(s8 + 0xc0);
     v[16] = vu0m::lqc2(s8 + 0xd0);
     v[17] = vu0m::lqc2(s8 + 0xe0);
+#if defined(__WIIU__)
+    if (__builtin_expect(roomy && t9 >= t9_hi, 0) && ring_more(t9)) t9_hi = kMobyRing2End - 0x400;
+#endif
     if (neg(at) || t9 >= t9_hi) goto L_2566e0;  // the packet buffer full (host: or the skinning ring)
+#if defined(__WIIU__)
+    if (roomy) {
+        if (__builtin_expect(room > room_hi, 0)) {
+            ++g_moby_draw_use.rooms;
+            if (!g_moby_more) goto L_2566e0;
+            room = room_lo;
+        }
+        sp = room;
+    }
+#endif
     // the inverse rotation (negated transpose) for the lights, the model-to-view matrix
     v[12].v[0] = vu0m::sub(v[0].v[0], v[15].v[0]);
     v[13].v[1] = vu0m::sub(v[0].v[1], v[16].v[1]);
@@ -476,6 +579,9 @@ L_255fd0:
     v1 = (static_cast<uint32_t>(t2) >> 16) & 0xff;
     if ((t2 & 0xff) >= 0x7f) t2 &= ~0xffull;  // enhancement: a light set past the scratchpad's 127: set 0 (moby_draw_hand.cpp)
     at = ((t2 & 0xff) << 6) + SPR;
+#if defined(__WIIU__)
+L_two_sets:
+#endif
     if (v1 == 0) {  // one directional light set (+0x38)
         const uint32_t l = static_cast<uint32_t>(at);
         v[1] = vu0m::lqc2(l + 0x2010);
@@ -551,6 +657,9 @@ L_255fd0:
         sw(t8 + 0x54, f2u(v[2].v[1]));
         sw(t8 + 0x64, f2u(v[2].v[2]));
     }
+#if defined(__WIIU__)
+L_2562f8:
+#endif
     // L_2562f8: the point lights reaching the moby, summed into a third direction / colour
     v[1] = vu0m::lqc2(s8);
     v1 = s6_hi;
@@ -639,6 +748,13 @@ L_2564c8:
     // first two parts, VU1 0x129 / 0x28d by turns), the vertex data references, the program call
 #if defined(__WIIU__)
     // (host: the MRP-only pass computes the same positions, the records' words, without writing the chain's: `chain`)
+    if (quick && !chain && t6 == 0 && s1 != s0) {
+        const uint32_t n = (s0 - s1) >> 4;
+        g_moby_draw_parts.group[pg].count = n;
+        body.parts(s1, n, t8, sp, s4, static_cast<uint32_t>(s3) & 0xffff, &v[15], placed);
+        s1 = s0;
+        goto L_parts_done;
+    }
 #endif
     do {
         ++g_moby_draw_parts.group[pg].count;  // (host)
@@ -778,6 +894,9 @@ L_2564c8:
 #endif
         sp += 0x30;
     }
+#if defined(__WIIU__)
+L_parts_done:
+#endif
     sd(t8, 0);
     if (t7 != 0) goto L_256b50;
     t8 += 0x10;
@@ -787,8 +906,20 @@ L_256668: {
     sd(t8 - 8, 0);
     t8 &= 0x2c00;
     n >>= 4;
+#if defined(__WIIU__)
+    if (quick) record_out(t9, SPR + t8, n);
+    else
+#endif
     spr_dma_from(t9, t8, n);
 #if defined(__WIIU__)
+    if (roomy) {  // (the parts' places walked in the room: the moby's range one tag)
+        const bool any = sp != room;
+        g_moby_draw_use.room += sp - room;
+        room = sp;
+        sp = chain_begin + (any ? 0x10u : 0u);
+    }
+    ++g_moby_draw_use.mobys;
+    g_moby_draw_use.records += n << 4;
     if (!chain && sp != chain_begin) {  // (host: the MRP-only pass: the moby's range one NEXT over it)
         sw(chain_begin, 0x20000000u);
         sw(chain_begin + 4, sp);
@@ -796,7 +927,7 @@ L_256668: {
         sw(chain_begin + 0xc, 0);
     }
     if (g_moby_draw_observer != nullptr)  // (host)
-        g_moby_draw_observer(s8, chain_begin, sp, t9, SPR + t8, n, t6_hi, ra < 0 ? 1u : 0u, mrp ? g_parts.data() : nullptr, mrp ? static_cast<uint32_t>(g_parts.size()) : 0u);
+        g_moby_draw_observer(s8, chain_begin, sp, t9, SPR + t8, n, t6_hi, ra < 0 ? 1u : 0u, mrp ? g_parts.data() : nullptr, mrp ? g_parts_n : 0u);
 #else
     if (g_moby_draw_observer != nullptr) g_moby_draw_observer(s8, chain_begin, sp, t9, SPR + t8, n, t6_hi, ra < 0 ? 1u : 0u);  // (host)
 #endif
@@ -893,7 +1024,15 @@ L_2568f0:
     t3v = v[1];
     t3 = qlo(v[1]);
     v0 = lhu(s8 + 0x34);
+#if defined(__WIIU__)
+    if (__builtin_expect(t5 == SPR + 0x3300, 0)) {  // (host: drawn now, without its shadow)
+        ++g_moby_draw_use.no_place;
+        if (roomy && g_moby_more) goto L_256a90;
+        goto L_2566c0;
+    }
+#else
     if (t5 == SPR + 0x3300) goto L_2566c0;  // the deferred list full
+#endif
     sw(static_cast<uint32_t>(t5), s8);
     sh(static_cast<uint32_t>(t5) + 8, static_cast<uint32_t>(t1));
     sh(static_cast<uint32_t>(t5) + 0xa, static_cast<uint32_t>(s3));
@@ -1188,6 +1327,7 @@ L_256b50: {  // the shadow mesh (class +6 / +7 packets): flattened along the lig
 }
 
 #if defined(__WIIU__)
+#include "moby_draw_check.inc"
 }  // namespace
 
 // orig: 0x002559c0 -- the transliteration (the reference: moby_draw_fast.cpp picks it or moby_draw_hand.cpp's form)
@@ -1197,6 +1337,10 @@ uint32_t moby_draw_loop_tr(uint32_t a0_in, uint32_t a1_in, int32_t a2_in, uint32
 }
 
 #if defined(__WIIU__)
+// orig: (host) see moby_draw.h
+uint32_t moby_ring_end(uint32_t ring) { return ring >= kMobyRing2 ? kMobyRing2End : packet_joint_end(); }
+uint32_t moby_ring_next(uint32_t next) { return next == g_ring_from && next != 0 ? kMobyRing2 : next; }
+
 // orig: (host) 0x002559c0 entered on the Wii U (not moby_draw_fast.cpp's): the loop on its flag sink (RAC1_WIIU_FAST_MOBY_LOOP)
 uint32_t moby_draw_loop(uint32_t a0_in, uint32_t a1_in, int32_t a2_in, uint32_t a3_in) {
     if (g_fast_loop) {
@@ -1205,6 +1349,9 @@ uint32_t moby_draw_loop(uint32_t a0_in, uint32_t a1_in, int32_t a2_in, uint32_t 
             said = true;
             std::printf("[moby] the draw loop's VU0 ops without their flags (RAC1_WIIU_FAST_MOBY_LOOP=1)\n");
         }
+        const int step = stepfast::mode();
+        if (step == 2 && g_moby_pass_mrp && !g_moby_pass_mrp_verify && g_moby_room) return moby_draw_loop_check(a0_in, a1_in, a2_in, a3_in);
+        g_loop_step = step != 0;
         NoFlags fl;
         return draw_loop(fl, a0_in, a1_in, a2_in, a3_in);
     }

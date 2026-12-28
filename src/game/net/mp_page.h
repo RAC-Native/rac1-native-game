@@ -20,6 +20,12 @@
 #include <cstdint>
 
 #include <host/host_input.h>
+#if defined(__WIIU__)
+#include <rac/ui/mp.h>
+
+#include <string>
+#include <vector>
+#endif
 
 namespace rac1::mp {
 
@@ -28,6 +34,10 @@ bool page_open();
 // a page of this machine is open (the Multiplayer page, the room's pause or Vendor page): the host lets the mouse go so
 // the page can be clicked (orig_main.cpp: the cursor not captured while true)
 bool page_wants_cursor();
+// the chat's Multiplayer panel has the mouse in the play (given back to the game when it closes), and the mouse itself, 0 .. 1 across
+// and down the window: on the panel, or on the others' screens beside it. true: it was on one of them
+bool page_quick_mouse();
+bool page_mouse(float x, float y, bool down);
 // a multiplayer lobby or game is on here (the lobby neither idle nor ended): with two windows on one PC each reads only the
 // gamepads while focused (orig_main.cpp, RAC1_PADS). Updated at each game frame; any thread may read it
 bool session_active();
@@ -50,6 +60,26 @@ void chat_keys(host_input::HostState& devices, bool may_open);
 void page_overlay_draw();
 // Composite the immutable host panel after the game picture, before screenshots.
 void page_present(int w, int h, int x, int y, int vw, int vh);
+// the menus' mouse while the game chat has a part of the window (mp_screens.h): where the menu is in it, x, y, width and height in parts of
+// the window, and its canvas's (menu_pointer::view). false: where it always is
+bool page_place(float (&view)[4], float& xscale);
+bool screens_beside();
+#if defined(__WIIU__)
+bool page_present_due();  // (whether it has anything to draw)
+// ((2026-12-28)) the chat for the GamePad's screen (ports/wiiu/game/wiiu_pad_chat.cpp), called on the thread that draws: what the game's thread gives the
+// pages' own pane is kept for it too, and what is written there is said by the game's thread at its next frame
+bool page_chat_on();           // a session with a chat is on
+uint32_t page_chat_version();  // another number when there is something new to show
+struct ChatPlayer {
+    std::string name;
+    uint8_t member;
+    int slot;  // (0 .. 3: the colour)
+};
+std::vector<ChatPlayer> page_chat_players();
+std::vector<rac::ui::mp::Message> page_chat_since(uint64_t& said);  // the messages after the `said`th, which is moved past them
+void page_chat_say(std::string text);
+void page_chat_touch(bool there);  // a GamePad with the chat's button on its screen is there: what the hint of how to write says
+#endif
 void mix_menu_audio(int16_t* out, float* hp, int channels, int frames);
 // inside the host's ImGui frame: the page, when open
 void page_draw(bool tests);  // (tests: the debug tools are on, F4 opens it)

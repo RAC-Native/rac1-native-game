@@ -16,7 +16,7 @@
 //
 // State left by mrp_2d_gx2_draw: `cb` bound as colour buffer 0, the shader mode GX2_SHADER_MODE_UNIFORM_REGISTER, blending off, every
 // channel written, the scissor and the viewport the whole buffer, no depth test, no culling. The depth buffer the caller bound
-// stays bound (no test, no writes). A screen copy (GX2CopySurfaceEx) sets the context of `cb` again (the TV's or the GamePad's).
+// stays bound (no test, no writes left on). A screen copy (GX2CopySurfaceEx) sets the context of `cb` again (the TV's or the GamePad's).
 #ifndef RAC1_PORTS_WIIU_MRP_2D_GX2_H
 #define RAC1_PORTS_WIIU_MRP_2D_GX2_H
 
@@ -40,19 +40,30 @@ bool mrp_2d_gx2_ready();
 // blending, 8 the screen-reading primitives (DATE, the frame sampled) without the screen's copy (a black, transparent screen),
 // 16 those primitives not drawn (as gs_draw_gx2.cpp); RAC1_WIIU_2D_LOG=0: no log line - every 300 calls by default: the primitives
 // drawn and left out by reason, the targets, the textures, the screen copies, the CPU's time)
+//
+// `depth` ((2026-12-26)): the depth buffer bound holds this frame's 3D at the screen's size (g_gx2_view's GS depth map): the screen's 2D
+// Z-tested against it as the PC's (mrp_2d_draw's DepthMap), the game's own projected 3D on the GIF path - the shop's hologram's ray, the
+// beams of a few levels - among it. false: that 3D left out, the rest drawn untested, as before. (RAC1_WIIU_2D_DEPTH=0: always false)
 void mrp_2d_gx2_draw(const MrpChainFrame& f, const GX2ColorBuffer* screen, float fb_w, float fb_h, const gs::Viewport& vp, bool targets, size_t from = 0,
-                     size_t to = SIZE_MAX);
+                     size_t to = SIZE_MAX, bool depth = false);
 // ((2026-10-28) RAC1_WIIU_2D_PREBUILD, on by default) the build of the next mrp_2d_gx2_draw into `screen` with these arguments made now
 // (mrp2d::build, CPU work alone: no GPU memory written) - wiiu_gfx.cpp calls it for the TV before it waits for the GPU's frame before, which
 // the build then overlaps; that draw takes it instead of building
 void mrp_2d_gx2_prebuild(const MrpChainFrame& f, const GX2ColorBuffer* screen, float fb_w, float fb_h, const gs::Viewport& vp, size_t from = 0,
-                         size_t to = SIZE_MAX);
+                         size_t to = SIZE_MAX, bool depth = false);
+// ((2026-12-27)) a picture of the host's own over the TV's finished one: the multiplayer's pages, its notices and its chat (mp_page.h's page_present, by
+// way of mrp_2d_draw). None of the game's render targets in it: they, and their scale, stay as the frame's draws left them
+void mrp_2d_gx2_over(const MrpChainFrame& f, float fb_w, float fb_h, const gs::Viewport& vp);
+// the same on the GamePad's colour buffer, the whole of it: an online game's chat (wiiu_pad_chat.h)
+void mrp_2d_gx2_pad(const MrpChainFrame& f, float fb_w, float fb_h);
 // (a prebuild no draw took - the TV's frame not drawn - forgotten: the next frame's draw builds its own)
 void mrp_2d_gx2_prebuild_drop();
 // everything it made freed (its textures, render targets, screen copies, the ring, the shaders): before WHBGfxShutdown; it waits for
 // the GPU first unless `gpu_idle` (the game's end, its last frame waited for: a GX2DrawDone there, the application leaving the
 // foreground, hung the console)
 void mrp_2d_gx2_shutdown(bool gpu_idle = false);
+// the level's three font sheets in their sharp form before the first word is written with them (wiiu_fonts.cpp), for a picture `height` high
+void wiiu_fonts_ahead(int height);
 
 }  // namespace rac1
 

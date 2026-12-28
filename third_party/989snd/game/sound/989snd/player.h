@@ -8,7 +8,6 @@
 #include <span>
 #include <string>
 #include <vector>
-
 #if defined(__WIIU__)
 #include <coreinit/mutex.h>
 #endif
@@ -114,9 +113,10 @@ class Player {
 #if defined(__WIIU__)
   // rac1 (host): Tick without the output (RAC1_IOP_STATE_ONLY, Synth::TickState): the handlers ticked at the same
   // samples, the voices' state between them
-  void TickState(int samples);
+  void TickState(int samples) { TickRuns(nullptr, samples); }
 
  private:
+  void TickRuns(s16Output* stream, int samples);
 #if defined(__WIIU__)
   // rac1 (the Wii U port): wut's std::recursive_mutex locks again as a plain mutex (a deadlock); Cafe OS's own
   // mutex is recursive

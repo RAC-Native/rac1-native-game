@@ -5,6 +5,9 @@
 // then not owed by the game: audio_out_alone_total). With RAC1_IOP_MIRROR=0 the game's thread pushes its IOP's output.
 // The writer stays ~3 game frames ahead of the voices' play position and starts again from there when it falls behind
 // or runs too far ahead. Host code.
+#include "wiiu_on_main.h"
+#include "wiiu_stacks.h"
+#include <game/net/mp_page.h>
 #include <runtime/iop/snd989_iop.h>
 #include <runtime/ipu/movie_hw.h>
 
@@ -40,6 +43,7 @@ std::atomic<bool> g_alone_ok{true};
 std::atomic<bool> g_slowed{false};  // (the game runs fewer vsyncs a second than the voices play: audio_out_set_slowed)
 std::atomic<uint64_t> g_alone_total{0};
 std::atomic<double> g_step_t0_ms{0.0};  // (the game step the game's thread is in: its start, 0 between steps)
+std::atomic<double> g_unheard_ms{0.0};  // (the game's last vsync without sound of its own: audio_out_vsync_unheard)
 uint64_t g_alone_runs = 0;
 uint64_t g_dropped = 0;               // the game's vsyncs run and not played (a backlog past the queue's bound)
 
@@ -120,6 +124,7 @@ int iop_main(int, const char**) {
             }
         }
         if (rac1::snd989_mirror_next(buf, nullptr, 2)) {
+            rac1::mp::mix_menu_audio(buf, nullptr, 2, kFrame);  // (the multiplayer's pages': as audio_out.cpp's)
             write_frame(buf, kFrame);
             last = now_ms();
             did = true;
@@ -155,13 +160,17 @@ int iop_main(int, const char**) {
         const bool movie_open = rac1::movie_hw_is_open();
         // Between steps (a load's host work: step_t0 0) after 34 ms without a vsync - two frames; the voices hold kAhead, 50 ms: at
         // 100 ms they ran dry (the sound stalled right before a load, a landing's); with a movie open still 100 ms
-        const bool stalled = (!movie_open && step_t0 != 0.0 && t - step_t0 > 20.0 && t - last > 20.0) || t - last > (movie_open ? 100.0 : 34.0);
+        const double seen = std::max(last, g_unheard_ms.load(std::memory_order_relaxed));  // (a vsync without sound: the game is not late)
+        const bool stalled = (!movie_open && step_t0 != 0.0 && t - step_t0 > 20.0 && t - seen > 20.0) || t - seen > (movie_open ? 100.0 : 34.0);
         // slowed (Options > Display > Game Speed): not a stall, but every gap filled up to the voices' target: the music and the voices at
         // their own speed
         const bool slowed = g_slowed.load(std::memory_order_relaxed);
-        if (g_alone_ok.load(std::memory_order_relaxed) && last != 0.0 && (stalled || slowed) && lead() < static_cast<uint32_t>(slowed ? kAhead : kFrame + kFrame / 2)) {
+        // (testing) RAC1_IOP_VERIFY: the mirror never alone, so that each of its vsyncs can be compared with the game's IOP's mix
+        static const bool verify = std::getenv("RAC1_IOP_VERIFY") != nullptr;
+        if (g_alone_ok.load(std::memory_order_relaxed) && !verify && last != 0.0 && (stalled || slowed) && lead() < static_cast<uint32_t>(slowed ? kAhead : kFrame + kFrame / 2)) {
             ++run;
             rac1::snd989_mirror_alone(buf, nullptr, 2);
+            rac1::mp::mix_menu_audio(buf, nullptr, 2, kFrame);
             write_frame(buf, kFrame);
             g_alone_total.fetch_add(1, std::memory_order_relaxed);
             continue;
@@ -172,8 +181,15 @@ int iop_main(int, const char**) {
 }
 }  // namespace
 
+static bool start_here();
+// (AX's own thread belongs to the core that starts it: the system's main thread's, whichever thread is the host's)
 bool audio_out_start(int, bool) {  // (stereo s16 alone: the high-precision mix not offered here)
     if (g_on) return true;
+    bool ok = false;
+    wiiu_on_main([](void* p) { *static_cast<bool*>(p) = start_here(); }, &ok);
+    return ok;
+}
+static bool start_here() {
     AXInitParams p{};
     p.renderer = AX_INIT_RENDERER_48KHZ;
     p.pipeline = AX_INIT_PIPELINE_SINGLE;
@@ -221,6 +237,7 @@ bool audio_out_start(int, bool) {  // (stereo s16 alone: the high-precision mix 
         if (OSCreateThread(&g_iop, iop_main, 0, nullptr, g_iop_stack + sizeof g_iop_stack, sizeof g_iop_stack, 10,
                            static_cast<OSThreadAttributes>(OS_THREAD_ATTRIB_AFFINITY_CPU0 << g_iop_core))) {
             OSSetThreadName(&g_iop, "rac1 IOP mirror");
+            wiiu_stack_watch("rac1 IOP mirror", g_iop_stack, sizeof g_iop_stack);
             OSResumeThread(&g_iop);
         } else {
             g_iop_run.store(false);
@@ -245,13 +262,18 @@ void audio_out_set_hp(bool) {}
 void audio_out_set_channels(int) {}
 void audio_out_set_alone(bool ok) { g_alone_ok.store(ok, std::memory_order_relaxed); }
 void audio_out_set_slowed(bool on) { g_slowed.store(on, std::memory_order_relaxed); }
+// orig: (host) the player's Game Speed over 100%: a vsync that makes no sound of its own (its commands go with the next one's)
+void audio_out_vsync_unheard() { g_unheard_ms.store(now_ms(), std::memory_order_relaxed); }
 void audio_out_watch() {}  // (the console's sound is never unplugged)
 void audio_out_step(bool in_step) { g_step_t0_ms.store(in_step ? now_ms() : 0.0, std::memory_order_relaxed); }
 int audio_out_channels() { return 2; }
 uint64_t audio_out_alone_total() { return g_alone_total.load(std::memory_order_relaxed); }
 
+static void stop_here();
 void audio_out_stop() {
-    if (!g_on) return;
+    if (g_on) wiiu_on_main([](void*) { stop_here(); }, nullptr);
+}
+static void stop_here() {
     if (g_iop_run.exchange(false)) {
         int rc = 0;
         OSJoinThread(&g_iop, &rc);

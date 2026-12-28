@@ -77,6 +77,14 @@ class ADSR : Envelope {
   void UpdateSettings();
   ADSRReg m_Reg{0};
   [[nodiscard]] Phase GetPhase() const { return m_Phase; }
+#if defined(__WIIU__)
+  // rac1: `n` samples of Run at once; their levels (the one before each Run) into `run` as stretches of one level (`runs` of them,
+  // at most `n`; null: not wanted). How many samples: `n`, or (`last`) up to the one that stops the voice
+  struct Stretch {
+    s32 level, n;
+  };
+  int RunBlock(int n, bool last, Stretch* run, int* runs);
+#endif
 
   void Reset() {
     m_Phase = Phase::Stopped;
@@ -102,6 +110,11 @@ class Volume : Envelope {
   void Snap();
   [[nodiscard]] u16 Get() const;
   [[nodiscard]] s16 GetCurrent() const;
+#if defined(__WIIU__)
+  // rac1: the level holds until the next Set; `n` samples of Run, the level before each at `v`, `v + 2`, ...
+  [[nodiscard]] bool Still() { return !m_Sweep.EnableSweep.get() && m_SmoothLeft <= 0; }
+  void RunBlock(int n, s32* v);
+#endif
 
   void Reset() {
     m_Sweep.bits = 0;

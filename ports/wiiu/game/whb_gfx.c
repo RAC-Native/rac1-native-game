@@ -6,6 +6,7 @@
 // (GfxHeap*) are still libwut's. Host code.
 #include "whb_gfx_heap.h"
 #include <stdlib.h>
+#include <coreinit/core.h>
 
 #include <gx2/clear.h>
 #include <gx2/context.h>
@@ -157,10 +158,13 @@ GfxInitDepthBuffer(GX2DepthBuffer *db,
    GX2InitDepthBufferRegs(db);
 }
 
+unsigned rac1_whb_gfx_acquired = 0;  // (rac1: how often the buffers were made anew, what they held lost: wiiu_pad_chat.cpp)
+
 static uint32_t
 GfxProcCallbackAcquired(void *context)
 {
    sGfxHasForeground = TRUE;
+   ++rac1_whb_gfx_acquired;
 
    if (!GfxHeapInitMEM1()) {
       WHBLogPrintf("%s: GfxHeapInitMEM1 failed", __FUNCTION__);
@@ -378,8 +382,13 @@ WHBGfxInit()
    }
 
    GX2RSetAllocator(&GfxGX2RAlloc, &GfxGX2RFree);
-   ProcUIRegisterCallback(PROCUI_CALLBACK_ACQUIRE, GfxProcCallbackAcquired, NULL, 100);
-   ProcUIRegisterCallback(PROCUI_CALLBACK_RELEASE, GfxProcCallbackReleased, NULL, 100);
+   if (OSGetCoreId() == 1) {
+      ProcUIRegisterCallback(PROCUI_CALLBACK_ACQUIRE, GfxProcCallbackAcquired, NULL, 100);
+      ProcUIRegisterCallback(PROCUI_CALLBACK_RELEASE, GfxProcCallbackReleased, NULL, 100);
+   } else {  // (rac1, RAC1_WIIU_SWAP=1: GX2 takes its calls from the core it was started on: ProcUI's own thread there makes these)
+      ProcUIRegisterCallbackCore(PROCUI_CALLBACK_ACQUIRE, GfxProcCallbackAcquired, NULL, 100, OSGetCoreId());
+      ProcUIRegisterCallbackCore(PROCUI_CALLBACK_RELEASE, GfxProcCallbackReleased, NULL, 100, OSGetCoreId());
+   }
 
    // Initialise TV context state.
    sTvContextState = GfxHeapAllocMEM2(sizeof(GX2ContextState), GX2_CONTEXT_STATE_ALIGNMENT);
@@ -492,6 +501,16 @@ WHBGfxShutdown()
       GfxHeapFreeMEM2(sCommandBufferPool);
       sCommandBufferPool = NULL;
    }
+}
+
+// (rac1) whether WHBGfxBeginRender would wait now
+int
+WHBGfxSwapHeld()
+{
+   uint32_t swapCount, flipCount;
+   OSTime lastFlip, lastVsync;
+   GX2GetSwapStatus(&swapCount, &flipCount, &lastFlip, &lastVsync);
+   return swapCount - flipCount + 2 > (uint32_t)sBuffering;
 }
 
 void

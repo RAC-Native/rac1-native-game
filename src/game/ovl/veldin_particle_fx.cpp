@@ -18,6 +18,9 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/shared_height_map.h>
 #include <game/ovl/shared_particle_kinds.h>
+#if defined(__WIIU__)
+#include <game/ovl/step_fast.h>
+#endif
 
 namespace rac1 {
 
@@ -227,7 +230,11 @@ void particle_39_update(uint32_t p) {
 
 // Type 0x00: rain streak (+0x10..+0x28) falling under wind (0x160250) and gravity against the ground height map.
 // orig: 0x00268d48
+#if defined(__WIIU__)
+static void particle_00_ee(uint32_t p) {
+#else
 void particle_00_update(uint32_t p) {
+#endif
     const uint32_t s1 = p + 0x30;
     float floor_z = lwc1(s1 + 0xc);
     if (lwc1(p + 0x18) < floor_z) {
@@ -270,6 +277,66 @@ void particle_00_update(uint32_t p) {
     swc1(s1 + 8, fpu_sub(lwc1(s1 + 8), fpu_mul(dt2, u2f(0x411ccccdu))));
     swc1(s1 + 0xc, fpu_add(floor_z, lwc1(OV(0x00160258))));
 }
+#if defined(__WIIU__)
+namespace {
+// orig: (host) an EE CVT.W.S on the console's FPU: the same but for a NaN (whose sums are tested below)
+[[gnu::always_inline]] inline uint32_t whole(float f) {
+    uint32_t n;
+    double d;
+    __asm__("fctiwz %0,%1" : "=f"(d) : "f"(f));
+    __asm__("stfiwx %1,0,%2" : "=m"(n) : "f"(d), "r"(&n));
+    return n;
+}
+// orig: (host) particle_00_update on the record in place, one test of its sums for the PS2's rules; false: nothing written, the form above's
+bool particle_00_ps(uint32_t p) {
+    uint32_t* const r = stepfast::wr(p, 0x40);
+    float* const f = reinterpret_cast<float*>(r);
+    float floor_z = f[15];
+    const float x0 = f[4], y0 = f[5];
+    if (f[6] < floor_z || x0 < 0.0f || y0 < 0.0f || 512.0f < x0 || 512.0f < y0) {
+        free_particle(p);
+        return true;
+    }
+    using stepfast::daz;
+    const float* const wind = stepfast::rd<float>(OV(0x00160250));
+    const float sx = daz(f[12]) + daz(wind[0]), sy = daz(f[13]) + daz(wind[1]), sz = daz(f[14]) + daz(wind[2]);
+    const float hx = daz(f[8]) + sx, hy = daz(f[9]) + sy, hz = daz(f[10]) + sz;
+    const float tx = daz(x0) + sx, ty = daz(y0) + sy, tz = daz(f[6]) + sz;
+    if (!stepfast::plain(((hx - hx) + (hy - hy)) + ((hz - hz) + (tx - tx)) + ((ty - ty) + (tz - tz)))) return false;
+    const bool cell = (r[2] >> 16) != 2u && (whole(f[8]) != whole(hx) || whole(f[9]) != whole(hy));
+    f[8] = hx, f[9] = hy, f[10] = hz;
+    f[4] = tx, f[5] = ty, f[6] = tz;
+    if (cell) {
+        const Vec4 pos{hx, hy, hz, f[11]};
+        const float h0 = ground_height_at(pos), min_h = *stepfast::rd<float>(OV(0x00160260));
+        floor_z = h0 < min_h ? min_h : h0;
+        if (hz < floor_z) {
+            free_particle(p);
+            return true;
+        }
+    }
+    f[14] = fpu_sub(f[14], fpu_mul(*stepfast::rd<float>(0x0015ed70u), u2f(0x411ccccdu)));
+    f[15] = fpu_add(floor_z, *stepfast::rd<float>(OV(0x00160258)));
+    return true;
+}
+stepfast::Check g_particle_00_check("particle_00_update");
+// (the form before; =2: both)
+[[gnu::noinline]] void particle_00_other(uint32_t p) {
+    if (stepfast::mode() != 2) return particle_00_ee(p);
+    stepfast::State s;
+    s.regs = false;
+    s.add(p, 0x40);
+    s.add(OV(0x0016016c), 0x10);
+    s.add(OV(0x001b1880), 0x200);
+    stepfast::compare(g_particle_00_check, s, [&] { particle_00_ee(p); }, [&] {
+        if (!particle_00_ps(p)) ++g_particle_00_check.other, particle_00_ee(p);
+    });
+}
+}  // namespace
+void particle_00_update(uint32_t p) {
+    if (stepfast::mode() != 1 || !particle_00_ps(p)) particle_00_other(p);
+}
+#endif
 
 // Type 0x01: rain splash ring stepping through 9 sprite frames at *0x1b2084 over frame_scale_i(27) frames.
 // orig: 0x00268fe8

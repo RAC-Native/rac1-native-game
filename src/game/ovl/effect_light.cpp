@@ -279,12 +279,18 @@ bool light_nibble_add(uint32_t h, uint32_t i) {
 }
 }  // namespace
 
+#if defined(__WIIU__)
+extern uint32_t g_lit_marks;  // (overlay_entry.cpp's relight_quiet: how often a light marked anything of the world, or let go of it)
+#endif
 // Light `i` handed to what it reaches (its sphere grown by 8): the tfrag chunks (0x20 each from
 // *(0x160fc0)), the mobys' spheres (0x40 each from *(0x160f4c), in 1/1024 units) and the shrubs
 // (0x20 each from *(0x160494)), each taking it in a free light nibble (+0x1e / +0x36) and listed
 // in the slot's 0x400-byte list; the slot's counts: +2 tfrag, +8 / +0xa the mobys, +4 / +6 shrubs.
 // orig: 0x0023ea10
 void light_assign(uint32_t i) {
+#if defined(__WIIU__)
+    ++g_lit_marks;
+#endif
     const uint32_t use = OV(0x001804c0) + i * 0x30;
     uint32_t list = lwu(use + 0xc);
     const uint32_t end = list + 0x400;

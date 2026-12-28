@@ -14,6 +14,7 @@
 bool debug_menu_wanted();
 // whether the debug menu is currently visible on the GamePad screen (default on; R3 toggles between menu and TV mirror)
 bool debug_menu_shown();
+void debug_menu_show(bool on);  // (the button of an online game's chat: wiiu_pad_chat.h)
 // its shader (shaders/debug_text.gsh), font and buffers: after WHBGfxInit; false: not up (the GamePad shows the game as before)
 bool debug_menu_init();
 void debug_menu_shutdown();

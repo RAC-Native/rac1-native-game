@@ -20,8 +20,15 @@
 #if defined(__WIIU__) || defined(RAC1_WIIU_VIEW_PC)
 #include <game/ovl/vu0_macro.h>
 #endif
+#if defined(__WIIU__)
+#include <game/ovl/step_fast.h>
+#endif
 
 namespace rac1 {
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+
+void (*g_particles_observer)(uint32_t list, uint32_t count) = nullptr;  // orig: (host)
+#endif
 
 namespace {
 
@@ -156,7 +163,11 @@ void particle_texture_alloc(uint64_t& t0, uint64_t& t0_hi, uint32_t t1, uint32_t
 }  // namespace
 
 // orig: 0x00267c98
+#if defined(__WIIU__)
+static void particles_draw_vu0() {  // (the form before the console's own, below: particles_draw)
+#else
 void particles_draw() {
+#endif
     mrp_particles_note_begin();
     uint32_t t8 = lwu(OV(0x0016016c));
     int32_t t9 = lw(OV(0x00160174));
@@ -288,6 +299,9 @@ void particles_draw() {
     }
     sh(list, 0);
     const uint32_t end = list;
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    if (g_particles_observer != nullptr) g_particles_observer(SPR, (end - SPR) / 2);  // (host)
+#endif
     uint32_t t6 = SPR;
     t8 = SPR + 0x1000;
     if (t6 == end) return;
@@ -498,4 +512,348 @@ void particles_draw() {
     sw(OV(0x001611c0), ring);
 }
 
+#if defined(__WIIU__)
+// The same draw in the console's own terms (step_fast.h): the records read where they are, not through the scratchpad, whose two last
+// blocks are copied at the end as the original leaves them; plain floats in the thread's mode, one test of all the values read (an exponent
+// of 255 anywhere: nothing written yet, the form above); the packets written through pointers, in the scratchpad's halves as the original
+// writes them, and copied out into cache lines made there.
+namespace {
+
+// orig: (host) what the cull and the packets read once a frame, denormals already zero
+struct DrawK {
+    float cam[3];
+    float rot[3][3];  // (the rows' x, y, z)
+    float proj[4][4];
+    float scr[2];
+    float k25[4], k26[2], k27[2];
+};
+// orig: (host) x 4096 truncated, saturating (the FPU's own conversion saturates as VFTOI12 does)
+[[gnu::always_inline]] inline int32_t to12(float f) {
+    double t;
+    int32_t v;
+    __asm__("fctiwz %0,%1" : "=f"(t) : "f"(f * 4096.0f));
+    __asm__("stfiwx %1,0,%2" : "=m"(v) : "f"(t), "r"(&v));
+    return v;
+}
+// orig: (host) a float's sign bit is set (a negative number or -0)
+[[gnu::always_inline]] inline bool minus(float f) { return f < 0.0f || (f == 0.0f && std::signbit(f)); }
+
+// orig: (host) a streak's cull: its middle's depth (x 4096), or 0 when it is not in the view (no depth drawn is 0: the near end is not below it)
+[[gnu::noinline]] int32_t streak_depth(const DrawK& k, const float* f, float& odd) {
+    using ppcf::daz;
+    const float x = daz(f[4]) - k.cam[0], y = daz(f[5]) - k.cam[1], z = daz(f[6]) - k.cam[2];
+    const float ex = daz(f[8]) - k.cam[0], ey = daz(f[9]) - k.cam[1], ez = daz(f[10]) - k.cam[2];
+    const float aw = __builtin_fabsf(((k.proj[0][3] * x + k.proj[1][3] * y) + k.proj[2][3] * z) + k.proj[3][3]);
+    const float bw = __builtin_fabsf(((k.proj[0][3] * ex + k.proj[1][3] * ey) + k.proj[2][3] * ez) + k.proj[3][3]);
+    const float ax = ((k.proj[0][0] * x + k.proj[1][0] * y) + k.proj[2][0] * z) + k.proj[3][0];
+    const float bx = ((k.proj[0][0] * ex + k.proj[1][0] * ey) + k.proj[2][0] * ez) + k.proj[3][0];
+    odd += (ax - ax) + (bx - bx);
+    if (!(__builtin_fabsf(ax) <= aw && __builtin_fabsf(bx) <= bw)) return 0;
+    const float ay = ((k.proj[0][1] * x + k.proj[1][1] * y) + k.proj[2][1] * z) + k.proj[3][1];
+    const float by = ((k.proj[0][1] * ex + k.proj[1][1] * ey) + k.proj[2][1] * ez) + k.proj[3][1];
+    if (!(__builtin_fabsf(ay) <= aw && __builtin_fabsf(by) <= bw)) return 0;
+    const float az = ((k.proj[0][2] * x + k.proj[1][2] * y) + k.proj[2][2] * z) + k.proj[3][2];
+    const float bz = ((k.proj[0][2] * ex + k.proj[1][2] * ey) + k.proj[2][2] * ez) + k.proj[3][2];
+    if (!(__builtin_fabsf(az) <= aw && __builtin_fabsf(bz) <= bw)) return 0;
+    // (the screen's own edges: both ends past the same one)
+    const float asx = ax * k.scr[0], asy = ay * k.scr[1], bsx = bx * k.scr[0], bsy = by * k.scr[1];
+    if ((asx > aw && bsx > bw) || (-asx > aw && -bsx > bw) || (asy > aw && bsy > bw) || (-asy > aw && -bsy > bw)) return 0;
+    const float h = k.k25[2];
+    const float mx = x * h + ex * h, my = y * h + ey * h, mz = z * h + ez * h;
+    return to12((k.rot[0][2] * mx + k.rot[1][2] * my) + k.rot[2][2] * mz);
+}
+
+// orig: (host) n quadwords, both ends on 16 bytes, into lines that are not read first
+[[gnu::always_inline]] inline void quads_out(uint32_t* d, const uint32_t* s, uint32_t n) {
+    stepfast::lines_new(d, n * 16);
+    uint32_t* o = d - 2;
+    const uint32_t* i = s - 2;
+    __asm__ volatile("mtctr %2\n0:\n\tlfd 0,8(%1)\n\tlfdu 13,16(%1)\n\tstfd 0,8(%0)\n\tstfdu 13,16(%0)\n\tbdnz 0b" : "+b"(o), "+b"(i) : "r"(n) : "ctr", "fr0", "fr13", "memory");
+}
+
+bool particles_draw_ps() {
+    using ppcf::daz;
+    const uint32_t pool = lwu(OV(0x0016016c));
+    const int32_t last = lw(OV(0x00160174)), s3 = lw(OV(0x0016017c));
+    const uint32_t count = static_cast<uint32_t>(last) + 1u, copies = (count + 31u) >> 5;
+    uint32_t ring = lwu(OV(0x001611c0));
+    // (2048 records: the pool's size, and the room of the list at 0x70001000)
+    if (count - 1u >= 2048u || (pool & 0x3fu) != 0 || (ring & 15u) != 0 || !ee_is_valid_addr(pool, copies << 11)) return false;
+    uint32_t* const rec = stepfast::wr(pool, copies << 11);
+    uint32_t* const spr = stepfast::wr(SPR, 0x4000);
+    if ((reinterpret_cast<uintptr_t>(spr) & 31u) != 0) return false;
+    DrawK k;
+    float odd = 0.0f;  // (a NaN once a value with exponent 255 was read)
+    const auto take = [&odd](float v) {
+        const float r = daz(v);
+        odd += r - r;
+        return r;
+    };
+    {
+        const Vf cam = std::bit_cast<Vf>(camera_view().position.value());
+        const Vf k25 = ldv(OV(0x001607e0)), k26 = ldv(OV(0x0016caf0)), k27 = ldv(OV(0x0016cc20)), scr = ldv(OV(0x0016cc00));
+        for (uint32_t i = 0; i < 3; ++i) {
+            const Vf r = ldv(OV(0x00166c80) + 16 * i);
+            k.cam[i] = take(cam.v[i]);
+            for (uint32_t j = 0; j < 3; ++j) k.rot[i][j] = take(r.v[j]);
+        }
+        for (uint32_t i = 0; i < 4; ++i) {
+            const Vf r = ldv(OV(0x00166d40) + 16 * i);
+            k.k25[i] = take(k25.v[i]);
+            for (uint32_t j = 0; j < 4; ++j) k.proj[i][j] = i < 3 ? take(r.v[j]) * 1024.0f : take(r.v[j]);
+        }
+        for (uint32_t i = 0; i < 2; ++i) k.k26[i] = take(k26.v[i]), k.k27[i] = take(k27.v[i]), k.scr[i] = take(scr.v[i]) * 0.9375f;
+    }
+    // phase 1: the records culled, in the pool's order: (records still to come, bucket) of the drawn, (the same, flags) of those no longer
+    alignas(32) uint32_t drawn[2048], hidden[512];
+    uint32_t nd = 0, nh = 0;
+    {
+        const float cx = k.cam[0], cy = k.cam[1], cz = k.cam[2];
+        const float r00 = k.rot[0][0], r01 = k.rot[0][1], r02 = k.rot[0][2], r10 = k.rot[1][0], r11 = k.rot[1][1], r12 = k.rot[1][2];
+        const float r20 = k.rot[2][0], r21 = k.rot[2][1], r22 = k.rot[2][2];
+        const float k25x = k.k25[0], k26x = k.k26[0], k26y = k.k26[1], k27x = k.k27[0], k27y = k.k27[1];
+        const uint32_t* r = rec;
+        const bool ahead = stepfast::asks(8);
+        for (int32_t t9 = last; t9 >= 0; --t9, r += 16) {
+            if (ahead) stepfast::ahead(r + 0x100 / 4);
+            const uint32_t w = r[0];
+            if ((w & 0x8000u) != 0) continue;  // (free)
+            const float* const f = reinterpret_cast<const float*>(r);
+            const uint32_t a9 = (r[2] >> 8) & 0xffu;
+            const int32_t far = min32(static_cast<int32_t>((a9 & 0xf0u) << 13), s3), near = static_cast<int32_t>((a9 & 0xfu) << 10);
+            int32_t z12;
+            bool in;
+            if ((w & 0x200u) == 0) {
+                const float x = daz(f[4]) - cx, y = daz(f[5]) - cy, z = daz(f[6]) - cz;
+                const float sx = k25x * daz(f[3]);
+                const float vx = (r00 * x + r10 * y) + r20 * z, vy = (r01 * x + r11 * y) + r21 * z, vz = (r02 * x + r12 * y) + r22 * z;
+                const float ax = k26x * vz - (__builtin_fabsf(vx) - k27x * sx), ay = k26y * vz - (__builtin_fabsf(vy) - k27y * sx);
+                odd += ax - ax;
+                z12 = to12(vz);
+                in = z12 > near && z12 < far && !minus(ax) && !minus(ay) && ((w & 0x100u) == 0 || static_cast<int64_t>(z12) - to12(sx) >= 0x100);
+            } else {
+                if ((w & 0x100u) != 0) odd += f[7] - f[7];  // (the width, below)
+                z12 = streak_depth(k, f, odd);
+                in = z12 > near && z12 < far;
+            }
+            if (in) drawn[nd++] = static_cast<uint32_t>(t9) | static_cast<uint32_t>(min32(z12 >> 10, 0x3ff)) << 16;
+            else if ((w & 0x2000u) != 0 && nh < 512) hidden[nh++] = static_cast<uint32_t>(t9) | ((w >> 8) & 0x5fu) << 16;
+        }
+    }
+    if (__builtin_isunordered(odd, odd)) return false;
+    mrp_particles_note_begin();
+    // the scratchpad as the original has it here: the last block of 32 records of each parity, the buckets, the lists
+    for (uint32_t c = copies > 2 ? copies - 2 : 0; c < copies; ++c) quads_out(spr + (c & 1) * 0x200, rec + c * 0x200, 0x80);
+    uint32_t* const buckets = spr + 0x3000 / 4;
+    stepfast::lines_new(buckets, 0x800);
+    {
+        uint16_t* const b = reinterpret_cast<uint16_t*>(buckets);
+        uint32_t* const nodes = spr + 0x1000 / 4;
+        for (uint32_t i = 0; i < nd; ++i) {
+            uint16_t& head = b[(drawn[i] >> 16) ^ 1u];
+            nodes[i] = (drawn[i] & 0xffffu) | static_cast<uint32_t>(head) << 16;
+            head = static_cast<uint16_t>(0x1000u + 4 * i);
+        }
+    }
+    // phase 2: the flags cleared, the buckets far to near into a list of indices
+    for (uint32_t i = 0; i < nh; ++i) {
+        spr[0x3800 / 4 + i] = hidden[i];
+        reinterpret_cast<uint8_t*>(rec + 16 * (static_cast<uint32_t>(last) - (hidden[i] & 0xffffu)))[1 ^ 3] = static_cast<uint8_t>(hidden[i] >> 16);
+    }
+    uint16_t* const list = reinterpret_cast<uint16_t*>(spr);
+    uint32_t n = 0;
+    const auto walk = [&](uint32_t head) {
+        do {
+            const uint32_t node = spr[head >> 2];
+            list[n++ ^ 1u] = static_cast<uint16_t>(static_cast<uint32_t>(last) - (node & 0xffffu));
+            head = node >> 16;
+        } while (head != 0);
+    };
+    for (uint32_t b = 0x200; b-- != 0;) {
+        const uint32_t two = buckets[b];
+        if (two == 0) continue;
+        if ((two >> 16) != 0) walk(two >> 16);
+        if ((two & 0xffffu) != 0 && b != 0) walk(two & 0xffffu);  // (bucket 0 is read but not drawn)
+    }
+    list[n ^ 1u] = 0;
+    if (&g_particles_observer != nullptr && g_particles_observer != nullptr) g_particles_observer(SPR, n);
+    if (n == 0) return true;
+    // phase 3: the packets, 0x800-byte chunks through the scratchpad to the packet buffer
+    uint32_t s1 = lwu(OV(0x0015f418)), s0 = lwu(0x0015ee74);
+    uint32_t s2 = OV(0x0016cd80) + (s1 << 4);
+    const uint32_t vf17 = OV(0x001607a0), vf18 = OV(0x001607b0), vf19 = OV(0x001607c0);
+    const uint64_t vf20_lo = ld(OV(0x001607d0)), vf20_hi = ld(OV(0x001607d8));
+    spr_dma_to(0x3000, OV(0x001b1a80), 0x40);  // the TEX0 of the particle textures
+    spr_dma_to(0x3400, OV(0x00166880), 0x40);  // the sine table
+    // the chunk of the VU1 program (REF to it), its constants (the view, the screen) and its tags (as above)
+    uint32_t t8 = SPR + 0x1000;
+    sd(t8, 0);
+    sd(t8 + 8, 0);
+    sw(t8 + 4, 0x00101080);
+    sw(t8, 0x30000000);
+    ring += 0x10;
+    sh(t8, lwu(0x00101070));
+    t8 += 0x10;
+    lq_sq(t8, OV(0x00160780));
+    lq_sq(t8 + 0x70, OV(0x00160790));
+    lq_sq(t8 + 0x50, OV(0x0016cc50));
+    lq_sq(t8 + 0x60, OV(0x0016cbe0));
+    for (uint32_t r = 0; r < 4; ++r) {
+        Vf m = ldv(OV(0x00166cc0) + 0x10 * r);
+        if (r < 3)
+            for (float& f : m.v) f = vmul(f, 1024.0f);
+        stv(t8 + 0x10 + 0x10 * r, m);
+    }
+    ring += 0x80;
+    quads_out(stepfast::wr(ring - 0x90, 0x90), spr + 0x1000 / 4, 9);
+    uint32_t* half = spr + 0x1800 / 4;  // the half being filled, and where in it
+    uint32_t* o = half + 4;
+    ring += 0x10;
+    const auto quad = [](uint32_t* d, const uint32_t* s) { d[0] = s[0], d[1] = s[1], d[2] = s[2], d[3] = s[3]; };
+    const uint32_t *const q17 = stepfast::rd(vf17), *const q18 = stepfast::rd(vf18), *const q19 = stepfast::rd(vf19);
+    const auto flush = [&] {  // the chunk out, the other half next
+        const uint32_t used = static_cast<uint32_t>(o - half) * 4;
+        quads_out(stepfast::wr(ring - used, used), half, used >> 4);
+        half = spr + (half == spr + 0x1000 / 4 ? 0x1800 : 0x1000) / 4;
+        o = half;
+    };
+    const uint32_t* const tex0 = spr + 0x3000 / 4;
+    const float* const sines = reinterpret_cast<const float*>(spr + 0x3400 / 4);
+    const uint32_t limit = lwu(OV(0x0015f5f8));
+    const float cx = k.cam[0], cy = k.cam[1], cz = k.cam[2], r02 = k.rot[0][2], r12 = k.rot[1][2], r22 = k.rot[2][2];
+    const float k25x = k.k25[0], k25y = k.k25[2], k25z = k.k25[2], k25w = k.k25[3];
+    (void)k25y;
+    const bool noted = g_ambient_particles > 0;
+    uint32_t verts = 0;
+    for (uint32_t i = 0; i < n; ++i) {
+        if (static_cast<int32_t>(limit - ring) < 0x6000) break;  // (host: a particle less when the buffer is nearly full, never a write past its end)
+        stepfast::ahead(rec + 16 * list[(i + 3) ^ 1u]);  // (past the list's end: some record)
+        uint32_t* const r = rec + 16 * list[i ^ 1u];
+        const float* const f = reinterpret_cast<const float*>(r);
+        const uint32_t w = r[0], rgba = r[1], r2 = r[2];
+        const float x = daz(f[4]) - cx, y = daz(f[5]) - cy, z = daz(f[6]) - cz;
+        float* const of = reinterpret_cast<float*>(o);
+        of[0] = x, of[1] = y, of[2] = z;
+        if ((w & 0x2000u) == 0) reinterpret_cast<uint8_t*>(r)[1 ^ 3] = static_cast<uint8_t>((w >> 8) | 0x20u);
+        // the fade by the depth range: min((far - z) >> 4, z - near, 0x1000)
+        const auto fade = [s3, r2](int32_t z12) {
+            const uint32_t a9 = (r2 >> 8) & 0xffu;
+            const int32_t near = static_cast<int32_t>((a9 & 0xfu) << 10), far = min32(static_cast<int32_t>((a9 & 0xf0u) << 13), s3);
+            const int32_t v = min32(static_cast<int32_t>(static_cast<uint32_t>(far - z12) >> 4), static_cast<int32_t>(static_cast<uint32_t>(z12) - static_cast<uint32_t>(near)));
+            return static_cast<uint32_t>(min32(v, 0x1000));
+        };
+        const auto texture = [&](uint32_t* d) {  // the texture's TEX0 at d, given its place first when it has none; its second half
+            const uint32_t tex = (w >> 16) & 0xffu;
+            uint64_t hi = 0;
+            if (__builtin_expect(static_cast<int32_t>(tex0[2 * tex + 1]) >= 0, 0)) {
+                const uint32_t t1 = (tex << 3) + SPR;
+                uint64_t t0 = ld(t1 + 0x3000);
+                particle_texture_alloc(t0, hi, t1, s0, s1, s2, vf20_lo, vf20_hi);
+            }
+            d[0] = tex0[2 * tex], d[1] = tex0[2 * tex + 1];
+            if (__builtin_expect(noted, 0)) mrp_particles_note_tex(tex, static_cast<uint64_t>(d[1]) << 32 | d[0]);
+            return hi;
+        };
+        uint32_t step = 0x40, nverts = 4;
+        const uint32_t shape = w & 0x300u;
+        if (shape < 0x200u) {  // a sprite: its size and angle by the depth, or as they are
+            const uint32_t ang = r2 & 0xffu;
+            const float vz = (r02 * x + r12 * y) + r22 * z;
+            const float sn = daz(sines[ang]), cs = daz(sines[(ang + 0xc0u) & 0xffu]);
+            float q;
+            if (shape == 0) {
+                const float s = daz(f[3]) * k25w, t = vz + k25z;
+                q = __builtin_expect(t == 0.0f, 0) ? vdiv(s, t) : s / t;
+            } else {
+                q = daz(f[3]) * k25x;
+            }
+            const uint32_t a = fade(to12(vz)) * (rgba >> 24);
+            o[3] = shape >> 8;
+            o[4] = rgba & 0xffu, o[5] = (rgba >> 8) & 0xffu, o[6] = (rgba >> 16) & 0xffu, o[7] = a >> 12;
+            of[8] = sn * q, of[9] = cs * q;
+            o[10] = w >> 24, o[11] = 0;
+            const uint64_t hi = texture(o + 12);
+            o[14] = static_cast<uint32_t>(hi), o[15] = static_cast<uint32_t>(hi >> 32);
+        } else {
+            const uint32_t rgba2 = r[3];
+            const float ex = daz(f[8]) - cx, ey = daz(f[9]) - cy, ez = daz(f[10]) - cz;
+            if (shape == 0x200u) {  // a line, untextured: the two ends and their colours
+                o[3] = 0xffffffffu;
+                o[4] = rgba & 0xffu, o[5] = (rgba >> 8) & 0xffu, o[6] = (rgba >> 16) & 0xffu, o[7] = rgba >> 24;
+                of[8] = ex, of[9] = ey, of[10] = ez, o[11] = 0;
+                o[12] = rgba2 & 0xffu, o[13] = (rgba2 >> 8) & 0xffu, o[14] = (rgba2 >> 16) & 0xffu, o[15] = rgba2 >> 24;
+            } else {  // a streak: the ends, the width across the view (dir x middle) / |dir x middle|
+                const float mx = x * k25z + ex * k25z, my = y * k25z + ey * k25z, mz = z * k25z + ez * k25z;
+                const float dx = ex - x, dy = ey - y, dz = ez - z;
+                const float c0 = dy * mz - my * dz, c1 = dz * mx - mz * dx, c2 = dx * my - mx * dy;
+                const float l2 = (c0 * c0 + c1 * c1) + c2 * c2;
+                const float width = daz(f[7]);
+                const float q = __builtin_expect(l2 > 0.0f, 1) ? width / ppcf::sqrt_pos<false>(l2) : vrsqrt(f[7], l2);
+                const uint32_t a = fade(to12((r02 * mx + r12 * my) + r22 * mz));
+                o[3] = 0xfffffffeu;
+                of[4] = ex, of[5] = ey, of[6] = ez, o[7] = r[11];
+                of[8] = c0 * q, of[9] = c1 * q, of[10] = c2 * q, o[11] = 0;
+                o[12] = rgba & 0xffu, o[13] = (rgba >> 8) & 0xffu, o[14] = (rgba >> 16) & 0xffu, o[15] = a * (rgba >> 24) >> 12;
+                o[16] = rgba2 & 0xffu, o[17] = (rgba2 >> 8) & 0xffu, o[18] = (rgba2 >> 16) & 0xffu, o[19] = a * (rgba2 >> 24) >> 12;
+                (void)texture(o + 20);
+                o[22] = w >> 24, o[23] = 0;
+                step = 0x60;
+                nverts = 6;
+            }
+        }
+        const uint32_t at = static_cast<uint32_t>(o - half) * 4;
+        ring += step;
+        o += step / 4;
+        verts += nverts;
+        if (at < 0x700u) continue;
+        // the chunk full: MSCALF at its end, its CNT tag + UNPACK and the vertex count in front
+        quad(o, q18);
+        o += 4;
+        ring += 0x10;
+        const uint32_t used = static_cast<uint32_t>(o - half) >> 2;
+        half[0] = (q17[0] & 0xffff0000u) | (used - 1), half[1] = q17[1], half[2] = q17[2], half[3] = (q17[3] & 0xff00ffffu) | ((used - 2) & 0xffu) << 16;
+        half[15] = verts;
+        verts = 0;
+        flush();
+        o += 4;
+        ring += 0x10;
+    }
+    if (verts != 0) {
+        const uint32_t used = static_cast<uint32_t>(o - half) >> 2;
+        quad(o, q18);
+        half[15] = verts;
+        half[0] = (q17[0] & 0xffff0000u) | used, half[1] = q17[1], half[2] = q17[2], half[3] = (q17[3] & 0xff00ffffu) | ((used - 1) & 0xffu) << 16;
+        o += 8;
+        ring += 0x20;
+    }
+    quad(o - 4, q19);
+    flush();
+    sw(0x0015ee74, s0);
+    sw(OV(0x0015f418), s1);
+    sw(OV(0x001611c0), ring);
+    return true;
+}
+stepfast::Check g_draw_check("particles_draw");
+}  // namespace
+
+// orig: 0x00267c98
+void particles_draw() {
+    const int mode = stepfast::mode();
+    if (mode == 1) {
+        if (!particles_draw_ps()) particles_draw_vu0();
+        return;
+    }
+    if (mode == 0) return particles_draw_vu0();
+    stepfast::State s;
+    s.regs = false;
+    const uint32_t pool = lwu(OV(0x0016016c)), ring = lwu(OV(0x001611c0)), count = lwu(OV(0x00160174)) + 1u;
+    if (count == 0 || count > 2048u) return particles_draw_vu0();
+    s.add(SPR, 0x4000);
+    s.add(pool, count << 6);
+    s.add(ring, std::min(count * 0x70u + 0x400u, std::max(lwu(OV(0x0015f5f8)) - ring, 0x100u)));
+    s.add(0x0015ee74, 4), s.add(OV(0x0015f418), 4), s.add(OV(0x001611c0), 4);
+    s.add(OV(0x0016cd80) + (lwu(OV(0x0015f418)) << 4), 0x400);
+    stepfast::compare(g_draw_check, s, [] { particles_draw_vu0(); }, [] { if (!particles_draw_ps()) ++g_draw_check.other, particles_draw_vu0(); });
+}
+#endif
 }  // namespace rac1

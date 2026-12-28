@@ -214,6 +214,12 @@ When the main menu opens on the title screen, the game checks in the background 
 says so there (it downloads nothing; this is new and still a work in progress). That is one anonymous request to GitHub's
 API, no telemetry; Main menu > Updates > Update Check turns it off. See [The update check](docs/settings.md#the-update-check).
 
+## If the game crashes
+
+A window says so and gives the path of a report: a text file in the `crash-reports` folder beside your saves. Attach it to an
+[issue](https://github.com/RAC-Native/rac1-native-game/issues) and say what you were doing. It holds the versions, your graphics
+card and driver, the level and where in the code the game stopped; your user name is taken out, and nothing is ever sent.
+
 ## Documentation
 
 For players:

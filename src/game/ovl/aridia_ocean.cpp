@@ -18,10 +18,17 @@
 #include <game/ovl/shadows.h>
 #include <game/ovl/variants_l2.h>
 #include <game/ovl/vu0_local.h>
+#if defined(__WIIU__)
+#include <game/render/mrp_chain.h>
+#endif
 #include <game/render/mrp_fx.h>
 #include <game/camera/cameras.h>
 
 namespace rac1 {
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+
+void (*g_texture_blend_observer)(uint32_t dst, uint32_t idx0, uint32_t clut, uint32_t idx1, uint32_t count, float blend) = nullptr;  // orig: (host)
+#endif
 
 namespace {
 
@@ -657,6 +664,12 @@ void ari_class1208_update_l2(uint32_t m) {
 // orig: L2:0x0024fca0 L3:0x0023c428 L5:0x00277b20 L7:0x002762e0 L8:0x00257d40 L9:0x0026d240 L14:0x00255ce0
 void ari_ocean_tex_upload_l2(uint32_t dst, uint32_t idx0, uint32_t clut0, uint32_t idx1, uint32_t, uint32_t count,
                              float blend) {
+#if defined(__WIIU__)
+    mrp_chain_wait_captured();  // (one texture for both chains, not two in turn as the packets: the host's copy of the last one read first)
+#endif
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    if (g_texture_blend_observer != nullptr) g_texture_blend_observer(dst, idx0, clut0, idx1, count, blend);  // (host)
+#endif
     if (vu0::running()) vu0::drain();
     vu0l::Vu u;
     u.load();

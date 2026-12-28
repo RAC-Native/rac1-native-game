@@ -6,6 +6,10 @@
 #include <game/ovl/ovl_reloc.h>
 
 namespace rac1 {
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+
+void (*g_sparkles_observer)() = nullptr;  // orig: (host)
+#endif
 
 namespace {
 // orig: (helper) a 32-bit result sign-extended into a 64-bit register
@@ -84,6 +88,9 @@ void sparkles_draw() {
         sw(OV(0x001611c0), lwu(OV(0x001611c0)) + 0x80);
     }
     sub_002a0ba8(0x42, 0x8000000044ull);
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    if (g_sparkles_observer != nullptr) g_sparkles_observer();  // (host)
+#endif
 }
 
 }  // namespace rac1

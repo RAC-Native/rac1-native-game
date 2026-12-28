@@ -206,4 +206,55 @@ u16 Volume::Get() const {
 s16 Volume::GetCurrent() const {
   return static_cast<s16>(m_Level);
 }
+#if defined(__WIIU__)
+
+int ADSR::RunBlock(int n, bool last, Stretch* run, int* runs) {
+  int i = 0, k = 0;
+  while (i < n) {
+    const s32 level = m_Level;
+    int q = n - i;  // the samples at this level
+    const bool stopped = m_Phase == Phase::Stopped;
+    if (!stopped) {
+      // Step's, for the level as it is: the counter's step, and so the Runs that leave the level alone
+      const s32 shift = m_Shift - 11;
+      u32 step = shift > 0 ? 0x800000u >> shift : 0x800000u;
+      if (m_Exp && !m_Decrease && level > 0x6000)
+        step >>= 2;
+      const bool sustain = m_Phase == Phase::Sustain;
+      // (an end of its phase already there: seen by the next Run whatever the counter does)
+      const bool end = !sustain && (m_Decrease ? level <= m_Target : level >= m_Target);
+      const u32 still = end ? 0 : step == 0 ? 0x7fffffffu : (0x7fffffu - m_Counter) / step;
+      if (still >= static_cast<u32>(q)) {
+        m_Counter += static_cast<u32>(q) * step;
+      } else if (sustain && !m_Decrease && level == INT16_MAX) {  // (it can only stay: the counter alone goes round)
+        const u32 round = (0x800000u + step - 1) / step;
+        m_Counter = (static_cast<u32>(q) - still - 1) % round * step;
+      } else {
+        m_Counter += still * step;
+        Run();
+        q = static_cast<int>(still) + 1;
+      }
+    }
+    if (run != nullptr) {
+      if (k > 0 && run[k - 1].level == level)
+        run[k - 1].n += q;
+      else
+        run[k++] = {level, q};
+    }
+    i += q;
+    if (last && !stopped && m_Phase == Phase::Stopped)
+      break;
+  }
+  if (runs != nullptr)
+    *runs = k;
+  return i;
+}
+
+void Volume::RunBlock(int n, s32* v) {
+  for (int i = 0; i < n; i++) {
+    v[2 * i] = static_cast<s16>(m_Level);
+    Run();
+  }
+}
+#endif
 }  // namespace snd

@@ -3,11 +3,14 @@
 #include <game/render/mrp_moby_renderer.h>
 #if defined(__WIIU__)
 #include "mrp_moby_backend.inc"
+#include <game/render/mrp_waves.h>
 #include <game/enhance/session.h>
 #include <io/asset_paths.h>
 #include <game/render/gl_draws.h>
+#include <game/render/mrp_lod.h>
 #include <game/render/vec_room.h>
 #else
+#include <game/render/mrp_waves.h>
 #include <game/enhance/session.h>
 #include <io/asset_paths.h>
 #include <game/render/gl_draws.h>
@@ -50,6 +53,9 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
+#ifdef RAC1_HAS_NATIVE_WORLD
+#include <native/world_adapter.h>
+#endif
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -59,8 +65,14 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#if defined(__WIIU__)
+#include <fstream>
+#endif
 #include <map>
 #include <mutex>
+#if defined(__WIIU__)
+#include <numeric>
+#endif
 #include <memory>
 #include <string>
 #include <set>
@@ -74,6 +86,11 @@ namespace rac1 {
 // lighting without its sun, the drop shadows drawn -, and the occlusion's mobys' marking taken up again after them (OpenGL)
 extern int g_lighting_original;
 void mrp_lighting_ao_moby_restart();
+#if defined(__WIIU__)
+namespace mp {
+int players_hero_mobys(uint32_t* out);  // (players.cpp's, declared here)
+}
+#endif
 
 int g_mrp_moby_projection = 0;
 bool g_mrp_moby_keep_scissor = false;
@@ -194,6 +211,12 @@ struct Run {
 #if !defined(__WIIU__)  // (the Wii U: no fur yet)
     std::array<uint32_t, rac::fur::kLengthClasses> fur_first{}, fur_count{};  // its furred triangles again by length class, for the shells (fur.h; 0: none)
 #endif
+#if defined(__WIIU__)
+    // (RAC1_WIIU_MOBY_CTX, build_ctx) its second form: mrpm::CtxDraw's first; its vertices' layer (-1: the texture in force before the class's
+    // first switch, not known then)
+    uint32_t ctx_first = 0;
+    int32_t ctx_layer = -1;
+#endif
 };
 
 struct PacketGpu {
@@ -205,11 +228,34 @@ struct PacketGpu {
     int last_prim = -1;      // the packet's last texture switch (the GS's TEX0 after it: the next packets' until they switch)
 };
 
+#if defined(__WIIU__)
+using ClassAsset = std::shared_ptr<const mrp::MobyClass>;  // (the level's file itself: a class built from it copied it whole)
+struct ClassGpu {
+    ClassAsset asset;
+    bool file_alone = false;  // (made from its file alone, nothing of the class in memory: the same whatever its header holds)
+    size_t made = 0;          // (its vertices, of both forms: what is left of it in the level's when it is dropped)
+#else
 struct ClassGpu {
     std::unique_ptr<mrp::MobyClass> asset;
+#endif
     std::vector<PacketGpu> packets;  // as the class's packet table (lod 2: empty)
     bool from_memory_prims = false;
     uint32_t vdata_ptr = 0;  // the class's first packet's vertex data in EE memory when built
+#if defined(__WIIU__)
+    int32_t ctx_mesh[2] = {-1, -1};  // (RAC1_WIIU_MOBY_CTX) its LODs' second form in Level::ctx_meshes (-1: none)
+    // ((2026-12-26) RAC1_WIIU_MOBY_STEPS) what drawing a moby by a mesh's steps (mrpm::CtxStep) asks of its class: per LOD the packets the mesh is
+    // made of, whether its steps are of packets with the sub-mesh colour (2), without (1) or both, whether one comes before its first texture,
+    // the texture it leaves in force (null: the one before it); and the shadow mesh's packets, the texture they leave
+    struct Steps {
+        uint32_t first_packet = 0, packets = 0;  // (0 packets: not drawn so)
+        uint8_t kinds = 0;
+        bool before = false;
+        const PrimInfo* leaves = nullptr;
+    } ctx_steps[2];
+    uint32_t shadow_packets = 0;
+    const PrimInfo* shadow_leaves = nullptr;
+    uint32_t pose_from = 0;  // (RAC1_WIIU_POSE_HERE) its mobys' matrices not made at their poses before this frame (PoseHere::frame): they were not drawn with them
+#endif
 };
 
 // ---- level state -------------------------------------------------------------------------------
@@ -219,6 +265,9 @@ struct Bucket {
     GLuint tex = 0;
     vk::GpuImage vk_tex{};
     std::vector<int> textures;  // the level texture of each layer
+#if defined(__WIIU__)
+    std::vector<std::shared_ptr<const skins::Texture>> skins;  // (a skins' array's: each layer's image, kept for bucket_texels)
+#endif
 };
 
 struct Level {
@@ -236,13 +285,21 @@ struct Level {
     // the skins' textures (skins.h): (skin slot << 32 | level texture) -> its bucket and layer, in buckets of their own after
     // the level's (made at the load for every skin found: a player's hero draws its skin's in place of the level's)
     std::unordered_map<uint64_t, std::pair<int, int>> skin_tex;
+#if defined(__WIIU__)
+    std::vector<ClassAsset> armor;  // armor/<k>_<s>.mrpm (the hero's classes, matched by vertex data)
+#else
     std::vector<std::unique_ptr<mrp::MobyClass>> armor;  // armor/<k>_<s>.mrpm (the hero's classes, matched by vertex data)
+#endif
     std::vector<int> armor_k, armor_s;                   // their armor file k, class s
     size_t level_textures = 0;  // the level's moby textures (textures.mrpt); the armors' after them, 2 per file
     int armor_base = 0;
     int armor_file = -1;        // the armor file whose classes the hero has (the last matched)
     int build_armor_file = -1;  // the class being built's
+#if defined(__WIIU__)
+    std::map<int, ClassAsset> files;  // o_class -> asset
+#else
     std::map<int, std::unique_ptr<mrp::MobyClass>> files;  // o_class -> asset (not yet on the GPU)
+#endif
     // the free hoverboard's class (g_mrp_guest_class): its asset, its textures renumbered into this level's (after the
     // armors'), its GPU data built at its first draw (again after the level's vertex data is dropped)
     std::unique_ptr<mrp::MobyClass> guest;
@@ -250,7 +307,11 @@ struct Level {
     int guest_key = -1;  // the g_mrp_guest_class loaded (or tried)
     // the import list's classes (mrp_moby_import: another level's, in a session): level * 10000 + class -> asset, their
     // textures renumbered into this level's (after the armors' and the guest's); the list's generation loaded
+#if defined(__WIIU__)
+    std::map<int, ClassAsset> imports;
+#else
     std::map<int, std::unique_ptr<mrp::MobyClass>> imports;
+#endif
     uint32_t imports_gen = 0;
     std::map<int, std::vector<mrp::Texture>> foreign;  // (the import list's levels' textures, read once while the level is loaded)
     size_t imports_orphaned = 0;  // (textures of imports removed since the load: their layers stay until the next full load)
@@ -260,6 +321,26 @@ struct Level {
     std::unordered_map<uint64_t, int> miss;  // (header, id) with no asset (counted once)
     std::vector<GpuVertex> verts;
     std::vector<uint32_t> indices;
+#if defined(__WIIU__)
+    // (RAC1_WIIU_MOBY_CTX, mrp_moby_backend.inc) the classes' second form; the normal table its vertices' normals were made from
+    std::vector<mrpm::CtxVertex> ctx_verts;
+    std::vector<uint16_t> ctx_indices;
+    std::vector<mrpm::CtxMat> ctx_mats;
+    std::vector<mrpm::CtxMesh> ctx_meshes;
+    std::vector<mrpm::CtxQ2> ctx_q2s;
+    std::vector<uint8_t> ctx_order;  // (mrpm::CtxMesh::first_order)
+    std::vector<mrpm::CtxStep> ctx_steps;
+    std::vector<mrpm::CtxLook> ctx_looks;
+    std::unordered_map<uint64_t, uint32_t> ctx_look_of;  // (ctx_look's)
+    std::array<float, 0x200> ctx_normals{};
+    // ((2026-12-27) RAC1_WIIU_MOBY_AHEAD, classes_ahead) the class table's entries (header, o_class) still to be looked at; whether the level's
+    // load has had its turn; the vertices of the classes dropped since the arrays were last emptied, and how many times they were
+    std::vector<std::pair<uint32_t, int>> ahead;
+    size_t ahead_at = 0;
+    bool ahead_whole = false;
+    size_t dead = 0;
+    uint64_t emptied = 0;
+#endif
     std::vector<std::array<int8_t, 4>> fur;  // per vertex: its hair (rac::fur::pack), empty without a furred class
     GLuint fur_vbo = 0;
     bool dirty = false;
@@ -273,7 +354,12 @@ struct Level {
 };
 Level g_level;
 #if defined(__WIIU__)
+uint32_t g_class_drops = 0;  // (the classes dropped: an MrpMobyShort names its own)
 uint64_t g_level_loads = 0;  // (load_level's count: the backends' LevelView::loads)
+#endif
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+uint64_t g_native_epoch = 0;     // how many times the classes were resolved again (native/world_adapter.h, Mobys::epoch)
+bool g_native_scene = false;     // the scene's mobys are the engine's: here only its shadows and the batches of another view
 #endif
 
 // ---- statistics (reported at the end) ----
@@ -539,9 +625,253 @@ void build_fur(const mrp::MobyClass& c, ClassGpu& cg) {
     std::printf("[fur] class %d: furred triangles by length %zu %zu %zu %zu\n", c.o_class, tris[0], tris[1], tris[2], tris[3]);
 }
 #endif
+#if defined(__WIIU__)
+// orig: (host) mrp_moby.vert's normal of a vertex (its two angles' entries of the table), under the caller's float rules
+__attribute__((noinline)) void ctx_normal(const float* table, uint16_t angles, float* n) {
+    const float *a = table + 2 * (angles & 0xffu), *e = table + 2 * (angles >> 8);
+    n[0] = a[0] * e[0];
+    n[1] = a[1] * e[0];
+    n[2] = e[1];
+}
+
+// orig: (host) (RAC1_WIIU_MOBY_STEPS) the place of a texture in Level::ctx_looks: `own` its layer is the vertices'
+uint32_t ctx_look(Level& L, const PrimInfo& t, bool own) {
+    mrpm::CtxLook x;
+    x.word = t.word;
+    x.bucket = static_cast<int16_t>(t.bucket);
+    x.layer = own ? int16_t{-1} : static_cast<int16_t>(t.layer);
+    x.sampler = t.sampler & 15u;
+    const uint64_t key = static_cast<uint64_t>(x.word) | static_cast<uint64_t>(static_cast<uint32_t>(x.bucket + 1) & 0xfffu) << 32 |
+                         static_cast<uint64_t>(static_cast<uint32_t>(x.layer + 1) & 0xfffu) << 44 | static_cast<uint64_t>(x.sampler) << 56;
+    const auto [it, made] = L.ctx_look_of.try_emplace(key, static_cast<uint32_t>(L.ctx_looks.size()));
+    if (made) L.ctx_looks.push_back(x);
+    return it->second;
+}
+
+// orig: (host) ((2026-12-26, the GPU's vertices) RAC1_WIIU_MOBY_CTX) the class's second form (mrp_moby_backend.inc), made from its first: a
+// mesh per LOD, its runs' triangles in their order. The texture in force goes from packet to packet as the draws have it when they follow
+// one another; the frame's own is compared with it at the draw (build_frame)
+void build_ctx(const mrp::MobyClass& c, ClassGpu& cg) {
+    if (!mrpm::mobys_ctx_on()) return;
+    Level& L = g_level;
+    std::array<float, 0x200> table;
+    for (uint32_t i = 0; i < 0x200; ++i) table[i] = lwc1(OV(0x00166080) + 4 * i);  // (the overlay's normal table)
+    if (L.ctx_verts.empty()) L.ctx_normals = table;
+    else if (std::memcmp(L.ctx_normals.data(), table.data(), sizeof table) != 0) return;  // (another table than the level's other classes': the first form)
+    const mrpm::GpuFloats rules;
+    for (int lod = 0; lod < 2; ++lod) {
+        size_t most = 0;  // (its triangles' corners)
+        for (size_t pi = 0; pi < c.packets.size(); ++pi)
+            if (c.packets[pi].lod == lod)
+                for (const Run& run : cg.packets[pi].runs) most += run.count;
+        if (most == 0) continue;
+        mrpm::CtxMesh mesh;
+        mesh.first_vertex = static_cast<uint32_t>(L.ctx_verts.size());
+        mesh.first_mat = static_cast<uint32_t>(L.ctx_mats.size());
+        mesh.first_q2 = static_cast<uint32_t>(L.ctx_q2s.size());
+        const size_t i0 = L.ctx_indices.size();
+        // the same vertex once, whatever packet it comes from: a table of the mesh's vertices by their 32 bytes (0 free, else its place + 1)
+        size_t slots = 64;
+        while (slots < 2 * most) slots *= 2;
+        std::vector<uint32_t> place(slots, 0u);
+        // (... a corner's vertex of the first form met again in the same texture: the answer kept, the layer + 1 above its 16 bits)
+        const uint32_t v0 = cg.packets[0].first_vertex;
+        std::vector<uint32_t> known(L.verts.size() - v0, 0u);
+        std::unordered_map<uint64_t, uint32_t> mat_of, q2_of;
+        auto matrix_of = [&](uint8_t n, const uint8_t* joint, const uint8_t* weight) {
+            uint64_t mk = n;
+            for (uint32_t k = 0; k < n && k < 3; ++k) mk |= static_cast<uint64_t>(joint[k]) << (8 + 8 * k) | static_cast<uint64_t>(n > 1 ? weight[k] : 0) << (32 + 8 * k);
+            const auto [m, made] = mat_of.try_emplace(mk, static_cast<uint32_t>(L.ctx_mats.size()) - mesh.first_mat);
+            if (made) {
+                mrpm::CtxMat x{};
+                x.n = n;
+                for (uint32_t k = 0; k < n && k < 3; ++k) {
+                    x.joint[k] = joint[k];
+                    x.weight[k] = n > 1 ? static_cast<float>(weight[k]) * (1.0f / 256.0f) : 0.0f;
+                }
+                L.ctx_mats.push_back(x);
+            }
+            return m->second;
+        };
+        auto vertex_of = [&](const GpuVertex& g, int layer) {
+            const uint32_t mat = matrix_of(g.n, g.joint, g.weight);
+            uint32_t q2 = 0;  // (until the mesh is whole: 0 none, else its place in the mesh's list + 1)
+            if ((g.flags & 1u) != 0) {
+                const uint32_t m2 = matrix_of(g.q2n, g.q2joint, g.q2weight);
+                uint64_t qk = static_cast<uint64_t>(m2) << 48;
+                for (int k = 0; k < 3; ++k) qk |= static_cast<uint64_t>(static_cast<uint16_t>(g.q2pos[k])) << (16 * k);
+                const auto [at, made] = q2_of.try_emplace(qk, static_cast<uint32_t>(L.ctx_q2s.size()) - mesh.first_q2);
+                if (made) L.ctx_q2s.push_back({{static_cast<float>(g.q2pos[0]), static_cast<float>(g.q2pos[1]), static_cast<float>(g.q2pos[2])}, m2});
+                q2 = at->second + 1;
+            }
+            mrpm::CtxVertex v{};
+            std::memcpy(v.pos, g.pos, sizeof v.pos);
+            v.layer = static_cast<int16_t>(layer);
+            std::memcpy(v.rgba, g.rgba, sizeof v.rgba);
+            std::memcpy(v.uv, g.uv, sizeof v.uv);
+            ctx_normal(table.data(), g.normal, v.n);
+            v.q2 = static_cast<uint16_t>(q2);
+            v.row = static_cast<uint16_t>(3 * mat);
+            uint32_t w[8];
+            std::memcpy(w, &v, sizeof w);
+            uint32_t h = 2166136261u;
+            for (const uint32_t x : w) h = (h ^ x) * 16777619u, h ^= h >> 15;
+            for (size_t at = h & (slots - 1);; at = (at + 1) & (slots - 1)) {
+                if (place[at] == 0) {
+                    L.ctx_verts.push_back(v);
+                    place[at] = static_cast<uint32_t>(L.ctx_verts.size()) - mesh.first_vertex;
+                    return place[at] - 1;
+                }
+                if (std::memcmp(&L.ctx_verts[mesh.first_vertex + place[at] - 1], &v, sizeof v) == 0) return place[at] - 1;
+            }
+        };
+        int layer = -1;  // (the texture in force's)
+        for (size_t pi = 0; pi < c.packets.size(); ++pi) {
+            if (c.packets[pi].lod != lod) continue;
+            PacketGpu& pg = cg.packets[pi];
+            for (Run& run : pg.runs) {
+                if (run.prim >= 0 && static_cast<size_t>(run.prim) < pg.prims.size()) layer = static_cast<int>(pg.prims[static_cast<size_t>(run.prim)].layer);
+                run.ctx_layer = layer;
+                run.ctx_first = static_cast<uint32_t>(L.ctx_indices.size());
+                for (uint32_t i = run.first_index; i < run.first_index + run.count; ++i) {
+                    const uint32_t v = L.indices[i], in = static_cast<uint32_t>(std::max(layer, 0) + 1) << 16;
+                    uint32_t& was = known[v - v0];
+                    if ((was & 0xffff0000u) != in) was = in | (vertex_of(L.verts[v], std::max(layer, 0)) & 0xffffu);
+                    L.ctx_indices.push_back(static_cast<uint16_t>(was));
+                }
+            }
+            if (pg.last_prim >= 0 && static_cast<size_t>(pg.last_prim) < pg.prims.size()) layer = static_cast<int>(pg.prims[static_cast<size_t>(pg.last_prim)].layer);
+        }
+        mesh.vertices = static_cast<uint32_t>(L.ctx_verts.size()) - mesh.first_vertex;
+        mesh.mats = static_cast<uint32_t>(L.ctx_mats.size()) - mesh.first_mat;
+        mesh.q2s = static_cast<uint32_t>(L.ctx_q2s.size()) - mesh.first_q2;
+        if (mesh.vertices > 0xfff0u || mesh.rows() > mrpm::kCtxRows) {  // (past the small indices, or mrp_moby_ctx.vert's M)
+            std::printf("[mrp] class %d, LOD %d: %u vertices, %u matrices: drawn in the first form\n", c.o_class, lod, mesh.vertices, mesh.mats);
+            L.ctx_verts.resize(mesh.first_vertex);
+            L.ctx_mats.resize(mesh.first_mat);
+            L.ctx_q2s.resize(mesh.first_q2);
+            L.ctx_indices.resize(i0);
+            continue;
+        }
+        // the matrices in the order the frames make them (mrpm::CtxMesh): one joint's, then two's, then three's, each kind by its joints
+        std::vector<uint32_t> order(mesh.mats), place_of(mesh.mats);
+        std::iota(order.begin(), order.end(), 0u);
+        const mrpm::CtxMat* const mm = L.ctx_mats.data() + mesh.first_mat;
+        const auto rank = [&](uint32_t k) {
+            const mrpm::CtxMat& x = mm[k];
+            return static_cast<uint32_t>(std::max<uint32_t>(x.n, 1u)) << 24 | static_cast<uint32_t>(x.joint[0]) << 16 | static_cast<uint32_t>(x.joint[1]) << 8 | x.joint[2];
+        };
+        std::stable_sort(order.begin(), order.end(), [&](uint32_t i, uint32_t j) { return rank(i) < rank(j); });
+        std::vector<mrpm::CtxMat> sorted(mesh.mats);
+        for (uint32_t k = 0; k < mesh.mats; ++k) {
+            const mrpm::CtxMat& x = sorted[k] = mm[order[k]];
+            place_of[order[k]] = k;
+            mesh.ones += x.n < 2 ? 1u : 0u;
+            mesh.twos += x.n == 2 ? 1u : 0u;
+        }
+        std::copy(sorted.begin(), sorted.end(), L.ctx_mats.begin() + mesh.first_mat);
+        {  // (RAC1_WIIU_POSE_HERE: the joints in the order a pose's block has them)
+            std::array<bool, 256> have{};
+            mesh.first_order = static_cast<uint32_t>(L.ctx_order.size());
+            for (uint32_t k = 0; k < mesh.ones; ++k) {
+                const uint8_t j = sorted[k].n != 0 ? sorted[k].joint[0] : uint8_t{0xff};
+                have[j] = true;
+                L.ctx_order.push_back(j);
+            }
+            for (uint32_t k = mesh.ones; k < mesh.mats; ++k)
+                for (uint32_t q = 0; q < sorted[k].n && q < 3; ++q)
+                    if (!std::exchange(have[sorted[k].joint[q]], true)) {
+                        L.ctx_order.push_back(sorted[k].joint[q]);
+                        ++mesh.rests;
+                    }
+        }
+        for (uint32_t i = 0; i < mesh.vertices; ++i) {
+            mrpm::CtxVertex& v = L.ctx_verts[mesh.first_vertex + i];
+            v.row = static_cast<uint16_t>(3 * place_of[v.row / 3]);
+            v.q2 = static_cast<uint16_t>(3 * mesh.mats + (v.q2 != 0 ? v.q2 - 1u : mesh.q2s));
+        }
+        for (uint32_t i = 0; i < mesh.q2s; ++i) {
+            uint32_t& mat = L.ctx_q2s[mesh.first_q2 + i].mat;
+            mat = place_of[mat];
+        }
+        // what the mesh is drawn with (mrpm::CtxStep), the texture in force going from packet to packet as build_frame's does
+        ClassGpu::Steps use;
+        const PrimInfo* in_force = nullptr;
+        bool whole = true;  // (its packets one after another in the table)
+        mesh.first_step = static_cast<uint32_t>(L.ctx_steps.size());
+        for (size_t pi = 0; pi < c.packets.size(); ++pi) {
+            if (c.packets[pi].lod != lod) continue;
+            const PacketGpu& pg = cg.packets[pi];
+            if (use.packets == 0) use.first_packet = static_cast<uint32_t>(pi);
+            whole = whole && pi == use.first_packet + use.packets;
+            ++use.packets;
+            for (const Run& run : pg.runs) {
+                const PrimInfo* const t = run.prim >= 0 && static_cast<size_t>(run.prim) < pg.prims.size() ? &pg.prims[static_cast<size_t>(run.prim)] : in_force;
+                mrpm::CtxStep x;
+                x.first = run.ctx_first;
+                x.count = run.count;
+                x.sub = pg.tint_part ? 1 : 0;
+                x.before = t == nullptr ? 1 : 0;
+                if (t != nullptr) x.look = static_cast<uint16_t>(ctx_look(L, *t, run.ctx_layer >= 0 && static_cast<uint32_t>(run.ctx_layer) == t->layer));
+                use.kinds |= x.sub != 0 ? 2 : 1;
+                use.before = use.before || x.before != 0;
+                mrpm::CtxStep* const was = L.ctx_steps.size() > mesh.first_step ? &L.ctx_steps.back() : nullptr;
+                if (was != nullptr && was->first + was->count == x.first && was->look == x.look && was->sub == x.sub && was->before == x.before) was->count += x.count;
+                else L.ctx_steps.push_back(x);
+            }
+            if (pg.last_prim >= 0 && static_cast<size_t>(pg.last_prim) < pg.prims.size()) in_force = &pg.prims[static_cast<size_t>(pg.last_prim)];
+        }
+        use.leaves = in_force;
+        mesh.steps = static_cast<uint32_t>(L.ctx_steps.size()) - mesh.first_step;
+        if (!whole || mesh.steps == 0) {
+            L.ctx_steps.resize(mesh.first_step);
+            mesh.steps = 0;
+            use = {};
+        }
+        cg.ctx_steps[lod] = use;
+        cg.ctx_mesh[lod] = static_cast<int32_t>(L.ctx_meshes.size());
+        L.ctx_meshes.push_back(mesh);
+    }
+    for (size_t pi = 0; pi < c.packets.size(); ++pi) {  // (the shadow mesh: not drawn, its texture switches are the GS's)
+        if (c.packets[pi].lod != 2) continue;
+        const PacketGpu& pg = cg.packets[pi];
+        ++cg.shadow_packets;
+        if (pg.last_prim >= 0 && static_cast<size_t>(pg.last_prim) < pg.prims.size()) cg.shadow_leaves = &pg.prims[static_cast<size_t>(pg.last_prim)];
+    }
+}
+#endif
+
+#if defined(__WIIU__)
+// a packet's vertices by (slot | q2 slot << 8), as build_class asks for them (a std::map a packet was a fifth of a class's time)
+struct VertexMap {
+    struct Entry {
+        uint16_t first;
+        uint32_t second;
+    };
+    std::array<Entry, 256> plain;  // (no second Q: by the slot; first 0xffff: none)
+    std::vector<Entry> more;
+    VertexMap() { plain.fill({0xffff, 0}); }
+    Entry* end() { return nullptr; }
+    Entry* find(uint16_t key) {
+        if (key < 256) return plain[key].first == key ? &plain[key] : nullptr;
+        for (Entry& e : more)
+            if (e.first == key) return &e;
+        return nullptr;
+    }
+    uint32_t& operator[](uint16_t key) {
+        if (key < 256) return plain[key].first = key, plain[key].second;
+        if (Entry* const e = find(key)) return e->second;
+        return more.push_back({key, 0}), more.back().second;
+    }
+};
 
 // orig: (host) the class converted to GPU vertices / triangle runs (appended to the level's buffers)
+std::unique_ptr<ClassGpu> build_class(ClassAsset asset, uint32_t class_ptr) {
+    const size_t made0 = g_level.verts.size() + g_level.ctx_verts.size();
+#else
+// orig: (host) the class converted to GPU vertices / triangle runs (appended to the level's buffers)
 std::unique_ptr<ClassGpu> build_class(std::unique_ptr<mrp::MobyClass> asset, uint32_t class_ptr) {
+#endif
     auto cg = std::make_unique<ClassGpu>();
     const mrp::MobyClass& c = *asset;
     cg->packets.resize(c.packets.size());
@@ -580,7 +910,11 @@ std::unique_ptr<ClassGpu> build_class(std::unique_ptr<mrp::MobyClass> asset, uin
         }
         const std::vector<SlotRec>& sr = slots[pi];
         // the GPU vertices: one per (slot, q2 slot) the kick program sends
+#if defined(__WIIU__)
+        VertexMap vmap;
+#else
         std::map<uint16_t, uint32_t> vmap;
+#endif
         pg.first_vertex = static_cast<uint32_t>(g_level.verts.size());
         auto vertex_of = [&](uint8_t slot, uint8_t q2) {
             const uint16_t key = static_cast<uint16_t>(slot | (q2 << 8));
@@ -646,7 +980,13 @@ std::unique_ptr<ClassGpu> build_class(std::unique_ptr<mrp::MobyClass> asset, uin
                 g_level.indices.push_back(v);
                 run->count += 3;
                 ++g_st.triangles;
+#if defined(__WIIU__)
+                if (g_env_check)
+#endif
                 my_tris.push_back({qs[0], qs[1], op.pos});
+#if defined(__WIIU__)
+                if (g_env_check)
+#endif
                 my_tex.push_back(tex);
             }
             qv[0] = qv[1];
@@ -680,6 +1020,10 @@ std::unique_ptr<ClassGpu> build_class(std::unique_ptr<mrp::MobyClass> asset, uin
     }
 #if !defined(__WIIU__)  // (the Wii U: no fur yet)
     build_fur(c, *cg);
+#endif
+#if defined(__WIIU__)
+    build_ctx(c, *cg);
+    cg->made = g_level.verts.size() + g_level.ctx_verts.size() - made0;
 #endif
     g_level.dirty = true;
     g_level.vk_dirty = true;
@@ -798,9 +1142,14 @@ void bucket_texels(const Level& L, const Bucket& b, size_t layer, uint32_t l, st
     const mrp::Texture& t = L.textures[static_cast<size_t>(b.textures[layer])];
     const uint32_t w = std::max(1u, b.w >> l), h = std::max(1u, b.h >> l);
     px.assign(static_cast<size_t>(w) * h, 0u);
+    if (layer < b.skins.size()) {  // (a skin's texture)
+        const auto& s = b.skins[layer];
+        if (s != nullptr && l < s->mips.size() && s->mips[l].size() == px.size()) px = s->mips[l], texture_mods::memory_order(px);
+        return;
+    }
     if (const size_t i = static_cast<size_t>(b.textures[layer]); i < L.rep.size() && L.rep[i] != nullptr) {  // (a mod's replacement)
         const texture_mods::Image& r = *L.rep[i];
-        if (l < r.mips.size() && r.mips[l].size() == px.size()) px = r.mips[l];
+        if (l < r.mips.size() && r.mips[l].size() == px.size()) px = r.mips[l], texture_mods::memory_order(px);
         return;
     }
     uint32_t pal[256];
@@ -879,6 +1228,9 @@ void upload_skins(Level& L) {
         if (t.width == 0 || t.height == 0 || t.mips.empty() || t.mips[0].size() < static_cast<size_t>(t.width) * t.height) continue;
         px.resize(static_cast<size_t>(t.width) * t.height);
         for (size_t k = 0; k < px.size(); ++k) px[k] = t.palette[csm1(t.mips[0][k])];
+#if defined(__WIIU__)
+        texture_mods::memory_order(px);
+#endif
         auto looks = skins::textures(t.width, t.height, px.data());
         for (size_t slot = 0; slot < looks.size(); ++slot)
             if (looks[slot]) made.push_back({static_cast<uint64_t>(slot) << 32 | static_cast<uint32_t>(i), static_cast<int>(i), std::move(looks[slot])});
@@ -895,8 +1247,16 @@ void upload_skins(Level& L) {
         Bucket& b = L.buckets[static_cast<size_t>(it->second)];
         L.skin_tex[m.key] = {it->second, static_cast<int>(b.textures.size())};
         b.textures.push_back(m.texture);
+#if defined(__WIIU__)
+        b.skins.push_back(m.img);
+#endif
         b.levels = std::max<uint32_t>(b.levels, static_cast<uint32_t>(std::min<size_t>(m.img->mips.size(), 4)));
     }
+#if defined(__WIIU__)
+    for (const auto& [size, bi] : by_size) L.buckets[static_cast<size_t>(bi)].levels = std::max(1u, L.buckets[static_cast<size_t>(bi)].levels);
+    if (!made.empty()) std::printf("[skins] level %d: %zu skin textures in %zu arrays\n", L.id, made.size(), by_size.size());
+    return;  // (the GX2 backend makes the arrays from these images: mrpm::bucket_texels)
+#endif
     for (const auto& [size, bi] : by_size) {
         Bucket& b = L.buckets[static_cast<size_t>(bi)];
         b.levels = std::max(1u, b.levels);
@@ -966,6 +1326,9 @@ void upload_buckets(Level& L, size_t first) {
             if (t.width == 0 || t.height == 0 || t.mips.empty() || t.mips[0].size() < static_cast<size_t>(t.width) * t.height) continue;
             px.resize(static_cast<size_t>(t.width) * t.height);
             for (size_t k = 0; k < px.size(); ++k) px[k] = t.palette[csm1(t.mips[0][k])];
+#if defined(__WIIU__)
+            texture_mods::memory_order(px);
+#endif
             rep[i] = texture_mods::find(t.width, t.height, px.data(), "moby");
         }
     std::map<std::pair<uint32_t, uint32_t>, int> by_size;
@@ -1060,7 +1423,16 @@ void free_level(Level& L) {
         if (L.vk_ibo.buffer != VK_NULL_HANDLE) vk::destroy_buffer(L.vk_ibo);
         if (L.vk_fur.buffer != VK_NULL_HANDLE) vk::destroy_buffer(L.vk_fur);
     }
+#if defined(__WIIU__)
+    // ((2026-12-27) a scene taken in over the change still names the classes of the level that goes, MrpMobyShort::cg and MrpMoby::mats_of: no
+    // count of theirs may be found again by the new one. The flight to a level drew one frame from freed classes)
+    const uint64_t emptied = L.emptied + 1;
+    ++g_class_drops;
     L = Level{};
+    L.emptied = emptied;
+#else
+    L = Level{};
+#endif
 }
 
 // orig: (host) the level's assets: every class file (by o_class), the armor, the textures
@@ -1080,6 +1452,23 @@ void free_level(Level& L) {
 #define MRP_WIIU_ONCE(s) (void)0
 #endif
 
+// (the Wii U: a folder's class files, the single ones and its pack's: a card made by ports/wiiu/tools/wiiu_setup.py has the pack alone)
+struct ClassFile {
+    std::filesystem::path p;
+    const std::filesystem::path& path() const { return p; }
+};
+std::vector<ClassFile> class_files(const std::string& dir) {
+    std::set<std::string> names;
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) names.insert(it->path().filename().string());
+    std::ifstream in(dir + "/files.pack.txt");
+    std::string line;
+    if (in && std::getline(in, line) && line == "rac1-native files pack 1")
+        while (std::getline(in, line)) names.insert(line.substr(0, line.find_first_of(" \t")));
+    std::vector<ClassFile> v;
+    for (const std::string& n : names) v.push_back({dir + "/" + n});
+    return v;
+}
 #endif
 void load_level(int id) {
     free_level(g_level);
@@ -1098,8 +1487,7 @@ void load_level(int id) {
     }
     const double t0 = now_ms();
 #if defined(__WIIU__)
-    for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
-        const std::filesystem::directory_entry& de = *it;
+    for (const ClassFile& de : class_files(dir)) {
 #else
     for (const auto& de : std::filesystem::directory_iterator(dir)) {
 #endif
@@ -1110,8 +1498,7 @@ void load_level(int id) {
     const std::string ad = asset_root() + "/armor";
 #if defined(__WIIU__)
     if (std::filesystem::is_directory(ad, ec))
-        for (std::filesystem::directory_iterator it(ad, ec), end; !ec && it != end; it.increment(ec)) {
-            const std::filesystem::directory_entry& de = *it;
+        for (const ClassFile& de : class_files(ad)) {
 #else
     if (std::filesystem::is_directory(ad))
         for (const auto& de : std::filesystem::directory_iterator(ad)) {
@@ -1214,22 +1601,64 @@ void load_level(int id) {
 #endif
 }
 
+#if defined(__WIIU__)
+// ((2026-12-27) RAC1_WIIU_MOBY_AHEAD, 0: off) the level's classes made before a moby of theirs is seen. A class made at its first look, in the
+// middle of a frame, cost that frame 40-210 ms: when a level is entered and its view turns, a weapon first held, a section's enemies
+bool classes_ahead_on() {
+    static const bool on = std::getenv("RAC1_WIIU_MOBY_AHEAD") == nullptr || std::atoi(std::getenv("RAC1_WIIU_MOBY_AHEAD")) != 0;
+    return on;
+}
+
+// orig: (host) whether build_class makes a class from its file alone: the registers of every texture switch known there, none asked of the
+// class in memory (its mem_prim)
+bool from_file_alone(const mrp::MobyClass& c) {
+    for (const mrp::Packet& p : c.packets)
+        for (const mrp::TexturePrim& t : p.textures)
+            if (!t.gs_known) return false;
+    return true;
+}
+
+// what class_of would make a class from: its asset (none: null), and whether its header names an armor's vertex data (the hero's: made again when
+// that changes, as another armor's file and textures may be its)
+struct ClassSource {
+    ClassAsset asset;
+    bool armor = false;
+};
+
+#endif
 // orig: (host) the class header in EE memory -> its asset: the level's loaded classes (0x197300: headers
 // by class index, 0x197a00: their o_class, 0x15ffc0 the count), the hero's armor by its first packet's
 // vertex data (0x23fa00 puts the armor's classes in place of class 0's). `class_id` the moby's +0xa6: the weapons and gadgets are loaded
 // on demand into one shared header (Veldin: 0x6d8000), which the class table lists under every weapon's o_class; the moby's own id picks
 // the entry (by the header alone the table's last entry won, and a weapon was drawn with another's model)
+#if defined(__WIIU__)
+// (`asked`: only what it would be made from; nothing looked up among the made ones, nothing made)
+ClassGpu* class_of(uint32_t class_ptr, int class_id, ClassSource* asked = nullptr) {
+#else
 ClassGpu* class_of(uint32_t class_ptr, int class_id) {
+#endif
     Level& L = g_level;
     const uint32_t pt = lwu(class_ptr);
     const uint32_t vd = pt != 0 && pt < ee_game_ram_end() ? lwu(pt + 8) : 0;  // the first packet's vertex data
     const uint64_t key = static_cast<uint64_t>(class_ptr) | (static_cast<uint64_t>(static_cast<uint16_t>(class_id)) << 32);
+#if defined(__WIIU__)
+    auto it = asked != nullptr ? L.by_ptr.end() : L.by_ptr.find(key);
+    if (it != L.by_ptr.end() && it->second->file_alone) return it->second.get();
+#else
     auto it = L.by_ptr.find(key);
+#endif
     if (it != L.by_ptr.end()) {
         if (it->second->vdata_ptr == vd) return it->second.get();
+#if defined(__WIIU__)
+        L.dead += it->second->made;
+        ++g_class_drops;
+#endif
         L.by_ptr.erase(it);  // (the hero's classes replaced under the same header: another armor, 0x23fa00)
         L.miss.erase(key);
     }
+#if defined(__WIIU__)
+    if (asked == nullptr)
+#endif
     if (L.miss.count(key) != 0) return nullptr;
     const uint32_t n = lwu(OV(0x0015ffc0));
     int oc = -1;
@@ -1247,7 +1676,12 @@ ClassGpu* class_of(uint32_t class_ptr, int class_id) {
                    class_ptr - (lwu(OV(0x00173e14)) - 0x30000u) < 0x30000u)) {
         oc = class_id;
     }
+#if defined(__WIIU__)
+    ClassAsset asset;
+    bool armor_class = false;
+#else
     std::unique_ptr<mrp::MobyClass> asset;
+#endif
     if (oc >= 0) {
         auto f = L.files.find(oc);
         int src_level = 0;
@@ -1256,10 +1690,19 @@ ClassGpu* class_of(uint32_t class_ptr, int class_id) {
             // (a session class: its source class's file, the level's own or, another level's, the import list's)
             if (src_level == L.id) f = L.files.find(static_cast<int>(src));
             else if (auto im = L.imports.find(src_level * 10000 + static_cast<int>(src)); im != L.imports.end())
+#if defined(__WIIU__)
+                asset = im->second;
+            else if (asked != nullptr) return nullptr;
+#else
                 asset = std::make_unique<mrp::MobyClass>(*im->second);
+#endif
             else std::fprintf(stderr, "[mrp] session class %d is level %d's class %u: not in the import list, not drawn\n", oc, src_level, src);
         }
+#if defined(__WIIU__)
+        if (asset == nullptr && f != L.files.end()) asset = f->second;
+#else
         if (asset == nullptr && f != L.files.end()) asset = std::make_unique<mrp::MobyClass>(*f->second);
+#endif
     }
     int class_armor = -1;
     if (vd != 0 && vd < ee_game_ram_end())  // the armor's classes: their file k names the armor's two textures
@@ -1268,11 +1711,25 @@ ClassGpu* class_of(uint32_t class_ptr, int class_id) {
             bool same = lbu(pt + 0xc) * 16u == v0.size();
             for (size_t b = 0; same && b < v0.size(); ++b) same = lbu(vd + static_cast<uint32_t>(b)) == v0[b];
             if (!same) continue;
+#if defined(__WIIU__)
+            armor_class = true;
+            if (asked == nullptr)
+#endif
             if (L.armor_s[i] == 0) L.armor_file = class_armor = L.armor_k[i];  // (the first class: its mesh is the file's own)
             if (g_env_debug) std::printf("[mrp] armor class matched by its vertex data: file %d class %d\n", L.armor_k[i], L.armor_s[i]);
+#if defined(__WIIU__)
+            if (asset == nullptr) asset = L.armor[i];
+#else
             if (asset == nullptr) asset = std::make_unique<mrp::MobyClass>(*L.armor[i]);
+#endif
             break;
         }
+#if defined(__WIIU__)
+    if (asked != nullptr) {
+        *asked = {std::move(asset), armor_class};
+        return nullptr;
+    }
+#endif
     if (asset == nullptr) {
         L.miss[key] = oc;
         if (g_env_debug) std::printf("[mrp] class header %08x (o_class %d): no asset\n", class_ptr, oc);
@@ -1280,13 +1737,100 @@ ClassGpu* class_of(uint32_t class_ptr, int class_id) {
     }
     if (g_env_debug) std::printf("[mrp] class header %08x: o_class %d -> asset %d (%zu packets)\n", class_ptr, oc, asset->o_class, asset->packets.size());
     L.build_armor_file = class_armor >= 0 ? class_armor : L.armor_file;  // (the file the class's armor textures are)
+#if defined(__WIIU__)
+    const bool file_alone = classes_ahead_on() && !armor_class && from_file_alone(*asset);
+    auto cg = build_class(std::move(asset), file_alone ? 0 : class_ptr);
+    cg->file_alone = file_alone;
+#else
     auto cg = build_class(std::move(asset), class_ptr);
+#endif
     cg->vdata_ptr = vd;
     ClassGpu* r = cg.get();
     L.by_ptr[key] = std::move(cg);
     return r;
 }
 
+#if defined(__WIIU__)
+// orig: (host) (RAC1_WIIU_MOBY_AHEAD) the vertices and indices a class makes at most (its packets' slots, a triangle a kick)
+void class_room(const mrp::MobyClass& c, size_t& verts, size_t& indices) {
+    for (const mrp::Packet& p : c.packets) {
+        if (p.lod == 2) continue;
+        verts += p.n_slots;
+        for (const mrp::KickOp& op : p.kicks) indices += op.kind == mrp::KickKind::Vertex && !op.adc ? 3 : 0;
+    }
+}
+
+// orig: (host) (RAC1_WIIU_MOBY_AHEAD) the classes of the table's entries made, `ms` a call at most (one class more than fits): all of them when
+// the level has just been loaded. Left to their first look: one whose file is not all there is to it, under a header several entries share (the
+// weapons': the buffer holds another one now)
+void classes_ahead(double ms) {
+    Level& L = g_level;
+    if (!L.loaded || L.ahead_at >= L.ahead.size()) return;
+    const double t0 = now_ms();
+    const bool whole = !L.ahead_whole;
+    const size_t v0 = L.verts.size(), entries = L.ahead.size() - L.ahead_at;
+    size_t made = 0, left = 0;
+    if (whole) {
+        L.ahead_whole = true;
+        // (room for everything the level's files can make: no array grows, and is copied, in play)
+        size_t v = 0, i = 0;
+        for (const auto& [oc, a] : L.files) class_room(*a, v, i);
+        for (const auto& [key, a] : L.imports) class_room(*a, v, i);
+        v += v / 16;
+        L.verts.reserve(v);
+        L.indices.reserve(i);
+        if (mrpm::mobys_ctx_on()) L.ctx_verts.reserve(v), L.ctx_indices.reserve(i);
+    }
+    while (L.ahead_at < L.ahead.size()) {
+        if (!whole && now_ms() - t0 >= ms) break;
+        const auto [ptr, oc] = L.ahead[L.ahead_at++];
+        if (ptr == 0 || ptr >= ee_game_ram_end() || L.by_ptr.count(static_cast<uint64_t>(ptr) | static_cast<uint64_t>(static_cast<uint16_t>(oc)) << 32) != 0) continue;
+        ClassSource a;
+        class_of(ptr, oc, &a);
+        if (a.asset == nullptr) continue;
+        if (a.armor || !from_file_alone(*a.asset)) {
+            size_t same = 0;
+            for (const auto& e : L.ahead) same += e.first == ptr ? 1 : 0;
+            if (same > 1) {
+                ++left;
+                continue;
+            }
+        }
+        made += class_of(ptr, oc) != nullptr ? 1 : 0;
+    }
+    if (whole || made != 0)
+        std::printf("[mrp] level %d: %zu classes made ahead of their first look%s (%zu entries looked at, %zu left to it): %zu vertices, the level's %zu now (room for %zu), "
+                    "%.1f ms\n", L.id, made, whole ? ", all at the load" : "", entries - (L.ahead.size() - L.ahead_at), left, L.verts.size() - v0, L.verts.size(),
+                    L.verts.capacity(), now_ms() - t0);
+}
+
+// orig: (host) (RAC1_WIIU_MOBY_AHEAD) the class table is another: the classes made from what the new one names too are kept (the arrays keep the
+// others' vertices, until they are too many: false, everything is to be made again), its entries to be looked at ahead
+bool classes_table_changed(uint32_t n) {
+    Level& L = g_level;
+    if (!classes_ahead_on()) return false;
+    L.miss.clear();
+    L.ahead.clear();
+    L.ahead_at = 0;
+    for (uint32_t cb = 0; cb < n; ++cb) L.ahead.emplace_back(lwu(OV(0x00197300) + cb * 4), static_cast<int>(lhu(OV(0x00197a00) + cb * 2)));
+    for (auto it = L.by_ptr.begin(); it != L.by_ptr.end();) {
+        ClassSource a;
+        class_of(static_cast<uint32_t>(it->first), static_cast<int16_t>(it->first >> 32), &a);
+        if (a.asset == it->second->asset) {
+            ++it;
+            continue;
+        }
+        L.dead += it->second->made;
+        ++g_class_drops;
+        it = L.by_ptr.erase(it);
+    }
+    if (L.dead <= 60000) return true;
+    std::printf("[mrp] level %d: %zu vertices of classes no longer there: the level's made again\n", L.id, L.dead);
+    L.dead = 0;
+    return false;
+}
+
+#endif
 }  // namespace
 
 // orig: (host) see mrp_moby_renderer.h
@@ -1549,7 +2093,7 @@ void main() {
 
 // the GS's texture functions and alpha test (as runtime/gs/gs_draw.cpp's), the texture level by the
 // GS's rule from Q (TEX1 LCM / L / K, MXL) or the GPU's trilinear choice over every mip
-const char* kFs = R"(#version 460 core
+const std::string kFsText = R"(#version 460 core
 noperspective in vec4 vColor;
 noperspective in vec3 vStq;
 noperspective in float vFog;
@@ -1579,7 +2123,7 @@ uniform int uTme, uAte, uAtst, uAref, uAfail, uMipMode, uShade, uFge;
 // drawn twice: 0 the colour (no Z writes), 1 the Z (colour masked), each pass keeping the pixels the GS writes that buffer for
 uniform int uPass;
 uniform vec3 uFogCol;    // FOGCOL (the GS register), 0..1
-)" RAC1_SHADOW_FS R"(
+)" + mrp_shadow_fs() + R"(
 #ifdef SH_PIXEL
 )"
 // (the lights per pixel, Options > Graphics > Per-Pixel Lighting: the engine's src/rac/scene/shaders/model_light.glsl, made a string by
@@ -1647,6 +2191,7 @@ void main() {
 #ifdef SH_SPLIT
         o.rgb = sh_emissive(o.rgb, tfx == 1u ? t.rgb : t.rgb * c_game * (255.0 / 128.0), t.rgb, vCmd.w & 255u);  // (the command's fourth word)
         o.rgb = sh_material(o.rgb, tfx == 1u ? t.rgb : t.rgb * c_game * (255.0 / 128.0), t.rgb, tfx == 1u ? vec3(1.0) : c.rgb * (255.0 / 128.0), vCmd.w & 255u);
+        o = sh_glass(o, vCmd.w & 255u);
 #endif
         if (uShade == 2) o.rgb = t.rgb;
     }
@@ -1680,6 +2225,7 @@ void main() {
 #endif
 }
 )";
+const char* const kFs = kFsText.c_str();
 
 GLuint g_prog = 0, g_tf_prog = 0;
 // the modern lighting's variant (SH_SPLIT: the colour without the key light too, a varying more): only while the lighting is
@@ -2243,15 +2789,37 @@ struct Frame {
         uint64_t test = 0, alpha = 0;  // the GS state the MRP draws the part with
     };
     std::vector<PartRef> refs;
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    struct Unseen {  // a moby outside the view, its copy cast (g_mcache)
+        uint32_t moby = 0;
+        int16_t class_id = 0;
+        uint32_t joint_first = 0, joint_count = 0, first_ref = 0, refs = 0;  // in unseen_refs
+        PrimInfo before;  // the texture in force before its first part
+    };
+    std::vector<Unseen> unseen;
+    std::vector<PartRef> unseen_refs;
+#endif
     float proj = 0, offset[4] = {}, fog_min = 0;
     uint64_t prim = 0;
     uint64_t env_test = 0x5360b, env_alpha = 0x44, env_zbuf = 0, env_xyoff = 0;
     bool built = false;
+#if defined(__WIIU__)
+    bool pending = false;  // (its scene taken, its build left for the drawing: RAC1_WIIU_MOBY_PREP_LATE)
+#endif
     bool uploaded = false;
     uint64_t uploaded_at = 0;  // (Vulkan: in which frame, frame_uploaded)
     int mode = 0;
     float normals[0x200] = {};
     std::vector<MrpMat4> joints_all;
+#if defined(__WIIU__)
+    const std::vector<MrpMat4>* joints_src = nullptr;  // (the joints the draws read: joints_all, or the taken scene's own when nothing is added to them)
+    std::vector<mrpm::CtxDraw> ctx;  // (RAC1_WIIU_MOBY_CTX) the draws' second form, one each
+    std::vector<mrpm::CtxMoby> mobys;  // (RAC1_WIIU_MOBY_STEPS) the mobys drawn by their meshes' steps (Key::mobys' batches), their blocks
+    std::vector<mrpm::CtxBlock> blocks;  // (its first `blocks_n`; the rest kept for the frames to come)
+    size_t blocks_n = 0;
+    bool by_draws = false;           // (... none: mrpm::frame_by_draws)
+    bool ctx_ok = false;             // (... of this frame's normal table)
+#endif
     std::vector<MrpMat4> joints_extra;  // the cached casters' joints, after the frame's (mrp_scene's)
     std::vector<glm::vec3> part_pos;    // each part's world origin (a point light's cube takes the parts near it)
     std::vector<float> part_rad;        // a radius around it holding the part (its class's bounding sphere, generous)
@@ -2314,6 +2882,10 @@ struct CachedMoby {
     uint64_t seen = 0;
     std::vector<MrpMat4> joints;
     std::vector<CachedPart> parts;
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    std::vector<Frame::PartRef> refs;  // (its parts as the frame had them)
+    PrimInfo before;                   // the texture in force before them
+#endif
 };
 std::unordered_map<uint32_t, CachedMoby> g_mcache;
 uint64_t g_mcache_frame = 0;
@@ -2340,12 +2912,22 @@ void gif_ad(uint32_t a, uint32_t qwc, std::map<uint8_t, uint64_t>& regs) {
     }
 }
 
+#if defined(__WIIU__)
+glm::mat4 world_view_proj(const float* tan = nullptr) {  // as tfrag_render_update builds the world's (`tan`: render_proj_of's)
+#else
 glm::mat4 world_view_proj() {  // as tfrag_render_update builds the world's
+#endif
     const glm::mat4 view = render_view_matrix();
     glm::mat4 proj(0.0f);
     const float fov = glm::radians(60.0f), n = kRenderNear, f = kRenderFar;
+#if defined(__WIIU__)
+    if (tan == nullptr || !render_proj_of(tan, proj[0][0], proj[1][1])) {
+#endif
     proj[0][0] = render_proj_x(g_render_aspect, fov);
     proj[1][1] = render_proj_y(fov);
+#if defined(__WIIU__)
+    }
+#endif
     proj[2][2] = -(f + n) / (f - n);
     proj[3][2] = -(2.0f * f * n) / (f - n);
     proj[2][3] = -1.0f;
@@ -2418,6 +3000,9 @@ void mrp_moby_begin_frame(bool title, bool menu_mode, bool title_menu) {
     g_frame.menu = menu_mode;
     g_frame.title_menu = title_menu && !menu_mode;
     g_frame.built = false;
+#if defined(__WIIU__)
+    g_frame.pending = false;
+#endif
     g_frame.uploaded = false;
     g_frame.active = false;
     g_prog_marks.clear();
@@ -2459,21 +3044,259 @@ void mrp_moby_begin_frame(bool title, bool menu_mode, bool title_menu) {
         mix(lwu(OV(0x00197300) + cb * 4));
         mix(lhu(OV(0x00197a00) + cb * 2));
     }
+#if defined(__WIIU__)
+    if (g_level.loaded && h != g_level.table_hash && classes_table_changed(n)) {
+        g_level.table_hash = h;
+        g_mcache.clear();
+    }
+#endif
     if (g_level.loaded && (h != g_level.table_hash || fur_new)) {
         g_level.table_hash = h;
+#if defined(__WIIU__)
+        ++g_level.emptied;
+        ++g_class_drops;
+#endif
         g_level.by_ptr.clear();
         g_level.miss.clear();
         g_level.guest_gpu.reset();
         g_mcache.clear();  // (the casters kept out of the view: their parts and indices are of the classes dropped here)
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+        ++g_native_epoch;
+#endif
         g_level.verts.clear();
         g_level.indices.clear();
+#if defined(__WIIU__)
+        g_level.ctx_verts.clear();
+        g_level.ctx_indices.clear();
+        g_level.ctx_mats.clear();
+        g_level.ctx_meshes.clear();
+        g_level.ctx_q2s.clear();
+        g_level.ctx_order.clear();
+        g_level.ctx_steps.clear();
+        g_level.ctx_looks.clear();
+        g_level.ctx_look_of.clear();
+#endif
         g_level.fur.clear();
         g_level.dirty = true;
         g_level.vk_dirty = true;
     }
+#if defined(__WIIU__)
+    if (classes_ahead_on()) classes_ahead(1.0);
+#endif
     g_frame.active = g_level.loaded;
 }
 
+#if defined(__WIIU__)
+// ---- the mobys' matrices made at their poses (RAC1_WIIU_POSE_HERE: mrp_moby_backend.inc) ----------------------------------------------
+namespace {
+struct PoseHere {
+    // the game's thread makes them in this update: set between two of them, the game standing still. `blocks`: the mobys' MrpMobyShorts
+    bool on = false, blocks = false;
+    // the last frame built could draw its mobys so (build_frame)
+    bool fits = false;
+    bool by_time = true;     // (=1: who has the time for it, the last word)
+    double room = 0.0;       // how long the game's thread had ended before the main one came to wait for it, ms (over ~4 frames; below 0: waited for)
+    uint32_t frame = 0;      // (the host frames whose update ran beside the drawing)
+    uint32_t shadow = 0;     // frames without, after a second run of the moby pass
+    uint32_t mats = 0, last = 0;  // the matrices of the mobys drawn by their steps: the frame being built's, the one before's
+    uint32_t back = 0, moves = 0, frames_on = 0, frames = 0;
+    uint32_t shorts = 0, whole = 0, views = 0, whole_views = 0;  // (the log: the mobys drawn from their MrpMobyShorts, the others; the scenes taken with them, those whose view was another)
+    uint64_t cmp = 0, diff = 0;                 // (=3)
+} g_pose;
+int pose_mode() {
+    static const int mode = [] {
+        const char* const e = std::getenv("RAC1_WIIU_POSE_HERE");
+        const int m = e == nullptr ? 1 : std::atoi(e);
+        // (what goes through every joint of the scene: they stay there)
+        for (const char* v : {"RAC1_MRP_CHECK", "RAC1_MRP_SCENE_CHECK", "RAC1_MRP_SCENE_HASH", "RAC1_MRP_TRACE_MOBY", "RAC1_MRP_CLASS_CHECK", "RAC1_WIIU_REPLICA"})
+            if (std::getenv(v) != nullptr) return 0;
+        return m;
+    }();
+    return mode;
+}
+}  // namespace
+bool mrpm::pose_checking() {
+    static const bool on = pose_mode() == 3;
+    return on;
+}
+
+namespace {
+// orig: (host) the draw loop's view space -> clip: vp K V^-1 (build_take)
+void lean_clip(const glm::dmat4& vp, const ViewInverse& v, float* out) {
+    glm::dmat4 K(1.0);
+    K[0][0] = K[1][1] = K[2][2] = 1.0 / 1024.0;
+    K[3] = glm::dvec4(v.cam, 1.0);
+    const glm::mat4 M = glm::mat4(vp * K * v.inv);
+    std::memcpy(out, glm::value_ptr(M), sizeof M);
+}
+// orig: (host) a part's clip matrix: `M` (lean_clip's) times its rows `R`
+inline void part_clip(const float* M, const float* R, float* clip) {
+    for (int c4 = 0; c4 < 16; c4 += 4) {
+        const float x = R[c4], y = R[c4 + 1], z = R[c4 + 2], w = R[c4 + 3];
+        clip[c4 + 0] = M[0] * x + M[4] * y + M[8] * z + M[12] * w;
+        clip[c4 + 1] = M[1] * x + M[5] * y + M[9] * z + M[13] * w;
+        clip[c4 + 2] = M[2] * x + M[6] * y + M[10] * z + M[14] * w;
+        clip[c4 + 3] = M[3] * x + M[7] * y + M[11] * z + M[15] * w;
+    }
+}
+// orig: (host) mrpm::CtxMoby::alpha of a context
+inline float block_alpha(const mrpm::CtxBlock& c, bool& added) {
+    added = c.misc2[1] == 0.0f;
+    return added ? c.add[3] : c.tint[3];
+}
+}  // namespace
+
+// orig: (host) see mrp_moby_backend.inc. On the game's thread, while the main one may be building the frame before: the level's classes and
+// meshes change only between two updates
+void mrp_moby_draw_make(MrpFrame& f, const MrpMoby& m) {
+    if (!g_pose.blocks) return;
+    vec_room_zeroed(f.shorts, 1);
+    MrpMobyShort& s = f.shorts.emplace_back();
+    s.moby = m.moby;
+    s.class_id = m.class_id;
+    if (m.rt || m.other_view || !m.direct || m.part_count == 0) return;
+    const MrpPart& part = f.parts[m.part_first];
+    if (part.has_gs_state && !part.gs_resolved) return;
+    const Level& L = g_level;
+    const auto it = L.by_ptr.find(static_cast<uint64_t>(m.class_ptr) | static_cast<uint64_t>(static_cast<uint16_t>(m.class_id)) << 32);
+    if (it == L.by_ptr.end()) return;
+    const ClassGpu& cg = *it->second;
+    if (static_cast<int32_t>(g_pose.frame - __atomic_load_n(&cg.pose_from, __ATOMIC_RELAXED)) < 0) return;
+    if (!cg.file_alone) {  // (class_of's: the class under this header is still the one it was made from)
+        const uint32_t pt = lwu(m.class_ptr);
+        if ((pt != 0 && pt < ee_game_ram_end() ? lwu(pt + 8) : 0u) != cg.vdata_ptr) return;
+    }
+    const uint32_t nparts = std::min(m.part_count, m.packet_count);
+    if (nparts == 0 || (nparts != 1 && !m.one_part)) return;
+    int lod = 0;
+    while (lod < 2 && !(cg.ctx_mesh[lod] >= 0 && cg.ctx_steps[lod].packets == nparts && cg.ctx_steps[lod].first_packet == m.first_packet)) ++lod;
+    if (lod == 2) return;
+    if (!f.short_cam) {
+        // (the tangents the drawing will find: the pass runs with them widened, mrp_lod_moby_widen_real)
+        lean_clip(glm::dmat4(world_view_proj(mrp_lod_moby_tangents())), view_inverse(f), f.short_clip);
+        f.short_drops = g_class_drops;
+        f.short_cam = true;
+    }
+    const float* const R = &part.model_to_view.r[0].x;
+    const auto* const light = reinterpret_cast<const float*>(&f.records[m.record_first + 0x40]);
+    alignas(32) float clip[16];
+    part_clip(f.short_clip, R, clip);
+    const mrpm::CtxProj proj{f.proj[1].x, f.proj[5].w, f.proj[0].x};
+    const uint32_t want = (m.flags & 0x10) == 0 ? 1u : cg.ctx_steps[lod].kinds;
+    const float sub[4] = {static_cast<float>(m.sub_now[0]), static_cast<float>(m.sub_now[1]), static_cast<float>(m.sub_now[2]),
+                          static_cast<float>(f.records[m.record_first + ee_byte_addr(0xbc)])};
+    alignas(32) mrpm::CtxBlock c;
+    bool added[2] = {};
+    const mrpm::GpuFloats rules;  // (the contexts' sums alone, as the drawing's: those above in the mode the two threads share)
+    if ((want & 1u) != 0) {
+        if (mrpm::ctx_fill(clip, R, light, nullptr, part.mscal == 0x00a, proj, c) != mrpm::kCtxYes) return;
+        s.block = s.block_sub = mrpm::pose_block(c);
+        s.a[0] = s.a[1] = block_alpha(c, added[0]);
+        added[1] = added[0];
+    }
+    if ((want & 2u) != 0) {
+        if (mrpm::ctx_fill(clip, R, light, sub, part.mscal == 0x00a, proj, c) != mrpm::kCtxYes) return;
+        s.block_sub = mrpm::pose_block(c);
+        s.a[1] = block_alpha(c, added[1]);
+        if ((want & 1u) == 0) {
+            s.block = s.block_sub;
+            s.a[0] = s.a[1];
+            added[0] = added[1];
+        }
+    }
+    if (s.block == nullptr || s.block_sub == nullptr) return;
+    s.test = part.test;
+    s.alpha = part.alpha;
+    s.past = static_cast<uint16_t>(m.part_count - nparts);
+    s.lod = static_cast<uint8_t>(lod);
+    s.part = m.part_first;
+    s.state = static_cast<uint8_t>((part.gs_resolved && part.has_test ? 1 : 0) | (part.gs_resolved && part.has_alpha ? 2 : 0) | (m.deferred ? 4 : 0) | (added[0] ? 8 : 0) | (added[1] ? 16 : 0));
+    s.cg = &cg;
+}
+
+// orig: (host) see mrp_moby_backend.inc
+bool mrp_moby_view_ok(const MrpFrame& f) { return view_inverse(f).ok; }
+
+// orig: (host) see mrp_moby_backend.inc
+bool mrp_moby_pose_make(MrpFrame& f, MrpMoby& m, const MrpMat4* joints, uint32_t count) {
+    const size_t mi = static_cast<size_t>(&m - f.mobys.data());
+    if (!g_pose.on || mi >= f.shorts.size() || f.shorts[mi].cg == nullptr) return false;
+    MrpMobyShort& s = f.shorts[mi];
+    const Level& L = g_level;
+    const ClassGpu& cg = *static_cast<const ClassGpu*>(s.cg);
+    const mrpm::CtxMesh& M = L.ctx_meshes[static_cast<size_t>(cg.ctx_mesh[s.lod])];
+    const MrpVec4* const r = f.parts[m.part_first].model_to_view.r;
+    const float w[4] = {r[0].w, r[1].w, r[2].w, r[3].w};
+    const float* const p = mrpm::pose_make(M, L.ctx_mats.data() + M.first_mat, L.ctx_q2s.data() + M.first_q2, L.ctx_order.data() + M.first_order, joints, count, w, f.proj[1].x);
+    if (p == nullptr) return false;
+    s.mats = m.mats = p;
+    m.mats_of = cg.asset.get();
+    m.mats_gen = L.emptied;
+    m.mats_mesh = cg.ctx_mesh[s.lod];
+    m.mats_lod = s.lod;
+    return true;
+}
+
+// orig: (host) see mrp_moby_backend.inc. (their fourth lane, which no shader reads: 0, 0, 0, 1)
+void mrp_moby_joints_back(MrpFrame& f, MrpMoby& m) {
+    if (m.mats == nullptr || m.joint_first != MrpMoby::kNoJoints) return;
+    const Level& L = g_level;
+    int32_t mesh = m.mats_gen == L.emptied ? m.mats_mesh : -1;
+    if (mesh < 0)  // (the level's meshes made again since: the same asset's is the same)
+        for (const auto& [key, cg] : L.by_ptr)
+            if (cg != nullptr && cg->asset.get() == m.mats_of) mesh = cg->ctx_mesh[m.mats_lod];
+    m.joint_first = static_cast<uint32_t>(f.joints.size());
+    f.joints.resize(f.joints.size() + m.joint_count, MrpMat4{});
+    ++g_pose.back;
+    if (mesh < 0 || static_cast<size_t>(mesh) >= L.ctx_meshes.size()) return;
+    const mrpm::CtxMesh& M = L.ctx_meshes[static_cast<size_t>(mesh)];
+    for (uint32_t k = 0; k < M.ones + M.rests; ++k)
+        if (const uint32_t j = L.ctx_order[M.first_order + k]; j < m.joint_count) mrpm::pose_joint(m.mats, M, k, f.joints[m.joint_first + j]);
+}
+
+// orig: (host) see mrp_moby_backend.inc
+void mrp_moby_pose_shadow(MrpFrame& f) {
+    if (g_pose.on)
+        for (MrpMoby& m : f.mobys) mrp_moby_joints_back(f, m);
+    f.shorts.clear();
+    f.short_cam = false;
+    g_pose.on = g_pose.blocks = false;
+    g_pose.shadow = 120;
+}
+
+// orig: (host) see mrp_moby_backend.inc: between two updates, on the main thread. The game's thread makes them in a third of the time, the joints
+// being in its cache; but where it is the one waited for, what it does is what the frame lasts
+void mrp_moby_wiiu_game_timing(double wait_ms, double idle_ms) {
+    constexpr double kHere = 110.0 / 1243125.0, kThere = 325.0 / 1243125.0;  // (ms a matrix: the game's thread's, the main one's)
+    PoseHere& P = g_pose;
+    ++P.frame;
+    if (P.shadow != 0) --P.shadow;
+    P.room = 0.75 * P.room + 0.25 * std::clamp(idle_ms - wait_ms, -20.0, 20.0);
+    const double here = P.last * kHere, there = P.last * kThere;
+    if (P.by_time ? -P.room > there + 0.3 : P.room > here + 0.5) {
+        P.room += P.by_time ? here : -here;
+        P.by_time = !P.by_time;
+        ++P.moves;
+    }
+    const int mode = pose_mode();
+    P.blocks = P.fits && mode != 0 && P.shadow == 0 && mrpm::pose_ready();
+    P.on = P.blocks && (mode != 1 || P.by_time);
+    P.frames_on += P.on ? 1 : 0;
+    if (++P.frames == 600) {
+        if (P.last != 0) {
+            std::printf("[mrp] the mobys' matrices, 600 frames: made at their poses in %u (%u changes; the game's thread %.1f ms before the main one), %u matrices; the joints of %u mobys put back\n",
+                        P.frames_on, P.moves, P.room, P.last, P.back);
+            std::printf("[mrp] the mobys' blocks: %.1f a frame made where they were drawn, %.1f not; %u scenes, %u of them seen from another view since", P.shorts / 600.0, P.whole / 600.0,
+                        P.views + P.whole_views, P.whole_views);
+            if (P.cmp != 0) std::printf("; %llu against the drawing's own, %llu differ", static_cast<unsigned long long>(P.cmp), static_cast<unsigned long long>(P.diff));
+            if (const uint64_t full = mrpm::pose_without_room(); full != 0) std::printf("; %llu blocks had no room so far", static_cast<unsigned long long>(full));
+            std::printf("\n");
+        }
+        P.frames = P.frames_on = P.moves = P.back = P.shorts = P.whole = P.views = P.whole_views = 0;
+    }
+}
+
+#endif
 namespace {
 
 // orig: (host) the frame's draw list from the scene (mrp_scene_draw(): the real pass's, or its shadow's): parts, draw records, batches
@@ -2644,10 +3467,124 @@ void append_guest(Frame& F, const MrpFrame& f, const ViewInverse& vinv, const gl
     }
 }
 
+#if defined(__WIIU__)
+// ((2026-12-26) the Wii U) the build in two halves. The take reads what the build needs of the game's state (EE memory, the view, the
+// classes: a class's first use makes it) with the game's update standing still; the build proper reads the taken scene and this alone, so
+// that it may run beside the game's next update (RAC1_WIIU_MOBY_PREP_LATE, mrp_moby_prepare): the update waited for all of it before,
+// ~7 ms of Kerwan's 38 a frame
+struct TakenIn {
+    const MrpFrame* f = nullptr;
+    bool kept = false;                    // (the scene stays as it is until the next take: mrp_scene_take)
+    bool guest = false;                   // (g_mrp_guest_on)
+    glm::dmat4 vp{1.0};
+    ViewInverse vinv;
+    glm::mat3 turn{1.0f};
+    bool turned = false;
+    bool lean = false;                    // (the parts' clip matrices from `clip_m` alone: see below)
+    bool shorts = false;                  // (the scene's MrpMobyShorts are of the classes there are)
+    bool moved = false;                   // (... of another view: their contexts turned to this one, build_frame)
+    float clip_m[16] = {};                // the draw loop's view space -> clip (columns)
+    std::vector<std::array<float, 3>> sub;  // per moby: +0x90 .. +0x92 (the sub-mesh colour)
+    std::vector<int> skin;                // per moby: the skin worn (-1 none)
+} g_take;
+const int g_env_hide_class = std::getenv("RAC1_MRP_HIDE") != nullptr ? std::atoi(std::getenv("RAC1_MRP_HIDE")) : -9999;  // (testing: a class not drawn)
+void build_take(bool keep) {
+    Frame& F = g_frame;
+    TakenIn& T = g_take;
+    MrpFrame& f = mrp_scene_take(keep);
+    T.f = &f;
+    T.kept = keep;
+    T.guest = g_mrp_guest_on.load();
+    moby_emissive_refresh();
+    for (uint32_t i = 0; i < 0x200; ++i) F.normals[i] = lwc1(OV(0x00166080) + 4 * i);  // the normal table (the overlay's 0x166080: 256 x 2 floats)
+    {  // the frame's draw environment (0x13cf10, 11 qwords, render_passes.cpp): TEST_1, ALPHA_1, ZBUF_1, XYOFFSET_1
+        std::map<uint8_t, uint64_t> env;
+        gif_ad(0x0013cf10, 0xb, env);
+        if (env.count(0x47)) F.env_test = env[0x47];
+        if (env.count(0x42)) F.env_alpha = env[0x42];
+        if (env.count(0x4e)) F.env_zbuf = env[0x4e];
+        if (env.count(0x18)) F.env_xyoff = env[0x18];
+    }
+    T.vp = glm::dmat4(world_view_proj());
+    T.vinv = view_inverse(f);
+    T.turn = glm::mat3(1.0f);
+    T.turned = mrp_lighting_sun_turn(glm::value_ptr(T.turn));
+    // (without the modern lighting nothing reads a part's world matrix but its clip matrix, clip = vp K V^-1 p with p the rows the draw loop
+    // sent, V its view and K the camera's place and scale (world_of_rows): vp K V^-1 is the frame's - the camera's place cancels in it, in
+    // double -, and a part's matrix is one product of floats. RAC1_WIIU_PART_LEAN=0: as before, each part's in double through its world)
+    static const bool lean_on = std::getenv("RAC1_WIIU_PART_LEAN") == nullptr || std::atoi(std::getenv("RAC1_WIIU_PART_LEAN")) != 0;
+    T.lean = lean_on && g_modern_shadows == 0 && !T.turned && T.vinv.ok && !g_env_debug;
+    if (T.lean) lean_clip(T.vp, T.vinv, T.clip_m);
+    const size_t n = f.mobys.size();
+    g_frame_classes.resize(n);
+    g_part_pre_first.resize(n + 1);
+    T.sub.resize(n);
+    T.skin.resize(n);
+    bool skins_on = false;  // (a player wears one: else the mobys are not asked whose hero they are)
+    int worn[5] = {-1, -1, -1, -1, -1};
+    if (skins::on())
+        for (int p = 1; p <= 4; ++p) skins_on = (worn[p] = skins::worn_slot(p)) >= 0 || skins_on;
+    // ((2026-12-27) the heroes' mobys looked up once: skins::hero_of and worn_slot, a lock each, were 0.35 ms of Kerwan's frame for its 375 mobys)
+    uint32_t heroes[24];
+    const int n_heroes = skins_on ? mp::players_hero_mobys(heroes) : 0;
+    const auto skin_of = [&](uint32_t moby, int class_id, int menu_hero) {
+        if (!skins_on) return -1;
+        if (menu_hero != 0) return skins::worn_slot(menu_hero);
+        if (n_heroes < 0 || class_id == 0) return skins::worn_slot(skins::hero_of(moby, class_id));
+        for (int i = 0; i < n_heroes; ++i)
+            if (heroes[i] == moby) return worn[1];
+        return -1;
+    };
+    T.shorts = T.lean && n != 0 && f.shorts.size() == n && f.short_cam && f.short_drops == g_class_drops;
+    // (an arrival, a scene: the camera moves after the loop has drawn. The clip matrix alone is of the view, 64 bytes of a context's 256: made again
+    // where the GPU reads it - but for a scene taken a second time, no update since, the GPU may be reading them: another view then is the long way's)
+    T.moved = T.shorts && std::memcmp(T.clip_m, f.short_clip, sizeof T.clip_m) != 0;
+    if (T.moved && f.short_used) T.shorts = T.moved = false;
+    if (f.short_cam) ++(T.moved || !T.shorts ? g_pose.whole_views : g_pose.views);
+    uint32_t slots = 0;
+    for (size_t mi = 0; mi < n; ++mi) {
+        if (T.shorts && f.shorts[mi].cg != nullptr) {  // (nothing else of it is asked)
+            const MrpMobyShort& s = f.shorts[mi];
+            g_frame_classes[mi] = const_cast<ClassGpu*>(static_cast<const ClassGpu*>(s.cg));
+            g_part_pre_first[mi] = slots;
+            T.skin[mi] = skin_of(s.moby, s.class_id, 0);
+            continue;
+        }
+        const MrpMoby& m = f.mobys[mi];
+        g_frame_classes[mi] = class_of(m.class_ptr, m.class_id);
+        if (T.shorts && f.short_drops != g_class_drops) {  // (a class of theirs may be the one it dropped: all of them the long way)
+            T.shorts = false;
+            mi = ~size_t{0};
+            slots = 0;
+            continue;
+        }
+        g_part_pre_first[mi] = slots;
+        if (g_frame_classes[mi] != nullptr && m.class_id != g_env_hide_class) slots += std::min(m.part_count, m.packet_count);
+        T.sub[mi] = {static_cast<float>(lbu(m.moby + 0x90)), static_cast<float>(lbu(m.moby + 0x91)), static_cast<float>(lbu(m.moby + 0x92))};
+        T.skin[mi] = skin_of(m.moby, m.class_id, m.menu_hero);
+        if (m.part_count > 0) {  // (its first part's DIRECT read now, as a shadow frame's is at its capture)
+            MrpPart& p0 = f.parts[m.part_first];
+            if (!p0.gs_resolved && p0.has_gs_state) {
+                std::map<uint8_t, uint64_t> regs;
+                gif_ad(p0.direct_data, p0.direct_qwc, regs);
+                p0.has_test = regs.count(0x47) != 0;
+                p0.has_alpha = regs.count(0x42) != 0;
+                if (p0.has_test) p0.test = regs[0x47];
+                if (p0.has_alpha) p0.alpha = regs[0x42];
+                p0.gs_resolved = true;
+            }
+        }
+    }
+    g_part_pre_first[n] = slots;
+    if (!T.lean && g_part_pre.size() < slots) g_part_pre.resize(slots);
+}
+#endif
 void build_frame() {
     Frame& F = g_frame;
     F.built = true;
+#if !defined(__WIIU__)  // (the Wii U: build_take's)
     moby_emissive_refresh();
+#endif
     const bool emis = !g_memis.slot.empty() && g_modern_shadows != 0;  // (RAC1_EMISSIVE=0: the shaders ignore the emissive slots, uEmis[0])
     F.parts.clear();
     F.part_pos.clear();
@@ -2657,19 +3594,41 @@ void build_frame() {
     F.part_moby.clear();
     F.cmds.clear();
     F.draws.clear();
+#if defined(__WIIU__)
+    F.ctx.clear();
+    F.ctx_ok = false;
+    F.mobys.clear();
+    F.blocks_n = 0;
+    const bool ctx_on = mrpm::mobys_ctx_on();
+#endif
     for (std::vector<DrawCmd>& d : F.fur_draws) d.clear();
     F.fur_base = {};
     F.batches.clear();
     F.refs.clear();
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    F.unseen.clear();
+    F.unseen_refs.clear();
+#endif
     F.xf.clear();
     F.rt_views.clear();
+#if defined(__WIIU__)
+    const MrpFrame& f = *g_take.f;
+    F.joints_all.clear();
+    // (without the casters' cache and the free hoverboard nothing is added to the scene's joints: read where they are, the taken scene
+    // stays as it is until the next take - no copy)
+    const bool joints_own = !g_take.kept || g_modern_shadows != 0 || g_take.guest;
+    F.joints_src = joints_own ? &F.joints_all : &f.joints;
+    MrpFrame& scene = const_cast<MrpFrame&>(f);  // (its joints alone, put back in it: mrp_moby_joints_back)
+    if (joints_own) {
+        for (MrpMoby& m : scene.mobys) mrp_moby_joints_back(scene, m);
+        vec_room_zeroed(F.joints_all, f.joints.size());  // (the Wii U: the frame's poses - ~0.6 MB on Kerwan - into zeroed cache lines, vec_room.h)
+        F.joints_all.assign(f.joints.begin(), f.joints.end());
+    }
+#else
     const MrpFrame& f = mrp_scene_draw();
     for (uint32_t i = 0; i < 0x200; ++i) F.normals[i] = lwc1(OV(0x00166080) + 4 * i);  // the normal table (the overlay's 0x166080: 256 x 2 floats)
-#if defined(__WIIU__)
-    F.joints_all.clear();
-    vec_room_zeroed(F.joints_all, f.joints.size());  // (the Wii U: the frame's poses - ~0.6 MB on Kerwan - into zeroed cache lines, vec_room.h)
-#endif
     F.joints_all.assign(f.joints.begin(), f.joints.end());
+#endif
     F.mode = F.menu ? 1 : g_mrp_moby_projection;
     F.fog_min = f.proj[0].x;
     F.proj = f.proj[1].x;
@@ -2682,6 +3641,12 @@ void build_frame() {
         std::memcpy(&y, &f.proj[1].y, 4);
         F.prim = (y >> 15) & 0x7ff;
     }
+#if defined(__WIIU__)
+    const glm::dmat4& vp = g_take.vp;
+    const ViewInverse& vinv = g_take.vinv;
+    const glm::mat3& turn = g_take.turn;
+    const bool turned = g_take.turned;
+#else
     {  // the frame's draw environment (0x13cf10, 11 qwords, render_passes.cpp): TEST_1, ALPHA_1, ZBUF_1, XYOFFSET_1
         std::map<uint8_t, uint64_t> env;
         gif_ad(0x0013cf10, 0xb, env);
@@ -2694,8 +3659,12 @@ void build_frame() {
     const ViewInverse vinv = view_inverse(f);
     glm::mat3 turn(1.0f);  // (the modern lighting's sun turned by the level's file: the mobys' key light with it)
     const bool turned = mrp_lighting_sun_turn(glm::value_ptr(turn));
+#endif
     PrimInfo cur_tex;  // the GS's texture state along the chain (before the first switch: the white texture)
     cur_tex.word = 1;
+#if defined(__WIIU__)
+    const PrimInfo* cur_late = nullptr;  // (RAC1_WIIU_MOBY_STEPS: the one in force, not copied to cur_tex yet; null: cur_tex is)
+#endif
     F.joints_extra.clear();
     // the casters' cache, with the lighting on in the world's projection
     static const bool cache_off = std::getenv("RAC1_SHADOW_MCACHE") != nullptr && std::atoi(std::getenv("RAC1_SHADOW_MCACHE")) == 0;  // (testing)
@@ -2709,6 +3678,9 @@ void build_frame() {
     // transforms (its world matrix, clip matrix, lights, position, radius: pure arithmetic on the scene) on the job pool, a
     // chunk of mobys per job, each part into its own slot; the loop below takes them in order: the same lists as one moby
     // after another (RAC1_JOBS=1), on any number of threads
+#if defined(__WIIU__)
+    const int hide_class = g_env_hide_class;
+#else
     static const int hide_class = std::getenv("RAC1_MRP_HIDE") != nullptr ? std::atoi(std::getenv("RAC1_MRP_HIDE")) : -9999;  // (testing: a class not drawn)
     g_frame_classes.resize(f.mobys.size());
     g_part_pre_first.resize(f.mobys.size() + 1);
@@ -2723,6 +3695,7 @@ void build_frame() {
         g_part_pre_first[f.mobys.size()] = slots;
         if (g_part_pre.size() < slots) g_part_pre.resize(slots);
     }
+#endif
 #if defined(__WIIU__)
     // ((2026-11-09) the Wii U without the modern lighting: the parts' positions, radii, world matrices, owners, mobys, references and
     // the light editor's frames - read by the modern lighting's casters, the PC's ray tracing, its light editor and its checks alone -
@@ -2732,6 +3705,19 @@ void build_frame() {
 #else
     const bool extras = true;
 #endif
+#endif
+#if defined(__WIIU__)
+    const bool lean = g_take.lean;  // (each part's matrices made in its place below)
+    // ((2026-12-26) RAC1_WIIU_MOBY_STEPS, 0: off) the mobys drawn by their meshes' steps (mrpm::CtxStep): those in the world's view, with their own
+    // textures, their parts all alike and the ones a mesh is made of. Each one's block is made here (no part, no draw command)
+    static const bool steps_on = std::getenv("RAC1_WIIU_MOBY_STEPS") == nullptr || std::atoi(std::getenv("RAC1_WIIU_MOBY_STEPS")) != 0;
+    static const bool tracing = std::getenv("RAC1_MRP_TRACE_MOBY") != nullptr;
+    const bool by_steps = steps_on && lean && ctx_on && !extras && !emis && F.mode == 0 && !F.by_draws && !tracing && mrp_moby_gx2_steps_ready() &&
+                          std::memcmp(F.normals, g_level.ctx_normals.data(), sizeof F.normals) == 0;
+    const mrpm::CtxProj ctx_proj{F.proj, F.offset[3], F.fog_min};
+    g_pose.fits = by_steps && !joints_own;
+    g_pose.last = std::exchange(g_pose.mats, 0u);
+    if (!lean)
 #endif
     jobs::parallel_for(f.mobys.size(), 8, [&](size_t b, size_t e) {
         for (size_t mi = b; mi < e; ++mi) {
@@ -2743,18 +3729,92 @@ void build_frame() {
                 const uint32_t pk = m.first_packet + k;
                 if (pk >= cg->packets.size() || cg->asset->packets[pk].lod == 2) continue;
 #if defined(__WIIU__)
-                part_pre(f, m, cg, f.parts[m.part_first + k], vinv, vp, turned, turn, g_part_pre[g_part_pre_first[mi] + k], extras);
+                part_pre(f, m, cg, f.parts[m.part_at(k)], vinv, vp, turned, turn, g_part_pre[g_part_pre_first[mi] + k], extras);
 #else
                 part_pre(f, m, cg, f.parts[m.part_first + k], vinv, vp, turned, turn, g_part_pre[g_part_pre_first[mi] + k]);
 #endif
             }
         }
     });
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    const uint32_t table = lwu(OV(0x0015ffd8));  // the mobys' table
+#endif
+#if defined(__WIIU__)
+    // a moby drawn by the steps of its class's mesh `lod`: `x` with its blocks and its matrices, or its joints; `past` its parts past the mesh's
+    const auto add_by_steps = [&](mrpm::CtxMoby& x, const ClassGpu* cg, int lod, uint64_t test, uint64_t alpha, bool deferred, uint32_t past) {
+        const ClassGpu::Steps& st = cg->ctx_steps[lod];
+        x.mesh = static_cast<uint32_t>(cg->ctx_mesh[lod]);
+        if (st.before) x.look = ctx_look(g_level, cur_late != nullptr ? *cur_late : cur_tex, false);
+        g_pose.mats += g_level.ctx_meshes[x.mesh].mats;
+        Key key;
+        key.prim = F.prim;
+        key.test = test;
+        key.alpha = alpha;
+        key.zbuf = F.env_zbuf;
+        key.deferred = deferred;
+        key.mobys = true;
+        if (F.batches.empty() || !(F.batches.back().key == key)) F.batches.push_back(Batch{key, static_cast<uint32_t>(F.mobys.size()), 0});
+        ++F.batches.back().count;
+        F.mobys.push_back(x);
+        g_st.parts += st.packets;
+        ++g_st.draws;
+        if (st.leaves != nullptr) cur_late = st.leaves;
+        if (past >= cg->shadow_packets) {  // (the shadow mesh's parts, as below)
+            if (cg->shadow_leaves != nullptr) cur_late = cg->shadow_leaves;
+        } else {
+            const mrp::MobyClass& c = *cg->asset;
+            for (uint32_t k = 0; k < past; ++k)
+                for (size_t q = 0; q < c.packets.size(); ++q)
+                    if (c.packets[q].lod == 2 && c.packets[q].index_in_lod == k) {
+                        const PacketGpu& sg = cg->packets[q];
+                        if (sg.last_prim >= 0 && static_cast<size_t>(sg.last_prim) < sg.prims.size()) cur_late = &sg.prims[static_cast<size_t>(sg.last_prim)];
+                    }
+        }
+    };
+    const auto of_short = [](const MrpMobyShort& s, mrpm::CtxMoby& x) {
+        x.ctx = s.block;
+        x.sub = s.block_sub;
+        x.alpha[0] = s.a[0];
+        x.alpha[1] = s.a[1];
+        x.added = s.state >> 3 & 3u;
+        x.mats = s.mats;
+        x.joint_first = s.joint_first;
+        x.joint_count = s.joint_count;
+    };
+    if (by_steps && g_take.shorts) scene.short_used = true;
+    if (by_steps && g_take.shorts && g_take.moved) {
+        std::memcpy(scene.short_clip, g_take.clip_m, sizeof scene.short_clip);
+        for (const MrpMobyShort& s : f.shorts) {
+            if (s.cg == nullptr) continue;
+            alignas(32) float clip[16];
+            part_clip(g_take.clip_m, &f.parts[s.part].model_to_view.r[0].x, clip);
+            mrpm::pose_block_clip(s.block, clip);
+            if (s.block_sub != s.block) mrpm::pose_block_clip(s.block_sub, clip);
+        }
+        mrpm::pose_clips_end();
+    }
+#endif
     for (uint32_t mi = 0; mi < f.mobys.size(); ++mi) {
+#if defined(__WIIU__)
+        if (by_steps && g_take.shorts && f.shorts[mi].cg != nullptr && g_take.skin[mi] < 0 && f.shorts[mi].class_id != hide_class && !mrpm::pose_checking()) {
+            const MrpMobyShort& s = f.shorts[mi];
+            mrpm::CtxMoby x;
+            of_short(s, x);
+            ++g_st.mobys;
+            ++g_pose.shorts;
+            g_st.shadow_parts += s.past;
+            add_by_steps(x, static_cast<const ClassGpu*>(s.cg), s.lod, (s.state & 1) != 0 ? s.test : F.env_test, (s.state & 2) != 0 ? s.alpha : F.env_alpha, (s.state & 4) != 0, s.past);
+            continue;
+        }
+#endif
         const MrpMoby& m = f.mobys[mi];
         const bool own_view = F.title_menu && m.other_view && !m.rt;
         // (a hero wearing a skin: skins.h; the Ratchet of the menus' panels, as the hero of the menu's player; a cutscene's, as this machine's)
+#if defined(__WIIU__)
+        const int skin_slot = g_take.skin[mi];
+#else
         const int skin_slot = !skins::on() ? -1 : skins::worn_slot(m.menu_hero != 0 ? m.menu_hero : skins::hero_of(m.moby, m.class_id));
+#endif
         CachedMoby* cm = nullptr;
         size_t cm_used = 0;  // (the moby's cached parts kept as they are, each one's room reused: no allocations frame after frame)
         struct Trim {
@@ -2764,11 +3824,20 @@ void build_frame() {
                 if (cm != nullptr) cm->parts.resize(used);
             }
         } trim{cm, cm_used};
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+        // (not the Vendor's own, made in the frame's packets for one picture: nothing says afterwards that they are gone)
+        if (caching && !own_view && m.moby >= table) {
+#else
         if (caching && !own_view) {
+#endif
             cm = &g_mcache[m.moby];
             cm->class_id = m.class_id;
             std::memcpy(cm->pos, m.pos, sizeof cm->pos);
             cm->seen = g_mcache_frame;
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+            cm->refs.clear();
+            cm->before = cur_tex;
+#endif
             cm->joints.clear();
             for (uint32_t j = 0; j < m.joint_count && m.joint_first + j < f.joints.size(); ++j) cm->joints.push_back(f.joints[m.joint_first + j]);
         }
@@ -2828,10 +3897,14 @@ void build_frame() {
             if (regs.count(0x42)) alpha = regs[0x42];
         }
         // the sub-mesh colour (0x255870 over the chain, the record's +0xbc alpha: mrp_scene_asset)
-        float sub[4] = {static_cast<float>(lbu(m.moby + 0x90)), static_cast<float>(lbu(m.moby + 0x91)), static_cast<float>(lbu(m.moby + 0x92)),
 #if defined(__WIIU__)
+        ++g_pose.whole;
+        const bool is_short = g_take.shorts && f.shorts[mi].cg != nullptr;  // (its +0x90 not read at the take)
+        float sub[4] = {is_short ? static_cast<float>(m.sub_now[0]) : g_take.sub[mi][0], is_short ? static_cast<float>(m.sub_now[1]) : g_take.sub[mi][1],
+                        is_short ? static_cast<float>(m.sub_now[2]) : g_take.sub[mi][2],
                         static_cast<float>(f.records[m.record_first + ee_byte_addr(0xbc)])};  // (the record holds host-order words: its PS2 byte +0xbc)
 #else
+        float sub[4] = {static_cast<float>(lbu(m.moby + 0x90)), static_cast<float>(lbu(m.moby + 0x91)), static_cast<float>(lbu(m.moby + 0x92)),
                         static_cast<float>(f.records[m.record_first + 0xbc])};
 #endif
         const uint32_t nparts = std::min(m.part_count, m.packet_count);
@@ -2853,16 +3926,178 @@ void build_frame() {
                                                          f.parts[m.part_first + k].model_to_view.r[3].y, f.parts[m.part_first + k].model_to_view.r[3].z, f.parts[m.part_first + k].model_to_view.r[3].w);
             }
             std::printf("\n");
+#if defined(__WIIU__)
+            const auto row = [](const char* what, uint32_t i, const void* p, int k) {  // (testing: what the vertex shader gets, one time in 60)
+                float v[16];
+                std::memcpy(v, p, static_cast<size_t>(k) * 4);
+                std::printf("[mrp-trace]   %s %u:", what, i);
+                for (int q = 0; q < k; ++q) std::printf(" %g", static_cast<double>(v[q]));
+                std::printf("\n");
+            };
+            static uint32_t told = 0;
+            if (told++ % 60 == 0) {
+                std::printf("[mrp-trace]   serial %llu pos %g %g %g joints %u from %u own_view %d deferred %d lean %d\n", static_cast<unsigned long long>(told), m.pos[0], m.pos[1], m.pos[2], m.joint_count,
+                            m.joint_first, own_view ? 1 : 0, m.deferred ? 1 : 0, lean ? 1 : 0);
+                for (uint32_t j = 0; j < m.joint_count && j < 6; ++j) row("joint", j, &f.joints[m.joint_first + j], 16);
+                for (uint32_t k = 0; k < nparts && k < 2; ++k) row("part", k, &f.parts[m.part_first + k].model_to_view, 16);
+                row("clip", 0, g_take.clip_m, 16);
+                for (uint32_t k = 0; k < nparts && k < 2; ++k) {
+                    const PacketGpu& pg = cg->packets[m.first_packet + k];
+                    for (uint32_t v = 0; v < pg.vertex_count && v < 40; ++v) {
+                        const GpuVertex& g = g_level.verts[pg.first_vertex + v];
+                        std::printf("[mrp-trace]   packet %u vertex %u: %d %d %d n %u joints %u %u %u weights %u %u %u flags %u\n", m.first_packet + k, v, g.pos[0], g.pos[1], g.pos[2], g.n, g.joint[0],
+                                    g.joint[1], g.joint[2], g.weight[0], g.weight[1], g.weight[2], g.flags);
+                    }
+                }
+            }
+#endif
         }
         if (m.part_count != m.packet_count) {
             if (m.part_count > m.packet_count) g_st.shadow_parts += m.part_count - m.packet_count;
             else ++g_st.part_mismatch;
         }
+#if defined(__WIIU__)
+        if (by_steps && !m.rt && !own_view && skin_slot < 0 && nparts != 0 && (nparts == 1 || m.one_part) && m.first_packet < cg->packets.size()) {
+            const int lod = c.packets[m.first_packet].lod;
+            const ClassGpu::Steps* const st = lod >= 0 && lod < 2 && cg->ctx_mesh[lod] >= 0 ? &cg->ctx_steps[lod] : nullptr;
+            if (st != nullptr && st->packets == nparts && st->first_packet == m.first_packet) {
+                const MrpPart& part = f.parts[m.part_first];
+                static_assert(sizeof(part.model_to_view) == 64);
+                const float* const R = &part.model_to_view.r[0].x;
+                alignas(32) float clip[16];
+                part_clip(g_take.clip_m, R, clip);
+                if (F.blocks.size() < F.blocks_n + 2) F.blocks.resize(F.blocks_n + 256);
+                const uint32_t b0 = static_cast<uint32_t>(F.blocks_n), want = (m.flags & 0x10) == 0 ? 1u : st->kinds;  // (bit 0: without the sub-mesh colour, bit 1: with it)
+                int why = mrpm::kCtxYes;
+                {
+                    const mrpm::GpuFloats rules;
+                    const auto* const light = reinterpret_cast<const float*>(&f.records[m.record_first + 0x40]);
+                    if ((want & 1u) != 0) why = mrpm::ctx_fill(clip, R, light, nullptr, part.mscal == 0x00a, ctx_proj, F.blocks[F.blocks_n++]);
+                    if ((want & 2u) != 0 && why == mrpm::kCtxYes) why = mrpm::ctx_fill(clip, R, light, sub, part.mscal == 0x00a, ctx_proj, F.blocks[F.blocks_n++]);
+                }
+                if (why == mrpm::kCtxYes) {
+                    mrpm::CtxMoby x;
+                    x.block = b0;
+                    x.block_sub = static_cast<uint32_t>(F.blocks_n) - 1u;
+                    bool added[2];
+                    x.alpha[0] = block_alpha(F.blocks[x.block], added[0]);
+                    x.alpha[1] = block_alpha(F.blocks[x.block_sub], added[1]);
+                    x.added = (added[0] ? 1u : 0u) | (added[1] ? 2u : 0u);
+                    if (m.mats != nullptr) {  // (RAC1_WIIU_POSE_HERE; another class under its header since its pose: its joints)
+                        if (m.mats_lod == lod && m.mats_of == cg->asset.get()) x.mats = m.mats;
+                        else mrp_moby_joints_back(scene, scene.mobys[mi]);
+                    }
+                    x.joint_first = m.joint_first;
+                    x.joint_count = m.joint_count;
+                    if (is_short && mrpm::pose_checking()) {  // (=3: what it says against all this; then drawn from it)
+                        const MrpMobyShort& s = f.shorts[mi];
+                        const mrpm::CtxMoby here = x;
+                        of_short(s, x);
+                        ++g_pose.cmp;
+                        const bool same = s.cg == cg && s.lod == lod && s.past == m.part_count - nparts && ((s.state & 1) != 0 ? s.test : F.env_test) == test &&
+                                          ((s.state & 2) != 0 ? s.alpha : F.env_alpha) == alpha && ((s.state & 4) != 0) == m.deferred && x.mats == here.mats && x.joint_first == here.joint_first &&
+                                          x.joint_count == here.joint_count && x.added == here.added && x.alpha[0] == here.alpha[0] && x.alpha[1] == here.alpha[1] &&
+                                          mrpm::pose_block_same(x.ctx, F.blocks[here.block]) && mrpm::pose_block_same(x.sub, F.blocks[here.block_sub]);
+                        if (!same && g_pose.diff++ < 8) std::printf("[mrp] moby %08x class %d: what was made where it was drawn DIFFERS (state %u)\n", m.moby, m.class_id, s.state);
+                    }
+                    add_by_steps(x, cg, lod, test, alpha, m.deferred, m.part_count - nparts);
+                    continue;
+                }
+                F.blocks_n = b0;
+            }
+        }
+        if (m.mats != nullptr) {  // (not by its steps: its joints)
+            mrp_moby_joints_back(scene, scene.mobys[mi]);
+            __atomic_store_n(&cg->pose_from, g_pose.frame + 120u, __ATOMIC_RELAXED);
+        }
+        if (cur_late != nullptr) {
+            cur_tex = *cur_late;
+            cur_late = nullptr;
+        }
+        const size_t moby_parts = F.parts.size();  // (the moby's own from here on)
+#endif
         for (uint32_t k = 0; k < nparts; ++k) {
             const uint32_t pk = m.first_packet + k;
             if (pk >= cg->packets.size() || c.packets[pk].lod == 2) continue;
             const PacketGpu& pg = cg->packets[pk];
+#if defined(__WIIU__)
+            const MrpPart& part = f.parts[m.part_at(k)];
+#else
             const MrpPart& part = f.parts[m.part_first + k];
+#endif
+#if defined(__WIIU__)
+            if (lean) {
+                const bool tint = (m.flags & 0x10) != 0 && pg.tint_part;
+                static_assert(sizeof(part.model_to_view) == sizeof(PartGpu::rows));
+                // (RAC1_WIIU_MOBY_CTX: a packet with the rows, the colour and the program of the one before it in its moby is of its part - one
+                // context, and the draws of both can be one)
+                const PartGpu* const was = ctx_on && F.parts.size() > moby_parts ? &F.parts.back() : nullptr;
+                const bool same = was != nullptr && was->info[2] == (tint ? 1 : 0) && was->info[3] == (part.mscal == 0x00a ? 1 : 0) &&
+                                  std::memcmp(was->rows, &part.model_to_view, sizeof was->rows) == 0;
+                const uint32_t part_index = static_cast<uint32_t>(F.parts.size()) - (same ? 1u : 0u);
+                if (!same) {
+                    vec_room_zeroed(F.parts, 1);
+                    PartGpu& P = F.parts.emplace_back();
+                    std::memcpy(P.rows, &part.model_to_view, sizeof P.rows);
+                    const float* const M = g_take.clip_m;
+                    for (int c4 = 0; c4 < 16; c4 += 4) {
+                        const float x = P.rows[c4], y = P.rows[c4 + 1], z = P.rows[c4 + 2], w = P.rows[c4 + 3];
+                        P.clip[c4 + 0] = M[0] * x + M[4] * y + M[8] * z + M[12] * w;
+                        P.clip[c4 + 1] = M[1] * x + M[5] * y + M[9] * z + M[13] * w;
+                        P.clip[c4 + 2] = M[2] * x + M[6] * y + M[10] * z + M[14] * w;
+                        P.clip[c4 + 3] = M[3] * x + M[7] * y + M[11] * z + M[15] * w;
+                    }
+                    std::memcpy(P.light, &f.records[m.record_first + 0x40], sizeof P.light);
+                    std::memcpy(P.sub, sub, sizeof sub);
+                    P.info[0] = static_cast<int32_t>(m.joint_first);
+                    P.info[1] = static_cast<int32_t>(m.joint_count);
+                    P.info[2] = tint ? 1 : 0;
+                    P.info[3] = part.mscal == 0x00a ? 1 : 0;  // the clipping program: the fog per vertex
+                }
+                ++g_st.parts;
+                for (const Run& run : pg.runs) {
+                    PrimInfo pi = cur_tex;  // (the runs before the packet's first texture switch: see below)
+                    if (run.prim >= 0 && static_cast<size_t>(run.prim) < pg.prims.size()) pi = pg.prims[static_cast<size_t>(run.prim)];
+                    skin_swap(skin_slot, pi);
+                    const uint32_t ci = static_cast<uint32_t>(F.cmds.size() / 4);
+                    uint32_t slot = 0;
+                    if (emis && pi.local >= 0)
+                        if (const auto es = g_memis.slot.find(emis_key(m.class_id, pi.local)); es != g_memis.slot.end()) slot = es->second;
+                    vec_room_zeroed(F.cmds, 4);
+                    F.cmds.insert(F.cmds.end(), {part_index, pi.word, pi.layer, slot});
+                    Key key;
+                    key.bucket = pi.bucket;
+                    key.sampler = pi.sampler;
+                    key.prim = F.prim;
+                    key.test = test;
+                    key.alpha = alpha;
+                    key.zbuf = F.env_zbuf;
+                    key.deferred = m.deferred;
+                    key.rt = m.rt ? m.moby : 0u;
+                    key.own_view = own_view;
+                    Batch* b = F.batches.empty() ? nullptr : &F.batches.back();
+                    if (b != nullptr && (pi.word & 1) != 0 && !b->key.mobys) {  // the white texture: any array, any sampler
+                        key.bucket = b->key.bucket;
+                        key.sampler = b->key.sampler;
+                    }
+                    if (b == nullptr || !(b->key == key)) {
+                        F.batches.push_back(Batch{key, static_cast<uint32_t>(F.draws.size()), 0});
+                        b = &F.batches.back();
+                    }
+                    vec_room_zeroed(F.draws, 1);
+                    F.draws.push_back(DrawCmd{run.count, 1, run.first_index, 0, ci});
+                    if (ctx_on) {
+                        vec_room_zeroed(F.ctx, 1);
+                        F.ctx.push_back({cg->ctx_mesh[c.packets[pk].lod], run.ctx_first,
+                                         run.ctx_layer >= 0 && static_cast<uint32_t>(run.ctx_layer) == pi.layer ? -1 : static_cast<int32_t>(pi.layer)});
+                    }
+                    ++b->count;
+                    ++g_st.draws;
+                }
+                if (pg.last_prim >= 0 && static_cast<size_t>(pg.last_prim) < pg.prims.size()) cur_tex = pg.prims[static_cast<size_t>(pg.last_prim)];
+                continue;
+            }
+#endif
             PartGpu P{};
             for (int r = 0; r < 4; ++r) {
                 P.rows[r * 4 + 0] = part.model_to_view.r[r].x;
@@ -2903,6 +4138,9 @@ void build_frame() {
             F.part_w.push_back(glm::mat4(W));
             F.part_moby.push_back(m.moby);
             F.refs.push_back({mi, cg, pk, part_index, tint, test, alpha});
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+            if (cm != nullptr) cm->refs.push_back(F.refs.back());
+#endif
 #if defined(__WIIU__)
             }
             if (extras && !own_view && !m.rt && (F.xf.empty() || F.xf.back().moby != m.moby)) {  // (the moby's first part: its frame for the light editor)
@@ -3013,7 +4251,15 @@ void build_frame() {
                     if (sg.last_prim >= 0 && static_cast<size_t>(sg.last_prim) < sg.prims.size()) cur_tex = sg.prims[static_cast<size_t>(sg.last_prim)];
                 }
     }
+#if defined(__WIIU__)
+    if (g_take.guest) append_guest(F, f, vinv, vp, turned, turn);
+    if (ctx_on) {
+        F.ctx.resize(F.draws.size());  // (the draws not made above: the first form)
+        F.ctx_ok = std::memcmp(F.normals, g_level.ctx_normals.data(), sizeof F.normals) == 0;
+    }
+#else
     if (g_mrp_guest_on.load()) append_guest(F, f, vinv, vp, turned, turn);
+#endif
     if (!caching) return;
     // the cached mobys the frame did not draw: kept while the moby is alive, shown, of its class and still (the moby's EE state now;
     // a slot reused or a moby moved drops its copy), drawn as casters within reach of the shadows
@@ -3039,6 +4285,13 @@ void build_frame() {
         const uint32_t jbase = static_cast<uint32_t>(F.joints_all.size());
         F.joints_all.insert(F.joints_all.end(), c.joints.begin(), c.joints.end());
         F.joints_extra.insert(F.joints_extra.end(), c.joints.begin(), c.joints.end());
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+        if (c.refs.size() == c.parts.size()) {
+            F.unseen.push_back({mb, c.class_id, jbase, static_cast<uint32_t>(c.joints.size()), static_cast<uint32_t>(F.unseen_refs.size()), static_cast<uint32_t>(c.refs.size()), c.before});
+            F.unseen_refs.insert(F.unseen_refs.end(), c.refs.begin(), c.refs.end());
+            for (size_t i = 0; i < c.refs.size(); ++i) F.unseen_refs[F.unseen.back().first_ref + i].part = static_cast<uint32_t>(F.parts.size() + i);
+        }
+#endif
         for (const CachedPart& cp : c.parts) {
             PartGpu P{};
             const glm::mat4 clip = glm::mat4(vp * cp.W);
@@ -3427,7 +4680,18 @@ void draw_batches(int win_w, int win_h, const gs::Viewport* vp, bool shadows = f
         auto draw_shadows = [&] {
             shadows_done = true;
             const glm::mat4 m = world_view_proj();
+#ifdef RAC1_HAS_NATIVE_WORLD
+            const bool native = g_native_scene && native_world::draw_shadows();
+#else
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+            const bool native = false;
+#else
             if (!mrp_shadows_draw(glm::value_ptr(m))) return;
+#endif
+#endif
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+            if (!native && !mrp_shadows_draw(glm::value_ptr(m))) return;
+#endif
             // (Lighting: Original with the occlusion: the shadows' counter left in the stencil the occlusion reads its mobys' marks from -
             // cleared, the mobys after it marking again; those drawn before lose their marks, the world's occlusion on them)
             if (mrp_lighting_vk_ao_marking()) vk::clear_attachments(false, nullptr, false, 1.0f, true, 0u);
@@ -3468,6 +4732,19 @@ void draw_batches(int win_w, int win_h, const gs::Viewport* vp, bool shadows = f
         const VkFormat dfmt = rt_info.depth_view != VK_NULL_HANDLE ? rt_info.depth_format : VK_FORMAT_UNDEFINED;
         const bool has_stencil = rt_info.stencil_view != VK_NULL_HANDLE;
 
+#ifdef RAC1_HAS_NATIVE_WORLD
+        if (g_native_scene) {  // (those before the shadows are drawn)
+            if (!shadows_done) draw_shadows();
+            if (native_world::draw_deferred_mobys(mrp_lighting_vk_ao_marking())) {
+                vk::ensure_rendering();
+                VkDeviceSize vo = 0;
+                vkCmdBindVertexBuffers(cb, 0, 1, &g_level.vk_vbo.buffer, &vo);
+                vkCmdBindIndexBuffer(cb, g_level.vk_ibo.buffer, 0, VK_INDEX_TYPE_UINT32);
+                bind_light();
+                have = false;
+            }
+        }
+#endif
         static std::vector<const Batch*> furred;  // (as OpenGL's below)
         furred.clear();
         auto draw_furred = [&] {
@@ -3480,6 +4757,9 @@ void draw_batches(int win_w, int win_h, const gs::Viewport* vp, bool shadows = f
             const Key& k = b.key;
             if (k.caster_only) continue;
             if (k.rt != rt) continue;
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+            if (g_native_scene && !k.own_view) continue;
+#endif
             if (!furred.empty() && fur_before(k, furred[0]->key, !shadows_done)) draw_furred();
             if (rt == 0) own_view(k.own_view);
             if (!shadows_done && k.deferred) draw_shadows();
@@ -4144,6 +5424,19 @@ void extrap_note_build() {
 void prepare_frame(const gs::Viewport* vp) {
     if (g_frame.built) return;
     const double t0 = now_ms();
+#if defined(__WIIU__)
+    if (g_frame.pending) return;
+    // (the build proper left for the drawing, which runs beside the game's next update: frame_view makes it at its first reader. Not with the
+    // modern lighting - its casters' cache reads the mobys' state - nor with the free hoverboard's guest. RAC1_WIIU_MOBY_PREP_LATE=0: here)
+    static const bool late_on = std::getenv("RAC1_WIIU_MOBY_PREP_LATE") == nullptr || std::atoi(std::getenv("RAC1_WIIU_MOBY_PREP_LATE")) != 0;
+    const bool late = late_on && g_modern_shadows == 0 && !g_mrp_guest_on.load();
+    build_take(late);
+    if (late) {
+        g_frame.pending = true;
+        g_st.prof_build_ms += now_ms() - t0;
+        return;
+    }
+#endif
     build_frame();
     extrap_note_build();
 #if defined(__WIIU__)
@@ -4163,6 +5456,17 @@ void prepare_frame(const gs::Viewport* vp) {
     g_st.prof_build_ms += now_ms() - t0;
 }
 
+#if defined(__WIIU__)
+// the taken frame's build (prepare_frame), on the thread that draws it
+void build_pending() {
+    const double t0 = now_ms();
+    g_frame.pending = false;
+    build_frame();
+    extrap_note_build();
+    ++g_st.frames;
+    g_st.prof_build_ms += now_ms() - t0;
+}
+#endif
 }  // namespace
 
 // orig: (host) see mrp_moby_renderer.h
@@ -4226,6 +5530,115 @@ void mrp_moby_extrap_apply() {
     if (!vk::is_active()) upload_frame();
 }
 
+#ifdef RAC1_HAS_NATIVE_WORLD
+namespace {
+// orig: (host) RAC1_NATIVE_WORLD=check: the frame's mobys as the engine's renderer takes them (native/world_adapter.h); `panels`: those
+// drawn into the interface's pictures in their place
+void native_mobys(native_world::Mobys& out, std::vector<native_world::PanelMoby>* panels = nullptr) {
+    const Frame& F = g_frame;
+    const MrpFrame& f = mrp_scene_draw();
+    static native_world::Shine glows[256];  // (of the emissive surfaces' slots; the interface's models are not lit by this lighting)
+    // (not mrp_lighting_active(): the sun's maps take the mobys first, while the shadow pass has not said yes yet)
+    const bool glow = panels == nullptr && g_modern_shadows != 0 && !g_memis.slot.empty() && mrp_lighting_native_glows(glows);
+    out.read_vertices = [](std::vector<native_world::MobyVertex>& to) {
+        for (const GpuVertex& g : g_level.verts) {
+            native_world::MobyVertex v{};
+            const float* ta = &g_frame.normals[2 * (g.normal & 0xff)];
+            const float* te = &g_frame.normals[2 * (g.normal >> 8)];
+            v.normal[0] = ta[0] * te[0], v.normal[1] = ta[1] * te[0], v.normal[2] = te[1];
+            for (int i = 0; i < 3; ++i) v.pos[i] = g.pos[i], v.joint[i] = g.joint[i], v.weight[i] = static_cast<float>(g.weight[i]) / 256.0f;
+            v.joints = g.n;
+            v.u = static_cast<float>(g.uv[0]) / 4096.0f, v.v = static_cast<float>(g.uv[1]) / 4096.0f;
+            std::memcpy(&v.rgba, g.rgba, 4);
+            to.push_back(v);
+        }
+    };
+    out.epoch = g_native_epoch << 16 ^ static_cast<uint64_t>(static_cast<uint32_t>(g_level.id)) ^ reinterpret_cast<uintptr_t>(g_level.textures.data()) << 20;
+    out.indices = &g_level.indices;
+    out.textures = &g_level.textures;
+    for (const MrpMat4& j : F.joints_all)
+        for (const MrpVec4& r : j.r) out.joints.insert(out.joints.end(), {r.x, r.y, r.z, r.w});
+    // (as build_frame goes over them: the texture in force carries on from part to part)
+    struct MobyOf {
+        uint32_t moby;
+        int class_id;
+        uint32_t joint_first, joint_count;
+        bool deferred, unseen;
+    };
+    PrimInfo cur;
+    cur.word = 1;
+    const auto add = [&](const Frame::PartRef& ref, const MobyOf& m, bool first) {
+        const PacketGpu& pg = ref.cls->packets[ref.packet];
+        if (first) {
+            native_world::Moby& o = panels != nullptr ? panels->emplace_back().moby : out.mobys.emplace_back();
+            if (panels != nullptr) {
+                native_world::PanelMoby& p = panels->back();
+                std::memcpy(p.rows, F.parts[ref.part].rows, sizeof p.rows);
+                if (const auto view = F.rt_views.find(m.moby); view != F.rt_views.end()) {
+                    p.proj = view->second.proj, p.fog_min = view->second.fog_min;
+                    std::copy(std::begin(view->second.offset), std::end(view->second.offset), p.offset);
+                }
+            }
+            o.moby = m.moby;
+            o.o_class = m.class_id;
+            o.model = ref.cls;
+            std::memcpy(o.world, glm::value_ptr(F.part_w[ref.part]), sizeof o.world);
+            o.joint_first = m.joint_first;
+            o.joint_count = m.joint_count;
+            std::memcpy(o.light, F.parts[ref.part].light, sizeof o.light);
+            std::memcpy(o.sub, F.parts[ref.part].sub, sizeof o.sub);
+            for (int i = 0; i < 3; ++i) o.centre[i] = F.part_pos[ref.part][i];
+            o.radius = F.part_rad[ref.part];
+            o.alpha = ref.alpha;
+            o.test = ref.test;
+            o.deferred = m.deferred;
+            o.unseen = m.unseen;
+        }
+        for (const Run& run : pg.runs) {
+            const PrimInfo& pi = run.prim >= 0 && static_cast<size_t>(run.prim) < pg.prims.size() ? pg.prims[static_cast<size_t>(run.prim)] : cur;
+            native_world::MobyRun r;
+            if (glow && pi.local >= 0)
+                if (const auto s = g_memis.slot.find(emis_key(m.class_id, pi.local)); s != g_memis.slot.end()) r.shine = glows[s->second];
+            r.first_index = run.first_index;
+            r.count = run.count;
+            if ((pi.word & 1) == 0 && pi.bucket >= 0) r.texture = g_level.buckets[static_cast<size_t>(pi.bucket)].textures[pi.layer];
+            r.repeat_u = (pi.sampler & 4) != 0;
+            r.repeat_v = (pi.sampler & 8) != 0;
+            r.linear = (pi.sampler & 1) != 0;
+            r.texture_alpha = (pi.word >> 3 & 1) != 0;
+            r.tinted = ref.tint;
+            r.function = pi.word >> 1 & 3;
+            r.levels = (pi.word >> 22 & 3) + 1;
+            (panels != nullptr ? panels->back().moby : out.mobys.back()).runs.push_back(r);
+        }
+        if (pg.last_prim >= 0 && static_cast<size_t>(pg.last_prim) < pg.prims.size()) cur = pg.prims[static_cast<size_t>(pg.last_prim)];
+    };
+    uint32_t last = ~0u;
+    for (const Frame::PartRef& ref : F.refs) {
+        const MrpMoby& m = f.mobys[ref.moby];
+        if (m.rt != (panels != nullptr) || (panels == nullptr && F.part_own[ref.part] != 0)) continue;
+        add(ref, {m.moby, m.class_id, m.joint_first, m.joint_count, m.deferred, false}, std::exchange(last, ref.moby) != ref.moby);
+    }
+    for (const Frame::Unseen& u : F.unseen) {
+        if (panels != nullptr) break;
+        cur = u.before;
+        for (uint32_t i = 0; i < u.refs; ++i) add(F.unseen_refs[u.first_ref + i], {u.moby, u.class_id, u.joint_first, u.joint_count, false, true}, i == 0);
+    }
+}
+// (the frame's, made once: the sun's maps and the picture both draw with them)
+const native_world::Mobys& frame_mobys() {
+    static native_world::Mobys mobys;
+    static uint64_t at = ~0ull;
+    if (std::exchange(at, vk::frame_number()) != vk::frame_number()) {
+        mobys = {};
+        native_mobys(mobys);
+    }
+    return mobys;
+}
+}  // namespace
+// orig: (host) see mrp_lighting.cpp (its declaration)
+const native_world::Mobys* mrp_moby_native() { return g_frame.active && g_frame.built && g_frame.mode == 0 ? &frame_mobys() : nullptr; }
+#endif
 // orig: (host) see mrp_moby_renderer.h
 void mrp_moby_draw(int win_w, int win_h, const gs::Viewport* vp) {
 #if defined(__WIIU__)
@@ -4233,12 +5646,29 @@ void mrp_moby_draw(int win_w, int win_h, const gs::Viewport* vp) {
 #endif
     if (!g_frame.active) return;
     prepare_frame(vp);
+#ifdef RAC1_HAS_NATIVE_WORLD
+    if (native_world::wanted() && vp != nullptr && g_frame.mode == 0) {  // (pictures of their own, the frame as it would be)
+        native_world::Mobys mobys;
+        native_mobys(mobys);
+        gs::Viewport own = *vp;
+        own.x = own.y = 0;
+        native_world::check_mobys(mobys, vp->w, vp->h, [&] { draw_batches(vp->w, vp->h, &own, true); });
+    }
+#endif
     const double t0 = now_ms();
     if (vp != nullptr) {  // (the world's viewport: the frame's rectangle in the window)
         if (vk::is_active()) vk::set_viewport(vp->x, vp->y, vp->w, vp->h);
         else glViewport(vp->x, vp->y, vp->w, vp->h);
     }
+#ifdef RAC1_HAS_NATIVE_WORLD
+    if (native_world::drawing() && vp != nullptr && g_frame.mode == 0 && !g_mrp_moby_keep_scissor && (!mrp_lighting_active() || native_world::lights())) {
+        g_native_scene = native_world::draw_mobys(frame_mobys(), vp->x, vp->y, vp->w, vp->h, mrp_lighting_vk_ao_marking());
+    }
+#endif
     draw_batches(win_w, win_h, vp, true);
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    g_native_scene = false;
+#endif
     if (g_env_prof) {
         if (g_env_prof_finish) {
             if (vk::is_active()) vk::wait_idle();
@@ -4253,6 +5683,10 @@ void mrp_moby_draw(int win_w, int win_h, const gs::Viewport* vp) {
         }
     }
 }
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+
+int g_mrp_moby_target_engine = 0;
+#endif
 
 // orig: (host) see mrp_moby_renderer.h
 void mrp_moby_draw_target(uint32_t moby, uint64_t xyoffset, uint64_t zbuf, int w, int h) {
@@ -4275,6 +5709,12 @@ void mrp_moby_draw_target(uint32_t moby, uint64_t xyoffset, uint64_t zbuf, int w
     const double bits = psm == 0 ? 32.0 : psm == 1 ? 24.0 : 16.0;
     r.da = 1.0f;
     r.db = static_cast<float>(-1.0 / std::ldexp(1.0, static_cast<int>(bits)));
+#ifdef RAC1_HAS_NATIVE_WORLD
+    if (g_mrp_moby_target_engine != 0 && vk::is_active()) {
+        const native_world::PanelPlace at{r.w, r.h, r.xo / 16.0f, r.yo / 16.0f, r.da, r.db, static_cast<uint32_t>(mrp_chain_gs_reg(0x3d) & 0xffffff), g_mrp_moby_target_engine};
+        if (native_world::draw_panel_moby(moby, at, [](native_world::PanelMobys& out) { native_mobys(out.all, &out.mobys); })) return;
+    }
+#endif
     g_rt_draw = &r;
     draw_batches(w, h, nullptr, false, moby);
     g_rt_draw = nullptr;
@@ -4461,6 +5901,13 @@ int mrp_moby_surface_joint(uint32_t moby, const float p[3], float* dist) {
         return j;
     }
     return -1;
+}
+
+// orig: (host) see mrp_waves.h
+void mrp_moby_drawn_spheres(std::vector<MobySphere>& out) {
+    out.clear();
+    if (!g_frame.active || !g_frame.built || g_frame.mode != 0) return;
+    for (const Frame::MobyXf& x : g_frame.xf) out.push_back({x.moby, x.class_id, {x.centre.x, x.centre.y, x.centre.z}, x.radius});
 }
 
 // orig: (host) see mrp_lighting.h. Among the drawn mobys whose parts' bounding spheres hold the point, the one whose skinned surface
@@ -5083,6 +6530,7 @@ namespace mrpm {
 
 // orig: (host) see mrp_moby_backend.inc
 bool frame_view(FrameView& out) {
+    if (g_frame.active && g_frame.pending) build_pending();
     const Frame& F = g_frame;
     if (!F.active || !F.built) return false;
     out.serial = g_st.frames;
@@ -5093,14 +6541,50 @@ bool frame_view(FrameView& out) {
     out.cmds = &F.cmds;
     out.draws = &F.draws;
     out.batches = &F.batches;
-    out.joints = &F.joints_all;
+    out.joints = F.joints_src;
     out.normals = F.normals;
     out.proj = F.proj;
     std::memcpy(out.offset, F.offset, sizeof out.offset);
     out.fog_min = F.fog_min;
     out.env_xyoff = F.env_xyoff;
+#if defined(__WIIU__)
+    out.ctx = F.ctx_ok && F.ctx.size() == F.draws.size() ? &F.ctx : nullptr;
+    out.mobys = &F.mobys;
+    out.blocks = &F.blocks;
+#endif
     return true;
 }
+
+#if defined(__WIIU__)
+// orig: (host) see mrp_moby_backend.inc (the scene taken stays until the next take: the same frame, with a new number)
+void frame_by_draws(FrameView& out) {
+    Frame& F = g_frame;
+    if (!F.active || !F.built || F.mobys.empty()) return;
+    F.by_draws = true;
+    build_frame();
+    F.by_draws = false;
+    ++g_st.frames;
+    static uint64_t told = 0;
+    if (told++ < 4 || told % 600 == 0) std::printf("[mrp] a frame of the mobys built again by its draw commands (%llu so far)\n", static_cast<unsigned long long>(told));
+    (void)frame_view(out);
+}
+
+// orig: (host) see mrp_moby_backend.inc
+bool mobys_ctx_on() {
+    static const bool on = std::getenv("RAC1_WIIU_MOBY_CTX") != nullptr && std::atoi(std::getenv("RAC1_WIIU_MOBY_CTX")) != 0;
+    return on;
+}
+
+// orig: (host) see mrp_moby_backend.inc
+bool frame_rt_view(uint32_t moby, float& proj, float offset[4], float& fog_min) {
+    const auto it = g_frame.rt_views.find(moby);
+    if (!g_frame.active || !g_frame.built || it == g_frame.rt_views.end()) return false;
+    proj = it->second.proj;
+    std::memcpy(offset, it->second.offset, sizeof it->second.offset);
+    fog_min = it->second.fog_min;
+    return true;
+}
+#endif
 
 // orig: (host) see mrp_moby_backend.inc
 bool level_view(LevelView& out) {
@@ -5108,10 +6592,25 @@ bool level_view(LevelView& out) {
     if (!L.loaded) return false;
     out.id = L.id;
     out.loads = g_level_loads;
+#if defined(__WIIU__)
+    out.table_hash = L.emptied;  // (RAC1_WIIU_MOBY_AHEAD: another table does not empty the arrays)
+    out.room_verts = L.verts.capacity();
+    out.room_indices = L.indices.capacity();
+#else
     out.table_hash = L.table_hash;
+#endif
     out.verts = &L.verts;
     out.indices = &L.indices;
     out.buckets = L.buckets.size();
+#if defined(__WIIU__)
+    out.ctx_verts = &L.ctx_verts;
+    out.ctx_indices = &L.ctx_indices;
+    out.ctx_mats = &L.ctx_mats;
+    out.ctx_meshes = &L.ctx_meshes;
+    out.ctx_q2s = &L.ctx_q2s;
+    out.ctx_steps = &L.ctx_steps;
+    out.ctx_looks = &L.ctx_looks;
+#endif
     return true;
 }
 

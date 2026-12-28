@@ -216,6 +216,13 @@ glm::mat4 view_matrix_live() {
 namespace {
 float fov_scale_now();
 }  // namespace
+// orig: (host) see render_view.h
+bool render_proj_of(const float* tan, float& x, float& y) {
+    if (!g_view_from_game || g_view_debug || !(tan[0] > 0.0f) || !(tan[1] > 0.0f)) return false;
+    x = 1.0f / (tan[0] * g_view_draw_widen * fov_scale_now());
+    y = 1.0f / (tan[1] * fov_scale_now());
+    return true;
+}
 float render_proj_x(float aspect, float fov) {
     const float t = g_draw_from_snapshot ? g_vs.tx : ee_read<float>(OV(0x0016caf0));
 #if defined(__WIIU__)
@@ -508,6 +515,9 @@ void render_view_projection(int win_w, int win_h) {
     // journaled: the bytes it changes noted, put back before the next update (render_view_projection_undo)
     const bool journal = !ee_journal_active();
     if (journal) ee_journal_begin();
+#if defined(__WIIU__)
+    if (journal) mrp_lod_note_projection(false);
+#endif
     ee_write<float>(OV(0x0016caf0), want);
     projection_setup();
     if (journal) ee_journal_commit(g_proj_runs);

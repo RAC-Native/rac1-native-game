@@ -246,7 +246,11 @@ private:
 };
 RAC1_HOT_INLINE void lq_sq(uint32_t dst, uint32_t src) {  // 128-bit aligned copy
 #if defined(__WIIU__)
+#if defined(RAC_PS2_EE_DIRECT)  // (two doublewords through the FPU's registers)
+    ee_quad_copy(dst & ~15u, src & ~15u);
+#else
     ee_write<EeQuad>(dst & ~15u, ee_read<EeQuad>(src & ~15u));
+#endif
 }
 // the 16 bytes at EE `src & ~15` read at once (lq_sq's read) as a vector value
 RAC1_HOT_INLINE Vec4 lq_v(uint32_t src) {
@@ -263,6 +267,10 @@ RAC1_HOT_INLINE Vec4 lq_v(uint32_t src) {
 RAC1_HOT_INLINE Vec4 lq_v(uint32_t src) {
     struct Qw { uint64_t lo, hi; };
 #endif
+#if defined(RAC_PS2_EE_DIRECT)  // (each float straight into its register: as one record they go through the stack)
+    const uint32_t a = src & ~15u;
+    return {lwc1(a), lwc1(a + 4), lwc1(a + 8), lwc1(a + 12)};
+#endif
     const Qw q = ee_read<Qw>(src & ~15u);
     Vec4 v;
     std::memcpy(&v, &q, 16);
@@ -278,6 +286,12 @@ RAC1_HOT_INLINE void sq_v(uint32_t dst, const Vec4& v) {
 #endif
 #else
     struct Qw { uint64_t lo, hi; };
+#endif
+#if defined(RAC_PS2_EE_DIRECT)  // (as lq_v; all four read before the first is written)
+    const uint32_t a = dst & ~15u;
+    const float x = v.x, y = v.y, z = v.z, w = v.w;
+    swc1(a, x), swc1(a + 4, y), swc1(a + 8, z), swc1(a + 12, w);
+    return;
 #endif
     Qw q;
     std::memcpy(&q, &v, 16);
@@ -303,6 +317,14 @@ inline void spr_dma_to(uint32_t sadr, uint32_t madr, uint32_t qwc) {
     for (uint32_t q = 0; q < (qwc & 0xffffu); ++q) lq_sq(0x70000000u + ((sadr + q * 16) & 0x3ff0u), madr + q * 16);
 }
 inline void spr_dma_from(uint32_t madr, uint32_t sadr, uint32_t qwc) {
+#if defined(RAC_PS2_EE_DIRECT)
+    // (host) one copy when the quadwords do not wrap in the scratchpad (as spr_dma_to)
+    const uint32_t n = (qwc & 0xffffu) * 16, s0 = sadr & 0x3ff0u;
+    if (n != 0 && s0 + n <= 0x4000u && (madr & 15u) == 0) {
+        std::memmove(ee_ram_ptr_write(madr, n), ee_ram_ptr_read(0x70000000u + s0), n);
+        return;
+    }
+#endif
     for (uint32_t q = 0; q < (qwc & 0xffffu); ++q) lq_sq(madr + q * 16, 0x70000000u + ((sadr + q * 16) & 0x3ff0u));
 }
 // orig: (helper) toSPR in source chain mode (CHCR 0x104 / with TIE 0x184): the tags at tadr

@@ -15,16 +15,28 @@
 #include <whb/log_console.h>
 #include <whb/log_udp.h>
 #include <whb/proc.h>
+#include <coreinit/event.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 #include <unistd.h>
 
 #include <game/render/render_view.h>
+#include <platform/pinned_thread.h>
 #include <runtime/ee/game_thread.h>
+#include "wiiu_ee_map.h"
+#include "wiiu_on_main.h"
+#include "wiiu_heap.h"
+#include "wiiu_stacks.h"
+#include "wiiu_exit_guard.h"
+#include "wiiu_stuck.h"
+#include "wiiu_log.h"
+namespace rac1::mp { void lobby_end(); }  // (net_lobby.h)
 
 #include <exception>
 #include <typeinfo>
@@ -41,6 +53,7 @@ void wiiu_gfx_frame();
 void wiiu_gfx_game_ended();
 void wiiu_gfx_foreground(bool on);
 void rac1_wiiu_debug_tools_gate(int argc, char** argv);  // (src/host/orig_main.cpp)
+void rac1_wiiu_gl_none();  // wiiu_gl_none.cpp: the OpenGL entry points' stand-ins
 
 // ---- What goes wrong before main or outside it, on the UDP log (port 4405) ----
 // The return addresses up the stack (the PowerPC back chain: r1 points at the caller's frame, its LR saved at +4), with
@@ -58,9 +71,21 @@ static void log_backtrace(const char* why) {
         WHBLogPrintf("rac1-wiiu:   #%d %08x", i, static_cast<unsigned>(lr));
         fp = reinterpret_cast<uintptr_t*>(fp[0]);
     }
+    if (wiiu_exit_told()) {  // (on the way out the log is closed: a line of the end's own file)
+        char s[400];
+        int n = std::snprintf(s, sizeof s, "%s in the thread %s; log_backtrace at %p; from", why, OSGetThreadName(OSGetCurrentThread()) != nullptr ? OSGetThreadName(OSGetCurrentThread()) : "?",
+                              reinterpret_cast<void*>(&log_backtrace));
+        fp = static_cast<uintptr_t*>(__builtin_frame_address(0));
+        for (int i = 0; i < 24 && fp != nullptr && (reinterpret_cast<uintptr_t>(fp) & 3) == 0 && n < static_cast<int>(sizeof s) - 12; ++i) {
+            n += std::snprintf(s + n, sizeof s - static_cast<size_t>(n), " %08x", static_cast<unsigned>(fp[1]));
+            fp = reinterpret_cast<uintptr_t*>(fp[0]);
+        }
+        wiiu_exit_step(s);
+    }
 }
-// After a failure we can catch (an exception, an abort of our own code): back to the Wii U Menu instead of a stopped
-// console. (A crash of the processor itself, a DSI or an OS error, still shows Aroma's screen: power-cycle then.)
+// After a failure we can catch (an exception, an abort of our own code; a page fault, a jump to no code or an instruction that is none,
+// through wiiu_ee_map.cpp's handler): back to the Wii U Menu instead of a stopped console. (An OS error still shows Aroma's screen:
+// power-cycle then.)
 static bool g_proc_up = false;  // (WHBProcInit done: the menu reachable)
 // ProcUI over: its exit seen (HOME's "close software"). WHBProcIsRunning then shuts ProcUI down (ProcUIShutdown) - and on
 // every later call processes its messages again, after that shutdown: ProcUIProcessMessages(TRUE) waits for a message that
@@ -80,10 +105,48 @@ static uint32_t on_proc_acquire(void*) {
     wiiu_gfx_foreground(true);
     return 0;
 }
-static bool proc_running() { return g_proc_up && !g_proc_exit && ProcUIIsRunning() && WHBProcIsRunning(); }
+static OSThread* g_main_thread = nullptr;
+
+// ---- The host's frame on core 2, the game's update on core 1 (RAC1_WIIU_SWAP=1) ----
+// Core 1's L2 cache is 2 MB, cores 0 and 2 have 512 KB: the update, which walks the most memory of all, is given core 1; the host's frame
+// and GX2 get a thread of their own on core 2 ("rac1 host": everything main() did past its settings). The system's main thread stays
+// where it is, on core 1, asleep: ProcUI (and the way back to the menu, and AX's start) answers to it alone, so the host asks it.
+static OSThread* g_host_thread = nullptr;  // (null: the main thread is the host's)
+static struct {
+    OSEvent ask, done;
+    void (*fn)(void*) = nullptr;
+    void* arg = nullptr;
+} g_ask;
+void wiiu_on_main(void (*fn)(void*), void* arg) {
+    if (g_host_thread == nullptr || OSGetCurrentThread() != g_host_thread) return fn(arg);
+    g_ask.fn = fn;
+    g_ask.arg = arg;
+    OSSignalEvent(&g_ask.ask);
+    OSWaitEvent(&g_ask.done);
+}
+bool wiiu_proc_running() {
+    bool r = false;
+    wiiu_on_main([](void* p) { *static_cast<bool*>(p) = g_proc_up && !g_proc_exit && ProcUIIsRunning() && WHBProcIsRunning(); }, &r);
+    return r;
+}
+static bool proc_running() { return wiiu_proc_running(); }
 [[noreturn]] static void back_to_menu(const char* why) {
+    if (g_host_thread != nullptr && OSGetCurrentThread() == g_host_thread) {  // (the main thread takes the program there, and does not come back)
+        wiiu_on_main([](void* p) { back_to_menu(static_cast<const char*>(p)); }, const_cast<char*>(why));
+        for (;;) OSSuspendThread(OSGetCurrentThread());
+    }
+    if (g_main_thread != nullptr && OSGetCurrentThread() != g_main_thread) {
+        // (only the main thread can take the program to the menu, ProcUI's rule; another one stops here: the console is not stopped with
+        // it - what runs beside the game, the SD card's server too, still answers)
+        OSReport("rac1-wiiu: %s: this thread stops here\n", why);
+        WHBLogPrintf("rac1-wiiu: %s: this thread stops here", why);
+        wiiu_exit_note("%s: this thread stops here", why);
+        for (;;) OSSuspendThread(OSGetCurrentThread());
+    }
     OSReport("rac1-wiiu: %s: back to the menu\n", why);
+    wiiu_exit_note("%s: back to the menu", why);
     std::fflush(stdout);
+    wiiu_log_sync();
     static bool once = false;
     if (!once && g_proc_up) {
         once = true;
@@ -91,8 +154,10 @@ static bool proc_running() { return g_proc_up && !g_proc_exit && ProcUIIsRunning
             SYSLaunchMenu();
             while (proc_running()) OSSleepTicks(OSMillisecondsToTicks(16));
         }
+        wiiu_ee_map_stop();
         WHBProcShutdown();
     }
+    wiiu_exit_step("the program given back to the system at once");
     std::_Exit(1);
 }
 static void on_terminate() {
@@ -121,47 +186,13 @@ extern "C" [[noreturn]] void __wrap___cxa_throw(void* obj, void* tinfo, void (*d
     __real___cxa_throw(obj, tinfo, dest);
 }
 
-// (before every other static constructor: the terminate handler. The static constructors run before wut sets up newlib,
-// the files and the sockets, so these first lines go through OSReport, the system's log: Aroma's LoggingModule sends it
-// on UDP 4405 with its own socket)
+// (among the static constructors: the terminate handler. The static constructors run before main opens the UDP log, so these first
+// lines go through OSReport, the system's log: Aroma's LoggingModule sends it on UDP 4405 with its own socket)
 __attribute__((constructor(101))) static void early_init() {
     OSReport("rac1-wiiu: static initialisation\n");
     std::set_terminate(on_terminate);
 }
 __attribute__((constructor(65535))) static void late_init() { OSReport("rac1-wiiu: static initialisation done\n"); }
-
-// stdout / stderr: a newlib device that writes each line to the system console (OSConsoleWrite: Cemu's log.txt) and to
-// the UDP log (WHBLogWrite, port 4405: the console's own); wut's default stdout reaches neither
-#include <sys/iosupport.h>
-#include <mutex>
-namespace {
-// ((2026-10-28) one line buffer for stdout and stderr, whose FILE locks are two: the writers serialised here - the game thread's
-// lines, the workers', the main thread's at once)
-std::mutex g_line_m;
-char g_line[1024];
-size_t g_line_n = 0;
-void line_out() {
-    g_line[g_line_n] = 0;
-    OSConsoleWrite(g_line, static_cast<uint32_t>(g_line_n));
-    WHBLogWrite(g_line);
-    g_line_n = 0;
-}
-ssize_t console_write(struct _reent*, void*, const char* p, size_t n) {
-    std::lock_guard<std::mutex> lk(g_line_m);
-    for (size_t i = 0; i < n; ++i) {
-        g_line[g_line_n++] = p[i];
-        if (p[i] == '\n' || g_line_n == sizeof g_line - 1) line_out();
-    }
-    return static_cast<ssize_t>(n);
-}
-devoptab_t g_console_dot = {};
-void console_stdio() {
-    g_console_dot.name = "console";
-    g_console_dot.write_r = &console_write;
-    devoptab_list[STD_OUT] = &g_console_dot;
-    devoptab_list[STD_ERR] = &g_console_dot;
-}
-}  // namespace
 
 // (RAC1_WIIU_WATCHDOG=<seconds>) a thread on core 2 that every so often stops the game's thread for an instant and logs
 // where it is: its pc, lr and the return addresses up its stack (copied while it is stopped, printed after it runs again,
@@ -169,20 +200,25 @@ void console_stdio() {
 namespace {
 OSThread* g_game_thread = nullptr;
 OSThread g_watchdog;
+volatile bool g_watchdog_over = false;
+bool g_watchdog_up = false;
 alignas(16) unsigned char g_watchdog_stack[16 * 1024];
 int watchdog_main(int seconds, const char**) {
     for (int tick = 1;; ++tick) {
-        OSSleepTicks(OSSecondsToTicks(seconds));
+        for (int i = 0; i < seconds * 10 && !g_watchdog_over; ++i) OSSleepTicks(OSMillisecondsToTicks(100));
+        if (g_watchdog_over) break;
         uint32_t pc = 0, lr = 0, sp = 0, chain[16] = {};
         OSSuspendThread(g_game_thread);
         while (!OSIsThreadSuspended(g_game_thread)) OSSleepTicks(OSMillisecondsToTicks(1));
         pc = g_game_thread->context.srr0;
         lr = g_game_thread->context.lr;
         sp = g_game_thread->context.gpr[1];
+        // (the back chain climbs the stack, a frame at a time: a value that does not is no chain, and reading there would end the program)
         uintptr_t fp = sp;
-        for (int i = 0; i < 16 && fp != 0 && (fp & 3) == 0 && fp >= 0x01000000u; ++i) {
+        for (int i = 0; i < 16 && fp >= 0x01000000u && (fp & 3) == 0; ++i) {
             const uint32_t* f = reinterpret_cast<const uint32_t*>(fp);
             chain[i] = f[1];
+            if (f[0] <= fp || f[0] - fp > 0x00100000u) break;
             fp = f[0];
         }
         OSResumeThread(g_game_thread);
@@ -203,7 +239,19 @@ void watchdog_start(int seconds) {
         return;
     OSSetThreadName(&g_watchdog, "rac1 watchdog");
     OSResumeThread(&g_watchdog);
+    g_watchdog_up = true;
 }
+// (before the way back to the menu: the main thread stopped by it while the program ends would never run again)
+void watchdog_stop() {
+    if (!g_watchdog_up) return;
+    g_watchdog_over = true;
+    OSJoinThread(&g_watchdog, nullptr);
+    g_watchdog_up = false;
+}
+void last_step(const char* s) { wiiu_exit_step(s); }  // (a test run's: wiiu_exit_guard.h)
+struct EndOfObjects {  // (one of the first destroyed, when they are: the_end)
+    ~EndOfObjects() { last_step("the program's objects being destroyed"); }
+} g_end_of_objects;
 }  // namespace
 
 namespace {
@@ -239,9 +287,9 @@ void iso_check() {
     std::fclose(f);
 }
 
-// Patchable 1 KB config slot for bench.sh (so benchmark runs never need FTP or touch Daino's SD run.cfg).
-// Empty in normal builds ("RAC1_EMBEDDED_CFG:\0").
-alignas(16) volatile char g_embedded_cfg[1024] = "RAC1_EMBEDDED_CFG:";
+// A test run's settings written into the executable, so that it needs no file of the SD card and leaves run.cfg alone. None in a normal
+// build: the text ends at the colon, and what follows says to who writes them how much room there is.
+alignas(16) volatile char g_embedded_cfg[8192] = "RAC1_EMBEDDED_CFG:\0ROOM=8192";
 
 bool embedded_has_no_cfg() {
     const char* p = const_cast<const char*>(g_embedded_cfg) + 18;
@@ -291,6 +339,13 @@ int read_settings(bool read_file = true) {
     setenv("RAC1_WIIU_3D_SCALE", "1.0", 1);  // (the 3D at the TV's native resolution: Daino saw no frame-rate difference against 0.75 on Veldin / Novalis, 2026-10-30 - the CPU holds the frame; run.cfg or the debug menu can lower it)
     setenv("RAC1_WIIU_PREP_SPLIT", "1", 1);  // (the world job's second half on core 0 once the chain reader is done - it ends at ~10 ms of the cycle since 622ff0e: Novalis, the main thread's world join 11.4 -> 6.5 ms, 2026-10-30)
     setenv("RAC1_WIIU_FRAMES_IN_FLIGHT", "2", 1);  // (the GPU draws frame N while the main thread makes N + 1: wiiu_gfx.cpp - Veldin open host 32.2 -> 29.5 ms, Novalis 31.4 -> 30.3, the GPU's wait 11 -> 2, 2026-11-01; =1 as before)
+    // (the fast drawing: the packed shaders, the mobys' with one matrix a vertex, the engine's world; PERFORMANCE.md, 26 to 28 December)
+    setenv("RAC1_WIIU_PACKED", "7", 1);
+    setenv("RAC1_WIIU_MOBY_CTX", "1", 1);
+    setenv("RAC1_NATIVE_WORLD", "draw", 1);
+    // (an end that never comes is told in exit.txt, and the console restarts by itself: wiiu_exit_guard.h)
+    setenv("RAC1_WIIU_EXIT_GUARD", "25", 1);
+    setenv("RAC1_WIIU_EXIT_RESTART", "1", 1);
     setenv("RAC1_REALTIME", "1", 1);
     setenv("RAC1_WIIU_MENU", "1", 1);
     setenv("RAC1_BOOT", "1", 1);
@@ -312,7 +367,7 @@ int read_settings(bool read_file = true) {
     std::FILE* f = std::fopen("run.cfg", "r");
     if (f == nullptr) return 0;
     int n = 0;
-    char line[512];
+    static char line[8192];  // (a pad script of a test is long: RAC1_SIM_EXTRA)
     while (std::fgets(line, sizeof line, f) != nullptr) {
         std::string l = line;
         while (!l.empty() && (l.back() == '\n' || l.back() == '\r' || l.back() == ' ')) l.pop_back();
@@ -326,6 +381,23 @@ int read_settings(bool read_file = true) {
     return n;
 }
 }  // namespace
+
+namespace {
+int g_cfg_settings = 0, g_embedded_settings = 0;  // (constant-initialised: written before the static constructors)
+}  // namespace
+// The settings put in the environment before the static constructors, as a PC's environment is there before the program starts: about a
+// hundred switches are read by a constructor (`const bool g_x = std::getenv(...)`), and from run.cfg they had no effect here - the
+// settings were read by main's body. The constructors run from main's first instruction (GCC's __eabi, then __init: ports/wiiu/game/
+// CMakeLists.txt wraps it), after wut's start has the C library and the SD card's files up.
+// orig: (host)
+extern "C" void __real___init(void);
+extern "C" void __wrap___init(void) {
+    if (chdir(kDir) != 0) OSReport("rac1-wiiu: cannot enter fs:/vol/external01/rac1-native\n");
+    g_cfg_settings = read_settings(!embedded_has_no_cfg());
+    g_embedded_settings = embedded_settings();
+    if (const char* e = std::getenv("RAC1_WIIU_HEAP_CHECK"); e != nullptr) wiiu_heap_check_start(std::atoi(e));  // (testing)
+    __real___init();
+}
 
 // the launch's arguments (wiiload's, after the program): RAC1_*=value settings over run.cfg's, `--no-cfg` run.cfg left out - a run
 // without FTP (the console's FTP plugin hangs now and then). Returns the settings taken. (2026-10-28: Aroma's wiiload does not pass
@@ -372,17 +444,55 @@ void use_system_saves() {
     OSReport("rac1-wiiu: saves in %s\n", dir);
 }
 
-int main(int argc, char** argv_in) {
+#if defined(RAC1_WIIU_COUNTS)
+extern "C" void __gcov_dump(void);
+#endif
+
+static int host_main(int settings, int from_args, int argc);
+// host_main on the main thread, with a stack as large as the game's own thread has (wiiu_stacks.h)
+static int host_main_deep(int settings, int from_args, int argc) {
+    struct Run {
+        int settings, from_args, argc, rc;
+    } run{settings, from_args, argc, -1};
+    wiiu_run_on_large_stack(
+        [](void* p) {
+            Run& r = *static_cast<Run*>(p);
+            r.rc = host_main(r.settings, r.from_args, r.argc);
+        },
+        &run);
+    return run.rc;
+}
+// The program's end, once the game, the picture and the log are over: the files' last bytes written, wut's own last steps, and the system
+// has it. Not exit(): the program's static destructors (269) would run with GX2 and the network gone. One of them, the native world's
+// renderer, has the GPU finish before it frees its buffers - GX2DrawDone after GX2Shutdown: a fault at every end, which the faults' handler
+// turned into a way back to the menu nobody saw (2026-12-28, exit.txt). What they free is the system's again anyway.
+// (RAC1_WIIU_EXIT_OBJECTS=1: as before, for a test)
+[[noreturn]] static void the_end(int rc) {
+    if (const char* e = std::getenv("RAC1_WIIU_EXIT_OBJECTS"); e != nullptr && std::atoi(e) != 0) std::exit(rc);
+    std::fflush(nullptr);
+    last_step("the files written");
+    _exit(rc);
+}
+static int program(int argc, char** argv_in);
+int main(int argc, char** argv) { the_end(program(argc, argv)); }
+static int program(int argc, char** argv_in) {
     OSReport("rac1-wiiu: main\n");
     WHBProcInit();
     g_proc_up = true;
+    g_main_thread = OSGetCurrentThread();
     ProcUIRegisterCallback(PROCUI_CALLBACK_EXIT, &on_proc_exit, nullptr, 100);
     OSReport("rac1-wiiu: ProcUI up\n");
     WHBLogUdpInit();
-    if (chdir(kDir) != 0) OSReport("rac1-wiiu: cannot enter fs:/vol/external01/rac1-native\n");
-    const bool no_cfg = argv_has(argc, argv_in, "--no-cfg") || embedded_has_no_cfg();
-    const int settings = read_settings(!no_cfg);
-    const int from_args = embedded_settings() + argv_settings(argc, argv_in);
+    if (argv_has(argc, argv_in, "--no-cfg") && g_cfg_settings != 0) {  // (run.cfg's settings taken back: all but those a constructor has read)
+        std::vector<std::string> names;
+        for (char** e = environ; e != nullptr && *e != nullptr; ++e)
+            if (const char* eq = std::strchr(*e, '='); eq != nullptr && std::strncmp(*e, "RAC1_", 5) == 0) names.emplace_back(*e, static_cast<size_t>(eq - *e));
+        for (const std::string& n : names) unsetenv(n.c_str());
+        g_cfg_settings = read_settings(false);
+        g_embedded_settings = embedded_settings();
+    }
+    const int settings = g_cfg_settings;
+    const int from_args = g_embedded_settings + argv_settings(argc, argv_in);
     use_system_saves();
     {  // ((2026-10-28) the widescreen: RAC1_WIIU_WIDE=0 the game's 4:3 frame, 1 (the default) 16:9 - the 3D drawn and culled 4/3 wider,
        // render_view.h g_view_draw_widen -; RAC1_WIIU_WIDE_MOBYS=0 the mobys' culling kept 4:3 (the moby pass's frustum not widened); the
@@ -392,6 +502,38 @@ int main(int argc, char** argv_in) {
         const char* wm = std::getenv("RAC1_WIIU_WIDE_MOBYS");
         rac1::g_view_draw_widen_mobys = wm == nullptr || std::atoi(wm) != 0;
     }
+    const char* swap = std::getenv("RAC1_WIIU_SWAP");
+    if (swap == nullptr || std::atoi(swap) == 0) return host_main_deep(settings, from_args, argc);
+    setenv("RAC1_WIIU_GAME_CORE", "1", 0);
+    setenv("RAC1_WIIU_IO_CORE", "1", 0);  // (the streams' and the films' reads: with the update, as without the switch)
+    setenv("RAC1_WIIU_IOP_TICK_CORE", "2", 0);  // (the sound's tick beside the update: on the host's core)
+    OSInitEvent(&g_ask.ask, FALSE, OS_EVENT_MODE_AUTO);
+    OSInitEvent(&g_ask.done, FALSE, OS_EVENT_MODE_AUTO);
+    static rac1::PinnedThread host;
+    static int rc = 0;
+    static volatile bool over = false;
+    const uint32_t stack = std::max<uint32_t>(1024u * 1024u, static_cast<uint32_t>(static_cast<char*>(g_main_thread->stackStart) - static_cast<char*>(g_main_thread->stackEnd)));
+    const bool started = host.start(2, OSGetThreadPriority(g_main_thread), "rac1 host", [=] {
+        g_host_thread = OSGetCurrentThread();
+        rc = host_main(settings, from_args, argc);
+        over = true;
+        g_ask.fn = nullptr;
+        OSSignalEvent(&g_ask.ask);
+    }, stack);
+    if (!started) return host_main_deep(settings, from_args, argc);  // (no memory for it: all on the main thread, as without the switch)
+    while (!over) {
+        OSWaitEvent(&g_ask.ask);
+        if (g_ask.fn == nullptr) continue;
+        g_ask.fn(g_ask.arg);
+        g_ask.fn = nullptr;
+        OSSignalEvent(&g_ask.done);
+    }
+    host.join();
+    return rc;
+}
+
+// the picture, the game and the way back to the menu: the main thread's, or the host's own (above)
+static int host_main(int settings, int from_args, int argc) {
     const bool gfx = wiiu_gfx_wanted();
     if (!gfx) {
         WHBLogConsoleInit();
@@ -404,31 +546,36 @@ int main(int argc, char** argv_in) {
     say(msg);
 
     // the game's output: the system console and the UDP log, or with RAC1_WIIU_LOG_FILE=1 run.log / run.err.log
-    console_stdio();
+    wiiu_log_start();
     if (const char* lf = std::getenv("RAC1_WIIU_LOG_FILE"); lf != nullptr && lf[0] == '1') {
         std::freopen("run.log", "w", stdout);
         std::freopen("run.err.log", "w", stderr);  // (not the same file twice: the filesystem keeps one writer)
     }
     std::setvbuf(stdout, nullptr, _IOLBF, 1024);  // (a line at a time: the log is there whatever happens next)
-    std::setvbuf(stderr, nullptr, _IONBF, 0);
+    static const bool raw = std::getenv("RAC1_WIIU_STDERR_RAW") != nullptr;  // (testing: unbuffered, as until 2026-12-26)
+    std::setvbuf(stderr, nullptr, raw ? _IONBF : _IOLBF, raw ? 0 : 1024);  // (not unbuffered: newlib then formats each line in a buffer of 32 KB on the caller's stack)
+    const bool ee_map = wiiu_ee_map_start();  // (the EE's memory at its fixed place: without it the game does not start)
+    if (!ee_map) say("the EE's memory could not be had at its place (the reason above): the game does not start");
     char arg0[] = "rac1-native";
     char* argv[] = {arg0, nullptr};
     wiiu_usb_setup();  // (the disc's files from the USB storage when a complete copy is there)
     if (const char* c = std::getenv("RAC1_WIIU_ISO_CHECK"); c != nullptr && c[0] == '1') iso_check();
     if (const char* w = std::getenv("RAC1_WIIU_WATCHDOG"); w != nullptr && std::atoi(w) > 0) watchdog_start(std::atoi(w));
+    rac1_wiiu_gl_none();
     rac1_wiiu_debug_tools_gate(1, argv);
     wiiu_net_probe();
     say("the game's main");
     const OSTime t0 = OSGetTime();
     int rc = -1;
-    const bool gfx_up = gfx && wiiu_gfx_start();  // (the picture: GX2 on the TV and the GamePad)
+    const bool gfx_up = ee_map && gfx && wiiu_gfx_start();  // (the picture: GX2 on the TV and the GamePad)
     if (gfx_up) {
         ProcUIRegisterCallback(PROCUI_CALLBACK_RELEASE, &on_proc_release, nullptr, 100);
         ProcUIRegisterCallback(PROCUI_CALLBACK_ACQUIRE, &on_proc_acquire, nullptr, 100);
+        wiiu_stuck_start();
     }
     wiiu_sampler_start();  // (RAC1_WIIU_SAMPLE)
     try {
-        rc = rac1_orig_main(1, argv);
+        if (ee_map) rc = rac1_orig_main(1, argv);
     } catch (const std::exception& x) {
         std::printf("[wiiu] exception %s: %s\n", typeid(x).name(), x.what());
         std::fflush(stdout);
@@ -438,11 +585,20 @@ int main(int argc, char** argv_in) {
     }
     wiiu_sampler_stop();
     rac1::game_thread::stop();  // ((2026-10-28) the game thread ended before the way back: no job left running, its OS thread joined)
+    watchdog_stop();
+    wiiu_exit_guard_start();
+    last_step("the game ended");
+    rac1::mp::lobby_end();  // (the network's sockets and threads ended while the sockets' library is open)
+    last_step("the network ended");
     const unsigned ms = static_cast<unsigned>(OSTicksToMilliseconds(OSGetTime() - t0));
     std::printf("[wiiu] the game's main returned %d after %u ms\n", rc, ms);
     std::fflush(stdout);
     std::snprintf(msg, sizeof msg, "the game's main returned %d after %u ms", rc, ms);
     say(msg);
+#if defined(RAC1_WIIU_COUNTS)  // (a build that counts its branches for the compiler: the counts written, a .gcda a source file, where GCOV_PREFIX says)
+    __gcov_dump();
+    say("the branch counts written");
+#endif
 
     // back to the menu (ProcUI's messages handled meanwhile; the screen given back on its release)
     // (with the picture, GX2 stays up until ProcUI lets go: the WHB helpers' foreground callbacks still use it while the
@@ -451,21 +607,32 @@ int main(int argc, char** argv_in) {
     // WHBProcIsRunning that saw its exit - and neither SYSLaunchMenu nor WHBProcIsRunning may be called again: proc_running)
     const bool still_running = proc_running();
     say(still_running ? "ending: the game ended by itself (ProcUI running)" : "ending: closed from HOME (ProcUI over)");
+    wiiu_stuck_stop();
     if (gfx_up) wiiu_gfx_game_ended();
     if (still_running) {
         say("ending: the menu asked for");
-        SYSLaunchMenu();
+        wiiu_on_main([](void*) { SYSLaunchMenu(); }, nullptr);
     }
-    while (proc_running()) {
-        if (gfx_up) wiiu_gfx_frame();
-        else if (g_console) WHBLogConsoleDraw();
+    // ((2026-12-26) no frame drawn from here on, the last one stays on the screen: the system takes the GPU for the menu at a moment of its
+    // own, and a frame's GX2DrawDone may then never return - ProcUI no longer asked, the console hung after "the menu asked for": once
+    // in five runs with the host on core 2, RAC1_WIIU_SWAP=1)
+    static const bool leave = std::getenv("RAC1_WIIU_LEAVE") != nullptr;  // (testing, the emulator: its menu never comes, the program's end run all the same)
+    while (!leave && proc_running()) {
+        if (!gfx_up && g_console) WHBLogConsoleDraw();
         OSSleepTicks(OSMillisecondsToTicks(16));
     }
     say("ending: released");
+    last_step("released");
     if (gfx_up) wiiu_gfx_stop();
+    std::fflush(stdout);
+    wiiu_log_sync();
+    wiiu_ee_map_stop();
     say("exit");
     if (g_console) WHBLogConsoleFree();
+    last_step("the log to be closed");
     WHBLogUdpDeinit();
-    WHBProcShutdown();
+    last_step("the log closed");
+    wiiu_on_main([](void*) { WHBProcShutdown(); }, nullptr);
+    last_step("ProcUI shut down");
     return 0;
 }

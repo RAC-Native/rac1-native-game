@@ -6,6 +6,9 @@
 #endif
 
 #include <game/ovl/ovl_reloc.h>
+#if defined(__WIIU__)
+#include <game/enhance/packet_rings.h>
+#endif
 #include <game/math/vecmath.h>
 #include <game/ovl/moby_draw.h>
 #include <game/ovl/moby_shadows.h>
@@ -17,6 +20,9 @@
 #include <runtime/vu/vu0.h>
 #include <profiler/host_profiler.h>
 
+#if defined(__WIIU__)
+#include <algorithm>
+#endif
 #include <chrono>
 #include <cstdlib>
 
@@ -75,19 +81,67 @@ void moby_pass_start() {
     sw(OV(0x001611c8), lwu(OV(0x0015f5fc)) + 0xffff0000u);
     sw(OV(0x0015ffd4), lwu(OV(0x0015f5f8)));
 }
+#if defined(__WIIU__)
+namespace {
+// orig: (host) the draw loop's capacities, for the log (moby_draw.h MobyDrawUse): one line every 600 passes with the most a pass used
+// (RAC1_WIIU_TIMING), and in any case one the first time - then at most every 600 passes - a pass goes past one of them
+void moby_use_told() {
+    static const bool timing = std::getenv("RAC1_WIIU_TIMING") != nullptr && std::atoi(std::getenv("RAC1_WIIU_TIMING")) != 0;
+    static MobyDrawUse most = {}, over = {};
+    static uint32_t passes = 0, told = 0, over_passes = 0;
+    const MobyDrawUse u = g_moby_draw_use;
+    g_moby_draw_use = {};
+    ++passes;
+    most.mobys = std::max(most.mobys, u.mobys);
+    most.room = std::max(most.room, u.room);
+    most.records = std::max(most.records, u.records);
+    const bool past = (u.rooms | u.rings | u.no_place) != 0;
+    if (past) {
+        ++over_passes;
+        over.rooms += u.rooms;
+        over.rings += u.rings;
+        over.no_place += u.no_place;
+    }
+    if (passes - told < 600u && !(past && told == 0)) return;
+    if (!timing && !past) return;
+    told = passes;
+    std::printf("[moby-use] pass %u: the most in one of the last ones %u mobys, %u KB of parts' places, %u KB of skinning records; passes past a capacity %u so far (the parts' room %u times, the records' ring %u, the drop "
+                "shadows' list %u mobys)\n",
+                passes, most.mobys, most.room >> 10, most.records >> 10, over_passes, over.rooms, over.rings, over.no_place);
+    most = {};
+}
+}  // namespace
+#endif
 
 // orig: 0x00250038
 void moby_pass() {
     moby_pass_start();
     if (lw(OV(0x0016a018)) != 0) {
         spr_moby_fill();
+#if defined(__WIIU__)
+        const uint32_t pass_from = lwu(OV(0x001611c0));  // (for the line below)
+#endif
         const uint32_t r = moby_draw_loop(lwu(OV(0x0015ffd8)), lwu(OV(0x0015ffd4)), -1, 1);
         const bool full = lw(OV(0x001611c8)) < lw(OV(0x001611c0));
+#if defined(__WIIU__)
+        const bool ring_full = r + 0x3f0u >= moby_ring_end(r);  // (the loop's own check: the skinning ring's)
+        if (ring_full && !full) {  // (host: logged as the packets' below)
+            static uint32_t frames = 0;
+            if ((frames++ % 300u) == 0) std::fprintf(stderr, "[render] the frame's skinning ring is full: the mobys after the limit are not drawn (%u frames so far)\n", frames);
+        }
+        moby_use_told();
+#endif
         sw(OV(0x0015ffd4), r);
         if (full) debug_printf_stub();  // (0x1e8eb0: the packet buffer overflowed)
         if (full) {  // (host: logged, the first and then every 300th frame it happens in: the mobys after the limit are not drawn)
             static uint32_t frames = 0;
+#if defined(__WIIU__)
+            if ((frames++ % 300u) == 0)
+                std::fprintf(stderr, "[render] the frame's packet buffer is full: the mobys after the limit are not drawn (%u frames so far; buffer %u from %08x, the pass from %08x to %08x, its limit %08x, the ring %08x)\n",
+                             frames, lwu(OV(0x001611d0)), lwu(OV(0x001611b8) + (lwu(OV(0x001611d0)) << 2)), pass_from, lwu(OV(0x001611c0)), lwu(OV(0x001611c8)), lwu(OV(0x0015f5f8)));
+#else
             if ((frames++ % 300u) == 0) std::fprintf(stderr, "[render] the frame's packet buffer is full: the mobys after the limit are not drawn (%u frames so far)\n", frames);
+#endif
         }
     }
     moby_pass_end();

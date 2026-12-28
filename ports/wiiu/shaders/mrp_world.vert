@@ -39,6 +39,82 @@ uniform usampler2D uCols;
 uniform usampler2D uRuns;
 
 smooth out vec3 vStq;
+#ifdef RAC1_PACKED
+// (2026-12-26) the packed pixel shader's terms (mrp_world_s.frag)
+#pragma rac1_include mrp_world_s.glsl
+noperspective out vec4 vColor;
+int ftoi4(float f) { return int(clamp(f * 16.0, -2147483648.0, 2147483520.0)); }
+uint rcol(uint i) {
+    int n = uModeV.z;
+    return texelFetch(uCols, ivec2(int(i) & ((1 << n) - 1), int(i) >> n), 0).x;
+}
+// (a resident colour as the bytes VU1 memory holds: 2^23 + byte, after the UNPACK's STMOD row 0x4b000000)
+uvec4 vu_bytes(uint c) { return (uvec4(c) >> uvec4(0u, 8u, 16u, 24u) & 0xffu) | 0x4b000000u; }
+uint run_word(uint i) {
+    int n = uModeW.y;
+    return texelFetch(uRuns, ivec2(int(i) & ((1 << n) - 1), int(i) >> n), 0).x;
+}
+vec4 fv(int i) { return uintBitsToFloat(iD[i]); }
+void main() {
+    // ((2026-12-26, the GPU's vertices) no branches but the projection's: each control-flow instruction is a clause switch on Latte, ~40
+    // clocks of latency a wavefront, and few wavefronts run at once. What the branches chose is chosen by selects: the record of the
+    // vertex's run (read whether the block's own is used or not), the colours' three indices read at once)
+    int b = uModeW.x != 0 ? gl_InstanceID * 16 : 0;
+    vec4 iClip0 = fv(b), iClip1 = fv(b + 1), iClip2 = fv(b + 2), iClip3 = fv(b + 3);
+    vec4 rw = vec4(fv(b + 4).w, fv(b + 5).w, fv(b + 6).w, fv(b + 7).w);  // (the rows' w: the vertex's 1 / Q)
+    vec4 iMorph = fv(b + 8);
+    uvec4 iInfo = iD[b + 9];
+    uvec4 dCmd = iD[b + 10];
+    uint own = iD[b + 11].y;
+    uint r4 = aRun * 4u;
+    uvec3 rr = uvec3(run_word(r4), run_word(r4 + 1u), run_word(r4 + 2u));
+    uvec3 rec = own != 0u ? rr : dCmd.yzw;
+    // the position: tie fat (delta x morph) + base
+    vec3 P0 = vec3(aPos.xyz);
+    vec3 d = vec3(aDelta.xyz) * iMorph.x;
+    vec3 P = (aPos.w & 1) != 0 ? d + P0 : P0;
+    float pw = rw.w;
+    pw = pw + rw.x * P.x;
+    pw = pw + rw.y * P.y;
+    pw = pw + rw.z * P.z;
+    float Q = 1.0 / pw;
+    vec3 uv = vec3(aUv.xyz) * (1.0 / 4096.0);
+    // the colour: tie dinky the lit colour's bytes, tie fat ((C1 0.5 + C2 0.5) morph.w + C0 morph.z), shrub the colour and the instance's alpha
+    uint first = iInfo.x;
+    uint kind = iInfo.w & 1u;
+    uvec4 c0 = vu_bytes(rcol(first + aCol.x));
+    uvec4 c1 = vu_bytes(rcol(first + aCol.y));
+    uvec4 c2 = vu_bytes(rcol(first + aCol.z));
+    vec4 fa = uintBitsToFloat(c1) * 0.5;
+    fa = fa + uintBitsToFloat(c2) * 0.5;
+    vec4 fb = uintBitsToFloat(c0) * iMorph.z;
+    vec4 fr = fa * iMorph.w;
+    fr = fr + fb;
+    uvec4 c = (kind == 0u && (aPos.w & 2) != 0 ? floatBitsToUint(fr) : c0) & 0xffu;
+    c.w = kind != 0u ? iInfo.z : c.w;
+    vColor = vec4(c) / 255.0;
+    vStq = uv;  // ((s, t, q) Q: undivided by Q = 1 / w)
+    fast_terms(rec.x, rec.y, rec.z, uv.z * Q, float(iInfo.y));
+    if (uModeV.x == 0) {
+        gl_Position = mat4(iClip0, iClip1, iClip2, iClip3) * vec4(P, 1.0);
+    } else {
+        // the GS's frame from the kicked coordinates (FTOI4, 16 bits; Z 24 bits), the host's depth a + b Z, as homogeneous coordinates
+        // with w
+        vec4 p = fv(b + 7);
+        p = p + fv(b + 4) * P.x;
+        p = p + fv(b + 5) * P.y;
+        p = p + fv(b + 6) * P.z;
+        float w = p.w;
+        float X = float(ftoi4(p.x * Q) & 0xffff) / 16.0, Y = float(ftoi4(p.y * Q) & 0xffff) / 16.0;
+        float Z = float((ftoi4(p.z * Q) >> 4) & 0xffffff);
+        float X1 = uFrame.x * 0.5;
+        float sx = uFrame.z / X1, sy = 1.0 / (uFrame.y * 0.5);
+        vec2 cc = vec2(uXyOff.x / 16.0 + X1, uXyOff.y / 16.0 + uFrame.y * 0.5);
+        float zc = (2.0 * (uXyOff.z + uXyOff.w * Z) - 1.0) * w;
+        gl_Position = vec4((X - cc.x) * w * sx, -(Y - cc.y) * w * sy, zc, w);
+    }
+}
+#else
 #ifdef RAC1_FAST
 // (2026-10-28) the fast pixel shader's terms (mrp_world_fast.frag): its outputs and fast_terms()
 #pragma rac1_include mrp_world_fast.glsl
@@ -143,3 +219,4 @@ void main() {
     }
     if (uModeV.y == 1) gl_Position = vec4(vec2(aPos.xy) / 2048.0, 0.5, 1.0);
 }
+#endif

@@ -16,6 +16,9 @@
 #include <game/ovl/moby_draw.h>
 
 #include <cstdint>
+#if defined(__WIIU__)
+#include <cstring>
+#endif
 #include <vector>
 
 namespace rac1 {
@@ -80,6 +83,16 @@ struct MrpMoby {
     // world transform (moby +0x10 position, +0xc0 / +0xd0 / +0xe0 the rotation rows, +0x2c scale)
     float pos[3] = {};
     float scale = 0;
+#if defined(__WIIU__)
+    // ((2026-12-27) RAC1_WIIU_MOBY_LEAN, mrp_scene.cpp) the fields below - only the checks, a singular view and a second run of the moby pass read
+    // them - and those from `check_first` on are left as they are in memory for a moby the draw loop gives with its parts: 576 bytes a moby were 18
+    // lines of the cache written by the game's thread, each putting out one of the game's; the drawing asks for 6
+    union { MrpVec4 rot[3]; };
+    union { MrpMat4 model_to_view; };
+    union { MrpVec4 light_dir[3]; };
+    union { MrpVec4 light_col[3]; };
+    float light_w[2];
+#else
     MrpVec4 rot[3];
     // what VU1 is sent: the model-to-view matrix (the chain's UNPACK at VU1 0x129 / 0x28d)
     MrpMat4 model_to_view;
@@ -89,6 +102,7 @@ struct MrpMoby {
     MrpVec4 light_dir[3];
     MrpVec4 light_col[3];
     float light_w[2] = {};
+#endif
     // the colour tint: record +0xb0 (four floats 65536 + byte: moby +0x3c's bytes, the alpha scaled by the fade) as bytes
     uint8_t tint[4] = {};  // r, g, b, alpha (0x80 = opaque)
     uint8_t alpha_base = 0;  // moby +0x23: the alpha before the depth fade (record tint alpha = fade * this >> 7, draw loop 0x255e48)
@@ -96,6 +110,17 @@ struct MrpMoby {
     uint8_t light_set_a = 0, light_set_b = 0, light_blend = 0;
     // joints: the pose the skinning consumed (0x40 bytes each at the scratchpad's 0), n >= 1
     uint32_t joint_first = 0, joint_count = 0;  // into MrpFrame::joints
+#if defined(__WIIU__)
+    // ((2026-12-27) RAC1_WIIU_POSE_HERE, mrp_moby_backend.inc pose_make) its mesh's matrices as the GPU reads them, made where its pose was. Its
+    // joints are not in MrpFrame::joints then (`joint_first` kNoJoints): mrp_moby_joints_back puts them there for who asks for them
+    static constexpr uint32_t kNoJoints = 0xffffff00u;
+    const float* mats = nullptr;
+    const void* mats_of = nullptr;  // the class's asset the mesh is of, its LOD
+    uint64_t mats_gen = 0;          // ... and its place in the level's list, as that was then
+    int32_t mats_mesh = -1;
+    int32_t mats_lod = -1;
+    uint8_t sub_now[3] = {};        // moby +0x90 .. +0x92 where the draw loop drew it (the sub-mesh colour, which 0x255870 reads in the same pass)
+#endif
     // the chain
     uint32_t chain_begin = 0, chain_end = 0;  // the moby's parts in the packet buffer
     uint32_t ring = 0;                        // the record's place in the ring (0x15f5f8 on): the skinning's input
@@ -103,13 +128,31 @@ struct MrpMoby {
     uint32_t record_qwords = 0;
     uint32_t part_first = 0, part_count = 0;  // into MrpFrame::parts
 #if defined(__WIIU__)
+    // ((2026-12-26) RAC1_WIIU_PARTS_ONE) the list holds the first of its parts alone: the others of the mesh differ in nothing the draw reads
+    // (one matrix, one program; the GS state is the moby's), and 120 bytes each - ~3,500 a frame where Kerwan's crowd is - were written by the
+    // game's thread and read back by the main one, out of every cache. `part_count` still says how many they are
+    bool one_part = false;
+    uint32_t part_at(uint32_t k) const { return part_first + (one_part ? 0u : k); }
+    uint32_t parts_kept() const { return one_part && part_count != 0 ? 1u : part_count; }
+#endif
+#if defined(__WIIU__)
     // the parts given by the draw loop (the MRP-only moby pass, moby_pass.h g_moby_pass_mrp), not decoded from the chain (which
     // has none): no unpacks, their GS state read at once (MrpPart::gs_resolved)
     bool direct = false;
+    bool rt = false;  // drawn into a render target (its projection block in `rt_proj`, below: the menus' item models)
+    MrpMoby() {}      // (what follows, and the unions above: as they are)
+    // the fields left as they are, zero: for a moby that is given them
+    void whole() {
+        std::memset(static_cast<void*>(&rot[0]), 0, reinterpret_cast<uint8_t*>(&tint[0]) - reinterpret_cast<uint8_t*>(&rot[0]));
+        std::memset(static_cast<void*>(&check_first), 0, reinterpret_cast<uint8_t*>(this + 1) - reinterpret_cast<uint8_t*>(&check_first));
+    }
     // (testing, RAC1_MOBY_PASS_MRP=verify: the parts the draw loop gave, in MrpFrame::check_parts, against the decoded ones)
-    uint32_t check_first = 0, check_count = 0;
-    MrpMat4 check_model_to_view;
-#endif
+    uint32_t check_first, check_count;
+    union { MrpMat4 check_model_to_view; };
+    MobyDrawParts noted;                      // what the draw loop wrote of the moby's parts (moby_draw.h), for one without them given
+    union { MrpVec4 rt_proj[6]; };
+    int32_t rt_w, rt_h;
+#else
     MobyDrawParts noted{};                    // what the draw loop wrote of the moby's parts (moby_draw.h): the parts are made from it
     // drawn into a render target: the game's view was a texture's when the draw loop ran (render_target_view 0x1f7fa0 set
     // the screen globals 0x13e500 / 0x13e504 to the texture's size, not the display's 0x1518d0 / 0x1518d2): the menus' item models
@@ -118,8 +161,36 @@ struct MrpMoby {
     bool rt = false;
     MrpVec4 rt_proj[6];
     int32_t rt_w = 0, rt_h = 0;
+#endif
 };
 
+#if defined(__WIIU__)
+// ((2026-12-27) RAC1_WIIU_POSE_HERE) all the drawing asks of a moby drawn by its mesh's steps, made where the draw loop wrote it
+// (mrp_moby_draw_make), in the loop's order: these 64 bytes, against the ~18 lines of the cache - its MrpMoby, its part, its record, its moby -
+// the main thread read back from memory, 375 times a frame in Kerwan's crowd
+struct MrpMobyShort {
+    const void* cg = nullptr;                           // its class (mrp_moby_renderer.cpp's); null: not such a moby
+    const void *block = nullptr, *block_sub = nullptr;  // its contexts as the GPU reads them (mrpm::CtxBlock)
+    const float* mats = nullptr;                        // its matrices (MrpMoby::mats); null: from its joints
+    uint64_t test = 0, alpha = 0;                       // its GS state, where `state` has it
+    uint32_t moby = 0;
+    uint32_t joint_first = 0;
+    float a[2] = {};          // mrpm::CtxMoby::alpha
+    uint16_t joint_count = 0;
+    uint16_t past = 0;        // its parts past the mesh's packets (the shadow mesh's)
+    int16_t class_id = 0;
+    uint8_t lod = 0;
+    uint8_t state = 0;        // 1 `test`, 2 `alpha`, 4 deferred, 8 / 16 `a`'s of the sub-mesh colour (mrpm::CtxMoby::added)
+    uint32_t part = 0;        // its part (MrpFrame::parts), whose rows its contexts' clip matrix is made from
+};
+// ((2026-12-27) the MRP-only moby pass) the frame's mobys one after another in the chain as one range [first, last], noted as the draw loop
+// writes them: what the main thread's moby_skips_note otherwise reads out of every MrpMoby, a cache miss each, the game standing still
+struct MrpChainRun {
+    uint32_t first = 0, last = 0;
+    uint32_t programs = 0;  // the VU1 programs started in it
+    uint32_t rt = 0;        // a moby drawn into a render target: a range of its own
+};
+#endif
 struct MrpFrame {
     // camera / projection: the VU1 constant block 0x16ca40..0x16ca9f (6 vectors), as the draw loop sends it
     MrpVec4 proj[6];
@@ -128,6 +199,16 @@ struct MrpFrame {
     MrpVec4 view_rows[3];
     MrpVec4 view_trans;
     std::vector<MrpMoby> mobys;  // in the order of the chain (= of the VU1 starts)
+#if defined(__WIIU__)
+    std::vector<MrpMobyShort> shorts;  // one a moby, or none at all
+    bool short_cam = false;            // `short_clip` made (at the first of them): the draw loop's view space -> clip
+    float short_clip[16] = {};
+    bool short_used = false;           // ... drawn from them already: the GPU may be reading their contexts
+    bool view_ok = false;              // the view's rows have an inverse
+    uint32_t short_drops = 0;          // the classes dropped so far then
+    std::vector<MrpChainRun> chain_runs;
+    uint32_t chain_run_mobys = 0;      // the mobys `chain_runs` counts: it stands for the list when these are all of it
+#endif
     std::vector<MrpPart> parts;
     std::vector<MrpUnpack> unpacks;
     std::vector<MrpMat4> joints;

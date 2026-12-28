@@ -59,6 +59,11 @@ public:
         return Cell{cells_[static_cast<uint32_t>(c)].word, words_.data() + cells_[static_cast<uint32_t>(c)].at};
     }
     uint32_t tree() const { return tree_; }
+#if defined(__WIIU__)
+    // orig: (host) every cell is what a level's data holds: its counts within its words, no more quads than triangles, no vertex named that it
+    // does not have (the walks that read a cell where it is ask for that: the original's buffers held the cells before it as well)
+    bool plain() const { return odd_ == 0; }
+#endif
     // orig: (host) the hash of the EE bytes the parse read, now (equal to source_hash() while they are unchanged)
     uint64_t hash_ee() const;
     uint64_t source_hash() const { return hash_; }
@@ -96,6 +101,9 @@ private:
     std::vector<uint32_t> words_;
     std::vector<std::pair<uint32_t, uint32_t>> src_;  // the EE byte ranges the parse read (address, bytes)
     uint64_t hash_ = 0;
+#if defined(__WIIU__)
+    uint32_t odd_ = 0;  // the cells that are not plain
+#endif
     friend struct CollTreeParser;
 };
 
@@ -144,6 +152,11 @@ bool coll_scene_check();
 void coll_scene_set_check(bool on);
 // orig: (host) the tree part for the tree pointer `tree` (the routines' *(0x173e40)); null: none (read EE)
 std::shared_ptr<const CollTreeScene> coll_scene_tree(uint32_t tree);
+#if defined(__WIIU__)
+// orig: (host) that part where every cell of it is plain, for this thread's next look alone (it keeps it): null when there is none, or in the
+// check mode
+const CollTreeScene* coll_scene_tree_plain(uint32_t tree);
+#endif
 // orig: (host) the mesh part for the list pointer `list` (*(0x15f618)); null: none (read EE)
 std::shared_ptr<const CollMeshScene> coll_scene_mesh(uint32_t list);
 // orig: (host) the check mode's answer to a difference between a part and EE memory: the part for that pointer dropped and

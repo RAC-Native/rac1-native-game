@@ -14,10 +14,16 @@
 #include <runtime/kernel/disc.h>
 #include <runtime/kernel/mods.h>
 
+#if defined(__WIIU__)
+#include <atomic>
+#endif
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#if defined(__WIIU__)
+#include <thread>
+#endif
 
 namespace rac1::mp {
 
@@ -168,6 +174,7 @@ LobbyConfig lobby_config(const char* relay, bool drop_in) {
     // two builds that compute every frame alike play together, a fix outside the simulation keeps the players together)
     const Lobby& l = lobby();
     const bool separate = l.open_free && l.open_independent && !l.room;
+    c.hello.capabilities.push_back({kCapabilityScreen, 1, false});  // (the players' screens, mp_screens.h: a peer without it plays on)
     for (const Capability& x : join_check_capabilities(separate)) c.hello.capabilities.push_back(x);
     c.vet = [separate](const Hello& theirs) { return disc_vet(theirs, separate); };
     std::printf("[net] manifest port=%u punching=%d relay=%d", c.host_port, env_on("RAC1_NET_PUNCH", true), *relay != 0);
@@ -224,12 +231,61 @@ GameLobbyHooks hooks() {
 }
 }  // namespace
 
+#if defined(__WIIU__)
+// (made once and ended by lobby_end: the Wii U's main returns, so the program's own end would destroy it after the sockets' library is closed)
+static Lobby* g_made = nullptr;
+static std::thread g_aside;
+static std::atomic<bool> g_aside_stop{false};
+void lobby_aside(bool on) {
+    if (g_aside.joinable()) {
+        g_aside_stop.store(true);
+        g_aside.join();
+    }
+    if (!on || g_made == nullptr || g_made->lobby == nullptr || net_play_active()) return;  // (a game's session: net_play.cpp's keepalive_loop)
+    if (const LobbyState st = g_made->lobby->state(); st == LobbyState::kIdle || st == LobbyState::kEnded) return;
+    g_aside_stop.store(false);
+    g_aside = std::thread([] {
+        LobbyModel& m = *g_made->lobby;
+        const uint64_t from = now_us();
+        unsigned passes = 0;
+        while (!g_aside_stop.load()) {
+            const uint64_t t = now_us();
+            m.update(t);
+            // (started meanwhile: the session is the game's from then on, which takes its events when it is back)
+            if (m.state() == LobbyState::kRunning && m.session() != nullptr) m.session()->update(t);
+            ++passes;
+            std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        }
+        std::printf("[mp] the lobby kept alive for %llu ms beside a level's reading (%u passes)\n",
+                    static_cast<unsigned long long>((now_us() - from) / 1000), passes);
+    });
+}
+void lobby_end() {
+    lobby_aside(false);
+    if (g_made == nullptr) return;
+    net_play_chat_session(nullptr, nullptr, nullptr);  // (the chat reads the lobby's session)
+    net_play_stop();
+    if (g_made->lobby != nullptr) g_made->lobby->reset();  // (its members told, its sockets closed)
+    delete g_made;  // (the online list's thread too)
+    g_made = nullptr;
+    std::printf("[mp] the lobby ended with the program\n");
+}
+#endif
 Lobby& lobby() {
+#if defined(__WIIU__)
+    static Lobby* const made = g_made = new Lobby(hooks());
+    Lobby& p = *made;
+#else
     static Lobby p(hooks());
+#endif
     static bool once = false;
     if (!once) {
         once = true;
+#if defined(__WIIU__)  // (its host name is its address)
+        const std::string name = env_or("RAC1_NET_NAME", "Wii U");
+#else
         const std::string name = env_or("RAC1_NET_NAME", env_or("USER", env_or("USERNAME", computer_name("Ratchet"))));
+#endif
         std::snprintf(p.name, sizeof p.name, "%s", name.c_str());
         std::snprintf(p.relay, sizeof p.relay, "%s", env_or("RAC1_NET_RELAY", "").c_str());
         p.drop_in = env_on("RAC1_NET_DROP_IN", true);  // (the tab: on unless RAC1_NET_DROP_IN=0)

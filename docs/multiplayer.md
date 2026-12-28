@@ -20,7 +20,7 @@ A game already in play opens to friends from the pause menu too: **Options** > *
 | Mode | In the menus | What is shared | Best for |
 |------|--------------|----------------|----------|
 | **Co-op** (synced) | Host > Co-op | Everything except health: one world, one planet at a time, the same progress, weapons, ammo and bolts. On one computer one player's pause menu or Vendor is shown to everyone; online each player's pause menu and Vendor are their own and the game goes on. | Split screen, or friends playing the story side by side |
-| **Shared** | Host > Shared | The progress only: gold bolts, planets, gadgets, items, skill points and cheats unlocked by one are unlocked for all. Players can visit different planets. Pause menus and the Vendor are private. Quick Select can pause the current room. A cutscene does not stop anyone: players nearby watch it in the world. | Online, each at their own pace |
+| **Shared** | Host > Shared | The progress only: gold bolts, planets, gadgets, items, skill points and cheats unlocked by one are unlocked for all. Players can visit different planets. Pause menus and the Vendor are private, and the game never stops, even for a player alone on a planet. A cutscene does not stop anyone: players nearby watch it in the world. | Online, each at their own pace |
 | **Separate** | Host > Separate | Nothing: each player keeps their own game and progress. Players see each other in the player list (who is on which planet). | Playing "next to" a friend |
 
 Joining a **Shared** game: the host's campaign (its unlocks and progress) replaces yours for that game. Each player
@@ -70,6 +70,8 @@ Split screen works with both renderers, Vulkan and OpenGL.
 free controllers. To change: pause > **Options** > **Multiplayer** > **Controllers**, Cross on a player, then press any
 button on the controller that player should use (or a key, to give them the keyboard). It works at any time while
 playing. A DualSense or DualShock 4 lights up in its player's colour: 1 blue, 2 red, 3 green, 4 pink.
+
+The game chat, the players and their screens beside the game: [multiplayer-screens.md](multiplayer-screens.md).
 
 **Chat** (online). One chat everywhere: the box at the bottom left, drawn over the finished picture at the window's
 resolution, in the play, the loads, the menus, the lobby and the movies. It does not depend on Options > Display > HD Menus,
@@ -151,7 +153,9 @@ If a router blocks the direct path, playing still works through the relay, with 
 - **Pause (Co-op on one computer).** Any player's Start pauses the game for everyone ("Paused by player N") and that
   player drives the menu. If it stays open more than 5 seconds, the host's Start can take it over and close it.
 - **Pause (Co-op online, Shared / Separate).** Your pause menu and the Vendor (Start or Triangle at it) are yours: the
-  others keep playing, and your settings (graphics, sound) change on your computer only.
+  others keep playing, and your settings (graphics, sound) change on your computer only. In Co-op and Shared the game
+  never stops, even while you are alone: a friend can come in at any moment, with a menu, the map or the Vendor open.
+- **Arriving.** You come to a planet at its own starting point with full health, wherever the others are.
 - **Sound online.** Each computer hears the world from its own player and camera.
 - **The host's options**, pause > **Options** > **Multiplayer**: **Off** closes the game to friends; **Co-op** /
   **Shared** switch the mode (friends are carried over and join again by themselves); **Players** shows the code and the
@@ -184,6 +188,7 @@ chat pane only. The command's name is not case sensitive. An unknown one answers
 | `/help` | Lists the commands (on your machine only). |
 | `/respawn` | Puts your hero back in play as after a death, for when you are stuck (a scripted hold, a fall, under the world): at the last checkpoint, or beside another living player where the mode's rule puts a lost hero back; the camera and controls reset, the held and scripted states cleared, the health full. Weapons, ammo, bolts and progress are kept. |
 | `/reload` | Loads the current planet again for everyone in your world, keeping all progress, as when one arrives on the planet (scripts, enemies, cameras and players made anew). Co-op: everyone. Shared: the players in your room (each loads, and the room forms again on arrival); players on another planet are not touched. Alone, or Separate: only you. Everybody's pane says who asked ("NAME reloaded the planet"). |
+| `/duel` | Asks the other players in your world for a duel (Select + Cross accepts, Select + Circle declines, 10 seconds). After three seconds the players' own weapons hurt the others who accepted: one or two nanotech a hit, with the game's grace time. First to five defeats, five minutes at most. Typed again by a player in it, it ends the duel. Co-op and Shared have one inventory, so the weapons are the same for all. On any planet; made for Daino's Arena (#283). Testing: `RAC1_MULTIHERO_DUEL=<n>` starts one at player 2's frame n, accepted by all; the log's lines start with `[duel]`. |
 
 Both refuse with "Not now: wait for the scene to end" while the world is not in play (a scene, a menu, the Vendor, a load, or your
 hero already lost), and with "Not in a game with the others" before the game has started together. Nothing is lost by asking

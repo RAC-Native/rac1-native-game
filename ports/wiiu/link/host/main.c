@@ -130,7 +130,7 @@ static int selftest(void)
     bad += check(link_path_ok(longp) == 0, "long path");
 
     bad += check(link_peer_ok(0x7F000001u), "127.0.0.1");
-    bad += check(link_peer_ok(0xC0A80010u), "192.168.0.16");
+    bad += check(link_peer_ok(0xC0A80102u), "192.168.1.2");
     bad += check(link_peer_ok(0x0A000001u), "10.0.0.1");
     bad += check(link_peer_ok(0xAC100001u), "172.16.0.1");
     bad += check(link_peer_ok(0xAC1F0001u), "172.31.0.1");

@@ -5,7 +5,60 @@ What changed in each release. Releases are source only: you build the game with 
 
 ## Unreleased
 
+### Mods
+- **A mod can borrow a texture from another Ratchet & Clank game** you have installed: it is read from your own disc of that game, and the mod
+  holds no picture. Without that game, Options > Mods says what the mod needs.
+- **A mod's long name in Options > Mods** is shortened where it would touch what the row says ("Needs a game", "Off at restart").
+- **Giant Clank in Daino's Arena** has his missiles and his energy bomb again, and his challenge can be played more than once (#283).
+  After it a friend can still join, and the way to Quartu still has the planet's own data.
+- **The worlds inside a mod's level** (Daino's Arena's Kalebo III) have that planet's own paths, cameras and rails: where the mod's
+  level was played before anything had read the planet's, they were the mod's. Put right by itself at the next start.
+- **Opening the pause menu or the Vendor while a mod's level is still loading its worlds** (Daino's Arena) could freeze or crash the
+  game, above all on a slow machine. The worlds now wait until it is closed.
+
+### Multiplayer
+- **Duels**: `/duel` in the chat asks the players in your world for a fight; whoever accepts can be hurt by the others' weapons.
+  First to five (#283). Not with a player of 0.9.x in the game: `/duel` is refused then, and a duel ends if one joins.
+- **The game chat**: the players of your game as tiles beside it, each with their name, ping, last words and screen. With the chat open (T, or
+  Select held), Tab or Select goes there and back, without pausing the game; it is also beside the lobby and the Multiplayer page. The
+  tiles go right, below or left, the screens can be windows over the game instead, and one can be enlarged while you play in its tile.
+  Select no longer scrolls the chat there: the right stick does.
+- **Share your screen**: from there a player can show their game to the others, up to 1280x720 at 30 or 60 pictures a second. Who shares
+  chooses how good at most, and so does who watches, for everybody or for one player. Off until you turn it on, in every mode, across
+  planets and discs. Players of 0.9.x still join, without it.
+- **Joining a player on a mod's level** takes you to that level: before, you landed on the original planet it is built on and never met.
+  On a mod's level every player needs this version.
+- **Flying to a mod's level from the ship** works in an online game too (Daino's Arena): the map closed and nothing happened. In Co-op the
+  others see the level's name and vote, and all of them need the mod; in Shared you go alone. A flight that cannot leave is now said in the chat.
+- **Playing together on a mod's level with code of its own** (Daino's Arena) stays in step: the mod's running state, its waves and
+  challenges too, goes to each player that joins and is compared while you play. A player whose version cannot do it is removed
+  there, and the host is told why. In Shared the session's host needs this version too. Who joins during a wave with
+  enemies from other planets, or a challenge on the hoverboard or as Giant Clank, plays on alone until it ends. For mod makers: `sync_declare`, SDK ABI 21 (docs/sdk.md).
+- **Joining a player in Daino's Arena** no longer fails over and over when one of you had never played there before, or had broken
+  crates there that the other had not.
+- **Opening your own pause menu in Daino's Arena** online no longer makes the game stop for a moment to put the players back in step.
+- **Players of different languages** no longer fall out of step when somebody speaks: each hears the lines in their own voice language, and the
+  scene goes by the host's.
+- **Online the game never stops, in Co-op and in Shared**: not for the pause menu, the map, the Vendor or Quick Select, and not when you
+  are alone on a planet either. A friend who arrives comes in at once, whatever you are doing. Offline and on one computer nothing changes.
+- **Players no longer walk through each other as Ratchet**, as Clank already did not: you stop against another player, on one computer and
+  online. Nobody is hurt outside a duel. With a player of 0.9.x in the game it is as in 0.9.x.
+- **The mouse works in your own pause menu, map and Vendor online**, as it does alone.
+- **The Vendor opens only for the player who uses it**, as the pause menu does, and the others play on. The PDA too. They are the
+  game's own screens, over the world that goes on; the Vendor says nothing and a new weapon's demo is not shown.
+- **Starting a game from the waiting room** no longer turns the friends away when the host's save has the music or the effects below full
+  volume: they were told the game could not start with them and had to join again. Works with a host or a guest on 0.9.x too.
+- **Joining a running game** no longer puts the players out of step for a moment. A Wii U that joins a PC is sent much less, too: the host
+  no longer sends its own copy of the level's textures, which each machine reads from its disc.
+- **Who arrives on a planet where someone already is starts at the planet's own starting point, with full health**: before, it took the
+  other player's place and health. With a player of 0.9.x in the game, the arrival is as in 0.9.x.
+
 ### Graphics
+- **Less delay between the pad and the screen with V-Sync on**, above all on a 60 Hz display: the game waits for the display before it reads
+  the pad, and keeps one picture waiting to be shown (`RAC1_FRAME_QUEUE=0`: as before).
+- **After a crash the game asks how to start.** Before, a crash with Vulkan or DirectX 12 sent every later start to OpenGL without a
+  word, until you chose the renderer again. Now your renderer stays, and the next start asks: normally, or in safe mode (OpenGL, 4:3,
+  low resolution, no added effect) for that time only, with your settings left as they are. Closing the game with Alt+F4 is not a crash.
 - **Dynamic Shadows: Full**: with Per-Pixel Lighting, objects cast shadows from the lamps too, and characters receive them, so a
   lamp's light no longer goes through walls and furniture. On in the preset High. In split screen it acts as On (#238, #256).
 - **Metal and paint on the wrench, the weapons and the gadgets**: with Per-Pixel Lighting, their steel mirrors the sky and the ground,
@@ -13,12 +66,21 @@ What changed in each release. Releases are source only: you build the game with 
 - **The same on the robots, the ships, the metal crates, the ammo cans and the mines** of every level.
 - **Rilgar's and Pokitaru's seas rise and fall again with Surface Detail**, smoothly: they were held still, and every few seconds
   Ratchet, his wake and the rings on the water went under them.
+- **Reactive Water** (Options > Graphics, off by default): the water around Ratchet takes real waves from what moves in it, from
+  bombs and from explosions; what lies under is seen bent through them. With Surface Detail on.
+- **Ratchet's gloves, boots, straps and helmet look like leather**: with Per-Pixel Lighting they catch the light, along the creases
+  painted on them. His fur and his trousers stay as they were.
+- **Glass looks like glass**: with Per-Pixel Lighting, the domes, the tubes and the panes of the levels (Kalebo III's most of all)
+  reflect the sky, catch the sun and are easier to see at their edges.
 
 ### Settings
 - **Pause on Focus Loss** (Options > Display, Off by default): the game waits, without sound, while you use another window, as in
   R&C 2 and 3. It never holds an online game or a lobby.
-- **Game Speed** (Options > Display, x1.00 by default): play slower, down to x0.50, as in R&C 2. The menus, the cutscenes, the movies
-  and the loads stay at full speed, and the music and the voices keep their pitch. Not while playing online.
+- **Game Speed** (Options > Display, x1.00 by default): play slower, down to x0.50, as in R&C 2, or faster, up to x1.20. The
+  menus, the cutscenes, the movies and the loads stay at full speed, and the music and the voices keep their pitch. Not while
+  playing online.
+- **Anti-Aliasing** (Options > Display, Off by default): FXAA smooths the jagged edges of the 3D world, as in R&C 2. The HUD, the
+  text and the menus stay sharp.
 - **A graphics preset keeps its name after an update**: settings saved at Low, Medium or High showed Custom when the new version's
   presets had gained a row. They now stay at that preset and get what it gained; settings changed by hand keep their picture.
 - **The Italian, French, German and Spanish menus have their accents** (Display, Graphics, Controls, Language, Updates, Bug Fixes,
@@ -30,6 +92,11 @@ What changed in each release. Releases are source only: you build the game with 
   on Linux when the sound server (PulseAudio, PipeWire) restarts. Quitting the game after the server went away no longer hangs.
 
 ### Setup and updates
+- **When the game crashes, it says so.** A window tells you that the game had to close and where the report is: a text file in
+  the `crash-reports` folder beside your saves, with the game's version, your graphics card and driver and where in the game it
+  happened. Attach it to an issue to help us fix it. Your user name is taken out, and nothing is ever sent.
+- **When the graphics driver stops, the game says so** and closes, instead of staying on a frozen picture. The next start is on
+  OpenGL, as before.
 - **The disc image can be gone**: with the image moved or deleted after the first setup, the setup, an update and the launcher's
   Repair no longer stop with an error (the game does not need it).
 - **A moved or copied game folder** builds again, from its own sources.
@@ -41,6 +108,8 @@ What changed in each release. Releases are source only: you build the game with 
   failing until `.toolchain` was deleted; an update that needs a new tool installs it.
 - Windows: the update of a game installed from the source ZIP no longer stops with "is not in the subpath of" when it is started from
   an MSYS2 shell or Git Bash.
+- Windows: **double-clicking `build\rac1-native.exe`** starts the game: before, a window flashed and closed, as the game looked for its
+  files in the wrong folder. When the game cannot start, a message says why.
 - Linux: the game's folder can be on an exFAT or FAT32 drive.
 - A mod whose `mod.json` had a mistake is on again once it is corrected.
 

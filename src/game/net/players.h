@@ -116,6 +116,10 @@ bool players_validate_net_state(const std::vector<uint8_t>& state);
 bool players_set_net_state(const std::vector<uint8_t>& state);
 // every machine, at the join's tick: player `number` a newcomer's (a slot whose machine left starts over)
 void players_net_rejoin(int number);
+#if defined(__WIIU__)
+// a player of the room without its hero on this level yet: until it has, the drawing's own bytes are the game's too, so none is left out here
+bool players_draw_every_step();
+#endif
 // player `player`'s presence this tick (its record's presence bit, docs/multi-hero-n.md 11): absent after it was present,
 // its machine left: its hero is retired at the next play frame, on every machine
 void players_net_present(int player, bool present);
@@ -132,6 +136,10 @@ bool players_quick_open();
 // player's own moby its number, and the items each hero's block names (its slots' mobys, moby_2: what it wears or
 // holds) that hero's; 0 for any other (the skins, game/render/skins.h)
 int players_hero_number(uint32_t moby);
+// the player whose hero's record is at `moby` now, inside a hero's frame or the moby pass too, where another player's context may
+// be in place (each exchange swaps moby 0's record with that player's); 0: not a hero
+int players_hero_in_context(uint32_t moby);
+uint32_t players_extra_moby(int number);  // player 2..4's own moby record's address (it holds player 1's while that player is in place); 0: not placed
 // the player (1..4) whose context is in place now (g.upd_player: 1 between frames, in play; another's in a Vendor or scene it
 // started, and in the moby pass); 1 when only one hero plays. With player N in place, moby 0 is N's hero (players_hero_number
 // names moby 0 player 1's)
@@ -179,6 +187,9 @@ std::vector<uint8_t> players_own_part();
 bool players_part_of_slot(int slot, std::vector<uint8_t>& out, std::string& why);
 // the part this machine brings at its next join instead of the bytes in place (empty: the bytes in place again)
 void players_set_own_part(const std::vector<uint8_t>& part);
+// players_own_part() as a joining machine gives it: with `stay` (it was playing on this planet already in this session) its
+// hero's place too, so that it is not taken to the planet's start (players.cpp arrive())
+std::vector<uint8_t> players_own_part_joining(bool stay);
 // free mode's rooms (docs/multiplayer-modes.md 14, F4b/F4c): this machine leaves a room and plays alone again, at a game
 // frame boundary with player 1 in place. `keep` is this machine's own hero: 1 (the room's host) keeps player 1; an extra
 // player's number takes player 1's place for good (its context and moby record exchanged in, as swap_player does, and
@@ -198,10 +209,23 @@ bool players_placed(int number);
 // a room's own menu (room_menu.h), in its copy of the memory: player `number`'s context (and its hero's moby record) written over
 // player 1's, the players' own state as it is
 void players_context_copy(int number);
+#if defined(__WIIU__)
+// where it writes, a place at a time: `f(at, size)`; for the player in place already, only what a menu changes of a player
+void players_context_zones(int number, const std::function<void(uint32_t at, uint32_t size)>& f);
+#endif
+#if defined(__WIIU__)
+// its hero is on this level: until then the block in place is another player's, and none of the places above is known
+bool players_context_ready(int number);
+#endif
 bool players_private_menu_allowed(int number, int mode);
-// F5b: player `number`'s hero stands at a Vendor (the test of game_frame.cpp: sub-state 9, state 0x32, its +0x15f0 moby
-// a Vendor's class 0x45 / 0x563 / 0x4da), read from its context (player 1's from memory)
+// F5b: Triangle would open a Vendor for player `number`'s hero now (vendor_reach, the Vendor's own test), read from its
+// context (player 1's from memory), nothing written
 bool players_hero_at_vendor(int number);
+// the EE word at `at` as player `number` has it: its context's when the address is one of its own ranges, else the memory's.
+// Between game frames; reads only
+uint32_t players_word(int number, uint32_t at);
+// this machine's player asked for a Vendor in the world since the last call: 1 at a Vendor, 2 with its PDA, 0 no
+int players_vendor_asked();
 bool players_part_valid(const std::vector<uint8_t>& part);
 // player `player` (2..) starts from `part` (the network: on every machine, before the first played frame)
 void players_set_part(int player, const std::vector<uint8_t>& part);

@@ -16,6 +16,10 @@
 
 #include <cstdint>
 #include <cstdio>
+
+// (testing: how deep each stack has been, the port's wiiu_stacks.h; not there in a program without it)
+void wiiu_stack_watch(const char* name, void* low, std::uint32_t bytes) __attribute__((weak));
+void wiiu_stack_unwatch(const void* low) __attribute__((weak));
 #endif
 
 namespace rac1 {
@@ -48,10 +52,15 @@ public:
             return false;
         }
         OSSetThreadName(&st_->th, name);
+        if (&wiiu_stack_watch != nullptr) wiiu_stack_watch(name, st_->stack, stack);
         OSResumeThread(&st_->th);
         return true;
     }
     bool joinable() const { return st_ != nullptr; }
+    // its OS priority changed (0 highest .. 31), at once
+    void set_priority(int prio) {
+        if (st_ != nullptr) OSSetThreadPriority(&st_->th, prio);
+    }
     void join() {
         if (st_ == nullptr) return;
         int rc = 0;
@@ -70,7 +79,10 @@ private:
         return 0;
     }
     void free_state() {
-        if (st_->stack != nullptr) MEMFreeToDefaultHeap(st_->stack);
+        if (st_->stack != nullptr) {
+            if (&wiiu_stack_unwatch != nullptr) wiiu_stack_unwatch(st_->stack);
+            MEMFreeToDefaultHeap(st_->stack);
+        }
         st_->~State();
         MEMFreeToDefaultHeap(st_);
         st_ = nullptr;

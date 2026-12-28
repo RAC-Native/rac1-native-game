@@ -205,6 +205,10 @@ void bucket_texels(size_t bucket, uint32_t layer, uint32_t level, std::vector<ui
 // in memory order (any host), valid until the level changes (LevelView::loads); false: not such a bucket, or not kept (the Wii U alone
 // keeps them: elsewhere they are GL / Vulkan images)
 bool built_bucket(size_t bucket, uint32_t& w, uint32_t& h, const std::vector<uint32_t>*& px);
+#if defined(__WIIU__)
+// such a bucket's levels below its own size (level 1 first: a GIF stream's texture, vram_texture); nullptr: none
+const std::vector<std::vector<uint32_t>>* built_bucket_below(size_t bucket);
+#endif
 
 // The resident lit colours (mrp_world_static.h ResidentColours): the table (one u32 per colour, RGBA8 as the level's data holds
 // them: R in the low byte, host order), whether all of it is to be sent (a new level), else the ranges (first u32, count) that

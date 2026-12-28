@@ -724,6 +724,9 @@ void session_slot_summaries() {
     if (!choosing_slot()) return;
     sw(S + 8, 2);
     sw(S + 0xd4, 0);
+#if defined(__WIIU__)
+    sw(S + 0xc4, 0);  // (the first step's port: idle, the machine counts to 31 there, and that many records past the block are others' memory)
+#endif
     sw(S + 0xdc, 0xffffffffu);
     sw(0x15eeb0, 1);
     sw(0x15ee34, 0);

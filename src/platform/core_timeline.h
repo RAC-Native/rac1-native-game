@@ -48,6 +48,7 @@ enum Ev : int {
     kSide1,      //   its end
     kSideJ0,     // (main) the wait for it before the effects' draws
     kSideJ1,
+    kSwapLate1,  // ((2026-12-26) main) the wait for a free scan buffer before the TV's copy done (RAC1_WIIU_SWAP_LATE)
     kEvN
 };
 

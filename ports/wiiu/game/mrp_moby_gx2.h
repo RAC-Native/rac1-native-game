@@ -63,11 +63,23 @@ bool mrp_moby_gx2_ready();
 // ((2026-10-30) `part`: 0 every moby, 1 the draw loop's first chain alone (not Key::deferred), 2 the deferred mobys alone - drawn after the
 // drop shadows, mrp_world_gx2_draw_shadows: the casters over their own shadow, as the game chains them)
 void mrp_moby_gx2_draw(const GX2ColorBuffer* cb, GX2DepthBuffer* db, const gs::Viewport& vp, int part = 0);
+// ((2026-12-26) the menus' item models) the moby `moby` (Key::rt) of the prepared frame into the render target `cb` / `db`, `w` x `h` GS pixels
+// (the buffers as many times that as the target's scale), its own view (mrpm::frame_rt_view), the target's XYOFFSET and ZBUF (the GS's
+// state at its chain): mrp_2d_gx2.cpp's type-8 items, as mrp_moby_draw_target on the PC. false: nothing drawn. The context is the TV's; the
+// state left as mrp_moby_gx2_draw leaves it, the target bound
+// `y0`..`y1`: the rows of `cb` it is cut at (the GS's scissor; the depth buffer's others are not cleared)
+bool mrp_moby_gx2_draw_target(uint32_t moby, uint64_t xyoffset, uint64_t zbuf, int w, int h, const GX2ColorBuffer* cb, GX2DepthBuffer* db, int y0, int y1);
+// ((2026-12-26) RAC1_WIIU_MOBY_PREP_LATE) the prepared frame's draw list made now, when its build was left for the drawing (else: by the
+// first call below that reads it)
+void mrp_moby_gx2_make();
 // ((2026-11-02) RAC1_WIIU_MOBY_DL, default 1) the TV's mobys recorded into a display list ahead of their place (the parts 1 and 2 with
 // `two_parts`, else part 0): false when not recorded (drawn directly then). mrp_moby_gx2_call: the list of `part` (0 / 1 the first, 2 the
 // second) called; false when there is none
 bool mrp_moby_gx2_record(const GX2ColorBuffer* cb, GX2DepthBuffer* db, const gs::Viewport& vp, bool two_parts);
 bool mrp_moby_gx2_call(int part);
+// ((2026-12-26, the GPU's vertices) RAC1_WIIU_MOBY_CTX, default 0) =1: the mobys in the world's projection drawn in their second form - one
+// block a moby, its matrices blended by the CPU, the draws that follow one another made one (mrp_moby_ctx.vert / .frag, mrp_moby_backend.inc):
+// the same picture. Its shaders beside the others: shaders/mrp_moby_ctx.gsh, _noat, _mip and _mip_noat (not there: as with 0, on the log)
 
 // (testing, RAC1_WIIU_MRP_DEBUG=<m>[,<m>...]: the debug modes in turn, each for 50 game frames from game frame
 // RAC1_WIIU_MRP_DEBUG_AT (default 125) on, the last one kept; a mode's bits: 1 no depth test, 2 a plain grey (no texture, blending or alpha

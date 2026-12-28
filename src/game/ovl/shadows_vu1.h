@@ -6,7 +6,9 @@
 // instead as a fan clipped in clip space.
 #ifndef RAC1_GAME_OVL_SHADOWS_VU1_H
 #define RAC1_GAME_OVL_SHADOWS_VU1_H
+#if defined(__WIIU__) || defined(RAC1_WIIU_VIEW_PC)
 #include <game/render/wiiu_view.h>
+#endif
 
 #include <runtime/vu/vu_interpreter.h>
 
@@ -40,7 +42,6 @@ struct Vu7HostRequest {
 };
 void shadows_vu1_host_request(Vu7HostRequest* r);
 #endif
-
 }  // namespace rac1
 
 #endif

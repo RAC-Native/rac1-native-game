@@ -15,7 +15,9 @@
 // worker"), joined before the drawing, the next chain and the game's own GS transfers (libgraph: gs::memory_join).
 #ifndef RAC1_GAME_RENDER_MRP_CHAIN_H
 #define RAC1_GAME_RENDER_MRP_CHAIN_H
+#if defined(__WIIU__) || defined(RAC1_WIIU_VIEW_PC)
 #include <game/render/wiiu_view.h>
+#endif
 
 #include <runtime/gs/gs_types.h>
 
@@ -43,8 +45,17 @@ struct MrpChainInput {
         uint32_t host_3d = 0;
         bool moby = false;
         bool dry = true;
+#if defined(__WIIU__)
+        // (host) ((2026-12-27) the Wii U) a moby range read (`dry` false) whose vertices the game did not write - their skinning skipped -: its GIF
+        // packets alone are read, its other bytes are the packet buffer's older ones (Reader::vif_bare)
+        bool bare = false;
+#endif
     };
     std::vector<Skip> skips;
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    // the Vendor's screens with their mobys' ranges dry: after each the texture filter its last kick would leave, which the panels take
+    bool moby_filter = false;
+#endif
     // the widened view's shadow chains (mrp_lod.h), each read before the real range [first, end) it stands for: the effects
     // (their 3D) from the substitute, the 2D from the real range (gs::Primitive::sub 1 / 2); the uploads and the GS state the
     // substitute changed put back before the real range
@@ -60,6 +71,9 @@ struct MrpChainInput {
         uint8_t sub = 0;
         uint8_t kind = 1;
         uint32_t id = 0;
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+        bool engine = false;  // the engine draws it from the game's records (particles): its programs not run, a type-10 primitive in its place
+#endif
     };
     std::vector<Fx> fx;
     // VU1 program 7's ranges (the draw lists' callbacks): each start of the program whose code hashes to vu7_hash at 0xc / 0xe
@@ -97,9 +111,18 @@ struct MrpChainInput {
     // screens putting their stored picture back)
     uint32_t scr_bp = 0, scr_bw = 0, scr_h = 0;
 #if RAC1_WIIU_VIEW
+    // (host) ((2026-12-26) the Wii U) that picture is not the Vendor's, which the port has as it was shown, but one the game sent - the credits'
+    // slides -: its pixels read from the local memory
+    bool scr_read = false;
     // (host) the tag at which the GS registers are kept as the reading has them before it (MrpChainFrame::regs_at; 0: none): the
     // Wii U's first world pass, whose registers its world backend takes in place of the walker's (MRP_LITE.md, the 2D on mrp_2d)
     uint32_t regs_tag = 0;
+#endif
+#if defined(__WIIU__)
+    // (host) ((2026-12-26) the Wii U) nothing writes the game's memory until this reading is done - a frame whose drawing no update runs beside:
+    // the menus, the Vendor's screens, the scenes, the fades -: the chain read where it lies, no copy made of it first. The pause menu's sends
+    // ~1 MB of its pictures every frame: 8 ms of copying, with the main thread waiting, before the reading could start
+    bool still = false;
 #endif
 };
 
@@ -120,6 +143,29 @@ struct MrpChainFrame {
     bool regs_at_ok = false;
     uint64_t regs_at[0x80] = {};
 #endif
+#if defined(__WIIU__)
+    // (host) ((2026-12-26) the effects' short way, ports/wiiu/game/wiiu_fx_direct.h) what a type-10 primitive stands for (its fx_id): vertices
+    // made already, in the frame's own buffer (mrp_fx.h mrp_fx_direct_room)
+    struct FxDirect {
+        uint8_t kind = 0;
+        uint32_t first = 0, count = 0;  // vertices; kFxvIndexed: indices, from the vertex `base`
+        uint32_t base = 0;
+        uint8_t amax = 255;  // the greatest alpha of its colours (255: not known)
+    };
+    std::vector<FxDirect> fx_direct;
+    // (testing, RAC1_WIIU_FX_SURFACES=2: program 7's kept batches made the short way too, by their index in vu7_batches)
+    struct FxCheck {
+        uint32_t batch = 0;
+        FxDirect fans, whole;
+    };
+    std::vector<FxCheck> fx_check;
+    // (testing, RAC1_WIIU_FX_KICKS=2: an effect's triangle or sprite made the short way too, by its primitive's index in prims)
+    struct KickCheck {
+        uint32_t prim = 0;
+        FxDirect run;
+    };
+    std::vector<KickCheck> kick_check;
+#endif
 };
 
 // orig: (host) the frame's chain captured with `in` and its reading started (on the worker; `async` false: here, now)
@@ -130,6 +176,24 @@ void mrp_chain_join();
 // orig: (host) ((2026-11-09) the Wii U: the chain's capture - its copy out of EE memory - made by the worker itself, RAC1_WIIU_CHAIN_CAPTURE_W)
 // the copy waited for: nothing may write EE memory (the game's update) before it; at once when there is none pending
 void mrp_chain_wait_captured();
+#endif
+#if defined(__WIIU__)
+// orig: (host) ((2026-12-26) RAC1_WIIU_SKY_LATER) `fn` run once by the next mrp_chain_start's job before anything else - on the worker, ahead of
+// its copy of the chain (what takes the copied buffer again waits for both) and of its reading, which shares VU1's memos with it -, or at
+// once when that start has no worker: work of the frame's taken off the main thread while the game is held. It must not throw
+void mrp_chain_before_copy(void (*fn)());
+// orig: (host) ((2026-12-26) RAC1_WIIU_CHAIN_LIVE, default 1) whether the game's next update may start while the worker still copies the chain:
+// as on the PS2, where the DMA reads the frame's packets during the update after it. The game writes the other of its two packet buffers
+// then; what takes the copied one again waits for the copy (mrp_chain_buffer_taken: the game's flip), and so does a second update in the
+// same host frame. 0: the update waits for the copy, as before; 2 (testing): as 0, and every update followed by mrp_chain_live_check
+int mrp_chain_live_mode();
+// orig: (host) the game starts to write the packet buffer at `start`: the copy under way of a chain in it waited for
+void mrp_chain_buffer_taken(uint32_t start);
+// orig: (host) testing (RAC1_WIIU_CHAIN_LIVE=2): the first update that follows a chain's start (armed there) at its first wait for the copy,
+// or at its end when it makes none: the bytes the copy took against the memory as it is then - what a copy made beside the update could
+// have found changed -, told by place
+void mrp_chain_live_arm(uint64_t frame, int level);
+void mrp_chain_live_check();
 #endif
 // orig: (host) the last chain read (after mrp_chain_join); cleared by mrp_chain_clear
 const MrpChainFrame& mrp_chain_frame();
@@ -145,6 +209,21 @@ uint64_t mrp_chain_gs_reg(uint32_t r);
 // their primitives dropped. The 2D after them draws with that state, as on the GS: the Vendor's panels, drawn into a render target
 // and from it onto the screen, take their bilinear filter (TEX1 MMAG) from the last moby's kick
 bool mrp_chain_reading_moby_state();
+#if defined(__WIIU__)
+// orig: (host) ((2026-12-26) the effects' short way) the program start under way on `vu` (a vu1::Vu1) is done without its program: the
+// reader made what it draws and left the state it leaves (asked by vu1::g_start_hook)
+bool mrp_chain_start_taken(const void* vu);
+// orig: (host) ((2026-12-26) the uploads kept back, ports/wiiu/game/wiiu_gs_uploads.h) the GS's local memory made what the chains read so far
+// leave in it: after gs::memory_join, before anything else reads or writes it
+void mrp_chain_memory_settle();
+// orig: (host) a level change: what is kept of the uploads and their images forgotten (their memory made whole first)
+void mrp_chain_memory_forget();
+#endif
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+// orig: (host) the program starting now on this thread is one the reader needs nothing of: program 7's on a batch it has kept, which is
+// drawn from its input (asked by vu1::g_start_hook; RAC1_VU7_RUN)
+bool mrp_chain_program_unneeded();
+#endif
 // orig: (host) whether the reader reads the frames' chains: the MRP draws the world, the mobys and the effects (RAC1_MRP_CHAIN=0,
 // testing: the GS replica reads them, as before the reader)
 bool mrp_chain_wanted();

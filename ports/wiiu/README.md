@@ -1,28 +1,51 @@
-# Wii U port (experimental, branch `port/wiiu`)
+# Wii U port (branch `port/wiiu`)
 
-A separate effort, never merged into `main`. Built with devkitPro (devkitPPC + wut) and run on a
-console with the Aroma environment.
+The game on a Wii U with the Aroma environment, built with devkitPro (devkitPPC and wut). It lives on its own branch and is never
+merged into `main`. **[STATUS.md](STATUS.md)** says how fast it runs, what is in and what is left.
 
-## Tools
+## Build
 
-- `hello/`: a smoke test. It logs over UDP (port 4405), writes `rac1-native/hello.txt` to the SD
-  card, shows a few lines on the TV and the GamePad, and goes back to the Wii U Menu by itself after
-  `argv[1]` seconds (5 by default; 0 waits for HOME).
+It takes devkitPro with the `wiiu-dev` packages, CafeGLSL's compiler for the shaders, and a PC build of the same tree made first: the
+generated sources come from the player's own disc (`./setup.sh`), and nothing of the game is in this repository.
+
+```bash
+python3 tools/setup.py --wiiu --sd <folder>
+```
+
+builds the `.rpx` and lays out the whole SD card in `<folder>` (`tools/wiiu_setup.py`). The program alone:
+
+```bash
+/opt/devkitpro/portlibs/wiiu/bin/powerpc-eabi-cmake -S ports/wiiu/game -B build-wiiu
+cmake --build build-wiiu -j 2
+```
+
+## Run
+
+- The game reads `rac1-native/` on the SD card: `run.cfg` (the `RAC1_*` settings of docs/env-vars.md, one a line), `assets/`,
+  `shaders/`, `mods/`, its saves in `memcard/` and its options in `config/`.
+- `tools/wiiu-run.sh` sends an `.rpx` with `wiiload`, records its log (UDP, port 4405) and waits for its last line. It sends only when
+  the console answers a ping, and never twice. Never look for wiiload's port (4299) or ftpiiu's (21) with a connection that is closed at once:
+  the console then hangs at the next change of program.
 
   ```bash
-  /opt/devkitpro/portlibs/wiiu/bin/powerpc-eabi-cmake -S ports/wiiu/hello -B build-wiiu-hello
-  cmake --build build-wiiu-hello -j 3
+  WIIU_IP=<console address> ports/wiiu/tools/wiiu-run.sh build-wiiu/rac1_wiiu.rpx
   ```
 
-- `tools/wiiu-run.sh`: sends an `.rpx` / `.wuhb` with `wiiload`, records the app's UDP log and waits
-  for its exit line. It sends only when the console's wiiload port answers, and never twice.
+- `hello/` is a smoke test: it logs, writes `rac1-native/hello.txt` and goes back to the Wii U Menu by itself.
+- Minus held for a second ends the game. If the end hangs, `rac1-native/exit.txt` says where, and the console restarts by itself after 25 s
+  (`RAC1_WIIU_EXIT_RESTART=0`: it does not).
+- Aroma beta-27 or newer, with the wiiload plugin. The SD card matters: a slow or failing one makes every launch stall.
 
-  ```bash
-  WIIU_IP=<console address> ports/wiiu/tools/wiiu-run.sh build-wiiu-hello/rac1_wiiu_hello.rpx 5
-  ```
+## The other documents
 
-## Console notes
-
-- Aroma beta-27 or newer, with the wiiload and FTPiiU plugins; the LoggingModule for the system's
-  own log lines on UDP 4405.
-- The SD card matters: a slow or failing card makes every launch stall.
+| File | About |
+| --- | --- |
+| STATUS.md | Where the port stands |
+| PERFORMANCE.md | The console's CPU and GPU, every measurement and what it changed |
+| MRP_LITE.md | How the picture is made with GX2 |
+| GUARDED.md | What the port changes in the game's shared files |
+| ENGINE_PLAN.md | What it needs from rac-engine |
+| NETWORK.md | Online play, and the chat on the GamePad |
+| NATIVE_WORLD.md | The level drawn by rac-engine's world renderer on GX2 |
+| SETTINGS.md | The port's own settings |
+| PLAN.md | The first plan, kept for its measurements |

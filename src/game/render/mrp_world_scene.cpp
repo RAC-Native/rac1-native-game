@@ -21,6 +21,9 @@
 #if defined(__WIIU__)
 #include <game/ovl/sky_ee.h>
 #include <game/ovl/variants_sky.h>
+#if defined(__WIIU__)
+#include <game/ovl/vu0_local.h>
+#endif
 #include <game/ovl/world_vu1.h>
 #include <game/render/mrp_lod.h>
 #include <game/render/vec_room.h>
@@ -1150,7 +1153,6 @@ void emit_host_meshes(Build& b) {
         }
     }
 }
-
 #if defined(__WIIU__)
 }  // namespace
 
@@ -1746,6 +1748,9 @@ struct GifPath {
     bool draw = false;
     Build* build = nullptr;  // (the pass's view: Build::view)
     int table = 0;
+#if defined(__WIIU__)
+    int own_view = -1;  // (no Build - scene_from_static_k's -: the view given)
+#endif
     uint32_t open = 0xffffffffu;  // the open packet's first write (SceneFrame::sky)
     // (the direct world's scan: the register writes and the vertices' packets noted as its events, the vertices in its writes)
     DirectWorld* dw = nullptr;
@@ -1765,7 +1770,11 @@ struct GifPath {
             ScenePacket p;
             p.gif = true;
             p.table = table;
+#if defined(__WIIU__)
+            p.view = build != nullptr ? build->view(false) : own_view;
+#else
             p.view = build != nullptr ? build->view(false) : -1;
+#endif
             p.seq = 0xffffffffu;  // (not a world draw: the check's grouping ignores it)
             p.sky_first = open;
             p.sky_count = static_cast<uint32_t>(f.sky.size()) - open;
@@ -3585,6 +3594,14 @@ bool sky_capture(uint32_t first, uint32_t end, const SceneAddrs& ad, SceneFrame&
 // orig: (host) see mrp_world_wiiu.inc: sky_capture's walk - the tags as scene_build follows them (REF data elsewhere, CALL / RET), each
 // tag's stream (its upper 64 bits, then its data) copied
 bool sky_capture_copy(uint32_t first, uint32_t end, const SceneAddrs& ad, SkyStream& s) {
+    if (!sky_capture_walk(first, end, s)) return false;
+    sky_capture_names(ad, s);
+    s.ok = true;
+    return true;
+}
+
+// orig: (host) see mrp_world_wiiu.inc
+bool sky_capture_walk(uint32_t first, uint32_t end, SkyStream& s, const uint8_t* own, uint32_t own_bytes) {
     s.ok = false;
     s.bytes.clear();
     s.tags.clear();
@@ -3593,8 +3610,11 @@ bool sky_capture_copy(uint32_t first, uint32_t end, const SceneAddrs& ad, SkyStr
     std::vector<uint32_t> stack;
     uint32_t addr = first & 0x01fffff0u;
     const uint32_t stop_at = end & 0x01fffff0u;
+    const auto at_ = [own, own_bytes, first](uint32_t a) {
+        return own != nullptr && a - first < own_bytes ? own + (a - first) : static_cast<const uint8_t*>(ee_ram_ptr_read(a));
+    };
     for (int guard = 0; guard < 100000 && addr != stop_at; ++guard) {
-        const uint8_t* t = static_cast<const uint8_t*>(ee_ram_ptr_read(addr));
+        const uint8_t* t = at_(addr);
         if (t == nullptr) break;
         const uint64_t lo = r64(t);
         const uint32_t qwc = lo & 0xffff, id = (lo >> 28) & 7;
@@ -3618,8 +3638,8 @@ bool sky_capture_copy(uint32_t first, uint32_t end, const SceneAddrs& ad, SkyStr
         s.bytes.resize(at + 16, 0);
         std::memcpy(s.bytes.data() + at + 8, t + 8, 8);
         if (qwc != 0) {
-            const uint8_t* d = static_cast<const uint8_t*>(ee_ram_ptr_read(data));
-            if (d == nullptr || ee_ram_ptr_read(data + qwc * 16 - 1) == nullptr) {
+            const uint8_t* d = at_(data);
+            if (d == nullptr || at_(data + qwc * 16 - 1) == nullptr) {
                 s.bytes.resize(at);
                 break;
             }
@@ -3629,13 +3649,16 @@ bool sky_capture_copy(uint32_t first, uint32_t end, const SceneAddrs& ad, SkyStr
         if (stop) break;
         addr = next;
     }
+    return true;
+}
+
+// orig: (host) see mrp_world_wiiu.inc
+void sky_capture_names(const SceneAddrs& ad, SkyStream& s) {
     s.sky_asset = lwu(ad.sky_asset);
     sky_texture_entries_at(s.sky_tex, ad.sky_asset);
     // (the A the sky pass projected with: the game's, or the widened one of the Wii U's widescreen - mrp_lod.h mrp_lod_sky_widen_real)
     const float* wide_a = mrp_lod_sky_real_a();
     for (uint32_t k = 0; k < 16; ++k) s.sky_a[k] = wide_a != nullptr ? wide_a[k] : lwc1(ad.a + 4 * k);
-    s.ok = true;
-    return true;
 }
 
 // orig: (host) see mrp_world_wiiu.inc: each tag's stream's codes as scene_build's sky branch takes them - its DIRECTs' GIF streams a
@@ -3688,10 +3711,9 @@ bool sky_capture_run(const SkyStream& s, SceneFrame& out, bool reset, vu1::Vu1**
             sky_packet(from, false);
         }
     };
-    for (size_t ti = 0; ti < s.tags.size(); ++ti) {
-        shells_before(ti);
-        const auto [at, len] = s.tags[ti];
-        const uint8_t* p = s.bytes.data() + at;
+    const auto tag_run = [&](const SkyStream& q, size_t ti) {
+        const auto [at, len] = q.tags[ti];
+        const uint8_t* p = q.bytes.data() + at;
         const uint32_t n = len;
         for (uint32_t i = 0; i + 4 <= n;) {
             const uint32_t code = r32(p + i);
@@ -3712,8 +3734,20 @@ bool sky_capture_run(const SkyStream& s, SceneFrame& out, bool reset, vu1::Vu1**
             if (vu_codes) vu1::vif1_command(vu, code, p + i, sky_kick);  // (the sprites: the particle program's MPG, its data, its starts)
             i += nb;
         }
+    };
+    // ((2026-12-26) the host sky's stars, made here: after the shells of their place, before its tag)
+    const SkyStream* const stars = s.stars_tag != ~0u ? sky_host_stars() : nullptr;
+    const auto stars_at = [&](size_t tag) {
+        if (stars == nullptr || s.stars_tag != tag) return;
+        for (size_t k = 0; k < stars->tags.size(); ++k) tag_run(*stars, k);
+    };
+    for (size_t ti = 0; ti < s.tags.size(); ++ti) {
+        shells_before(ti);
+        stars_at(ti);
+        tag_run(s, ti);
     }
     shells_before(s.tags.size());
+    stars_at(s.tags.size());
     out.has_sky = true;
     out.sky_asset = s.sky_asset;
     out.sky_tex = s.sky_tex;
@@ -3863,8 +3897,19 @@ bool scene_from_static_k(const StaticFrame& sf, const StaticLevel& sl, const std
     // the shrub A fog constants (vf30 z / w, vf29 x / y): the floats the shrub pass's constants UNPACK (0x6c030000: the overlay's
     // 0x1c2ac0.. to VU1 qwords 0..2) leave there (Veldin: -0.0267885, 254.999, 53.5499, 255)
     if (sf.on[1]) static_draws(f, sf, sl, 1, view, k.shrub_fog, f.static_tex_base);
+    // ((2026-12-26) the shrub far variants' quads - lamps, masts, plants past their model's distance: a quad facing the camera each -, as
+    // emit_variants makes them on the PC: the stream the snapshot's culling wrote (StaticFrame::variant_gif, its words the PPC's), in the
+    // shrub pass's view and table. Never made here before: the far lamps and plants were missing. RAC1_MRPW_GIF=0: not drawn)
+    static const bool no_gif = std::getenv("RAC1_MRPW_GIF") != nullptr && std::atoi(std::getenv("RAC1_MRPW_GIF")) == 0;
+    if (sf.on[1] && !sf.variant_gif.empty() && !no_gif) {
+        GifPath g;
+        g.draw = true;
+        g.table = 2;
+        g.own_view = view;
+        g.data(reinterpret_cast<const uint8_t*>(sf.variant_gif.data()), static_cast<uint32_t>(sf.variant_gif.size()), f);
+        f.stat_variants += sf.variants;
+    }
     part(4);
-    // (not made here: the shrub far variants' quads - phase 5 with the sky)
     f.ok = true;
     return true;
 }

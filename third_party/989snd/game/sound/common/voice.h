@@ -28,6 +28,10 @@ class Voice {
   // (the volumes' ramps not run: only the samples read them); false when the voice is found dead before one of them
   // (Synth::Tick then drops it at that sample)
   bool RunState(int n);
+  // rac1 (host): `n` (at most kRunMax) samples of Run, each added to `a` and to `b` (left, right, left, ...; `b` may be null): the
+  // same samples, and the voice left as Run leaves it (but for LastSample, the 5.1 / 7.1 placement's); false as RunState's
+  static constexpr int kRunMax = 200;
+  bool RunBlock(int n, s32* a, s32* b);
 #endif
 
   void KeyOn();
@@ -154,7 +158,11 @@ class Voice {
 
   void DecodeSamples();
 #if defined(__WIIU__)
-  void DecodeState();  // rac1: DecodeSamples' positions and flags alone
+  // rac1: the groups of four samples that `n` samples of Run decode, after the `held` ones, into `o` (null: the positions and the
+  // flags alone; `quiet`: a stopped voice's, silence). How many samples: `n`, or up to the one at which the voice's end is decoded
+  // (`heard`: the samples before it, else `n`)
+  int DecodeRun(int n, bool quiet, int& held, s16* o, int& heard);
+  s16* DecodeWords(s16* o, int words);
 #endif
   void UpdateBlockHeader();
   s16 StepNoise();

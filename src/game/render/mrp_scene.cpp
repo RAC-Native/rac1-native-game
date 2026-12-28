@@ -27,6 +27,9 @@
 
 #include <algorithm>
 #include <chrono>
+#if defined(__WIIU__)
+#include <game/render/mrp_moby_backend.inc>
+#endif
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -156,22 +159,22 @@ void gs_resolve_at(MrpPart& p, uint32_t a, uint32_t qwc) {
 // each MSCAL a part, its model-to-view matrix the latest upload to its buffer (its own, or the one two parts back's), the
 // moby's the first upload; appended to `parts`
 void direct_parts(uint32_t mi, const MobyDrawPart* dp, uint32_t n, std::vector<MrpPart>& parts, uint32_t unpack_first, uint32_t& first,
-                  MrpMat4& model_to_view) {
+                  MrpMat4* model_to_view) {  // (null: not asked for)
     first = static_cast<uint32_t>(parts.size());
     bool have_matrix = false;
-    MrpMat4 last_mat[2];
-    bool have_last[2] = {false, false};
+    static_assert(sizeof(MrpMat4) == sizeof dp->matrix);
+    const uint32_t* last_mat[2] = {nullptr, nullptr};  // (the latest upload to each buffer, where the loop left it)
+    vec_room_zeroed(parts, n);
     for (uint32_t k = 0; k < n; ++k) {
         const MobyDrawPart& d = dp[k];
         uint16_t dest;
         if (d.matrix_dest != 0) {
             const int bi = d.matrix_dest == 0x28d ? 1 : 0;
-            std::memcpy(&last_mat[bi], d.matrix, sizeof last_mat[bi]);
+            last_mat[bi] = d.matrix;
             if (!have_matrix) {
-                model_to_view = last_mat[bi];
+                if (model_to_view != nullptr) std::memcpy(model_to_view, d.matrix, sizeof *model_to_view);
                 have_matrix = true;
             }
-            have_last[bi] = true;
             dest = d.matrix_dest;
         } else if (k >= 2) {
             dest = parts[parts.size() - 2].matrix_dest;
@@ -187,7 +190,7 @@ void direct_parts(uint32_t mi, const MobyDrawPart* dp, uint32_t n, std::vector<M
         cur.mscal = d.mscal;
         cur.matrix_dest = dest;
         const int bi = cur.matrix_dest == 0x28d ? 1 : 0;
-        if (have_last[bi]) cur.model_to_view = last_mat[bi];
+        if (last_mat[bi] != nullptr) std::memcpy(&cur.model_to_view, last_mat[bi], sizeof cur.model_to_view);
         if (d.gs_qwc != 0) {
             cur.has_gs_state = true;
             cur.direct_qwc = d.gs_qwc;
@@ -214,6 +217,39 @@ uint64_t g_lod_key_bad = 0;
 
 // orig: (host) the draw loop's observer (0x002559c0, at the record's send, 0x256668)
 #if defined(__WIIU__)
+void decode_record(MrpFrame& f, MrpMoby& m, bool lean);
+// ((2026-12-27) RAC1_WIIU_MOBY_LEAN, default 1; 0: every field, as before) a moby given with its parts: only what the drawing reads of it written
+// (MrpMoby, mrp_scene.h), and its record without the list of its packets. Not with the checks and the traces that go through all of it
+const bool g_moby_lean = [] {
+    if (const char* e = std::getenv("RAC1_WIIU_MOBY_LEAN"); e != nullptr && std::atoi(e) == 0) return false;
+    for (const char* v : {"RAC1_MRP_CHECK", "RAC1_MRP_SCENE_CHECK", "RAC1_MRP_SCENE_HASH", "RAC1_MRP_TRACE_MOBY", "RAC1_MRP_CLASS_CHECK", "RAC1_WIIU_REPLICA"})
+        if (std::getenv(v) != nullptr) return false;
+    return true;
+}();
+// room for one more moby, the lines of the cache of the fields always written zeroed first (vec_room.h), the others not asked for
+void moby_room(std::vector<MrpMoby>& v) {
+    if (v.capacity() < v.size() + 1) v.reserve(std::max(v.capacity() * 2, v.size() + 1));
+    const uintptr_t b = reinterpret_cast<uintptr_t>(v.data() + v.size());
+    const auto lines = [b](size_t from, size_t to) {  // (that begin in the moby and end in it)
+        for (uintptr_t a = std::max((b + from) & ~uintptr_t{31}, (b + 31u) & ~uintptr_t{31}); a < b + to && a + 32u <= b + sizeof(MrpMoby); a += 32u)
+            __asm__ volatile("dcbz 0,%0" : : "r"(a) : "memory");
+    };
+    lines(0, offsetof(MrpMoby, rot));
+    lines(offsetof(MrpMoby, tint), offsetof(MrpMoby, check_first));
+}
+// the view the loop uses now is the frame's, word by word
+bool view_is(const MrpFrame& f) {
+    static_assert(offsetof(MrpFrame, view_trans) == offsetof(MrpFrame, view_rows) + 48, "the four rows, one after another");
+    const MrpVec4 at = std::bit_cast<MrpVec4>(camera_view().position.value());
+    uint32_t a[4], b[4], apart = 0;
+    std::memcpy(a, &at, 16);
+    std::memcpy(b, &f.cam_pos, 16);
+    for (int i = 0; i < 3; ++i) apart |= a[i] ^ b[i];
+    const auto* const now = reinterpret_cast<const uint32_t*>(range_at(OV(0x00166cc0), 64));
+    const auto* const was = reinterpret_cast<const uint32_t*>(&f.view_rows[0]);
+    for (int i = 0; i < 16; ++i) apart |= now[i] ^ was[i];
+    return apart == 0;
+}
 void on_draw(uint32_t moby, uint32_t chain_begin, uint32_t chain_end, uint32_t ring, uint32_t spr_rec, uint32_t qwords, uint32_t far_lod, uint32_t deferred,
              const MobyDrawPart* parts, uint32_t nparts) {
 #else
@@ -230,24 +266,35 @@ void on_draw(uint32_t moby, uint32_t chain_begin, uint32_t chain_end, uint32_t r
         for (uint32_t i = 0; i < 3; ++i) f.view_rows[i] = vec4_at(OV(0x00166cc0) + 16 * i);
         f.view_trans = vec4_at(OV(0x00166cf0));
         g_have_camera = true;
+#if defined(__WIIU__)
+        f.view_ok = mrp_moby_view_ok(f);
+#endif
     }
+#if defined(__WIIU__)
+    const bool lean = g_moby_lean && parts != nullptr && !g_moby_pass_mrp_verify && !rt && f.view_ok;
+#endif
     // (host, RAC1_PERF_COPIES) made in its place in the frame's list: a moby record is ~650 bytes, built aside and copied in it was a
     // good part of the observer's time (=0: built aside and copied, as before)
     static const bool in_place = std::getenv("RAC1_PERF_COPIES") == nullptr || std::atoi(std::getenv("RAC1_PERF_COPIES")) != 0;
     std::optional<MrpMoby> aside;
 #if defined(__WIIU__)
-    if (in_place) vec_room_zeroed(f.mobys, 1);
+    if (in_place) moby_room(f.mobys);
     MrpMoby& m = in_place ? f.mobys.emplace_back() : aside.emplace();
     const uint32_t mi = static_cast<uint32_t>(f.mobys.size()) - (in_place ? 1u : 0u);  // (its index in the frame's list)
 #else
     MrpMoby& m = in_place ? f.mobys.emplace_back() : aside.emplace();
 #endif
+#if defined(__WIIU__)
+    if (!lean) m.whole();
+    if (!rt) m.other_view = !view_is(f);  // (the view the loop uses now against the frame's)
+#else
     if (!rt) {  // (the view the loop uses now against the frame's)
         auto same = [](const MrpVec4& a, const MrpVec4& b, size_t n) { return std::memcmp(&a, &b, n) == 0; };
         bool s = same(f.cam_pos, std::bit_cast<MrpVec4>(camera_view().position.value()), 12);
         for (uint32_t i = 0; s && i < 4; ++i) s = same(i < 3 ? f.view_rows[i] : f.view_trans, vec4_at(OV(0x00166cc0) + 16 * i), 16);
         m.other_view = !s;
     }
+#endif
     m.moby = moby;
     m.class_ptr = lwu(moby + 0x24);
     m.class_id = lh(moby + 0xa6);
@@ -258,9 +305,15 @@ void on_draw(uint32_t moby, uint32_t chain_begin, uint32_t chain_end, uint32_t r
     m.mscal = static_cast<uint16_t>(g_moby_draw_mscal);
     m.lod_key = static_cast<uint16_t>(g_moby_draw_lod);
     if (((g_moby_draw_lod & 0x100u) != 0) != (far_lod != 0)) ++g_lod_key_bad;  // (the key's model is the loop's own)
+#if defined(__WIIU__)
+    if (!lean)
+#endif
     m.noted = g_moby_draw_parts;
     for (int i = 0; i < 3; ++i) m.pos[i] = lwc1(moby + 0x10 + 4 * static_cast<uint32_t>(i));
     m.scale = lwc1(moby + 0x2c);
+#if defined(__WIIU__)
+    if (!lean)
+#endif
     for (uint32_t i = 0; i < 3; ++i) m.rot[i] = vec4_at(moby + 0xc0 + 0x10 * i);
     m.light_set_a = lbu(moby + 0x38);
     m.light_set_b = lbu(moby + 0x39);
@@ -280,7 +333,7 @@ void on_draw(uint32_t moby, uint32_t chain_begin, uint32_t chain_end, uint32_t r
     m.record_first = static_cast<uint32_t>(f.records.size());
 #if defined(__WIIU__)
 #if defined(__WIIU__)
-    const uint32_t nbytes = qwords * 16;
+    const uint32_t nbytes = lean ? std::min(qwords, 0xcu) * 16 : qwords * 16;  // (lean: to the tint, not the list of its packets)
     if ((spr_rec & 3u) == 0 && spr_rec - SPR_BASE < static_cast<uint32_t>(SPR_SIZE) && nbytes <= SPR_SIZE - (spr_rec - SPR_BASE)) {
         // (the scratchpad's words in the host's order, as lwu reads them: one copy, the same bytes; appended, not zeroed first)
         const uint8_t* src = static_cast<const uint8_t*>(ee_ram_ptr_read(spr_rec));
@@ -299,12 +352,36 @@ void on_draw(uint32_t moby, uint32_t chain_begin, uint32_t chain_end, uint32_t r
 #endif
     if (parts != nullptr) {  // the MRP-only pass: its parts as the chain would have had them (with the verify: kept aside)
         if (g_moby_pass_mrp_verify) {
-            direct_parts(mi, parts, nparts, f.check_parts, 0, m.check_first, m.check_model_to_view);
+            direct_parts(mi, parts, nparts, f.check_parts, 0, m.check_first, &m.check_model_to_view);
             m.check_count = nparts;
         } else {
             m.direct = true;
-            direct_parts(mi, parts, nparts, f.parts, static_cast<uint32_t>(f.unpacks.size()), m.part_first, m.model_to_view);
+            // (MrpMoby::one_part: the first alone. The checks and the traces that go through every part: all of them)
+            static const bool one = [] {
+                if (const char* e = std::getenv("RAC1_WIIU_PARTS_ONE"); e != nullptr && std::atoi(e) == 0) return false;
+                for (const char* v : {"RAC1_MRP_CHECK", "RAC1_MRP_SCENE_CHECK", "RAC1_MRP_SCENE_HASH", "RAC1_MRP_TRACE_MOBY", "RAC1_MRP_CLASS_CHECK", "RAC1_WIIU_REPLICA"})
+                    if (std::getenv(v) != nullptr) return false;
+                return true;
+            }();
+            m.one_part = one && nparts > 1 && g_moby_draw_parts.groups != 0;
+            direct_parts(mi, parts, m.one_part ? 1u : nparts, f.parts, static_cast<uint32_t>(f.unpacks.size()), m.part_first, lean ? nullptr : &m.model_to_view);
             m.part_count = nparts;
+        }
+    }
+    // ((2026-12-27) its record read now, while it and the moby are in the cache: decode_all went back to each of them at the frame's end)
+    decode_record(f, m, lean);
+    for (uint32_t i = 0; i < 3; ++i) m.sub_now[i] = lbu(moby + 0x90 + i);
+    mrp_moby_draw_make(f, m);
+    if (m.direct) {
+        ++f.chain_run_mobys;
+        if (chain_end > chain_begin) {
+            MrpChainRun* const r = f.chain_runs.empty() ? nullptr : &f.chain_runs.back();
+            if (r != nullptr && !rt && r->rt == 0 && r->last + 1 == chain_begin) {
+                r->last = chain_end - 1;
+                r->programs += nparts;
+            } else {
+                f.chain_runs.push_back({chain_begin, chain_end - 1, nparts, rt ? moby : 0u});
+            }
         }
     }
 #else
@@ -343,9 +420,19 @@ void on_pose(uint32_t rec, uint32_t /*work*/) {
     static_assert(sizeof(MrpMat4) == 64 && std::is_trivially_copyable_v<MrpMat4>, "the scratchpad's matrices as they are");
     if (count * 64u <= static_cast<uint32_t>(SPR_SIZE)) {
         const MrpMat4* src = static_cast<const MrpMat4*>(ee_ram_ptr_read(SPR));
-        vec_room_zeroed(f.joints, count);
-        f.joints.insert(f.joints.end(), src, src + count);
+        // (RAC1_WIIU_POSE_HERE: what the GPU reads of them made now; the joints themselves only for the drop shadows, which read them)
+        if (mrp_moby_pose_make(f, m, src, count) && !m.deferred && (m.flags & 0xc00u) == 0 && !mrpm::pose_checking()) {
+            m.joint_first = MrpMoby::kNoJoints;
+        } else {
+            vec_room_zeroed(f.joints, count);
+            f.joints.insert(f.joints.end(), src, src + count);
+        }
+        if (idx < f.shorts.size()) {
+            f.shorts[idx].joint_first = m.joint_first;
+            f.shorts[idx].joint_count = static_cast<uint16_t>(count);
+        }
     } else {
+        if (idx < f.shorts.size()) f.shorts[idx].cg = nullptr;
         for (uint32_t j = 0; j < count; ++j) f.joints.push_back(mat4_at(SPR + 0x40 * j));
     }
 #else
@@ -365,7 +452,11 @@ uint32_t skip_next(uint32_t rec) {
     if (g_last_pose >= g_frame.mobys.size()) return 0;
     const MrpMoby& m = g_frame.mobys[g_last_pose];
     if (m.ring != rec || m.record_qwords == 0) return 0;
+#if defined(__WIIU__)
+    return moby_ring_next(rec + 16 * m.record_qwords);  // (or where the draw loop's second ring begins)
+#else
     return rec + 16 * m.record_qwords;
+#endif
 }
 
 // ---- chain decoding ------------------------------------------------------------------------
@@ -585,17 +676,27 @@ uint32_t ru(const MrpFrame& f, const MrpMoby& m, uint32_t off) {
 // the joint count, +0x14 the shadow-mesh flag (moby +0x73), +0x40.. the lights (directions in model space as columns:
 // +0x40 / +0x50 / +0x60 the first, +0x44.. the second, +0x48.. the summed point lights; colours +0x70 / +0x80 / +0x90),
 // +0xa0 / +0xa4 the colour rows' w lanes, +0xb0 the tint (four floats 65536 + byte), +0xc0.. the parts (word, chain address)
+#if defined(__WIIU__)
+void decode_record(MrpFrame& f, MrpMoby& m, bool lean) {
+#else
 void decode_record(MrpFrame& f, MrpMoby& m) {
+#endif
     if (m.record_qwords < 0xc) return;
     m.packet_count = ru(f, m, 0);
     m.animated = (ru(f, m, 0x10) & 0xff) != 0;
     m.shadow_mesh = ru(f, m, 0x14) != 0;
+#if defined(__WIIU__)
+    if (!lean) {
+#endif
     for (uint32_t c = 0; c < 3; ++c) {
         m.light_dir[c] = MrpVec4{rf(f, m, 0x40 + 4 * c), rf(f, m, 0x50 + 4 * c), rf(f, m, 0x60 + 4 * c), 0.0f};
         m.light_col[c] = MrpVec4{rf(f, m, 0x70 + 0x10 * c), rf(f, m, 0x74 + 0x10 * c), rf(f, m, 0x78 + 0x10 * c), rf(f, m, 0x7c + 0x10 * c)};
     }
     m.light_w[0] = rf(f, m, 0xa0);
     m.light_w[1] = rf(f, m, 0xa4);
+#if defined(__WIIU__)
+    }
+#endif
     for (uint32_t i = 0; i < 4; ++i) m.tint[i] = static_cast<uint8_t>(ru(f, m, 0xb0 + 4 * i) & 0xff);
     if (m.tint[3] != static_cast<uint8_t>(((m.lod_key & 0xffu) * m.alpha_base) >> 7)) ++g_lod_key_bad;  // (the key's fade is the loop's own)
     m.first_packet = m.far_lod && m.class_ptr != 0 ? lbu(m.class_ptr + 4) : 0;
@@ -618,7 +719,9 @@ void decode_all(MrpFrame& f) {
     const size_t n = f.mobys.size();
     if (g_parts_noted) {  // (the parts from the loop's notes: no chain read, nothing for a job)
         for (uint32_t i = 0; i < n; ++i) {
+#if !defined(__WIIU__)  // (the Wii U: at the loop's observer, on_draw)
             decode_record(f, f.mobys[i]);
+#endif
 #if defined(__WIIU__)
             if (f.mobys[i].direct) continue;  // (the MRP-only pass's: its parts given already, no chain written for them)
 #endif
@@ -659,7 +762,6 @@ void decode_all(MrpFrame& f) {
     for (const MrpMoby& m : f.mobys) any_direct = any_direct || m.direct;
     if (jobs::threads() <= 1 || nc <= 1 || any_direct) {
         for (uint32_t i = 0; i < n; ++i) {
-            decode_record(f, f.mobys[i]);
             if (!f.mobys[i].direct) decode_chain(f, i);
 #else
     if (jobs::threads() <= 1 || nc <= 1) {
@@ -677,7 +779,9 @@ void decode_all(MrpFrame& f) {
         c.unpacks.clear();
         c.st = DecodeStats{};
         for (size_t i = b; i < e; ++i) {
+#if !defined(__WIIU__)
             decode_record(f, f.mobys[i]);
+#endif
             decode_chain_to(f.mobys[i], static_cast<uint32_t>(i), c.parts, c.unpacks, c.st);
         }
     });
@@ -876,8 +980,37 @@ void mrp_scene_install() {
     mrp_pose_memo_install();  // (the second pass's pose memo: mrp_pose_memo.h)
 }
 
+#if defined(__WIIU__)
+namespace {
+// ((2026-12-26) RAC1_WIIU_MOBY_PREP_LATE) the scene the renderer took (mrp_scene_take), whose parts it makes beside the game's next update;
+// until that update begins (mrp_scene_begin_frame) it is still the frame's: g_taken_real mrp_scene()'s, g_taken_draw mrp_scene_draw()'s
+MrpFrame g_taken_frame;
+bool g_taken_real = false, g_taken_draw = false;
+}  // namespace
+const MrpFrame& mrp_scene() { return g_taken_real ? g_taken_frame : g_frame; }
+const MrpFrame& mrp_scene_draw() { return g_taken_draw ? g_taken_frame : g_shadow_valid ? g_shadow_frame : g_frame; }
+// orig: (host) see mrp_moby_backend.inc
+MrpFrame& mrp_scene_take(bool keep) {
+    if (!keep) return const_cast<MrpFrame&>(mrp_scene_draw());
+    if (g_taken_draw) return g_taken_frame;  // (no update since: the same scene again)
+    if (g_shadow_valid) {
+        std::swap(g_taken_frame, g_shadow_frame);
+    } else {
+        std::swap(g_taken_frame, g_frame);
+        // (what the frame's first moby sets, kept for a frame that draws none, as mrp_scene_begin_frame keeps it)
+        std::copy(std::begin(g_taken_frame.proj), std::end(g_taken_frame.proj), std::begin(g_frame.proj));
+        g_frame.cam_pos = g_taken_frame.cam_pos;
+        std::copy(std::begin(g_taken_frame.view_rows), std::end(g_taken_frame.view_rows), std::begin(g_frame.view_rows));
+        g_frame.view_trans = g_taken_frame.view_trans;
+        g_taken_real = true;
+    }
+    g_taken_draw = true;
+    return g_taken_frame;
+}
+#else
 const MrpFrame& mrp_scene() { return g_frame; }
 const MrpFrame& mrp_scene_draw() { return g_shadow_valid ? g_shadow_frame : g_frame; }
+#endif
 
 namespace {
 // orig: (host) RAC1_PERF_SCENE_KEEP (docs/performance.md): the shadow run's scene, the real pass's and the one kept aside take
@@ -891,6 +1024,12 @@ void frame_reset(MrpFrame& f) {
     for (MrpVec4& v : f.view_rows) v = MrpVec4{};
     f.view_trans = MrpVec4{};
     f.mobys.clear();
+#if defined(__WIIU__)
+    f.shorts.clear();
+    f.short_cam = f.short_used = f.view_ok = false;
+    f.chain_runs.clear();
+    f.chain_run_mobys = 0;
+#endif
     f.parts.clear();
     f.unpacks.clear();
     f.joints.clear();
@@ -900,6 +1039,9 @@ void frame_reset(MrpFrame& f) {
 
 // orig: (host) see mrp_scene.h
 void mrp_scene_shadow_begin() {
+#if defined(__WIIU__)
+    mrp_moby_pose_shadow(g_frame);  // (a second run: what puts the two scenes together compares their joints)
+#endif
     if (g_scene_keep) {  // (the frame observed so far aside; the one put aside last, emptied, takes the shadow run's scene)
         std::swap(g_kept_frame, g_frame);
         frame_reset(g_frame);
@@ -1126,7 +1268,11 @@ void lod_keep_real(const MrpFrame& real, MrpFrame& draw) {
         m.record_first = static_cast<uint32_t>(draw.records.size());
         draw.records.insert(draw.records.end(), real.records.begin() + r.record_first, real.records.begin() + r.record_first + static_cast<size_t>(r.record_qwords) * 16);
         m.part_first = static_cast<uint32_t>(draw.parts.size());
+#if defined(__WIIU__)
+        for (uint32_t k = 0; k < r.parts_kept(); ++k) {
+#else
         for (uint32_t k = 0; k < r.part_count; ++k) {
+#endif
             MrpPart p = real.parts[r.part_first + k];
             const uint32_t u0 = p.unpack_first;
             p.unpack_first = static_cast<uint32_t>(draw.unpacks.size());
@@ -1148,7 +1294,11 @@ void moby_append(const MrpFrame& from, const MrpMoby& src, MrpFrame& to, bool re
     m.record_first = static_cast<uint32_t>(to.records.size());
     to.records.insert(to.records.end(), from.records.begin() + src.record_first, from.records.begin() + src.record_first + static_cast<size_t>(src.record_qwords) * 16);
     m.part_first = static_cast<uint32_t>(to.parts.size());
+#if defined(__WIIU__)
+    for (uint32_t k = 0; k < src.parts_kept(); ++k) {
+#else
     for (uint32_t k = 0; k < src.part_count; ++k) {
+#endif
         MrpPart p = from.parts[src.part_first + k];
         const uint32_t u0 = p.unpack_first;
         p.unpack_first = static_cast<uint32_t>(to.unpacks.size());
@@ -1191,8 +1341,13 @@ std::string scene_differs(const MrpFrame& a, const MrpFrame& b) {
             what = "the record's lights / tint";
         else if (x.part_count != y.part_count) what = "part count";
         else
+#if defined(__WIIU__)
+            for (uint32_t k = 0; k < x.part_count && what == nullptr; ++k) {
+                const MrpPart &p = a.parts[x.part_at(k)], &q = b.parts[y.part_at(k)];
+#else
             for (uint32_t k = 0; k < x.part_count && what == nullptr; ++k) {
                 const MrpPart &p = a.parts[x.part_first + k], &q = b.parts[y.part_first + k];
+#endif
                 if (p.mscal != q.mscal) what = "a part's program";
                 // (not its place in VU1, matrix_dest: the two buffers take turns part by part along the pass's chain)
                 else if (std::memcmp(&p.model_to_view, &q.model_to_view, sizeof p.model_to_view) != 0) what = "a part's matrix";
@@ -1289,10 +1444,20 @@ void mrp_scene_lod_drop_report() {
 }
 
 void mrp_scene_begin_frame() {
+#if defined(__WIIU__)
+    g_taken_real = g_taken_draw = false;
+    mrpm::pose_frame();
+#endif
     g_shadow_valid = false;
     g_extras.on = g_extras.cmp = false;
     MrpFrame& f = g_frame;
     f.mobys.clear();
+#if defined(__WIIU__)
+    f.shorts.clear();
+    f.short_cam = f.short_used = f.view_ok = false;
+    f.chain_runs.clear();
+    f.chain_run_mobys = 0;
+#endif
     f.parts.clear();
     f.unpacks.clear();
     f.joints.clear();
@@ -1309,6 +1474,7 @@ void mrp_scene_end_frame() {
     g_ram_end = ee_game_ram_end();  // (a session's RAM while its memory is on: its classes' packets above 64 MB)
     decode_all(f);
 #if defined(__WIIU__)
+    mrpm::pose_frame_end();
     direct_verify(f);
     {  // (testing: RAC1_MRP_SCENE_HASH=frame)
         static const bool per_frame = std::getenv("RAC1_MRP_SCENE_HASH") != nullptr && std::strcmp(std::getenv("RAC1_MRP_SCENE_HASH"), "frame") == 0;

@@ -99,6 +99,21 @@ struct CollTreeParser {
         s.src_.emplace_back(a, static_cast<uint32_t>(n));
         return true;
     }
+#if defined(__WIIU__)
+    // orig: (host) CollTreeScene::plain's question of one cell: its n words
+    static bool cell_plain(const uint32_t* w, uint32_t n) {
+        if (n == 0) return false;
+        const uint32_t nt = w[0] & 0xffu, nv = (w[0] >> 16) & 0xffu, nq = w[0] >> 24;
+        if (nv == 0) return true;  // (no routine looks further)
+        if (nq > nt || 1 + nv + nt + ((nq + 3) >> 2) > n) return false;
+        const uint32_t *t = w + 1 + nv, *x = t + nt;
+        for (uint32_t i = 0; i < nt; ++i)
+            if ((t[i] & 0xffu) >= nv || ((t[i] >> 8) & 0xffu) >= nv || ((t[i] >> 16) & 0xffu) >= nv) return false;
+        for (uint32_t i = 0; i < nq; ++i)
+            if (((x[i >> 2] >> ((i & 3) * 8)) & 0xffu) >= nv) return false;
+        return true;
+    }
+#endif
     // a cell word's fetched words: ((word >> 8) + tree) aligned down to 16 bytes, (word & 0xff) quadwords
     int32_t cell(uint32_t w) {
         const auto it = cells.find(w);
@@ -108,6 +123,9 @@ struct CollTreeParser {
         const int32_t c = static_cast<int32_t>(s.cells_.size());
         s.cells_.push_back(CollTreeScene::CellData{w, static_cast<uint32_t>(s.words_.size())});
         for (uint32_t i = 0; i < n; ++i) s.words_.push_back(rd32(a + i * 4));
+#if defined(__WIIU__)
+        if (!cell_plain(s.words_.data() + s.words_.size() - n, n)) ++s.odd_;
+#endif
         cells.emplace(w, c);
         return c;
     }
@@ -156,6 +174,9 @@ std::shared_ptr<const CollTreeScene> CollTreeScene::parse(uint32_t tree) {
     CollTreeParser p{*s, {}, {}};
     if (!p.run()) return nullptr;
     s->hash_ = hash_ranges(s->src_);
+#if defined(__WIIU__)
+    if (s->odd_ != 0) std::printf("[coll-scene] the tree at %08x: %u of %u cells are not a level's: every look takes the forms before\n", static_cast<unsigned>(tree), static_cast<unsigned>(s->odd_), static_cast<unsigned>(s->cells_.size()));
+#endif
     return s;
 }
 
@@ -288,7 +309,11 @@ int env_int(const char* name, int dflt) {
 std::atomic<bool> g_check{env_int("RAC1_COLL_SCENE_CHECK", 0) != 0};
 const bool g_trace = std::getenv("RAC1_COLL_SCENE_TRACE") != nullptr;
 
+#if defined(__WIIU__)
+std::atomic<uint32_t> g_gen{1};  // (64 bits are not one load there: a lock each)
+#else
 std::atomic<uint64_t> g_gen{1};
+#endif
 std::mutex g_mu;  // the kept parts and the counts
 CollSceneStats g_stats;
 bool g_error_printed = false;
@@ -417,6 +442,15 @@ bool coll_scene_check() { return g_check.load(std::memory_order_relaxed); }
 void coll_scene_set_check(bool on) { g_check.store(on); }
 
 std::shared_ptr<const CollTreeScene> coll_scene_tree(uint32_t tree) { return current(t_tree, g_trees, tree, "tree"); }
+#if defined(__WIIU__)
+const CollTreeScene* coll_scene_tree_plain(uint32_t tree) {
+    if (coll_scene_check()) return nullptr;
+    Current<CollTreeScene>& cur = t_tree;
+    if (__builtin_expect(!(cur.valid && cur.ptr == tree && cur.gen == g_gen.load(std::memory_order_acquire)), 0)) (void)current(cur, g_trees, tree, "tree");
+    const CollTreeScene* const s = cur.s.get();
+    return s != nullptr && s->plain() ? s : nullptr;
+}
+#endif
 std::shared_ptr<const CollMeshScene> coll_scene_mesh(uint32_t list) { return current(t_mesh, g_meshes, list, "mesh list"); }
 std::shared_ptr<const CollTreeScene> coll_scene_tree_stale(uint32_t tree, bool after_fresh) { return stale(t_tree, g_trees, tree, after_fresh, "tree"); }
 std::shared_ptr<const CollMeshScene> coll_scene_mesh_stale(uint32_t list, bool after_fresh) {

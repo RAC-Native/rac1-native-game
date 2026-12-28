@@ -169,7 +169,7 @@ def build():
     font.setupGlyf(glyphs)
     font.setupHorizontalMetrics(metrics)
     font.setupHorizontalHeader(ascent=1330, descent=-350)
-    font.setupNameTable({'familyName':'Oozla', 'styleName':'Regular', 'fullName':'Oozla Regular', 'psName':'Oozla-Regular'})
+    font.setupNameTable({'familyName':'Oozla', 'styleName':'Regular', 'fullName':'Oozla Regular', 'psName':'Oozla-Regular', 'copyright':'Copyright (c) 2026 RAC-Native contributors', 'licenseDescription':'MIT License: drawn for RAC Native, not taken from any game', 'licenseInfoURL':'https://opensource.org/license/mit'})
     font.setupOS2(sTypoAscender=1330, sTypoDescender=-350, usWinAscent=1330, usWinDescent=350, sxHeight=700, sCapHeight=1000)
     font.setupPost()
     font.setupMaxp()

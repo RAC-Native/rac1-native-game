@@ -28,6 +28,18 @@ struct MobyDrawPart {
     uint32_t gs[8] = {};       // the GIF tag and its A+D quadword
 };
 
+// orig: (host) what the loop used of its capacities since the last line about them (moby_pass.cpp): the mobys drawn, the bytes of
+// their parts' places (the MRP-only pass's room) and of their skinning records, the times the room went round (RAC1_WIIU_MOBY_MORE=0:
+// ended the pass), the times the records went on in the second ring, the mobys with a drop shadow past the list's 48 places
+struct MobyDrawUse {
+    uint32_t mobys, room, records, rooms, rings, no_place;
+};
+extern MobyDrawUse g_moby_draw_use;
+// orig: (host) the end of the skinning ring a record at `ring` is in: the frame's (packet_joint_end) or the second one's
+uint32_t moby_ring_end(uint32_t ring);
+// orig: (host) where the record after the one that ends at `next` is: there, or where the second ring begins
+uint32_t moby_ring_next(uint32_t next);
+
 #endif
 // orig: (host) an observer of the draw loop (no effect on it: called once per moby drawn, after
 // its chain parts and its skinning record are written): the moby, its chain parts [chain_begin,

@@ -22,6 +22,8 @@
 #include <coreinit/memdefaultheap.h>
 #include <coreinit/thread.h>
 
+#include <platform/pinned_thread.h>  // (wiiu_stack_watch)
+
 #include <algorithm>
 #include <cstdlib>
 #endif
@@ -210,6 +212,7 @@ bool os_thread_start() {
         return false;
     }
     OSSetThreadName(&g_os_thread, "rac1 game thread");
+    if (&wiiu_stack_watch != nullptr) wiiu_stack_watch("rac1 game thread", g_os_stack, kOsStack);
     OSResumeThread(&g_os_thread);
     return true;
 }

@@ -4,6 +4,11 @@
 #include <game/collision/collide_common.h>
 #include <game/collision/collide_hit.h>
 #include <game/bridge/guard.h>
+#if defined(__WIIU__)
+#include <game/collision/collide_fast.h>
+#endif
+#include <game/ovl/hit_hook.h>
+#include <bit>
 
 namespace rac1 {
 using namespace collide_detail;
@@ -67,6 +72,28 @@ static bool moby_prims_hit(uint32_t m, uint32_t col, uint32_t flags, uint32_t s0
     }
     return false;
 }
+#if defined(__WIIU__)
+// orig: (host) mobys_in_sphere_v's scan of a moby's triangles (`n` words of bytes a, b, c, flags): true at the first one the sphere
+// about `rel` touches; *a3: the original's register after it
+[[gnu::noinline]] bool ball_tris_any(const CollVerts& verts, const uint32_t* tri, uint32_t n, uint32_t flags, const L3& rel, float r2, uint32_t* a3) {
+    const bool both = (flags & 0x10) != 0;
+    const L3 to = rel;
+    BallTri t;
+    for (const uint32_t* const end = tri + n; tri != end; ++tri) {
+        const uint32_t tw = *tri, tf = tw >> 24;
+        const CollVerts::Vert &c0 = verts[tw & 0xff], &c1 = verts[(tw >> 8) & 0xff], &c2 = verts[(tw >> 16) & 0xff];
+        const uint32_t oc = c1.oc;
+        *a3 = oc;
+        if ((c0.oc & oc & c2.oc) != 0 || (flags & 0x80 & tf) != 0) continue;
+        if ((flags & 0x20) != 0 && (((flags >> 8) ^ tf) & 0x1f) == 0) {
+            *a3 = 0;
+            continue;
+        }
+        if (ball_tri(t, c0, c1, c2, to, r2, both, a3)) return true;
+    }
+    return false;
+}
+#endif
 }  // namespace
 
 // Mobys touched by a sphere (pos, radius), hand-written VU0 macro code: the
@@ -117,11 +144,42 @@ int32_t mobys_in_sphere_v(const Vec4& pos, float radius, uint32_t flags, uint32_
     CollVerts verts{};             // (kept across mobys, as the original's scratchpad words)
     bool posed = false;            // a moby_pose_matrices of this query ran (the joint positions at 0x70000000 are its)
     uint32_t ci = 0;               // the cell's index in the original's list
+#if defined(__WIIU__)
+    const int fast = stepfast::mode();  // (RAC1_WIIU_STEP_FAST: collide_fast.h)
+    const MobyWalk walk(GRID, mobys);
+    const BallReach reach(p, r);
+#endif
     for (uint32_t y = y0;; ++y) {
         for (uint32_t x = x0;; ++x) {
             const CollGridCell cell = coll_grid_cell(GRID, x, y);
-            for (uint32_t id = cell.start; id != cell.end; id += 2) {
-                const uint32_t m = (static_cast<uint32_t>(lhu(id)) << 8) + mobys;
+#if defined(__WIIU__)
+            ReachTold told;
+            for (uint32_t id = cell.start, next = id, other = 0;; id = next) {
+                bool near = false;  // (the sphere tested, and in reach: the ones out of it passed over)
+                if (fast == 1 && walk.ok) id = ball_next(walk, reach, id, cell.end, near);
+                uint32_t m;
+                if (id != cell.end) {
+                    m = (static_cast<uint32_t>(lhu(id)) << 8) + mobys;
+                    next = id + 2;
+                } else if (other != g_hit_heroes.count) {
+                    m = g_hit_heroes.moby[other++];  // (a duel's: hit_hook.h)
+                    next = id;
+                    near = false;
+                } else {
+                    break;
+                }
+                if (m == ignore) continue;
+                if (!near) {
+                    near = ball_reaches(m, p, r);
+                    if (fast == 2 && walk.ok && id != cell.end) reach_check(told, id, near, [&](bool& sure) { return ball_next(walk, reach, id, cell.end, sure); });
+                }
+                const uint32_t col = lwu(m + 0x94);
+                if (!near || moby_query_stamp(m) == query || col == 0) continue;
+#else
+            for (uint32_t id = cell.start, other = 0; id != cell.end || other != g_hit_heroes.count;) {
+                uint32_t m;
+                if (id != cell.end) m = (static_cast<uint32_t>(lhu(id)) << 8) + mobys, id += 2;
+                else m = g_hit_heroes.moby[other++];  // (a duel's: hit_hook.h)
                 if (m == ignore) continue;
                 // bounding spheres
                 const L3 c = l3(m);
@@ -132,6 +190,7 @@ int32_t mobys_in_sphere_v(const Vec4& pos, float radius, uint32_t flags, uint32_
                 if (moby_query_stamp(m) == query) continue;
                 if (col == 0) continue;
                 if (static_cast<int32_t>(fbits(ov)) > 0) continue;
+#endif
                 const uint32_t nj = lhu(col + ((flags & 4) == 0 ? 2u : 0u));
                 const uint32_t key = moby_pose_key(m);
                 moby_set_query_stamp(m, query);
@@ -168,6 +227,13 @@ int32_t mobys_in_sphere_v(const Vec4& pos, float radius, uint32_t flags, uint32_
                     const L3 vlo = L3{qsub(rel.x, r), qsub(rel.y, r), qsub(rel.z, r)};
                     const L3 vhi = L3{qadd(rel.x, r), qadd(rel.y, r), qadd(rel.z, r)};
                     const uint32_t vbase = col + lwu(col + 4) + 0x10;
+#if defined(__WIIU__)
+                    if (const uint32_t n = fast != 0 ? verts_count(vbase, vbytes) : 0; n != 0) {
+                        verts_turned(verts.room(n), stepfast::rd(vbase), n, S0, S1, S2, vlo, vhi);
+                        a3 = verts.v[n - 2].oc & 2u;
+                        if (fast == 2) verts_check(verts, vbase, n, S0, S1, S2, vlo, vhi);
+                    } else
+#endif
                     for (int32_t left = static_cast<int32_t>(vbytes), k = 0; left > 0; left -= 0x10, ++k) {
                         for (uint32_t h = 0; h < 2; ++h) {
                             const uint32_t va = vbase + static_cast<uint32_t>(k) * 0x10 + h * 8;
@@ -188,6 +254,15 @@ int32_t mobys_in_sphere_v(const Vec4& pos, float radius, uint32_t flags, uint32_
                     // triangles: 4-byte vertex index triples + flags
                     uint32_t tri = vbase + vbytes;
                     const uint32_t tend = tri + lwu(col + 8);
+#if defined(__WIIU__)
+                    uint32_t a3_now = a3;
+                    bool hit_now = false;
+                    const bool scanned = fast != 0 && ((tri | tend) & 3u) == 0;
+                    if (scanned) {
+                        hit_now = ball_tris_any(verts, stepfast::rd(tri), (tend - tri) >> 2, flags, rel, r2, &a3_now);
+                        if (fast == 1) tri = tend, hit = hit_now, a3 = a3_now;
+                    }
+#endif
                     for (; tri != tend && !hit;) {
                         const CollVerts::Vert& c0 = verts[lbu(tri)];
                         const CollVerts::Vert& c1 = verts[lbu(tri + 1)];
@@ -235,6 +310,9 @@ int32_t mobys_in_sphere_v(const Vec4& pos, float radius, uint32_t flags, uint32_
                         }
                         hit = true;
                     }
+#if defined(__WIIU__)
+                    if (fast == 2 && scanned) g_tris_check.note(hit == hit_now && a3 == a3_now);
+#endif
                 }
                 if (!hit) hit = moby_prims_hit(m, col, flags, s0, posed, p, r, r2, mp, R0, R1, R2, sc);
                 if (hit) {
@@ -259,6 +337,7 @@ int32_t mobys_in_sphere_v(const Vec4& pos, float radius, uint32_t flags, uint32_
         for (uint32_t h = HITS; h != hits; h += 4) {
             const uint32_t m = coll_state_list_entry((h - HITS) >> 2);  // (written above; past 0x80 entries the ring's EE words)
             if ((lhu(m + 0x34) & 0x4000) == 0) continue;
+            if (g_hit_hook && g_hit_hook(m, rec[5], std::bit_cast<float>(rec[7]))) continue;
             const int32_t old = static_cast<int8_t>(lbu(m + 0xa4));
             if (old >= 0) {
                 const uint32_t o = CONTACTS + static_cast<uint32_t>(old) * 64;

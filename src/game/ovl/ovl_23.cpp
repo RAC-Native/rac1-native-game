@@ -690,10 +690,16 @@ static void owner_list_release(uint32_t list, uint32_t n, uint32_t table, uint32
 }
 }  // namespace
 
+#if defined(__WIIU__)
+extern uint32_t g_lit_marks;  // (effect_light.cpp's light_assign)
+#endif
 // orig: 0x0023edf0 — release owner `id` (0..15) from the three object lists of its record
 // 0x1804c0 + id*0x30 (index arrays at +0xc: ties +0/+2, shrubs +8/+0xa, mobies +4/+6): pop
 // it from each object's owner nibbles, flag objects left without owners, and empty the lists.
 void region_release(uint32_t id) {
+#if defined(__WIIU__)
+    ++g_lit_marks;
+#endif
     const uint32_t r = OV(0x001804c0) + id * 0x30;
     const uint32_t key = id & 0xffff;
     owner_list_release(lw(r + 0xc) + static_cast<uint32_t>(lh(r + 0)) * 2, static_cast<uint32_t>(lh(r + 2)) * 2, OV(0x00160fc0), 0x20, 0x1e, 0x1b, key);

@@ -7,6 +7,7 @@
 #include "io/host_endian.h"
 #endif
 
+#include <game/enhance/pool.h>
 #include <game/enhance/session.h>
 #include <game/enhance/session_runtime.h>
 #include <host/mod_code.h>
@@ -32,6 +33,7 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace rac1 {
@@ -302,6 +304,7 @@ void choose(int slot) {
     const ModInfo* m = slot_mod(slot);
     if (m == nullptr) return;
     g_s.pending = slot;
+    pool_leveldata_keep(m->level_base);  // (its base's own level data, which a section of that world reads: pool.h)
     disc_level_redirect(m->level_base, slot);
     std::printf("[levels] \"%s\" chosen (level slot %d, on level %d)\n", names(slot).names[0].c_str(), slot, m->level_base);
 }
@@ -464,6 +467,54 @@ int32_t level_slots_choose_id(const std::string& id) {
 }
 
 // orig: (none) — enhancement (level_slots.h)
+void level_slots_choose_own() { g_s.pending = g_s.pending_from = -1; }  // (the redirect stays until that level's header is read)
+
+namespace {
+// FNV-1a of a level.id, never 0
+uint32_t key_of(const std::string& id) {
+    uint32_t h = 0x811c9dc5u;
+    for (const char c : id) h = (h ^ static_cast<uint8_t>(c)) * 0x01000193u;
+    return h != 0 ? h : 1;
+}
+}  // namespace
+
+// orig: (none) — enhancement (level_slots.h)
+uint32_t level_slots_current_key() {
+    const int slot = level_slots_on() ? level_slot_current() : -1;
+    const ModInfo* m = slot >= 0 ? slot_mod(slot) : nullptr;
+    return m != nullptr ? key_of(m->level_id) : 0;
+}
+
+// orig: (none) — enhancement (level_slots.h)
+std::string level_slots_id_of_key(uint32_t key) {
+    if (key == 0 || !level_slots_on()) return "";
+    for (const ModInfo* m : mods_levels())
+        if (key_of(m->level_id) == key) return m->level_id;
+    return "";
+}
+
+// orig: (none) — enhancement (level_slots.h)
+uint32_t level_slots_list_take() {
+    const int slot = rows_on() ? std::exchange(g_s.row_sel, -1) : -1;
+    const ModInfo* m = slot_mod(slot);
+    return m != nullptr && lw(MENU_PLANET) == m->level_base ? key_of(m->level_id) : 0;
+}
+
+// orig: (none) — enhancement (level_slots.h)
+bool level_slots_key_on(uint32_t key, int32_t base) {
+    const ModInfo* m = mods_level_by_id(level_slots_id_of_key(key));
+    return m != nullptr && m->level_base == base;
+}
+
+// orig: (none) — enhancement (level_slots.h)
+std::string level_slots_name_of_key(uint32_t key) {
+    const ModInfo* m = mods_level_by_id(level_slots_id_of_key(key));
+    if (m == nullptr) return "";
+    const uint32_t lang = lwu(0x0015ed88);
+    return names(m->level_slot).names[lang < 6 ? lang : 0];
+}
+
+// orig: (none) — enhancement (level_slots.h)
 void level_slots_header_read(int32_t level) {
     if (!level_slots_on()) return;
     const int slot = g_s.pending;
@@ -485,6 +536,7 @@ void level_slots_header_read(int32_t level) {
                 return;
             }
         }
+        pool_leveldata_keep(level);
         disc_level_redirect(level, slot);
         sw(HEADER + 0x08, dl);
         sw(HEADER + 0x0c, dn);

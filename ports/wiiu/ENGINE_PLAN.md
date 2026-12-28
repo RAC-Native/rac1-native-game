@@ -10,7 +10,7 @@ Commits so far: merge 9af29c76, build be262637, this plan, then the native-state
 
 - The console build compiles and links: `build-wiiu/rac1_wiiu.rpx` (16.6 MB; the ELF 503 MB with debug info).
 - Nothing has run on the console yet. The first run is the next step that needs it (Veldin and Novalis with
-  `ports/wiiu/tools/bench.sh`, compared with STATO_LAVORI.md's last numbers: Veldin 29.3 ms, Novalis 42.9 ms).
+  `ports/wiiu/tools/bench.sh`, compared with the last numbers before it: Veldin 29.3 ms, Novalis 42.9 ms).
 - The PC objects of the engine files touched for the Wii U are byte-identical (stripped, -O2). The game's changes are
   `ee_ref<T>` in place of raw sub-word pointer reads, the same access on a little-endian host.
 

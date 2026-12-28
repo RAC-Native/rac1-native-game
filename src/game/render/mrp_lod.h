@@ -83,11 +83,31 @@ bool mrp_lod_moby_shadow_due();
 // run's in what the pass writes for the mobys in the side bands (their +0x31 "drawn" byte, their draw loop's work); w <= 1: the pass
 // as it is
 void mrp_lod_moby_widen_real(void (*pass)(), float w);
+// orig: (host) the game's own two tangents (0x16caf0) while that pass runs with them widened; null: they are in their place. On the game's thread
+const float* mrp_lod_moby_tangents();
 // orig: (host) the same for the real sky pass (0x23d968: it projects its shells itself, culling its clusters to its frustum): the whole
 // projection widened (widen_projection: the rows A too, the sky's screen points in the widened view), the A it projected with kept for the
 // sky's capture (mrpw::sky_capture: mrp_lod_sky_real_a, nullptr when the last sky pass was not widened)
 void mrp_lod_sky_widen_real(void (*pass)(), float w);
 const float* mrp_lod_sky_real_a();
+// orig: (host) ((2026-12-26) the host sky's stars, mrp_sky_host.inc) what 0x28bd58 reads of the projection and the view, as a run of it under
+// mrp_lod_sky_widen_real(.., w) finds them: projection_setup's constants for the widened tangent (made by the game's own routine when its
+// inputs change, kept while they do not), render_view_setup's matrices from the camera's rows - nothing of the game's memory left changed.
+// The rows' words by the game's addresses. false: not now (a shadow run's patch or a journal under way, the debug view): the run itself then
+struct MrpSkyProjection {
+    uint32_t size[4] = {};    // 0x16cc40
+    uint32_t tan[4] = {};     // 0x16caf0: the tangents x / y, their radius factors
+    uint32_t radius[4] = {};  // 0x16cc20
+    uint32_t fog[4] = {};     // 0x16cc50
+    uint32_t off[4] = {};     // 0x16cbe0
+    float rot[4][4] = {};     // 0x166c80
+    float clip[4][4] = {};    // 0x166cc0
+    float a[4][4] = {};       // 0x166d00 (the A the stars' points are taken back to directions with)
+};
+bool mrp_lod_sky_projection(float w, MrpSkyProjection& out);
+// orig: (host) for a journal begun around them (ee_journal_note, rac/ps2/ee_memory.h: the direct EE memory's accesses tell the journal
+// nothing): what projection_setup 0x1f7980 writes, its lod_bands_set included, and, `view`, what render_view_setup 0x1f6e48 does
+void mrp_lod_note_projection(bool view);
 #endif
 
 // orig: (host) the 3D effects (render_frame's block after the moby pass: the draw lists' callbacks - the

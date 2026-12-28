@@ -16,6 +16,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+#include <vector>
+#endif
 
 namespace rac1 {
 
@@ -31,6 +34,16 @@ bool mrp_shadows_chain(uint32_t& first, uint32_t& last);
 // orig: (host) the shadows' pass on the bound framebuffer (the world's projection and depth, the viewport set): called by the MRP
 // between the first chain's mobys and the deferred ones, as the chain orders it. True when it drew
 bool mrp_shadows_draw(const float* view_proj);
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+// orig: (host) what mrp_shadows_draw would draw, for another renderer: the marking and the unmarking faces (9 floats a triangle, in the
+// world) and the darkening's blend and colour. False: no shadows this frame
+struct MrpShadowFaces {
+    const std::vector<float>*mark, *unmark;
+    uint64_t alpha;
+    uint32_t rgba;
+};
+bool mrp_shadows_faces(MrpShadowFaces& out);
+#endif
 // orig: (host) the frame's faces and darkening captured for a frame drawn after the next update (render_toggles.h
 // g_draw_from_snapshot)
 void mrp_shadows_snapshot();

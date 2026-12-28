@@ -66,8 +66,15 @@ void mrp_world_gx2_draw(const GX2ColorBuffer* cb, GX2DepthBuffer* db, const gs::
 // the prepared frame's sky into `cb` (the depth buffer bound, never tested nor written: its hierarchical Z untouched), the game's frame on
 // `vp` as mrp_world_gx2_draw's; before it. State left: as mrp_world_gx2_draw's
 void mrp_world_gx2_draw_sky(const GX2ColorBuffer* cb, GX2DepthBuffer* db, const gs::Viewport& vp);
-// the prepared frame's drop shadows (mrp_shadows) and 3D effects / program 7 surfaces / particles (mrp_fx) into `cb` / `db`
-void mrp_world_gx2_draw_fx(const GX2ColorBuffer* cb, GX2DepthBuffer* db, const gs::Viewport& vp);
+// the sky mrp_world_gx2_draw_sky kept for after the first terrain (RAC1_WIIU_SKY_LATE) drawn now: the world drawn by the engine
+// instead of mrp_world_gx2_draw (wiiu_native_world.h)
+void mrp_world_gx2_sky_flush();
+// the level's textures, geometry and colours let go (the GPU waited for), made again when mrp_world_gx2_draw next draws it: the engine
+// draws the world and has its own (wiiu_native_world.h)
+void mrp_world_gx2_drop_level();
+// the prepared frame's drop shadows (mrp_shadows) and 3D effects / program 7 surfaces / particles (mrp_fx) into `cb` / `db`; `part`
+// ((2026-12-26) the game's order: MrpFxWiiuBatch::pre): 0 the effects chained before the mobys alone, 1 all the rest, -1 everything
+void mrp_world_gx2_draw_fx(const GX2ColorBuffer* cb, GX2DepthBuffer* db, const gs::Viewport& vp, int part = -1);
 // ((2026-10-30) RAC1_WIIU_SHADOWS_GPU) the drop shadows drawn by the GPU from the game's shadow shapes (mrp_shadows_gpu.inc): a counter
 // of the shapes' prisms in a mask of its own against `db` (tested, not written), then `cb` darkened softly where it counts. Called between
 // the first chain's mobys and the deferred ones (mrp_moby_gx2_draw's parts 1 and 2); true when it drew. State left: as mrp_world_gx2_draw's.
@@ -184,6 +191,8 @@ void gx2_ps_early_z(const GX2PixelShader* ps, const char* who);
 // ((2026-10-28) RAC1_WIIU_GPU_TIME=2, wiiu_gfx.cpp) the GPU's mark at the end of a pass of a sky / world batch, of kind Gx2SubMark: the
 // TV frame's sky and world passes split by kind on the log ("[gpu-world]")
 enum Gx2SubMark { kSmSky1, kSmSky2, kSmTfrag1, kSmTfrag2, kSmTies1, kSmTies2, kSmN };
+// (the 2D's: its picture, a target made and cleared, an item's model, a target's runs of a colour and of a texture, the screen's: "[gpu-2d]")
+enum Gx2SubMark2d { kSm2dPicture = 64, kSm2dClear, kSm2dModel, kSm2dTargetColour, kSm2dTargetTex, kSm2dColour, kSm2dTex, kSm2dEnd };
 void wiiu_gpu_submark(int kind);
 // ((2026-10-28) the game's update on the game thread beside the drawing, orig_main.cpp's Wii U branch) what of the game's state the
 // backends' draws read, taken at the frame's prepare (rac1_wiiu_picture_frame, wiiu_gfx.cpp), not at the draw: the world's view-projection
@@ -196,6 +205,10 @@ struct Gx2DrawView {
     double da = 0.0, db = 0.0;
     float fb_w = 512.0f, fb_h = 416.0f;
     int moby_mip = 0;
+    // ((2026-12-26) RAC1_WIIU_3D_FIRST, wiiu_gfx.cpp) the mobys' fog colour: the GS's FOGCOL as the chain read before this one left it, the
+    // reader still working on this one's; not `fog_ok`: the reader's own now (mrp_chain_gs_reg)
+    bool fog_ok = false;
+    uint64_t fogcol = 0;
 };
 extern Gx2DrawView g_gx2_view;
 // (the prepare's end: g_gx2_view taken now)
@@ -211,6 +224,12 @@ const GX2PixelShader* gx2_ps_variant(const char* path, const WHBGfxShaderGroup& 
 // and bindings - the same uniform mode, each of its attributes at `main`'s location, its blocks and samplers (vertex and pixel) where
 // `main`'s of the same name are, no larger -; false: not (`keep` freed; the reason on the log)
 bool gx2_pair_variant(const char* path, const WHBGfxShaderGroup& main, WHBGfxShaderGroup& keep);
+// ((2026-12-26, the GPU's pixels and vertices) RAC1_WIIU_PACKED, bits, default 0) the packed shaders: 1 the ties' / shrubs' pairs
+// (shaders/mrp_world_s.gsh, _noat: mrp_world_s.frag, four or five inputs a pixel instead of eight or nine), 2 the terrain's
+// (mrp_tfrag_vs1_s.gsh, _noat), 4 the mobys' fast pairs with the vertex shader without branches (mrp_moby_fast_nb.gsh, _noat_nb). A batch
+// with a draw they cannot say, a debug mode, a file not there: the fast pairs, as before. Kerwan, the three of them: the GPU busy 23.2 ms
+// a frame for 29.7
+int gx2_packed();
 // everything it made freed (the level's textures and buffers, the colours' texture, the ring, the shaders): before WHBGfxShutdown;
 // it waits for the GPU
 void mrp_world_gx2_shutdown();

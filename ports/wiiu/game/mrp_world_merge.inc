@@ -48,6 +48,10 @@ static_assert(sizeof(VertR) == 32);
 
 constexpr uint32_t kNoRun = 0xffffffffu;
 
+// ((2026-12-26, the GPU's pixels) RAC1_WIIU_PACKED) whether the packed pixel shader (mrp_world_s.frag) can draw a texture word `w` with
+// draw_flags `fl`: the texture on and with texels, MODULATE, the colour interpolated, the alpha test off or GEQUAL
+inline bool packed_ok(uint32_t w, uint32_t fl) { return (w & 7u) == 0 && (fl & 3u) == 3u && ((fl & 8u) == 0 || ((fl >> 4) & 7u) == 5u); }
+
 // The level's merged geometry
 struct Level {
     uint64_t loads = ~0ull;
@@ -143,6 +147,7 @@ struct Plan {
     int kinds = 3, mode = 0;              // (what it was made for: kinds 1 the ties, 2 the shrubs; the Mode)
     std::vector<Item> items;
     std::vector<uint32_t> batch_items;    // per batch + 1: its items [batch_items[b], batch_items[b + 1])
+    std::vector<uint8_t> batch_packed;    // per batch: 1 every draw command of it packed_ok
     std::vector<uint32_t> idx;            // the frame's own indices (absolute)
     std::vector<uint32_t> ilist;          // the items' instances
     std::vector<uint32_t> runs_used;      // the runs drawn this frame (their records in `table`)
@@ -175,6 +180,7 @@ inline void plan_build(const mrpwb::FrameView& F, const Level& M, int kinds, int
     P.mode = mode;
     P.items.clear();
     P.batch_items.assign(1, 0);
+    P.batch_packed.clear();
     P.idx.clear();
     P.ilist.clear();
     P.runs_used.clear();
@@ -237,6 +243,7 @@ inline void plan_build(const mrpwb::FrameView& F, const Level& M, int kinds, int
     for (size_t bi = 0; bi < batches.size(); ++bi) {
         const mrpwb::Batch& b = batches[bi];
         const bool drawn = b.gpu && !b.tfrag && !b.sky && !b.rk.shadow && static_cast<uint64_t>(b.first) + b.count <= draws.size();
+        bool packed = true;
         for (uint32_t i = b.first; drawn && i < b.first + b.count; ++i) {
             const mrpwb::DrawCmd& c = draws[i];
             if (c.instances != 1 || (static_cast<uint64_t>(c.base_instance) + 1) * 8 > cmds.size()) continue;  // (the caller refuses the batch)
@@ -247,6 +254,7 @@ inline void plan_build(const mrpwb::FrameView& F, const Level& M, int kinds, int
                 if ((kinds & (kind != 0 ? 2 : 1)) == 0) continue;
             }
             ++P.cmds;
+            packed = packed && packed_ok(rec[1], rec[3]);
             const uint32_t unit = (rec[3] >> 16) & 15u;
             const bool pass2 = rec[6] != 0;
             const uint32_t g = run_of(M, c.first_index, c.count, hint);
@@ -293,6 +301,7 @@ inline void plan_build(const mrpwb::FrameView& F, const Level& M, int kinds, int
         }
         flush();
         P.batch_items.push_back(static_cast<uint32_t>(P.items.size()));
+        P.batch_packed.push_back(packed ? 1 : 0);
     }
 }
 

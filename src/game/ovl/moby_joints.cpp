@@ -10,6 +10,9 @@
 // keys); +0x1fc0 the transfer's DMA chain.
 #include <game/ovl/moby_joints.h>
 
+#if defined(__WIIU__)
+#include <game/ovl/moby_pose_pairs.h>
+#endif
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/vu0_regs.h>
 
@@ -872,7 +875,7 @@ template <bool Raw>
 int g_pose_fast = [] {
     const char* e = std::getenv("RAC1_WIIU_FAST_POSE");
 #if defined(__WIIU__)
-    return e == nullptr ? 1 : std::atoi(e);
+    return e == nullptr ? 3 : std::atoi(e);  // (3: moby_pose_pairs.h; 1: the loops of `fast` below; 2: those, exact; 0: the VU0's ops)
 #else
     return e == nullptr ? 0 : std::atoi(e);  // (the PC: the VU0's path unless asked)
 #endif
@@ -1105,8 +1108,143 @@ void moby_joints_pose_loop(int loop, int mode, uint32_t a, uint32_t b, int32_t n
 
 namespace {
 #if defined(__WIIU__)
+// orig: (host) the pose 0x250fe0 by paired singles (moby_pose_pairs.h), on the record's own data where the original transfers it to the
+// scratchpad first; false: a record left to the loops below (more joints than the scratchpad's, a joint's record elsewhere, a key with a joint
+// twice in a list)
+bool pose_by_pairs(uint32_t a0) {
+    namespace pp = pose_pairs;
+    const auto ram = [](uint32_t a) { return static_cast<const float*>(ee_ram_ptr_read(a & 0x7ffffff0u)); };
+    const auto words = [](uint32_t a) { return static_cast<const uint32_t*>(ee_ram_ptr_read(a)); };
+    const uint32_t* const h = words(a0);
+    const int32_t n = static_cast<int16_t>(h[4] & 0xffffu);
+    const bool two = h[1] != 0;
+    if (n <= 0 || n > static_cast<int32_t>(pp::kMax)) return false;
+    pp::Joint* const J = static_cast<pp::Joint*>(ee_ram_ptr(SPR));
+    alignas(32) static pp::Mat world[pp::kMax];
+    static float rec[128][4], second[128][4];  // (a joint's scale that its children do not have; the second key's, of the listed joints)
+    const pp::Quantized gqr;
+    const float* const rest = ram(h[6]);
+    const uint8_t* const ka = reinterpret_cast<const uint8_t*>(ram(h[8]));
+    const uint32_t* e = reinterpret_cast<const uint32_t*>(ka + (h[10] & 0xffffu));
+    const uint32_t* const e_t = reinterpret_cast<const uint32_t*>(ka + (h[11] & 0xffffu));
+    const uint32_t n_t = h[11] >> 16;
+    pp::Set recs;
+    if (!two) {
+        pp::one_key(ka, rest, static_cast<uint32_t>(n), J);
+        for (; e != e_t; e += 2) {
+            const uint32_t j = (e[1] >> 16) & 0x7fu;
+            if ((e[1] >> 31) != 0) pp::entry_s(e, J[j].s), J[j].s[3] = 1.0f;
+            else pp::entry_s(e, rec[j]), recs.put(j);
+        }
+        for (uint32_t c = n_t; c != 0; --c, e += 2) pp::entry_t(e, J[(e[1] >> 16) & 0x7fu].t);
+    } else {
+        const float t = u2f(h[1]), u = 1.0f - t;
+        const uint8_t* const kb = reinterpret_cast<const uint8_t*>(ram(h[12]));
+        ((h[4] & 0x04000000u) != 0 ? pp::two_keys_near : pp::two_keys)(ka, kb, rest, static_cast<uint32_t>(n), t, J);  // (the flag 0x400)
+        const uint32_t* f = reinterpret_cast<const uint32_t*>(kb + (h[14] & 0xffffu));
+        const uint32_t* const f_t = reinterpret_cast<const uint32_t*>(kb + (h[15] & 0xffffu));
+        if (e != e_t || f != f_t) {  // the scales (a joint not listed: 1)
+            pp::Set ja, jb, ra, rb;
+            static float rec2[128][4];
+            // (the records' list as the original links it: the second key links again a record the first has listed, so that the walk goes on from its
+            // place in the second key's list - all of them when the two keys list the same joints, as they do)
+            static uint8_t next[128];
+            uint32_t head = 0xff, tail = 0xff;
+            const auto link = [&](uint32_t j) {
+                if (tail == 0xff) head = j;
+                else next[tail] = static_cast<uint8_t>(j);
+                tail = j;
+                next[j] = 0xff;
+            };
+            for (; e != e_t; e += 2) {
+                const uint32_t j = (e[1] >> 16) & 0x7fu;
+                if ((e[1] >> 31) != 0) pp::entry_s(e, J[j].s), ja.put(j);
+                else pp::entry_s(e, rec[j]), ra.put(j), link(j);
+            }
+            for (; f != f_t; f += 2) {
+                const uint32_t j = (f[1] >> 16) & 0x7fu;
+                if ((f[1] >> 31) != 0) pp::entry_s(f, second[j]), jb.put(j);
+                else pp::entry_s(f, rec2[j]), rb.put(j), link(j);
+            }
+            if ((ja.twice | jb.twice | ra.twice | rb.twice) != 0) return false;
+            pp::Set::each(ja, jb, [&](uint32_t j) {
+                const bool b = jb.has(j);
+                for (int i = 0; i < 3; ++i) J[j].s[i] = J[j].s[i] * u + (b ? second[j][i] : 1.0f) * t;
+                J[j].s[3] = 1.0f;
+            });
+            for (uint32_t j = head; j != 0xff && !recs.has(j); j = next[j]) {
+                const bool a = ra.has(j), b = rb.has(j);
+                for (int i = 0; i < 3; ++i) rec[j][i] = (a ? rec[j][i] : 1.0f) * u + (b ? rec2[j][i] : 1.0f) * t;
+                recs.put(j);
+            }
+        }
+        const uint32_t m_t = h[15] >> 16;
+        if (n_t != 0 || m_t != 0) {  // the translations (a joint not listed: the rest's)
+            pp::Set ta, tb;
+            for (uint32_t c = n_t; c != 0; --c, e += 2) {
+                const uint32_t j = (e[1] >> 16) & 0x7fu;
+                pp::entry_t(e, J[j].t), ta.put(j);
+            }
+            for (uint32_t c = m_t; c != 0; --c, f += 2) {
+                const uint32_t j = (f[1] >> 16) & 0x7fu;
+                pp::entry_t(f, second[j]), tb.put(j);
+            }
+            if ((ta.twice | tb.twice) != 0) return false;
+            pp::Set::each(ta, tb, [&](uint32_t j) {
+                const float* const b = tb.has(j) ? second[j] : rest + 4 * j;
+                for (int i = 0; i < 3; ++i) J[j].t[i] = J[j].t[i] * u + b[i] * t;
+            });
+        }
+    }
+    const auto weights = [](float w, float* k) {  // (pp::blend's)
+        const float u = 1.0f - w;
+        k[0] = k[1] = u, k[2] = k[3] = w, k[4] = k[5] = -w, k[6] = k[7] = 0.5f, k[8] = k[9] = 1.5f, k[10] = k[11] = 1e-20f;
+    };
+    const auto joint = [J](uint32_t a) { return a - SPR < pp::kMax * 0x40u ? J + ((a - SPR) >> 6) : nullptr; };
+    for (uint32_t c = h[2]; c != 0;) {  // the blend channels
+        const uint32_t* const ch = words(c);
+        const float* r = ram(ch[4]);
+        alignas(8) float k[12];
+        weights(u2f(ch[2]), k);
+        for (uint32_t i = ch[0] >> 16; i != 0; --i, r += 12) {
+            pp::Joint* const j = joint(fast::word(r + 11));
+            if (j == nullptr) return false;
+            pp::blend(r, j, k);
+            if (fast::word(j->s + 3) == 0) std::memcpy(j->s + 3, r + 7, 4);
+        }
+        c = ch[7];
+    }
+    for (uint32_t l = h[3]; l != 0;) {  // the additive layers
+        const uint32_t* const lw_ = words(l);
+        const float* const r = reinterpret_cast<const float*>(lw_) + 4;
+        pp::Joint* const j = joint(lw_[1]);
+        if (j == nullptr) return false;
+        if ((lw_[0] >> 24) == 0) {
+            const float x = j->q[0], y = j->q[1], z = j->q[2], w = j->q[3];
+            j->q[0] = r[0] * w + x * r[3] + (y * r[2] - r[1] * z);
+            j->q[1] = r[1] * w + y * r[3] + (z * r[0] - r[2] * x);
+            j->q[2] = r[2] * w + z * r[3] + (x * r[1] - r[0] * y);
+            j->q[3] = r[3] * w - (r[0] * x + r[1] * y + r[2] * z);
+            for (int i = 0; i < 3; ++i) j->s[i] *= r[4 + i], j->t[i] += r[8 + i];
+        } else {
+            alignas(8) float k[12];
+            weights(u2f(lw_[3]), k);
+            pp::blend(r, j, k);
+        }
+        j->s[3] = 1.0f;
+        l = lw_[2];
+    }
+    const float* const bind = ram(h[7]);
+    pp::matrices(J, bind, static_cast<uint32_t>(n), world);
+    pp::Set::each(recs, recs, [&](uint32_t j) { pp::rebind(world[j], rec[j], bind + 16 * j, J[j].q); });
+    return true;
+}
 // orig: 0x00250fe0 (`fast`: the hot loops in plain floats, g_pose_fast's modes; 0 the VU0's ops)
 void pose(uint32_t a0, uint32_t a1, int fast) {
+    if (fast == 3) {
+        if (pose_by_pairs(a0)) return;
+        fast = 1;
+    }
     const bool ex = fast == 2;
 #else
 void pose(uint32_t a0, uint32_t a1);
@@ -1588,6 +1726,31 @@ void pose_checked(uint32_t a0, uint32_t a1) {
     pose(a0, a1, g_pose_fast != 0 ? g_pose_fast : 1);
     ++c.poses;
     c.joints += n;
+    {  // (the first poses that are plainly another one, with their record's form)
+        static int told = 0;
+        for (uint32_t i = 0; told < 40 && i < n * 16; ++i) {
+            float x, y;
+            std::memcpy(&x, ref + 4 * i, 4);
+            std::memcpy(&y, spr + 4 * i, 4);
+            const float big = (i & 15) < 12 ? 1e-2f : 1e-2f * std::max(1.0f, std::fabs(x));
+            if (std::fabs(x - y) <= big) continue;
+            ++told;
+            const uint32_t ka = lwu(a0 + 0x20), kb = lwu(a0 + 0x30), ha = lwu(a0 + 0x28), hb = lwu(a0 + 0x2c), hc = lwu(a0 + 0x38), hd = lwu(a0 + 0x3c);
+            uint32_t ch = 0, ly = 0;
+            for (uint32_t q = lwu(a0 + 8); q != 0 && ch < 99; q = lwu(q + 0x1c)) ++ch;
+            for (uint32_t q = lwu(a0 + 12); q != 0 && ly < 99; q = lwu(q + 8)) ++ly;
+            std::printf("[pose] record %08x: %u joints, flags %04x, t %08x, first key %08x (scales at %x, moves at %x: %u), second %08x (scales at %x, moves at %x: %u), "
+                        "%u blends, %u layers: joint %u's word %u is %g for %g\n",
+                        a0, n, lwu(a0 + 0x10) >> 16, lwu(a0 + 4), ka, ha & 0xffffu, hb & 0xffffu, hb >> 16, kb, hc & 0xffffu, hd & 0xffffu, hd >> 16, ch, ly, i / 16, i % 16,
+                        static_cast<double>(y), static_cast<double>(x));
+            const uint32_t sc = ka + (ha & 0xffffu), mv = ka + (hb & 0xffffu), sd_ = kb + (hc & 0xffffu), md = kb + (hd & 0xffffu);
+            if (told <= 6) {
+                for (uint32_t q = sc; q < mv && q < sc + 64; q += 8) std::printf("[pose]   first key's scale %08x %08x\n", lwu(q), lwu(q + 4));
+                for (uint32_t q = sd_; lwu(a0 + 4) != 0 && q < md && q < sd_ + 64; q += 8) std::printf("[pose]   second key's scale %08x %08x\n", lwu(q), lwu(q + 4));
+            }
+            break;
+        }
+    }
     for (uint32_t i = 0; i < n * 16; ++i) {
         float a, b;
         std::memcpy(&a, ref + 4 * i, 4);

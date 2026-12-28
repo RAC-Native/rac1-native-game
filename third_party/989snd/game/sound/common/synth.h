@@ -41,6 +41,9 @@ class Synth {
   // (the handlers see a voice end by its weak_ptr expiring). Nothing may start a voice in between: Player::TickState
   // calls it between the handlers' ticks.
   void TickState(int samples);
+  // rac1 (host): `samples` (at most Voice::kRunMax) Ticks of the stereo mix alone, voice by voice: the same output and the same state.
+  // Between the handlers' ticks, as TickState
+  void TickBlock(s16Output* out, int samples);
 #endif
   void AddVoice(std::shared_ptr<Voice> voice);
   // rac1 (host, network play): every voice dropped and the allocation's clock back to its start (Player::NetReset)

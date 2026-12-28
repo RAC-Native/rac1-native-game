@@ -3,6 +3,10 @@
 #include <runtime/ee/game_thread.h>
 #include <runtime/gs/gs_memory.h>
 #include <runtime/kernel/ee_memory.h>
+#if defined(__WIIU__)
+#include <game/net/room_menu.h>
+#include <game/render/mrp_chain.h>
+#endif
 
 #include <cstdio>
 
@@ -48,6 +52,10 @@ int32_t gs_set_def_load_image(uint32_t lp, int32_t dbp, int32_t dbw, int32_t dps
 int32_t gs_exec_load_image(uint32_t lp, uint32_t src) {
     game_thread::wait_draw();  // orig: (host) the GS's local memory is the drawing's until it is over (the game thread)
     gs::memory_join();  // orig: (host) a chain's walk into the local memory on its worker thread ended first
+#if defined(__WIIU__)
+    mrp_chain_memory_settle();  // orig: (host) (its uploads still to write, written)
+    mp::room_menu_world_video();  // orig: (host) (a room's own menu keeps its textures there while it is open)
+#endif
     // (host) the packet gs_set_def_load_image wrote - its A+D writes of BITBLTBUF, TRXPOS, TRXREG and TRXDIR, then the IMAGE
     // tag - and the pixels, straight into the GS's local memory (gs_memory.h)
     gs::LocalMemory& g = gs::local_memory();
@@ -102,6 +110,10 @@ int32_t gs_set_def_store_image(uint32_t lp, int32_t dbp, int32_t dbw, int32_t dp
 int32_t gs_exec_store_image(uint32_t lp, uint32_t dst) {
     game_thread::wait_draw();  // orig: (host) the GS's local memory is the drawing's until it is over (the game thread)
     gs::memory_join();  // orig: (host) a chain's walk into the local memory on its worker thread ended first
+#if defined(__WIIU__)
+    mrp_chain_memory_settle();  // orig: (host) (its uploads still to write, written)
+    mp::room_menu_world_video();  // orig: (host) (a room's own menu keeps its textures there while it is open)
+#endif
     const gs::LocalMemory& g = gs::local_memory();
     const uint64_t bb = ee_read<uint64_t>(lp + 0x20), pos = ee_read<uint64_t>(lp + 0x30), rg = ee_read<uint64_t>(lp + 0x40);
     const uint32_t sbp = bb & 0x3fff, sbw = (bb >> 16) & 0x3f, spsm = (bb >> 24) & 0x3f;

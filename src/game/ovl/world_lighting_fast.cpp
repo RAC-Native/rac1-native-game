@@ -11,6 +11,9 @@
 #include <runtime/kernel/ee_memory.h>
 
 #include <cstdlib>
+#if defined(__WIIU__)
+#include <game/ovl/step_fast.h>
+#endif
 
 namespace rac1 {
 
@@ -19,6 +22,9 @@ namespace {
 int lighting_mode() {
     static const int m = [] {
         const char* e = std::getenv("RAC1_WORLD_LIGHTING_FAST");
+#if defined(__WIIU__)
+        if (e == nullptr && stepfast::mode() == 2) return 2;  // (RAC1_WIIU_STEP_FAST=2: compared as well)
+#endif
         return e != nullptr ? std::atoi(e) : 1;
     }();
     return m;

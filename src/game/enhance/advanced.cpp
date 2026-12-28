@@ -748,6 +748,9 @@ void advanced_menu_install() {
                     sw(pic + 4, 1);
                 }
                 pic += 8;
+#if defined(__WIIU__)
+                // (no Graphics page on the Wii U: what it switches is the PC renderers')
+#else
                 sh(d, static_cast<uint32_t>(graphics_title_text()));  // (Graphics)
                 sh(d + 2, 3);  // action 3: the page +4
                 sw(d + 4, graphics_page);
@@ -759,6 +762,7 @@ void advanced_menu_install() {
                 sw(pic, PICTURE_SECTOR + PIC_GRAPHICS);
                 sw(pic + 4, 1);
                 pic += 8;
+#endif
                 sh(d, static_cast<uint32_t>(controls_title_text()));  // (Controls)
                 sh(d + 2, 3);
                 sw(d + 4, controls);
@@ -899,7 +903,11 @@ void picture_placeholder(uint32_t buf, uint32_t which) {
                         const float ax = PTS[i][0] * K, ay = PTS[i][1] * K, dx = PTS[i + 1][0] * K - ax, dy = PTS[i + 1][1] * K - ay;
                         const float t = std::clamp(((u - ax) * dx + (v - ay) * dy) / (dx * dx + dy * dy), 0.0f, 1.0f);
                         const float ex = u - ax - t * dx, ey = v - ay - t * dy;
+#if defined(__WIIU__)
+                        if (ex * ex + ey * ey <= HALF * HALF) px[ee_byte_addr(static_cast<uint32_t>(y * W + x))] = pass == 0 ? SHADOW : TEXT;
+#else
                         if (ex * ex + ey * ey <= HALF * HALF) px[y * W + x] = pass == 0 ? SHADOW : TEXT;
+#endif
                     }
                 }
         return;

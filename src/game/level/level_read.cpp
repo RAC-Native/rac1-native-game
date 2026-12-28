@@ -28,7 +28,13 @@ namespace {
 // native unless RAC1_LD_READ=ee
 ReadMode mode_from_env() {
     const char* e = std::getenv("RAC1_LD_READ");
+#if defined(__WIIU__)
+    // (the Wii U: ee unless RAC1_LD_READ=native - the same words, one load each: the search and the record's checks cost some 90 cycles
+    // a word on the game's thread, 4.8 ms of a Quartu step, its doors testing every moby against their boxes, 2026-12-26)
+    return e != nullptr && std::strcmp(e, "native") == 0 ? ReadMode::NATIVE : ReadMode::EE;
+#else
     return e != nullptr && std::strcmp(e, "ee") == 0 ? ReadMode::EE : ReadMode::NATIVE;
+#endif
 }
 bool check_from_env() {
     const char* e = std::getenv("RAC1_LD_READ_CHECK");

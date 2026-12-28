@@ -151,6 +151,11 @@ void hook(FrameStage which, bool after) {
             return;
         }
         ee_journal_begin();
+#if defined(__WIIU__)
+#if defined(RAC_PS2_EE_DIRECT) && RAC_PS2_EE_DIRECT
+        ee_journal_note_all();
+#endif
+#endif
         g.opener = i;
         g.opener_depth = s.depth;
         return;

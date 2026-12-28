@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: ISC
 #pragma once
 
+#if defined(__WIIU__)
+#include <algorithm>
+#endif
 #include <array>
 #include <cstddef>
 
@@ -19,9 +22,13 @@ class fifo {
   Tp Peek(size_t offset) { return array[Mask(read + offset)]; }
 #if defined(__WIIU__)
 
-  // rac1: the pushes / pops alone, their values not written / read (Voice::RunState: the positions without the samples)
-  void PushSkip(size_t n) { write += n; }
-  void PopSkip(size_t n) { read += n; }
+  // rac1: `n` values from `v` and nothing else (null: whatever they are; Voice::RunBlock, RunState)
+  void Hold(const Tp* v, size_t n) {
+    if (v != nullptr)
+      std::copy_n(v, n, array.begin());
+    read = 0;
+    write = n;
+  }
 #endif
 
   size_t Size() { return write - read; }

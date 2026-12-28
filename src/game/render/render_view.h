@@ -37,6 +37,9 @@ extern float g_view_widen;
 // the world widened by it (overlay_entry.cpp world_pass), the moby pass's frustum too while g_view_draw_widen_mobys (render_frame)
 extern float g_view_draw_widen;
 extern bool g_view_draw_widen_mobys;
+// render_proj_x and render_proj_y for the game's tangents `tan` (x, y) in place of those in its memory, which the moby pass runs with widened
+// (mrp_lod.h mrp_lod_moby_tangents); false: they do not come from the tangents now
+bool render_proj_of(const float* tan, float& x, float& y);
 #endif
 // The field of view scale (debug menu, 1 the game's).
 extern float g_view_fov_scale;

@@ -18,6 +18,7 @@
 #include <string>
 
 namespace rac1 {
+extern bool g_menu_room;  // pause_menu.cpp: the menu under way is a room's player's own (room_menu.h)
 namespace mp {
 bool players_on();
 }
@@ -109,8 +110,10 @@ void simulate() {
     }
 }
 
-// Off with several players (as the Options grid): their menus are pages of their own, already for the mouse (mp_page.cpp)
-bool menus_on() { return !mp::players_on(); }
+// Off with several players (as the Options grid): their menus are pages of their own, already for the mouse (mp_page.cpp). But the
+// game's own pause menu, map and Vendor that a player opens alone online (room_menu.cpp) are this window's: they run on this
+// machine's copy of the memory, so what the mouse presses there never reaches the world the players share
+bool menus_on() { return !mp::players_on() || g_menu_room; }
 
 rac::ui::PointerFrame take() {
     g_seen.store(now_ms(), std::memory_order_relaxed);

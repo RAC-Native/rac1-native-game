@@ -5,6 +5,7 @@
 
 #if defined(__WIIU__)
 #include <algorithm>
+#include <cstdlib>
 #endif
 #include <fstream>
 
@@ -22,7 +23,25 @@ Player::Player() : mVmanager(mSynth) {}
 
 Player::~Player() = default;
 
+#if defined(__WIIU__)
+namespace {
+// RAC1_WIIU_SOUND_RUNS: the stereo mix's voices in runs of samples (1, the default); 0: a sample at a time; 2 (testing, with
+// RAC1_IOP_VERIFY=1): in runs for every other player alone, the mirror's, the game's a sample at a time
+bool InRuns(const Player* p) {
+  static const int mode = [] {
+    const char* e = std::getenv("RAC1_WIIU_SOUND_RUNS");
+    return e != nullptr ? std::atoi(e) : 1;
+  }();
+  static const Player* const first = p;  // (the game's IOP's: made, and heard, before the mirror's)
+  return mode == 2 ? p != first : mode != 0;
+}
+}  // namespace
+#endif
 void Player::Tick(s16Output* stream, int samples, s16* multi, int channels, float* hp, float* hpMulti) {
+#if defined(__WIIU__)
+  if (multi == nullptr && hp == nullptr && hpMulti == nullptr && InRuns(this))
+    return TickRuns(stream, samples);
+#endif
   std::scoped_lock lock(mTickLock);
   int& htick = mHTick;  // rac1: the player's own (two players: the game's IOP and the host's mirror)
   int& stick = mSTick;
@@ -68,18 +87,20 @@ void Player::Tick(s16Output* stream, int samples, s16* multi, int channels, floa
   }
 }
 
-// orig: (host) Tick's state alone: the handlers at the same samples (every 200th), the synth's voices run between them
-void Player::TickState(int samples) {
+// orig: (host) Tick with the handlers at the same samples (every 200th) and the synth's voices run between them: the stereo mix
+// (Synth::TickBlock), or the state alone (no `stream`; Synth::TickState)
+void Player::TickRuns(s16Output* stream, int samples) {
   std::scoped_lock lock(mTickLock);
   int& htick = mHTick;
   int& stick = mSTick;
-  for (int i = 0; i < samples;) {
+  while (samples > 0) {
     if (htick == 200) {
       mTick++;
 
       for (auto it = mHandlers.begin(); it != mHandlers.end();) {
         bool done = it->second->Tick();
         if (done) {
+          if (mNetDone != nullptr) mNetDone->push_back(it->first);  // rac1: SetNetDoneLog
           mHandleAllocator.FreeId(it->first);
           it = mHandlers.erase(it);
         } else {
@@ -89,11 +110,16 @@ void Player::TickState(int samples) {
 
       htick = 0;
     }
-    const int n = std::min(samples - i, 200 - htick);  // (to the next handlers' tick)
-    stick = (stick - 1 + n) % 48000 + 1;                // (Tick's: 1..48000)
+    const int n = std::min(samples, 200 - htick);  // (to the next handlers' tick)
+    stick = (stick - 1 + n) % 48000 + 1;             // (Tick's: 1..48000)
     htick += n;
-    mSynth.TickState(n);
-    i += n;
+    samples -= n;
+    if (stream == nullptr) {
+      mSynth.TickState(n);
+    } else {
+      mSynth.TickBlock(stream, n);
+      stream += n;
+    }
 #endif
   }
 }

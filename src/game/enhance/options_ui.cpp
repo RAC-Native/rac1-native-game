@@ -154,10 +154,19 @@ const char* tab(int i) {
 int current() {
     return style_tab(setting(2));
 }
+#if defined(__WIIU__)
+// (no mouse on the console: its page is not in the list, the four others spread over its height)
+constexpr int kLinks = 4;
+constexpr int link_section(int row) { return row < 3 ? row : row + 1; }
+#endif
 int rows(int section) {
     switch (section) {
         case hub:
+#if defined(__WIIU__)
+            return kLinks;
+#else
             return 5;
+#endif
         case 0:
             return 1;
         case style:
@@ -275,7 +284,11 @@ void controls(uint32_t ms, uint32_t w, uint32_t pad) {
     if (ui.section == hub) {
         if (!(pad & cross)) return;
         ui.link = ui.row;
+#if defined(__WIIU__)
+        enter(link_section(ui.link));
+#else
         enter(ui.link);
+#endif
         sound(w, 4);
         return;
     }
@@ -743,6 +756,15 @@ void grid(const Grid& g) {
 void links() {
     const Layout page = layout(controls_page(), hub);
     panel(page.boxes[2]);
+#if defined(__WIIU__)
+    for (int i = 0; i < kLinks; ++i) {
+        const int y = 129 + 52 * i, k = link_section(i);
+        icon(9 + k, 85 - extra, y, i == ui.row);
+        text(186 - extra / 2, y, 185 + extra, section(k), i == ui.row);
+    }
+    panel(page.boxes[3], true);
+    icon(9 + link_section(ui.row), 382 + extra / 2, 182, false, 4);
+#else
     for (int i = 0; i < 5; ++i) {
         int y = 124 + 42 * i;
         pointer_item(controls_page(), i, {52 - extra, y - 21, 241 + extra, 42});
@@ -751,10 +773,15 @@ void links() {
     }
     panel(page.boxes[3], true);
     icon(9 + ui.row, 382 + extra / 2, 182, false, 4);
+#endif
     panel(page.boxes[4]);
     // Give each link a live summary of the setting it opens.
     std::string caption;
+#if defined(__WIIU__)
+    switch (link_section(ui.row)) {
+#else
     switch (ui.row) {
+#endif
         case 0:
             caption = binding(0, 0, 1);
             break;

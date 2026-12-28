@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# bench.sh <tag> [RAC1_X=v ...]: one automated console run (wiiload, nothing installed; the settings through the SD's run.cfg, Daino's put back after),
+# bench.sh <tag> [RAC1_X=v ...]: one automated console run (wiiload, nothing installed; the settings through the SD's run.cfg, the player's put back after),
 # RAC1_SIM_INPUT=explore in real time with the timing on, its log kept and summarised (the SD's run.cfg swapped for the run, put back).
 #
 #   ports/wiiu/tools/bench.sh veldin_base RAC1_LEVEL=0
 #   ports/wiiu/tools/bench.sh novalis_base RAC1_LEVEL=1 RAC1_FRAMES=1500
 #
-# Environment: WIIU_IP (default 192.168.0.16), BENCH_DIR (logs and ELFs; default ../rac1-scratch/wiiu/bench), BUILD (build-wiiu),
+# Environment: WIIU_IP (the console's address), BENCH_DIR (logs and ELFs; default build-wiiu-bench), BUILD (build-wiiu),
 # WIIU_TIMEOUT (default 400 s).
 # The log: [timing] (CPU ms per stage a host frame), [gpu] (GPU ms per pass; RAC1_WIIU_GPU_TIME=2 by default here), [gx2] (GX2DrawDone /
 # GX2Invalidate / draws / flushed bytes a host frame, the DrawDone sites), [game] (the game code's stages). The first two windows (the
@@ -14,9 +14,9 @@ set -u
 tag=${1:?usage: bench.sh <tag> [RAC1_X=v ...]}
 shift
 W=$(cd "$(dirname "$0")/../../.." && pwd)
-ip=${WIIU_IP:-192.168.0.16}
+ip=${WIIU_IP:?set WIIU_IP to the console's address}
 bdir=${BUILD:-$W/build-wiiu}
-out=${BENCH_DIR:-$W/../rac1-scratch/wiiu/bench}
+out=${BENCH_DIR:-$W/build-wiiu-bench}
 mkdir -p "$out"
 if ! ping -c1 -W2 "$ip" > /dev/null 2>&1; then
     echo "bench: $ip not reachable (console off?)" >&2
@@ -26,7 +26,7 @@ cp "$bdir/rac1_wiiu.elf" "$out/$tag.elf"  # (samples.py needs the very build tha
 log=$out/$tag.udp.log
 # (Aroma's wiiload passes no arguments - argc 1 -, and Aroma's ftpiiu plugin crashes after repeated FTP sessions:
 # we patch the benchmark settings directly into g_embedded_cfg inside $out/$tag.elf and convert to $out/$tag.rpx via elf2rpl,
-# so bench.sh makes ZERO FTP connections and never touches Daino's run.cfg on the SD card!)
+# so bench.sh makes ZERO FTP connections and never touches the player's run.cfg on the SD card!)
 { printf -- '--no-cfg\n'
   printf '%s\n' RAC1_WIIU_GFX=1 RAC1_BOOT=0 RAC1_MEMCARD=0 RAC1_REALTIME=1 RAC1_SIM_INPUT=explore RAC1_FRAMES=1200 RAC1_WIIU_TIMING=1 \
       RAC1_WIIU_GPU_TIME=2 RAC1_WIIU_WATCHDOG=10 RAC1_WIIU_MENU=1 "$@"; } > "$out/$tag.cfg"
