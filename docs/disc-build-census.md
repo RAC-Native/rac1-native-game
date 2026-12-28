@@ -1,5 +1,14 @@
 # RAC1 disc inputs to the build
 
+## After group B
+
+Setup translates **3 EE functions and 10 VU programs** into **20 C++ files** across five units.
+The EE routines are tie and shrub lighting and `moby_skin`. All VU programs still translate.
+
+[World textures](../src/game/ovl/world_textures.cpp) now handles terrain texture visibility, the three
+texture packet builders and the three pass endings. The world passes and mobys share a
+[texture uploader](../src/game/ovl/texture_upload.h) that reads packet templates from player data.
+
 ## After group A
 
 Setup translates **10 EE functions and 10 VU programs** into **21 C++ files**. The seven texture and pass

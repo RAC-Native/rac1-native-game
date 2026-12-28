@@ -713,6 +713,7 @@ add_library(rac1_game STATIC
     ovl/moby_vu1_run.cpp
     ovl/world_vu1.cpp
     ovl/world_passes.cpp
+    ovl/world_textures.cpp
     ovl/hand_check.cpp
     ovl/world_cull_tfrag.cpp
     ovl/world_cull_tie.cpp

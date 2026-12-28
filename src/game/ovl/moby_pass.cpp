@@ -10,6 +10,7 @@
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/pause_menu.h>
+#include <game/ovl/texture_upload.h>
 #include <game/port_stubs.h>
 #include <runtime/vu/vu0.h>
 #include <profiler/host_profiler.h>
@@ -159,8 +160,7 @@ uint32_t moby_textures(uint32_t vram) {
     constexpr uint32_t SPR = 0x70000000u;
     uint32_t far = OV(0x0019a280), depth = SPR + 0x3a00, groups = OV(0x0019a600), lists = OV(0x0019a980);
     const uint32_t n = lwu(OV(0x0015ffc0));
-    uint32_t t8 = lwu(OV(0x001611c0));
-    uint32_t t9 = vram >> 8;
+    const uint32_t packet = lwu(OV(0x001611c0));
     for (uint32_t a = SPR + 0x3e00; a != SPR + 0x3f00; a += 4) sw(a, 0);
     // the groups drawn this frame (their nearest depth set) and the mips they need: 1 the small
     // one, 3 both (nearer than the group's distance); the groups listed at 0x19a600, -1 ended
@@ -183,65 +183,8 @@ uint32_t moby_textures(uint32_t vram) {
         }
     }
     sw(groups, 0xffffffffu);
-    uint64_t g[5][2];  // the templates 0x160820..0x160860
-    for (uint32_t q = 0; q < 5; ++q) {
-        g[q][0] = ld(OV(0x00160820) + 0x10 * q);
-        g[q][1] = ld(OV(0x00160828) + 0x10 * q);
-    }
-    // one GS upload (BITBLTBUF / TRXPOS / TRXREG / TRXDIR, then the image by REF) per mip
-    auto upload = [&](uint32_t log2, uint32_t data, uint32_t slot) {
-        for (uint32_t q = 0; q < 4; ++q) {
-            sd(t8 + 0x10 * q, g[q][0]);
-            sd(t8 + 0x10 * q + 8, g[q][1]);
-        }
-        sd(t8 + 0x40, 0);
-        sd(t8 + 0x48, 0);
-        sd(t8 + 0x50, g[4][0]);
-        sd(t8 + 0x58, g[4][1]);
-        sw(t8 + 0x48, 0x53);
-        sh(t8 + 0x24, t9);
-        const int32_t bw = static_cast<int32_t>(log2) - 6;
-        if (bw > 0) sb(t8 + 0x26, 1u << (bw & 31));
-        const uint32_t side = 1u << (log2 & 31);
-        sw(t8 + 0x30, side);
-        sw(t8 + 0x34, side);
-        const uint32_t qwc = (side << (log2 & 31)) >> 4;
-        sw(t8 + 0x50, 0x8000u + qwc);
-        sd(t8 + 0x60, 0);
-        sd(t8 + 0x68, 0);
-        sw(t8 + 0x64, data);
-        sw(t8 + 0x60, 0x30000000u + qwc);
-        sh(slot, t9);
-        t9 += qwc >> 4;
-        sw(t8 + 0x6c, 0x50000000u + qwc);
-        t8 += 0x70;
-        return static_cast<int32_t>(t9 - 0x3ffb) > 0;  // past the GS memory: undone, the end
-    };
-    uint32_t desc = OV(0x00199a80), vt = OV(0x00199e80);
-    const uint32_t end = lwu(OV(0x0015ffc8)) + SPR + 0x3e00;
-    for (uint32_t t = SPR + 0x3e00; t != end;) {
-        const uint32_t m = lbu(t);
-        ++t;
-        const uint32_t tex = lwu(desc);
-        desc += 4;
-        sw(vt, 0);
-        vt += 4;
-        if (m == 0) continue;
-        const uint32_t log2 = tex >> 28;
-        uint32_t data = (tex << 4) >> 4;
-        if ((m & 2) != 0 && upload(log2, data, vt - 4)) {
-            t8 -= 0x70;
-            break;
-        }
-        const uint32_t l1 = log2 - 1;
-        data += ((1u << (l1 & 31)) << (l1 & 31)) << 2;
-        if (upload(l1, data, vt - 2)) {
-            t8 -= 0x70;
-            break;
-        }
-    }
-    sw(OV(0x001611c0), t8);
-    return t9 << 8;
+    return texture_upload::upload(vram, packet, lwu(OV(0x0015ffc8)), SPR + 0x3e00, OV(0x00199a80), OV(0x00199e80),
+                                  texture_upload::Slots::ClearOnVisit);
 }
 
 // orig: 0x0024fad0
