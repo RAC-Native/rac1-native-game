@@ -37,17 +37,16 @@ class Update(unittest.TestCase):
         self.child, self.ran = lambda: 0, []
         fake = types.SimpleNamespace(run=self.run_child)
         for name, value in dict(ROOT=d, BUILD_DIR=d / "build", EXE=d / "build/rac1-native", STATE_FILE=d / "assets/setup-state.json",
-                                CODE_ROOT=d / "assets/generated", GEN_SRC=d / "assets/generated/src",
                                 UPDATE_VERSION_FILE=d / "assets/update-version.txt", subprocess=fake,
                                 github_get_json=lambda path: {"sha": "a" * 40}, configured_channel=lambda c: c,
                                 wait_for_exe=lambda: None, config_dir=lambda: d / "config", ask=lambda q, default: default,
-                                BUILD_INPUTS=["src", "assets/generated/src"]).items():
+                                BUILD_INPUTS=["src"]).items():
             self.addCleanup(setattr, setup, name, getattr(setup, name))
             setattr(setup, name, value)
         self.addCleanup(setattr, setup.urllib.request, "urlopen", setup.urllib.request.urlopen)
         setup.urllib.request.urlopen = self.urlopen
         self.files = {"src/a.cpp": "a1", "src/b.cpp": "b1"}
-        for rel, text in {**self.files, "assets/generated/src/g.cpp": "g1", "assets/generated/src/h.cpp": "h1"}.items():
+        for rel, text in self.files.items():
             self.write(rel, text)
         self.write("build/rac1-native", "program 1", OLD + 100)
 
@@ -86,19 +85,17 @@ class Update(unittest.TestCase):
     def test_failed_update_leaves_nothing_newer_than_its_objects(self):
         """The updated setup compiles the new sources, then fails: the sources put back must look changed to the build."""
         def child():
-            self.write("assets/generated/src/g.cpp", "g2")
             self.write("build/rac1-native", "program 2")
             return 1
 
         self.child = child
         self.files = {"src/a.cpp": "a2", "src/b.cpp": "b1", "src/new.cpp": "n2"}
         self.assertEqual(self.update(), 1)
-        self.assertEqual([self.read(f) for f in ("src/a.cpp", "src/b.cpp", "assets/generated/src/g.cpp", "build/rac1-native")],
-                         ["a1", "b1", "g1", "program 1"])
+        self.assertEqual([self.read(f) for f in ("src/a.cpp", "src/b.cpp", "build/rac1-native")],
+                         ["a1", "b1", "program 1"])
         self.assertFalse((self.dir / "src/new.cpp").exists())
-        for changed, same in (("src/a.cpp", "src/b.cpp"), ("assets/generated/src/g.cpp", "assets/generated/src/h.cpp")):
-            self.assertGreater(self.time(changed), OLD + 1000)
-            self.assertEqual(self.time(same), OLD)  # (never changed: not compiled again)
+        self.assertGreater(self.time("src/a.cpp"), OLD + 1000)
+        self.assertEqual(self.time("src/b.cpp"), OLD)  # (never changed: not compiled again)
         # (the program put back is the one of these sources: nothing is due)
         self.assertGreaterEqual(self.time("build/rac1-native"), setup.newest_mtime(setup.BUILD_INPUTS))
 

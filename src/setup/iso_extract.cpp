@@ -1,5 +1,8 @@
 #include "iso_extract.h"
 
+#include <formats/level_cache.h>
+#include <game/ovl/vu1_parameters.h>
+
 #include <io/mapped_file.h>
 #include <platform/platform.h>
 
@@ -264,6 +267,35 @@ IsoValidation validate_iso(const std::string& iso_path) {
                       std::to_string(res.disc->redump_size) + "). It may still work; if the game misbehaves, dump the disc again.";
     }
     return res;
+}
+
+// The exporter has no emulated RAM. Read the same scalar words as the game
+// from the boot ELF's load segments, even on a standalone --step invocation.
+bool read_draw_parameters(std::span<const std::byte> iso, const KnownDisc& disc) {
+    using namespace level_cache;
+    uint32_t lba, size;
+    if (!iso9660_find_file(iso, disc.boot_file, lba, size) || size < 52 ||
+        uint64_t(lba) * SECTOR + size > iso.size()) return false;
+    const auto* elf = reinterpret_cast<const uint8_t*>(iso.data()) + size_t(lba) * SECTOR;
+    if (std::memcmp(elf, "\177ELF", 4) != 0 || elf[4] != 1 || elf[5] != 1) return false;
+    const uint32_t off = rd_le32(elf + 28);
+    const uint32_t stride = rd_le16(elf + 42), count = rd_le16(elf + 44);
+    if (stride < 32 || uint64_t(off) + uint64_t(stride) * count > size) return false;
+    bool complete = true;
+    auto word = [&](uint32_t address) -> uint32_t {
+        for (unsigned i = 0; i < count; ++i) {
+            const auto* ph = elf + off + i * stride;
+            if (rd_le32(ph) != 1) continue;
+            const uint32_t base = rd_le32(ph + 8), file = rd_le32(ph + 4), length = rd_le32(ph + 16);
+            if (address < base || address - base + 4 > length || uint64_t(file) + length > size) continue;
+            return rd_le32(elf + file + (address - base));
+        }
+        complete = false;
+        return 0;
+    };
+    draw::parameters.read_moby(word);
+    draw::parameters.read_world(word);
+    return complete;
 }
 
 bool extract_boot_elf(std::span<const std::byte> iso, const std::string& out_path, bool force, const std::string& boot_file) {

@@ -634,7 +634,7 @@ namespace Rac1Launcher
         async void DoRepair()
         {
             if (!Game.Downloaded) { DoInstall(); return; }
-            if (!await Yes("This generates the game's code and data again from your disc image, and rebuilds the game. "
+            if (!await Yes("This prepares game data again from your disc image and rebuilds the game. "
                            + "It takes as long as the first setup. Your saves and settings are kept.\n\nSet up again?", "Set up again"))
                 return;
             tabs.SelectedIndex = 0;

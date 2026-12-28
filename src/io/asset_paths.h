@@ -10,7 +10,6 @@
 //   3. else "assets", relative to the current directory: what every run did before there was a choice, string for
 //      string (a run from the repository's root reads assets/... as it always did).
 // The setup's --output-dir / --assets sets the root of its own process (asset_root_set) before anything reads a path.
-// (The generated sources, assets/generated/src/, are a build input, not run-time data: they stay in the repository.)
 //
 // The root is decided once and never moves: callers may keep what asset_path() returns. A lookup builds one string;
 // call it where a file is opened, not per frame.

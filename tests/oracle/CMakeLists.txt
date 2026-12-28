@@ -1,6 +1,6 @@
 # tests/oracle/ — the oracle: the ported game code run against the original, executed by the EE interpreter (ADR 6,
-# docs/oracle.md). For developers: built only with -DRAC1_ORACLE=ON, never by ./setup.sh for players. It needs the
-# generated sources (made from the NTSC-U disc) and, for most batches, RAM dumps that are never in the repository.
+# docs/oracle.md). For developers: built only with -DRAC1_ORACLE=ON, never by ./setup.sh for players. Running it needs the
+# NTSC-U disc data and, for most batches, RAM dumps that are never in the repository.
 
 # the interpreter's calls of the original, the comparison of the RAM (shared by the two programs)
 add_library(oracle_trial_guard STATIC trial_guard.cpp)

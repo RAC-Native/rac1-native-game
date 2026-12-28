@@ -11,6 +11,8 @@
 
 namespace rac1::mrpw {
 
+bool read_trace_packets(const std::string& table);
+
 struct LevelSource {
     int32_t level = -1;
     std::vector<uint8_t> core_index, core_data;

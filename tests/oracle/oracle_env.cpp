@@ -10,6 +10,8 @@
 #include <game/level/level_registry.h>
 #include <game/ovl/cached_tables.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/ovl/ovl_common.h>
+#include <game/ovl/vu1_parameters.h>
 #include <game/render/render_view.h>
 #include "oracle_env.h"
 
@@ -39,6 +41,10 @@ bool setup_level(int level) {
         return false;
     }
     init_memory();
+    // Batches also call draw routines directly, without backend registration.
+    auto word = [](uint32_t address) { return lwu(address); };
+    draw::parameters.read_moby(word);
+    draw::parameters.read_world(word);
     LevelLoader::load_level_overlay(level);  // the level's own overlay image, as the host loads it
     ovl_reloc_set_level(level);              // the ports' (and the generators') addresses on it
     tables::overlay_loaded(level);           // its static tables from the level cache, for the ports that read them
