@@ -106,6 +106,8 @@ bool world_light_vu0_fast(VUState& s, VuPipe& p) {
     p.back_jump = false;
     if (p.branch_pending || p.kick_delay || p.halt_pending || p.pc % batch_cycles)
         return world_light_vu0_step(s, p);
+    if (p.issued >= p.issue_limit) return p.pc < p.size;
+    if (p.issue_limit - p.issued < batch_cycles) return world_light_vu0_step(s, p);
     while (world_light_vu0_step(s, p)) {}
     return false;
 }
