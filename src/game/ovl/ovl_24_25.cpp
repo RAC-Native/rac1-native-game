@@ -16,6 +16,7 @@
 #include <game/ovl/shared_mobys.h>
 #include <game/ovl/pause_menu.h>
 #include <rac/moby/chains.h>
+#include <rac/moby/world.h>
 #include <rac/moby/masked.h>
 #include <rac/moby/matrices.h>
 #include <rac/moby/lifetime.h>
@@ -2041,20 +2042,9 @@ void moby_anim_set(uint32_t m, uint32_t set, int32_t frame, int32_t frames) {
 // each is multiplied by the moby rotation (+0xc0, affine copy) and its translation row scaled by
 // +0x2c / 1024 and offset by the moby position +0x10.
 void moby_chain_world(uint32_t m, int32_t k, uint32_t chains, uint32_t dst) {
-    const float s = lwc1(m + 0x2c) * u2f(0x3a800000u);
-    Mat4 rot;
-    mat3_copy_affine(rot, M(m + 0xc0));
-    moby_chain_matrices(m, k, chains, dst);
-    if (k <= 0) return;
-    uint32_t d = dst;
-    int32_t c = k;
-    do {
-        mat4_mul(M(d), rot, M(d));
-        --c;
-        vec3_scale(V(d + 0x30), V(d + 0x30), s);
-        vec3_add(V(d + 0x30), V(d + 0x30), V(m + 0x10));
-        d += 0x40;
-    } while (c != 0);
+    moby::JointMath ops;
+    moby::moby_chain_world(moby::Moby<MobyLayout>(m), k, ops, [&] { moby_chain_matrices(m, k, chains, dst); },
+                           [dst](int i) { return &as_math(M(dst + 64u * i)); });
 }
 
 
@@ -2068,27 +2058,23 @@ void moby_anim_rec_start(uint32_t m, uint32_t r, uint32_t set, uint32_t frame, i
 // orig: 0x0024f728 — world matrix of the last joint of chain `id` of the moby into dst: the
 // chain matrix with its translation scaled by +0x2c / 1024, times the moby rotation, plus +0x10.
 void moby_chain_world_one_v(uint32_t m, uint32_t id, Mat4& d) {
-    const float s = lwc1(m + 0x2c) * u2f(0x3a800000u);
-    chain_eval(m, id);
-    d = M(joint_mask().matrix(0));
-    vec3_scale(d.r[3], d.r[3], s);
-    Mat4 rot;
-    mat3_copy_affine(rot, M(m + 0xc0));
-    mat4_mul(d, rot, d);
-    vec3_add(d.r[3], d.r[3], V(m + 0x10));
+    moby::JointMath ops;
+    moby::moby_chain_world_one(moby::Moby<MobyLayout>(m), ops, [&] {
+        chain_eval(m, id);
+        d = M(joint_mask().matrix(0));
+    }, &as_math(d));
 }
 // orig: 0x0024f728 (EE-address form)
 void moby_chain_world_one(uint32_t m, uint32_t id, uint32_t dst) { moby_chain_world_one_v(m, id, M(dst)); }
 
 // orig: 0x0024f7c8 — world position of the last joint of chain `id` of the moby into out.
 void moby_chain_point_v(uint32_t m, uint32_t id, Vec4& out) {
-    const float s = lwc1(m + 0x2c) * u2f(0x3a800000u);
-    chain_eval(m, id);
-    const Vec4 t = V(joint_mask().matrix(0) + 0x30);
+    moby::JointMath ops;
     Vec4 v;
-    vec3_scale(v, t, s);
-    mat3_transform(v, v, M(m + 0xc0));
-    vec3_add(v, v, V(m + 0x10));
+    moby::moby_chain_point(moby::Moby<MobyLayout>(m), ops, [&] {
+        chain_eval(m, id);
+        return &as_math(V(joint_mask().matrix(0) + 0x30));
+    }, &as_math(v));
     out = v;
 }
 // orig: 0x0024f7c8 (EE-address form)

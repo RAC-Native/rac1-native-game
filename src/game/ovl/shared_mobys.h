@@ -10,6 +10,10 @@ namespace rac1 {
 // and the two transforms (250df8 / 250f98). Each OV site caches its own
 // translation until the next overlay or region change.
 struct MobyLayout : moby::Rac1 {
+    // The existing chain routines use host multiplication, even for
+    // exponent 255. The joint position list uses the EE multiplier.
+    static float chain_scale(float scale, float units) { return scale * units; }
+
     static constexpr uint32_t kIndices = 0x00197bc0, kClasses = 0x00197300, kUpdates = 0x00197680;  // 24e930
     static constexpr uint32_t kEnd = 0x0015ffe0, kAvailable = 0x0015ffbc, kVariablesPtr = 0x0015ffe8;  // 24e838
     static constexpr uint32_t kFirstDynamic = 0x0015ffdc, kFrame = 0x0015f5cc;  // 24eb68

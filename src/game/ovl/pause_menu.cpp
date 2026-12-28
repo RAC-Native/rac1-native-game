@@ -26,6 +26,8 @@
 #include <game/lib/snd989.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/ovl_common.h>
+#include <game/ovl/shared_mobys.h>
+#include <rac/moby/world.h>
 #include <game/ovl/pause_menu.h>
 #include <game/ovl/pause_menu_pages.h>
 #include <game/ovl/planet_map.h>
@@ -888,14 +890,9 @@ void menu_update() {
 // Local joint positions in the world: scaled by the moby's scale / 1024, rotated (+0xc0), moved (+0x10).
 // orig: 0x0024f850
 void moby_joint_positions(uint32_t m, int32_t n, uint32_t list, uint32_t out) {
-    const float k = fpu_mul(lwc1(m + 0x2c), u2f(0x3a800000));
-    moby_joint_positions_local(m, n, list, out);
-    for (int32_t i = 0; i < n; ++i) {
-        const uint32_t v = out + static_cast<uint32_t>(i) * 0x10;
-        vec3_scale(V(v), V(v), k);
-        mat3_transform(V(v), V(v), M(m + 0xc0));
-        vec3_add(V(v), V(v), V(m + 0x10));
-    }
+    moby::JointMath ops;
+    moby::moby_joint_positions(moby::Moby<MobyLayout>(m), n, ops, [&] { moby_joint_positions_local(m, n, list, out); },
+                               [out](int i) { return &as_math(V(out + 16u * i)); });
 }
 
 // A menu moby's panel corners (the joints listed at 0x161ba0, into its data +0x78: +0 .. +0x30)

@@ -2893,6 +2893,15 @@ void batches_unit() {
         const int k = ri(1, 4); for (int i = 0; i < k; ++i) w32(IDS + 4 * u(i), u(ri(0, 5)));
         wfrand(M + 0xc0, 16, -1, 1); wfrand(M + 0x10, 4, -50, 50); wf(M + 0x2c, rf(100, 2000));
     };
+    check("moby_joint_positions", 0x0024f850, N * 8, Ret::None, [chainenv] {
+        constexpr uint32_t ids = 0x01e8e800;
+        chainenv(6);
+        const int n = ri(1, 4);
+        for (int i = 0; i < n; ++i) w32(ids + 4 * u(i), u(ri(0, 5)));
+        wrand(OUT, 16);
+        return Args{{M, u(n), ids, OUT}, {}};
+    }, [](A a) { moby_joint_positions(a.i[0], static_cast<int32_t>(a.i[1]), a.i[2], a.i[3]); return uint64_t{0}; });
+
     check("moby_chain_point", 0x0024f7c8, N * 8, Ret::None, [chainenv] {
         chainenv(6);
         wrand(OUT, 4); return Args{{M, u(ri(0, 5)), OUT}, {}};
