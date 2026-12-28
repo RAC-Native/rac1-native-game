@@ -90,10 +90,14 @@ the world passes' culls (the profiler's `Game: world passes`).
   accessors as they were. The two steps after it - the `is_hw` test (a hardware register's address) of `lw_` / `sw_`, and
   the stack frames' accesses - were tried and are not in: no gain beyond the runs' spread (see what was looked at and
   left, before the switches' table).
+
+> The three culls, terrain lighting and six drop shadow routines now run directly in C++, including when VU0 is busy
+> and when full flags are enabled. The measurements below used comparison switches that have since been removed.
+
 - **The three culls by hand** (`world_cull_tfrag.cpp`, `world_cull_tie.cpp`, `world_cull_shrub.cpp`; `RAC1_WORLD_CULL_FAST`):
   the same arithmetic and the same memory written, organised by what the routines do (the view test, the LOD and its morph,
   the chain's records), the VU0 registers in a local copy (`vu0_local.h`) written back at the end, the scratchpad as a byte
-  view. The transliterations stay as the reference (`world_*_cull_tr`) and as the fallback (a VU0 program running,
+  view. The translations served as the reference (`world_*_cull_tr`) and as the fallback (a VU0 program running,
   `RAC1_PERF_VU0_NF=0`). Proved by oracle batch 480 against each level's original on dumps of seven levels, by
   `RAC1_WORLD_CULL_FAST=2` (both run at every call and compared: memory, VU0 registers and flags, the visible lists) over the
   19 levels, and by RAMHASH. On top of the helpers inline, `Game: world passes` 10 to 24 % less (Veldin 1.13 to 0.93 ms, Rilgar 0.74
@@ -112,7 +116,7 @@ the world passes' culls (the profiler's `Game: world passes`).
 - **The drop shadows and the sky by hand** (`moby_shadows_hand.cpp`, `RAC1_DROP_SHADOWS_FAST`; `sky_hand.cpp`, `RAC1_SKY_FAST`):
   the drop shadows' six VU0 routines (the mobys' shadow points, the tubes' point and segment sections, their clip, the quads,
   the packets) and five of the sky's (its parts' vertices to the screen, their textured and coloured triangles' packets, the
-  spheres' test, the sprites), in the same form as the culls. The shadows' transliteration reads the MAC flags after ordinary
+  spheres' test, the sprites), in the same form as the culls. The shadows' translation read the MAC flags after ordinary
   ops, so it runs the flagged VU0 ops: the local copy makes every op's flags too (`vu0l::VuF`, as `LocalFlags` keeps them),
   and is written back and read again around the sine / cosine VU0 programs. Proved by oracle batches 482 (shadows, through
   `shadow_points` and `drop_shadows_draw` on the frame's deferred mobys) and 483 (sky) on the dumps of seven levels, batch 79,
@@ -557,8 +561,8 @@ sources, each behind a `RAC1_PERF_*` switch whose `=2` runs both ways and compar
   the game's instances, LODs and tfrags every time, but a shrub's fade differs by one in 677 draws of 4.5 million and one
   far-variant stream of 141,489 on Gaspar: close, not the same).
   What is still walked: the tie and shrub passes' clipping programs (4.2 % of the tie draws, 7.5 % of the shrubs': their
-  triangles are clipped on the CPU from VU1 memory) and the shrubs' far variants; a pass that did not run by hand
-  (`RAC1_WORLD_CULL_FAST=0`, or `=2`: the check runs it inside a journal), or that names a class, packet or entry the level's
+  triangles are clipped on the CPU from VU1 memory) and the shrubs' far variants; a pass without notes
+  (for example during a journalled re-run), or that names a class, packet or entry the level's
   tables do not have, or - the tfrags - when the GPU path does not draw them; and the whole scene again when the chain's draw
   starts are not the notes' (never in the runs below; tried by dropping a note every seventh frame: the scenes made again, 0
   differing).
@@ -1074,9 +1078,7 @@ These are testing variables: they are honoured in a headless run, or in a window
 | `RAC1_EULER_FAST=0` | the Euler rows' sine and rot_row with every VU clamp (the same values, slower) |
 | `RAC1_PERF_EULER_CACHE=1` | the Euler conversion's rows kept per angles (off by default) |
 | `RAC1_PERF_VU0_NF=0` | the generated code's VU0 ops with their flags |
-| `RAC1_WORLD_CULL_FAST=0` | the world passes' three culls as transliterated (`=2`: both, compared at every call) |
 | `RAC1_PERF_MOBY_DRAW=0` | the moby draw loop as transliterated (`=2`: both, compared at every call of the real pass) |
-| `RAC1_DROP_SHADOWS_FAST=0` | the drop shadows' routines as transliterated (`=2`: both, compared; `RAC1_HAND_CHECK_EVERY` to check one call in n; the sky's `RAC1_SKY_FAST` went with its transliteration in stage 2b: the sky runs `sky_hand.cpp` only) |
 | `RAC1_PERF_UPLOAD_MEMO=0` | every texture upload's piece written into the GS memory model, as before (`=2`: both, checked) |
 | `RAC1_PERF_DIRECT_WORLD=0` | the world passes' chain ranges copied and walked when the host makes the world (`=2`: both, compared; `=3`: the direct world at 4:3 Original too) |
 | `RAC1_PERF_WORLD_CHAINED=0` | at 4:3 Original the world passes' whole ranges unpacked and run on the scene worker's private VU1, the passes taking no notes (`=2`: both scenes, compared) |

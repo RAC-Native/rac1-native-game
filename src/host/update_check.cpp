@@ -293,7 +293,10 @@ void run_update() {
 #ifdef _WIN32
     const fs::path cmd = root / "setup.cmd";
     if (fs::exists(cmd)) {
-        platform::launch_updater({"cmd.exe", "/c", cmd.string(), "--update", "--channel", ch, "--play"}, root);
+        // (by its name in the working directory, `root`: cmd.exe cuts a path at an & or a parenthesis. Not on a network
+        // share, which cmd.exe cannot have as its directory)
+        const std::string name = root.string().rfind("\\\\", 0) == 0 ? cmd.string() : ".\\setup.cmd";
+        platform::launch_updater({"cmd.exe", "/c", name, "--update", "--channel", ch, "--play"}, root);
         return;
     }
 #endif

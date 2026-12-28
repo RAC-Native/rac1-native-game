@@ -20,6 +20,7 @@
 
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
+#include <game/ovl/vendor_tr.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/vendor_screens.h>
 
@@ -148,6 +149,7 @@ void buy_all() {
         const int32_t got = rounds - ammo_add(w, rounds);
         inventory_view().ammo_bought[w] = static_cast<uint32_t>(inventory_view().ammo_bought[w] + got);
         sw(BOLTS, static_cast<uint32_t>(lw(BOLTS) - price * got));
+        if (g_vendor_bought_hook != nullptr && got > 0) g_vendor_bought_hook(static_cast<int32_t>(w), true, got);
         bought += got;
     }
     if (bought > 0) {

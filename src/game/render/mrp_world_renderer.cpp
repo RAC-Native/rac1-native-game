@@ -18,7 +18,6 @@
 #include <game/render/mrp_lighting.h>
 #include <game/render/mrp_lod.h>
 #include <game/render/mrp_moby_renderer.h>
-#include <game/render/mrp_pixel_light_glsl.inc>
 #include <game/render/mrp_reflect.h>
 #include <game/render/mrp_rt.h>
 #include <game/render/mrp_tfrag_gpu.h>
@@ -31,6 +30,8 @@
 #include <host/level_slots.h>
 #include <profiler/host_profiler.h>
 #include <profiler/perf_switch.h>
+#include <rac/look/light_glsl.h>  // (the normal between the vertices, px_world)
+#include "mrp_materials_glsl.inc"  // (RAC1_NATURE_VS: the grass shells)
 #include <runtime/gs/gs_draw.h>
 #include <runtime/gs/gs_emu.h>
 #include <runtime/kernel/ee_memory.h>
@@ -1081,7 +1082,7 @@ void main() {
 
 // the GS's texture functions, alpha test (its AFAIL modes by two passes: uAtPass 1 the pixels that pass, 2 those that fail),
 // the GS's mip level from Q (TEX1 LCM / L / K, MXL) or the GPU's over every mip, the fog (as the MRP mobys')
-const char* kFs = R"(#version 460 core
+const std::string kFsText = R"(#version 460 core
 #extension GL_KHR_shader_subgroup_ballot : require
 smooth in vec3 vStq;
 noperspective in float vLodQ;
@@ -1094,13 +1095,13 @@ uniform sampler2DArray uTexs[16];
 uniform int uAtPass, uMipMode, uShade, uFge;
 uniform int uShell;  // (a grass shell: k + 256 n)
 uniform vec3 uFogCol;  // (FOGCOL: per batch, RKey; as a uniform the fog's arithmetic compiles as before bit for bit)
-)" RAC1_SHADOW_FS R"(
+)" + mrp_shadow_fs() + R"(
 #ifdef SH_PIXEL
 smooth in vec3 vShNormal;
 noperspective in vec3 vShNormalG;
 )"
 #include <model_light_glsl.inc>
-    RAC1_WORLD_PIXEL_FS R"(
+    + std::string(rac::look::glsl::kLightWorldNormal) + R"(
 #endif
 out vec4 FragColor;
 void main() {
@@ -1203,6 +1204,7 @@ void main() {
     FragColor = vec4(o.rgb, min(o.a * (255.0 / 128.0), 1.0));
 }
 )";
+const char* const kFs = kFsText.c_str();
 
 // orig: (host) the modern lighting's second pass of an alpha-tested batch (AFAIL RGB_ONLY: its failing pixels, no depth written)
 // tested LESS where the GS's test is GEQUAL (the host's LEQUAL): the pixels where the batch's first pass wrote its own depth -
@@ -2103,7 +2105,7 @@ void emissive_refresh() {
             const int t = class_texture(L, e.kind, e.o_class, e.tex, &n);
             static const bool trace = std::getenv("RAC1_LIGHTS_TRACE") != nullptr;
             if (trace && level >= 0)
-                std::printf("[lights] emissive %s %d tex %d (of %d): level texture %d, slot %u\n", mrp_emissive_kind_name(e.kind), e.o_class, e.tex, n, t, slot);
+                std::printf("[lights] emissive %s %d tex %d (of %d): level texture %d, slot %u\n", rac::look::kind_name(e.kind), e.o_class, e.tex, n, t, slot);
             if (t < 0 || static_cast<size_t>(t) >= g_emis.slot[e.kind].size()) return;
             g_emis.slot[e.kind][static_cast<size_t>(t)] = slot;
             any = true;

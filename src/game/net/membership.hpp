@@ -13,6 +13,10 @@ namespace rac1::mp::membership {
 using Bytes = std::vector<uint8_t>;
 using namespace rac::net;
 
+// A level number from another machine. The disc's levels are 0..18; a level mod's level goes by its base level's number
+// (host/level_slots.h). The game reads the level's sectors through a table with this number, so nothing else gets that far.
+inline bool level_exists(int32_t level) { return level >= 0 && level < 19; }
+
 // Five bits in the input record identify one of the next 24 actions.
 // Reliable messages and snapshots always use the full, monotonic cursor.
 inline uint8_t sequence(uint64_t cursor) { return cursor ? 1 + (cursor - 1) % 31 : 0; }
@@ -69,12 +73,12 @@ struct Barrier {
     }
 };
 
-enum Field : uint8_t { Pages = 1, Card, Parts, Heroes, Controls, Sound, Incumbent };
+enum Field : uint8_t { Pages = 1, Card, Parts, Heroes, Controls, Sound, Incumbent, Mods };  // (Mods: a level mod's state, only to a member that agreed the rule "mod-state")
 struct Manifest {
     uint32_t tick = 0, level = 0, binding = 0, count = 0;
     uint64_t cursor = 0, hash = 0, clock = 0;
     std::vector<Bytes> pages;
-    Bytes card, parts, heroes, controls, sound, incumbent;
+    Bytes card, parts, heroes, controls, sound, incumbent, mods;
 
     Bytes encode() const {
         Bytes out;
@@ -100,6 +104,7 @@ struct Manifest {
         field(Controls, controls);
         field(Sound, sound);
         field(Incumbent, incumbent);
+        field(Mods, mods);
         return out;
     }
     bool decode(const Bytes& data) {
@@ -122,14 +127,14 @@ struct Manifest {
                 pages.emplace_back(p, p + size);
                 continue;
             }
-            Bytes* fields[] = {&card, &parts, &heroes, &controls, &sound, &incumbent};
-            if (tag < Card || tag > Incumbent || !fields[tag - Card]->empty()) return false;
+            Bytes* fields[] = {&card, &parts, &heroes, &controls, &sound, &incumbent, &mods};
+            if (tag < Card || tag > Mods || !fields[tag - Card]->empty()) return false;
             fields[tag - Card]->assign(p, p + size);
         }
         if (!r.ok()) return false;
         if (!incumbent.empty())
             return incumbent.size() >= 13 && !count && pages.empty() && card.empty() && parts.empty() &&
-                   heroes.empty() && controls.empty() && sound.empty();
+                   heroes.empty() && controls.empty() && sound.empty() && mods.empty();
         return !card.empty() && !sound.empty() && (heroes.empty() || controls.empty());
     }
 };

@@ -29,7 +29,7 @@ src/
 runtime/           the PS2 hardware layer, no game logic: since native/1.0 mostly forwarding headers to the
                    engine's rac::ps2 (engine/src/rac/ps2/), with RAC1's own parts listed below
   ee/              EE: the coroutine, the game thread, timer 1, float rounding, the R5900 interpreter
-  vu/              VU0 and VU1, the VIF, the VU interpreter, building blocks of translated programs
+  vu/              VU0 and VU1, the VIF, the VU interpreter, building blocks of native programs
   gs/              the GS's local memory (game state), its blending as GPU state; the GS replica (the faithful reference)
   vk/              the Vulkan backend (the default): device, swapchain, frames, helpers
   iop/             IOP memory, the 989snd sound driver's IOP side, audio streams
@@ -47,7 +47,7 @@ tools/
   gen_vk_shaders.py the Vulkan renderer's shaders, compiled to SPIR-V at build time
   launcher/        the launcher for Windows and Linux (C#, see The launcher)
   overlay_match/   generates the per-level address maps from the player's disc
-  codegen/         the code generators and their inputs (see "The generated code" below)
+  codegen/         legacy translation tools
   oracle/          headless runs that record the oracle's RAM dumps (see The oracle)
 tests/
   oracle/          the oracle: each port checked against the original code (see The oracle)
@@ -57,8 +57,6 @@ data/
   regions/         the PAL discs' region tables (addresses only)
 cmake/             dependencies downloaded at configure time
 engine/            the submodule rac-engine, the shared engine, pinned to one commit (see The shared engine)
-assets/generated/src/
-                   the generated code, written by the setup from the player's disc (not in the repository)
 ```
 
 The build (`CMakeLists.txt`) produces one executable, `rac1-native`, from static libraries:
@@ -77,10 +75,6 @@ thread runs the FPU in a non-default rounding mode, see
   always built on the player's own machine, can afford. The float rules stay: `-ffp-contract=off`
   keeps `a * b + c` two roundings even on a CPU with FMA (the PS2 has none), and nothing like
   `-ffast-math`. See [Threads and the cores](#threads-and-the-cores).
-- `RAC1_GEN_DEBUG_INFO` (off by default) compiles the generated sources with debug info. Off, they are
-  built with `-g0`: the same machine code, about a third less time to compile them, less memory per
-  compile job and a far smaller program (about 140 MB instead of 335 MB). Turn it on to step into the
-  generated `*_tr.cpp` files in a debugger.
 
 GLFW, GLM, Dear ImGui, TinyGLTF, miniaudio, Vulkan-Headers and volk are downloaded by CMake at
 configure time, each pinned to a release and checked against its SHA-256 (`cmake/dependencies.cmake`,
@@ -143,12 +137,8 @@ The rules a port follows are in [Overview](overview.md#the-porting-rules). In pr
   any arguments, does nothing, and returns a zero value of whatever type is expected.
 - **An FPU divide is `fpu_div`**, because the EE's divider rounds to nearest while the rest of its
   FPU rounds toward zero (`src/game/ovl/ovl_common.h`).
-- **Generated files.** Part of `src/game/` is not written by hand but generated from the game's
-  own code; those files are not in the repository (see [The generated code](#the-generated-code)).
-- **Translated VU microprograms** (`moby_vu1.cpp`, `world_vu1_*.cpp`, `particles_vu1.cpp`,
-  `world_light_vu0.cpp`...) are the VU code the game uploads, translated instruction by instruction,
-  in an exact form and a faster `_fast` form. They are registered by the hash of the code they
-  replace and run when the game starts that code. Most of them are generated files.
+- **VU programs.** The runtime identifies uploaded programs by hash. Native VU0 passes handle
+  instance lighting, moby skinning and shadow angles. The [VU1 draw routines](#vu1-drawing) also run natively.
 
 The oracle (`tests/oracle/`, built with `-DRAC1_ORACLE=ON`) runs the original code in the R5900
 interpreter beside each port and compares them; see [The oracle](oracle.md).
@@ -157,48 +147,19 @@ interpreter beside each port and compares them; see [The oracle](oracle.md).
 reads the game's state and draws it; the options pages are built from the game's own menu widgets
 and data. Neither changes the game's behaviour unless an enhancement is turned on.
 
-### The generated code
+### VU1 drawing
 
-22 source files of the port (some 7.7 MB of C++) are translated instruction by instruction from the
-game's own MIPS and VU code, by the generators in `tools/codegen/`. They are proved against the
-original like any port, and never edited by hand. Because they are a mechanical rewrite of the game's
-code, they are not in the repository: the setup generates them from the player's own disc, as other
-static-recompilation projects do. (The levels' own code, generated until stage 4 of the native track,
-is hand-written now; the drawing and culling routines below are the generated code left.)
+Terrain, ties, shrubs and mobys share a [pipeline](../src/game/ovl/vu1_draw.h). Each program
+groups its work by mesh, strip, vertex and packet. A stage reads the old inputs shared by a pair of
+operations. The engine supplies vector arithmetic, delayed flags, division and packet delivery.
+The exact entry advances one cycle. The fast entry specializes straight runs between control transfers
+and falls back to one cycle at an issue limit or when a transfer is pending. `RAC1_VU_SELFCHECK=1`
+compares the two paths.
 
-| Kind | Files | Generator | From |
-|---|---|---|---|
-| `moby_skin.cpp`, `moby_shadows_asm.cpp`, `world_cull.cpp`, `world_lighting.cpp` | 4 | `gen_asm2cpp.py`: `asm2cpp.py`, plus the reviewed changes kept as patches | Veldin's overlay |
-| `moby_vu0*.cpp`, `moby_vu1*.cpp`, `world_vu1_*.cpp`, `world_light_vu0*.cpp` | 18 | `gen_moby_vu_fast.py`, `gen_world_vu.py`, `gen_light_vu0.py`: `vu2cpp.py` and `vu2cpp_fast.py` | the VU microcode in the boot executable |
-
-`tools/codegen/generate_all.py` runs all of them (`--list` shows the units, `--files` the files they
-write). The generators read only:
-
-- the disc image: Veldin's overlay, read from the disc by `tools/overlay_match/`
-  (`tools/codegen/ovlist.py`), with `engine/tools/codegen/r5900dis.py` disassembling it (from the PAL disc,
-  through the region table: see [The region layer](#the-region-layer));
-- the boot executable, `assets/dumps/SCUS_971.99`, made from the disc by the setup;
-- their committed inputs in `tools/codegen/`, which hold no game data: `gen/units.txt` (the units this
-  version has), `gen/asm2cpp/` (the routines and the review's patches) and `gen/skel/`, the skeleton of
-  each output file (its head, includes, the hand-written C++ around the generated functions, and where
-  each generated function goes).
-
-The headers that declare the generated functions stay in `src/game/` with the hand-written code,
-which calls through them.
-
-The setup runs `generate_all.py --out assets/generated --no-insn-comments`, so the files land in
-`assets/generated/src/game/...`, mirroring `src/`. `--no-insn-comments` leaves out the comment each
-translated line carries with its original instruction (`// lw a1,0xf0(sp)`); the code is the same,
-token for token. The setup also writes `assets/generated/src/generated_sources.cmake`: the list of
-the files, and a fingerprint of the generators and their inputs. `src/game/CMakeLists.txt`
-adds those files to `rac1_game` (`RAC1_GENERATED_SRC` points elsewhere if needed). Configuring fails
-with a message asking for `./setup.sh` when the list is missing, a file is missing, or the
-fingerprint no longer matches the sources (after a `git pull` that changed a generator or its inputs);
-`./setup.sh` then generates the code again before it builds.
-
-The generated files are built with the same include paths as the rest of `src/game/`
-(`#include <game/ovl/...>`), and compile to the same code as in the project's development
-repository, where they are committed with their instruction comments.
+Setup uses the same moby, tie A and shrub A routines to trace where output vertices come from.
+The [disc build census](disc-build-census.md) lists the inputs, the consumers and the retired translations.
+The default `RAC1_NO_GENERATED=ON` checks the build's source and include paths at configure time.
+The game executable can be linked before installing assets.
 
 ### `runtime/`: the hardware
 
@@ -221,7 +182,7 @@ and knows nothing about Ratchet & Clank. It provides:
 - the **copy of the game's memory** a pipelined frame's drawing reads (`runtime/kernel/ee_copy.h`:
   taken at the frame's preparation, read through `draw_lw` and its kin);
 - the **float rounding** of the EE (`runtime/ee/ps2_fpu.h`);
-- **VU0 and VU1** with the VIF and the GIF's output (`runtime/vu/`), running the translated programs
+- **VU0 and VU1** with the VIF and the GIF's output (`runtime/vu/`), running the native programs
   or, for testing and fallbacks, the VU interpreter;
 - the **GS's local memory** (`engine/src/rac/ps2/forms/gs_emu/rac1/gs_memory.cpp`): the 4 MB the game's uploads write and its
   GS -> EE transfers read back, so game state; the textures decoded from it; the GS's blending as GPU state
@@ -353,18 +314,9 @@ both discs, on a developer's machine.
 PAL disc and the table: `level<n>.txt` and `front_reloc.txt` (North American Veldin to the disc's
 overlays) and `region_level<n>.txt` / `region_boot.txt` (the table's runs, for the runtime).
 
-**The code generators** read the PAL overlays through `tools/overlay_match/region_view.py`: each code run
-is moved back to its North American address, and the fields the linker relocated (`jal` targets, a `lui`
-half and the offsets that complete it, `$gp` offsets, jump tables) are taken back through the table. The
-rebuilt code is word for word the North American code; the table's `fix` lines correct the few fields
-the analysis cannot take back alone (a `lui` half built in another function, an address two runs claim),
-`start` / `nostart` lines align the function starts, and `pair` lines pair the few functions the PAL
-build rewrote (`region_view.py check` compares the rebuilt code with the North American disc's). The
-setup also makes maps on the rebuilt code, in `overlay_map/codegen/` (the port inventory reads them,
-`tools/inventory/`). A function the PAL build changed has no North American
-code on the PAL disc: `region_view.py` gives the PAL code placed at the North American entry instead (a
-stand-in), but none of the routines still generated is such a function (no `entry` line of either PAL
-table names one).
+**The port inventory** uses additional address maps for PAL discs in `overlay_map/codegen/`.
+The developer tools use `region_view.py` to compare functions at North American addresses.
+These maps are data. The build uses neither set of maps.
 
 **At run time** (`src/game/ovl/ovl_reloc.h`): `disc_other_region()` reads the disc's `SYSTEM.CNF`; on
 the PAL disc the game loads `SCES_509.16`, translates Veldin's addresses too, and translates:
@@ -447,9 +399,6 @@ The game runs from the repository's root: every path is relative to the working 
 | `assets/generated/mrp/moby/`, `assets/generated/mrp/world/` | the MRP's assets | `mrp_moby_renderer.cpp`, `mrp_world_renderer.cpp` |
 | `third_party/gamecontrollerdb/gamecontrollerdb.txt` | the controller database | `src/host/orig_main.cpp` |
 
-At build time, `assets/generated/src/` holds the generated code (see
-[The generated code](#the-generated-code)); the game does not read it while it runs.
-
 All of `assets/` is generated by the setup from the player's own disc (see [Setup](setup.md)) and is
 never committed. The player's own files (settings, controls, saves) live in the usual XDG
 directories; see [Settings](settings.md) and [Saves](saves.md).
@@ -457,8 +406,7 @@ directories; see [Settings](settings.md) and [Saves](saves.md).
 ## Keeping the game out of the repository
 
 `tools/git-hooks/pre-commit` refuses a commit that would add the game's code or data: anything
-under `assets/` or a build directory, the sources `tools/codegen` generates (by the list
-`generate_all.py --files` prints), disc images, executables, the game's file types, images
+under `assets/` or a build directory, disc images, executables, the game's file types, images
 outside `docs/` (but the bundled mods' own and the zone masks of `data/skins/`, by name), and files over 1 MiB. Contributors enable it once per clone:
 
 ```bash

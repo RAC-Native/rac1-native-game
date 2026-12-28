@@ -49,8 +49,8 @@ material tfrag 0 tex 28 metal 0.35 1
 material tfrag 0 tex 63 metal 0.46 1
 material tfrag 0 tex 76 metal 0.71 1
 material moby 173 tex 0 metal 0.35 1
-material moby 662 tex 0 metal 0.35 1
-material moby 662 tex 1 metal 0.35 1
+material moby 662 tex 0 metal 0.35 1  pixel 0.24 0.6 1
+material moby 662 tex 1 metal 0.35 1  pixel 0.24 0.6 1
 emissive tie 603 tex 3  4.00 0.00
 emit tie 1417  12.087 0.001 -14.966  0.531 0.906 1.000  1.000 8.000 0.000  0.00
 emit tie 1415  -7.348 -4.631 -10.274  0.561 1.000 0.884  1.000 8.000 0.000  0.00
@@ -63,7 +63,7 @@ material moby 743 tex 2 metal 0.35 1
 material moby 744 tex 1 metal 0.35 1
 material moby 744 tex 2 metal 0.35 1
 material surface 854 tex 12852 water 0 3
-material moby 719 tex 0 metal 0.35 1  glow 3.39 0.86
+material moby 719 tex 0 metal 0.35 1  pixel 0.24 0.6 1  glow 3.39 0.86
 material tie 1887 tex 2 metal 0.35 1
 material tie 1887 tex 3 metal 0.35 1
 emissive tfrag 0 tex 58  0.00 0.00

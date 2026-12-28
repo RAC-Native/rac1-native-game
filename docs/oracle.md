@@ -82,7 +82,7 @@ From now on, the same rule holds in this repository:
 
 ## Building and running
 
-The oracle needs the generated sources and the disc's files, so run `./setup.sh` first, with the
+The oracle needs the disc's files, so run `./setup.sh` first, with the
 **NTSC-U disc** (`SCUS-97199`): the batches name the original functions by their NTSC-U addresses.
 Then build it into the same build directory:
 
@@ -422,8 +422,7 @@ its `eeMemory.bin` is the 32 MB of EE RAM; followed by the 16 KB of scratchpad, 
 
 ## Continuous integration
 
-The oracle cannot run in the public CI. It needs the generated sources and the disc's files, which
+The oracle cannot run in the public CI. It needs the disc's files, which
 are made from a disc nobody may publish, and most batches need RAM dumps, which are game data too.
-The public CI only checks that the code compiles without the generated sources
-(`RAC1_NO_GENERATED`). The oracle is run by the developer, on their own machine, before a change is
+Public CI links the game with `RAC1_NO_GENERATED=ON`. The oracle is run by the developer, on their own machine, before a change is
 merged, and the results are given with the change.

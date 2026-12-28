@@ -1,6 +1,7 @@
 // orig: (host) The MRP moby renderer (see mrp_moby_renderer.h).
 #include <game/hero/hero.h>
 #include <game/render/mrp_moby_renderer.h>
+#include <game/render/mrp_waves.h>
 #include <game/enhance/session.h>
 #include <io/asset_paths.h>
 #include <game/render/gl_draws.h>
@@ -1386,7 +1387,7 @@ void main() {
 
 // the GS's texture functions and alpha test (as runtime/gs/gs_draw.cpp's), the texture level by the
 // GS's rule from Q (TEX1 LCM / L / K, MXL) or the GPU's trilinear choice over every mip
-const char* kFs = R"(#version 460 core
+const std::string kFsText = R"(#version 460 core
 noperspective in vec4 vColor;
 noperspective in vec3 vStq;
 noperspective in float vFog;
@@ -1416,7 +1417,7 @@ uniform int uTme, uAte, uAtst, uAref, uAfail, uMipMode, uShade, uFge;
 // drawn twice: 0 the colour (no Z writes), 1 the Z (colour masked), each pass keeping the pixels the GS writes that buffer for
 uniform int uPass;
 uniform vec3 uFogCol;    // FOGCOL (the GS register), 0..1
-)" RAC1_SHADOW_FS R"(
+)" + mrp_shadow_fs() + R"(
 #ifdef SH_PIXEL
 )"
 // (the lights per pixel, Options > Graphics > Per-Pixel Lighting: the engine's src/rac/scene/shaders/model_light.glsl, made a string by
@@ -1484,6 +1485,7 @@ void main() {
 #ifdef SH_SPLIT
         o.rgb = sh_emissive(o.rgb, tfx == 1u ? t.rgb : t.rgb * c_game * (255.0 / 128.0), t.rgb, vCmd.w & 255u);  // (the command's fourth word)
         o.rgb = sh_material(o.rgb, tfx == 1u ? t.rgb : t.rgb * c_game * (255.0 / 128.0), t.rgb, tfx == 1u ? vec3(1.0) : c.rgb * (255.0 / 128.0), vCmd.w & 255u);
+        o = sh_glass(o, vCmd.w & 255u);
 #endif
         if (uShade == 2) o.rgb = t.rgb;
     }
@@ -1517,6 +1519,7 @@ void main() {
 #endif
 }
 )";
+const char* const kFs = kFsText.c_str();
 
 GLuint g_prog = 0, g_tf_prog = 0;
 // the modern lighting's variant (SH_SPLIT: the colour without the key light too, a varying more): only while the lighting is
@@ -4203,6 +4206,13 @@ int mrp_moby_surface_joint(uint32_t moby, const float p[3], float* dist) {
         return j;
     }
     return -1;
+}
+
+// orig: (host) see mrp_waves.h
+void mrp_moby_drawn_spheres(std::vector<MobySphere>& out) {
+    out.clear();
+    if (!g_frame.active || !g_frame.built || g_frame.mode != 0) return;
+    for (const Frame::MobyXf& x : g_frame.xf) out.push_back({x.moby, x.class_id, {x.centre.x, x.centre.y, x.centre.z}, x.radius});
 }
 
 // orig: (host) see mrp_lighting.h. Among the drawn mobys whose parts' bounding spheres hold the point, the one whose skinned surface

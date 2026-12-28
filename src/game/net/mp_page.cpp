@@ -3,6 +3,7 @@
 #include <game/ovl/level_change.h>  // (testing: level_exit_busy, RAC1_MP_PAGE_SCRIPT leave-in-load)
 #include <game/save/save_system.h>
 #include "mp_painter.h"
+#include "mp_screens.h"
 #include <game/enhance/options_ui.hpp>
 #include <game/enhance/online_labels.h>
 #include <host/menu_pointer.h>
@@ -11,6 +12,7 @@
 #include "net_play.h"
 #include "mp_texts.h"
 #include "players.h"
+#include "duel.h"
 #include "race.h"
 
 #include <GLFW/glfw3.h>
@@ -25,6 +27,8 @@
 #include <game/render/render_view.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
+#include <game/ovl/vendor_tr.h>
+#include <game/hero/hero.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/boot/front_end.h>  // (boot_active: the title's page, U5)
 #include <game/enhance/mp_menu.h>    // (the game's own menus: G1-G4)
@@ -43,6 +47,7 @@
 #include <mutex>
 #include <cstdlib>
 #include <cstring>
+#include <host/level_slots.h>
 #include <host/update_check.h>
 #include <rac/net/session.h>
 #include <filesystem>
@@ -77,6 +82,9 @@ bool g_map_was = false;  // (Select or R3 in a room: this player's own map)
 // F5b (15.4): the room's Vendor page: opened by Start at a Vendor; its list made at each game frame boundary (the game's
 // thread) and drawn by the host's (a copy under the lock); a purchase asked by the page goes out at the next boundary
 bool g_vendor_open = false;
+bool g_vendor_pda = false;     // (opened by the PDA: ammo only, at its prices)
+int32_t g_vendor_level = 0;    // (the planet it was opened on)
+bool g_menu_wanted = false;    // (Start pressed before the room was there: this player's menu as soon as it is)
 // the title's Host: the game opened to friends at the first frame in play (game mode 0), with the mode chosen there
 bool g_host_on_play = false;
 void host_on_play(bool on) {
@@ -95,6 +103,13 @@ struct VendorAsk {
 void vendor_set(bool on, const char* why) {
     if (g_vendor_open == on) return;
     g_vendor_open = on;
+    g_vendor_pda = false;
+    g_vendor_level = lw(0x0015ed84);
+    {
+        std::lock_guard<std::mutex> lock(g_vendor_mutex);
+        g_vendor_list = {};
+        g_vendor_ask = {};
+    }
     std::printf("[mp] the room's Vendor page %s (%s)\n", on ? "opened" : "closed", why);
     std::fflush(stdout);
 }
@@ -158,7 +173,8 @@ void do_join(const char* address) {
 // ---- U5: this machine's multiplayer settings and its recent games (multiplayer-menus.md U5) ----
 // <config>/multiplayer.txt (RAC1_MP_FILE instead): "name <name>", "relay <@host[:port]>", "server <the online list's
 // address>" (none: the project's), "public 1" / "public 0" (a game opened is on that list, or for friends with its code; no line: public,
-// so that two players see each other's games without a code), "recent code <code>",
+// so that two players see each other's games without a code), "by_address 1" / "by_address 0" (Allow Joining by Address,
+// net_lobby.h; no line: off), "recent code <code>",
 // "recent address <address>" (the last five joined, newest first). RAC1_NET_NAME / RAC1_NET_RELAY still win.
 struct Recent {
     bool code = false;  // a code, else an address
@@ -172,6 +188,7 @@ std::filesystem::path prefs_file() {
     if (const std::filesystem::path d = platform::config_dir(); !d.empty()) return d / "multiplayer.txt";
     return "multiplayer.txt";
 }
+std::string g_screens_layout;  // the others' screens' places (mp_screens.h), as the file has them
 void prefs_write() {
     const Lobby& p = lobby();
     const std::filesystem::path f = prefs_file();
@@ -184,6 +201,9 @@ void prefs_write() {
     if (p.relay[0] != 0) o << "relay " << p.relay << "\n";
     if (p.server[0] != 0) o << "server " << p.server << "\n";
     o << "public " << (p.listed ? 1 : 0) << "\n";
+    o << "by_address " << (g_by_address ? 1 : 0) << "\n";
+    if (!g_screens_layout.empty()) o << "screens " << g_screens_layout << "\n";
+    o << "game_chat " << game_chat()->settings() << "\n";
     for (const Recent& r : g_recent) o << "recent " << (r.code ? "code " : "address ") << r.what << "\n";
 }
 void prefs_read() {
@@ -201,7 +221,10 @@ void prefs_read() {
         if (key == "name" && std::getenv("RAC1_NET_NAME") == nullptr && !value.empty()) std::snprintf(p.name, sizeof p.name, "%s", value.c_str());
         else if (key == "relay" && std::getenv("RAC1_NET_RELAY") == nullptr) std::snprintf(p.relay, sizeof p.relay, "%s", value.c_str());
         else if (key == "server") std::snprintf(p.server, sizeof p.server, "%s", value.c_str());
+        else if (key == "screens") g_screens_layout = value, screens_set_layout(value);
+        else if (key == "game_chat") game_chat()->set_settings(value);
         else if (key == "public") p.listed = value == "1";
+        else if (key == "by_address") g_by_address = value == "1";
         else if (key == "recent" && g_recent.size() < 5) {
             const size_t sp2 = value.find(' ');
             if (sp2 == std::string::npos) continue;
@@ -348,8 +371,12 @@ void script_step(unsigned long long frames) {
             const auto action = pr.action.substr(5);
             const uint32_t id = uint32_t(ps.my_player) << 16;
             if (action == "yes" || action == "no") net_play_room_action(kTripVote, id | (action == "yes"), ps.trip);
+            else if (const auto at = action.find('/'); at != std::string::npos)  // (trip:<base level>/<level mod's number, hexadecimal>)
+                net_play_room_action(kTripLevelOffer, id | std::atoi(action.c_str()), lwu(0x15ed84) | uint64_t(std::strtoul(action.c_str() + at + 1, nullptr, 16)) << 32);
             else net_play_room_action(kTripOffer, id | std::atoi(action.c_str()), lwu(0x15ed84));
         }
+        else if (pr.action == "pda") vendor_screen_start_tr(0);  // (as the PDA's button, by player 1: while alone)
+        else if (pr.action == "hurt") hero_view().health = 1;  // (while alone: this machine's copy only)
         else if (pr.action == "room-map") room_menu_open(net_play_status().my_player, 0xa);
         else if (pr.action == "room-resume") room_pause_set(false, "script");
         else if (pr.action == "vendor-open") vendor_set(true, "script");
@@ -398,6 +425,12 @@ void script_step(unsigned long long frames) {
             else players_device_set(who, d == "kb" ? 2 : d.rfind("pad", 0) == 0 ? 3 + std::atoi(d.c_str() + 3) : 1);
         }
         else if (pr.action.rfind("join:", 0) == 0) do_join(pr.action.c_str() + 5);
+        else if (pr.action.rfind("menu-join:", 0) == 0) {  // (as the main menu's Join page, join_pick: the lobby before the game goes on)
+            do_join(pr.action.c_str() + 10);
+            lobby().room = true;
+            lobby().starting = false;
+            lobby().room_until = 0;
+        }
         else if (pr.action.rfind("kick:", 0) == 0) do_kick(static_cast<uint8_t>(std::atoi(pr.action.c_str() + 5)));
     }
 }
@@ -646,6 +679,11 @@ int32_t keys_frame(uint32_t pressed, MpKeysView* out) {
 void settings_text(int32_t row, char* name, char* help) {
     const Lobby& p = lobby();
     if (row < 0) return ascii_copy(name, 64, menu_ascii(txt(Txt::kSettings)));
+    if (row == 3) {  // (Allow Joining by Address: on or off, then what it does)
+        ascii_copy(name, 64, menu_ascii(std::string(txt(Txt::kByAddress)) + ": " + txt(g_by_address ? Txt::kHdOn : Txt::kHdOff)));
+        ascii_copy(help, 160, menu_ascii(txt(Txt::kByAddressHelp)));
+        return;
+    }
     const std::string now = row == 0 ? p.name : row == 1 ? p.server : p.relay;
     ascii_copy(name, 64, menu_ascii(txt(row == 0 ? Txt::kYourName : row == 1 ? Txt::kServer : Txt::kRelay)));
     ascii_copy(help, 160, menu_ascii((now.empty() ? std::string() : now.substr(0, 40) + ". ") +
@@ -871,6 +909,11 @@ const bool g_menu_hooks_set = [] {
         if (set >= 0 && p.listed != (set != 0)) p.listed = set != 0, prefs_write();
         return p.listed ? 1 : 0;
     };
+    h.by_address = [](int32_t set) -> int32_t {
+        prefs_read();
+        if (set >= 0 && g_by_address != (set != 0)) set_by_address(set != 0), prefs_write();
+        return g_by_address ? 1 : 0;
+    };
     h.shared = menu_shared;
     h.net_players = [](char (*rows)[64], char* code, int32_t size) {  // (G6: the pause menu's Players page)
         LobbyModel& l = *lobby().lobby;
@@ -980,8 +1023,9 @@ void menu_choice_apply() {
     do_open();
 }
 std::atomic<bool> g_cursor_wanted{false}, g_session_on{false};
+std::atomic<bool> g_quick_mouse{false};  // (the chat's Multiplayer panel, or others' screens while writing: mp_hd.inc)
 }  // namespace
-bool page_wants_cursor() { return g_cursor_wanted.load(std::memory_order_relaxed); }
+bool page_wants_cursor() { return g_cursor_wanted.load(std::memory_order_relaxed) || g_quick_mouse.load(std::memory_order_relaxed); }
 bool session_active() { return g_session_on.load(std::memory_order_relaxed); }
 
 namespace {
@@ -1017,6 +1061,45 @@ void over_say(Overlay& o, int32_t y, const std::string& text, uint32_t colour = 
     t.view = view;
     t.text = text.substr(0, 44);
     o.texts.push_back(std::move(t));
+}
+
+// a duel over the game (duel.h): the question, the countdown, the score and the time, the result
+void duel_say(Overlay& o, int me) {
+    const duel::Rules& d = duel::rules;
+    const std::string title = online::local_text("Duel", "Duel", "Duell", "Duelo", "Duello");
+    auto name = [](int n) {
+        for (const LobbyRow& r : lobby().lobby->rows())
+            if (r.slot + 1 == n && !r.name.empty()) return menu_ascii(r.name.substr(0, 12));
+        return "P" + std::to_string(n);
+    };
+    auto seconds = [](uint32_t ticks) { return std::to_string((ticks + 59) / 60); };
+    if (d.asked(me)) {
+        over_say(o, 56, title + "  " + seconds(d.invite.remaining), kOverChosen);
+        over_say(o, 76, online::local_text("Select + X  Fight   /   Select + O  Decline", "Select + X  Combattre   /   Select + O  Refuser",
+            "Select + X  Kampf   /   Select + O  Ablehnen", "Select + X  Luchar   /   Select + O  Rechazar",
+            "Select + X  Combatti   /   Select + O  Rifiuta"));
+        return;
+    }
+    if (!d.fights(me)) return;
+    if (d.phase == duel::Phase::kAsking) {
+        over_say(o, 56, title + "  " + online::local_text("waiting for the others", "en attente des autres", "warten auf die anderen",
+            "esperando a los otros", "in attesa degli altri") + "  " + seconds(d.invite.remaining), kOverChosen);
+    } else if (d.phase == duel::Phase::kReady) {
+        over_say(o, 56, title + "  " + seconds(d.left), kOverChosen);
+    } else {
+        std::string line;
+        for (int n = 1; n <= duel::kMax; ++n)
+            if (d.fights(n)) line += (line.empty() ? "" : "   ") + name(n) + " " + std::to_string(d.score[n - 1]);
+        if (d.phase == duel::Phase::kFight) {
+            const uint32_t s = (d.left + 59) / 60;
+            line += "   " + std::to_string(s / 60) + (s % 60 < 10 ? ":0" : ":") + std::to_string(s % 60);
+            over_say(o, 56, line, kOverChosen);
+        } else {
+            over_say(o, 56, d.winner == 0 ? title + ": " + online::local_text("a draw", "égalité", "unentschieden", "empate", "pareggio")
+                : online::local_text("Winner: ", "Vainqueur : ", "Sieger: ", "Ganador: ", "Vince ") + name(int(d.winner)), kOverChosen);
+            over_say(o, 76, line);
+        }
+    }
 }
 void over_line(Overlay& o, int32_t x, int32_t y, int8_t align, const std::string& text, uint32_t colour, bool big = false) {
     OverText t;
@@ -1084,6 +1167,7 @@ void over_messages(Overlay& o, const NetPlayStatus& ps) {
     }
     const uint64_t now = steady_ms();
     g_banners.erase(std::remove_if(g_banners.begin(), g_banners.end(), [now](const Banner& n) { return n.until <= now; }), g_banners.end());
+    if (duel::rules.phase != duel::Phase::kOff) y = std::max(y, 96);  // (under the duel's two lines: duel_say)
     for (int p = 1; p <= 4; ++p) {  // S3: synced mode's countdown, a line per player down
         const int left = players_down_left(p);
         if (left < 0) continue;
@@ -1212,6 +1296,7 @@ void room_vendor_page(Overlay& o, uint32_t pressed) {
     constexpr int32_t kRows = 10;
     std::lock_guard<std::mutex> lock(g_vendor_mutex);
     const VendorList& v = g_vendor_list;
+    if (v.player == 0) return;  // (opened this frame: its list comes at the next boundary)
     const int32_t n = static_cast<int32_t>(v.rows.size());
     if ((pressed & 1) != 0) --g_vendor_sel;
     if ((pressed & 2) != 0) ++g_vendor_sel;
@@ -1542,6 +1627,23 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
         const bool start = (packet[0] & 0x08) == 0;
         const NetPlayStatus ps = net_play_status();
         const bool in_room = (ps.free_mode && ps.room != 0) || ps.coop_own;  // (Co-op over the network: the session is one room)
+        {  // The original's pause menu open since before the session: it holds this machine's world, and nobody could come in.
+           // Closed as its Start closes it; the player that hosts finds its own menu open instead, with the world going on
+            static bool was_online = false, closing = false;
+            const bool online = ps.active && !ps.independent && (ps.free_mode || ps.coop_own);
+            if (online && !was_online && game_mode == 3) closing = true;
+            was_online = online;
+            if (closing && (!online || game_mode != 3)) {
+                closing = false;
+                g_menu_wanted = online && lobby().lobby->is_host();
+                std::printf("[mp] game frame %llu: the pause menu from before the session closed\n", game_frame);
+                std::fflush(stdout);
+            }
+            if (closing) {
+                packet[0] = packet[1] = 0xff;
+                if (game_frame % 20 < 2) packet[0] &= static_cast<uint8_t>(~0x08);
+            }
+        }
         // (Circle backs out of the room's page on top, read from this machine's pad as Start is: also with no window,
         // where the ImGui page reads no pad, run g7 on b94fdd6)
         const bool circle = (packet[1] & 0x20) == 0;
@@ -1561,6 +1663,18 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
         const bool allow_menu = own_card || (in_room && !movie && players_private_menu_allowed(ps.my_player, game_mode));
         if (choosing && allow_menu && !room_menu_on()) room_menu_open(own_card ? 1 : ps.my_player, kSessionSlots);
         if (room_menu_on() && !allow_menu) room_menu_drop(in_room ? "the world is in a scene or a menu" : "not in a room");
+        const int asked = players_vendor_asked();  // (a PDA, or a Triangle that reached the world: this player's page)
+        if (asked != 0 && allow_menu && !g_vendor_open && !g_room_pause && !room_menu_on()) {
+            g_room_held = ~0u;
+            room_menu_open(ps.my_player, asked == 2 ? kVendorPda : kVendorScreens);
+        }
+        if (g_vendor_open && g_vendor_level != lw(0x0015ed84)) vendor_set(false, "another planet");
+        if (g_menu_wanted && allow_menu && ps.my_player != 0 && !room_menu_on() && !g_vendor_open && !g_room_pause) {
+            g_menu_wanted = false;
+            room_menu_open(ps.my_player);
+        } else if (!ps.active) {
+            g_menu_wanted = false;
+        }
         if (room_menu_on()) {  // (15.16: the game's own pause menu, this machine's; the world gets an idle pad)
             room_menu_pad(packet);
             packet[0] = packet[1] = 0xff;
@@ -1574,7 +1688,7 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
             if (start && !g_start_was) {
                 g_room_held = ~0u;  // (what is held when a page opens does nothing on it)
                 if (g_vendor_open) vendor_set(false, "Start");
-                else if (!g_room_pause && ps.my_player != 0 && players_hero_at_vendor(ps.my_player)) vendor_set(true, "Start at a Vendor");
+                else if (ps.free_mode && ps.my_player == 0) g_menu_wanted = true;  // (coming into the room: once it is in)
                 else if (g_room_pause || !room_menu_open(ps.my_player)) room_pause_set(!g_room_pause, "Start");
             }
             // (Triangle at a Vendor, the game's own way to open it, opens this player's Vendor too: the world's (game mode 5)
@@ -1583,7 +1697,7 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
             if (triangle && !g_triangle_was && !g_vendor_open && !g_room_pause && ps.my_player != 0 &&
                 players_hero_at_vendor(ps.my_player)) {
                 g_room_held = ~0u;
-                vendor_set(true, "Triangle at a Vendor");
+                room_menu_open(ps.my_player, kVendorScreens);
             }
             if (triangle && (g_vendor_open || players_hero_at_vendor(ps.my_player))) packet[1] |= 0x10;  // (never the world's Vendor)
             g_triangle_was = triangle;
@@ -1591,8 +1705,8 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
             // reached the room's world, whose map stopped everyone; and Select's map is the player's too, not only nothing)
             // Keep Select in the submitted record for a race answer.
             // Suppress a held chord until release after the answer, too.
-            const bool invitation = race::invited(ps.my_player);
-            if (invitation) race::replay_packet(packet);
+            const bool raced = race::invited(ps.my_player), invitation = raced || duel::rules.asked(ps.my_player);
+            if (raced) race::replay_packet(packet);
             static bool race_held = false;
             if (packet[0] & 1) race_held = false;
             else if (invitation) race_held = true;
@@ -1608,18 +1722,23 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
             g_map_was = map;
             packet[0] |= (ps.trip || invitation) ? 0x0c : 0x0d;  // (Start, Select and R3 never reach the room's world)
         } else if (!in_room) {
+            if (ps.arriving && game_mode == 0) {  // (its room comes in a moment: nothing that would stop the game until then)
+                if (start && !g_start_was) g_menu_wanted = true;
+                packet[0] |= 0x0d;
+                if ((packet[1] & 0x10) == 0 && players_hero_at_vendor(1)) packet[1] |= 0x10;
+            }
             room_pause_set(false, "not in a room");
             vendor_set(false, "not in a room");
         }
         g_start_was = start;
         if (g_vendor_open && ps.my_player != 0) {  // (F5b: the list now, and a purchase asked: to the room's tick)
-            VendorList v = free_vendor_list(ps.my_player);
+            VendorList v = free_vendor_list(ps.my_player, g_vendor_pda);
             std::lock_guard<std::mutex> lock(g_vendor_mutex);
             g_vendor_list = std::move(v);
             if (g_vendor_ask.on) {
                 g_vendor_ask.on = false;
                 const uint32_t id = static_cast<uint32_t>(ps.my_player) << 16 | static_cast<uint32_t>(g_vendor_ask.item & 0xff) << 8 |
-                                    (g_vendor_ask.ammo ? 1u : 0u);
+                                    (g_vendor_pda ? 2u : 0u) | (g_vendor_ask.ammo ? 1u : 0u);
                 const bool sent = net_play_room_action(kVendorAction, id, static_cast<uint64_t>(g_vendor_ask.count));
                 std::printf("[mp] game frame %llu: Vendor purchase asked: item %d %s x%d%s\n", game_frame, g_vendor_ask.item,
                             g_vendor_ask.ammo ? "ammo" : "weapon", g_vendor_ask.count, sent ? "" : " (not sent: not in a room)");
@@ -1678,8 +1797,11 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
             over_say(o, 56, online::local_text("Waiting for the other racers", "En attente des autres pilotes",
                 "Warten auf die anderen Fahrer", "Esperando a los pilotos", "In attesa degli altri piloti") +
                 std::string("  ") + std::to_string((race::round.grace + 59) / 60), kOverChosen);
+        } else if (duel::rules.phase != duel::Phase::kOff && !choosing && !page && !room_menu_on()) {
+            duel_say(o, ps.my_player);
         } else if (ps.trip && !choosing && !page && !room_menu_on()) {
-            const std::string destination = menu_ascii(txt_level(ps.destination));
+            const std::string mod = level_slots_name_of_key(ps.destination_mod);
+            const std::string destination = menu_ascii(!mod.empty() ? mod.c_str() : txt_level(ps.destination));
             over_say(o, 56, destination + "  " + std::to_string(ps.accepted) + "/" + std::to_string(ps.voters), kOverChosen);
             over_say(o, 76, online::local_text("Select + X  Travel   /   Select + O  Stay",
                 "Select + X  Partir   /   Select + O  Rester", "Select + X  Reisen   /   Select + O  Bleiben",
@@ -1748,6 +1870,7 @@ void page_draw(bool tests) {
             case NetWord::kRemovedAtStart: std::snprintf(b, sizeof b, "%s", txt(Txt::kWordRemovedAtStart)); break;
             case NetWord::kSessionEnded: std::snprintf(b, sizeof b, "%s", txt(Txt::kWordSessionEnded)); break;
             case NetWord::kRemovedPlayer: std::snprintf(b, sizeof b, txt(Txt::kWordRemovedPlayer), txt_level(ps.word_arg)); break;
+            case NetWord::kRemovedVersion: std::snprintf(b, sizeof b, "%s", txt(Txt::kWordRemovedVersion)); break;
             case NetWord::kModeChanged: std::snprintf(b, sizeof b, "%s", txt(ps.word_arg == 2 ? Txt::kWordModeFree : Txt::kWordModeTogether)); break;
             default: std::snprintf(b, sizeof b, "%s", txt(Txt::kWordFailed)); break;
         }
@@ -1891,6 +2014,9 @@ void page_draw(bool tests) {
                 lobby().server_changed();
             }
             ImGui::TextWrapped("%s", txt(Txt::kServerHelp));
+            bool by_address = g_by_address;  // (who may join by this host's address over the internet: online.md 9.34)
+            if (ImGui::Checkbox((std::string(txt(Txt::kByAddress)) + "##byaddress").c_str(), &by_address)) set_by_address(by_address), prefs_write();
+            ImGui::TextWrapped("%s", txt(Txt::kByAddressHelp));
         }
         // what this machine's player brings (multi-hero.md M3): weapons, ammo, bolts and health; on the title a save's,
         // read from its slot without loading it ("Choose your save", U5); in a game, the game's own

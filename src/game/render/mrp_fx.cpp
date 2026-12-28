@@ -10,6 +10,7 @@
 #include <game/render/mrp_lod.h>
 #include <game/render/mrp_moby_renderer.h>
 #include <game/render/mrp_reflect.h>
+#include <game/render/mrp_waves.h>
 #include <game/render/mrp_rt.h>
 #include <game/render/mrp_world_renderer.h>
 #include <game/render/render_toggles.h>
@@ -1249,16 +1250,17 @@ struct Vu7Emissive {
     // the slots whose material is `water` (their seas drawn still, build_vu7) and the classes that have one
     std::vector<uint8_t> water_slot = std::vector<uint8_t>(kEmissivePreviewSlot + 1, 0);
     std::set<uint32_t> water_cls;
-    // (the heights the water has been seen at since the level started (mrp_fx_clear_caches), drawn at the middle - build_vu7: a flat
-    // sea's per class (z_key(cls)), another sea's per point (z_key(cls, x, y)). Not emptied with the slots: they are made again whenever
-    // the level's list changes, every few seconds on Pokitaru, and the sea drawn at the height of that frame then jumped)
+    // (the heights the water has been seen at since the level started (mrp_fx_clear_caches), drawn at the middle - build_vu7: a
+    // sea that is not flat, per point (z_key(cls, x, y)). Not emptied with the slots: they are made again whenever
+    // the level's list changes, every few seconds on Pokitaru, and the water drawn at the height of that frame then jumped)
     std::mutex z_m;
     std::unordered_map<uint64_t, std::pair<float, float>> z_range;
+    // (Reactive Water: each class's tagged seas' layers drawn since the level started, one or several)
+    std::mutex layers_m;
+    std::unordered_map<uint32_t, std::set<uint64_t>> layers;
 } g_e7;
 uint64_t e7_key(uint32_t cls, uint32_t tbp) { return static_cast<uint64_t>(cls) << 32 | tbp; }
-// orig: (host) the key of a class's flat sea in z_range
-uint64_t z_key(uint32_t cls) { return static_cast<uint64_t>(cls) << 48 | 0xffffffffffffull; }
-// orig: (host) the key of a point of a class's other sea in z_range (its place to a 16th of a unit)
+// orig: (host) the key of a point of a class's sea that is not flat in z_range (its place to a 16th of a unit)
 uint64_t z_key(uint32_t cls, float x, float y) {
     const auto q = [](float v) { return static_cast<uint64_t>(static_cast<int64_t>(std::lround(v * 16.0f)) & 0xffffff); };
     return static_cast<uint64_t>(cls) << 48 | q(x) << 24 | q(y);
@@ -1350,10 +1352,11 @@ bool build_vu7(const MrpChainFrame& gs, const gs::Primitive& p) {
         bool ok = false, fst = false;
         int layer = 0, tw = 1, th = 1;
         BKey k;
-        uint32_t flags = 0, emis = 0, avg = 0;
+        uint32_t flags = 0, emis = 0, avg = 0, fix = 0;
         uint64_t key = 0;
         bool still = false;
     };
+    const bool waves = mrp_waves_wants_water();
     auto state = [&](const gs::DrawState& st, const std::shared_ptr<const gs::TexImage>& tex) {
         State S;
         S.st = &st;
@@ -1403,6 +1406,24 @@ bool build_vu7(const MrpChainFrame& gs, const gs::Primitive& p) {
             if (sea && ((S.flags >> 24) & 3u) == 2u && S.tw <= 256 && S.th <= 256) {
                 S.flags |= 1u << 27;
                 S.avg = tex_average(*tex, field(st.tex0, 34, 1) != 0);
+            }
+            if (sea && waves) {
+                // (Reactive Water: the waves show on every tagged sea, however the GS blends it. The oceans and the rivers - Rilgar's harbour
+                // and canals, Novalis's, Hoven's - are ALPHA 0x64, by a fixed alpha: composed in the shader as the 0x44 ones are, the
+                // same picture. Any other blend is left to the GS's state, without waves)
+                const bool fixed = S.k.blend && (st.alpha & 0xff) == 0x64;
+                if (fixed) {
+                    S.k.dual = true;
+                    S.k.blend = false;
+                    S.k.alpha = 0;
+                    S.flags = (S.flags & ~(3u << 24)) | 2u << 24 | 1u << 29;
+                    S.fix = static_cast<uint32_t>(field(st.alpha, 32, 8));
+                }
+                if (((S.flags >> 24) & 3u) != 3u) S.flags |= 1u << 28;
+                const std::lock_guard<std::mutex> lg(g_e7.layers_m);
+                std::set<uint64_t>& l = g_e7.layers[cls];
+                l.insert(S.key);
+                if (l.size() > 1) S.flags |= 1u << 30;
             }
         }
         S.ok = true;
@@ -1486,13 +1507,13 @@ bool build_vu7(const MrpChainFrame& gs, const gs::Primitive& p) {
         pre.resize(b.n);
         for (uint32_t i = 0; i < b.n; ++i) vert_pre(i, pre[i]);
     }
-    // Surface Detail's water drawn still, without the game's rise and fall - at the middle of the heights it has been seen at. The game moves Pokitaru's and Rilgar's seas up and down half a unit (a sine of 6 seconds) and the rivers' points with
-    // its waves; drawn with the GS's depth, whose integer steps are a tenth of a unit and more far away, the waterline on the shores
-    // moved in steps (Daino's "flashing"), and Pokitaru's near-flat skirts of sand came through the sea and went under it again. A flat
-    // sea as a whole (its pieces drift sideways: Pokitaru's), another sea point by point; a class (a point) seen over more than a unit
-    // keeps the game's height (Novalis's tiles, a waterfall's foot and top). Its depth: a flat sea's the view's, another's the GS's of
-    // its still points (vert). The picture only: the game's sea, its collision and Ratchet's swimming keep the game's heights (Ratchet
-    // bobs a little against the still water)
+    // Surface Detail's water drawn without the GS's depth, whose integer steps are a tenth of a unit and more far away: with it the
+    // waterline on the shores moved in steps (Daino's "flashing"), as the game moves Pokitaru's and Rilgar's seas up and down half a
+    // unit (a sine of 6 seconds) and the rivers' points with its waves. A flat sea (its points at one height) keeps the game's height,
+    // with the view's depth: it rises and falls smoothly, and what floats on it - Ratchet, his wake, the rings - stays on it. Another
+    // sea is held still point by point, at the middle of the heights the point has been seen at, with the GS's depth of its still
+    // points (vert); a point seen over more than a unit keeps the game's height (Novalis's tiles, a waterfall's foot and top). The
+    // picture only
     bool still = false, still_flat = false;
     thread_local std::vector<float> still_z;
     if (pre_on && b.n > 0 && strip.still) {
@@ -1501,24 +1522,24 @@ bool build_vu7(const MrpChainFrame& gs, const gs::Primitive& p) {
         bool level = true;
         for (uint32_t i = 0; i < b.n && level; ++i) level = std::isfinite(pre[i].wp[2]) && std::fabs(pre[i].wp[2] - z0) < 1e-3f;
         still_z.resize(b.n);
-        std::lock_guard<std::mutex> lg(g_e7.z_m);
-        if (g_e7.z_range.size() > 500000) g_e7.z_range.clear();  // (a sea whose points wander: not kept for ever)
-        const auto mid = [](std::pair<float, float>& r, float z) {
-            r.first = std::min(r.first, z);
-            r.second = std::max(r.second, z);
-            return r.second - r.first < 1.0f ? 0.5f * (r.first + r.second) : z;
-        };
-        for (uint32_t i = 0; i < b.n; ++i) {
-            const float z = pre[i].wp[2];
-            if (!std::isfinite(z)) {
-                still_z[i] = z;
-                continue;
-            }
-            const uint64_t k = level ? z_key(cls) : z_key(cls, pre[i].wp[0], pre[i].wp[1]);
-            still_z[i] = mid(g_e7.z_range.try_emplace(k, z, z).first->second, z);
-            if (level) {
-                std::fill(still_z.begin() + 1, still_z.end(), still_z[0]);
-                break;
+        if (level) {
+            std::fill(still_z.begin(), still_z.end(), z0);
+        } else {
+            std::lock_guard<std::mutex> lg(g_e7.z_m);
+            if (g_e7.z_range.size() > 500000) g_e7.z_range.clear();  // (a sea whose points wander: not kept for ever)
+            const auto mid = [](std::pair<float, float>& r, float z) {
+                r.first = std::min(r.first, z);
+                r.second = std::max(r.second, z);
+                return r.second - r.first < 1.0f ? 0.5f * (r.first + r.second) : z;
+            };
+            for (uint32_t i = 0; i < b.n; ++i) {
+                const float z = pre[i].wp[2];
+                if (!std::isfinite(z)) {
+                    still_z[i] = z;
+                    continue;
+                }
+                const uint64_t k = z_key(cls, pre[i].wp[0], pre[i].wp[1]);
+                still_z[i] = mid(g_e7.z_range.try_emplace(k, z, z).first->second, z);
             }
         }
         still = true;
@@ -1554,7 +1575,7 @@ bool build_vu7(const MrpChainFrame& gs, const gs::Primitive& p) {
             v.tex[1] = static_cast<uint32_t>(S.tw) | static_cast<uint32_t>(S.th) << 16;
         }
         v.tex[2] = S.flags;
-        v.tex[3] = static_cast<uint32_t>(S.st->fogcol & 0xffffff);
+        v.tex[3] = static_cast<uint32_t>(S.st->fogcol & 0xffffff) | S.fix << 24;
         v.fogc[0] = b.fog[0];
         v.fogc[1] = b.fog[1];
         v.emis = S.emis;
@@ -1567,7 +1588,7 @@ bool build_vu7(const MrpChainFrame& gs, const gs::Primitive& p) {
                 const glm::dvec4 c = M * glm::dvec4(s.xyz[0], s.xyz[1], static_cast<double>(s.xyz[2]) + (still_z[i] - P.wp[2]), 1.0);
                 Z = std::floor(c.z * (static_cast<double>(b.k) / c.w) + static_cast<double>(b.off[2]));
             }
-            // (a flat sea held still - Pokitaru's, Rilgar's harbour -: the view's depth; the GS's integer steps are a tenth of a unit of
+            // (a flat sea - Pokitaru's, Rilgar's harbour -: the view's depth; the GS's integer steps are a tenth of a unit of
             // height and more far away)
             v.depth = g_v7_depth && gs_z && !still_flat ? static_cast<float>(2.0 * (g_v7_da + g_v7_db * Z) - 1.0) : 2.0f;
         }
@@ -1627,6 +1648,13 @@ bool build_vu7(const MrpChainFrame& gs, const gs::Primitive& p) {
             area += 0.5 * std::fabs((q[1].x - q[0].x) * (q[2].y - q[0].y) - (q[2].x - q[0].x) * (q[1].y - q[0].y));
         }
         for (uint32_t i = 0; i < b.n; ++i) zsum += std::isfinite(still_z[i]) ? still_z[i] : pre[i].wp[2];
+        if (mrp_waves_wants_water()) {  // (Reactive Water, mrp_waves.h: where the water stands, for what moves in it)
+            thread_local std::vector<float> xyz;
+            xyz.clear();
+            for (const auto& T : tris)
+                for (const uint32_t i : T) xyz.insert(xyz.end(), {pre[i].wp[0], pre[i].wp[1], std::isfinite(still_z[i]) ? still_z[i] : pre[i].wp[2]});
+            mrp_waves_note_water(b.tag & 0xffffu, xyz.data(), tris.size());
+        }
         mrp_reflect_note_water(still_flat ? still_z[0] : static_cast<float>(zsum / std::max<uint32_t>(b.n, 1u)), static_cast<float>(area), still_flat, box);
     }
     enum : uint8_t { kNone = 0, kStrip = 1, kFan = 2 };
@@ -1797,8 +1825,9 @@ void main() {
 
 // the effects' fragment shader (the GS's texture lookup, texture function, fog, alpha test, blending) with the program's fog - its
 // clamp per pixel - and, with the modern lighting, the sun's shadows, the point lights and the emissive surfaces
-const char* kV7Fs = R"(#version 460 core
+const std::string kV7FsText = R"(#version 460 core
 #define SH_SPLIT 1
+#define RAC_LOOK_WAVES 1
 smooth in vec3 vStq;
 noperspective in vec4 vColor;
 flat in vec4 vFlat;
@@ -1809,7 +1838,7 @@ flat in uint vEmis;
 uniform sampler2DArray uAtlas;
 uniform int uShade;
 uniform int uPass;
-)" RAC1_SHADOW_FS R"(
+)" + mrp_shadow_fs() + R"(
 layout(location = 0, index = 0) out vec4 FragColor;
 layout(location = 0, index = 1) out vec4 FragFactor;
 ivec2 wrapc(ivec2 c, ivec2 sz, bool rs, bool rt) {
@@ -1882,22 +1911,33 @@ void main() {
         if (!pass && uPass == 0 && (afail == 0u || afail == 2u)) discard;
         if (!pass && uPass == 1 && afail != 2u) discard;
     }
-    float as = min(o.a * (255.0 / 128.0), 1.0);
+    float as = min(o.a * (255.0 / 128.0), 1.0), aw = as;
     uint bk = (fl >> 24) & 3u;
+    // (Reactive Water, mrp_waves.h: flag 28 a sea that shows the waves, 29 one the GS blends by a fixed alpha - FOGCOL's top byte - and
+    // not its texture's, 30 one of its class's several layers)
+    bool wave = ((fl >> 28) & 1u) != 0u, fixa = ((fl >> 29) & 1u) != 0u;
+    if (fixa) as = min(float(vTex.w >> 24) / 128.0, 1.0);
+    if (wave && ((fl >> 30) & 1u) != 0u) wv_layer();
     if (bk == 1u || bk == 2u) {
         vec3 pm = o.rgb * as;
         if (bk == 2u && wat && sm_w_open > 0.0) {  /* (Surface Detail's water standing for what lies under it: over its own average) */
             pm += clamp(o.rgb + dav, 0.0, 1.0) * ((1.0 - as) * sm_w_open);
             as += (1.0 - as) * sm_w_open;
         }
-        FragColor = vec4(pm, as);
+        float whole = 1.0;
+        if (wave && bk == 2u) wv_over(pm, as);  /* (what lies under less at a flat angle, and bent; the waves' own light) */
+        else if (wave) wv_over(pm, whole);      /* (added to the picture: the light alone) */
+        FragColor = vec4(pm, fixa ? aw : as);
         FragFactor = vec4(bk == 1u ? 1.0 : 1.0 - as);
     } else {
+        float whole = 1.0;
+        if (wave) wv_over(o.rgb, whole);
         FragColor = vec4(o.rgb, as);
         FragFactor = vec4(0.0);
     }
 }
 )";
+const char* const kV7Fs = kV7FsText.c_str();
 
 GLuint g7_prog = 0, g7_vao = 0, g7_vbo = 0;
 GLint g7_loc_vp = -1, g7_loc_atlas = -1, g7_loc_shade = -1, g7_loc_pass = -1;
@@ -2152,6 +2192,11 @@ size_t mrp_fx_clear_caches() {
         g_e7.z_range.clear();
     }
     mrp_reflect_level_reset();  // (Water Reflections: the cube map made again)
+    mrp_waves_level_reset();    // (Reactive Water: flat)
+    {
+        const std::lock_guard<std::mutex> lg(g_e7.layers_m);
+        g_e7.layers.clear();
+    }
     const size_t n = static_cast<size_t>(g_atlas.used + g_vk_atlas.used);
     if (g_atlas.tex != 0) glDeleteTextures(1, &g_atlas.tex);
     g_atlas = Atlas{};

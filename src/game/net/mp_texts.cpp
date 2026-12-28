@@ -83,6 +83,7 @@ const char* txt_end(const LobbyEnd& e) {
         case W::kCannotOpen: return txt(Txt::kEndCannotOpen);
         case W::kSession: break;
     }
+    if (e.ask_for_code) return txt(Txt::kEndAskForCode);  // (an address on the internet that did not answer: rac-engine online.md 9.34)
     switch (e.reason) {
         case Reason::kKicked: return txt(Txt::kEndKicked);
         case Reason::kFull:

@@ -44,7 +44,7 @@ bool hero_build_known(int level);
 // orig: (host) the hero code and camera code of level `level` run Ratchet from the next call on (-1: the session base's own):
 // its context made when it has none. False (nothing changed) outside a session, for a level without a build of its own, or
 // when its context cannot be made. `why` for the log
-bool hero_build_set(int level, const char* why);
+bool hero_build_set(int level, const char* why, bool home = true);  // (home: the level's or the section's own, not a plugin's for a while)
 // orig: (host) the hero context now: its level, -1 the base's
 int hero_build_level();
 // orig: (host) (stage 10) the camera level (variants.h g_camera_level): the current section's world's level (-1 none): its camera

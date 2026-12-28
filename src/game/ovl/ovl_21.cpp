@@ -8,6 +8,7 @@
 #include <game/lib/libvu0.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/hero_l1.h>
+#include <game/ovl/frame_stages.h>
 #include <game/ovl/ovl_common.h>
 #include <game/camera/cameras.h>
 
@@ -1542,6 +1543,7 @@ int32_t hero_collide_push(int32_t mode) {
 // index +0x21b0, depth +0x21b4, kept at 1 or more).
 // orig: 0x002137a8
 void hero_collide_resolve() {
+    if (g_player_bodies_hook != nullptr) g_player_bodies_hook();  // enhancement: frame_stages.h
     for (int32_t i = 0; i < 0x10; ++i) {
         if (hero_collide_push(i) == 1) return;
         if (hero_view().word_21b4 >= 2) {

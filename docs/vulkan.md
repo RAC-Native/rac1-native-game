@@ -61,15 +61,6 @@ game opens with OpenGL:
    the Vulkan renderer: trying <next>`), and the first that passes is used. A laptop whose discrete
    GPU misses something plays Vulkan on its integrated one.
    Options > Display > GPU (or `RAC1_GPU`) puts a chosen device first; see [Choosing the GPU](#choosing-the-gpu).
-4. The last Vulkan run, by two markers in the settings' folder ($XDG_CONFIG_HOME/rac1-native,
-   %APPDATA%\rac1-native on Windows): `vk_start_pending` is written before Vulkan starts and removed
-   after 600 frames or when the game closes normally, so finding it means the last start crashed
-   (in the driver, the pipelines' making or the first frames); `vk_failed` is written when the GPU
-   is lost (`VK_ERROR_DEVICE_LOST`, as on the UHD 620 of #113). Either one sends every start to
-   OpenGL until the player chooses the Renderer row again, which removes both, so a start that
-   crashes is not tried again at every start. They count only for Vulkan chosen in the options or
-   by auto (`RAC1_RENDERER=auto` too): `RAC1_RENDERER=vulkan` neither reads nor writes them, and a headless run uses them only with
-   `RAC1_VK_MARKERS=1`. Not on macOS (Metal, the one renderer there).
 
 The game then logs one line with the reason, which the [launcher](launcher.md) shows under its
 status when the game has closed:
@@ -80,22 +71,33 @@ status when the game has closed:
 
 and Options > Display > **Renderer** shows the renderer running beside the choice, `Vulkan
 (OpenGL)` (under auto, the renderer running alone: `OpenGL`), with the reason in the row's help (in the game's language: no shaders, no driver, no
-Vulkan 1.3, no GPU, missing features, could not start, the last start crashed, the GPU stopped;
+Vulkan 1.3, no GPU, missing features, could not start, safe mode;
 "from the next start" after the row was changed during the session, RAC1_RENDERER when that
 variable chose).
 
-Each path can be tried headless with fake failures: `RAC1_VK_FAIL=loader` (no loader), `check`
-(every device fails the check), `first` (the best device fails it: the next one is used), `crash`
-(the game ends at the 120th Vulkan frame, as by a crash), `lost` (a lost device at the 120th
-frame); more than one with commas. The markers need the Renderer row's Vulkan (a preferences file
-with `renderer vulkan`, `RAC1_ADVANCED=1`), or `RAC1_RENDERER=auto`, and `RAC1_VK_MARKERS=1`:
+A crash is not one of these reasons: it never changes the renderer ([below](#after-a-crash-safe-mode)).
 
-```sh
-mkdir -p /tmp/vkt/rac1-native && printf 'renderer vulkan\n' > /tmp/vkt/prefs.txt
-export XDG_CONFIG_HOME=/tmp/vkt RAC1_GRAPHICS_FILE=/tmp/vkt/prefs.txt RAC1_ADVANCED=1 RAC1_VK_MARKERS=1 RAC1_HEADLESS=1
-RAC1_VK_FAIL=crash RAC1_FRAMES=300 ./build/rac1-native   # ends at frame 120, vk_start_pending left
-RAC1_FRAMES=300 ./build/rac1-native                      # [renderer] OpenGL instead of Vulkan: the last Vulkan start did not finish ...
-```
+Each path can be tried headless with fake failures: `RAC1_VK_FAIL=loader` (no loader), `check`
+(every device fails the check), `first` (the best device fails it: the next one is used), `lost` (a
+lost device at the 120th frame); more than one with commas. They need Vulkan asked for:
+`RAC1_RENDERER=auto`, or a preferences file with `renderer vulkan` and `RAC1_ADVANCED=1`.
+
+## After a crash: safe mode
+
+A crash, or a lost GPU (`VK_ERROR_DEVICE_LOST`, as on the UHD 620 of #113: the game closes with a message
+that says so), leaves the renderer as the player chose it. The next start asks, in a small window of its own
+before the game's: start normally, or in safe mode. Pad, keyboard and mouse answer it. It is the
+engine's ([docs/crash-reports.md](../engine/docs/crash-reports.md), "The next start": what counts as a crash).
+Closing the game with Alt+F4, the window's X or Exit is none, also while it loads.
+
+Safe mode (`graphics_set_safe_mode`, `src/game/enhance/graphics.h`) is OpenGL (Metal on macOS) with
+the Display and Graphics rows at their defaults (4:3, Graphics: Original) in a 640 x 480 window, for that run only, whatever
+the preferences or `RAC1_RENDERER` say. The preferences file stays the player's: only the rows changed in that run are written,
+and never the window's size, so choosing Renderer: OpenGL there keeps it. The Renderer row shows
+the choice and what runs, `Vulkan (OpenGL)`, and its help says why.
+
+`RAC1_SAFE_MODE=0` never asks, `1` starts in safe mode, `ask` asks whatever happened. To try it:
+`RAC1_CRASH_TEST=5`, then start the game again.
 
 ## How it is built
 

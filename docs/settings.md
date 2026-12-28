@@ -73,7 +73,10 @@ row changes only what the host draws, never the game's state.
 | Level of Detail | Original, Low, Medium, High, Maximum | Original |
 | Texture Detail | Full, Original (PS2) | Full |
 | Detail layers | Off, On after restart with a [local pack](mods.md#optional-local-detail-layers) | Off |
-| HD Menus | On, Off: the [new menus](options-ui.md), or the original lists after a restart. This machine's choice, `grid_menus` in graphics_options.txt | On |
+| Grid Menu | On, Off: the [new menus](options-ui.md), or the original lists after a restart. This machine's choice, `grid_menus` in graphics_options.txt | On |
+| Pause on Focus Loss | Off, On: the game waits, silent, while another window has the focus, and goes on when you come back. Never while a multiplayer lobby or game is on. `focus_pause` in graphics_options.txt | Off |
+| Game Speed | x1.20, x1.10, x1.00, x0.90, x0.80, x0.70, x0.60, x0.50: the game slower in play, for who wants more time, or faster (over x1.00 a frame rate of 60 skips a picture now and then: 120 or more on a faster display does not). The menus, the vendor, the cutscenes, the movies and the loads at full speed; the music and the voices keep their pitch. Never while a multiplayer lobby or game is on. `game_speed` (percent) in graphics_options.txt | x1.00 |
+| Anti-Aliasing | Off, FXAA: the jagged edges of the 3D smoothed, on its own pixels (Render Resolution's), before the effects, the HUD and the text are drawn: those stay sharp. `fxaa` in graphics_options.txt; `RAC1_FXAA` over it | Off |
 
 - **The frame-rate cap** only paces the picture. The game itself always runs at 60 frames a second,
   and the port draws one picture per game frame (there is no interpolation between them): a host
@@ -148,9 +151,10 @@ every addition. None of them changes the game's state.
 | Ambient Occlusion | Off, SSAO, SSAO+, HBAO, GTAO, GTAO 1/2, SSAO 1/2, SSAO+ 1/2, HBAO 1/2, MXAO, MXAO 1/2 (the 1/2 ones at half resolution; MXAO with smooth normals, see [Lighting](lighting.md#mxao)) | MXAO |
 | AO Intensity | 25, 50, 75, 100, 125 (%) | 75 |
 | Sun Rays | Off, Low, Medium, High (more quality, strength and cost each step; Low has the strength of 0.4.x's Low, High of its High) | Low |
-| Surface Detail | Off, Low, High (materials: shiny metal, wet ground and puddles, water - held still, without the game's rise and fall -, lava, mud; High adds the puddles' and polished metals' reflections and the lava's heat shimmer; see [Materials](materials.md)) | High |
+| Surface Detail | Off, Low, High (materials: shiny metal, wet ground and puddles, water - without the shores' steps -, lava, mud; High adds the puddles' and polished metals' reflections and the lava's heat shimmer; see [Materials](materials.md)) | High |
 | Per-Pixel Lighting | Off, On: the light worked out on each pixel, so it turns smoothly over the models instead of showing their triangles; same lights and colours ([Per-pixel lighting](lighting.md#per-pixel-lighting)) | On |
 | Water Reflections | Low, Medium, Medium (RT), High (RT): what Surface Detail's water mirrors. Low cube maps of the sky and the far scenery from fixed probes (one per zone of the level and body of water; nothing near, nothing that moves, never moving on its own); Medium the scene drawn again mirrored about the water at half resolution each frame (unlit, only where the water is), Ratchet and every moving object in it, the cube maps where it has nothing; Medium (RT) the reflection ray traced through the level's static world (ties, shrubs, terrain) and shaded from what it hits, at half resolution: no planar view's hole or cut and the least flicker, but no characters or objects, about 1 ms more than Medium at 5120 x 1440 on a Radeon 890M; High (RT) the same with Ratchet, the ships and every moving object traced too (see [Materials](materials.md#water-reflections), [Rendering](rendering.md#ray-tracing-phase-3-the-mobys); `water_reflections` in the preferences: 0 Low, 1 Medium, 2 Medium (RT), 3 High (RT)). The RT values are shown only with the Vulkan renderer on a GPU with ray queries and non-uniform sampled-image indexing; saved and played elsewhere (OpenGL, another GPU) they play as Medium, said once in the log | Medium |
+| Reactive Water | Off, On: Surface Detail's water takes the waves of what moves in it: Ratchet, the enemies, the crates, a bomb falling in, an explosion over it; what lies under is seen bent through them, and less of it at a flat angle ([Reactive water](materials.md#reactive-water); `reactive_water` in the preferences). Drawing only: the game and online play are the same | Off |
 | Grass | Off, Low, High: the ground a level's light file tags as grass gets a fine relief of blades (Low, no geometry), and on High also a few very low layers of blades near the camera (`grass` in the preferences) | High |
 | Ambient Particles | Off, Low, High: our own dust, embers, fireflies, rain and snow on some levels, not in the original (see [Ambient particles](particles.md); `ambient_particles` in the preferences) | High |
 | Ratchet's Fur | Off, On: short fur over Ratchet's skin, on his ears, head, body and tail (`ratchet_fur` in the preferences). It shows close to the camera and fades out with the distance. Greyed and not drawn on DirectX 12 and Metal, where it is untested (`RAC1_FUR=1` draws it there) | On |
@@ -170,6 +174,8 @@ every addition. None of them changes the game's state.
 - **Water Reflections** is a row of its own, not Surface Detail's levels: Surface Detail's High still gives the puddles and the
   polished metals the last frame's picture (and the lava its shimmer), which the water no longer uses, and a player may want the water's
   reflections without that cost or the other way round; it acts only with Surface Detail on (its water material draws them).
+- **Reactive Water** is in no preset, and changing it leaves the preset's name: it is new and still to be judged. It acts only
+  with Surface Detail on.
 - **Water** (Off, Low, High: our own water over or in place of the game's) was a row until 2026-11-02: Surface Detail's water
   over the game's own looked better. Its `water` key is read and ignored; what it fixed is
   Surface Detail's now (the water held still, Pokitaru's clear trapezoids: [Materials](materials.md#the-water-held-still)).
@@ -188,6 +194,7 @@ of it:
 | Ambient Occlusion, AO Intensity | work |
 | Surface Detail | works (metal, wet ground, puddles, water, lava); the sun's own highlights on metal and its light on the grass's relief are gone with the sun, the point lights' highlights and the reflections stay |
 | Water Reflections | works (Low, Medium and the RT values) |
+| Reactive Water | works |
 | Grass | works (Low's relief, High's shells) |
 | Ratchet's Fur | works, lit as Ratchet is |
 | Ambient Particles | works |
@@ -209,7 +216,7 @@ What every Enhanced row's own Off is:
 | Lighting | Original (the sun off) |
 | Shadow Strength | none: a strength (50 to 100 %); Lighting: Original is the sun's shadows off |
 | Shadow Distance | none: Low (40 units) is the shortest; an Off would leave the mobys out of the sun's shadows, the world still casting (not added) |
-| Dynamic Shadows, Secondary Lights, Ambient Occlusion, Sun Rays, Surface Detail, Grass, Ambient Particles, Ratchet's Fur | Off |
+| Dynamic Shadows, Secondary Lights, Ambient Occlusion, Sun Rays, Surface Detail, Reactive Water, Grass, Ambient Particles, Ratchet's Fur | Off |
 | AO Intensity | none: a strength; Ambient Occlusion: Off |
 | Water Reflections | none on the page (the debug menu has Off, saved as Low): Surface Detail's water without reflections (not added: a new value for `water_reflections`) |
 
@@ -239,14 +246,11 @@ High: Lighting High, Dynamic Shadows Full, all the lights, Shadow Distance Maxim
 Low, Surface Detail, Grass and Ambient Particles High, Water Reflections Medium. Until 2026-11-02 it had GTAO and Sun Rays High (Daino: the rays too strong;
 stronger ones are picked by hand); rows set to that old High now show Custom.
 
-Per-Pixel Lighting joined the presets on 2026-12-23. Preferences saved before it with Graphics: Enhanced keep it off, so their
-picture does not change and the Preset row shows Custom until a preset is chosen again.
-
-Dynamic Shadows: Full joined the preset High on 2026-12-24 (`lamp_shadows` in the preferences, beside `dynamic_shadows`). Preferences
-saved before it with Graphics: Enhanced keep On, so their picture does not change and High shows Custom until it is chosen again.
-
-Ratchet's Fur joined the presets on 2026-12-22. Preferences saved before it with Graphics: Enhanced keep it off, so their picture
-does not change and the Preset row shows Custom until a preset is chosen again.
+Rows joined the presets after 0.7.0: Ratchet's Fur on 2026-12-22, Per-Pixel Lighting on 2026-12-23, Dynamic Shadows: Full (High) on
+2026-12-24 (`lamp_shadows` in the preferences, beside `dynamic_shadows`). Preferences saved before a row joined
+(`presets_fill_missing`, `src/game/enhance/graphics_presets.h`): when their other rows are a preset's, the player changed nothing and
+the preset is kept by name, with its new rows; when any was changed by hand the picture is kept as it was (the new rows off, Dynamic
+Shadows On) and the Preset row shows Custom.
 
 #### Before the switch: the preferences
 
@@ -290,8 +294,8 @@ the machine's, kept in `controls.txt`, not with the saves, and no New Game mode 
 
 ### Advanced
 
-With the original lists (Options > Display > HD Menus: Off), **Advanced** in pause holds the gameplay rows. With
-[HD Menus](options-ui.md) on (the default), **Gameplay** appears in pause and on the title screen.
+With the original lists (Options > Display > Grid Menu: Off), **Advanced** in pause holds the gameplay rows. With
+[Grid Menu](options-ui.md) on (the default), **Gameplay** appears in pause and on the title screen.
 Aiming and Movement move to Controls → Style. Vibration and Adaptive Triggers move to
 Controls → Feedback. Global preferences are under Game Version.
 
@@ -570,6 +574,7 @@ The debug menu's code is in `src/_devtools/` and can be left out of the build en
 **Environment variables a player may use** (always honoured): `RAC1_ISO` (the disc image's path, for the setup),
 `RAC1_MEMCARD_DIR` (the memory card's directory), `RAC1_GRAPHICS_FILE`, `RAC1_ADVANCED_FILE`,
 `RAC1_CONTROLS_FILE`, `RAC1_RENDERER`, `RAC1_WINDOW`, `RAC1_FULLSCREEN`, `RAC1_VSYNC`, `RAC1_FPS_CAP`,
+`RAC1_FRAME_QUEUE`, `RAC1_LATENCY`,
 `RAC1_NO_AUDIO`, `RAC1_AUDIO_DEVICE`, `RAC1_AUDIO_PERIOD_MS`, `RAC1_AUDIO_PERIODS`,
-`RAC1_MOVIE_VOLUME`, `RAC1_PRIORITY` and `RAC1_IOP_MIRROR`. `RAC1_HEADLESS` runs without a visible
+`RAC1_MOVIE_VOLUME`, `RAC1_PRIORITY`, `RAC1_IOP_MIRROR` and `RAC1_SAFE_MODE` ([safe mode](vulkan.md#after-a-crash-safe-mode)). `RAC1_HEADLESS` runs without a visible
 window for automated tests, and also allows the testing variables.

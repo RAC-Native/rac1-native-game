@@ -1,10 +1,13 @@
 // See sections.h.
+#include <game/enhance/session_fix.h>
+#include <game/enhance/mod_state.h>
 #include <game/ovl/mobys_state.h>
 #include <game/hero/hero.h>
 #include <game/enhance/sections.h>
 
 #include <formats/host_meshes.h>
 #include <formats/scene_wad.h>
+#include <game/boot/front_end.h>
 #include <game/collision/collision.h>
 #include <game/enhance/context.h>
 #include <io/asset_paths.h>
@@ -75,7 +78,24 @@ double budget_ms() {
 // deterministic section streaming for headless behaviour trace verification (RAC1_SECTION_SYNC=1)
 bool section_sync() {
     static const bool s = std::getenv("RAC1_SECTION_SYNC") != nullptr && std::atoi(std::getenv("RAC1_SECTION_SYNC")) != 0;
-    return s;
+    // (over the network every machine of the play commits a section whole, in their order, at the same frame: how many of its
+    // steps a frame takes depends on the machine's speed, and its blocks and objects take places in the game's memory)
+    return s || g_net_session;
+}
+
+// The pause menu, its screens and the Vendor put their own in the level's place while they are up: the moby list (moby_lists_swap: the menu's 40
+// slots), the HUD's tables and pictures, the VU0's micro programs. What a section does to come in or to be entered wants the level's: placed in
+// the menu's list its objects were lost with it, and the game crashed at its next update. It waits for them to be closed (the worker's reads go
+// on). Over the network each machine's menus are its own pages and the game goes on behind them: only the menu's list counts there, in use when
+// a game was opened to friends, or joined, from the pause menu and that menu is still closing. The mode alone does not: the Vendor that stops
+// every machine (a play with a 0.9.0 to 0.9.2 player in it) stops no section, as in those releases. The title after a Quit is no level at all:
+// the sections still to come in wait there, and the next level's load drops them (sections_level)
+// orig: (host)
+bool level_in_place() {
+    if (boot_active()) return false;
+    if (lw(OV(0x0015f728)) != 0) return false;
+    const int32_t mode = lw(OV(0x0015f5c4));
+    return g_net_session || (mode != 3 && mode != 4 && mode != 5);
 }
 
 struct Entry {
@@ -1272,7 +1292,9 @@ void commit_frame() {
     for (size_t i = 1; i < g_secs.size() && which < 0; ++i) {
         Section& s = g_secs[i];
         if (s.st != St::Loading) continue;
-        if (!section_sync() && s.fut.wait_for(std::chrono::seconds(0)) != std::future_status::ready) continue;
+        // (in their order, not the order their reads end in, which the disk decides: their blocks' places in the session's
+        // memory are then the same on every machine, which a play over the network needs, mod_state.h)
+        if (!section_sync() && s.fut.wait_for(std::chrono::seconds(0)) != std::future_status::ready) break;
         s.b = s.fut.get();
         if (s.req_frame == 0) s.req_frame = g_frame;  // (asked at the arrival, before the session's first frame)
         if (!s.b.err.empty()) {
@@ -1416,6 +1438,11 @@ int sections_boss_beaten(const std::string& name) {
 int32_t sections_rail_first(int index) {
     if (!g_sections_on || index <= 0 || static_cast<size_t>(index) >= g_secs.size()) return 0;
     return g_secs[static_cast<size_t>(index)].own_rail_first;
+}
+
+// orig: (host) see sections.h
+bool sections_need_level(int level) {
+    return g_sections_on && std::any_of(g_secs.begin(), g_secs.end(), [&](const Section& s) { return s.world == level || s.hero_level == level; });
 }
 
 // orig: (host) see sections.h
@@ -1628,6 +1655,7 @@ void bosses_frame(Section& s);  // (stage 10: below, beside the soft reset of th
 void sections_frame(uint64_t frame) {
     if (!g_sections_on || g_cur < 0) return;
     g_frame = frame;
+    if (!level_in_place()) return;
     commit_frame();
     hero_mode_frame();
     // a switch asked (a portal, the plugin, a respawn's): once its section is in, with its fade
@@ -2091,5 +2119,89 @@ void section_equiv_native([[maybe_unused]] uint32_t H) {
                 "(%zu words, %zu rebased: own offsets and the shared data's pointers), the placements' slots %s, the query stamp %s: %s\n",
                 level, r.mobys.size(), n, rec_ok, pv_ok, pv_words, rebased, map_ok ? "equal" : "DIFFERENT", stamp_same ? "equal" : "DIFFERENT", ok ? "ok" : "DIFFERENT");
 }
+
+// orig: (host) see mod_state.h: every section in or not asked, Ratchet in main, no switch
+bool mod_state_sections_settled() {
+    if (!g_sections_on) return true;
+    if (g_cur != 0 || g_pend.on || g_mode_pending) return false;
+    for (size_t i = 1; i < g_secs.size(); ++i)
+        if (g_secs[i].st == St::Loading || g_secs[i].st == St::Committing) return false;
+    return true;
+}
+
+// orig: (host) see mod_state.h: every section's objects and what they spawned, what was killed or beaten in it, its portals, its
+// level's groups and rows (one visited before and left has none in play, or fewer; one never visited has them frozen). Where
+// each lies in the session heap: compared
+template <class A>
+void mod_state_sections(A& a, bool commit) {
+    a.same(g_sections_on, "the sections");
+    if (!g_sections_on || !a.ok()) return;
+    const uint32_t base = lwu(OV(0x0015ffd8));
+    a.same(static_cast<uint32_t>(g_secs.size()), "the sections' count");
+    ModStateDigest away;
+    for (size_t i = 1; i < g_secs.size(); ++i) {
+        const Section& s = g_secs[i];
+        away.str(s.name);
+        for (const uint32_t v : {static_cast<uint32_t>(s.st), s.coll, s.coll_tree, s.coll_list, s.sky, s.gp, s.rails, static_cast<uint32_t>(s.rail_count)}) away.u32(v);
+    }
+    a.same(away.h, "the other sections' place in memory");
+    for (Section& m : g_secs) {
+        if (!a.ok()) return;
+        const auto obj = [&](Obj& o) {
+            a(o.moby), a(o.uid), a(o.cls), a(o.imp), a(o.f34), a(o.src), a(o.boss), a(o.at), a(o.cptr);
+            a.need(mod_state_moby_ok(o.moby, base) && o.imp >= -1 && o.imp < static_cast<int>(m.imports.size()), "a section's object");
+        };
+        bool spawned = m.spawned, frozen = m.frozen, entered = m.entered;
+        uint32_t shared = m.shared, hero_obj = m.hero_obj;
+        int32_t beaten_n = m.beaten_n;
+        a(spawned), a(frozen), a(entered), a(shared), a(hero_obj), a(beaten_n);
+        a.need(mod_state_moby_ok(hero_obj, base) && (shared == 0 || (shared >= SESSION_HEAP_BASE && shared < ee_ram_size() - 0x10)) && beaten_n >= 0, "a section's state");
+        std::vector<Obj> objs = m.objs, pboss = m.pboss;
+        a.seq(objs, 1024, obj), a.seq(pboss, 256, obj);
+        std::vector<std::pair<uint32_t, Kid>> kids(m.kids.begin(), m.kids.end());
+        a.seq(kids, 4096, [&](std::pair<uint32_t, Kid>& k) {
+            a(k.first), a(k.second.root), a(k.second.cptr), a(k.second.b2), a(k.second.f34);
+            a.need(k.first != 0 && mod_state_moby_ok(k.first, base) && mod_state_moby_ok(k.second.root, base), "a spawn of a section's");
+        });
+        const auto ids = [&](auto& set) {
+            std::vector<int32_t> v(set.begin(), set.end());
+            a.seq(v, 4096, [&](int32_t& x) { a(x); });
+            return v;
+        };
+        const std::vector<int32_t> dead = ids(m.dead), dead_imp = ids(m.dead_imp), beaten = ids(m.beaten), beaten_imp = ids(m.beaten_imp), groups = ids(m.groups);
+        std::vector<uint8_t> inside;
+        for (const Portal& p : m.portals) inside.push_back(p.inside ? 1 : 0);
+        a.same(static_cast<uint32_t>(inside.size()), "a section's portals");
+        for (uint8_t& v : inside) a(v);
+        if constexpr (A::reading)
+            if (commit && a.ok()) {
+                m.spawned = spawned, m.frozen = frozen, m.entered = entered, m.shared = shared, m.hero_obj = hero_obj, m.beaten_n = beaten_n;
+                m.objs = std::move(objs), m.pboss = std::move(pboss);
+                m.kids = std::map<uint32_t, Kid>(kids.begin(), kids.end());
+                m.dead = std::set<int32_t>(dead.begin(), dead.end()), m.dead_imp = std::set<int>(dead_imp.begin(), dead_imp.end());
+                m.beaten = std::set<int32_t>(beaten.begin(), beaten.end()), m.beaten_imp = std::set<int>(beaten_imp.begin(), beaten_imp.end());
+                m.groups = groups;  // (their lists and the registry's table are in the game's memory)
+                for (size_t i = 0; i < inside.size(); ++i) m.portals[i].inside = inside[i] != 0;
+            }
+    }
+    // (the worlds' level states kept while they are not current: rows_put)
+    a.same(g_rows_level, "the level state in use");
+    uint32_t lv = g_rows_lv;
+    a(lv);
+    a.need(lv < 32, "the level state's row");
+    std::vector<std::pair<int32_t, std::vector<uint8_t>>> rows(g_rows.begin(), g_rows.end());
+    a.seq(rows, 32, [&](std::pair<int32_t, std::vector<uint8_t>>& r) {
+        a(r.first);
+        a.seq(r.second, 0x220, [&](uint8_t& b) { a(b); });
+        a.need(r.first >= -1 && r.first < 32 && r.second.size() == 0x220, "a world's level state");
+    });
+    if constexpr (A::reading)
+        if (commit && a.ok()) {
+            g_rows_lv = lv;
+            g_rows = std::map<int, std::vector<uint8_t>>(rows.begin(), rows.end());
+        }
+}
+template void mod_state_sections(ModStateOut&, bool);
+template void mod_state_sections(ModStateIn&, bool);
 
 }  // namespace rac1

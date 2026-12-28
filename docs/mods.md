@@ -14,7 +14,9 @@ This page has five parts:
 5. [Reference](#reference): the folder, the manifest, the load order, the disc files, the textures, the dump.
 
 The code: `runtime/kernel/mods.cpp` (the folder, the manifests, the disc files), `src/game/render/texture_mods.cpp`
-(the textures and the dump), `src/game/enhance/mods_menu.cpp` (Options > Mods).
+(the textures and the dump), `runtime/kernel/mods_borrow.cpp` (what a mod borrows from another game),
+`src/game/enhance/mods_menu.cpp` (Options > Mods). The choices' file and the page's rows,
+words and presses are the engine's, the same for every game: `rac::mods` (`engine/docs/mods-menu.md`).
 
 ## Making a mod
 
@@ -295,9 +297,9 @@ What the code does today (`texture_mods.cpp`, `mods.cpp` and the renderers that 
   added to the index again.
 - **Alpha.** The PS2's alpha goes from 0 to 128 (opaque); a PNG's 0..255 is scaled to it. The PS2 allows alpha above
   128 (blending "more than opaque"); the dump writes that as 255, and a replacement cannot go above opaque.
-- **Size and memory.** Up to 8192 x 8192 a side. A replacement stays in memory, decoded with its mips (about 5.3 bytes
-  a pixel: a 2048 x 2048 texture is about 22 MB), for the rest of the run once used, plus its copy on the GPU for each
-  level that uses it.
+- **Size and memory.** Up to 8192 x 8192 a side. A replacement is decoded with its mips (about 5.3 bytes a pixel: a
+  2048 x 2048 texture is about 22 MB) and copied to the GPU for the level that uses it. The decoded ones used last stay
+  in memory, 256 MB of them; an older one is read from its PNG again when a level asks for it.
 - **Mips.** The game makes them itself (each a 2 x 2 average of the one above); a mod cannot give its own. The world
   and the mobys use four levels at most, the full size down to an eighth; the sky and the 2D use the full size only.
 - **Far away.** With four levels, a texture much larger than the original has no small enough copy for the distance
@@ -1270,6 +1272,45 @@ be replaced). A headless or debug run can dump with `RAC1_TEX_DUMP=1` (or `RAC1_
 To make a pack: dump, pick the textures to change, edit them (any size, keep the name), and put them in
 `mods/<your-mod>/textures/` with a `mod.json`. The dumped PNGs are your disc's own textures: share your edits, not the
 dump. Step by step: [Make your first texture mod](#make-your-first-texture-mod).
+
+### Borrowing from another game
+
+A mod can put a texture of another Ratchet & Clank game in place of one of this game's, when the player has that game installed too. The mod
+holds no picture, only where it is on that game's disc:
+
+```json
+{
+  "name": "Megacorp vendor",
+  "author": "RAC Native",
+  "version": "1.0",
+  "description": "The vendor's Gadgetron sign becomes Megacorp's, from your own Going Commando disc.",
+  "borrows": {
+    "megacorp": {
+      "from": ["rac2:1:texture:moby.58"],
+      "is": "a3c42244df3728be2703aaf57410ce8d",
+      "required": true
+    }
+  },
+  "textures": {
+    "84c99a73cf99b380": "megacorp"
+  }
+}
+```
+
+This is `examples/megacorp-vendor`: copied into `mods/`, it is a mod. Its numbers are the North American Going Commando disc's (`SCUS-97268`).
+
+- **`borrows`**: names of your own, and for each one where it may be (`from`: the first that is there is used; `rac1`, `rac2`, `rac3` or `dl`, the
+  level, `texture`, the kind and number), its fingerprint (`is`: something else at that place, on another region's disc, is refused) and whether
+  the mod can do without (`required`). The engine's tool `rac-borrow` lists a disc's textures with their ids and fingerprints.
+- **`textures`**: the hash of this game's texture ([above](#textures)), and the name of what replaces it.
+
+The picture is read from the player's own disc image of that game when this one starts, and kept in the data folder (`borrowed/`, beside the
+memory card's folder), which may be deleted at any time. It is that disc's content: never put it in a mod.
+
+Without the other game, or with its disc image gone, a mod with `required` is off and Options > Mods says what it needs ("Needs Going
+Commando"); without `required` the mod is on and the original texture stays. Once the other game is there, the next start finds it. In a
+conflict the load order decides, as for PNGs; in one mod a PNG goes before a borrowed texture of the same hash. A game with no such mod never
+looks for the others. How they are found: the engine's `docs/other-games.md`.
 
 ### Tests and the reference checks
 

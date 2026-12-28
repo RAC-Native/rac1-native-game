@@ -100,7 +100,7 @@ material moby 1021 tex 2 metal 0.35 1
 material moby 1021 tex 1 metal 0.35 1
 emissive tfrag 0 tex 56  2.14 0.52
 material tfrag 0 tex 7 metal 0.51 1
-material moby 1109 tex 1 metal 0.49 1
+material moby 1109 tex 1 metal 0.49 1  pixel 0.24 0.6 1
 material moby 1109 tex 3 metal 0.35 1
 material tfrag 0 tex 81 metal 0.41 1
 emissive tfrag 0 tex 137  1.51 0.00

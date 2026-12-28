@@ -1,6 +1,8 @@
 # Scalable text and controller prompts
 
-The modern 2D renderer draws the Oozla TrueType outlines with the first game's own spacing, ink boxes, accent positions and shading. Its rounded A and counters match the alphabet used in RAC2. The first game's two sheet layouts and the controller strip are handled here. This changes neither the menu layout nor the game’s inventory pictures. The original bitmap sheet is used for identification and placement. Explicit texture replacements take priority.
+The modern 2D renderer draws the Oozla TrueType outlines with the first game's own spacing and shading. Each of the three sheets has a common baseline, cap height and scale for its letters and digits. The original bitmap identifies the face and supplies bounds for punctuation and separate accent marks. The game positions each sprite and controls wrapping. The rasterizer compensates for offsets already applied to descenders, so the bowl of a g lines up with an o. Explicit texture replacements take priority.
+
+Build and run `rac1-font-test` to check the three faces at five densities. A synthetic halo around the I exercises the case where the width of the old bitmap includes shadow pixels.
 
 The renderer chooses 2× to 8× the logical sheet size from viewport height, independently of 3D resolution. Resizing across a density boundary releases the previous CPU pages. The Vulkan and OpenGL upload caches see a fresh immutable texture ID per page. Movie subtitles use the same outlines with a 4× sheet, composited into the movie at its own resolution. The reference graphics path still uses the original game sprites.
 

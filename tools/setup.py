@@ -6,9 +6,7 @@ SCES-50916) to the game:
   1. checks the system and says what to install;
   2. checks your disc image: without --iso, the one it picks among those it finds (assets/iso/ and the rest: pick_discs);
   3. extracts the whole disc into assets/disc/ (tools/disc_extract.py): the game reads those files, not the image;
-  4. generates the part of the game's code that is made from the game's own code on the disc
-     (Python only, before the build): the boot executable and the overlay maps it needs, then
-     tools/codegen/generate_all.py into assets/generated/src/;
+  4. extracts the boot executable and computes the overlay address maps for the installed game;
   5. builds the game (build/rac1-native);
   6. generates the game's data into assets/ (`rac1-native --setup`, one step at a time), and makes the
      setup find the disc again (assets/iso/rac1-ntsc-u.iso, or assets/iso/rac1-pal.iso for the PAL disc);
@@ -25,15 +23,13 @@ The record of what was generated with what is assets/setup-state.json. docs/setu
 With --output-dir <dir>, every run-time file above (the disc's files, the boot executable, the overlay maps, the data, the
 links to the image, the record) goes into <dir> instead of assets/, and the game's setup mode is told the same; --remember
 also writes <dir> into build/assets.txt, where the game looks for it (src/io/asset_paths.h). Without it, the folder is
-RAC1_ASSETS, else build/assets.txt's, else assets/: the game's own choice. The generated sources stay in the repository's
-assets/generated/src/ (a build input, not run-time data).
+RAC1_ASSETS, else build/assets.txt's, else assets/: the game's own choice.
 
 Each run (the first, the ones after a git pull, and the one after --update) first brings engine/ (the git submodule
 rac-engine, the engine the native ports share) to the commit this checkout pins: git submodule update --init --recursive;
 a folder without git (a source zip, which never carries a submodule) gets the pinned commit from GitHub (engine_fetch_zip).
 
-`tools/setup.py --code-inputs` (for CMake) prints the fingerprint of the generated code's sources, then
-those sources, one per line. `tools/setup.py --check` (for play.cmd) changes nothing: it prints what a setup would
+`tools/setup.py --check` (for play.cmd) changes nothing: it prints what a setup would
 redo now, and exits with 10 when that is something (0 when the game is up to date); engine/ missing, not at the commit
 this checkout pins, or with local changes is one of those things. `tools/setup.py --check-system`
 does step 1 only (exit status 0, 1, or 20: build in a container), `--container-info` (for the launcher) prints the
@@ -67,7 +63,7 @@ MACOS = sys.platform == "darwin"  # (Apple silicon: the Metal renderer, docs/met
 SETUP_CMD = "setup.cmd" if WINDOWS else "./setup.sh"  # (what the messages tell the player to run)
 BUILD_DIR = ROOT / "build"
 EXE = BUILD_DIR / ("rac1-native.exe" if WINDOWS else "rac1-native")
-REPO_ASSETS = asset_root.REPO_ASSETS  # (the generated sources, a build input, always here: CODE_ROOT)
+REPO_ASSETS = asset_root.REPO_ASSETS
 
 
 def take_output_dir(argv):
@@ -97,50 +93,37 @@ STATE_FILE = ASSETS_DIR / "setup-state.json"
 DISC_DIR = ASSETS_DIR / "disc"
 SECTOR = 2048
 
-# The generated code: tools/codegen/generate_all.py writes CODE_ROOT/src/... (the same tree as src/), and
-# this tool adds GEN_LIST, the list of the generated files for CMake (src/game/CMakeLists.txt).
-CODE_ROOT = REPO_ASSETS / "generated"
-GEN_SRC = CODE_ROOT / "src"
-GEN_LIST = GEN_SRC / "generated_sources.cmake"
-GENERATE_ALL = ROOT / "tools/codegen/generate_all.py"
 DUMPS = ASSETS_DIR / "dumps"  # the disc's boot executable: SCUS_971.99 (NTSC-U) or SCES_509.16 (PAL)
 OVERLAY_MAPS = ASSETS_DIR / "generated/overlay_map"
 # Another region's disc (PAL): the region table (addresses and their shifts against the NTSC-U build the ports are written
 # against), data/regions/<serial>.txt; tools/overlay_match/region_maps.py and region_view.py read it.
 REGIONS = ROOT / "data/regions"
 
-# The generated code's sources: the generators and their inputs, the overlay readers they import and the region tables
-# (a PAL disc's code is read at NTSC-U's addresses through them). No header of src/game: the generators left read
-# none. (The boot executable they also read is a step of its own, below.)
-# (ENGINE_CODEGEN: the ones the ports share, tools/codegen/engine_tools.py's NAMES)
-ENGINE_CODEGEN = ["engine/tools/codegen/%s.py" % n for n in ("r5900dis", "vu_timing", "vu2cpp", "vu2cpp_fast", "gen_common")]
-CODE_SOURCES = ["tools/codegen/**/*", *ENGINE_CODEGEN, "tools/overlay_match/overlay_match.py", "tools/overlay_match/front_match.py",
-                "tools/overlay_match/region_maps.py", "tools/overlay_match/region_view.py", "data/regions/*.txt"]
-# What the generated VU programs come from, for the data steps that run them
-VU_CODEGEN = ["engine/tools/codegen/vu2cpp*.py", "engine/tools/codegen/vu_timing.py", "tools/codegen/vu_micro.py"]
+# Inputs shared by the exporters that trace native draw programs.
+VU_SOURCES = ["src/game/ovl/vu1_*.h", "src/setup/iso_extract.*", "src/setup/setup_manager.cpp",
+              "engine/src/rac/ps2/vu*.h", "data/regions/*.txt"]
 
 # The disc's files: every byte of the image, extracted once (redone when the disc or the extractor changes).
 DISC_STEP = ("disc", "the disc's files", ["tools/disc_extract.py"])
 # The steps before the build, done by this tool (Python only), with the sources that make each one's output.
-CODE_STEPS = [
+INSTALL_STEPS = [
     ("elf", "the boot executable", []),
     ("overlay", "the overlay address maps", ["tools/overlay_match/*.py", "data/regions/*.txt", "src/game/ovl/variants_l*.cpp"]),
-    ("code", "the generated code", CODE_SOURCES),
 ]
 # The data steps of `rac1-native --setup --step <name>`, in order, with the sources that make each
 # one's output: a change to any of them (after a git pull) makes the step run again.
 STEPS = [
     ("moby", "the moby models and textures",
      ["src/setup/mrp_export.*", "src/setup/kick_trace.*", "src/formats/**/*", "src/game/ovl/moby_vu1*",
-      "tools/codegen/gen_moby_vu_fast.py", *VU_CODEGEN, "runtime/vu/**/*"]),
+      *VU_SOURCES, "runtime/vu/**/*"]),
     ("world", "the world geometry and textures",
      ["src/setup/mrp_export.*", "src/setup/world_trace.*", "src/formats/**/*", "src/game/ovl/world_vu1*",
-      "tools/codegen/gen_world_vu.py", *VU_CODEGEN, "src/game/render/mrp_world_assets.*", "runtime/vu/**/*"]),
+      *VU_SOURCES, "src/game/render/mrp_world_assets.*", "runtime/vu/**/*"]),
     ("flight", "the flight between planets (the loading screen)",
-     ["src/setup/scene_export.*", "src/setup/kick_trace.*", "src/formats/**/*", "src/game/ovl/moby_vu1*",
-      "tools/codegen/gen_moby_vu_fast.py", *VU_CODEGEN, "src/game/render/mrp_world_assets.*", "runtime/vu/**/*"]),
+     ["src/setup/scene_export.*", "src/setup/kick_trace.*", "src/setup/world_trace.*", "src/game/ovl/world_vu1*", "src/formats/**/*", "src/game/ovl/moby_vu1*",
+      *VU_SOURCES, "src/game/render/mrp_world_assets.*", "runtime/vu/**/*"]),
 ]
-STEP_NAMES = [DISC_STEP[0]] + [s[0] for s in CODE_STEPS] + [s[0] for s in STEPS]
+STEP_NAMES = [DISC_STEP[0]] + [s[0] for s in INSTALL_STEPS] + [s[0] for s in STEPS]
 
 def enable_windows_colors():
     """The console's escape sequences (Windows 10 and newer); False when they cannot be turned on."""
@@ -584,6 +567,12 @@ def check_system_macos():
 
 
 def check_system_windows():
+    # (tools/windows/toolchain.ps1 says the same before it downloads the tools: this is for a shell with its own)
+    bad = re.search(r"[&^;]" if " " in str(ROOT) else r"[&^;(,=]", str(ROOT))
+    if bad:
+        fail(f"The game's folder has a character the build tools cannot handle: {bad.group()}\n"
+             f"    {ROOT}\n"
+             f"  Move the game to a folder without it in its path, for example C:\\Games\\rac1-native, then run {SETUP_CMD} again.")
     # (#185: the build's tools live in the game's folder, .toolchain\msys64, and CMake's downloads cannot read their
     # certificates from a path with accents or other non-ASCII letters: "error adding trust anchors from file")
     if not str(ROOT).isascii():
@@ -813,9 +802,9 @@ def find_iso(arg):
     while True:
         try:
             val = input("  Path to the .iso file: ").strip().strip("'\"")
-        except (EOFError, KeyboardInterrupt):
+        except (EOFError, KeyboardInterrupt):  # (no one there after all: Windows takes NUL for a terminal)
             print()
-            sys.exit(1)
+            fail(f"No disc image given. Run {SETUP_CMD} --iso <path-to-your-iso>")
         if val:
             p = Path(val).expanduser().resolve()
             if p.is_file():
@@ -1113,6 +1102,13 @@ def disc_boot(iso):
     return load_state().get("disc_image", "").split(":")[0] or None
 
 
+def recorded_release():
+    """The release of the disc that was extracted, from its record ("<boot executable>:<image size>"), for when its image
+    is gone: both PAL discs boot SCES_509.16, and a good dump's size tells them apart. None when nothing is recorded."""
+    boot, _, size = load_state().get("disc_image", "").partition(":")
+    return next((r for r in KNOWN_DISCS if r.boot == boot and str(r.good_size) == size), None) or release_by_boot(boot)
+
+
 def iso_root_file(path, name):
     """(start, size) in bytes of a file in the disc image's root directory, or None."""
     with open(path, "rb") as f:
@@ -1185,17 +1181,10 @@ def extract_disc(iso, forced):
     save_state(state)
 
 
-# --- 3. The generated code ----------------------------------------------------------------------
-# Part of the game's code is generated from the game's own MIPS and VU code on the disc, by tools/codegen/
-# (docs/architecture.md, "The generated code"). It needs the boot executable and the overlay address maps, and
-# comes before the build: the build compiles it from assets/generated/src/.
+# --- 3. Runtime data from the boot executable and overlays
 
 def sources_files(patterns):
     return sorted({p for pat in patterns for p in ROOT.glob(pat) if p.is_file() and "__pycache__" not in p.parts})
-
-
-def code_sources_fingerprint():
-    return sources_fingerprint(CODE_SOURCES)
 
 
 def boot_elf(iso):
@@ -1206,7 +1195,12 @@ def boot_elf(iso):
 def region_table(iso):
     """The region table of another region's disc (data/regions/<serial>.txt, <serial>-<version>.txt for a later version
     of the same serial: SCES-50916-2.00.txt), None for the NTSC-U disc."""
-    rel = identify_disc(iso)[0] or release_by_boot(disc_boot(iso))
+    if iso is not None and Path(iso).is_file():
+        rel = identify_disc(iso)[0] or release_by_boot(disc_boot(iso))
+    else:
+        rel = recorded_release()
+    if rel is None:
+        fail(f"The disc the game was set up with is not known any more: run {SETUP_CMD} --iso <path-to-your-iso>.")
     serial, region = rel.serial, rel.region
     if region == "NTSC-U":
         return None
@@ -1218,7 +1212,7 @@ def region_table(iso):
 
 def extract_elf(iso):
     """The boot executable (SCUS_971.99, or the PAL disc's SCES_509.16), copied from the disc's root directory: the
-    generators read the VU programs and the boot module from it, and the game reads it while it runs."""
+    game reads the loaded core and the exporter uses the same drawing parameters."""
     elf = boot_elf(iso)
     found = iso_root_file(iso, elf.name)
     if found is None:
@@ -1246,7 +1240,7 @@ def run_quiet(cmd, what):
 def overlay_maps(iso):
     """Each level's code matched against Veldin's (level 0's), and the boot module's (tools/overlay_match/). On another
     region's disc, through the region table: the game's maps (region_maps.py apply: NTSC-U Veldin -> the disc's levels, and
-    the table's runs) and the generators' (region_view.py maps: NTSC-U Veldin -> NTSC-U levels, on the code rebuilt at
+    the table's runs) and the port inventory's (region_view.py maps: NTSC-U Veldin -> NTSC-U levels, on the code rebuilt at
     NTSC-U's addresses, in overlay_map/codegen/)."""
     OVERLAY_MAPS.mkdir(parents=True, exist_ok=True)
     tools = ROOT / "tools/overlay_match"
@@ -1255,9 +1249,9 @@ def overlay_maps(iso):
         print("   the game's", end="", flush=True)
         run_quiet([sys.executable, tools / "region_maps.py", "apply", "--iso", iso, "--elf", boot_elf(iso), "--table", table,
                    "-o", OVERLAY_MAPS], "Making the overlay maps from the region table")
-        print(", the code generators'", flush=True)
+        print(", the port inventory's", flush=True)
         run_quiet([sys.executable, tools / "region_view.py", "maps", "--iso", iso, "--table", table, "-o",
-                   OVERLAY_MAPS / "codegen"], "Making the code generators' overlay maps")
+                   OVERLAY_MAPS / "codegen"], "Making the port inventory's overlay maps")
         return
     print("   title", end="", flush=True)
     run_quiet([sys.executable, tools / "front_match.py", "--elf", boot_elf(iso), "--iso", iso, "--out", OVERLAY_MAPS],
@@ -1271,88 +1265,6 @@ def overlay_maps(iso):
     print(" extents", end="", flush=True)
     run_quiet([sys.executable, tools / "extents.py", "--iso", iso, "--maps", OVERLAY_MAPS], "Measuring the engine's data objects")
     print()
-
-
-CODE_LOG = BUILD_DIR / "setup-codegen.log"
-
-
-def generated_files():
-    out = subprocess.run([sys.executable, GENERATE_ALL, "--files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
-    return [l.strip() for l in out.splitlines() if l.strip()]
-
-
-def generate_code(iso, jobs):
-    """tools/codegen/generate_all.py into assets/generated/src/ (without the comments that carry each original
-    instruction: the same C++), then the list of its files for CMake."""
-    GEN_LIST.unlink(missing_ok=True)  # (until it is complete, the build asks for ./setup.sh)
-    files = generated_files()
-    units = subprocess.run([sys.executable, GENERATE_ALL, "--list"], cwd=ROOT, capture_output=True, text=True,
-                           check=True).stdout.count("\n")
-    BUILD_DIR.mkdir(exist_ok=True)
-    env = dict(os.environ, RAC1_ASSETS=str(ASSETS_DIR), RAC1_ISO=str(iso))
-    cmd = [sys.executable, str(GENERATE_ALL), "--out", str(CODE_ROOT), "--no-insn-comments", "--jobs", str(jobs)]
-    done = 0
-    with open(CODE_LOG, "w", encoding="utf-8", errors="replace") as log:
-        log.write("$ " + " ".join(cmd) + "\n")
-        proc = subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                errors="replace")
-        for line in proc.stdout:
-            log.write(line)
-            if re.match(r"\S+:\S+\s+(ok|FAIL)\s", line):
-                done = min(done + 1, units)  # (a unit run again prints a second line)
-                progress(done, units)
-                if USE_COLOR:
-                    print(f"\r   {done}/{units}", end="", flush=True)
-        rc = proc.wait()
-    if USE_COLOR and done:
-        print()
-    if rc:
-        tail = "".join(open(CODE_LOG, errors="replace").readlines()[-30:])
-        print(tail)
-        fail_if_disk_full(CODE_ROOT, "generating the code", tail)
-        fail(f"Generating the code failed (see above; the full output is in {CODE_LOG.relative_to(ROOT)}).")
-    missing = [f for f in files if not (CODE_ROOT / f).is_file()]
-    if missing:
-        fail(f"The code generation left out {len(missing)} file(s), e.g. {missing[0]} (see {CODE_LOG.relative_to(ROOT)}).")
-    # files of an earlier generation that the generators no longer make
-    keep = {(CODE_ROOT / f).resolve() for f in files}
-    for p in GEN_SRC.rglob("*"):
-        if p.is_file() and p.suffix in (".cpp", ".h") and p.resolve() not in keep:
-            p.unlink()
-    rel = [f[len("src/"):] for f in files]
-    GEN_LIST.write_text("# Written by ./setup.sh (tools/setup.py) with the generated code: do not edit.\n"
-                        f"set(RAC1_CODEGEN_FINGERPRINT \"{code_sources_fingerprint()}\")\n"
-                        "set(RAC1_GENERATED_SOURCES\n" + "".join(f"    {f}\n" for f in rel) + ")\n")
-    ok(f"Generated {len(files)} source files into {GEN_SRC.relative_to(ROOT)}/")
-
-
-def code_current():
-    """True when the generated code is there and was made from the current sources (what CMake checks), every file
-    its list names there too (CMake would stop at the first one missing)."""
-    try:
-        text = GEN_LIST.read_text()
-    except OSError:
-        return False
-    m = re.search(r'RAC1_CODEGEN_FINGERPRINT "(\w+)"', text)
-    return bool(m) and m.group(1) == code_sources_fingerprint() and code_files_missing(text) is None
-
-
-def code_files_missing(text):
-    """The first file generated_sources.cmake lists that is not there, or None."""
-    m = re.search(r"set\(RAC1_GENERATED_SOURCES\n(.*?)\)", text, re.S)
-    if not m:
-        return GEN_LIST
-    for line in m.group(1).split():
-        if not (GEN_SRC / line).is_file():
-            return GEN_SRC / line
-    return None
-
-
-def code_step_fingerprint(name, patterns, disc, state):
-    fingerprint = f"{disc}:{sources_fingerprint(patterns)}"
-    if name == "code":  # (made from the two steps before it, too)
-        fingerprint += ":" + hashlib.sha256((state.get("elf", "") + state.get("overlay", "")).encode()).hexdigest()
-    return fingerprint
 
 
 # What each step leaves, looked at before its record is trusted: a step whose output was deleted since (all of
@@ -1382,15 +1294,6 @@ def step_missing(name, iso):
         files = [OVERLAY_MAPS / "front_reloc.txt"] + [OVERLAY_MAPS / f"level{lv}.txt" for lv in range(1, 19)]
         if region_table(iso) is not None:
             files += [OVERLAY_MAPS / f"codegen/level{lv}.txt" for lv in range(1, 19)]
-    elif name == "code":
-        try:
-            text = GEN_LIST.read_text()
-        except OSError:
-            return f"{GEN_LIST.relative_to(ROOT)} is missing"
-        gone = code_files_missing(text)
-        if gone is not None:
-            return f"{gone.relative_to(ROOT)} is missing"
-        return None if code_current() else f"{GEN_LIST.relative_to(ROOT)} is out of date"
     elif name == "moby":
         files = ([MRP / f"moby/{d}/textures.mrpt" for d in MRP_LEVELS] + [MRP / f"moby/armor/{k}.mrpt" for k in range(4)])
         if first_missing(files) is None:
@@ -1414,12 +1317,12 @@ def step_missing(name, iso):
     return f"{shown_path(top)} is missing"
 
 
-def prepare_code(iso, forced, jobs):
+def prepare_runtime_data(iso, forced):
     """The steps before the build, each redone only when the disc or its sources changed (or forced)."""
     state = load_state()
     disc = disc_fingerprint(iso)
-    for name, what, patterns in CODE_STEPS:
-        fingerprint = code_step_fingerprint(name, patterns, disc, state)
+    for name, what, patterns in INSTALL_STEPS:
+        fingerprint = f"{disc}:{sources_fingerprint(patterns)}"
         missing = step_missing(name, iso) if state.get(name) == fingerprint else None
         if name not in forced and state.get(name) == fingerprint and missing is None:
             ok(f"{what[0].upper() + what[1:]}: up to date")
@@ -1435,8 +1338,6 @@ def prepare_code(iso, forced, jobs):
         elif name == "overlay":
             overlay_maps(iso)
             ok(f"Wrote {shown_path(OVERLAY_MAPS)}/")
-        else:
-            generate_code(iso, jobs)
         state[name] = fingerprint
         save_state(state)
 
@@ -1628,6 +1529,26 @@ def compiler_change():
     return f"the compiler changed ({ident} {version} then, {now} now)"
 
 
+def build_folder_moved():
+    """The folder build/ was configured in, when it is not this one (the game's folder moved, renamed or copied), or None.
+    CMake writes whole paths: it refuses a moved folder, and in a copied one it would build the first folder's sources."""
+    try:
+        cache = (BUILD_DIR / "CMakeCache.txt").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    for key, now in (("CMAKE_CACHEFILE_DIR", BUILD_DIR), ("CMAKE_HOME_DIRECTORY", ROOT)):
+        m = re.search(rf"^{key}:\w+=(.*)$", cache, re.M)
+        if not m:
+            continue
+        try:
+            same = os.path.samefile(m.group(1).strip(), now)  # (another way to the same folder, a link, is not a move)
+        except OSError:
+            same = False
+        if not same:
+            return m.group(1).strip()
+    return None
+
+
 def vulkan_reconfigure():
     """True when the build folder's configuration has no Vulkan shaders the setup can now have: RAC1_VULKAN not REQUIRED
     (a folder configured before it, or by hand) or no compiler found then while one is installed now. Not on macOS."""
@@ -1675,6 +1596,13 @@ def build(jobs, native_arch=None, retry=True, kept=()):
     if change:
         print(f"  The build folder was configured for another compiler: {change}. Configuring it afresh...", flush=True)
         kept = fresh_build_config()
+    moved = build_folder_moved()
+    if moved:
+        print(f"  The build folder was configured in another place ({moved}). Configuring it afresh...", flush=True)
+        kept = fresh_build_config()
+        for p in (BUILD_DIR / "_deps").glob("*-subbuild"):  # (they hold the old paths too; what they downloaded stays)
+            (p / "CMakeCache.txt").unlink(missing_ok=True)
+            shutil.rmtree(p / "CMakeFiles", ignore_errors=True)
     configured = (BUILD_DIR / "CMakeCache.txt").exists()
     # --native-arch on / off: the game compiled for this machine's CPU or not (CMakeLists.txt RAC1_NATIVE_ARCH), kept in the
     # build's CMake cache for the next builds (a change rebuilds everything)
@@ -1796,12 +1724,12 @@ def save_state(state):
 
 # --- The free disk space (#189) -----------------------------------------------------------------
 # What a setup writes, measured on an NTSC-U install (Linux, 2026-11): the disc's files 4017 MB (assets/disc/), the
-# generated code 52 MB (assets/generated/src/, overlay_map/, assets/dumps/), the build 1.4 to 1.8 GB (build/; Windows'
+# boot executable and overlay maps, the build 1.4 to 1.8 GB (build/; Windows'
 # not measured), the moby models and textures 339 MB and the world 298 MB (assets/generated/mrp/moby/, world/; the
 # flight's in both), the level mods and their pool about 145 MB. With some room each. A data disc's own extraction
 # checks its space itself (tools/disc_extract.py: the Japanese disc about 1.7 GB, another's texts 10 MB).
 SPACE_DISC = int(4.1 * GB)
-SPACE_CODE = 64 << 20  # (assets/generated/src/: the overlay maps and the boot executable are small)
+SPACE_MAPS = 64 << 20
 SPACE_BUILD = int(2.0 * GB)
 SPACE_REBUILD = int(0.3 * GB)  # (a build folder that is there: what changed compiled again in place, the program anew)
 SPACE_MOBY = int(0.4 * GB)
@@ -1835,10 +1763,10 @@ def still_to_write(folder, full):
     return max(0, full - tree_size(folder))
 
 
-def space_parts(iso, forced, disc=True, code=True, build=True, data=True):
+def space_parts(iso, forced, disc=True, maps=True, build=True, data=True):
     """[(what, folder, bytes)]: what the steps still to do write, each judged as the step itself judges it (its record,
     its files there, --force); a step up to date writes nothing. Without the disc image (iso None), the build only."""
-    state = load_state()
+    state = load_state() if iso is not None else {}
     fp = disc_fingerprint(Path(iso)) if iso is not None else None
     parts = []
     if disc and fp is not None:
@@ -1848,16 +1776,15 @@ def space_parts(iso, forced, disc=True, code=True, build=True, data=True):
             part = part.with_name(part.name + ".part")
             parts.append(("the disc's files", DISC_DIR,
                           max(0, SPACE_DISC - tree_size(DISC_DIR) - tree_size(part))))
-    code_due = False
-    if fp is not None:
-        code_due = any(name in forced or state.get(name) != code_step_fingerprint(name, patterns, fp, state) or
-                       step_missing(name, iso) for name, _, patterns in CODE_STEPS)
-        if code and code_due:
-            parts.append(("the generated code", GEN_SRC, still_to_write(GEN_SRC, SPACE_CODE)))
+    if maps and fp is not None:
+        maps_due = any(name in forced or state.get(name) != f"{fp}:{sources_fingerprint(patterns)}" or
+                       step_missing(name, iso) for name, _, patterns in INSTALL_STEPS)
+        if maps_due:
+            parts.append(("the boot executable and overlay maps", OVERLAY_MAPS, still_to_write(OVERLAY_MAPS, SPACE_MAPS)))
     if build:
         if not EXE.exists():
             parts.append(("the build", BUILD_DIR, still_to_write(BUILD_DIR, SPACE_BUILD)))
-        elif code_due or newest_mtime(BUILD_INPUTS) > EXE.stat().st_mtime:
+        elif newest_mtime(BUILD_INPUTS) > EXE.stat().st_mtime:
             parts.append(("the build", BUILD_DIR, SPACE_REBUILD))
     if data and fp is not None:
         due = {name for name, _, patterns in STEPS
@@ -2016,7 +1943,11 @@ def level_mods():
 # What the build compiles (CMake's inputs): a file newer than the program means a new version (a git pull, a
 # download over the old one) that was not built yet. (engine/: the submodule rac-engine, its files checked out again when
 # its pin moves)
-BUILD_INPUTS = ["CMakeLists.txt", "cmake", "src", "runtime", "third_party", "assets/generated/src", "engine"]
+BUILD_INPUTS = ["CMakeLists.txt", "cmake", "src", "runtime", "third_party", "engine"]
+
+
+# What a file manager leaves in the folders it shows: not a change to the engine
+FILE_MANAGER_FILES = {".DS_Store", "Thumbs.db", "desktop.ini"}
 
 
 def engine_check():
@@ -2044,7 +1975,9 @@ def engine_check():
         return False, f"engine/ is at {commit[:12]}, not the commit this checkout pins: run {SETUP_CMD} (git submodule update)"
     if state == "U":
         return False, "engine/ has merge conflicts"
-    if dirty.strip():
+    changes = [l for l in dirty.splitlines()
+               if not (l.startswith("?? ") and l[3:].strip('"').rsplit("/", 1)[-1] in FILE_MANAGER_FILES)]
+    if changes:
         return False, f"engine/ at {commit[:12]} has local changes (engine work belongs in rac-engine: -DRAC_ENGINE_DIR)"
     # (docs/branches.md: the pin is a release of rac-engine; a warning only, a player cannot change it)
     pin = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "check_engine_pin.py")], cwd=ROOT,
@@ -2188,8 +2121,8 @@ def disc_steps_due(iso, disc):
     state = load_state()
     if state.get("disc") != disc_step_fingerprint(disc) or disc_extract.layout_missing(DISC_DIR):
         due.append(DISC_STEP[1])
-    for name, what, patterns in CODE_STEPS:
-        if state.get(name) != code_step_fingerprint(name, patterns, disc, state) or step_missing(name, iso):
+    for name, what, patterns in INSTALL_STEPS:
+        if state.get(name) != f"{disc}:{sources_fingerprint(patterns)}" or step_missing(name, iso):
             due.append(what)
     for name, what, patterns in STEPS:
         if state.get(name) != f"{disc}:{sources_fingerprint(patterns)}" or step_missing(name, iso):
@@ -2489,9 +2422,11 @@ def update_zip(channel, over_git=False):
     over a clone: when git tracks it), so files of the player's own are never removed."""
     state = load_state()
     recorded = state.get("source_hashes") or {}
+    # (an update stopped while it copied its files, the window closed or the power gone: those are not the player's changes)
+    begun = state.get("source_hashes_begun") or {}
     tracked = git_index_paths(ROOT) if over_git and not recorded else None
     if recorded:
-        changed = [rel for rel, h in recorded.items() if file_sha256(ROOT / rel) not in (None, h)]
+        changed = [rel for rel, h in recorded.items() if file_sha256(ROOT / rel) not in (None, h, begun.get(rel))]
     else:  # (the first time over a clone: the files that look edited since git last wrote them)
         changed = []
         for rel, (mtime, size) in sorted((tracked or {}).items()):
@@ -2500,7 +2435,8 @@ def update_zip(channel, over_git=False):
             except OSError:
                 continue
             if st.st_size & 0xffffffff != size or int(st.st_mtime) & 0xffffffff != mtime:
-                changed.append(rel)
+                if rel not in begun or file_sha256(ROOT / rel) != begun[rel]:
+                    changed.append(rel)
     if changed and not ask(f"{len(changed)} source file(s) have local changes (e.g. {changed[0]}). Overwrite them?", False):
         fail("Local changes were kept; the update was cancelled.")
     if channel == "stable":
@@ -2542,7 +2478,9 @@ def update_zip(channel, over_git=False):
         shutil.rmtree(unpack_dir, ignore_errors=True)
         fail(f"Could not download or unpack {label} ({e}). Your current build was not changed.")
     archive.unlink(missing_ok=True)
-    subdirs = [d for d in unpack_dir.iterdir() if d.is_dir()]
+    # (each by its name: MSYS2's Python writes paths with / when MSYSTEM is set, in an MSYS2 shell or in Git Bash, but iterdir()'s
+    # own hold a \, and relative_to() then finds none of the files inside)
+    subdirs = [unpack_dir / d.name for d in unpack_dir.iterdir() if d.is_dir()]
     src_root = subdirs[0] if len(subdirs) == 1 else unpack_dir
 
     # Back up the source files about to be replaced or removed
@@ -2573,17 +2511,25 @@ def update_zip(channel, over_git=False):
             if rel not in old_set:
                 (ROOT / rel).unlink(missing_ok=True)
         for rel in old_files:
-            src = backup_dir / rel
-            if src.is_file():
-                dst = ROOT / rel
+            src, dst = backup_dir / rel, ROOT / rel
+            if src.is_file() and file_sha256(src) != file_sha256(dst):
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(src, dst)
+                os.utime(dst)  # (now, not its old time: the build may have compiled the new version's meanwhile)
         if old_ver is None:
             UPDATE_VERSION_FILE.unlink(missing_ok=True)
         else:
             UPDATE_VERSION_FILE.write_bytes(old_ver)
         shutil.rmtree(backup_dir, ignore_errors=True)
 
+    def note_begun(hashes):
+        state = load_state()
+        state.pop("source_hashes_begun", None)
+        if hashes:
+            state["source_hashes_begun"] = hashes
+        save_state(state)
+
+    note_begun(new_hashes)
     try:
         for rel in removed:
             (ROOT / rel).unlink(missing_ok=True)
@@ -2602,9 +2548,11 @@ def update_zip(channel, over_git=False):
     except OSError as e:
         shutil.rmtree(unpack_dir, ignore_errors=True)
         restore()
+        note_begun(None)
         fail(f"Could not unpack the new sources ({e}). Your current build was not changed.")
     shutil.rmtree(unpack_dir, ignore_errors=True)
     state = load_state()
+    state.pop("source_hashes_begun", None)
     state["source_hashes"] = {rel: file_sha256(ROOT / rel) for rel in new_files}
     if over_git:
         state["zip_over_git"] = True
@@ -2615,24 +2563,21 @@ def update_zip(channel, over_git=False):
 
 def run_update(args):
     """Fetches the update (git or zip), runs the updated setup in a child process while keeping a backup of the
-    current executable and generated sources, and rolls back if anything fails."""
+    current executable and setup records, and rolls back if anything fails."""
     channel = configured_channel(args.channel)
     print(color("1", f"\nRatchet & Clank (rac1-native) update ({channel} channel)"))
     wait_for_exe()
     step(1, 2, f"Fetching the latest {'release' if channel == 'stable' else f'commits on the {DEV_BRANCH} branch'}")
     exe_bak = EXE.with_name(EXE.name + ".bak")
     state_bak = STATE_FILE.with_name(STATE_FILE.name + ".bak")
-    gen_bak = CODE_ROOT / "src.bak"
     exe_bak.unlink(missing_ok=True)
     state_bak.unlink(missing_ok=True)
-    shutil.rmtree(gen_bak, ignore_errors=True)
+    exe_current = EXE.is_file() and newest_mtime(BUILD_INPUTS) <= EXE.stat().st_mtime
     if EXE.is_file():
         shutil.copy2(EXE, exe_bak)
     had_state = STATE_FILE.is_file()
     if had_state:
         shutil.copy2(STATE_FILE, state_bak)
-    if GEN_SRC.is_dir():
-        shutil.copytree(GEN_SRC, gen_bak)
 
     try:
         restore_sources = fetch_update(channel)
@@ -2641,9 +2586,8 @@ def run_update(args):
         # them, are not left behind)
         exe_bak.unlink(missing_ok=True)
         state_bak.unlink(missing_ok=True)
-        shutil.rmtree(gen_bak, ignore_errors=True)
         raise
-    finish_update(args, restore_sources, exe_bak, state_bak, gen_bak, had_state)
+    finish_update(args, restore_sources, exe_bak, state_bak, had_state, exe_current)
 
 
 def fetch_update(channel):
@@ -2677,8 +2621,9 @@ def fetch_update(channel):
     return restore_sources
 
 
-def finish_update(args, restore_sources, exe_bak, state_bak, gen_bak, had_state):
-    """The updated setup, in a child process; on failure, the previous sources, program and generated code back."""
+def finish_update(args, restore_sources, exe_bak, state_bak, had_state, exe_current=False):
+    """The updated setup, in a child process; on failure, the previous sources, program and setup records back.
+    `exe_current`: the program was built from the sources there before."""
     step(2, 2, "Rebuilding and updating the game's data")
     child_cmd = [sys.executable, str(ROOT / "tools/setup.py"), "--no-play"]
     if args.iso:
@@ -2689,25 +2634,24 @@ def finish_update(args, restore_sources, exe_bak, state_bak, gen_bak, had_state)
         child_cmd += ["--force", ",".join(sorted(args.force))]
     if args.native_arch:
         child_cmd += ["--native-arch", args.native_arch]
+    child_cmd += setup_args()  # (--output-dir, when the data is elsewhere)
     rc = subprocess.run(child_cmd, cwd=ROOT).returncode
     if rc != 0:
         warn("The update failed: restoring the previous build and sources...")
         if restore_sources is not None:
             restore_sources()
-        if gen_bak.is_dir():
-            shutil.rmtree(GEN_SRC, ignore_errors=True)
-            gen_bak.replace(GEN_SRC)
         if state_bak.is_file():
             state_bak.replace(STATE_FILE)
         elif not had_state:  # (no record before: none after, not the one the source zip's unpacking wrote)
             STATE_FILE.unlink(missing_ok=True)
         if exe_bak.is_file():
             exe_bak.replace(EXE)
+            if exe_current:  # (still the one of the sources put back: not older than them for setup_due())
+                os.utime(EXE)
         fail("The update did not succeed; your previous build was kept as it was.")
 
     exe_bak.unlink(missing_ok=True)
     state_bak.unlink(missing_ok=True)
-    shutil.rmtree(gen_bak, ignore_errors=True)
     shutil.rmtree(BUILD_DIR / "update-src.bak", ignore_errors=True)
     (config_dir() / "update_check.txt").unlink(missing_ok=True)
     if args.play or (not args.no_play and ask("Start the game now?", True)):
@@ -2722,6 +2666,30 @@ def parse_force(value):
     if bad:
         raise argparse.ArgumentTypeError(f"unknown step {', '.join(bad)} (steps: {', '.join(STEP_NAMES)})")
     return set(groups)
+
+
+def windows_tools():
+    """Windows, with setup.cmd's own tools (.toolchain): the script that installs them run again when it is not the one that
+    installed these. That is an update's setup: the previous version's setup.cmd ran the previous version's script, and the
+    new one may need a package that is not there. Then this setup starts again, as the packages may have replaced Python."""
+    tools, script = ROOT / ".toolchain", ROOT / "tools/windows/toolchain.ps1"
+    checked = os.environ.pop("RAC1_TOOLS_CHECKED", None)  # (this run is the one started again, below)
+    if not WINDOWS or checked or tools.resolve() not in Path(sys.executable).resolve().parents:
+        return
+    try:
+        done = (tools / "toolchain-done.txt").read_text(encoding="ascii", errors="replace").strip().lower()
+    except OSError:
+        done = ""
+    if done == file_sha256(script):
+        return
+    print("  Checking the tools that build the game (this version may need new ones)...", flush=True)
+    r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)], cwd=ROOT)
+    if r.returncode:
+        fail(f"The tools that build the game could not be brought up to date (see above). Run {SETUP_CMD} again.")
+    env = dict(os.environ, RAC1_TOOLS_CHECKED="1")
+    again = subprocess.run([sys.executable, str(ROOT / "tools/setup.py"), *sys.argv[1:], *setup_args()], env=env)
+    sys.stdout.flush()
+    os._exit(again.returncode)  # (at once: this Python's own files may be another version's by now)
 
 
 def check_disc(arg, pick=None):
@@ -3058,17 +3026,16 @@ def movie_subtitles_step(args):
         ok("Movie subtitles ready (Options > Language > Movie Subtitles shows them)")
 
 
-def print_code_inputs():
-    """For CMake (src/game/CMakeLists.txt): the fingerprint of the generated code's sources, then the sources."""
-    print(code_sources_fingerprint())
-    for p in sources_files(CODE_SOURCES):
-        print(p)
+def utf8_output():
+    """What the setup prints, in UTF-8 when it goes to a pipe or a file (the launcher's): Windows gives those its old code
+    page, which cannot hold every folder's name, and printing one stopped the setup."""
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None and not stream.isatty():
+            stream.reconfigure(encoding="utf-8", errors="replace")
 
 
 def main():
-    if sys.argv[1:] == ["--code-inputs"]:
-        print_code_inputs()
-        return
+    utf8_output()
     if sys.argv[1:] == ["--container-info"]:  # (for the launcher: the build container's name, image and packages)
         print(f"name {CONTAINER_NAME}\nimage {CONTAINER_IMAGE}\npackages {' '.join(container_packages())}")
         print(f"immutable {immutable_system() or ''}".rstrip())
@@ -3082,7 +3049,7 @@ def main():
         print("\n".join(due) if due else "up to date")
         sys.exit(10 if due else 0)
     ap = argparse.ArgumentParser(description="Sets up rac1-native: checks the system and your disc image, generates "
-                                             "the game's code from it, builds the game and generates the game's data.")
+                                             "the game's data from it and builds the game.")
     ap.add_argument("--iso", help="your disc image (Ratchet & Clank: NTSC-U SCUS-97199, or PAL SCES-50916)")
     ap.add_argument("--data-iso", action="append", default=[], metavar="ISO",
                     help="another release's disc, as a source of data only (the Japanese disc SCPS-15037: the Japanese "
@@ -3101,10 +3068,10 @@ def main():
                     help="with --update: the channel to update to (default: Main menu > Updates > Update Channel)")
     ap.add_argument("--force", nargs="?", const="all", default=set(), type=parse_force, metavar="STEPS",
                     help=f"regenerate even if up to date: everything, or some steps ({','.join(STEP_NAMES)})")
-    ap.add_argument("-j", "--jobs", type=int, default=None, help="parallel jobs (the code generation and the build)")
+    ap.add_argument("-j", "--jobs", type=int, default=None, help="parallel build jobs")
     ap.add_argument("--no-build", action="store_true", help="skip the build")
     ap.add_argument("--build-only", action="store_true",
-                    help="only build the game (and generate its code first if that is missing or out of date)")
+                    help="build the executable without disc data")
     ap.add_argument("--play", action="store_true", help="start the game when the setup finishes without asking")
     ap.add_argument("--no-play", action="store_true", help="do not offer to start the game at the end")
     ap.add_argument("--movie-subtitles", nargs="?", const="all", default=None, metavar="LANGUAGES", type=parse_movie_sub_langs,
@@ -3122,8 +3089,7 @@ def main():
     ap.add_argument("--output-dir", default=None, metavar="DIR",
                     help="put the game's data there instead of assets/ (another drive, an SD card): the disc's files, the "
                          "boot executable, the overlay maps, the converted models and worlds, the mods' builds; the game "
-                         "reads it with RAC1_ASSETS=DIR, or with --remember. The generated sources (a build input) stay in "
-                         "assets/generated/src/; Python is still needed for the overlay maps (docs/setup.md)")
+                         "reads it with RAC1_ASSETS=DIR, or with --remember. Python is still needed for the overlay maps (docs/setup.md)")
     ap.add_argument("--remember", action="store_true",
                     help="with --output-dir: write DIR into build/assets.txt, so that the game finds its data there wherever "
                          "it is started from (delete that file, or `rac1-native --setup --forget`, to go back to assets/)")
@@ -3134,6 +3100,8 @@ def main():
     args = ap.parse_args()
     if args.remember and OUTPUT_DIR is None:
         fail("--remember needs --output-dir <dir>.")
+    if not (args.update or args.discs or args.remove_data_disc):
+        windows_tools()
     if args.iso:
         args.iso = str(Path(args.iso).expanduser().resolve())  # (relative to where the user ran the setup)
     os.chdir(ROOT)
@@ -3149,18 +3117,15 @@ def main():
     jobs = args.jobs or default_jobs()
 
     print(color("1", "\nRatchet & Clank (rac1-native) setup"))
-    # --build-only needs the disc only when the generated code must be made again
-    need_disc = not args.build_only or not code_current() or bool(args.force & {"elf", "overlay", "code"})
-    # the image gone once the disc was extracted (the game does not read it): a setup with nothing to make from the disc
-    # (only the build, after an update) goes on without it
-    known, disc = current_disc()
-    no_image = (need_disc and not args.build_only and not args.iso and not args.force and known is None and disc is not None
+    need_disc = not args.build_only
+    known, disc = (None, None) if args.build_only else current_disc()
+    no_image = (need_disc and not args.iso and not args.force and known is None and disc is not None
                 and not disc_steps_due(None, disc))
     if no_image:
         need_disc = False
     for i, d in enumerate(args.data_iso):
         args.data_iso[i] = str(Path(d).expanduser().resolve())
-    total = 2 if no_image else 6 if not args.build_only else (4 if need_disc else 2)
+    total = 6 if need_disc else 2
     n = 0
 
     def next_step(msg):
@@ -3183,13 +3148,12 @@ def main():
         for d in args.data_iso:  # (a wrong data disc stops the setup before anything is made)
             check_data_disc(d, disc_boot(iso))
         # (and a disk without room for what is still to make, before any of it is written; #189)
-        check_space(iso, args.force, disc=not args.build_only, build=not args.no_build, data=not args.build_only)
-        if not args.build_only:
-            next_step("Extracting your disc's files")
-            extract_disc(iso, args.force)
-            data_discs_step(iso, args.data_iso + auto_data_discs(pick, args), args.force, args.no_data_discs)
-        next_step("Generating the game's code from your disc")
-        prepare_code(iso, args.force, jobs)
+        check_space(iso, args.force, build=not args.no_build)
+        next_step("Extracting your disc's files")
+        extract_disc(iso, args.force)
+        data_discs_step(iso, args.data_iso + auto_data_discs(pick, args), args.force, args.no_data_discs)
+        next_step("Preparing the boot executable and overlay maps")
+        prepare_runtime_data(iso, args.force)
     elif no_image:
         ok(f"Your disc image is not needed: everything made from it is up to date ({shown_path(DISC_DIR)}{os.sep} "
            "and the rest).")
@@ -3198,7 +3162,7 @@ def main():
         data_discs_step(None, args.data_iso + auto_data_discs(pick, args), args.force, args.no_data_discs)
 
     next_step("Building the game")
-    check_space(iso, args.force, disc=False, code=False, build=not args.no_build,
+    check_space(iso, args.force, disc=False, maps=False, build=not args.no_build,
                 data=not args.build_only and not no_image)
     if args.no_build:
         if not EXE.exists():
@@ -3216,11 +3180,12 @@ def main():
         r = subprocess.run([str(EXE), "--setup", "--iso", str(iso), "--check-iso", *setup_args()], cwd=ROOT, env=game_env())
         if r.returncode:
             sys.exit(1)
-        check_space(iso, args.force, disc=False, code=False, build=False)
+        check_space(iso, args.force, disc=False, maps=False, build=False)
         generate(iso, args.force)
         check_disc_files(iso)
-    if not args.build_only:
-        movie_subtitles_step(args)
+    else:  # (the mods are made from the disc's files, not from its image: a mod added since, or a newer one we ship)
+        level_mods()
+    movie_subtitles_step(args)
     if args.remember:
         (BUILD_DIR / "assets.txt").write_text("# the game's data (tools/setup.py --output-dir --remember; RAC1_ASSETS overrides "
                                               f"it)\n{ASSETS_DIR}\n", encoding="utf-8")

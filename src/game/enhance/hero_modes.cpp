@@ -1,5 +1,6 @@
 // See hero_modes.h. Not a port: the session's choice of the hero build that runs Ratchet, the game's own hero modes entered
 // and left for a plugin or a section, and the hero class's empty sequence slots filled from another level's core.
+#include <game/enhance/mod_state.h>
 #include <game/hero/hero.h>
 #include <game/enhance/hero_modes.h>
 
@@ -41,6 +42,10 @@
 namespace rac1 {
 
 bool g_hero_seq_on = false;
+int g_hero_home = -1;  // (g_hero_level as the level or its section has it: mod_state_hero_home)
+namespace {
+bool build_set(int level, const char* why);
+}
 
 namespace {
 constexpr uint32_t BOARD_STATE = 0x6b, BOARD_SUB = 0x16;
@@ -402,7 +407,18 @@ bool hero_build_known(int level) { return level == 5 || level == 10 || level == 
 int hero_build_level() { return g_hero_level; }
 
 // orig: (host) see hero_modes.h
-bool hero_build_set(int level, const char* why) {
+bool hero_build_set(int level, const char* why, bool home) {
+    const bool ok = build_set(level, why);
+    if (home) g_hero_home = g_hero_level;
+    return ok;
+}
+
+// orig: (host) see mod_state.h: a machine that comes in has the hero's code of the level's start, with its camera table in the
+// session's memory: a challenge that rides something with another level's code is waited out
+bool mod_state_hero_home() { return g_hero_level == g_hero_home; }
+
+namespace {
+bool build_set(int level, const char* why) {
     if (level == ovl_reloc_level()) level = -1;  // (the overlay's own build: no context)
     if (level == HERO_GENERIC && !hero_build_known(g_session_rt ? ovl_reloc_level() : g_base)) level = -1;  // (the base's own hero code is the generic one)
     if (level == g_hero_level) return true;
@@ -438,6 +454,7 @@ bool hero_build_set(int level, const char* why) {
                 name(was).c_str(), cams, why, now_ms() - t0);
     return true;
 }
+}  // namespace
 
 // orig: (host) see hero_modes.h
 bool hero_camera_level_set(int level, const char* why) {
@@ -663,6 +680,10 @@ void hero_seq_need(uint32_t set) {
         if (d < 0) continue;
         donor_ask(d);
         const Seqs* s = donor_seqs(d);
+        if (s == nullptr && g_session_steps && g_donors[d].fut.valid()) {  // (over the network at the same step on every machine)
+            g_donors[d].fut.wait();
+            s = donor_seqs(d);
+        }
         if (s == nullptr) continue;
         const auto it = s->find(static_cast<int>(set));
         if (it == s->end()) continue;
@@ -684,7 +705,7 @@ void hero_seq_need(uint32_t set) {
 // orig: (host) see hero_modes.h
 void hero_modes_level(bool level_mod, bool session, int base) {
     if (g_hero_level >= 0) std::printf("[hero] the hero context dropped with the level (it was level %d's)\n", g_hero_level);
-    g_hero_level = -1;
+    g_hero_level = g_hero_home = -1;
     g_camera_level = -1;
     g_camera_types_table = 0;  // (the session heap goes with the level)
     g_cam_table = 0;
@@ -823,5 +844,32 @@ void hero_modes_respawn_begin() {
     const int32_t m = hero_mode_now();
     if (m == HERO_MODE_CLANK || m == HERO_MODE_GIANT_CLANK) hero_mode_set(HERO_MODE_NONE, 0, "a death: the soft reset");
 }
+
+// orig: (host) see mod_state.h: the board's rules and the hero's sequences filled from another level (their bytes are in the
+// game's memory)
+template <class A>
+void mod_state_hero_modes(A& a, bool commit) {
+    a.same(g_hero_level, "the hero's code");
+    int32_t rule = g_board_rule;
+    bool f[4] = {g_board_fall_set, g_board_ret_set, g_board_on_set, g_board_was};
+    float fall = g_board_fall, ret[4], on[4], trail[64][4];
+    std::memcpy(ret, g_board_ret, sizeof ret), std::memcpy(on, g_board_on, sizeof on), std::memcpy(trail, g_board_trail, sizeof trail);
+    uint32_t trail_n = g_board_trail_n, room = g_room;
+    a(rule), a(f), a(fall), a(ret), a(on), a(trail_n);
+    if (f[3]) a(trail);
+    std::vector<std::pair<uint32_t, uint32_t>> filled(g_filled.begin(), g_filled.end());
+    a.seq(filled, 512, [&](std::pair<uint32_t, uint32_t>& v) { a(v.first), a(v.second); });
+    a(room);
+    a.need(room >= host_layout::HERO_SEQS && room < 0x08000000u, "the hero's sequences");
+    if constexpr (A::reading)
+        if (commit && a.ok()) {
+            g_board_rule = rule, g_board_fall_set = f[0], g_board_ret_set = f[1], g_board_on_set = f[2], g_board_was = f[3], g_board_fall = fall;
+            std::memcpy(g_board_ret, ret, sizeof ret), std::memcpy(g_board_on, on, sizeof on), std::memcpy(g_board_trail, trail, sizeof trail);
+            g_board_trail_n = trail_n, g_room = room;
+            g_filled = std::map<uint32_t, uint32_t>(filled.begin(), filled.end());
+        }
+}
+template void mod_state_hero_modes(ModStateOut&, bool);
+template void mod_state_hero_modes(ModStateIn&, bool);
 
 }  // namespace rac1

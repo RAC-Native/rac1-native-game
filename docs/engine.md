@@ -6,7 +6,7 @@ the engine, what stays in this repository, how to get and update the engine, and
 `main` and the 0.8.x releases do **not** use the engine. Everything here is about `dev` (`native/1.0`, the branch this
 work had until 2026-12-19, is merged into it) and the short-lived branches made from it.
 
-State of 2026-12-23: `engine/` pinned at rac-engine release **v0.1.24** (`RAC_GAME_ENGINE_VERSION 0.1.24`).
+State of 2026-12-27: `engine/` pinned at rac-engine release **v0.1.32** (`RAC_GAME_ENGINE_VERSION 0.1.32`).
 The sections below "What comes from the engine" were written on 2026-12-14; the module list is today's.
 
 ## Getting it, updating it
@@ -53,7 +53,7 @@ change: `runtime/kernel/ee_memory.h` now includes `engine/src/rac/ps2/ee_memory.
 
 ## What comes from the engine
 
-`RAC_GAME_MODULES pad platform io audio vk_safety profiler jobs vk verify ps2 content edit skin control input ui`, and
+`RAC_GAME_MODULES pad platform io audio profiler jobs vk verify ps2 content edit skin control input ui`, and
 `net` with `RAC1_NET_LOBBY` (on by default): the multiplayer. The table below describes the modules of 12-14; `skin` (the
 heroes' skins), `control` (the movement and aiming styles), `input` (the input mapping), `ui` (the mouse in the menus) and
 `net` are described in the engine's own documents (`engine/docs/skins.md`, `control-styles.md`, `menu-pointer.md`,
@@ -68,11 +68,14 @@ heroes' skins), `control` (the movement and aiming styles), `input` (the input m
 | `pad` | gamepad rumble, the DualSense's output report and its Bluetooth input on Windows | `src/host/rumble.cpp`, `dualsense.cpp` | `src/host/rumble.h`, `dualsense.h` |
 | `profiler` | the frame profiler (debug menu > Profiler, `RAC1_PROFILER_*`), with RAC1's zones | `src/profiler/*.cpp` | `src/profiler/host_profiler.h` |
 | `jobs` | the job pool: the renderer's scene building spread over the cores | `src/jobs/job_pool.cpp` | `src/jobs/job_pool.h` |
-| `vk_safety` | the Vulkan renderer's safety net: the markers that send the next start to OpenGL when a Vulkan run went wrong ([Vulkan](vulkan.md#when-vulkan-cannot-start)) | `src/host/vk_safety` | `src/host/vk_safety.h` |
+| `safe_start` | the question at the start after a crash, and what of the preferences is written in safe mode ([Vulkan](vulkan.md#after-a-crash-safe-mode)) | `src/host/vk_safety`, the markers that sent the next start to OpenGL | |
 | `vk` | the Vulkan device context: instance, device, swapchain, frames, the GPU row (Options > Display > GPU) | `runtime/vk/vk_context.cpp` | `runtime/vk/vk_context.h` |
 | `verify` | the behaviour trace's file and the bridge guard's core | parts of `src/host/behav_trace`, the guard | (RAC1's writer stays in `src/host/behav_trace.cpp`) |
 | `ps2` | the PS2 runtime: EE memory and journal, the R5900 and VU interpreters, VU0, VU1, the XGKICK parse, the EE thread and timer, the SIF, the IOP's RAM and sound driver, the movie hardware, the GS replica, the disc | `runtime/{kernel,ee,vu,iop,sif,ipu,gs}/*.cpp` | `runtime/*/*.h` |
 | `content` | the content file system: the mods' mounts and overrides, the cookers | the file lookup of `runtime/kernel/mods.cpp` | (linked by `rac1_runtime`, `rac1_setup`) |
+| `look` | the modern look: the ambient occlusion's and the sun rays' GLSL, the levels' light files (`look.h`), the point lights' and the surface materials' GLSL and table (engine `docs/graphics.md`) | parts of `src/game/render/mrp_lighting.{h,cpp}`, `mrp_materials_glsl.inc`, `mrp_pixel_light_glsl.inc` | |
+| `games`, `formats`, `borrow` | the player's other games and their discs, a texture read from one | what the mods borrow, `runtime/kernel/mods_borrow.cpp` | (linked by `rac1_mods_borrow`) |
+| `mods` | the mods' choices (`mods.txt`) and the Mods page's rows, words and presses | parts of `runtime/kernel/mods.cpp` and `src/game/enhance/mods_menu.cpp` | (linked by `rac1_runtime`, `rac1_game`) |
 | `edit` | the editor's link: the game in edit mode, driven by the engine's editor | (new: `src/host/edit_mode.cpp` is RAC1's side) | |
 
 **The PS2 runtime's groups** (`RAC_GAME_PS2_GROUPS`, the engine's `docs/a5.md`). A group without a form is shared code,
@@ -93,7 +96,8 @@ the same for every game; `=rac1` takes RAC1's own form of it, kept in the engine
 
 - **The game**: `src/game/` (the port of the game's code, the levels, the mobys, the hero, the menus), the generated
   code from your disc, and the per-level overlays.
-- **The renderer**: the MRP (`src/game/render/`), its lighting, materials, particles; the OpenGL path of the GS
+- **The renderer**: the MRP (`src/game/render/`), its lighting (shadows, relighting, what lights a frame, the
+  water's reflection), particles; the OpenGL path of the GS
   replica (`runtime/gs/gs_draw`, `gs_renderer`, `gs_blend`, `static_geom_cache`); Metal (`runtime/mtl/`). The engine
   gives the Vulkan device, not the drawing. See [Rendering](rendering.md), [Vulkan](vulkan.md), [Metal](metal.md).
 - **The host**: `src/host/` (main and the frame loop, the window, the input mapping, the audio output, test scripting,
@@ -110,8 +114,7 @@ These come later, each with its own engine release:
 
 - **The native world and character renderer** of 12-14 (it was on the branch `native/world-renderer`, with the engine's
   `integ/rac1-scene`; both branches were retired on 2026-12-19), off by default.
-- **The shared camera** (engine `docs/camera.md`), the GPU device facade (`docs/gpu-device.md`), the look files
-  (`rac::look`, the editor's "The look").
+- **The shared camera** (engine `docs/camera.md`), the GPU device facade (`docs/gpu-device.md`).
 - `gs`, `gs_gpu` (the GS replica drawn on the GPU) are rac2's and Deadlocked's, not RAC1's.
 
 ## How a change moves

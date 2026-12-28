@@ -93,9 +93,22 @@ void playing(int local, bool snapshot) {
     if (!snapshot) heroes[in_place] = {read_style(), read_rings()};
     // Leave the device preferences entirely outside the canonical sound block.
     neutral_device();
+    reference_groups();
+    log("playing", local, mine);
+}
+
+void reference_groups() {
+    if (!coupled) return;
     groups(1024, 1024);
     mix(true);
-    log("playing", local, mine);
+}
+std::array<int32_t, 6> groups_now() {
+    std::array<int32_t, 6> v{};
+    for (int i = 0; i < 6; ++i) v[i] = sound_view().group_volume[i];
+    return v;
+}
+void groups_put(const std::array<int32_t, 6>& levels) {
+    for (int i = 0; i < 6; ++i) sound_view().group_volume[i] = levels[i];
 }
 
 void end() {

@@ -6,8 +6,7 @@
      executable, `--setup --output-dir <dir> --remember` writes it; a relative path in it is taken against build/);
   3. else the repository's assets/.
 
-The generated sources (assets/generated/src/) are a build input, not run-time data: they stay in the repository's
-assets/ (REPO_ASSETS). A tool's explicit command-line paths win over this.
+A tool's explicit command-line paths win over this.
 """
 
 import os

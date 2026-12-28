@@ -601,9 +601,16 @@ bool pool_leveldata(int level, std::vector<uint8_t>& out) {
         return !out.empty();
     }
     char name[32];
-    std::snprintf(name, sizeof name, "level%02d.bin", level);
+    // (levelNN.gp: the levelNN.bin of 0.9.2 and before may hold a level mod's gameplay file instead of the disc's, made the first
+    // time the mod's level was played; not read any more)
+    std::snprintf(name, sizeof name, "level%02d.gp", level);
     const fs::path path = dir() / "leveldata" / name;
     if (std::ifstream in(path, std::ios::binary); in) out.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    if (out.size() < 0xa0 && disc_level_redirected(level) >= 0) {  // (the level's files are a level mod's now: pool_leveldata_keep comes before)
+        std::fprintf(stderr, "[pool] level %d's level data was not made before a level mod took its files' place: none for now\n", level);
+        out.clear();
+        return false;
+    }
     if (out.size() < 0xa0) {  // (not made yet: from the disc, the gameplay file of the disc's region)
         out.clear();
         std::vector<std::byte> wad;
@@ -624,6 +631,13 @@ bool pool_leveldata(int level, std::vector<uint8_t>& out) {
     if (out.size() < 0xa0) out.clear();
     cache[level] = out;
     return !out.empty();
+}
+
+// orig: (host) see pool.h
+void pool_leveldata_keep(int level) {
+    if (level < 0 || level >= 19 || disc_level_redirected(level) >= 0) return;
+    std::vector<uint8_t> g;
+    pool_leveldata(level, g);
 }
 
 // orig: (host) see pool.h

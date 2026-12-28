@@ -48,7 +48,7 @@ compiles one of them. `src/game/` and `runtime/` call the interface and stay sta
 | Backtraces (`EE_BT`) | `engine/src/rac/ps2/ee_memory.cpp` | glibc's `backtrace` | the return addresses (`CaptureStackBackTrace`), for `addr2line` |
 | The console and the timer at start (`process_begin` / `process_end`) | `src/host/orig_main.cpp`'s `main` | nothing | the console's QuickEdit mode off (a click in the console window paused the game) and `timeBeginPeriod(1)` (a sleep wakes up within ~1 ms, not 15.6 ms), both put back at the exit |
 | Thread priority | `src/host/host_priority_{posix,win32}.cpp` | rtkit over D-Bus | `SetThreadPriority` |
-| The disc image's link | the setup, `engine/src/rac/ps2/forms/disc/rac1/disc.cpp` (`RAC1_READ_ISO=1`) | a symbolic link | a link if allowed, else the path in `assets/iso/disc-path.txt` |
+| The disc image's link | the setup, `engine/src/rac/ps2/forms/disc/rac1/disc.cpp` (`RAC1_READ_ISO=1`) | a symbolic link (on an exFAT or FAT32 drive as on Windows) | a link if allowed, else the path in `assets/iso/disc-path.txt` |
 | The disc's extraction | `tools/disc_extract.py` (the setup) | plain files | plain files (no links); a path past 240 characters with the `\\?\` prefix |
 | The data discs (`--data-iso`) | `tools/setup.py`, `assets/data-discs.txt` | plain files, as the disc's | plain files, as the disc's; `setup.cmd` passes `--data-iso` on (a disc image dropped on it is the game's disc) |
 
@@ -95,17 +95,14 @@ cmake -S . -B build-win -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/clang-x86_64-w64
 cmake --build build-win -j 4
 ```
 
-(`cmake/toolchains/mingw-w64-x86_64.cmake` does the same with GCC.) This needs the generated
-sources, which `./setup.sh` makes on Linux: they are the same on Windows.
+(`cmake/toolchains/mingw-w64-x86_64.cmake` does the same with GCC.)
 
 ## Verification
 
 - **Build:** a CI workflow (`.github/workflows/build.yml`) builds on Linux, on a Windows runner
   (MSYS2, clang) and cross-compiled from Linux, and on a Linux ARM64 runner (not blocking yet: the ARM64
-  port is in progress, #78). A public CI has no disc, so it cannot generate the
-  game's code: it builds with `-DRAC1_NO_GENERATED=ON`, which compiles everything else (the
-  hardware layer, the formats, the platform layer, the setup mode, the debug menu, the host, the
-  game's hand-written code) and links nothing.
+  port is in progress, #78). CI links the executable without disc data. The default
+  `-DRAC1_NO_GENERATED=ON` checks the sources for disc-generated code.
 - **Behaviour:** the headless reference runs on Windows (`RAC1_HEADLESS`) should give the same
   image hashes as on Linux, and the oracle checks must pass. These need the player's own disc, so
   they run on a developer's machine, not in public CI. An image can differ for a reason other than

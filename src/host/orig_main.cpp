@@ -41,6 +41,7 @@
 // RAC1_UNLOCK_PLANETS=<l>,.. (testing: planets the ship can fly to); RAC1_HERO_AT=<class>@<frame>[,dx,dy,dz[,yaw]] (testing: the hero put next to the first moby of that class by the game's placement 0x216f90; 834 = Veldin's ship;
 //   class -1: at x,y,z itself)
 //   RAC1_VIEW_AT=ex,ey,ez,ax,ay,az (testing: the host view fixed at that eye looking at that point)
+//   RAC1_VIEW_MOBY=<class>@<frame>,<distance>/.. (testing: from that frame the host view on the first live moby of that class)
 //   RAC1_MRP=1 (the Modern Rendering Pipeline for the mobys, the world and the sky: RAC1_MOBY_MRP=1 + RAC1_WORLD_MRP=1; either set
 // explicitly decides for its part)
 #include <game/ovl/mobys_state.h>
@@ -101,6 +102,9 @@
 #include <host/mod_code.h>
 #include <host/edit_mode.h>
 #include <host/host_window.h>
+#include <host/input_wait.h>
+#include <host/start_folder.h>
+#include <rac/crash/crash.h>
 #include <host/host_gpu_watch.h>
 #include <game/enhance/controls.h>
 #include <game/enhance/graphics.h>
@@ -141,7 +145,9 @@
 #include <game/render/mrp_scene.h>
 #include <game/render/mrp_lighting.h>
 #include <game/render/mrp_particles.h>
+#include <game/render/mrp_fxaa.h>
 #include <game/render/mrp_reflect.h>
+#include <game/render/mrp_waves.h>
 #include <game/render/mrp_rt.h>
 #include <game/render/mrp_moby_renderer.h>
 #include <game/render/mrp_shadows.h>
@@ -180,6 +186,7 @@ bool graphics_d3d12_chosen();   // (src/game/enhance/graphics.cpp)
 }
 #endif
 #include <runtime/vk/vk_shaders.h>
+#include <rac/crash/vulkan.h>
 #include <runtime/iop/snd989_iop.h>
 #include <game/enhance/voice_language.h>
 #include <runtime/iop/snd989_stream.h>
@@ -200,6 +207,7 @@ bool graphics_d3d12_chosen();   // (src/game/enhance/graphics.cpp)
 #include "host_priority.h"
 #include <host/menu_pointer.h>
 #include <rac/ui/cursor.h>
+#include <rac/ui/focus.h>
 #include "host_input.h"
 #include "sample_prof.h"
 #include "profiler/host_profiler.h"
@@ -208,7 +216,7 @@ bool graphics_d3d12_chosen();   // (src/game/enhance/graphics.cpp)
 #include "sim_script.h"
 #include "update_check.h"
 #include "progress.h"
-#include "vk_safety.h"
+#include <rac/safe_start/ask_glfw.h>
 #include <platform/gpu_select.h>
 #include <_devtools/item_give_quiet.h>  // (header only: also without the dev tools)
 #ifdef RAC1_DEVTOOLS
@@ -252,11 +260,14 @@ bool exit_menu_take();  // exit_menu.cpp: the main menu's Exit confirmed (once)
 void audio_out_set_channels(int channels);
 void audio_out_set_hp(bool hp);
 void audio_out_set_alone(bool ok);
+void audio_out_set_slowed(bool on);
+void audio_out_vsync_unheard();
+void audio_out_watch();
 uint64_t audio_out_alone_total();
 void audio_out_step(bool in_step);
 namespace rac1 {
 void gs_texture_cache_clear();  // runtime/gs/gs_renderer.cpp (its header clashes with gs_emu.h)
-void world_cull_check_report();  // src/game/ovl/world_cull_fast.cpp (testing: RAC1_WORLD_CULL_FAST=2's counts)
+void hand_check_report();  // src/game/ovl/hand_check.cpp (testing: RAC1_PERF_MOBY_DRAW=2's counts)
 }
 void audio_out_stop();
 
@@ -272,13 +283,15 @@ bool g_debug_tools = false;   // the debug tools asked for
 bool g_test_switches = false; // the RAC1_* testing variables and --level honoured (headless, the debug tools, or RAC1_TESTING=1)
 constexpr const char* PLAYER_ENV[] = {
     "RAC1_DEBUG_TOOLS", "RAC1_HEADLESS", "RAC1_ISO", "RAC1_MEMCARD_DIR", "RAC1_SAVES_DIR", "RAC1_SAVE_FORMAT", "RAC1_ADVANCED_FILE", "RAC1_GRAPHICS_FILE", "RAC1_CONTROLS_FILE",
-    "RAC1_RENDERER", "RAC1_GPU", "RAC1_RELAUNCHED", "RAC1_WINDOW", "RAC1_FULLSCREEN", "RAC1_VSYNC", "RAC1_FPS_CAP", "RAC1_NO_AUDIO", "RAC1_AUDIO_DEVICE",
+    "RAC1_RENDERER", "RAC1_GPU", "RAC1_RELAUNCHED", "RAC1_WINDOW", "RAC1_FULLSCREEN", "RAC1_VSYNC", "RAC1_FPS_CAP", "RAC1_FRAME_QUEUE", "RAC1_LATENCY", "RAC1_NO_AUDIO", "RAC1_AUDIO_DEVICE",
     "RAC1_AUDIO_PERIOD_MS", "RAC1_AUDIO_PERIODS", "RAC1_MOVIE_VOLUME", "RAC1_PRIORITY", "RAC1_IOP_MIRROR",
     "RAC1_DUALSENSE_BT",  // (0: Windows, a Bluetooth DualSense left to DirectInput: docs/input.md)
     "RAC1_PROGRESS",  // (where progress.json goes for the launcher, or 0: docs/launcher.md)
     "RAC1_HD_TEXT",  // (0 keeps the disc sheets and the original Options masks)
     "RAC1_MODS", "RAC1_MODS_FILE",  // (0: every mod off; the Mods menu's choices file: docs/mods.md)
     "RAC1_PYTHON",  // (set by tools/setup.py for the setup mode: the Python it runs the overlay matcher with)
+    "RAC1_CRASH_MESSAGE", "RAC1_CRASH_DIR", "RAC1_CRASH_TEST", "RAC1_CRASH_FILE", "RAC1_CRASH_SHOWN",  // (the crash reports: host_window.h; the last two are their own)
+    "RAC1_SAFE_MODE",  // (0, 1 or ask: the question at the start after a crash, docs/vulkan.md)
     "RAC1_ASSETS",  // (the game's data elsewhere: src/io/asset_paths.h, docs/setup.md)
 };
 
@@ -380,6 +393,25 @@ void mirror_test_vsync(const int16_t* movie, int movie_frames, float gl, float g
     }
 }
 
+// orig: (host) Options > Display > Game Speed over x1.00: the game's speed (1: none) in the host frame being run. Set by the main
+// loop between two host frames, the game thread joined; read by vsync_passed on the game's thread
+double g_fast_speed = 1.0;
+
+// orig: (host) with the game at `g_fast_speed`, whether this vsync makes no sound of its own: as many as leave 60 a second. Its
+// commands stay in the mirror's record and go with the next vsync's, so the music, the voices and the effects are heard at their own
+// pitch and tempo, each started at the game's moment (the slower speeds' reverse: audio_out_set_slowed)
+bool vsync_unheard() {
+    static double owed = 0.0;
+    if (g_fast_speed <= 1.0) {
+        owed = 0.0;
+        return false;
+    }
+    owed += 1.0 - 1.0 / g_fast_speed;
+    if (owed < 1.0) return false;
+    owed -= 1.0;
+    return true;
+}
+
 void vsync_passed() {
     ++g_vsyncs;
     ee_t1_vsync();
@@ -444,8 +476,10 @@ void vsync_passed() {
         mirror_test_vsync(movie, movie_frames, movie_gl, movie_gr, pcm);
         return;
     }
-    if (snd989_mirror_enabled()) snd989_mirror_vsync(movie, movie_frames, movie_gl, movie_gr, pcm);
-    else audio_out_push(pcm, multi_ch == dev_ch ? mp : nullptr, 800, multi_ch, fp, multi_ch == dev_ch ? fmp : nullptr);
+    if (snd989_mirror_enabled()) {
+        if (vsync_unheard() && movie_frames == 0) audio_out_vsync_unheard();
+        else snd989_mirror_vsync(movie, movie_frames, movie_gl, movie_gr, pcm);
+    } else audio_out_push(pcm, multi_ch == dev_ch ? mp : nullptr, 800, multi_ch, fp, multi_ch == dev_ch ? fmp : nullptr);
 }
 
 // The chain a blocking loop sent at its last Kicked vsync (the screen fade's frames: the kick 0x2a08c8 at the wait,
@@ -851,6 +885,8 @@ struct HostPresents {
     bool have_last = false, reported = false;
     std::vector<double> gaps, waits;
     double ema_ms = 1000.0 / 60.0;
+    rac1::InputWait input_wait{"RAC1_"};  // (the wait for the display before the pad is read: input_wait.h)
+    double read_at = 0.0;                 // when the pad of the picture drawn last was read (its clock)
     void restart() {
         t0 = clk::now();
         gaps.clear();
@@ -858,9 +894,11 @@ struct HostPresents {
         reported = false;
     }
     void swap(GLFWwindow* w) {
+        input_wait.before_present(read_at);
         const auto a = clk::now();
         if (rac1::vk::is_active()) rac1::vk::end_frame();  // (the Vulkan renderer: its present)
         else glfwSwapBuffers(w);
+        input_wait.after_present();
         const auto b = clk::now();
         if (have_last) ema_ms = ema_ms * 0.9 + std::chrono::duration<double, std::milli>(b - last).count() * 0.1;
         const double since = std::chrono::duration<double>(b - t0).count();
@@ -1606,6 +1644,22 @@ struct ScenePicture {
             match_id = 0;
         }
     }
+    // a whole picture of the window's size over the frame being drawn (a private Vendor's background: the world's, just drawn)
+    static void put_whole(FrozenFrame& f) {
+        if (rac1::vk::is_active()) {
+            int win[4] = {0, 0, 0, 0};
+            rac1::vk::get_viewport(win);
+            rac1::vk::blit_image(f.vk_tex, 0, 0, f.w, f.h, rac1::vk::active_color_image(), 0, 0, f.w, f.h, VK_FILTER_NEAREST,
+                                 VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            rac1::vk::set_viewport(win[0], win[1], win[2], win[3]);
+            return;
+        }
+        GLint screen = 0;
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &screen);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, f.fbo);
+        glBlitFramebuffer(0, 0, f.w, f.h, 0, 0, f.w, f.h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(screen));
+    }
     // the replica's frame after the game put a picture back (gs_draw's Viewport::screen_picture)
     void draw(const rac1::gs::TexImage& img, const rac1::gs::Viewport& vp) {
         const bool same_view = view[0] == vp.x && view[1] == vp.y && view[2] == vp.w && view[3] == vp.h;
@@ -1648,6 +1702,7 @@ struct ScenePicture {
     }
 };
 ScenePicture g_scene_pic;
+FrozenFrame* g_room_vendor_bg = nullptr;  // (a player's own Vendor online: the world's picture behind it)
 // the game mode (0x15f5c4) when the last game update began: the mode whose code built the frame's packets
 int32_t g_mode_at_update = 0;
 
@@ -2207,6 +2262,7 @@ void host_input_poll(GLFWwindow* win, bool cursor_free, bool rebinding) {
     rac1::menu_pointer::pointer().set_enabled(g_bindings.menu_mouse);  // (the window's one mouse: player 1's option)
     const bool menu = rac1::menu_pointer::open() && !cursor_free;
     if (menu && !g_menu_was) g_menu_resume = g_cursor_captured;
+    [[maybe_unused]] const bool captured_was = g_cursor_captured;
     if (g_cursor_captured && (!focused || cursor_free || menu || !g_bindings.mouse_look)) cursor_capture(win, false);
     g_menu_mouse = menu && !rebinding;
     {  // the menus' pointer
@@ -2218,13 +2274,38 @@ void host_input_poll(GLFWwindow* win, bool cursor_free, bool rebinding) {
             glfwGetWindowSize(win, &ww, &wh);
             glfwGetCursorPos(win, &x, &y);
             p.set_mapping(rac1::menu_pointer::mapping(static_cast<float>(ww), static_cast<float>(wh)));
-            p.sample(x, y, glfwGetMouseButton(win, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS, glfwGetMouseButton(win, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS,
+            bool left = glfwGetMouseButton(win, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+            if (ww > 0 && wh > 0 && focused && rac1::mp::page_mouse(static_cast<float>(x) / ww, static_cast<float>(y) / wh, left)) left = false;  // (another player's screen, over the menu)
+#endif
+            p.sample(x, y, left, glfwGetMouseButton(win, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS,
                      focused && !rebinding && x >= 0.0 && y >= 0.0 && x < ww && y < wh);
             menu_cursor(win, !focused ? -1 : !p.cursor_shown() ? -2 : rac1::menu_pointer::over_item() ? 1 : 0);
         } else {
             menu_cursor(win, -1);
         }
     }
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+    {  // the chat's Multiplayer panel in the play: the mouse free on it, then the game's again if it was
+        static bool quick_was = false, resume = false;
+        const bool quick = rac1::mp::page_quick_mouse();
+        if (quick && !quick_was) resume = captured_was;
+        if (quick && !rebinding && focused) {
+            int ww = 0, wh = 0;
+            double x = 0.0, y = 0.0;
+            glfwGetWindowSize(win, &ww, &wh);
+            glfwGetCursorPos(win, &x, &y);
+            if (ww > 0 && wh > 0)
+                rac1::mp::page_mouse(static_cast<float>(x) / static_cast<float>(ww), static_cast<float>(y) / static_cast<float>(wh),
+                                     glfwGetMouseButton(win, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS);
+        }
+        if (!quick && quick_was && resume && focused && !menu && !cursor_free && g_bindings.mouse_look && mouse_bound) {
+            cursor_capture(win, true);
+            g_capture_click_held = glfwGetMouseButton(win, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
+        }
+        quick_was = quick;
+    }
+#endif
     if (g_menu_was && !menu && !cursor_free) {  // (the menu left: the mouse the game's again, if it was or if it was used there)
         if ((g_menu_resume || rac1::menu_pointer::pointer().used()) && focused && g_bindings.mouse_look && mouse_bound) {
             cursor_capture(win, true);
@@ -3229,6 +3310,59 @@ void check_mrp_assets(bool moby, bool world) {
                  missing, want.size(), first.c_str(), setup);
 }
 
+
+// orig: (host) Options > Display > Game Speed (as R&C 2's, and faster): the game's speed for the next host frame, 0.5 .. 1.2. In
+// play only (game mode 0): the menus, the vendor, the cutscenes, the movies, the landing, the title, the loads and the game's
+// own waits (a fade, a dialogue's blocking loop) at full speed. Never while a multiplayer lobby or game is on: the machines
+// keep one pace. Called between two host frames, the game thread joined.
+// RAC1_SPEED_LOG=1 (testing): each change printed
+double game_speed_now(bool exiting, uint64_t turn_frame) {
+    const int pc = rac1::graphics_game_speed();
+    bool on = pc != 100 && !exiting && !boot_active() && !ee_thread_suspended() && lw(OV(0x0015f5c4)) == 0;
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+    on = on && !rac1::mp::session_active();
+#endif
+    static const bool log = std::getenv("RAC1_SPEED_LOG") != nullptr;
+    static int last = 100;
+    const int now = on ? pc : 100;
+    if (log && now != last) std::printf("[speed] frame %llu: %d %%\n", static_cast<unsigned long long>(turn_frame), now);
+    last = now;
+    return static_cast<double>(now) / 100.0;
+}
+
+// orig: (host) Options > Display > Pause on Focus Loss: true while the game is to be held because the window (`win`; none in a
+// headless run) does not have the focus. Once a turn of the main loop, `turn_frame` its frame number. Never while a multiplayer
+// lobby or game is on: the other machines would wait for this one.
+// RAC1_TEST_UNFOCUSED=<frame>,<turns> (testing): from that frame, that many turns of the loop without the focus
+bool focus_paused(GLFWwindow* win, uint64_t turn_frame) {
+    static uint64_t test_at = 0, test_turns = 0;
+    static const bool test = [] {
+        const char* const e = std::getenv("RAC1_TEST_UNFOCUSED");
+        unsigned long long at = 0, turns = 0;
+        if (e == nullptr || std::sscanf(e, "%llu,%llu", &at, &turns) != 2) return false;
+        test_at = at;
+        test_turns = turns;
+        return true;
+    }();
+    bool focused = win == nullptr || glfwGetWindowAttrib(win, GLFW_FOCUSED) != 0;
+    if (test && test_turns != 0 && turn_frame >= test_at) {
+        --test_turns;
+        focused = false;
+    }
+    bool on = rac1::graphics_focus_pause();
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+    on = on && !rac1::mp::session_active();
+#endif
+    static rac::ui::FocusHold hold;  // (held only once the window has had the focus: rac/ui/focus.h)
+    const bool held = hold.step(on, focused);
+    if (hold.changed()) {
+        if (held) std::printf("[host] frame %llu: the window lost the focus, the game held (Pause on Focus Loss)\n", static_cast<unsigned long long>(turn_frame));
+        else std::printf("[host] frame %llu: the game goes on after %llu turns (Pause on Focus Loss)\n", static_cast<unsigned long long>(turn_frame),
+                         static_cast<unsigned long long>(hold.turns()));
+        std::fflush(stdout);
+    }
+    return held;
+}
 }  // namespace
 
 namespace rac1 {
@@ -3242,7 +3376,18 @@ static int g_argc = 0;
 static char** g_argv = nullptr;
 static bool g_restart_after_exit = false;
 
+// The driver stopped the graphics card: nothing more can be drawn. The player is told instead of being left with a frozen picture
+// (not headless: a test's run goes on), and the next start asks whether to use safe mode.
+static bool g_lost_ends = false;
+static void device_lost(const char* where) {
+    if (g_lost_ends) rac::crash::device_lost(where);
+}
+
 int main(int argc, char** argv) {
+    // (a crash: a report in a file and a message, no frozen fullscreen window: host_window.h)
+    bool played = !g_test_switches || g_debug_tools;  // (a player's window: not a test's run, nor a command's below)
+    for (int i = 1; i < argc; ++i) played = played && !rac1::save_cli::is_command(argv[i]) && std::strcmp(argv[i], "--setup") != 0 && std::strcmp(argv[i], "-s") != 0;
+    if (rac1::host_crash_start(played && std::getenv("RAC1_HEADLESS") == nullptr && std::getenv("RAC1_FRAMES") == nullptr)) return 0;
     g_argc = argc;  // (the restart: the game started again with these)
     g_argv = argv;
     // (Windows: the console's QuickEdit off - a click in the console window froze the game - and the timer at 1 ms;
@@ -3250,8 +3395,6 @@ int main(int argc, char** argv) {
     rac1::platform::process_begin();
     hi::set_game(hi::rac1_controls());
     std::atexit(rac1::platform::process_end);
-    // (a fatal error ends the process at once, its window out of the way: no frozen fullscreen window, host_window.h)
-    rac1::host_fatal_handlers_install();
     for (int i = 1; i < argc; ++i) {
         // the save converter (save_cli.h): run without the game, its status the process's
         if (rac1::save_cli::is_command(argv[i])) {
@@ -3263,6 +3406,9 @@ int main(int argc, char** argv) {
             return rac1::setup::run_setup(argc, argv);
         }
     }
+    // (started from another folder, as a double-click on the program does: its files are found all the same)
+    const bool quiet_start = std::getenv("RAC1_HEADLESS") != nullptr || std::getenv("RAC1_FRAMES") != nullptr;
+    if (played && !quiet_start) rac1::start_in_game_folder();
     rac1::ps2fpu::enter_ee_rounding();  // the EE's float rounding (toward zero) for everything the ports run
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     int level = std::getenv("RAC1_LEVEL") != nullptr ? std::atoi(std::getenv("RAC1_LEVEL")) : 0;  // testing: the level to start on
@@ -3288,18 +3434,23 @@ int main(int argc, char** argv) {
     std::string disc_why;
     const bool have_disc = disc_ready(disc_why);
     if (!have_disc || !std::filesystem::exists(disc_boot_elf_path()) || !disc_has_level(level)) {
-        std::fprintf(stderr, "\nrac1-native: %s\n"
-                             "Run the setup again from the repository's root, with your disc image:\n"
-                             "  ./setup.sh --iso <path-to-your-iso>   (setup.cmd on Windows)\n"
-                             "and start the game from the repository's root.\n\n",
-                     have_disc ? ("the game's data is missing (" + rac1::io::asset_root() + "/).").c_str() : disc_why.c_str());
-        return 1;
+        return rac1::start_failed((have_disc ? "the game's data is missing (" + rac1::io::asset_root() + "/)." : disc_why) +
+#ifdef _WIN32
+                                      "\nRun setup.cmd in the game's folder again, with your disc image, then start the game with play.cmd.",
+#else
+                                      "\nRun the setup again from the repository's root, with your disc image:\n"
+                                      "  ./setup.sh --iso <path-to-your-iso>\nand start the game from the repository's root.",
+#endif
+                                  quiet_start);
     }
     const bool headless = std::getenv("RAC1_HEADLESS") != nullptr;
     // the edit mode (edit_mode.h): --edit [port], the engine's editor's view; off, nothing of it runs
     int edit_port = 0;
     const bool edit = rac1::edit_mode::wanted(argc, argv, edit_port);
     if (edit && !rac1::edit_mode::start(edit_port)) return 1;
+    // (how the player's last run ended, and this one noted from here: the question below. Not the editor's, which ends its game as it likes)
+    const rac::crash::LastRun last_run = played && !quiet_start && !edit ? rac::crash::last_run() : rac::crash::LastRun::kClosed;
+    rac::crash::set(rac::crash::Field::kDisc, disc_boot_elf().c_str());
     // the game's own start (the boot module): by default in a window when no level is
     // asked for; RAC1_BOOT=0 / 1 decides
     bool boot = !headless && !level_asked;
@@ -3335,7 +3486,22 @@ int main(int argc, char** argv) {
     g_view_from_game = true;
     g_legacy_host_writes = false;
 
-    if (!glfwInit()) { std::fprintf(stderr, "rac1-native: GLFW init failed\n"); return 1; }
+    if (!glfwInit()) return rac1::start_failed("GLFW init failed", quiet_start);
+    if (!quiet_start || std::getenv("RAC1_SAFE_MODE") != nullptr) {
+        // the last run crashed: started normally or in safe mode, as the player answers (the engine's docs/crash-reports.md, "The next start")
+#if defined(__APPLE__)
+        constexpr const char* kSafeRenderer = "Metal";
+#else
+        constexpr const char* kSafeRenderer = "OpenGL";
+#endif
+        const rac::safe_start::Answer how = rac::safe_start::start("Ratchet & Clank", kSafeRenderer, last_run, load_controller_db);
+        if (how == rac::safe_start::Answer::kLeft) {  // (the question closed: no game)
+            glfwTerminate();
+            rac1::platform::process_end();
+            std::_Exit(0);
+        }
+        if (how == rac::safe_start::Answer::kSafe) rac1::graphics_set_safe_mode();
+    }
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 6);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
@@ -3399,27 +3565,15 @@ int main(int argc, char** argv) {
     const int env_fps_cap = std::getenv("RAC1_FPS_CAP") != nullptr ? std::atoi(std::getenv("RAC1_FPS_CAP")) : -1;
     GLFWwindow* window = nullptr;
     // Options > Graphics > Renderer (RAC1_RENDERER=vulkan): the Vulkan renderer (docs/vulkan.md), read once, here; OpenGL when
-    // Vulkan cannot start (no driver, no Vulkan 1.3, no device with what it needs, the build without its shaders) or when the
-    // last Vulkan run crashed in its start or lost its GPU (vk_safety.h: chosen by the row only). The reason in the log's
+    // Vulkan cannot start (no driver, no Vulkan 1.3, no device with what it needs, the build without its shaders) and in safe
+    // mode (above). The reason in the log's
     // "[renderer]" line (the launcher shows it) and in the Renderer row
     // (the row never chosen, `renderer auto`, the default: Vulkan in a window, OpenGL headless - the tests' renderer;
-    // RAC1_RENDERER=auto: the same path headless too, safety net included)
-    const char* renderer_env = std::getenv("RAC1_RENDERER");
+    // RAC1_RENDERER=auto: the same path headless too)
     const bool vk_auto = rac1::graphics_display().vulkan_auto;
-    bool want_vk = rac1::graphics_display().vulkan || (vk_auto && !headless);
-    const bool vk_by_row = want_vk && (renderer_env == nullptr || vk_auto);
+    const bool want_vk = rac1::graphics_display().vulkan || (vk_auto && !headless);
     rac1::RendererWhy renderer_why = rac1::RendererWhy::kNone;
     std::string renderer_text;
-    rac1::vk_safety::start(headless);
-    rac1::graphics_set_renderer_chosen_hook(rac1::vk_safety::cleared);
-    if (vk_by_row) {
-        const rac1::vk_safety::Marker m = rac1::vk_safety::found(&renderer_text);
-        if (m != rac1::vk_safety::Marker::kNone) {
-            want_vk = false;
-            renderer_why = m == rac1::vk_safety::Marker::kDeviceLost ? rac1::RendererWhy::kDeviceLost : rac1::RendererWhy::kStartFailed;
-            renderer_text += ". Options > Display > Renderer: choose it again to try it";
-        }
-    }
 #if defined(RAC1_HAVE_D3D12)
     // Options > Display > Renderer: DirectX 12, or RAC1_RENDERER=d3d12 (Windows): the Vulkan renderer's code on Direct3D 12 (the engine's docs/d3d12.md); Vulkan when it cannot start
     rac1::register_d3d12_shaders();  // (always: the Renderer row offers DirectX 12 only when the build has its shaders)
@@ -3429,7 +3583,6 @@ int main(int argc, char** argv) {
         glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
         window = glfwCreateWindow(win_w0, win_h0, "Ratchet & Clank - original runtime", fs_monitor, nullptr);
         const bool vsync0 = !headless && (env_vsync >= 0 ? env_vsync != 0 : rac1::graphics_display().vsync);
-        if (vk_by_row) rac1::vk_safety::starting();
         rac1::vk::set_gpu_choice(rac1::graphics_gpu_name(), rac1::graphics_gpu_uuid());  // (Options > Display > GPU; RAC1_GPU in vk::init)
         bool started = false;
 #if defined(RAC1_HAVE_D3D12)
@@ -3449,14 +3602,14 @@ int main(int argc, char** argv) {
         if (window != nullptr && (started || (rac1::vk::shaders::kAvailable ? rac1::vk::init(window, vsync0, headless)
                                                                              : rac1::vk::init_no_shaders()))) {
             if (!headless && fs_monitor == nullptr) host_window_on_monitor(window, rac1::graphics_display().monitor);
-            if (vk_by_row) rac1::vk::set_device_lost_hook(rac1::vk_safety::device_lost);
+            g_lost_ends = !headless;
+            rac1::vk::set_device_lost_hook(device_lost);
             if (vk_auto) std::printf("[renderer] auto: Vulkan (Options > Display > Renderer to choose)\n");
         } else {
 #if defined(__APPLE__)
             std::fprintf(stderr, "rac1-native: Metal could not start\n");  // (no OpenGL 4.6 on macOS)
             return 1;
 #endif
-            rac1::vk_safety::start_over();  // (vk::init's own checks: they fall back at every start)
             // (vk::InitFailure's kinds are RendererWhy's 1..6, in its order)
             static_assert(static_cast<int>(rac1::vk::InitFailure::kNoShaders) == static_cast<int>(rac1::RendererWhy::kNoShaders) &&
                           static_cast<int>(rac1::vk::InitFailure::kOther) == static_cast<int>(rac1::RendererWhy::kOther), "RendererWhy follows vk::InitFailure");
@@ -3470,15 +3623,32 @@ int main(int argc, char** argv) {
     }
     if (renderer_why != rac1::RendererWhy::kNone)
         std::fprintf(stderr, "[renderer] OpenGL instead of Vulkan: %s\n", renderer_text.empty() ? "Vulkan could not start" : renderer_text.c_str());
+#if !defined(__APPLE__)
+    if (rac1::graphics_safe_mode()) {
+        renderer_why = rac1::RendererWhy::kSafeMode;
+        std::printf("[renderer] OpenGL: safe mode, for this start\n");
+    }
+#endif
     rac1::graphics_set_renderer_running(window != nullptr, renderer_why);
     if (window != nullptr) rac1::graphics_set_gpu_running(rac1::vk::device_name(), true);  // (OpenGL: below, once its context is up)
+    if (window != nullptr) {  // (the crash report's)
+        rac::crash::set(rac::crash::Field::kGpu, rac1::vk::device_name().c_str());
+#if defined(__APPLE__)
+        rac::crash::set(rac::crash::Field::kRenderer, "Metal");
+#else
+        const bool d3d12 = rac1::vk::backend() == rac1::vk::Backend::kD3D12;
+        rac::crash::set(rac::crash::Field::kRenderer, d3d12 ? "Direct3D 12" : "Vulkan");
+        if (!d3d12) rac::crash::set_vulkan_device(rac1::vk::physical_device());
+#endif
+    }
     const bool gl_host = window == nullptr;  // (the OpenGL renderer: the default)
     if (gl_host) {
         window = glfwCreateWindow(win_w0, win_h0, "Ratchet & Clank - original runtime", fs_monitor, nullptr);
-        if (window == nullptr) { std::fprintf(stderr, "rac1-native: no OpenGL 4.6 window\n"); return 1; }
+        if (window == nullptr) return rac1::start_failed("no OpenGL 4.6 window: the graphics card or its driver does not have it. An update of the driver may help.", quiet_start);
         glfwMakeContextCurrent(window);
         if (!headless && fs_monitor == nullptr) host_window_on_monitor(window, rac1::graphics_display().monitor);
     }
+    glfwSetWindowCloseCallback(window, [](GLFWwindow*) { rac::crash::closing(); });  // (Alt+F4, the window's X: an end asked for, said at once)
     if (!headless) rac1::host_window_created(window);  // (not always on top: host_window.h)
     if (!headless) rac1::host_gpu_watch_start();  // (the GPU held by the system, in the log: host_gpu_watch.h)
     if (!headless) host_input_init(window);  // the controls: the controller database, the bindings
@@ -3491,10 +3661,15 @@ int main(int argc, char** argv) {
     if (gl_host) {
         if (headless) glfwSwapInterval(0);
         else host_apply_swap_interval(env_vsync >= 0 ? env_vsync != 0 : rac1::graphics_display().vsync, env_vsync >= 0 ? "start (RAC1_VSYNC)" : "start");
-        if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress))) { std::fprintf(stderr, "rac1-native: GL load failed\n"); return 1; }
-        if (!ShaderManager::get().init()) { std::fprintf(stderr, "rac1-native: shaders failed\n"); return 1; }
+        if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress))) return rac1::start_failed("GL load failed", quiet_start);
+        if (!ShaderManager::get().init()) return rac1::start_failed("shaders failed", quiet_start);
         rac1::gl_draws_init();  // (the driver in the log; the multi-draws' single-draw path, issue #113)
-        if (const GLubyte* gl_name = glGetString(GL_RENDERER); gl_name != nullptr) rac1::graphics_set_gpu_running(reinterpret_cast<const char*>(gl_name), false);
+        if (const GLubyte* gl_name = glGetString(GL_RENDERER); gl_name != nullptr) {
+            rac1::graphics_set_gpu_running(reinterpret_cast<const char*>(gl_name), false);
+            rac::crash::set(rac::crash::Field::kGpu, reinterpret_cast<const char*>(gl_name));
+        }
+        rac::crash::set(rac::crash::Field::kRenderer, "OpenGL");
+        if (const GLubyte* v = glGetString(GL_VERSION); v != nullptr) rac::crash::set(rac::crash::Field::kDriver, reinterpret_cast<const char*>(v));
     }
     sample_prof_start();  // (testing: RAC1_SAMPLE_PROF=<file>, see sample_prof.h)
     g_use_gpu_rendering = true;
@@ -3754,9 +3929,8 @@ int main(int argc, char** argv) {
                 }
                 return true;
             })) {
-            std::fprintf(stderr, "rac1-native: cannot read the level from the disc (%s)\n",
-                         disc_source() == DiscSource::Image ? disc_path().c_str() : disc_files_dir());
-            return 1;
+            return rac1::start_failed(std::string("cannot read the level from the disc (") +
+                                          (disc_source() == DiscSource::Image ? disc_path().c_str() : disc_files_dir()) + ")", quiet_start);
         }
         std::printf("[orig] sound bank %08x\n", lwu(0x0015ed5c));
     }
@@ -3772,8 +3946,7 @@ int main(int argc, char** argv) {
     rac1::gs::set_store_image_hook([](uint32_t bp, uint32_t, uint32_t psm) { rac1::game_thread::on_main([&] { g_scene_pic.store(bp, psm); }); });
     if (boot) {  // the boot module: its own image, the ports relocated onto it
         if (!front_image_load()) {
-            std::fprintf(stderr, "rac1-native: cannot read the boot module from %s\n", disc_boot_elf_path().c_str());
-            return 1;
+            return rac1::start_failed("cannot read the boot module from " + std::string(disc_boot_elf_path()), quiet_start);
         }
         ovl_reloc_set_level(OVL_FRONT);
         coll_state_import();  // (the image's words of the collision's hit and hit list taken into their native state)
@@ -3941,9 +4114,17 @@ int main(int argc, char** argv) {
                     static_cast<unsigned long long>(frame), static_cast<unsigned long long>(run_host_frames), secs, static_cast<double>(frame) / secs,
                     static_cast<double>(run_host_frames) / secs);
     };
+    double display_hz = 0.0, frame_period_ms = 0.0;  // (the display's refresh, looked at now and then; the host frames' slots, 0: none)
     while (running && !glfwWindowShouldClose(window)) {
         ++run_host_frames;
         rac1::prof::frame_mark();  // (the debug menu's profiler: the frame before ends, this one starts)
+        if (!headless) {  // V-Sync on: the display waited for before the events and the pad (input_wait.h). Not with the frame extrapolation: its presents have slots of their own
+            if (run_host_frames % 60 == 1) display_hz = host_refresh_hz(window);
+            const bool vsync = env_vsync >= 0 ? env_vsync != 0 : rac1::graphics_display().vsync;
+            int win_w = 0, win_h = 0;
+            glfwGetFramebufferSize(window, &win_w, &win_h);
+            presents.input_wait.before_input(vsync && !g_frame_extrap, display_hz, frame_period_ms, win_w, win_h);
+        }
         int prof_events = rac1::prof::begin(rac1::prof::kEvents);
         glfwPollEvents();
         {  // the GPU / Renderer rows' Restart now (or the debug menu's): the game closes as by the window's close and starts again
@@ -3958,12 +4139,14 @@ int main(int argc, char** argv) {
                 } else {
                     std::printf("[restart] the game closes to start again\n");
                     g_restart_after_exit = true;
+                    rac::crash::closing();
                     glfwSetWindowShouldClose(window, GLFW_TRUE);
                 }
             }
         }
         if (rac1::exit_menu_take()) {  // the main menu's Exit confirmed: the window closed, as by the system (the loop ends after this frame)
             std::printf("[orig] Exit chosen in the main menu: the window closes\n");
+            rac::crash::closing();
             glfwSetWindowShouldClose(window, GLFW_TRUE);
         }
         if (!headless) {  // Options > Graphics: the window's settings changed there applied now; the window as it is reported
@@ -3999,6 +4182,7 @@ int main(int argc, char** argv) {
                 rac1::graphics_host_window(cw, ch, is_fs);
             }
         }
+        double read_at = 0.0;  // when this host frame's pad was read (InputWait's clock)
         rac1::graphics_frame();
         rac1::update_check::poll();  // (the update check's answer, when it has come: to the main menu's notice)
         if (!headless) {
@@ -4009,6 +4193,7 @@ int main(int argc, char** argv) {
 #if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
             cursor_free = cursor_free || rac1::mp::page_wants_cursor();  // (the Multiplayer / pause / Vendor page: clickable)
 #endif
+            read_at = presents.input_wait.now();
             host_input_poll(window, cursor_free, g_remap.active());
             rac1::host_window_frame(window);  // (GLFW's fullscreen made it topmost again: an ordinary window, host_window.h)
         }
@@ -4023,6 +4208,7 @@ int main(int argc, char** argv) {
         static const int host_delay_ms = std::getenv("RAC1_HOST_DELAY_MS") != nullptr ? std::atoi(std::getenv("RAC1_HOST_DELAY_MS")) : 0;
         if (host_delay_ms > 0) std::this_thread::sleep_for(std::chrono::milliseconds(host_delay_ms));  // (testing: a slow host frame)
         bool iop_alone = true;  // (the IOP's mirror may play alone while the game's thread stalls; not while the host holds the game)
+        double game_speed = 1.0;  // (Game Speed, in a window: game_speed_now)
         bool host_paused = false;  // (the debug menu holds the game: its frames still drawn, the menu over them)
         // (testing) RAC1_REALTIME=1: a headless run steps the game as a window does (60 game frames a second of the wall
         // clock, the stalls not caught up), with RAC1_FPS_CAP its host frames' rate and RAC1_AUDIO_DEVICE=null the sound's queue
@@ -4042,6 +4228,8 @@ int main(int argc, char** argv) {
             if (paused) dt::dev_settings().step_once = false;
 #endif
             iop_alone = !paused && speed == 1.0;
+            game_speed = game_speed_now(exiting, frame);  // (Options > Display: the sound's own pace kept, audio_out_set_slowed)
+            speed *= game_speed;
             host_paused = paused;
             if (paused) {
                 game_time = 0.0;
@@ -4058,7 +4246,10 @@ int main(int argc, char** argv) {
                 // the game never stops for it (a game frame not run would leave the IOP alone again)
                 static uint64_t alone_seen = 0;
                 const uint64_t alone_now = audio_out_alone_total();
-                game_time = std::max(game_time - static_cast<double>(alone_now - alone_seen), std::min(game_time, 1.0));
+                // (slowed by Game Speed the mirror plays alone between the vsyncs by design: nothing to take off; faster, each of the
+                // mirror's frames is that much more than one of the game's)
+                if (game_speed >= 1.0)
+                    game_time = std::max(game_time - static_cast<double>(alone_now - alone_seen) * game_speed, std::min(game_time, 1.0));
                 alone_seen = alone_now;
                 // (the nearest whole number of game frames, the rest carried (-0.5 .. 0.5): host frames of 1/60 s give one
                 // game frame each even when their measured length jitters around it - the floor gave 0 then 2, a frame shown twice)
@@ -4076,7 +4267,16 @@ int main(int argc, char** argv) {
                 game_time = 0.0;
             }
         }
+        if (focus_paused(headless ? nullptr : window, frame)) {  // (Pause on Focus Loss: held, as the debug menu's pause)
+            steps = 0;
+            host_paused = true;
+            iop_alone = false;
+            game_time = 0.0;
+        }
         audio_out_set_alone(iop_alone);
+        audio_out_set_slowed(iop_alone && game_speed < 1.0);
+        g_fast_speed = iop_alone ? game_speed : 1.0;
+        audio_out_watch();  // (the sound back after the device was unplugged, or was not there)
         g_last_steps_ms = 0.0;
         fprof.begin();
         fprof.steps(steps);
@@ -4090,6 +4290,7 @@ int main(int argc, char** argv) {
         // functions then use the state captured at its prepare (render_toggles.h g_draw_from_snapshot). Else (and for the frames not
         // pipelined: a movie, the boot's title, the full-screen menu, the level exit, the testing modes) prepare and draw in a row.
         struct FrameDraw {
+            double read_at = 0.0;  // when the pad of its game frame was read (HostPresents)
             int w = 0, h = 0, vx = 0, vy = 0, vw = 0, vh = 0;
             bool menu_mode = false, title = false, story = false, exiting = false;
             bool split_menu = false;  // (local split screen: a pause menu's frame, drawn for each view: g_split_menu_view)
@@ -4109,7 +4310,7 @@ int main(int argc, char** argv) {
             // a frame of the game a blocking loop renders and shows (EeVsyncFrame::Scene: the Vendor's screens before they
             // store its picture): drawn as a main loop's frame, its picture kept (g_scene_pic); `vendor_pic`: the screens draw over
             // the picture they stored (the GS's type-7 primitive drawn by g_scene_pic, the MRP's mobys left to the GS path)
-            bool scene = false, vendor_pic = false;
+            bool scene = false, vendor_pic = false, room_vendor = false;
             bool prev_chain = false;  // the chain walked is the frame before's (a frame that built none of its own)
             const std::vector<uint8_t>* movie_pic = nullptr;
             bool movie_hold = false;  // (free mode, F7 part 5: a movie that is another player's: this frame is a movie's in every way but the picture, the last world one kept)
@@ -4168,6 +4369,7 @@ int main(int argc, char** argv) {
         if (overlap && !headless && rac1::g_split_views >= 2) rac1::mp::players_pads_presample();
 #endif
         auto game_frames = [&]() {
+            rac::crash::thread_start();  // (a stack overflow of the game thread reported too)
             rac1::snd989_rand_use_game();  // (the game's sound's random numbers: the game's sequence on whatever thread runs it)
             int prof_game = rac1::prof::begin(rac1::prof::kGameFrames);
             for (int k = 0; k < steps && running; ++k) {
@@ -4355,6 +4557,7 @@ int main(int argc, char** argv) {
                     vs0 = g_vsyncs;
                 }
                 ++frame;
+                rac::crash::set_level(boot_active() ? -1 : lw(0x0015ed84));  // (0 at the title too, where no level is up)
                 rac1::progress::frame(lw(0x0015ed84), boot_active(), exiting);  // (the launcher's progress.json)
                 if (std::getenv("RAC1_CARD_LOG") != nullptr) {  // testing: the memory card's machines and screens as they change
                     uint32_t owned = 0;  // the items owned (0x13d4c0, 0x25 bytes) as a bit mask
@@ -4390,6 +4593,10 @@ int main(int argc, char** argv) {
                                 !ee_thread_suspended() ? "resumed: the caller went on, the game frame ended" : ee_thread_frame() == rac1::EeVsyncFrame::Held ? "suspended (held)" : "suspended (kicked)",
                                 lwu(OV(0x0015f3f8)), lw(OV(0x0015f5c4)));
                 was_suspended = ee_thread_suspended();
+    #if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+                rac1::g_session_steps = rac1::mp::net_play_stepping();
+                if (rac1::g_session_steps && !exiting && !ee_thread_suspended()) rac1::session_frame(frame);
+    #endif
                 if (ee_thread_suspended()) break;  // (a blocking loop's frame: shown before the game goes on, ADR 0012)
             }
             rac1::prof::end(prof_game);
@@ -4429,6 +4636,41 @@ int main(int argc, char** argv) {
             const float dist = std::getenv("RAC1_VIEW_DIST") ? std::atof(std::getenv("RAC1_VIEW_DIST")) : 1.3f;
             g_view_debug_eye = hp + (f * std::cos(ang) + side * std::sin(ang)) * dist + glm::vec3(0.0f, 0.0f, 0.15f);
         }
+        if (const char* vm = std::getenv("RAC1_VIEW_MOBY"); vm != nullptr && !exiting && !ee_thread_suspended() && lw(OV(0x0015f5c4)) == 0) {
+            // testing: "<class>@<frame>,<distance>/..": from that frame the host view on the first live moby of the class, wherever it
+            // goes, the hero put beside it every 20 frames (the game draws only what is near its own camera)
+            int cls = -1;
+            unsigned long long from = 0;
+            float dist = 4.0f;
+            for (const char* e = vm; e != nullptr; e = std::strchr(e, '/') != nullptr ? std::strchr(e, '/') + 1 : nullptr) {
+                int c = -1;
+                unsigned long long f = 0;
+                float d = 4.0f;
+                if (std::sscanf(e, "%d@%llu,%f", &c, &f, &d) >= 2 && frame >= f) cls = c, from = f, dist = d;
+            }
+            for (uint32_t m = lwu(OV(0x0015ffd8)); cls >= 0 && m <= lwu(OV(0x0015ffe0)) && lbu(m + 0x20) != 0xff; m += 0x100) {
+                if (lh(m + 0xa6) != cls || static_cast<int8_t>(lbu(m + 0x20)) < 0) continue;
+                const glm::vec3 at(lwc1(m + 0x10), lwc1(m + 0x14), lwc1(m + 0x18));
+                if ((frame - from) % 20 == 0) {
+                    const uint32_t buf = ee_stack_alloc(0x20);
+                    swc1(buf, at.x - 0.8f * dist);
+                    swc1(buf + 4, at.y);
+                    swc1(buf + 8, at.z + 1.0f);
+                    swc1(buf + 0xc, 0.0f);
+                    sw(buf + 0x10, 0);
+                    sw(buf + 0x14, 0);
+                    swc1(buf + 0x18, 0.0f);
+                    sw(buf + 0x1c, 0);
+                    rac1::hero_place(buf, buf + 0x10, -1, 1);
+                    ee_stack_free(0x20);
+                }
+                if (frame == from) std::printf("[view-moby] class %d at %.1f %.1f %.1f, frame %llu\n", cls, at.x, at.y, at.z, from);
+                g_view_debug = true;
+                g_view_debug_at = at + glm::vec3(0.0f, 0.0f, 0.12f * dist);
+                g_view_debug_eye = at + glm::vec3(0.55f, -0.75f, 0.45f) * dist;
+                break;
+            }
+        }
         if (const char* va = std::getenv("RAC1_VIEW_AT")) {  // testing: a fixed host view "ex,ey,ez,ax,ay,az" (eye, target)
             float e[6] = {};
             if (std::sscanf(va, "%f,%f,%f,%f,%f,%f", &e[0], &e[1], &e[2], &e[3], &e[4], &e[5]) == 6) {
@@ -4448,12 +4690,13 @@ int main(int argc, char** argv) {
             // testing: RAC1_SESSION_TWIN (the open engine's twin run: game/enhance/twin.h)
             if (!exiting && !ee_thread_suspended()) {
                 rac1::twin_frame(frame);
-                rac1::session_frame(frame);  // (a session's unloads and tests: nothing unless a session's memory is on)
+                if (!rac1::g_session_steps) rac1::session_frame(frame);  // (a session's unloads and tests: nothing unless a session's memory is on)
                 rac1::world_probe_frame(frame);  // (testing: RAC1_COLL_PROBE, the collision probed on a grid)
                 rac1::lvd::registry_verify_frame(frame);  // (debugging: RAC1_LD_VERIFY, the native level registries against the EE tables)
             }
         };
         auto prepare = [&](FrameDraw& fd, bool snapshot) {
+            fd.read_at = read_at;
             RAC1_PROF_ZONE(kPrepare);
             {  // a level change: the textures decoded for the old level forgotten (the chain's walk and the drawing idle here)
                 static int32_t s_cache_level = INT32_MIN;
@@ -4511,8 +4754,12 @@ int main(int argc, char** argv) {
             render_view_rect(fd.w, fd.h, fd.vx, fd.vy, fd.vw, fd.vh);
             if (fd.w > 0 && fd.h > 0) {  // (the menus' mouse: where the frame is in the window)
                 const float iw = 1.0f / static_cast<float>(fd.w), ih = 1.0f / static_cast<float>(fd.h);
-                rac1::menu_pointer::view(static_cast<float>(fd.vx) * iw, static_cast<float>(fd.vy) * ih, static_cast<float>(fd.vw) * iw,
-                                         static_cast<float>(fd.vh) * ih, 1.0f / g_view_widen, static_cast<float>(lw(0x0013e504)));
+                float at[4] = {static_cast<float>(fd.vx) * iw, static_cast<float>(fd.vy) * ih, static_cast<float>(fd.vw) * iw, static_cast<float>(fd.vh) * ih};
+                float xscale = 1.0f / g_view_widen;
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+                rac1::mp::page_place(at, xscale);  // (beside the players' tiles)
+#endif
+                rac1::menu_pointer::view(at[0], at[1], at[2], at[3], xscale, static_cast<float>(lw(0x0013e504)));
             }
             render_view_projection(fd.w, fd.h);  // the debug menu's fov / widescreen on the game's projection
             // the full-screen menu (mode 3) draws no world: its background is the frame captured
@@ -4522,7 +4769,7 @@ int main(int argc, char** argv) {
             // in is the gameplay frame's chain: drawn as one, not as a menu frame - that was a frame of partial pictures)
             fd.menu_mode = lw(OV(0x0015f5c4)) == 3 && g_mode_at_update == 3;
 #if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
-            fd.menu_mode = fd.menu_mode || rac1::mp::room_menu_in();  // (its closing frame too: its memory has no world's chain)
+            fd.menu_mode = fd.menu_mode || (rac1::mp::room_menu_in() && !rac1::mp::room_vendor_in());  // (its closing frame too: its memory has no world's chain)
 #endif
             fd.movie_pic = movie_hw_shown(fd.mw, fd.mh);
             // (free mode, F7 part 5, docs/multiplayer-modes.md 15.17: a movie that belongs to another player of the room is not shown
@@ -4547,6 +4794,10 @@ int main(int argc, char** argv) {
             fd.fade_held = fd.fade && ee_thread_frame() == rac1::EeVsyncFrame::Held;
             // (the credits' slides too: the whole picture sent into the frame each frame, 0x1fc558; from their first own frame on)
             fd.vendor_pic = !fd.title && !fd.scene && (vendor_picture_frame() || (credits_picture_frame() && g_mode_at_update == 7));
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+            fd.room_vendor = rac1::mp::room_vendor_in();
+            fd.vendor_pic = fd.vendor_pic || fd.room_vendor;
+#endif
             const bool fade = fd.fade;
             const bool menu_mode = fd.menu_mode, title = fd.title;
             const std::vector<uint8_t>* movie_pic = fd.movie_pic;
@@ -4820,6 +5071,11 @@ int main(int argc, char** argv) {
             // the mobys the game draws into a render target (the menus' item models, 0x24ff08): the MRP draws them into it
             if (mrp_moby_active()) fd.gv.host_3d = [](const rac1::gs::Primitive& p, int tw, int th, bool) { mrp_moby_draw_target(p.fx_id, p.st.xyoffset, p.st.zbuf, tw, th); };
             if (fd.vendor_pic) fd.gv.screen_picture = [](const rac1::gs::TexImage& img, const rac1::gs::Viewport& vp) { g_scene_pic.draw(img, vp); };  // (the fade's black sprite over the render buffer, not shown)
+            // (a player's own Vendor online: the world's picture of this host frame behind, not one the game stored)
+            if (fd.room_vendor && last_shown.valid() && last_shown.w == w && last_shown.h == h) {
+                g_room_vendor_bg = &last_shown;
+                fd.gv.screen_picture = [](const rac1::gs::TexImage&, const rac1::gs::Viewport&) { ScenePicture::put_whole(*g_room_vendor_bg); };
+            }
             // the game's projected 3D over the window (its projection widened), but in the menu:
             // there the game draws with the menu's own 4:3 view (0x276368)
             // (with the MRP world the 3D is drawn wider than the game projected its own 3D during the update - the 4:3
@@ -5049,6 +5305,7 @@ int main(int argc, char** argv) {
             }
         };
         auto draw = [&](FrameDraw& fd) {
+            presents.read_at = fd.read_at;
             RAC1_PROF_ZONE(kDraw);
             w = fd.w;
             h = fd.h;
@@ -5141,6 +5398,7 @@ int main(int argc, char** argv) {
                         RAC1_PROF_ZONE(kMobyLists);
                         if (mrp_moby_active()) mrp_moby_prepare(&fd.gv);  // (the modern lighting: the mobys cast too)
                     }
+                    mrp_waves_frame(fd.frame);  // (Reactive Water: nothing unless asked)
                     mrp_lighting_shadow_pass();
                     {
                         RAC1_PROF_ZONE(kWorld);
@@ -5286,6 +5544,10 @@ int main(int argc, char** argv) {
                     mrp_fx_draw_surfaces(cf, w, h, &sv, pre_moby);
                 }
                 if (world_3d && g_ambient_particles > 0) mrp_particles_draw(fd.frame);  // (our ambient particles: nothing unless asked)
+                if (world_3d && rac1::graphics_fxaa()) {  // (Options > Display > Anti-Aliasing: on the 3D's own pixels, before the effects and the 2D)
+                    RAC1_PROF_ZONE(kFxaa);
+                    mrp_fxaa_pass(g_scaled_scene.on ? g_scaled_scene.scaled(gv) : gv);
+                }
                 if (g_scaled_scene.on) {  // the scaled 3D on the window; the effects and the 2D drawn over it at the window's resolution
                     RAC1_PROF_ZONE(kScaleResolve);
                     g_scaled_scene.end(w, h);
@@ -5383,6 +5645,9 @@ int main(int argc, char** argv) {
                 bool lazy = lazy_on && rac1::vk::is_active() && last_shown.valid() && last_shown.w == w && last_shown.h == h;
 #ifdef RAC1_DEVTOOLS
                 lazy = lazy && !(menu_imgui && dt::dev_menu_drawing());  // (drawn over the frame after this point)
+#ifdef RAC1_NET_LOBBY
+                lazy = lazy && !rac1::mp::screens_beside();  // (put in a part of the window after this point)
+#endif
 #endif
                 if (lazy) {
                     g_lazy_shown.pending = true;
@@ -5489,6 +5754,7 @@ int main(int argc, char** argv) {
 #ifdef RAC1_DEVTOOLS
             if (!headless && dt::dev_settings().speed != 1.0f) extrap_k = 1;
 #endif
+            if (game_speed != 1.0) extrap_k = 1;
         }
         {  // (Vulkan: the frames' GPU times and, in a window, the present feedback while extrapolating; FIFO when asked)
             static bool timing = false;
@@ -5703,7 +5969,6 @@ int main(int argc, char** argv) {
                 rac1::vk::take_present_times(shown);
                 X.shown(shown);
             }
-            if (rac1::vk::is_active()) rac1::vk_safety::frame_shown();
             X.report(false);
         };
         // the pipelined frame of the last host frame: drawn now, after this host frame's game frames (its scene built meanwhile)
@@ -6138,10 +6403,12 @@ int main(int argc, char** argv) {
             // that ran no game frame"), and without a slot the presents came at the end of each frame's variable work (the
             // jitter HostPacer removes: 3 or 5 refreshes of a 240 Hz display for one game frame)
             static const bool pace_game = std::getenv("RAC1_PACE_GAME") == nullptr || std::atoi(std::getenv("RAC1_PACE_GAME")) != 0;
-            if (pace_game && !game_held && speed >= 1.0) pace_hz = cap > 0 ? std::min(pace_hz, 60.0 * speed) : 60.0 * speed;
+            // (with Game Speed: at its rate, one host frame a game frame, evenly spaced; faster than the cap, some host frames run two)
+            if (pace_game && !game_held && speed >= 1.0) pace_hz = cap > 0 ? std::min(pace_hz, 60.0 * speed * game_speed) : 60.0 * speed * game_speed;
             static const bool wayland = glfwGetPlatform() == GLFW_PLATFORM_WAYLAND;
             if (pace_hz <= 0.0 && vsync && wayland) pace_hz = host_refresh_hz(window);  // (no swap interval there: the display's rate; the game held, cap Unlimited)
         }
+        frame_period_ms = pace_hz > 0.0 ? 1000.0 / pace_hz : 0.0;
         {
             RAC1_PROF_ZONE(kPacing);
             // (a headless run paced only when RAC1_FPS_CAP asks: testing the audio at 60 fps; RAC1_REALTIME with RAC1_FPS_CAP=0: as a window with the cap Unlimited)
@@ -6151,7 +6418,6 @@ int main(int argc, char** argv) {
             RAC1_PROF_ZONE(kPresent);
             presents.swap(window);
         }
-        if (rac1::vk::is_active()) rac1::vk_safety::frame_shown();  // (the start marker gone after 600: vk_safety.h)
         fprof.mark(8);
         fprof.end_frame();
         if (!headless && pacer.legacy) {
@@ -6167,11 +6433,11 @@ int main(int argc, char** argv) {
             }
         }
     }
+    rac::crash::closing();
     pace_report();
     rac1::host_gpu_watch_stop();
     g_extrap.report(true);
     sample_prof_stop();
-    rac1::vk_safety::start_over();  // (closed normally: not a crash of the start)
     rac1::prof::shutdown();
     fprof.report();
     if (fprof.on && !pacer.legacy)
@@ -6207,7 +6473,7 @@ int main(int argc, char** argv) {
     if (rac1::vuprof::enabled()) rac1::vuprof::report();  // (testing: RAC1_VU_PROF)
     rac1::vu0::fallback_report();  // (testing: RAC1_VU_FALLBACK)
     rac1::vu1::fallback_report();
-    rac1::world_cull_check_report();  // (testing: RAC1_WORLD_CULL_FAST=2)
+    rac1::hand_check_report();  // (testing: RAC1_PERF_MOBY_DRAW=2)
     rac1::lvd::registry_verify_end();  // (testing: RAC1_LD_VERIFY)
     rac1::lvd::read_report();  // (testing: printed when RAC1_LD_READ is set or with RAC1_LD_READ_CHECK: the misses)
     rac1::sound_state_report();  // (testing: printed with RAC1_SOUND_STATE=native)

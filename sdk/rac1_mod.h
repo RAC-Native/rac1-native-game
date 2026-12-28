@@ -59,15 +59,37 @@ extern "C" {
    as at its first entry (section_reset; level.txt's `fresh`); 18: Giant Clank's energy (hero_energy); 19: the mod's other music
    (music_track, music_track_now; level.txt's music_track lines); 20: typed reads and writes of what plugins read through
    api->ram (a moby's fields and its class's values, the hero's state and item, the items owned, the game's texts and
-   language, the level's grind rails and paths: moby_pos .. level_path; rac-engine docs/modding.md, section 13) (docs/sdk.md
+   language, the level's grind rails and paths: moby_pos .. level_path; rac-engine docs/modding.md, section 13); 21: the plugin's own variables given to
+   a machine that joins a session over the network (sync_declare) (docs/sdk.md
    lists what each version added). */
-#define RAC1_MOD_ABI 20
+#define RAC1_MOD_ABI 21
 
 #if defined(_WIN32)
 #define RAC1_MOD_EXPORT __declspec(dllexport)
 #else
 #define RAC1_MOD_EXPORT __attribute__((visibility("default")))
 #endif
+
+/* (ABI 21) sync_declare: a piece of the plugin's own variables. The bytes go over as they lie in memory: plain numbers and
+   arrays of them, no pointers (a pointer means nothing on another machine: keep an index) */
+typedef struct rac1_sync_block {
+    const char* name;  /* at most 31 letters, one of its own */
+    void* data;        /* there for the plugin's whole life */
+    uint32_t size;
+} rac1_sync_block;
+typedef struct rac1_sync {
+    uint32_t size;     /* the caller's sizeof (set it) */
+    uint32_t version;  /* yours: another number when what the bytes mean changes */
+    const rac1_sync_block* blocks;
+    int32_t count;     /* 1 .. 32 */
+    void* user;        /* given back to the two callbacks */
+    /* what you make from the level (a grid, a table: too large to declare, the same on every machine) is ready: 1 yes, 0 not
+       yet, the join waits. NULL: always */
+    int (*ready)(void* user);
+    /* the declared bytes have just been replaced by the session's: make again what you derive from them. No service that
+       changes the game (the memory came over whole). 1 done, 0 they do not fit: the join is refused. NULL: nothing to make */
+    int (*restored)(void* user);
+} rac1_sync;
 
 /* A level as level_start gives it */
 typedef struct rac1_level_info {
@@ -774,6 +796,13 @@ typedef struct rac1_api {
     int32_t (*level_path_count)(void);
     /* path `index`'s points as x y z w into pts, at most max_pts: their count (0 none); -1 no such path */
     int32_t (*level_path)(int32_t index, float* pts, int32_t max_pts);
+
+    /* ======== ABI 21 ======== */
+    /* (from rac1_mod_main) the plugin's variables that decide what a frame does, for a session over the network: a machine that
+       joins it, or is put right, gets them with the game's memory, and every machine checks they stay alike. All of them:
+       one left out parts the machines. Leave out what each machine has for itself (the HUD's lines, the player's saved
+       progress). Your classes' object_state goes over too: no pointers there either. 1 taken, 0 not (a wrong size, name or count) */
+    int (*sync_declare)(const rac1_sync* sync);
 } rac1_api;
 
 #define RAC1_API_HAS(api, field) ((api)->size >= offsetof(rac1_api, field) + sizeof((api)->field))

@@ -30,6 +30,10 @@ Lobby& lobby();
 void lobby_frame();
 // (set by lobby_frame; a game frame with none, as headless where no debug menu calls it, pumps it itself: mp_page.cpp)
 extern bool g_lobby_pumped;
+// the online settings' Allow Joining by Address (rac-engine online.md 9.34, LobbyConfig::by_address): off by default, the
+// Multiplayer page's file keeps it; set_by_address puts it in the lobby being hosted too
+extern bool g_by_address;
+void set_by_address(bool on);
 
 // the pieces the debug tools' tab and its scripted lobby also use
 uint64_t now_us();

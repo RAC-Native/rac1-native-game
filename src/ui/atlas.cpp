@@ -71,6 +71,14 @@ std::vector<uint32_t> render_font(const std::vector<uint32_t>& pixels, int scale
         U"ABCDEFGHIJKLM", U"NOPQRSTUVWXYZ", U"abcdefghijklm", U"nopqrstuvwxyz",
         U"0123456789/™-", U".,?!'-():;+><¿¡\"", U"            œ", U"´`ˆ¨´`ˆ¨ÑñÇçIıß…"
     };
+    // Identify each face once, from the height of A. The individual
+    // characters' outlines must not depend on palette or baked shadows.
+    auto ink = [&](int y) {
+        for (int x = 0; x < 16; ++x)
+            if ((pixels[y * 256 + x] >> 24) > 40) return true;
+        return false;
+    };
+    const auto style = ink(1) ? oozla::Style::Heavy : ink(2) ? oozla::Style::Shaded : oozla::Style::Label;
     Face face;
     const int stride = 256 * scale;
     std::vector<uint32_t> out(stride * 128 * scale, 0x00808080);
@@ -79,13 +87,16 @@ std::vector<uint32_t> render_font(const std::vector<uint32_t>& pixels, int scale
             const auto code = rows[row][col];
             if (code == ' ') continue;
             const int u = col * 16, v = row * 16;
+            if (oozla::letter(code)) {
+                face.letter(style, code, row == 7 && col == 12, out.data() + (v * stride + u) * scale, stride, scale);
+                continue;
+            }
             int x0 = 16, y0 = 16, x1 = 0, y1 = 0;
             for (int y = 0; y < 16; ++y)
                 for (int x = 0; x < 16; ++x) {
                     if ((pixels[(v + y) * 256 + u + x] >> 24) <= 16) continue;
                     y0 = std::min(y0, y);
                     y1 = std::max(y1, y + 1);
-                    // The heavy face has a shadow past the advance of p.
                     if ((pixels[(v + y) * 256 + u + x] >> 24) > 40) {
                         x0 = std::min(x0, x);
                         x1 = std::max(x1, x + 1);
@@ -94,8 +105,7 @@ std::vector<uint32_t> render_font(const std::vector<uint32_t>& pixels, int scale
             if (x1 <= x0 || y1 <= y0) continue;
             auto dest = out.data() + ((v + y0) * stride + u + x0) * scale;
             const int w = (x1 - x0) * scale, h = (y1 - y0) * scale;
-            const bool narrow = code == 'i' || code == 'l' || code == 'I' || code == U'ı';
-            face.glyph(code, dest, stride, w, h, .42f * scale, (narrow ? .12f : .5f) * scale);
+            face.glyph(code, dest, stride, w, h, .42f * scale, .5f * scale);
             // Retain a gentle fade in the shaded faces without the stepped
             // palette or the baked low-resolution edges of the original.
             if (row < 6 && y1 - y0 > 6) {

@@ -1,6 +1,9 @@
 #pragma once
 #include <game/collision/collide_hit.h>
 #include <game/ovl/moby_fields.h>
+#include <game/ovl/hit_hook.h>
+#include <bit>
+#include <span>
 #include <game/bridge/guard.h>
 
 namespace rac1 {
@@ -16,6 +19,14 @@ struct CollisionLayout : collision::Rac1 {
         case kMobysPtr: return OV(kMobysPtr);
         default: return ovl_xlate_data(address);
         }
+    }
+
+    static std::span<const uint32_t> extra_targets(collision::Query query, uint32_t flags, bool has_record) {
+        if (query == collision::Query::Segment && !has_record && (flags & ~0x10u) != 0) return {};
+        return {g_hit_heroes.moby, g_hit_heroes.count};
+    }
+    static bool consume_contact(uint32_t m, const uint32_t* rec) {
+        return g_hit_hook && g_hit_hook(m, rec[5], std::bit_cast<float>(rec[7]));
     }
 
     static uint32_t query_stamp(uint32_t m) { return moby_query_stamp(m); }

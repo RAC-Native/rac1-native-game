@@ -24,11 +24,18 @@ Say cmd_reload(ChatGame& game, const Call& call) {
     return Say::kNone;
 }
 
+Say cmd_duel(ChatGame& game, const Call& call) {
+    if (const Say why = game.duel_check(call.who); why != Say::kNone) return why;
+    if (!call.dry) game.duel(call.who);
+    return Say::kNone;
+}
+
 // (a lockstep command's code is its place + 1: only append)
 const Command kCommands[] = {
     {"help", Say::kHelpHelp, Where::kLocal, cmd_help},
     {"respawn", Say::kHelpRespawn, Where::kLockstep, cmd_respawn},
     {"reload", Say::kHelpReload, Where::kLockstep, cmd_reload},
+    {"duel", Say::kHelpDuel, Where::kLockstep, cmd_duel},
 };
 static_assert(sizeof(kCommands) / sizeof(kCommands[0]) <= 31, "a code is five bits of the pad record's flags");
 

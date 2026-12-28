@@ -18,7 +18,7 @@ own start is not ported, and what it does is reproduced inline here.
    [Decisions](decisions.md#11-the-ees-float-rounding)).
 3. A GLFW window with an OpenGL 4.6 core context is opened (an invisible one in a headless run),
    or, with the Renderer setting on Vulkan, a window without a context for the
-   [Vulkan](vulkan.md) renderer (OpenGL's instead when Vulkan cannot start); the shaders are loaded, the translated VU programs are registered and the renderer is chosen.
+   [Vulkan](vulkan.md) renderer (OpenGL's instead when Vulkan cannot start); the shaders are loaded, the native VU programs are registered and the renderer is chosen.
 4. The game's globals that the base executable would have set are written (the level number, the
    video mode), the memory card is inserted, the sound driver's IOP side and the audio output are
    started, and the vsync hook for blocking loops is installed.
@@ -54,7 +54,8 @@ PS2: it advances the EE's timer 1 (`engine/src/rac/ps2/ee_timer.cpp`), runs the 
 advances the sound driver by 800 samples (1/60 s at 48 kHz).
 
 Presentation is paced by `HostPacer` in `orig_main.cpp`, to the frame-rate cap set in Options >
-Graphics (60 by default). The game's frame and the picture can also be pipelined: a frame's scene is
+Graphics (60 by default). With V-Sync on the loop first waits for the display, then reads the pad
+(`src/host/input_wait.h`), so that no more than one picture waits in front of a 60 Hz display. The game's frame and the picture can also be pipelined: a frame's scene is
 captured right after its update and drawn while the next update runs.
 
 ### The game frame on a coroutine
@@ -152,17 +153,10 @@ code on some levels have level builds of their own: `hero_state_update_l1.cpp` i
 `// orig: L1:0x002370b8 L2:0x00225c20 L3:0x0020ef60`, the same function as built for Novalis,
 Aridia and Kerwan.
 
-### Machine-transliterated files
+### Native ports
 
-The levels' own code is written by hand since stage 4: no level has generated code left. What is still
-transliterated instruction by instruction from the disc's code by a generator is drawing code: 22 files
-from 7 units (`generate_all.py --list`), the 20 MIPS functions of the skinning (`moby_skin`), the drop
-shadows (`moby_shadows_asm`), the world's culling (`world_cull`) and lighting (`world_lighting`), and the
-10 VU microprograms of `vu:moby`, `vu:world` and `vu:light`, each in an exact and a fast form. They keep
-the original's control flow and the PS2's float rules by construction, are proved against the original
-with the oracle, and are not in the repository: the setup generates them from your disc with the
-generators in `tools/codegen/` (see [Architecture](architecture.md#the-generated-code)). Many
-hand-written files keep the `*_tr` names of the generated files they replaced; the generators' uniform
+The EE, VU0 and VU1 routines are handwritten. The [disc build census](disc-build-census.md)
+lists the callers and tracks the native replacements. Many handwritten files keep the `*_tr` names of the generated files they replaced; the generators' uniform
 calling convention (`TrRet` in `src/game/ovl/novalis_mobys2.h`) is left in the sky's per-level variants.
 
 ## Mobys
