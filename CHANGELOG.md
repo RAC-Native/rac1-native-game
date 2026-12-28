@@ -26,6 +26,8 @@ What changed in each release. Releases are source only: you build the game with 
 - **Share your screen**: from there a player can show their game to the others, up to 1280x720 at 30 or 60 pictures a second. Who shares
   chooses how good at most, and so does who watches, for everybody or for one player. Off until you turn it on, in every mode, across
   planets and discs. Players of 0.9.x still join, without it.
+- **Joining while the host's level starts over** (the host lost all health, for example) no longer removes you with "every player must start on
+  the host's planet": the game joins again by itself. The host needs this version; the one who joins can have 0.9.2.
 - **Joining a player on a mod's level** takes you to that level: before, you landed on the original planet it is built on and never met.
   On a mod's level every player needs this version.
 - **Flying to a mod's level from the ship** works in an online game too (Daino's Arena): the map closed and nothing happened. In Co-op the

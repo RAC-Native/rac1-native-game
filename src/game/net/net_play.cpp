@@ -1151,6 +1151,27 @@ void drop_peer(uint8_t member, const char* why) {
     room_let_go(member);
 }
 
+// The host: a newcomer whose request was accepted before this machine's level loaded again (the hero lost and the level
+// started over, another planet). The request is out of date but the newcomer did nothing wrong, so it is not removed: it is
+// told this level, as one refused for its level is (serve_member). It leaves, goes there if it is elsewhere, and its lobby
+// joins again by itself, 0.9.2's too; removed only if it is still here after kRefusedGraceUs. A room's newcomer asks again
+// by meeting the room again: let go as before
+uint32_t planet();
+bool send_level_mod(uint8_t to);
+bool level_loaded_since(const membership::Offer& o) { return o.level != planet() || o.load != lvd::registry_loads(); }
+void turn_back(uint8_t member) {
+    if (g.room || !g.session->is_host() || boot_active()) return drop_peer(member, "level loaded again");
+    std::printf("[net] member %u sent back to join again at tick %u (this level loaded again meanwhile: level %u)\n", member,
+                g.lockstep->tick(), planet());
+    std::fflush(stdout);
+    uint8_t body[4];
+    put_le(body, planet());
+    send_level_mod(member);
+    reliable(member, kMsgRefuse, body, sizeof body);
+    g.refused_at[member] = now_us();
+    room_let_go(member);
+}
+
 // another member's parts at a tick whose checksums differed: the ones that differ from this machine's, in the log
 void parts_compare(uint8_t member, const std::vector<uint8_t>& d, bool reply) {
     uint32_t tick = 0;
@@ -1635,8 +1656,13 @@ void on_event(SessionEvent e) {
                 if (!id) break;
                 if (e.type == kMsgHashes && lead() && !links.active.count(e.member)) {
                     const auto it = links.offered.find(e.member);
-                    if (it == links.offered.end() || it->second.load != lvd::registry_loads() || !it->second.accepts(id, now_us(), planet(), binding(e.member)) ||
+                    if (it == links.offered.end() || !it->second.accepts(id, now_us(), it->second.level, binding(e.member)) ||
                         g.session->roster().of_member(e.member).empty()) break;
+                    if (level_loaded_since(it->second)) {  // (between the offer and its answer)
+                        g.lockstep->bind_generation(e.member, id);
+                        turn_back(e.member);
+                        break;
+                    }
                     links.accepted[e.member] = it->second;
                     links.offered.erase(it);
                     g.lockstep->bind_generation(e.member, id);
@@ -2059,12 +2085,15 @@ void pump_locked() {
             const auto m = static_cast<uint8_t>(key);
             if (links.active.count(m)) continue;
             const auto offer = links.accepted.find(m);
-            if (offer == links.accepted.end() || offer->second.load != lvd::registry_loads() ||
-                offer->second.generation != g.lockstep->generation(m) || offer->second.level != planet() ||
+            if (offer == links.accepted.end() || offer->second.generation != g.lockstep->generation(m) ||
                 offer->second.binding != binding(m)) {
                 // Expiry was checked on acceptance, before this request
                 // could be queued behind a different peer's transfer.
-                drop_peer(m, "accepted slot or level changed");
+                drop_peer(m, "accepted slot changed");
+                break;
+            }
+            if (level_loaded_since(offer->second)) {
+                turn_back(m);
                 break;
             }
             // (a level mod's state goes with the game's: a wave's own classes, a section, waited out before it comes in)
@@ -2638,9 +2667,12 @@ void host_serve() {
     if (!g.guests) return enter_playing();
     for (const auto& [member, req] : g.requests) {
         const auto it = links.accepted.find(member);
-        if (it == links.accepted.end() || it->second.level != planet() || it->second.load != lvd::registry_loads() ||
-            it->second.binding != binding(member) || g.session->roster().of_member(member).empty()) {
-            drop_peer(member, "start membership or load changed");
+        if (it == links.accepted.end() || it->second.binding != binding(member) || g.session->roster().of_member(member).empty()) {
+            drop_peer(member, "start membership changed");
+            return;
+        }
+        if (level_loaded_since(it->second)) {  // (this machine played on alone meanwhile: the others at the next frames)
+            turn_back(member);
             return;
         }
     }
