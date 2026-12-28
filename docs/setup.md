@@ -6,10 +6,8 @@ From a fresh clone and your own disc image to the game running.
 > that downloads the game and does every step below by itself, in a window. See
 > [The launcher](launcher.md). This page is the same by hand.
 
-This repository contains none of the game's code or data. Everything the game needs is extracted
-and generated from your own disc, on your machine: the game's data, and also part of the port's
-source code, the files that are a mechanical translation of the game's own code (see
-[Architecture](architecture.md#the-generated-code)).
+The executable builds entirely from source. Setup reads your disc to install the game data.
+See [VU1 drawing](architecture.md#vu1-drawing) for the routines shared by the game and the exporters.
 
 ## What you need
 
@@ -34,7 +32,7 @@ source code, the files that are a mechanical translation of the game's own code 
 - **OpenGL**, **X11** and **Wayland** development files. The window library, GLFW, is built from
   source for both X11 and Wayland (it picks the one your desktop uses when the game starts), so it
   needs both: X11 with Xrandr, Xinerama, Xcursor, XInput and Xext, and Wayland with xkbcommon;
-- **Python 3.8** or newer (the setup tool, the code generators and the overlay matcher are written
+- **Python 3.8** or newer (the setup tool and the overlay matcher are written
   in Python; no extra modules);
 - optionally **FFmpeg** development files (`libavcodec`, `libavutil`), to play the game's movies.
   Without them the game runs and skips the movies;
@@ -44,7 +42,7 @@ source code, the files that are a mechanical translation of the game's own code 
   miniaudio, Vulkan-Headers and volk);
 - about 7.5 GB of free disk in the game's folder for a first setup, besides the disc image: the disc's
   files 4 GB (the game reads them instead of the image), the build up to 2 GB, the game's data 0.7 GB
-  (the moby models and the world), the generated code 50 MB, and 0.5 GB of room; on Windows the
+  (the moby models and the world), and 0.5 GB of room; on Windows the
   build's tools (`.toolchain\`) take about 1 GB more, and the optional movie subtitles about 2 GB
   (`assets/stt/`: the speech to text and its model). The setup checks this before it writes anything
   ([Troubleshooting](#troubleshooting): "Not enough free disk space");
@@ -103,13 +101,10 @@ sudo pacman -S --needed cmake base-devel pkgconf mesa libx11 libxrandr libxinera
       [The disc's files](#the-discs-files)). The game reads these files while it runs, not the image.
       Each file is checked after it is written: its size, and its bytes against the image. This takes
       about a minute on an SSD; it is done again only when the disc image changes.
-   4. **Generates the game's code** from your disc, with Python only: it copies the game's boot
-      executable from the disc, matches each level's code against the first level's (the overlay
-      address maps), then translates the parts of the game's code the port takes over mechanically
-      into C++ under `assets/generated/src/` (about 230 files). This takes one to two minutes and
-      uses the same number of parallel jobs as the build.
-   5. **Builds the game** with CMake, in RelWithDebInfo, from the repository's sources and the
-      generated ones. The result is `build/rac1-native`. It uses one job per CPU core, fewer when
+   4. **Prepares the runtime data.** Setup extracts the boot executable and builds the level
+      address maps. The game reads these files when it runs.
+   5. **Builds the game** with CMake in RelWithDebInfo from the repository's sources.
+      The result is `build/rac1-native`. It uses one job per CPU core, fewer when
       memory is short (`-j` changes that).
    6. **Generates the game's data** into `assets/` from your disc, step by step, showing each level
       as it goes. This takes a few minutes. First it checks the disc image fully (that every level
@@ -121,7 +116,7 @@ sudo pacman -S --needed cmake base-devel pkgconf mesa libx11 libxrandr libxinera
 
    **After the setup the game no longer needs your disc image**: it reads `assets/disc/`. Keep the
    image anyway (the setup never deletes it): an update that changes what is made from the disc
-   (the generated code or data) needs it again, and the setup then asks for it. An update that only
+   (the installed data) needs it again, and the setup then asks for it. An update that only
    changes the game's own sources builds without it.
 
 3. **Play.** From the repository's root:
@@ -144,7 +139,6 @@ All of it goes into `assets/`, which git ignores:
 | `assets/iso/rac1-ntsc-u.iso` (`rac1-pal.iso` for the PAL disc) | a link to your disc image, for the setup's next runs (the game reads it only with `RAC1_READ_ISO=1`) |
 | `assets/iso/disc-path.txt` | when the link cannot be made (Windows without Developer Mode, an exFAT or FAT32 drive): your disc image's path, which the setup reads instead |
 | `assets/dumps/SCUS_971.99` (`SCES_509.16` for the PAL disc) | the game's executable, copied from the disc |
-| `assets/generated/src/` | the generated part of the game's source code, and `generated_sources.cmake`, its list for the build (only the build reads it) |
 | `assets/generated/mrp/moby/` | the moby models and textures for the renderer, per level |
 | `assets/generated/mrp/world/` | the world's geometry and textures for the renderer, per level |
 | `assets/generated/mrp/{moby,world}/flight/` | the loading screen's scene: the ship's flight between planets |
@@ -157,7 +151,7 @@ How these are made is described in [Rendering](rendering.md) and
 ## Where the data goes
 
 By default all of the above is in `assets/` in the repository, and the game reads it from `assets/` in the current
-directory. The run-time part of it (everything but `assets/generated/src/`) can live elsewhere, for example on another
+directory. The game data can live elsewhere, for example on another
 drive or on an SD card for a low-memory console:
 
 ```bash
@@ -170,8 +164,6 @@ drive or on an SD card for a low-memory console:
 folders, `setup-state.json`), and every other option of that run reads and writes there too (the disc's files,
 `--compare-disc`, `--pool`, `--level-mods`, `--status`). It does not move:
 
-- `assets/generated/src/`, the generated sources: a build input, not run-time data; it stays in the repository's
-  `assets/` (the build compiles it from there).
 - `assets/update-version.txt` (the installed version of the sources).
 - Python: the overlay maps step still runs `tools/overlay_match/` until the native 1.0 removes the maps.
 
@@ -231,9 +223,6 @@ piece of the North American build's code and data: runs of addresses and their s
 the game's bytes. With it, from the PAL disc alone:
 
 - the setup makes the overlay maps from the table (`tools/overlay_match/region_maps.py apply`);
-- the code generators rebuild each overlay's code at the North American addresses before they translate
-  it (`tools/overlay_match/region_view.py`), so the generated sources are the same as from the North
-  American disc;
 - while the game runs, the addresses of the level-only and title code go through the table
   ([Architecture](architecture.md#the-region-layer)).
 
@@ -255,7 +244,7 @@ into it back too ([Architecture](architecture.md#the-region-layer)). Then, as fo
 - No code is generated from the Platinum's changed functions any more: the ones the setup used to translate
   from its own code as stand-ins (on Veldin the credits, the end menu's page, the vendor's screens and the
   Morph-o-Ray's chicken; per level the hero's horizontal velocity, the HUD counters...) are hand-written ports
-  now, and none of the routines still generated is a function the Platinum changed. The hero's velocity
+  now. The hero's velocity
   functions run on every disc, the Platinum included, so R&C 3 movement's air braking and the strafe flip's
   speed act on its levels as on the other discs.
 - The save folder is the same as version 1.00's (`BESCES-50916RATCHET`), as on a console. The saves are the
@@ -333,7 +322,7 @@ data or unused; the image; what it is; why).
 
 ## Data discs
 
-The game's disc (`--iso`) gives the game its code and data. Other releases' discs can be added beside it
+The game's disc (`--iso`) provides the game data. Other releases' discs can be added beside it
 as **data discs**, sources of data only: their own code never runs (Ratchet & Clank 3's port does the
 same, its decision 14). For now that gives two things:
 
@@ -379,8 +368,7 @@ gameplay files directly. Without a data disc, nothing changes.
 ## Running it again
 
 - **Run `./setup.sh` again at any time**, for example after a `git pull`. It rebuilds only what
-  changed (CMake recompiles only what needs it), generates the code again only when the generators
-  (`tools/codegen/`), the overlay readers they use or the region tables changed, and redoes a data step
+  changed and redoes a data step
   only when the code that makes it changed, or when that step did not finish. A step whose files were deleted since
   (all of `assets/generated`, or part of it) is redone too: the setup says which files are missing, and the game says
   at start when the modern renderer's assets are missing. A step added by an update (such as the
@@ -396,11 +384,18 @@ gameplay files directly. Without a data disc, nothing changes.
   `assets/`, `build/`, `.git/` and files of your own alone. It asks before overwriting files you edited.
   After such an update git sees the replaced files as changes, so the next updates use the zip too, until
   the clone is put back in step with git (`git fetch`, then `git reset --hard origin/dev` or the release's tag).
-- **`./setup.sh --force`** regenerates the code and all the data; **`./setup.sh --force moby,world`**
+- **`./setup.sh --force`** regenerates all the data; **`./setup.sh --force moby,world`**
   only those steps.
-- If you build with CMake yourself (`cmake -S . -B build && cmake --build build`), run `./setup.sh`
-  once first: configuring stops with a message when the generated code is missing, or out of date
-  after a `git pull`.
+- To build without a disc, use `./setup.sh --build-only` or run CMake with the engine submodule
+  initialized and the build dependencies installed.
+
+  ```bash
+  cmake -S . -B build -DRAC1_NO_GENERATED=ON
+  cmake --build build --target rac1-native
+  ```
+
+  This links the executable. Running the game still requires installed data. A mod with a
+  native plugin still compiles that plugin on the player's machine.
 - **`./setup.sh --native-arch on`** builds the game for your own CPU (AVX2, AVX-512 where it has them):
   the game's own update takes about 8 % less CPU time, and plays exactly the same. The build then runs on
   this CPU only (do not copy it to an older machine); `--native-arch off` goes back.
@@ -419,17 +414,17 @@ gameplay files directly. Without a data disc, nothing changes.
 | `--discs` | print the disc images found and what each one is for, then stop |
 | `--update` | fetch the latest release (or the `dev` branch on the Development channel), then rebuild what changed; on failure the previous build is kept |
 | `--channel stable\|development` | with `--update`: override Main menu > Updates > Update Channel |
-| `--force [steps]` | regenerate even if up to date: everything, or the steps given (`disc,elf,overlay,code,moby,world,flight`; `disc` extracts the disc again) |
-| `-j <n>`, `--jobs <n>` | parallel jobs, for the code generation and the build |
+| `--force [steps]` | regenerate even if up to date: everything, or the steps given (`disc,elf,overlay,moby,world,flight`; `disc` extracts the disc again) |
+| `-j <n>`, `--jobs <n>` | parallel build jobs |
 | `--no-build` | skip the build |
-| `--build-only` | only check the system and build (generating the code first if it is missing or out of date, which needs the disc) |
+| `--build-only` | check the system and build the executable without disc data |
 | `--play` | start the game when the setup finishes without asking |
 | `--no-play` | do not offer to start the game at the end |
 | `--check-system` | only check the system (step 1): exit status 0 when everything is there, 1 when something is missing, 20 when it is missing on an immutable system (build in a container, see [below](#steam-deck-bazzite-and-other-immutable-systems)) |
 | `--movie-subtitles [languages]` | also make subtitles for the movies with speech to text on this machine: all the languages of the disc's movie sound tracks (`all`, the default), or those given (`en,it`; `en`, `fr`, `de`, `es`, `it`). It installs the speech to text in `assets/stt/` the first time (about 470 MB, and a 1.6 GB model) and takes about half an hour on a fast CPU; kept for the next setups, which make only what is missing; see [Movie subtitles](movie-subtitles.md). Without it, an interactive setup asks once |
 | `--no-movie-subtitles` | stop making movie subtitles at each setup (the files made are kept) |
 | `--stt-url <url>`, `--stt-model <name>` | with `--movie-subtitles`: an OpenAI-compatible speech to text server instead of the local one, the Whisper model (default `large-v3-turbo`) |
-| `--output-dir <dir>` | put the game's run-time data into `<dir>` instead of `assets/` (the generated sources stay in `assets/generated/src/`): see [Where the data goes](#where-the-data-goes). `--check --output-dir <dir>` checks that folder |
+| `--output-dir <dir>` | put the game's run-time data into `<dir>` instead of `assets/`: see [Where the data goes](#where-the-data-goes). `--check --output-dir <dir>` checks that folder |
 | `--remember` | with `--output-dir`: write the folder into `build/assets.txt`, where the game looks for it |
 | `--native-arch on\|off` | compile the game for this machine's CPU (`on`: AVX2 / AVX-512 where it has them, the game's own update about 8 % faster, its state the same bit for bit; the build then runs on this CPU only) or for any x86-64 CPU (`off`, the default); kept for the next builds, a change rebuilds everything |
 
@@ -455,18 +450,7 @@ gameplay files directly. Without a data disc, nothing changes.
 
 On its own, `--setup` skips a file that exists without checking whether it is up to date; that is
 what `./setup.sh` adds. `./setup.sh` makes the boot executable and the overlay maps itself, before
-the build (the code generation needs the boot executable); the `elf` and `overlay` steps of `--setup` make
-the same files.
-
-The code generation on its own, from the repository's root (after `./setup.sh` has made the boot
-executable):
-
-```bash
-python3 tools/codegen/generate_all.py --out assets/generated --no-insn-comments
-```
-
-`--list` shows its units, `--files` the files it writes, `--only <unit>` runs some of them. Without
-`--no-insn-comments`, each translated line keeps the original instruction as a comment.
+the build. The `elf` and `overlay` steps of `--setup` make the same files.
 
 ## Steam Deck, Bazzite and other immutable systems
 
@@ -613,7 +597,7 @@ version (which let the game read the image itself), or `assets/disc/` was delete
 while playing: a file in `assets/disc/` was deleted or changed since; run `./setup.sh --force disc`.
 
 **"Something made from your disc must be made again"** during a setup: after an update that changes
-the generated code or data, the setup needs your disc image again, even when the game itself no
+the installed data, the setup needs your disc image again, even when the game itself no
 longer reads it. Give it with `--iso <path>`.
 
 **"Not enough free disk space for the setup in ..."**: before it writes anything (and again before the
@@ -635,10 +619,6 @@ anyway (or directly) draws the levels without what is missing (a level without i
 says "the modern renderer's assets are missing" in its log. The same for
 **"Extracting the disc failed: not enough free disk space"**: the disc's files take about 4 GB in
 the game's folder.
-
-**"The game's generated sources are missing"** or **"... are out of date"** when building: the build
-needs the code that `./setup.sh` generates from your disc. Run `./setup.sh` (it generates the code,
-then builds). If the code generation itself fails, its full output is in `build/setup-codegen.log`.
 
 **"the game's data is missing"** when starting the game: it was started from another directory, or
 the setup did not finish. Run it from the repository's root, and run `./setup.sh` again.
@@ -668,10 +648,6 @@ path such as `C:\Games\rac1-native`.
 folder's path stops the build (`&` and `^` mean something to `cmd.exe`, which CMake runs the link with; `;` splits the list of
 folders where programs are looked for; `[` is a wildcard for PowerShell). `(`, `,` and `=` do only when the path has no
 space at all, so `Program Files (x86)` works. Move or rename the folder.
-
-**Windows: "Fatal Python error" while generating the code** (#72): Python itself crashed in one of
-the parallel jobs, not the generator. Since 0.5.0 a unit that crashes is run once more on its own;
-if it still fails, run `setup.cmd -j 1` (or, in the launcher, Settings > Parallel jobs > 1).
 
 **Windows: "clang.exe is still missing after installing it again"**, after pacman's warnings "could not get file
 information for clang64/bin/clang.exe" and "Can't create '/clang64/bin/clang.exe'" (#126, #88): the game's folder is on

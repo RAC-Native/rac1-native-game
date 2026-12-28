@@ -47,10 +47,9 @@ class Fake:
         self.saved = {}
         assets = self.dir / "assets"
         self.patch(ROOT=self.dir, ASSETS_DIR=assets, DISC_DIR=assets / "disc", MRP=assets / "generated/mrp",
-                   GEN_SRC=assets / "generated/src", CODE_ROOT=assets / "generated", BUILD_DIR=self.dir / "build",
+                   OVERLAY_MAPS=assets / "generated/overlay_map", BUILD_DIR=self.dir / "build",
                    EXE=self.dir / "build/rac1-native", STATE_FILE=assets / "setup-state.json")
         self.patch(disc_fingerprint=lambda iso: FP, sources_fingerprint=lambda patterns: "src",
-                   code_step_fingerprint=lambda name, patterns, disc, state: f"{disc}:code",
                    step_missing=lambda name, iso: self.missing.get(name),
                    tree_size=lambda path: self.sizes.get(Path(path).name, 0),
                    newest_mtime=lambda paths: 0.0)
@@ -67,7 +66,7 @@ class Fake:
 
     def up_to_date(self):
         """Every step recorded as made, its files there, the game built."""
-        setup.save_state({"disc": f"{FP}:src", "elf": f"{FP}:code", "overlay": f"{FP}:code", "code": f"{FP}:code",
+        setup.save_state({"disc": f"{FP}:src", "elf": f"{FP}:src", "overlay": f"{FP}:src",
                           "moby": f"{FP}:src", "world": f"{FP}:src", "flight": f"{FP}:src"})
         setup.EXE.parent.mkdir(parents=True, exist_ok=True)
         setup.EXE.write_text("exe")
@@ -97,7 +96,7 @@ def fresh_install_short(f):
     code, out = run(setup.check_space, "game.iso", set())
     assert code == 1, out
     assert "Not enough free disk space for the setup" in out and "3.0 GB is free" in out, out
-    # 4.1 (disc) + 0.06 (code) + 2.0 (build) + 0.4 (moby) + 0.35 (world) + 0.5 (margin)
+    # 4.1 (disc) + 0.06 (maps) + 2.0 (build) + 0.4 (moby) + 0.35 (world) + 0.5 (margin)
     assert "about 7.5 GB" in out and "the disc's files" in out and "the build" in out, out
     assert str(f.dir) in out, out
 

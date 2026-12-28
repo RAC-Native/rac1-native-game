@@ -8,7 +8,7 @@ namespace rac1 {
 
 // orig: 0x0010faa8
 bool moby_vu1_step(VUState& s, VuPipe& p);
-// orig: 0x0010faa8 (the same program as basic blocks, moby_vu1_fast.cpp; RAC1_VU_EXACT=1 runs the exact step function above)
+// orig: 0x0010faa8 (the same stages in batches. RAC1_VU_EXACT=1 selects single steps)
 bool moby_vu1_fast(VUState& s, VuPipe& p);
 // orig: (none) registers it with the VU1 backend
 void moby_vu1_register();

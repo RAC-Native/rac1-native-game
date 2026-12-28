@@ -1,6 +1,7 @@
-// The world's ported VU1 micro programs, their registration with the VU1 backend: a started program runs
-// as the generated C++ (fast form by default, RAC1_VU_EXACT=1 / RAC1_VU1_EXACT=1 the exact step-by-step port,
-// RAC1_VU_SELFCHECK=1 both, compared), as moby_vu1.cpp does for the mobys.
+// Dispatch uploaded terrain, tie and shrub programs by hash. Keep the exact
+// entry points for tracing and for comparison with the batched paths.
+#include <game/ovl/vu1_parameters.h>
+#include <game/ovl/ovl_common.h>
 #include <game/ovl/world_vu1.h>
 
 #include <runtime/vu/vu1.h>
@@ -110,6 +111,7 @@ const WorldVu1Program* world_vu1_programs(int& count) {
 
 // orig: (none) the ports' registration with the VU1 backend (fnv1a64 of each program's instructions)
 void world_vu1_register() {
+    draw::parameters.read_world([](uint32_t address) { return lwu(address); });
     vu1::register_program(0x000, k_programs[0].n, k_programs[0].hash, &world_vu1_start<0>, "world tfrag A");
     vu1::register_program(0x000, k_programs[1].n, k_programs[1].hash, &world_vu1_start<1>, "world tfrag B");
     vu1::register_program(0x000, k_programs[2].n, k_programs[2].hash, &world_vu1_start<2>, "world tie A");

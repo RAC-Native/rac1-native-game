@@ -18,7 +18,7 @@ own start is not ported, and what it does is reproduced inline here.
    [Decisions](decisions.md#11-the-ees-float-rounding)).
 3. A GLFW window with an OpenGL 4.6 core context is opened (an invisible one in a headless run),
    or, with the Renderer setting on Vulkan, a window without a context for the
-   [Vulkan](vulkan.md) renderer (OpenGL's instead when Vulkan cannot start); the shaders are loaded, the translated VU programs are registered and the renderer is chosen.
+   [Vulkan](vulkan.md) renderer (OpenGL's instead when Vulkan cannot start); the shaders are loaded, the native VU programs are registered and the renderer is chosen.
 4. The game's globals that the base executable would have set are written (the level number, the
    video mode), the memory card is inserted, the sound driver's IOP side and the audio output are
    started, and the vsync hook for blocking loops is installed.
@@ -153,11 +153,10 @@ code on some levels have level builds of their own: `hero_state_update_l1.cpp` i
 `// orig: L1:0x002370b8 L2:0x00225c20 L3:0x0020ef60`, the same function as built for Novalis,
 Aridia and Kerwan.
 
-### Machine-transliterated files
+### Native ports
 
-The EE and VU0 code is handwritten. Setup still generates seven VU1 programs from the player's
-disc via `tools/codegen/`. The [disc build census](disc-build-census.md) lists the callers and tracks
-the native replacements. Many handwritten files keep the `*_tr` names of the generated files they replaced; the generators' uniform
+The EE, VU0 and VU1 routines are handwritten. The [disc build census](disc-build-census.md)
+lists the callers and tracks the native replacements. Many handwritten files keep the `*_tr` names of the generated files they replaced; the generators' uniform
 calling convention (`TrRet` in `src/game/ovl/novalis_mobys2.h`) is left in the sky's per-level variants.
 
 ## Mobys

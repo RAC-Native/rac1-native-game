@@ -1,5 +1,32 @@
 # RAC1 disc inputs to the build
 
+## After group F
+
+A clean CMake build links the executable without an ISO or installed assets. The default
+`RAC1_NO_GENERATED=ON` checks the target inputs. Setup no longer produces a C++ manifest.
+The PAL maps under `overlay_map/codegen/` serve the port inventory, outside the build.
+Mods with native plugins still compile their plugins locally.
+
+## After group E
+
+The build translates **0 EE functions and 0 VU programs**. There are **0 generated C++ sources**.
+The rest of the census records the earlier inventories. Setup still exports assets and a mod with a
+native plugin still needs a local compiler.
+
+The two paths through each draw routine share the same C++ stages. The runtime can advance one cycle at
+a time or issue a straight run, preserving packet order, delays and the issue budget.
+
+| Native drawing code | Consumers |
+|---|---|
+| [Terrain A and B](../src/game/ovl/world_vu1_tfrag.cpp) | World frame chain and packet checks |
+| [Tie A and B](../src/game/ovl/world_vu1_tie.cpp) | World frame chain and packet checks, setup traces A |
+| [Shrub A and B](../src/game/ovl/world_vu1_shrub.cpp) | World frame chain and packet checks, setup traces A |
+| [Moby](../src/game/ovl/moby_vu1.cpp) | Moby pass, packet checks, setup model and flight traces |
+
+[Draw parameters](../src/game/ovl/vu1_parameters.h) come from the player's boot ELF. The game reads
+the loaded core, and setup reads the same words through the ELF load segments. The [world exporter](../src/setup/world_trace.cpp)
+reads both packet templates from Veldin's overlay, using the release's region table before the level maps exist.
+
 ## After group D
 
 Setup translates **0 EE functions and 7 VU1 programs** into **14 C++ files** across two units.
@@ -188,9 +215,8 @@ use `TALK` for dialogue ranges and level transitions, `CLSR` for class updates, 
 Those three still have live memory readers. Function references in tables remain data.
 
 The normal-angle lookup used by skinning, terrain lighting and MRP already comes from overlay memory.
-Light sets, class normals and texture records likewise stay with player data. Two **existing source constants** need attention
-in `src/setup/world_trace.cpp`. The exporter supplies Veldin's tie packet table in `tie_consts` and shrub upload values in
-`shrub_consts`. Separate game-owned values from synthetic trace inputs and source the former from installed assets.
+Light sets, class normals and texture records likewise stay with player data. Group E moved the two packet templates
+previously embedded in the world exporter to reads from the player's overlay.
 Keep disc words little-endian across hosts. No table payloads are included here.
 
 ## Build checks and scope
