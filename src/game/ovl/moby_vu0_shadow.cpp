@@ -16,7 +16,7 @@ struct ShadowAngles : moby_vu::Math {
         auto& x = reg(angle).u[0];
         if (phase < 2) {
             const float reflected = lane(5 + phase, 0) - lane(angle, 0);
-            write(reg(angle + 1 + phase), 1, [&](int) { return reflected; });
+            write(reg(angle + 1 + phase), 1, vun::bits4(vun::u_of(reflected)));
         } else if (phase == 2) x = vun::fmin_u(x, reg(angle + 1).u[0]);
         else if (phase == 3) x = vun::fmax_u(x, reg(angle + 2).u[0]);
         else {
@@ -72,7 +72,7 @@ struct ShadowAngles : moby_vu::Math {
     void start_basis(int n) {
         if (n == 0) {
             axis_z(22);
-            write(reg(31), 7, [&](int i) { return lane(1, i) + lane(0, i); });
+            write(reg(31), 7, vun::vadd(lanes(1), lanes(0)));
         } else if (n <= 3) {
             s.vi[10 + n] = static_cast<int16_t>(s.vi[0] + (1 << (4 - n)));
             if (n < 3) product(19 + n, 0, lane(0, 0), false, 15 ^ (1 << (n - 1)));

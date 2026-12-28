@@ -16,7 +16,7 @@ constexpr uint32_t individual = 0x111, two_joints = 0x121, one_joint = 0x12d, sh
 struct Slot {
     unsigned joints, start, cycles, bank, phase;
 
-    explicit Slot(unsigned pc) {
+    constexpr explicit Slot(unsigned pc) : joints(0), start(0), cycles(0), bank(0), phase(0) {
         joints = pc < dual ? 1 : pc < triple ? 2 : pc < flush ? 3 : 0;
         start = joints == 1 ? rigid : joints == 2 ? dual : joints == 3 ? triple : flush;
         cycles = joints == 2 ? 37 : joints == 3 ? 41 : 27;
@@ -24,12 +24,12 @@ struct Slot {
         phase = (pc - start) % cycles;
     }
 
-    int colour() const { return bank ? 9 : 11; }
-    int ready() const { return bank ? 1 : 2; }
-    unsigned next() const { return start + (bank ? 0 : cycles); }
-    unsigned remaining() const { return cycles - phase; }
+    constexpr int colour() const { return bank ? 9 : 11; }
+    constexpr int ready() const { return bank ? 1 : 2; }
+    constexpr unsigned next() const { return start + (bank ? 0 : cycles); }
+    constexpr unsigned remaining() const { return cycles - phase; }
 
-    unsigned block_size() const {
+    constexpr unsigned block_size() const {
         if (remaining() == 2 || remaining() == 4) return 2;
         if (remaining() == 6 && joints != 2) return 2;
         if (remaining() == 8 && joints >= 2) return joints == 2 ? 4 : 2;
@@ -44,23 +44,23 @@ struct Slot {
 };
 
 struct Skin : moby_vu::Math {
-    void unpack(int dst, int src, float scale = 1.0f) {
+    VUN_INLINE void unpack(int dst, int src, float scale = 1.0f) {
         for (int i = 0; i < 4; ++i) reg(dst).f[i] = static_cast<float>(reg(src).s[i]) * scale;
     }
 
-    void pack(int dst, int src, int count = 4, float scale = 1.0f) {
+    VUN_INLINE void pack(int dst, int src, int count = 4, float scale = 1.0f) {
         for (int i = 0; i < count; ++i) reg(dst).u[i] = vun::ftoi(reg(src).u[i], scale);
     }
 
-    void load(int dst, int base, int offset) {
+    VUN_INLINE void load(int dst, int base, int offset) {
         std::memcpy(reg(dst).u, vun::qw(s, s.vi[base] + offset), 16);
     }
 
-    void save(int src, int base, int offset) {
+    VUN_INLINE void save(int src, int base, int offset) {
         std::memcpy(vun::qw(s, s.vi[base] + offset), reg(src).u, 16);
     }
 
-    void start(unsigned n) {
+    VUN_INLINE void start(unsigned n) {
         vun::begin(s, pipe, n == 2);
         if (!n) --s.vi[3];
         if (n == 1) s.vi[1] = s.vi[0] + 1;
@@ -80,9 +80,9 @@ struct Skin : moby_vu::Math {
 
     // One result occupies two registers. The first is overwritten with the busy marker
     // while the input's joint rows and normal are fetched.
-    void inputs(const Slot& slot) {
+    VUN_INLINE void inputs(const Slot& slot) {
         const int n = slot.phase;
-        auto index = [&](int dst, int src, int component) { s.vi[dst] = static_cast<int16_t>(reg(src).u[component]); };
+        auto index = [&](int dst, int src, int component) __attribute__((always_inline)) { s.vi[dst] = static_cast<int16_t>(reg(src).u[component]); };
         const bool rigid_or_flush = slot.joints < 2;
         if (n == (rigid_or_flush ? 3 : slot.joints == 2 ? 9 : 8)) load(slot.colour(), 0, 255);
         if (n == (rigid_or_flush ? 14 : slot.joints == 2 ? 19 : 10)) s.vi[slot.ready()] = s.vi[0] + 1;
@@ -115,7 +115,7 @@ struct Skin : moby_vu::Math {
 
     // Blended matrices are streamed through two alternating temporaries while their
     // earlier rows are being consumed. The final row shares registers with the weights.
-    void blend(const Slot& slot) {
+    VUN_INLINE void blend(const Slot& slot) {
         const int width = slot.joints;
         const int fetch = static_cast<int>(slot.phase) - 11;
         if (fetch >= 0 && fetch < 4 * width) {
@@ -142,7 +142,7 @@ struct Skin : moby_vu::Math {
 
     // The light basis shares space with the joint blend. Restore its columns from VU
     // memory as the temporaries die. The back factors occupy the third column briefly.
-    void basis(const Slot& slot) {
+    VUN_INLINE void basis(const Slot& slot) {
         const int left = slot.remaining();
         if (slot.joints < 2) {
             if (left == 14) load(27, 0, 251);
@@ -155,7 +155,7 @@ struct Skin : moby_vu::Math {
         }
     }
 
-    void begin_vertex(const Slot& slot) {
+    VUN_INLINE void begin_vertex(const Slot& slot) {
         const unsigned n = slot.phase;
         if (!n) product(0, 23, lane(13, 3), true);
         if (n == 1) product(17, 24, one(), true);
@@ -175,7 +175,7 @@ struct Skin : moby_vu::Math {
         }
     }
 
-    void light(const Slot& slot) {
+    VUN_INLINE void light(const Slot& slot) {
         const int n = static_cast<int>(slot.phase) - (slot.joints >= 2 ? 1 : 0);
         if (n == 3 || n == 8) offset(16, 16, lane(16, n == 3 ? 1 : 2), 1);
         if (n == 4) {
@@ -186,7 +186,7 @@ struct Skin : moby_vu::Math {
         if (colour_axis >= 0 && colour_axis < 3) rotate(20, 28, 20, colour_axis);
         const int left = slot.remaining();
         if (left == 11) product(0, 20, vun::copf(s.q), false);
-        if (left == 10) write(reg(20), 15, [&](int i) { return lane(19, i) * lane(27, i); });
+        if (left == 10) write(reg(20), 15, vun::vmul(lanes(19), lanes(27)));
         if (left == (slot.joints < 2 ? 10 : 9)) load(27, 0, 254);
         if (left == 9) product(slot.colour(), 31, one(), true);
         if (left == 8) pack(slot.colour() + 1, 18);
@@ -194,11 +194,11 @@ struct Skin : moby_vu::Math {
             const float prior = s.q;
             vun::vrsqrt(s, reg(0).u[3], reg(16).u[0]);
             vun::efu_issued(s, pipe, prior, 0x3a);
-            if (slot.joints) write(reg(16), 15, [&](int i) { return lane(15, i) * lane(15, i); });
+            if (slot.joints) write(reg(16), 15, vun::vmul(lanes(15), lanes(15)));
         }
     }
 
-    void stream(const Slot& slot) {
+    VUN_INLINE void stream(const Slot& slot) {
         const int left = slot.remaining();
         vun::begin(s, pipe, left == 7);
         inputs(slot);
@@ -217,7 +217,7 @@ struct Skin : moby_vu::Math {
     }
 
     // The second list supplies one vertex at a time, with its matrices already in VF10..21.
-    void single(unsigned pc) {
+    VUN_INLINE void single(unsigned pc) {
         vun::begin(s, pipe, false);
         if (pc < shade) {
             const int joints = pc < two_joints ? 3 : pc < one_joint ? 2 : 1;
@@ -253,32 +253,43 @@ struct Skin : moby_vu::Math {
     }
 };
 
-unsigned block_size(unsigned pc) {
-    if (pc < rigid) return pc == 0 ? 5 : pc == 5 ? 2 : 0;
-    if (pc < stop) return Slot(pc).block_size();
-    if (pc == stop) return 2;
-    if (pc == individual || pc == two_joints) return pc == individual ? 16 : 12;
-    if (pc == one_joint) return 5;
-    return pc == shade ? end - shade : 0;
-}
+struct Program {
+    static constexpr unsigned block_size(unsigned pc) {
+        if (pc < rigid) return pc == 0 ? 5 : pc == 5 ? 2 : 0;
+        if (pc < stop) return Slot(pc).block_size();
+        if (pc == stop) return 2;
+        if (pc == individual || pc == two_joints) return pc == individual ? 16 : 12;
+        if (pc == one_joint) return 5;
+        return pc == shade ? end - shade : 0;
+    }
+
+    template<uint32_t Pc>
+    VUN_INLINE static bool at(VUState& s, VuPipe& p) {
+        Skin skin{{s, p}};
+        if constexpr (Pc < rigid) skin.start(Pc);
+        else if constexpr (Pc < stop) {
+            constexpr Slot slot(Pc);
+            skin.stream(slot);
+        } else if constexpr (Pc < individual) {
+            vun::begin(s, p, false);
+            if (Pc == stop) vun::ebit(p);
+        } else skin.single(Pc);
+        return skin.finish();
+    }
+};
 
 }  // namespace
 
 // orig: 0x00100090
 bool moby_vu0_skin_step(VUState& s, VuPipe& p) {
-    if (p.pc >= end) return false;
-    Skin skin{{s, p}};
-    if (p.pc < rigid) skin.start(p.pc);
-    else if (p.pc < stop) skin.stream(Slot(p.pc));
-    else if (p.pc < individual) {
-        vun::begin(s, p, false);
-        if (p.pc == stop) vun::ebit(p);
-    } else skin.single(p.pc);
-    return skin.finish();
+    static constexpr auto steps = moby_vu::step_table<Program>(std::make_integer_sequence<uint32_t, end>{});
+    return p.pc < end && steps[p.pc](s, p);
 }
 
 bool moby_vu0_skin_fast(VUState& s, VuPipe& p) {
-    return moby_vu::run_blocks(s, p, block_size, moby_vu0_skin_step);
+    static constexpr auto blocks = moby_vu::block_table<Program>(std::make_integer_sequence<uint32_t, end>{});
+    auto size = [](uint32_t pc) { return pc < end ? Program::block_size(pc) : 0u; };
+    return moby_vu::run_blocks(s, p, size, moby_vu0_skin_step, [](VUState& state, VuPipe& pipe, unsigned) { return blocks[pipe.pc](state, pipe); });
 }
 
 }  // namespace rac1
