@@ -18,6 +18,7 @@
 #include <rac/moby/chains.h>
 #include <rac/moby/masked.h>
 #include <rac/moby/matrices.h>
+#include <rac/moby/lifetime.h>
 #include <rac/moby/blend.h>
 #include <rac/moby/capture.h>
 #include <rac/moby/animation.h>
@@ -1211,10 +1212,12 @@ void moby_grid_move(uint32_t moby, uint32_t rect) { moby_grid_move64(moby, stati
 
 // orig: 0x0024eb68 — take a moby out of play: state +0x20 = 0xfd (0xfe for mobies past the
 // level's static range 0x15ffdc), +0x38 = frame counter 0x15f5cc + 2, and leave the grid.
-void moby_retire(uint32_t moby) {
-    sb(moby + 0x20, moby < static_cast<uint32_t>(lw(OV(0x0015ffdc))) ? 0xfdu : 0xfeu);
-    sd(moby + 0x38, static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(lw(OV(0x0015f5cc)) + 2))));
-    moby_grid_move(moby, 0x80807f7fu);
+void moby_retire(uint32_t address) {
+    struct Calls {
+        void move_grid(moby::Moby<MobyLayout> m, uint32_t rect, uint32_t) { moby_grid_move(m.address(), rect); }
+    } calls;
+    moby::moby_retire(moby::Moby<MobyLayout>(address),
+                      {MobyLayout::at(MobyLayout::kFirstDynamic), MobyLayout::at(MobyLayout::kFrame)}, calls);
 }
 
 namespace {
