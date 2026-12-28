@@ -1161,6 +1161,8 @@ void hd_frame(unsigned long long frame, uint8_t *packet, int game_mode) {
     // The Multiplayer pages, the chat and the toasts are these for everyone, whatever HD Menus (Daino, 22/12): that option is the pause menu's and the settings' style only
     const auto ps = net_play_status();
     if (game_mode != -1 && game_mode != 3 && !room_menu_on()) surface = 0;
+    // (the title's question - New Game over a card with saves: Yes / No - is drawn without the menu under it: no page over it either, until the menu is back)
+    if (game_mode == -1 && lw(OV(0x0015f5c4)) == 4) surface = 0;
     int page = surface.load();
     Screen screen = Screen(page / 256);
     hd.row = page % 256;

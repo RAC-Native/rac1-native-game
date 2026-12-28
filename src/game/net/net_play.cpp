@@ -2594,7 +2594,11 @@ Served serve_member(uint8_t member, const std::vector<uint8_t>& req, const Servi
     const bool tail_ok = g.driver == NetDriver::kHeroes ? req.size() >= hashes_end : req.size() == hashes_end;
     if (their_level != s.level || their_n != s.n || !tail_ok) return refuse();
     const StateSource src = state_source(false);  // (the engine's page state, 9.23)
-    const std::vector<uint32_t> differ = state_pages_differing(src, req.data() + 8, s.n);
+    std::vector<uint32_t> differ = state_pages_differing(src, req.data() + 8, s.n);
+    // (not the host's copy of the level's render assets, host_layout.h's CORE to the end of TEX_HEAP's textures: each machine makes it from its
+    // disc when the level loads, and it is no part of the game's state. A Wii U draws from other files and has none there: a PC sent it all)
+    constexpr uint32_t kTexturesEnd = 0x03c00000;
+    std::erase_if(differ, [](uint32_t p) { return p >= host_layout::CORE / kPage && p < kTexturesEnd / kPage; });
     membership::Manifest m;
     const bool packed = g.session->is_host() || member == kHostMember ? g.session->state_pack_with(member)
                                                                       : g.session->state_pack_with(kHostMember) && !pack_guests_off();
@@ -2633,6 +2637,9 @@ void host_serve() {
         }
     }
     links.accepted.clear();
+    // (the save the host loaded from the waiting room has its player's volumes in the sound groups; sent as they were, every guest found another
+    // state than the host's after its own playing() had put them at the reference level, and was turned away: "final canonical state mismatch")
+    if (g.driver == NetDriver::kHeroes) profile::reference_groups();
     if (!g.free_mode) {  // (the session's rules for the play's start, before any state goes)
         std::vector<uint8_t> members;
         for (const auto& [member, req] : g.requests) members.push_back(static_cast<uint8_t>(member));
@@ -2951,11 +2958,16 @@ void guest_apply() {
     const bool newcomer = !m.heroes.empty() && !m.parts.empty() && m.parts.front();
     g.heroes_state = std::move(m.heroes);
     g.controls_state = std::move(m.controls);
+    const auto sent_groups = profile::groups_now();  // (a host up to 0.9.2 sends its own volumes at a start from the waiting room: host_serve)
     enter_playing();
     if (g.phase != Phase::kPlaying) return;
     if (first_mods) --g.resyncs;  // (after a flight together: nothing had drifted apart, nothing to say)
     if (newcomer) install_join(m.parts);
-    if (state_hash() != m.hash) return tx.barrier.cancel("final canonical state mismatch");
+    const auto groups = profile::groups_now();
+    profile::groups_put(sent_groups);
+    const bool as_sent = state_hash() == m.hash;
+    profile::groups_put(groups);
+    if (!as_sent) return tx.barrier.cancel("final canonical state mismatch");
     test_gate("installed");
     if (std::getenv("RAC1_HEADLESS") && std::getenv("RAC1_NET_TEST_ABORT"))
         return tx.barrier.cancel("injected abort after install");

@@ -46,10 +46,16 @@ What changed in each release. Releases are source only: you build the game with 
 - **The mouse works in your own pause menu, map and Vendor online**, as it does alone.
 - **The Vendor opens only for the player who uses it**, as the pause menu does, and the others play on. The PDA too. They are the
   game's own screens, over the world that goes on; the Vendor says nothing and a new weapon's demo is not shown.
+- **Starting a game from the waiting room** no longer turns the friends away when the host's save has the music or the effects below full
+  volume: they were told the game could not start with them and had to join again. Works with a host or a guest on 0.9.x too.
+- **Joining a running game** no longer puts the players out of step for a moment. A Wii U that joins a PC is sent much less, too: the host
+  no longer sends its own copy of the level's textures, which each machine reads from its disc.
 - **Who arrives on a planet where someone already is starts at the planet's own starting point, with full health**: before, it took the
   other player's place and health. With a player of 0.9.x in the game, the arrival is as in 0.9.x.
 
 ### Graphics
+- **Less delay between the pad and the screen with V-Sync on**, above all on a 60 Hz display: the game waits for the display before it reads
+  the pad, and keeps one picture waiting to be shown (`RAC1_FRAME_QUEUE=0`: as before).
 - **After a crash the game asks how to start.** Before, a crash with Vulkan or DirectX 12 sent every later start to OpenGL without a
   word, until you chose the renderer again. Now your renderer stays, and the next start asks: normally, or in safe mode (OpenGL, 4:3,
   low resolution, no added effect) for that time only, with your settings left as they are. Closing the game with Alt+F4 is not a crash.

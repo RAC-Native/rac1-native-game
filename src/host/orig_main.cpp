@@ -102,6 +102,7 @@
 #include <host/mod_code.h>
 #include <host/edit_mode.h>
 #include <host/host_window.h>
+#include <host/input_wait.h>
 #include <host/start_folder.h>
 #include <rac/crash/crash.h>
 #include <host/host_gpu_watch.h>
@@ -282,7 +283,7 @@ bool g_debug_tools = false;   // the debug tools asked for
 bool g_test_switches = false; // the RAC1_* testing variables and --level honoured (headless, the debug tools, or RAC1_TESTING=1)
 constexpr const char* PLAYER_ENV[] = {
     "RAC1_DEBUG_TOOLS", "RAC1_HEADLESS", "RAC1_ISO", "RAC1_MEMCARD_DIR", "RAC1_SAVES_DIR", "RAC1_SAVE_FORMAT", "RAC1_ADVANCED_FILE", "RAC1_GRAPHICS_FILE", "RAC1_CONTROLS_FILE",
-    "RAC1_RENDERER", "RAC1_GPU", "RAC1_RELAUNCHED", "RAC1_WINDOW", "RAC1_FULLSCREEN", "RAC1_VSYNC", "RAC1_FPS_CAP", "RAC1_NO_AUDIO", "RAC1_AUDIO_DEVICE",
+    "RAC1_RENDERER", "RAC1_GPU", "RAC1_RELAUNCHED", "RAC1_WINDOW", "RAC1_FULLSCREEN", "RAC1_VSYNC", "RAC1_FPS_CAP", "RAC1_FRAME_QUEUE", "RAC1_LATENCY", "RAC1_NO_AUDIO", "RAC1_AUDIO_DEVICE",
     "RAC1_AUDIO_PERIOD_MS", "RAC1_AUDIO_PERIODS", "RAC1_MOVIE_VOLUME", "RAC1_PRIORITY", "RAC1_IOP_MIRROR",
     "RAC1_DUALSENSE_BT",  // (0: Windows, a Bluetooth DualSense left to DirectInput: docs/input.md)
     "RAC1_PROGRESS",  // (where progress.json goes for the launcher, or 0: docs/launcher.md)
@@ -884,6 +885,8 @@ struct HostPresents {
     bool have_last = false, reported = false;
     std::vector<double> gaps, waits;
     double ema_ms = 1000.0 / 60.0;
+    rac1::InputWait input_wait{"RAC1_"};  // (the wait for the display before the pad is read: input_wait.h)
+    double read_at = 0.0;                 // when the pad of the picture drawn last was read (its clock)
     void restart() {
         t0 = clk::now();
         gaps.clear();
@@ -891,9 +894,11 @@ struct HostPresents {
         reported = false;
     }
     void swap(GLFWwindow* w) {
+        input_wait.before_present(read_at);
         const auto a = clk::now();
         if (rac1::vk::is_active()) rac1::vk::end_frame();  // (the Vulkan renderer: its present)
         else glfwSwapBuffers(w);
+        input_wait.after_present();
         const auto b = clk::now();
         if (have_last) ema_ms = ema_ms * 0.9 + std::chrono::duration<double, std::milli>(b - last).count() * 0.1;
         const double since = std::chrono::duration<double>(b - t0).count();
@@ -4109,9 +4114,17 @@ int main(int argc, char** argv) {
                     static_cast<unsigned long long>(frame), static_cast<unsigned long long>(run_host_frames), secs, static_cast<double>(frame) / secs,
                     static_cast<double>(run_host_frames) / secs);
     };
+    double display_hz = 0.0, frame_period_ms = 0.0;  // (the display's refresh, looked at now and then; the host frames' slots, 0: none)
     while (running && !glfwWindowShouldClose(window)) {
         ++run_host_frames;
         rac1::prof::frame_mark();  // (the debug menu's profiler: the frame before ends, this one starts)
+        if (!headless) {  // V-Sync on: the display waited for before the events and the pad (input_wait.h). Not with the frame extrapolation: its presents have slots of their own
+            if (run_host_frames % 60 == 1) display_hz = host_refresh_hz(window);
+            const bool vsync = env_vsync >= 0 ? env_vsync != 0 : rac1::graphics_display().vsync;
+            int win_w = 0, win_h = 0;
+            glfwGetFramebufferSize(window, &win_w, &win_h);
+            presents.input_wait.before_input(vsync && !g_frame_extrap, display_hz, frame_period_ms, win_w, win_h);
+        }
         int prof_events = rac1::prof::begin(rac1::prof::kEvents);
         glfwPollEvents();
         {  // the GPU / Renderer rows' Restart now (or the debug menu's): the game closes as by the window's close and starts again
@@ -4169,6 +4182,7 @@ int main(int argc, char** argv) {
                 rac1::graphics_host_window(cw, ch, is_fs);
             }
         }
+        double read_at = 0.0;  // when this host frame's pad was read (InputWait's clock)
         rac1::graphics_frame();
         rac1::update_check::poll();  // (the update check's answer, when it has come: to the main menu's notice)
         if (!headless) {
@@ -4179,6 +4193,7 @@ int main(int argc, char** argv) {
 #if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
             cursor_free = cursor_free || rac1::mp::page_wants_cursor();  // (the Multiplayer / pause / Vendor page: clickable)
 #endif
+            read_at = presents.input_wait.now();
             host_input_poll(window, cursor_free, g_remap.active());
             rac1::host_window_frame(window);  // (GLFW's fullscreen made it topmost again: an ordinary window, host_window.h)
         }
@@ -4275,6 +4290,7 @@ int main(int argc, char** argv) {
         // functions then use the state captured at its prepare (render_toggles.h g_draw_from_snapshot). Else (and for the frames not
         // pipelined: a movie, the boot's title, the full-screen menu, the level exit, the testing modes) prepare and draw in a row.
         struct FrameDraw {
+            double read_at = 0.0;  // when the pad of its game frame was read (HostPresents)
             int w = 0, h = 0, vx = 0, vy = 0, vw = 0, vh = 0;
             bool menu_mode = false, title = false, story = false, exiting = false;
             bool split_menu = false;  // (local split screen: a pause menu's frame, drawn for each view: g_split_menu_view)
@@ -4680,6 +4696,7 @@ int main(int argc, char** argv) {
             }
         };
         auto prepare = [&](FrameDraw& fd, bool snapshot) {
+            fd.read_at = read_at;
             RAC1_PROF_ZONE(kPrepare);
             {  // a level change: the textures decoded for the old level forgotten (the chain's walk and the drawing idle here)
                 static int32_t s_cache_level = INT32_MIN;
@@ -5288,6 +5305,7 @@ int main(int argc, char** argv) {
             }
         };
         auto draw = [&](FrameDraw& fd) {
+            presents.read_at = fd.read_at;
             RAC1_PROF_ZONE(kDraw);
             w = fd.w;
             h = fd.h;
@@ -6390,6 +6408,7 @@ int main(int argc, char** argv) {
             static const bool wayland = glfwGetPlatform() == GLFW_PLATFORM_WAYLAND;
             if (pace_hz <= 0.0 && vsync && wayland) pace_hz = host_refresh_hz(window);  // (no swap interval there: the display's rate; the game held, cap Unlimited)
         }
+        frame_period_ms = pace_hz > 0.0 ? 1000.0 / pace_hz : 0.0;
         {
             RAC1_PROF_ZONE(kPacing);
             // (a headless run paced only when RAC1_FPS_CAP asks: testing the audio at 60 fps; RAC1_REALTIME with RAC1_FPS_CAP=0: as a window with the cap Unlimited)
