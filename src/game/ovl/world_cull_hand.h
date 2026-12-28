@@ -1,7 +1,4 @@
-// The world culls written by hand (world_cull_tfrag.cpp, world_cull_tie.cpp, world_cull_shrub.cpp): what they share. The scratchpad
-// as a byte view (the culls keep their records, lists and packet buffers there: one host buffer, which a journal saves whole), the
-// scratchpad DMA kicks through the DMA registers (eer::hw_sw: the transfer at its kick, as the transliteration does), the switch
-// between the hand-written culls and the transliterated ones, and its check mode.
+// Shared scratchpad, DMA, camera and VU0 helpers for the world and shadow passes.
 // orig: (host)
 #ifndef RAC1_GAME_OVL_WORLD_CULL_HAND_H
 #define RAC1_GAME_OVL_WORLD_CULL_HAND_H
@@ -135,17 +132,11 @@ void run_pass(Run run) {
     execute.template operator()<vu0l::VuF>();
 }
 
-// orig: (host) the rewritten culls and lighting (true: done; false: not usable now, the caller runs the transliteration)
-bool tfrag_cull();
-bool tie_cull();
-bool shrub_cull();
-bool tfrag_lighting(uint32_t list);
-
-// orig: (host) a hand-written routine checked against its transliteration (a switch's mode 2, world_cull_fast.cpp): the
+// orig: (host) a hand-written routine checked against its transliteration (a switch's mode 2, hand_check.cpp): the
 // hand-written one runs inside a journal of EE memory, its results (the EE RAM, the scratchpad, the VU0 registers and flags, the
 // DMA registers, the world passes' visible lists) are kept, the memory put back, then the transliteration runs and its results
 // are compared; the game goes on with the transliteration's. Differences are printed (the first few) and counted; the counts are
-// printed at the end of the run (world_cull_check_report). Slow: two 32 MB copies a call; RAC1_HAND_CHECK_EVERY=n checks about one
+// printed at the end of the run (hand_check_report). Slow: two 32 MB copies a call; RAC1_HAND_CHECK_EVERY=n checks about one
 // call in n, chosen at random (the others run the transliteration alone), for the routines called many times a frame.
 struct HandCheck {
     const char* tag;   // the messages' prefix

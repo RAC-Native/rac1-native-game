@@ -1,8 +1,4 @@
-// The tfrag entries' static lighting (0x295350), written by hand from the routine: the same arithmetic, the same memory read and
-// written in the same order, the VU0 registers as a local copy (vu0_local.h) written back at the end; as with the
-// transliteration's ops (vu0_nf.h), only the op into vf0 (the point lights' range test) makes flags. The transliteration
-// (world_tfrag_lighting_tr, world_lighting.cpp) stays the reference: RAC1_WORLD_LIGHTING_FAST (world_lighting_fast.cpp) picks one
-// or checks one against the other.
+// Static lighting for tfrag entries.
 //
 // What the routine does. For each index of the list (halfwords, ended by 0xffff) the tfrag entry (0x40 bytes at *(0x160f4c)) has
 // its vertices' colours made again: per vertex (8 bytes at its data + s16 entry[+0x30] + 0x10) a normal from two angle indices
@@ -24,9 +20,11 @@
 
 #include <game/ovl/ovl.h>
 
-namespace rac1::world_hand {
+namespace rac1 {
 
 namespace {
+
+using namespace world_hand;
 
 constexpr uint32_t SPR = 0x70000000u;
 // the scratchpad's layout during the routine
@@ -334,10 +332,9 @@ struct Lighting {
 
 }  // namespace
 
-// orig: 0x00295350 -- see world_lighting.cpp's world_tfrag_lighting_tr
-bool tfrag_lighting(uint32_t list) {
-    run_pass<Lighting>([list](auto& lighting) { lighting.run(list); });
-    return true;
+// orig: 0x00295350
+void world_tfrag_lighting(uint32_t list) {
+    world_hand::run_pass<Lighting>([list](auto& lighting) { lighting.run(list); });
 }
 
-}  // namespace rac1::world_hand
+}  // namespace rac1

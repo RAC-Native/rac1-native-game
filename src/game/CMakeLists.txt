@@ -713,14 +713,12 @@ add_library(rac1_game STATIC
     ovl/moby_vu1_run.cpp
     ovl/world_vu1.cpp
     ovl/world_passes.cpp
-    ovl/world_cull_fast.cpp
+    ovl/hand_check.cpp
     ovl/world_cull_tfrag.cpp
     ovl/world_cull_tie.cpp
     ovl/world_cull_shrub.cpp
     ovl/world_chained.cpp
-    ovl/world_lighting_fast.cpp
     ovl/world_lighting_tfrag.cpp
-    ovl/moby_shadows_fast.cpp
     ovl/moby_shadows_hand.cpp
     ovl/sky_fast.cpp
     ovl/sky_hand.cpp

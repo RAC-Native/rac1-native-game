@@ -1,7 +1,4 @@
-// The tie pass's culling and chain building (0x295fa0), written by hand from the routine: the same arithmetic, the same memory
-// written in the same layout, the VU0 registers as a local copy (vu0_local.h) written back at the end. The transliteration
-// (world_tie_cull_tr, world_cull.cpp) stays the reference: RAC1_WORLD_CULL_FAST (world_cull_fast.cpp) picks one or checks one
-// against the other.
+// Visibility tests and packet chains for the tie pass.
 //
 // What the routine does, class by class (the tie classes queued at 0x1c5800, *(0x160fbc) of them; a class record in RAM: its
 // three LODs' packet lists at +0x0 / +0x4 / +0x8 with their counts at +0x20 .. +0x22, its LOD distances at +0x10, its LOD counters
@@ -37,9 +34,11 @@
 
 #include <bit>
 
-namespace rac1::world_hand {
+namespace rac1 {
 
 namespace {
+
+using namespace world_hand;
 
 constexpr uint32_t SPR = 0x70000000u;
 // the scratchpad's layout during the pass
@@ -788,15 +787,14 @@ void Pass<Registers>::clipped() {
 }  // namespace
 
 // orig: 0x00295fa0
-bool tie_cull() {
-    prepare_view(!vu0l::usable());
-    run_pass<Pass>([](auto& p) {
+void world_tie_cull() {
+    world_hand::prepare_view(!vu0l::usable());
+    world_hand::run_pass<Pass>([](auto& p) {
         p.setup();
         p.classes();
         p.clipped();
         if (p.noting) world_chained_done();
     });
-    return true;
 }
 
-}  // namespace rac1::world_hand
+}  // namespace rac1

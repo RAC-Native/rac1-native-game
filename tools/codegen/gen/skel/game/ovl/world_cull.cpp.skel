@@ -1,8 +1,4 @@
-// Ported overlay code: the EE side of the world's render passes: the culling and chain building of the tfrag, tie and shrub passes
-// (render_frame flags 2 / 4 / 8) with their packet parts and "end" routines. The passes' leaves are hand-written EE / VU0 macro-mode code
-// (frustum tests of every entry, double buffered through the scratchpad), transliterated instruction by instruction (tools/codegen/asm2cpp.py,
-// reviewed) on 128-bit registers (ee_regs.h) and the shared VU0 registers; the passes themselves are ported by hand. What they write: the
-// lists of the visible entries / those to relight and the frame packet's chain of the world (VIF / GIF packets).
+// Texture selection, packet uploads and pass endings for the three world passes.
 #include <game/ovl/world_cull.h>
 
 #include <game/camera/cameras.h>
@@ -18,16 +14,6 @@ namespace rac1 {
 
 using namespace eer;
 using namespace vu0m;
-
-// The tfrag culling pass (the VU0 macro mode frustum test of every entry of the 0x40-byte table at *(0x160f4c), the entries' bounding sphere
-// in the entry's first 16 bytes) and the chain builder in one: the visible entries' lists in the scratchpad and the DMA chain of their data
-// (REF tags by LOD) into the frame packet, double buffered through the scratchpad (DMA ch.9 in, ch.8 out).
-// The transliteration, kept as the reference of the hand-written cull (world_cull_tfrag.cpp; RAC1_WORLD_CULL_FAST).
-// orig: 0x00294368
-void world_tfrag_cull_tr() {
-    [[maybe_unused]] Q128 zero, at, v0, v1, a0, a1, a2, a3, t0, t1, t2, t3, t4, t5, t6, t7, s0, s1, s2, s3, s4, s5, s6, s7, t8, t9, k0, k1, gp, sp, s8, ra, lo, hi;
-//@asm world_tfrag_cull
-}
 
 // The visible tfrag entries' textures: a flag per texture index (SPR 0x3c00) set for each entry of the visible list that passes the VU0 depth test
 // (the entries' second chain's textures).
@@ -55,15 +41,6 @@ void world_tfrag_end() {
 //@asm world_tfrag_end
 }
 
-// The tie culling pass and chain builder: the instances of the table at *(0x160fc0)/*(0x160fc8) (class table 0x1c5800) frustum tested, the visible
-// ones' packets into the frame packet, the lighting list (SPR 0x3000 -> 0x1c7300) and the end routine's records (0x1c7100).
-// The transliteration, kept as the reference of the hand-written cull (world_cull_tie.cpp; RAC1_WORLD_CULL_FAST).
-// orig: 0x00295fa0
-void world_tie_cull_tr() {
-    [[maybe_unused]] Q128 zero, at, v0, v1, a0, a1, a2, a3, t0, t1, t2, t3, t4, t5, t6, t7, s0, s1, s2, s3, s4, s5, s6, s7, t8, t9, k0, k1, gp, sp, s8, ra, lo, hi;
-//@asm world_tie_cull
-}
-
 // The tie textures' upload packets (as 0x295100 for the tfrags); returns the next VRAM offset.
 // orig: 0x00297478
 uint32_t world_tie_texture_packets(uint32_t a0_) {
@@ -78,15 +55,6 @@ uint32_t world_tie_texture_packets(uint32_t a0_) {
 void world_tie_end() {
     [[maybe_unused]] Q128 zero, at, v0, v1, a0, a1, a2, a3, t0, t1, t2, t3, t4, t5, t6, t7, s0, s1, s2, s3, s4, s5, s6, s7, t8, t9, k0, k1, gp, sp, s8, ra, lo, hi;
 //@asm world_tie_end
-}
-
-// The shrub culling pass and chain builder (table *(0x160494), classes 0x1bc030): the visible instances' packets, the lighting list (SPR -> 0x1bcfb0)
-// and the end routine's records (0x1bceb0).
-// The transliteration, kept as the reference of the hand-written cull (world_cull_shrub.cpp; RAC1_WORLD_CULL_FAST).
-// orig: 0x00286f10
-void world_shrub_cull_tr() {
-    [[maybe_unused]] Q128 zero, at, v0, v1, a0, a1, a2, a3, t0, t1, t2, t3, t4, t5, t6, t7, s0, s1, s2, s3, s4, s5, s6, s7, t8, t9, k0, k1, gp, sp, s8, ra, lo, hi;
-//@asm world_shrub_cull
 }
 
 // The shrub textures' upload packets (as 0x295100 for the tfrags); returns the next VRAM offset.

@@ -1,10 +1,6 @@
-// The moby drop shadows' VU0 routines (moby_shadows_asm.cpp's), written by hand from the routines: the same arithmetic, the same
-// memory read and written in the same order, the VU0 registers as a local copy (vu0_local.h) written back at the end. Unlike the
-// world passes' routines, these read the MAC flags after ordinary ops (the tube's end test), so their transliteration runs
-// vu0_regs.h's ops, every op making its flags: the copy here keeps them the same way (vu0l::VuF) and makes them words where they are
-// read and at the end. Where a routine runs the VU0 micro programs 0x192 / 0x190 (a sine and a cosine), the copy is written back
-// before and read again after. The transliterations (moby_shadows_asm.cpp's *_tr) stay the reference: RAC1_DROP_SHADOWS_FAST
-// (moby_shadows_fast.cpp) picks one or checks one against the other.
+// Drop shadow geometry and draw packets. The tube end test reads MAC flags after ordinary
+// vector operations, so keep full flags throughout. Publish the register file around each
+// call to the VU0 sine and cosine programs.
 //
 // What the routines do (one frame's shadows: moby_shadows -> drop_shadows_draw, moby_shadows.cpp):
 //  - shadow_points (0x285a68): for each moby the draw loop deferred for its shadow (0x1ac600: the moby, two halfwords), its joint
@@ -26,7 +22,7 @@
 //  - shadow_packets (0x2868c0): the quads of one layer (front / back) as GS packets in the frame's buffer (0x1611c0), then the
 //    tube's two caps (the near and far points of the unclipped pairs) when they face the camera.
 // orig: (host)
-#include <game/ovl/moby_shadows_hand.h>
+#include <game/ovl/moby_shadows.h>
 
 #include <game/camera/cameras.h>
 #include <game/math/vecmath.h>
@@ -37,7 +33,7 @@
 
 #include <bit>
 
-namespace rac1::shadow_hand {
+namespace rac1 {
 
 namespace {
 
@@ -782,7 +778,7 @@ struct Shadows {
 };
 
 template <class F>
-bool run(F f, bool external_points = false) {
+void run(F f, [[maybe_unused]] bool external_points = false) {
 #if defined(RAC1_VU0_EXACT)
     world_hand::prepare_view(true);
 #else
@@ -792,18 +788,17 @@ bool run(F f, bool external_points = false) {
     s.u.load();
     f(s);
     s.u.store();
-    return true;
 }
 
 }  // namespace
 
-bool points() { return run([](Shadows& s) { s.points(); }); }
-bool points_clip(uint32_t a0, uint32_t a1) { return run([&](Shadows& s) { s.points_clip(a0, a1); }); }
-bool point_draw(uint32_t e) { return run([&](Shadows& s) { s.point_draw(e); }); }
-bool segment_draw(uint32_t e) { return run([&](Shadows& s) { s.segment_draw(e); }); }
-bool packets(uint32_t layer, uint32_t rgba) { return run([&](Shadows& s) { s.packets(layer, rgba); }); }
-bool quads(uint32_t pts, uint32_t count, uint32_t clipped) {
-    return run([&](Shadows& s) { s.quads(pts, count, clipped); }, (pts >> 14) != (SPR >> 14));
+void shadow_points() { run([](Shadows& s) { s.points(); }); }
+void shadow_points_clip(uint32_t a0, uint32_t a1) { run([&](Shadows& s) { s.points_clip(a0, a1); }); }
+void shadow_point_draw(uint32_t e) { run([&](Shadows& s) { s.point_draw(e); }); }
+void shadow_segment_draw(uint32_t e) { run([&](Shadows& s) { s.segment_draw(e); }); }
+void shadow_packets(uint32_t layer, uint32_t rgba) { run([&](Shadows& s) { s.packets(layer, rgba); }); }
+void shadow_quads(uint32_t pts, uint32_t count, uint32_t clipped) {
+    run([&](Shadows& s) { s.quads(pts, count, clipped); }, (pts >> 14) != (SPR >> 14));
 }
 
-}  // namespace rac1::shadow_hand
+}  // namespace rac1

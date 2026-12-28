@@ -1,5 +1,21 @@
 # RAC1 disc inputs to the build
 
+## After group A
+
+Setup translates **10 EE functions and 10 VU programs** into **21 C++ files**. The seven texture and pass
+routines, tie and shrub lighting and `moby_skin` remain. The VU programs and the export paths are unchanged.
+`python3 tools/codegen/generate_all.py --list` lists six units. Use `--files` to check the output paths.
+
+The ten rows marked **Fallback** below are retired. The three culls, terrain lighting and six drop shadow
+routines now handle a running VU0 and full flags directly. Shadow quad projection accepts a point buffer in
+main memory as well as the scratchpad. The only remaining user of the [journal comparison](../src/game/ovl/hand_check.cpp)
+is the tracked moby draw loop. Its port is a separate follow-up.
+
+[World passes](../src/game/ovl/world_passes.cpp) and [skinning passes](../src/game/ovl/moby_skin_pass.cpp)
+now own the handwritten code previously emitted with the EE functions.
+
+## Original census
+
 27 December 2026 · `dev` at `0dfb1cc7` · rac-engine v0.1.31 (`ab77746f`)
 
 **Setup translates 20 EE functions and 10 VU programs into 22 C++ files.**
@@ -21,13 +37,13 @@ Two more VU1 implementations already live in the repository and are listed separ
 
 ## EE code from the level-zero overlay
 
-[The four specifications](../tools/codegen/gen/asm2cpp) select the routines.
-[The skeletons](../tools/codegen/gen/skel/game/ovl) give the C++ names and surrounding handwritten functions.
+[EE specifications](../tools/codegen/gen/asm2cpp) select the routines.
+[The skeletons](../tools/codegen/gen/skel/game/ovl) gave the C++ names and surrounding handwritten functions.
 All output names below are relative to `assets/generated/src/game/ovl/`.
 
-The **fallback** rows use a handwritten implementation by default. The public function without `_tr` can still call the translation
-when VU0 is busy or the no-flags optimisation is disabled (`RAC1_PERF_VU0_NF=0`). The switches `RAC1_DROP_SHADOWS_FAST`, `RAC1_WORLD_CULL_FAST`
-and `RAC1_WORLD_LIGHTING_FAST` also select the reference (0) or request a comparison (2).
+At the census revision, **fallback** rows used a handwritten implementation by default. The public function could call the translation
+when VU0 was busy or the no-flags optimisation was disabled (`RAC1_PERF_VU0_NF=0`). The switches `RAC1_DROP_SHADOWS_FAST`, `RAC1_WORLD_CULL_FAST`
+and `RAC1_WORLD_LIGHTING_FAST` also selected the reference (0) or requested a comparison (2).
 A **direct** row has no equivalent switch to a complete handwritten implementation. Callers can still skip work.
 
 ### Moby skinning and drop shadows
@@ -46,7 +62,7 @@ Unknown records, verification and faithful rendering still need the EE path. The
 | same | `shadow_quads_tr` | Fallback | `drop_shadows_draw → shadow_quads` projects the outline and determines quad facing and clipping. |
 | same | `shadow_packets_tr` | Fallback | `shadow_layer_send → shadow_packets` emits graphics packets for one layer. |
 
-See [shadow callers](../src/game/ovl/moby_shadows.cpp), [selection](../src/game/ovl/moby_shadows_fast.cpp)
+See [shadow callers](../src/game/ovl/moby_shadows.cpp)
 and [handwritten shadows](../src/game/ovl/moby_shadows_hand.cpp). The handwritten point and segment paths still call the VU0 trigonometry program.
 
 ### World passes
@@ -75,15 +91,14 @@ Each pass calls its packet builder, whose callback runs inside `world_pass_packe
 | same | `world_tie_lighting` | Direct | Load and frame end transform lights into instance space and bake colours via VU0. |
 | same | `world_shrub_lighting` | Direct | Load and frame end light vegetation normals via VU0 and write instance colours. |
 
-The selectors are [world_cull_fast.cpp](../src/game/ovl/world_cull_fast.cpp) and
-[world_lighting_fast.cpp](../src/game/ovl/world_lighting_fast.cpp). Their alternatives live in
+The handwritten implementations live in
 `world_cull_{tfrag,tie,shrub}.cpp` and `world_lighting_tfrag.cpp`.
 
-**Handwritten code inside generated files also disappears if the files are removed.** The skin skeleton owns
-`moby_joints`, `moby_skin_all` and the pose and skip callbacks. The cull skeleton owns visibility recording and restore,
+**Handwritten code originally in the generator.** The skin skeleton owned
+`moby_joints`, `moby_skin_all` and the pose and skip callbacks. The cull skeleton owned visibility recording and restore,
 scratchpad transfer, VIF upload, packet and pass wrappers and `moby_anim_lerp_slots_validate`.
 The culls record visibility for LOD and comparison runs. Frame, title and flight drawing validate animation slots.
-These need ordinary source homes. They add no translated entries.
+Group A moved these to ordinary source files. They add no translated entries.
 
 ## VU code from the boot ELF
 
@@ -163,5 +178,5 @@ Keep disc words little-endian across hosts. No table payloads are included here.
 - Existing oracle entry points include batches 79 and 93 for mobys, 79 and 482 for shadows, 102 and 130 for world passes,
   480 for culling, 101 and 481 for lighting, 79 and 95 for moby VUs, 104 and 108 for world VU1 and export, and 125 for lighting VU0.
   Tracked VU1 ports have batches 71 and 78. Some checks require captures or cover a whole pass.
-- This is a static census. No replacement, RAM comparison or online proof was performed. Documentation is outside the
+- The original census was static. Documentation is outside the
   [simulation source inputs](../src/game/net/CMakeLists.txt). No compatibility entry follows from this census.

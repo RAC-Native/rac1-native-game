@@ -1,7 +1,4 @@
-// The tfrag pass's culling and chain building (0x294368), written by hand from the routine: the same arithmetic, the same memory
-// written in the same layout, the VU0 registers as a local copy (vu0_local.h) written back at the end. The transliteration
-// (world_tfrag_cull_tr, world_cull.cpp) stays the reference: RAC1_WORLD_CULL_FAST (world_cull_fast.cpp) picks one or checks one
-// against the other.
+// Visibility tests and packet chains for the tfrag pass.
 //
 // What the routine does. The tfrag table (*(0x160f4c), *(0x160f50) entries of 0x40 bytes: a bounding sphere, the entry's data
 // base, its LOD packets' offsets and sizes, a visibility group) comes into the scratchpad 32 entries at a time, double buffered
@@ -27,9 +24,11 @@
 
 #include <bit>
 
-namespace rac1::world_hand {
+namespace rac1 {
 
 namespace {
+
+using namespace world_hand;
 
 constexpr uint32_t SPR = 0x70000000u;
 // the scratchpad's layout during the pass
@@ -388,15 +387,14 @@ void Pass<Registers>::finish() {
 }  // namespace
 
 // orig: 0x00294368
-bool tfrag_cull() {
-    prepare_view(!vu0l::usable());
-    run_pass<Pass>([](auto& p) {
+void world_tfrag_cull() {
+    world_hand::prepare_view(!vu0l::usable());
+    world_hand::run_pass<Pass>([](auto& p) {
         p.setup();
         p.table();
         p.finish();
         if (p.noting) world_chained_done();
     });
-    return true;
 }
 
-}  // namespace rac1::world_hand
+}  // namespace rac1

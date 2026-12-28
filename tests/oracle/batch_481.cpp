@@ -8,7 +8,7 @@
 
 #include "ovl_oracle.h"
 
-#include <game/ovl/world_cull_hand.h>
+#include <game/ovl/world_lighting.h>
 
 #include <cstdio>
 #include <map>
@@ -91,7 +91,7 @@ void batch_481() {
         }
         return Args{{list}, {}};
     }, [](A a) {
-        if (!world_hand::tfrag_lighting(a.i[0])) std::printf("  [world_tfrag_lighting] the hand-written routine did not run\n");
+        world_tfrag_lighting(a.i[0]);
         return uint64_t{0};
     });
 }

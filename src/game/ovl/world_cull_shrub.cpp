@@ -1,7 +1,4 @@
-// The shrub pass's culling and chain building (0x286f10), written by hand from the routine: the same arithmetic, the same memory
-// written in the same layout, the VU0 registers as a local copy (vu0_local.h) written back at the end. The transliteration
-// (world_shrub_cull_tr, world_cull.cpp) stays the reference: RAC1_WORLD_CULL_FAST (world_cull_fast.cpp) picks one or checks one
-// against the other.
+// Visibility tests and packet chains for the shrub pass.
 //
 // What the routine does. The shrub classes (*(0x16048c) of them, queued at 0x1bc030; a class record in RAM: its flags at +0x14,
 // its instances' bounds at *(+0x18), *(+0x16) of them, its fade data at *(+0x1c), its LOD packets (8-byte entries: address, size)
@@ -35,9 +32,11 @@
 
 #include <bit>
 
-namespace rac1::world_hand {
+namespace rac1 {
 
 namespace {
+
+using namespace world_hand;
 
 constexpr uint32_t SPR = 0x70000000u;
 // the scratchpad's layout during the pass
@@ -795,9 +794,9 @@ void Pass<Registers>::finish() {
 }  // namespace
 
 // orig: 0x00286f10
-bool shrub_cull() {
-    prepare_view(!vu0l::usable());
-    run_pass<Pass>([](auto& p) {
+void world_shrub_cull() {
+    world_hand::prepare_view(!vu0l::usable());
+    world_hand::run_pass<Pass>([](auto& p) {
         p.setup();
         p.classes();
         // 0x287a04: the opaque program's part end, then the faded instances, class by class
@@ -818,7 +817,6 @@ bool shrub_cull() {
         p.finish();
         if (p.noting) world_chained_done();
     });
-    return true;
 }
 
-}  // namespace rac1::world_hand
+}  // namespace rac1
