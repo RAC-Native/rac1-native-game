@@ -126,6 +126,10 @@ constexpr uint32_t kLevelWord = 0x0015ed84u;
 constexpr int kMaxRetries = 120;  // (a guest on another level asked again at most this often, every half second)
 constexpr uint64_t kRefusedGraceUs = 3'000'000;  // (a newcomer refused for its level leaves by itself; kicked after this)
 constexpr uint32_t kTravelQuietFrames = 60;      // (a guest gone to the host's level: quiet this long there before it asks)
+// (the longest a trip to the host's level may take: from the title to Veldin the story's cards and movies come first,
+// about 95 s with the loading; it was 90 s for the lobby's hold and 60 s for the join's phase, and a guest that joined
+// from the title gave up during the movies, in 0.9.2 too)
+constexpr uint64_t kTravelLimitUs = 180'000'000;
 constexpr uint32_t kTitleLevel = 0xffffffffu;    // (the level a guest on the title screen names: in no game yet)
 
 enum : uint32_t {
@@ -2344,6 +2348,10 @@ bool transfer_quiet() {
     return ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u)) == 0 && ee_read<int32_t>(0x00151720u) == 0 && ee_read<int32_t>(0x001516ecu) == -1;
 }
 
+// a join's phase does not time out while this machine is still on its way to the host's level (the trip's own limit,
+// kTravelLimitUs, is net_game_frame's lobby_since): the phase's 60 s count from the arrival
+bool travelling() { return g_travel.level >= 0 && g_travel.quiet < kTravelQuietFrames; }
+
 // U2, before each game frame (the place RAC1_GOTO asks its change, orig_main.cpp): toward the host's level. On the title
 // screen the boot's skip to it (the debug menu's); in play, once quiet (no cutscene, no dialog stream: mode 0), the game's
 // own level change (0x24d430 then 0x28eeb0, the Levels tab's), once. Then it counts the quiet frames there
@@ -4179,7 +4187,7 @@ bool net_game_frame(unsigned long long game_frame) {
     static uint64_t lobby_since = 0;
     if (!g_lobby_hold && g_travel.level < 0) lobby_since = 0;
     else if (!lobby_since) lobby_since = now_us();
-    else if (now_us() - lobby_since > 90'000'000) {
+    else if (now_us() - lobby_since > kTravelLimitUs) {
         std::fprintf(stderr, "[net] timeout waiting for the lobby or level travel\n");
         abort_pending = true;
         return false;
@@ -4209,7 +4217,8 @@ bool net_game_frame(unsigned long long game_frame) {
     // Do not let keepalives disguise a stalled transfer or a missing input.
     // Time the simulation boundary, including repeated calls for the same frame.
     const auto now = now_us();
-    if (g.waited != g.phase || g.wait_tick != g.last_tick || !g.wait_since || g.phase == Phase::kFree) {
+    if (g.waited != g.phase || g.wait_tick != g.last_tick || !g.wait_since || g.phase == Phase::kFree ||
+        (g.phase != Phase::kPlaying && travelling())) {
         g.waited = g.phase;
         g.wait_tick = g.last_tick;
         g.wait_since = now;
