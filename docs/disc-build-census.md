@@ -1,5 +1,14 @@
 # RAC1 disc inputs to the build
 
+## After group D
+
+Setup translates **0 EE functions and 7 VU1 programs** into **14 C++ files** across two units.
+Only the six world programs and the moby VU1 program remain. The export path still uses three of these.
+
+[Skinning](../src/game/ovl/moby_skin.cpp) feeds the [VU0 vertex pipeline](../src/game/ovl/moby_vu0_skin.cpp).
+The [angle routines](../src/game/ovl/moby_vu0_shadow.cpp) serve drop shadows, the sky and Novalis water.
+The native code reads the normal table from the scratchpad and immediates from the player's VIF uploads.
+
 ## After group C
 
 Setup translates **1 EE function and 9 VU programs** into **17 C++ files** across three units.

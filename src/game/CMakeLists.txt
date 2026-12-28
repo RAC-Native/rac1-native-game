@@ -707,6 +707,7 @@ add_library(rac1_game STATIC
     ovl/moby_draw_fast.cpp
     ovl/moby_draw_hand.cpp
     ovl/moby_pass.cpp
+    ovl/moby_skin.cpp
     ovl/moby_skin_pass.cpp
     ovl/moby_joints.cpp
     ovl/moby_shadows.cpp
@@ -728,6 +729,8 @@ add_library(rac1_game STATIC
     ovl/ovl_reloc.cpp
     ovl/region_core.cpp
     ovl/moby_vu0_reg.cpp
+    ovl/moby_vu0_skin.cpp
+    ovl/moby_vu0_shadow.cpp
     ovl/palette_blend.cpp
     ovl/particles_vu1.cpp
     ovl/shadows.cpp

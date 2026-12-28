@@ -154,7 +154,7 @@ Aridia and Kerwan.
 
 ### Machine-transliterated files
 
-The level code is handwritten. Setup still generates `moby_skin` and nine VU programs from the player's
+The EE and VU0 code is handwritten. Setup still generates seven VU1 programs from the player's
 disc via `tools/codegen/`. The [disc build census](disc-build-census.md) lists the callers and tracks
 the native replacements. Many handwritten files keep the `*_tr` names of the generated files they replaced; the generators' uniform
 calling convention (`TrRet` in `src/game/ovl/novalis_mobys2.h`) is left in the sky's per-level variants.
