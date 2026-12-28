@@ -144,6 +144,9 @@ and the build: no second copy of the 4.7 GB) and writes `build-wiiu/sd-manifest.
 `send` diffs it against the console's manifest, has the console adopt what is already on its card, then sends the rest
 (`--component`, `--level N`, `--no-movies`, `--dry-run`); `--json` gives JSON lines for the launcher's Wii U page.
 
+With the card in the PC instead, `setup.py --wiiu --card <card>` writes it directly (`ports/wiiu/tools/sd_card.py`) and keeps the same
+manifest on it: a `send` afterwards finds everything there, and the other way round.
+
 ## Known limits (prototype)
 
 - **First console run (2026-11-09, Daino's Wii U on Wi-Fi, Aroma):** pairing, the benches, a real send with SHA-1
