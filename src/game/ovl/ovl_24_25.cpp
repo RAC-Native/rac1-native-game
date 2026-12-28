@@ -19,6 +19,7 @@
 #include <rac/moby/masked.h>
 #include <rac/moby/matrices.h>
 #include <rac/moby/lifetime.h>
+#include <rac/moby/init.h>
 #include <rac/moby/blend.h>
 #include <rac/moby/capture.h>
 #include <rac/moby/animation.h>
@@ -928,73 +929,15 @@ uint32_t moby_update_light(uint32_t m) {
 // orig: 0x0024e930 — initialise a moby of class `cls`: clear 0x100 bytes, set defaults, look
 // up its class data (0x197300 by the class index 0x197bc0[cls]) and animation state.
 void moby_init(uint32_t m, uint32_t cls) {
-    {
-        const MobysEeWrite w(m, 0x100);  // (the record whole: mobys_state.h)
-        mem_fill32(m, 0, 0x100);
-    }
-    const uint32_t ci = lbu(OV(0x00197bc0) + cls);
-    sb(m + 0x23, 0x80);
-    sb(m + 0x22, ci);
-    sb(m + 0xa4, 0xff);
-    sb(m + 0x21, 0xff);
-    sb(m + 0x71, 0xff);
-    sb(m + 0x72, 0xff);
-    const uint32_t lp = OV(0x00197680) + (ci & 0xff) * 4u;
-    sh(m + 0xa6, cls);
-    const int32_t rel = static_cast<int32_t>(m - lwu(OV(0x0015ffd8))) >> 8;
-    sd(m + 0x38, 0x0040404000000000ull);
-    sh(m + 0x36, 0x7f80);
-    sw(m + 0xac, static_cast<uint32_t>(rel));
-    moby_set_pose_key(m, static_cast<uint32_t>(rel) << 16);
-    sb(m + 0x7d, 0xff);
-    sb(m + 0xa1, 0x7f);
-    sb(m + 0xa3, 0x80);
-    sb(m + 0x7e, 0);
-    sb(m + 0x7c, 0xff);
-    sb(m + 0xa0, 0x7f);
-    sb(m + 0xa2, 0x80);
-    const uint32_t l = lwu(lp);
-    sw(m + 0x74, l);
-    if (l == 0) sh(m + 0x34, lhu(m + 0x34) | 2u);
-    const uint32_t c = lwu(OV(0x00197300) + lbu(m + 0x22) * 4u);
-    if (c == 0) {
-        const uint32_t f = lhu(m + 0x34);
-        sw(m + 0x94, 0);
-        sw(m + 0x24, 0);
-        sh(m + 0x34, f | 5u);
-        return;
-    }
-    sw(m + 0x24, c);
-    uint32_t f = lhu(m + 0x34);
-    sb(m + 0x72, lbu(c + 0xe));
-    f |= lhu(c + 0x44);
-    sh(m + 0x34, f);
-    sw(m + 0x94, lwu(c + 0x10));
-    swc1(m + 0x5c, 1.0f);
-    swc1(m + 0x2c, lwc1(c + 0x24));
-    swc1(m + 0x58, 1.0f);
-    if (lw(c + 0x40) != 0) {
-        sh(m + 0x34, f | 0x10u);
-        sw(m + 0x90, lwu(c + 0x40));
-    }
-    if (lbu(lwu(m + 0x24) + 0xf) != 0) {
-        const uint32_t f2 = lhu(m + 0x34);
-        sb(m + 0x7f, 0x18);
-        sw(m + 0x84, 0);
-        sh(m + 0x34, f2 | 0x400u);
-        sw(m + 0x88, 0);
-        sb(m + 0xbd, 0);
-    }
-    if (lbu(lwu(m + 0x24) + 6) != 0) sb(m + 0x73, 0x18);
-    if (lw(lwu(m + 0x24) + 0x48) == 0) return;
-    sub_0024ebc0(m);
-    if (!(lbu(lwu(lwu(m + 0x24) + 0x48) + 0x10) < 2)) sh(m + 0x34, lhu(m + 0x34) & 0xfffdu);
-    const uint32_t cc = lwu(m + 0x24);
-    if (lbu(cc + 0xc) != 1) return;
-    if (!(lbu(lwu(cc + 0x48) + 0x10) < 2)) return;
-    sw(m + 0x58, 0);
-    if (static_cast<int8_t>(lbu(lwu(cc + 0x48) + 0x11)) >= 0) return;
-    sh(m + 0x34, lhu(m + 0x34) | 0x40u);
+    struct Calls {
+        void clear(uint32_t p, uint32_t size) {
+            const MobysEeWrite w(p, size);  // Include next, stamp and key in the whole-record import.
+            mem_fill32(p, 0, size);
+        }
+        void frames(moby::Moby<MobyLayout> object) { sub_0024ebc0(object.address()); }
+    } calls;
+    using L = MobyLayout;
+    moby::moby_init(moby::Moby<L>(m), cls, {L::at(L::kMobysPtr), L::at(L::kIndices), L::at(L::kClasses), L::at(L::kUpdates)}, calls);
 }
 
 // orig: 0x0024e838 — allocate a moby of class `cls` from the moby array (*(0x15ffdc) ..
