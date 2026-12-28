@@ -946,31 +946,23 @@ void moby_init(uint32_t m, uint32_t cls) {
 // slot up. Also hands it its 0x80-byte pvar block (*(0x15ffe8)). 0 (and a debug print) if full.
 uint32_t moby_spawn(uint32_t cls) {
     if (__builtin_expect(g_spawn_watch, 0) && !session_spawn_check(cls)) return 0;  // (a session lacking the class: refused)
-    const uint32_t end = lwu(OV(0x0015ffe0));
-    uint32_t m = lwu(OV(0x0015ffdc));
-    for (; m < end; m += 0x100) {
-        const uint32_t b = lbu(m + 0x20);
-        if (b < 0xfe) continue;
-        if (static_cast<uint64_t>(lwu(OV(0x0015f5cc))) < ld(m + 0x38)) continue;
-        if (b == 0xff) sb(m + 0x120, b);
-        moby_init(m, cls);
-        const uint32_t idx = static_cast<uint32_t>(static_cast<int32_t>(m - lwu(OV(0x0015ffdc))) >> 8);
-        const uint32_t pv = lwu(OV(0x0015ffe8)) + (idx << 7);
-        sw(m + 0x78, pv);
-        mem_fill32(pv, 0, 0x80);
-        const uint32_t c = lwu(OV(0x0015ffbc));
-        if (c != 0) sw(OV(0x0015ffbc), c - 1u);
+    struct Calls {
+        void init(moby::Moby<MobyLayout> m, uint32_t kind) { moby_init(m.address(), kind); }
+        void clear(uint32_t p, uint32_t size) { mem_fill32(p, 0, size); }
+        void exhausted() { debug_printf_stub(); }
+    } calls;
+    const auto pool = MobyLayout::pool();
+    if (const auto m = moby::moby_spawn<MobyLayout>(cls, 0, pool, calls)) {
         if (__builtin_expect(g_spawn_watch, 0)) {
             sections_moby_spawned(m, g_spawn_updating);  // (a session's sections: whose objects spawned it)
             session_rt_moby_spawned(m, g_spawn_updating);  // (a session's soft reset: the hero's spawns)
         }
         return m;
     }
-    debug_printf_stub();  // "out of mobys" with *(0x15f5cc)
     {  // (host: a spawn refused is logged, the first and then every 256th: the plugins' and the game's spawns fail without a word otherwise)
         static uint32_t refused = 0;
         if ((refused++ & 255u) == 0)
-            std::fprintf(stderr, "[mobys] the moby array is full (%u slots): spawn of class %u refused (%u so far)\n", (end - lwu(OV(0x0015ffdc))) >> 8, cls, refused);
+            std::fprintf(stderr, "[mobys] the moby array is full (%u slots): spawn of class %u refused (%u so far)\n", (lwu(pool.end) - lwu(pool.slots.first_dynamic)) >> 8, cls, refused);
     }
     return 0;
 }
