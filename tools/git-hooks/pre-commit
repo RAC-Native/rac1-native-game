@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Refuses a commit that would put the game's code or data into the repository: anything under
-# assets/ or a build directory, the sources tools/codegen generates from the player's disc, disc
+# assets/ or a build directory, disc
 # images, executables, game-format and image files, and very large files.
 # Enable once per clone:  git config core.hooksPath tools/git-hooks
 # (the hook reads the staged contents, so what it checks is what would be committed)
@@ -16,15 +16,6 @@ refuse() {
     fail=1
 }
 
-# the generated sources' paths, as generate_all.py lists them (src/game/...)
-generated=""
-if [ -f tools/codegen/generate_all.py ]; then
-    generated=$(python3 tools/codegen/generate_all.py --files 2>/dev/null) || {
-        echo "pre-commit: warning: could not list the generated sources" >&2
-        generated=""
-    }
-fi
-
 while IFS= read -r -d '' path; do
     lower=${path,,}
     base=${path##*/}
@@ -33,11 +24,6 @@ while IFS= read -r -d '' path; do
         assets/* | assets) refuse "$path" "assets/ is generated from the player's disc"; continue ;;
         build/* | build-*/* | cmake-build-*/* | out/* | scratch/*) refuse "$path" "build or scratch output"; continue ;;
     esac
-
-    if [ -n "$generated" ] && grep -qxF -- "$path" <<<"$generated"; then
-        refuse "$path" "generated from the disc by tools/codegen (it lives in assets/generated/src/)"
-        continue
-    fi
 
     case "$base" in
         SCUS_* | SCES_* | SCPS_* | SLUS_* | SLES_*)

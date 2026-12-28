@@ -461,10 +461,9 @@ if(RAC_KNOB_VK_D3D12)
     target_link_libraries(imgui PUBLIC d3d12 dxgi d3dcompiler)  # (ImGui's DX12 backend compiles its two shaders with d3dcompiler_47, part of Windows)
 endif()
 
-# Without the generated sources (they are made from the player's disc by ./setup.sh): everything that does
-# not need them is compiled, the game's hand-written code included, and nothing is linked. For a CI build
-# that has no disc (.github/workflows/build.yml); the game cannot run from such a build.
-option(RAC1_NO_GENERATED "Compile without the generated sources (no disc): libraries only, no executable" OFF)
+# The executable is built entirely from source. Keep the existing CI option
+# as a check on the build inputs, including upgrades with old assets present.
+option(RAC1_NO_GENERATED "Reject disc-generated code in RAC1 targets" ON)
 
 # ---- src/game/ : the game's code, ported (`// orig: 0xADDR`) ----
 include(cmake/UIAssets.cmake)
@@ -485,13 +484,9 @@ endif()
 add_subdirectory(src/_devtools)
 
 # ---- tests/oracle/ : the oracle, the ports proved against the original code (developers only: docs/oracle.md) ----
-# Off by default: ./setup.sh never builds it. It needs the generated sources (the NTSC-U disc's) and, for most of its
-# batches, RAM dumps recorded by the developer (assets/dumps/oracle/, never committed).
+# Running the oracle requires original game data and, for most batches, captures.
 option(RAC1_ORACLE "Build the oracle (tests/oracle: build/tests/ovl_oracle, docs/oracle.md)" OFF)
 if(RAC1_ORACLE)
-    if(RAC1_NO_GENERATED)
-        message(FATAL_ERROR "RAC1_ORACLE needs the generated sources (RAC1_NO_GENERATED is ON)")
-    endif()
     add_subdirectory(tests/oracle)
 endif()
 
@@ -694,12 +689,7 @@ if(WIN32)
 else()
     list(APPEND RAC1_HOST_SOURCES src/host/host_priority_posix.cpp)
 endif()
-if(RAC1_NO_GENERATED)
-    # (no generated code: the host's files compiled, nothing linked)
-    add_library(rac1-native OBJECT ${RAC1_HOST_SOURCES})
-else()
-    add_executable(rac1-native ${RAC1_HOST_SOURCES})
-endif()
+add_executable(rac1-native ${RAC1_HOST_SOURCES})
 target_link_libraries(rac1-native PRIVATE rac1_runtime rac1_game rac1_setup miniaudio_headers)
 target_link_libraries(rac1-native PRIVATE $<LINK_ONLY:rac::edit>)  # (E1: the edit mode's link, src/host/edit_mode.cpp; the engine's docs/editor.md)
 target_link_libraries(rac1-native PRIVATE rac::ui)  # (the engine's: the mouse in the menus, src/host/menu_pointer.h)
@@ -740,7 +730,7 @@ if(RAC1_DEVTOOLS)
         target_compile_definitions(rac1-native PRIVATE RAC1_NET_LOBBY=1)
     endif()
 endif()
-if(WIN32 AND NOT RAC1_NO_GENERATED)
+if(WIN32)
     # a main thread's stack of 64 MB reserved (Linux gives 8 MB or more, Windows 1 MB): the game's code
     # also runs on it, outside the coroutine
     target_link_options(rac1-native PRIVATE -Wl,--stack,67108864)
@@ -768,3 +758,8 @@ if(WIN32 AND NOT RAC1_NO_GENERATED)
     endif()
 endif()
 
+
+if(RAC1_NO_GENERATED)
+    include(cmake/NoDiscCode.cmake)
+    rac1_check_sources("${CMAKE_CURRENT_SOURCE_DIR}")
+endif()

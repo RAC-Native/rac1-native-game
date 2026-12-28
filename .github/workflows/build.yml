@@ -1,11 +1,4 @@
-# Builds rac1-native on Linux (x86-64, and ARM64 not blocking yet) and Windows, without the player's disc.
-#
-# Part of the game's code is generated from the game's own code on the player's disc (./setup.sh, see
-# docs/architecture.md), and no disc is here: these builds use -DRAC1_NO_GENERATED=ON, which compiles
-# everything else (the PS2 hardware layer, the formats, the platform layer, the setup mode, the debug
-# menu, the host, and the game's hand-written code) and links nothing. They catch compile errors on
-# each system and compiler; the game itself is built and checked on a machine with the disc
-# (docs/platforms.md, "Verification").
+# Build and link the executable without game data. Every job checks the target inputs.
 name: build
 
 # (only main's pushes, the pull requests into main and the releases: other branches build nothing)
@@ -39,6 +32,11 @@ jobs:
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DRAC1_NO_GENERATED=ON
       - name: Build
         run: cmake --build build -j 4
+      - name: Check setup without a disc
+        run: python3 tests/setup/test_disc_gone.py
+      - name: Check the disc input guard
+        working-directory: build
+        run: cmake -P ../tests/cmake/no_disc_code.cmake
       - name: Oracle trial guard (no disc)
         run: |
           g++ -std=c++20 -O2 -Wall -Wextra -pthread tests/oracle/trial_guard.cpp tests/oracle/trial_guard_test.cpp -o build/oracle_trial_guard_test
@@ -97,6 +95,11 @@ jobs:
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DRAC1_NO_GENERATED=ON -DRAC1_D3D12=REQUIRED
       - name: Build
         run: cmake --build build -j 4
+      - name: Check setup without a disc
+        run: python3 tests/setup/test_disc_gone.py
+      - name: Check the disc input guard
+        working-directory: build
+        run: cmake -P ../tests/cmake/no_disc_code.cmake
       - name: Oracle trial guard (no disc)
         run: |
           clang++ -std=c++20 -O2 -Wall -Wextra -fms-extensions tests/oracle/trial_guard.cpp tests/oracle/trial_guard_test.cpp -o build/oracle_trial_guard_test.exe

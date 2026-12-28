@@ -5,12 +5,28 @@ import contextlib
 import importlib.util
 import io
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("rac1_setup", ROOT / "tools/setup.py")
 setup = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(setup)
+
+
+class BuildOnly(unittest.TestCase):
+    def test_build_without_installation(self):
+        def unexpected(*args):
+            self.fail("A build-only run looked for disc data")
+
+        with mock.patch("sys.argv", ["setup.py", "--build-only", "-j", "2"]), \
+                mock.patch.multiple(setup, utf8_output=mock.DEFAULT, windows_tools=mock.DEFAULT,
+                                    check_system=mock.DEFAULT, engine_update=mock.DEFAULT, build=mock.DEFAULT,
+                                    current_disc=unexpected, pick_discs=unexpected, load_state=unexpected,
+                                    prepare_runtime_data=unexpected, generate=unexpected) as calls, \
+                mock.patch("os.chdir"), contextlib.redirect_stdout(io.StringIO()):
+            setup.main()
+        calls["build"].assert_called_once_with(2, None)
 
 
 class DiscGone(unittest.TestCase):
@@ -35,8 +51,8 @@ class DiscGone(unittest.TestCase):
             if r.supported:
                 disc = f"{r.boot}:{r.good_size}"
                 self.state = {"disc_image": disc}
-                self.state["overlay"] = next(setup.code_step_fingerprint(n, p, disc, self.state)
-                                             for n, _, p in setup.CODE_STEPS if n == "overlay")
+                self.state["overlay"] = next(f"{disc}:{setup.sources_fingerprint(p)}"
+                                             for n, _, p in setup.INSTALL_STEPS if n == "overlay")
                 self.assertTrue(setup.disc_steps_due(None, disc))
 
     def test_nothing_recorded(self):

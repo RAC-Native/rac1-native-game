@@ -158,7 +158,8 @@ compares the two paths.
 
 Setup uses the same moby, tie A and shrub A routines to trace where output vertices come from.
 The [disc build census](disc-build-census.md) lists the inputs, the consumers and the retired translations.
-Setup still writes an empty source manifest for the build's fingerprint check.
+The default `RAC1_NO_GENERATED=ON` checks the build's source and include paths at configure time.
+The game executable can be linked before installing assets.
 
 ### `runtime/`: the hardware
 
@@ -313,18 +314,9 @@ both discs, on a developer's machine.
 PAL disc and the table: `level<n>.txt` and `front_reloc.txt` (North American Veldin to the disc's
 overlays) and `region_level<n>.txt` / `region_boot.txt` (the table's runs, for the runtime).
 
-**The code generators** read the PAL overlays through `tools/overlay_match/region_view.py`: each code run
-is moved back to its North American address, and the fields the linker relocated (`jal` targets, a `lui`
-half and the offsets that complete it, `$gp` offsets, jump tables) are taken back through the table. The
-rebuilt code is word for word the North American code; the table's `fix` lines correct the few fields
-the analysis cannot take back alone (a `lui` half built in another function, an address two runs claim),
-`start` / `nostart` lines align the function starts, and `pair` lines pair the few functions the PAL
-build rewrote (`region_view.py check` compares the rebuilt code with the North American disc's). The
-setup also makes maps on the rebuilt code, in `overlay_map/codegen/` (the port inventory reads them,
-`tools/inventory/`). A function the PAL build changed has no North American
-code on the PAL disc: `region_view.py` gives the PAL code placed at the North American entry instead (a
-stand-in), but none of the routines still generated is such a function (no `entry` line of either PAL
-table names one).
+**The port inventory** uses additional address maps for PAL discs in `overlay_map/codegen/`.
+The developer tools use `region_view.py` to compare functions at North American addresses.
+These maps are data. The build uses neither set of maps.
 
 **At run time** (`src/game/ovl/ovl_reloc.h`): `disc_other_region()` reads the disc's `SYSTEM.CNF`; on
 the PAL disc the game loads `SCES_509.16`, translates Veldin's addresses too, and translates:
@@ -414,8 +406,7 @@ directories; see [Settings](settings.md) and [Saves](saves.md).
 ## Keeping the game out of the repository
 
 `tools/git-hooks/pre-commit` refuses a commit that would add the game's code or data: anything
-under `assets/` or a build directory, the sources `tools/codegen` generates (by the list
-`generate_all.py --files` prints), disc images, executables, the game's file types, images
+under `assets/` or a build directory, disc images, executables, the game's file types, images
 outside `docs/` (but the bundled mods' own and the zone masks of `data/skins/`, by name), and files over 1 MiB. Contributors enable it once per clone:
 
 ```bash

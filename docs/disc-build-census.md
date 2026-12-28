@@ -1,5 +1,12 @@
 # RAC1 disc inputs to the build
 
+## After group F
+
+A clean CMake build links the executable without an ISO or installed assets. The default
+`RAC1_NO_GENERATED=ON` checks the target inputs. Setup no longer produces a C++ manifest.
+The PAL maps under `overlay_map/codegen/` serve the port inventory, outside the build.
+Mods with native plugins still compile their plugins locally.
+
 ## After group E
 
 The build translates **0 EE functions and 0 VU programs**. There are **0 generated C++ sources**.
