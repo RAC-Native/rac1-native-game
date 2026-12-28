@@ -11,7 +11,7 @@
 
 #include "ovl_oracle.h"
 
-#include <game/ovl/world_cull_hand.h>
+#include <game/ovl/world_cull.h>
 
 #include <cstdio>
 #include <map>
@@ -46,11 +46,11 @@ void batch_480() {
     struct Cull {
         const char* name;
         uint32_t orig;
-        bool (*port)();
+        void (*port)();
     };
-    const Cull culls[] = {{"world_tfrag_cull", 0x00294368, world_hand::tfrag_cull},
-                          {"world_tie_cull", 0x00295fa0, world_hand::tie_cull},
-                          {"world_shrub_cull", 0x00286f10, world_hand::shrub_cull}};
+    const Cull culls[] = {{"world_tfrag_cull", 0x00294368, world_tfrag_cull},
+                          {"world_tie_cull", 0x00295fa0, world_tie_cull},
+                          {"world_shrub_cull", 0x00286f10, world_shrub_cull}};
     if (dumps.empty()) {
         for (const Cull& c : culls) skip_check(c.name, c.orig, "no world_cull/ dumps for this level: see batch_480.cpp's header");
         return;
@@ -69,7 +69,7 @@ void batch_480() {
             }
             return Args{};
         }, [&](A) {
-            if (!c.port()) std::printf("  [%s] the hand-written cull did not run (a VU0 program running?)\n", c.name);
+            c.port();
             return uint64_t{0};
         });
     }

@@ -1,8 +1,4 @@
-// Ported overlay code: the EE side of the world's render passes: the culling and chain building of the tfrag, tie and shrub passes
-// (render_frame flags 2 / 4 / 8) with their packet parts and "end" routines. The passes' leaves are hand-written EE / VU0 macro-mode code
-// (frustum tests of every entry, double buffered through the scratchpad), transliterated instruction by instruction (tools/codegen/asm2cpp.py,
-// reviewed) on 128-bit registers (ee_regs.h) and the shared VU0 registers; the passes themselves are ported by hand. What they write: the
-// lists of the visible entries / those to relight and the frame packet's chain of the world (VIF / GIF packets).
+// Frame and title world passes. Each cull builds its chain before texture uploads and lighting.
 #include <game/ovl/world_cull.h>
 
 #include <game/camera/cameras.h>
@@ -10,20 +6,15 @@
 #include <game/ovl/ee_regs.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_reloc.h>
-#include <game/ovl/vu0_regs.h>
 #include <game/port_stubs.h>
 #include <runtime/kernel/bootstrap.h>
 
 namespace rac1 {
 
-using namespace eer;
-using namespace vu0m;
-
 namespace {
 WorldVisible g_visible;
 }  // namespace
-// orig: (host) the notes of what the passes decide (the transliteration's `// (host)` lines, the hand-written culls' calls):
-// world_visible()
+// orig: (host) Collect the visible objects in the order each pass submits them.
 void note_tfrag(uint32_t entry, uint32_t lod) {
     g_visible.tfrag.push_back({static_cast<uint16_t>((entry - lwu(OV(0x00160f4cu))) / 0x40), static_cast<uint8_t>(lod)});
 }
@@ -34,95 +25,6 @@ void note_shrub(uint32_t index) { g_visible.shrub.push_back(static_cast<uint16_t
 const WorldVisible& world_visible() { return g_visible; }
 // orig: (host) the notes put back (the MRP LOD slider's shadow runs of the passes)
 void world_visible_restore(const WorldVisible& v) { g_visible = v; }
-
-// The tfrag culling pass (the VU0 macro mode frustum test of every entry of the 0x40-byte table at *(0x160f4c), the entries' bounding sphere
-// in the entry's first 16 bytes) and the chain builder in one: the visible entries' lists in the scratchpad and the DMA chain of their data
-// (REF tags by LOD) into the frame packet, double buffered through the scratchpad (DMA ch.9 in, ch.8 out).
-// The transliteration, kept as the reference of the hand-written cull (world_cull_tfrag.cpp; RAC1_WORLD_CULL_FAST).
-// orig: 0x00294368
-void world_tfrag_cull_tr() {
-    [[maybe_unused]] Q128 zero, at, v0, v1, a0, a1, a2, a3, t0, t1, t2, t3, t4, t5, t6, t7, s0, s1, s2, s3, s4, s5, s6, s7, t8, t9, k0, k1, gp, sp, s8, ra, lo, hi;
-//@asm world_tfrag_cull
-}
-
-// The visible tfrag entries' textures: a flag per texture index (SPR 0x3c00) set for each entry of the visible list that passes the VU0 depth test
-// (the entries' second chain's textures).
-// orig: 0x00294f90
-void world_tfrag_visible_textures() {
-    [[maybe_unused]] Q128 zero, at, v0, v1, a0, a1, a2, a3, t0, t1, t2, t3, t4, t5, t6, t7, s0, s1, s2, s3, s4, s5, s6, s7, t8, t9, k0, k1, gp, sp, s8, ra, lo, hi;
-//@asm world_tfrag_visible_textures
-}
-
-// The texture upload packets of the visible tfrags: for each flagged texture (SPR 0x3c00) the GS packet (16 quadwords: BITBLTBUF / TRXPOS / TRXREG /
-// TRXDIR and the IMAGE data REF) into the frame packet, the VRAM word offset advanced; the per-texture table copied to 0x1c4d00 (the end routine's).
-// Returns the next VRAM offset (blocks << 8).
-// orig: 0x00295100
-uint32_t world_tfrag_texture_packets(uint32_t a0_) {
-    [[maybe_unused]] Q128 zero, at, v0, v1, a0, a1, a2, a3, t0, t1, t2, t3, t4, t5, t6, t7, s0, s1, s2, s3, s4, s5, s6, s7, t8, t9, k0, k1, gp, sp, s8, ra, lo, hi;
-    set32(a0, a0_);
-//@asm world_tfrag_texture_packets
-}
-
-// The tfrag pass's end: the records the culling queued at 0x1c5000 (address, count pairs, ended by a zero address; 0x50-byte records) get their
-// two VIF words' low 14 bits replaced by the per-texture table's (0x1c4d00, 2 halfwords by the record's byte +0x23).
-// orig: 0x002941a0
-void world_tfrag_end() {
-    [[maybe_unused]] Q128 zero, at, v0, v1, a0, a1, a2, a3, t0, t1, t2, t3, t4, t5, t6, t7, s0, s1, s2, s3, s4, s5, s6, s7, t8, t9, k0, k1, gp, sp, s8, ra, lo, hi;
-//@asm world_tfrag_end
-}
-
-// The tie culling pass and chain builder: the instances of the table at *(0x160fc0)/*(0x160fc8) (class table 0x1c5800) frustum tested, the visible
-// ones' packets into the frame packet, the lighting list (SPR 0x3000 -> 0x1c7300) and the end routine's records (0x1c7100).
-// The transliteration, kept as the reference of the hand-written cull (world_cull_tie.cpp; RAC1_WORLD_CULL_FAST).
-// orig: 0x00295fa0
-void world_tie_cull_tr() {
-    [[maybe_unused]] Q128 zero, at, v0, v1, a0, a1, a2, a3, t0, t1, t2, t3, t4, t5, t6, t7, s0, s1, s2, s3, s4, s5, s6, s7, t8, t9, k0, k1, gp, sp, s8, ra, lo, hi;
-//@asm world_tie_cull
-}
-
-// The tie textures' upload packets (as 0x295100 for the tfrags); returns the next VRAM offset.
-// orig: 0x00297478
-uint32_t world_tie_texture_packets(uint32_t a0_) {
-    [[maybe_unused]] Q128 zero, at, v0, v1, a0, a1, a2, a3, t0, t1, t2, t3, t4, t5, t6, t7, s0, s1, s2, s3, s4, s5, s6, s7, t8, t9, k0, k1, gp, sp, s8, ra, lo, hi;
-    set32(a0, a0_);
-//@asm world_tie_texture_packets
-    return v0.w();  // jr ra
-}
-
-// The tie pass's end: for each class queued at 0x1c7100 (ended by a negative word) the class's records' two VIF words patched from the texture table 0x1c6b00.
-// orig: 0x00295b38
-void world_tie_end() {
-    [[maybe_unused]] Q128 zero, at, v0, v1, a0, a1, a2, a3, t0, t1, t2, t3, t4, t5, t6, t7, s0, s1, s2, s3, s4, s5, s6, s7, t8, t9, k0, k1, gp, sp, s8, ra, lo, hi;
-//@asm world_tie_end
-}
-
-// The shrub culling pass and chain builder (table *(0x160494), classes 0x1bc030): the visible instances' packets, the lighting list (SPR -> 0x1bcfb0)
-// and the end routine's records (0x1bceb0).
-// The transliteration, kept as the reference of the hand-written cull (world_cull_shrub.cpp; RAC1_WORLD_CULL_FAST).
-// orig: 0x00286f10
-void world_shrub_cull_tr() {
-    [[maybe_unused]] Q128 zero, at, v0, v1, a0, a1, a2, a3, t0, t1, t2, t3, t4, t5, t6, t7, s0, s1, s2, s3, s4, s5, s6, s7, t8, t9, k0, k1, gp, sp, s8, ra, lo, hi;
-//@asm world_shrub_cull
-}
-
-// The shrub textures' upload packets (as 0x295100 for the tfrags); returns the next VRAM offset.
-// orig: 0x00288658
-uint32_t world_shrub_texture_packets(uint32_t a0_) {
-    [[maybe_unused]] Q128 zero, at, v0, v1, a0, a1, a2, a3, t0, t1, t2, t3, t4, t5, t6, t7, s0, s1, s2, s3, s4, s5, s6, s7, t8, t9, k0, k1, gp, sp, s8, ra, lo, hi;
-    set32(a0, a0_);
-//@asm world_shrub_texture_packets
-    return v0.w();  // jr ra
-}
-
-// The shrub pass's end: the classes queued at 0x1bceb0 (ended by a negative word) get their records' VIF words patched from the texture table 0x1bc9b0.
-// orig: 0x00286d58
-void world_shrub_end() {
-    [[maybe_unused]] Q128 zero, at, v0, v1, a0, a1, a2, a3, t0, t1, t2, t3, t4, t5, t6, t7, s0, s1, s2, s3, s4, s5, s6, s7, t8, t9, k0, k1, gp, sp, s8, ra, lo, hi;
-//@asm world_shrub_end
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// The passes' own code (the calls: ported by hand)
 
 namespace {
 constexpr OvConst<0x001611c0u> CUR{};     // the frame packet's cursor
@@ -163,10 +65,10 @@ void world_pass_packets(uint32_t start, uint32_t en_a, uint32_t en_b, uint32_t m
 
 // orig: 0x001ff180 -- the scratchpad out to main memory: DMA channel 8, `qwc` quadwords from the scratchpad address `spr` to `dst`
 void spr_to_ram(uint32_t dst, uint32_t spr, uint32_t qwc) {
-    sw_(0x1000d080u, spr);
-    sw_(0x1000d010u, dst);
-    sw_(0x1000d020u, qwc);
-    sw_(0x1000d000u, 0x100);
+    eer::sw_(0x1000d080u, spr);
+    eer::sw_(0x1000d010u, dst);
+    eer::sw_(0x1000d020u, qwc);
+    eer::sw_(0x1000d000u, 0x100);
 }
 
 // orig: 0x002a0ab0 -- a CNT tag (qwc quadwords) with VIF codes STCYCL (4, 4) and UNPACK V4-32 (qwc, to VU1 memory address `addr`) and the

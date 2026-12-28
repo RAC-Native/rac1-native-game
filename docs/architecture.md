@@ -143,12 +143,9 @@ The rules a port follows are in [Overview](overview.md#the-porting-rules). In pr
   any arguments, does nothing, and returns a zero value of whatever type is expected.
 - **An FPU divide is `fpu_div`**, because the EE's divider rounds to nearest while the rest of its
   FPU rounds toward zero (`src/game/ovl/ovl_common.h`).
-- **Generated files.** Part of `src/game/` is not written by hand but generated from the game's
-  own code; those files are not in the repository (see [The generated code](#the-generated-code)).
-- **Translated VU microprograms** (`moby_vu1.cpp`, `world_vu1_*.cpp`, `particles_vu1.cpp`,
-  `world_light_vu0.cpp`...) are the VU code the game uploads, translated instruction by instruction,
-  in an exact form and a faster `_fast` form. They are registered by the hash of the code they
-  replace and run when the game starts that code. Most of them are generated files.
+- **VU programs.** The runtime identifies uploaded programs by hash. Native VU0 passes handle
+  instance lighting, moby skinning and shadow angles. Setup still generates the world and moby VU1
+  routines in single-step and batch forms. See [The generated code](#the-generated-code).
 
 The oracle (`tests/oracle/`, built with `-DRAC1_ORACLE=ON`) runs the original code in the R5900
 interpreter beside each port and compares them; see [The oracle](oracle.md).
@@ -159,29 +156,17 @@ and data. Neither changes the game's behaviour unless an enhancement is turned o
 
 ### The generated code
 
-22 source files of the port (some 7.7 MB of C++) are translated instruction by instruction from the
-game's own MIPS and VU code, by the generators in `tools/codegen/`. They are proved against the
-original like any port, and never edited by hand. Because they are a mechanical rewrite of the game's
-code, they are not in the repository: the setup generates them from the player's own disc, as other
-static-recompilation projects do. (The levels' own code, generated until stage 4 of the native track,
-is hand-written now; the drawing and culling routines below are the generated code left.)
+Setup generates 14 drawing sources from VU1 uploads in the player's boot executable.
+The [disc build census](disc-build-census.md) lists the remaining translations and their callers.
 
-| Kind | Files | Generator | From |
-|---|---|---|---|
-| `moby_skin.cpp`, `moby_shadows_asm.cpp`, `world_cull.cpp`, `world_lighting.cpp` | 4 | `gen_asm2cpp.py`: `asm2cpp.py`, plus the reviewed changes kept as patches | Veldin's overlay |
-| `moby_vu0*.cpp`, `moby_vu1*.cpp`, `world_vu1_*.cpp`, `world_light_vu0*.cpp` | 18 | `gen_moby_vu_fast.py`, `gen_world_vu.py`, `gen_light_vu0.py`: `vu2cpp.py` and `vu2cpp_fast.py` | the VU microcode in the boot executable |
+| Files | Count | Generator |
+|---|---|---|
+| `moby_vu1*.cpp` | 2 | `gen_moby_vu_fast.py` |
+| `world_vu1_*.cpp` | 12 | `gen_world_vu.py` |
 
-`tools/codegen/generate_all.py` runs all of them (`--list` shows the units, `--files` the files they
-write). The generators read only:
-
-- the disc image: Veldin's overlay, read from the disc by `tools/overlay_match/`
-  (`tools/codegen/ovlist.py`), with `engine/tools/codegen/r5900dis.py` disassembling it (from the PAL disc,
-  through the region table: see [The region layer](#the-region-layer));
-- the boot executable, `assets/dumps/SCUS_971.99`, made from the disc by the setup;
-- their committed inputs in `tools/codegen/`, which hold no game data: `gen/units.txt` (the units this
-  version has), `gen/asm2cpp/` (the routines and the review's patches) and `gen/skel/`, the skeleton of
-  each output file (its head, includes, the hand-written C++ around the generated functions, and where
-  each generated function goes).
+`tools/codegen/generate_all.py` runs both generators. Use `--list` for the units or `--files` for
+the outputs. The empty EE list in `gen/units.txt` prevents older releases' leftover inputs from
+reintroducing retired translations.
 
 The headers that declare the generated functions stay in `src/game/` with the hand-written code,
 which calls through them.
