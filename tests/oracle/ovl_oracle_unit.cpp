@@ -174,6 +174,11 @@ void batches_unit() {
     check("rand_range_f", 0x00257be8, N, Ret::Float, [] { seed_rand(); return Args{{}, {rf(-50, 50), rf(-50, 50)}}; },
           [](A a) { return rf32(rand_range_f(a.f[0], a.f[1])); });
     check("rand_angle", 0x00257cb0, N, Ret::Float, [] { seed_rand(); return Args{}; }, [](A) { return rf32(rand_angle()); });
+    check("moby_coll_flag8", 0x00259830, N * 5, Ret::Int32, [] {
+        w32(M + 0x94, coin() ? T : 0);
+        w32(T + 8, coin() ? 0 : (coin() ? 0x80000000u : R()));
+        return Args{{M}, {}};
+    }, [](A a) { return ri32(moby_coll_flag8(a.i[0])); });
     check("sub_00259888", 0x00259888, N, Ret::None, [] { wrand(T, 4); return Args{{M, R(), R(), T}, {rf(-9, 9)}}; },
           [](A a) { sub_00259888(a.f[0], a.i[0], (int32_t)a.i[1], (int32_t)a.i[2], a.i[3]); return uint64_t{0}; });
     check("sub_0025a420", 0x0025a420, N * 2, Ret::Int32, [] {

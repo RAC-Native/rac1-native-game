@@ -17,6 +17,8 @@
 #include <game/ovl/pause_menu.h>
 #include <rac/moby/chains.h>
 #include <rac/moby/world.h>
+#include <rac/moby/flag.h>
+#include <rac/moby/lookup.h>
 #include <rac/moby/masked.h>
 #include <rac/moby/matrices.h>
 #include <rac/moby/lifetime.h>
@@ -121,14 +123,8 @@ void sub_00259888(float f, uint32_t dst, int32_t a, int32_t b, uint32_t src) {
 // 0xff = none) if it still belongs to the moby and has any `mask` bit set;
 // otherwise 0, and when `clear` is 0 a stale link is dropped.
 uint32_t sub_0025a420(uint32_t moby, uint32_t mask, int32_t clear) {
-    const uint32_t idx = lbu(moby + 0xa4);
-    if (idx == 0xff) return 0;
-    const uint32_t e = coll_contact(idx);
-    const uint32_t owner = lwu(e + 0x34);
-    if (owner != moby) return 0;
-    if ((lwu(e + 0x24) & mask) != 0) return e;
-    if (clear == 0) sb(owner + 0xa4, 0xff);
-    return 0;
+    const rac1::moby::HitRing ring{coll_contact(0), 0};
+    return rac1::moby::moby_take_hit(rac1::moby::Moby<MobyLayout>(moby), ring, mask, clear != 0).match;
 }
 
 // orig: 0x0025b6a8 (EE FPU: an overflowing product or sum clamps to +-FLT_MAX, as for a
@@ -2117,9 +2113,7 @@ void vec_rotate_axis(Vec4& d, const Vec4& v, const Vec4& axis, float angle) {
 
 // orig: 0x00259830 — does the moby's collision (+0x94) have its +8 word set?
 int32_t moby_coll_flag8(uint32_t m) {
-    const uint32_t c = lwu(m + 0x94);
-    if (c == 0) return 0;
-    return lw(c + 8) != 0 ? 1 : 0;
+    return moby::moby_coll_flag8(moby::Moby<MobyLayout>(m));
 }
 
 // orig: 0x00259a88 — record a hit on moby m in the 64-entry ring at 0x178100 (next slot
