@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 # usage: gen_asm2cpp.py list | gen <name> [--out ROOT] [--no-insn-comments] | freeze <src path> [--level N]
 #
-# The hand-written EE / VU0 macro-mode routines transliterated with tools/codegen/asm2cpp.py and then reviewed (the moby skinning, the drop
-# shadows, the world passes' culling and lighting), generated whole from the ISO and the committed inputs:
+# Generate the remaining EE skinning routine from the ISO and the reviewed inputs below.
 #   tools/codegen/gen/asm2cpp/<name>.json   the file, the level, its fragments: each a routine (`addr`), its `jr` targets (a jump table of
 #                                      its own), `gp_fold` (false: the routine uses $gp as a general register) and `patches`, the
 #                                      review's edits keyed by instruction address ({addr: {"replace": [lines], "before": [...],

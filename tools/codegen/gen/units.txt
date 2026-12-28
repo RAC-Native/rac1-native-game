@@ -4,4 +4,3 @@
 # zip is unpacked over an older folder, and their code names functions that are hand-written now (#170). Retiring a
 # unit removes its line with its files; a new unit adds one.
 asm2cpp:moby_skin
-asm2cpp:world_lighting

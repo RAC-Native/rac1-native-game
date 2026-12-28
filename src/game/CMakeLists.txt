@@ -720,6 +720,8 @@ add_library(rac1_game STATIC
     ovl/world_cull_shrub.cpp
     ovl/world_chained.cpp
     ovl/world_lighting_tfrag.cpp
+    ovl/world_instance_lighting.cpp
+    ovl/world_light_vu0.cpp
     ovl/moby_shadows_hand.cpp
     ovl/sky_fast.cpp
     ovl/sky_hand.cpp

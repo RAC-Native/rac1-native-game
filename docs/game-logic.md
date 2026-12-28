@@ -154,15 +154,9 @@ Aridia and Kerwan.
 
 ### Machine-transliterated files
 
-The levels' own code is written by hand since stage 4: no level has generated code left. What is still
-transliterated instruction by instruction from the disc's code by a generator is drawing code: 22 files
-from 7 units (`generate_all.py --list`), the 20 MIPS functions of the skinning (`moby_skin`), the drop
-shadows (`moby_shadows_asm`), the world's culling (`world_cull`) and lighting (`world_lighting`), and the
-10 VU microprograms of `vu:moby`, `vu:world` and `vu:light`, each in an exact and a fast form. They keep
-the original's control flow and the PS2's float rules by construction, are proved against the original
-with the oracle, and are not in the repository: the setup generates them from your disc with the
-generators in `tools/codegen/` (see [Architecture](architecture.md#the-generated-code)). Many
-hand-written files keep the `*_tr` names of the generated files they replaced; the generators' uniform
+The level code is handwritten. Setup still generates `moby_skin` and nine VU programs from the player's
+disc via `tools/codegen/`. The [disc build census](disc-build-census.md) lists the callers and tracks
+the native replacements. Many handwritten files keep the `*_tr` names of the generated files they replaced; the generators' uniform
 calling convention (`TrRet` in `src/game/ovl/novalis_mobys2.h`) is left in the sky's per-level variants.
 
 ## Mobys

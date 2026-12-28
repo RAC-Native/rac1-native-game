@@ -7,7 +7,6 @@
 #   asm2cpp:<name>  tools/codegen/gen_asm2cpp.py hand-written routines transliterated by asm2cpp and reviewed (tools/codegen/gen/asm2cpp/<name>.json)
 #   vu:moby         tools/codegen/gen_moby_vu_fast.py   the moby pass's VU0 / VU1 programs (exact and fast)
 #   vu:world        tools/codegen/gen_world_vu.py       the world passes' six VU1 programs (exact and fast)
-#   vu:light        tools/codegen/gen_light_vu0.py      the static lighting's VU0 program (exact and fast)
 # --out ROOT        write ROOT/src/... (default: the repository: the dev repo commits the generated files)
 # --check           generate into a temporary root and compare with the repository's files, byte for byte (exit 1 on a difference)
 # --no-insn-comments  without the comments that carry the original instruction (the public setup): the code is the same
@@ -37,7 +36,6 @@ OVL = 'src/game/ovl/'
 VU = {
     'vu:moby': ['moby_vu0.cpp', 'moby_vu0_fast.cpp', 'moby_vu1.cpp', 'moby_vu1_fast.cpp'],
     'vu:world': ['world_vu1_%s%s.cpp' % (s, f) for s in ('tfrag_a', 'tfrag_b', 'tie_a', 'tie_b', 'shrub_a', 'shrub_b') for f in ('', '_fast')],
-    'vu:light': ['world_light_vu0.cpp', 'world_light_vu0_fast.cpp'],
 }
 
 
@@ -85,10 +83,6 @@ def command(unit, root, strip):
         return [py, os.path.join(HERE, 'gen_moby_vu_fast.py'), '--out', out]
     if unit == 'vu:world':
         return [py, os.path.join(HERE, 'gen_world_vu.py'), out]
-    if unit == 'vu:light':
-        sys.path.insert(0, HERE)
-        import vu_micro
-        return [py, os.path.join(HERE, 'gen_light_vu0.py'), vu_micro.ELF_DEFAULT, out]
     raise SystemExit('unknown unit ' + unit)
 
 

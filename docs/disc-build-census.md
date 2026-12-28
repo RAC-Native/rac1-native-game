@@ -1,5 +1,13 @@
 # RAC1 disc inputs to the build
 
+## After group C
+
+Setup translates **1 EE function and 9 VU programs** into **17 C++ files** across three units.
+Only `moby_skin`, the two moby VU0 programs and the seven VU1 programs remain.
+
+[Instance lighting](../src/game/ovl/world_instance_lighting.cpp) supplies lights and batches of normals to
+[static lighting](../src/game/ovl/world_light_vu0.cpp). The colour limit comes from the player's VIF upload.
+
 ## After group B
 
 Setup translates **3 EE functions and 10 VU programs** into **20 C++ files** across five units.
@@ -116,7 +124,8 @@ Each stem below produces `.cpp` and `_fast.cpp`. The selectors use fast executio
 available for checks. Symbol suffixes are `_step` and `_fast`. For the shared pair the symbol stems are
 `moby_vu0_skin` and `moby_vu0_shadow`. World VU1 symbols omit `vu1_` from the filename stem. [Moby VU0](../src/game/ovl/moby_vu0_reg.cpp), [moby VU1](../src/game/ovl/moby_vu1_run.cpp)
 and [world VU1](../src/game/ovl/world_vu1.cpp) have tracked registration code.
-[Static lighting](../tools/codegen/gen_light_vu0.py) emits `world_light_vu0_register` in the exact file, including the uploaded image identifier.
+The generator originally emitted `world_light_vu0_register` with the exact implementation.
+[Static lighting](../src/game/ovl/world_light_vu0.cpp) now owns that registration.
 
 | Program | Output stem | Runtime caller and work | Setup caller |
 | --- | --- | --- | --- |

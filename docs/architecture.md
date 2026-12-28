@@ -159,17 +159,14 @@ and data. Neither changes the game's behaviour unless an enhancement is turned o
 
 ### The generated code
 
-22 source files of the port (some 7.7 MB of C++) are translated instruction by instruction from the
-game's own MIPS and VU code, by the generators in `tools/codegen/`. They are proved against the
-original like any port, and never edited by hand. Because they are a mechanical rewrite of the game's
-code, they are not in the repository: the setup generates them from the player's own disc, as other
-static-recompilation projects do. (The levels' own code, generated until stage 4 of the native track,
-is hand-written now; the drawing and culling routines below are the generated code left.)
+Setup still generates 17 drawing source files from the player's disc. The [disc build census](disc-build-census.md)
+lists the remaining translations and their callers. The native world lighting code reads the uploaded
+lighting parameters through VU0 at runtime.
 
 | Kind | Files | Generator | From |
 |---|---|---|---|
-| `moby_skin.cpp`, `moby_shadows_asm.cpp`, `world_cull.cpp`, `world_lighting.cpp` | 4 | `gen_asm2cpp.py`: `asm2cpp.py`, plus the reviewed changes kept as patches | Veldin's overlay |
-| `moby_vu0*.cpp`, `moby_vu1*.cpp`, `world_vu1_*.cpp`, `world_light_vu0*.cpp` | 18 | `gen_moby_vu_fast.py`, `gen_world_vu.py`, `gen_light_vu0.py`: `vu2cpp.py` and `vu2cpp_fast.py` | the VU microcode in the boot executable |
+| `moby_skin.cpp` | 1 | `gen_asm2cpp.py` | Veldin's overlay |
+| `moby_vu0*.cpp`, `moby_vu1*.cpp`, `world_vu1_*.cpp` | 16 | `gen_moby_vu_fast.py`, `gen_world_vu.py` | VU microcode in the boot executable |
 
 `tools/codegen/generate_all.py` runs all of them (`--list` shows the units, `--files` the files they
 write). The generators read only:
