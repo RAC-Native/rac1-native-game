@@ -8,6 +8,7 @@ What changed in each release. Releases are source only: you build the game with 
 ### Mods
 - **A mod can borrow a texture from another Ratchet & Clank game** you have installed: it is read from your own disc of that game, and the mod
   holds no picture. Without that game, Options > Mods says what the mod needs.
+- **A mod's long name in Options > Mods** is shortened where it would touch what the row says ("Needs a game", "Off at restart").
 - **Giant Clank in Daino's Arena** has his missiles and his energy bomb again, and his challenge can be played more than once (#283).
   After it a friend can still join, and the way to Quartu still has the planet's own data.
 - **The worlds inside a mod's level** (Daino's Arena's Kalebo III) have that planet's own paths, cameras and rails: where the mod's
@@ -18,10 +19,13 @@ What changed in each release. Releases are source only: you build the game with 
 ### Multiplayer
 - **Duels**: `/duel` in the chat asks the players in your world for a fight; whoever accepts can be hurt by the others' weapons.
   First to five (#283). Not with a player of 0.9.x in the game: `/duel` is refused then, and a duel ends if one joins.
-- **The Multiplayer tab in the chat**: with the chat open (T, or Select held), Tab or Select goes to the list of the players and back,
-  without pausing the game. Select no longer scrolls the chat there: the right stick does.
-- **Share your screen**: from that tab a player can show their screen to the others, who see it in windows they can move, resize and
-  close. Off until you turn it on, in every mode, across planets and discs. Players of 0.9.x still join, without it.
+- **The game chat**: the players of your game as tiles beside it, each with their name, ping, last words and screen. With the chat open (T, or
+  Select held), Tab or Select goes there and back, without pausing the game; it is also beside the lobby and the Multiplayer page. The
+  tiles go right, below or left, the screens can be windows over the game instead, and one can be enlarged while you play in its tile.
+  Select no longer scrolls the chat there: the right stick does.
+- **Share your screen**: from there a player can show their game to the others, up to 1280x720 at 30 or 60 pictures a second. Who shares
+  chooses how good at most, and so does who watches, for everybody or for one player. Off until you turn it on, in every mode, across
+  planets and discs. Players of 0.9.x still join, without it.
 - **Joining a player on a mod's level** takes you to that level: before, you landed on the original planet it is built on and never met.
   On a mod's level every player needs this version.
 - **Flying to a mod's level from the ship** works in an online game too (Daino's Arena): the map closed and nothing happened. In Co-op the
@@ -42,10 +46,19 @@ What changed in each release. Releases are source only: you build the game with 
 - **The mouse works in your own pause menu, map and Vendor online**, as it does alone.
 - **The Vendor opens only for the player who uses it**, as the pause menu does, and the others play on. The PDA too. They are the
   game's own screens, over the world that goes on; the Vendor says nothing and a new weapon's demo is not shown.
+- **Starting a game from the waiting room** no longer turns the friends away when the host's save has the music or the effects below full
+  volume: they were told the game could not start with them and had to join again. Works with a host or a guest on 0.9.x too.
+- **Joining a running game** no longer puts the players out of step for a moment. A Wii U that joins a PC is sent much less, too: the host
+  no longer sends its own copy of the level's textures, which each machine reads from its disc.
 - **Who arrives on a planet where someone already is starts at the planet's own starting point, with full health**: before, it took the
   other player's place and health. With a player of 0.9.x in the game, the arrival is as in 0.9.x.
 
 ### Graphics
+- **Less delay between the pad and the screen with V-Sync on**, above all on a 60 Hz display: the game waits for the display before it reads
+  the pad, and keeps one picture waiting to be shown (`RAC1_FRAME_QUEUE=0`: as before).
+- **After a crash the game asks how to start.** Before, a crash with Vulkan or DirectX 12 sent every later start to OpenGL without a
+  word, until you chose the renderer again. Now your renderer stays, and the next start asks: normally, or in safe mode (OpenGL, 4:3,
+  low resolution, no added effect) for that time only, with your settings left as they are. Closing the game with Alt+F4 is not a crash.
 - **Dynamic Shadows: Full**: with Per-Pixel Lighting, objects cast shadows from the lamps too, and characters receive them, so a
   lamp's light no longer goes through walls and furniture. On in the preset High. In split screen it acts as On (#238, #256).
 - **Metal and paint on the wrench, the weapons and the gadgets**: with Per-Pixel Lighting, their steel mirrors the sky and the ground,

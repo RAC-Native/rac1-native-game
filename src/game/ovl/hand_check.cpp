@@ -1,17 +1,5 @@
-// RAC1_WORLD_CULL_FAST: the world passes' three culls (tfrag 0x294368, tie 0x295fa0, shrub 0x286f10) as written by hand
-// (world_cull_tfrag.cpp, world_cull_tie.cpp, world_cull_shrub.cpp) or as transliterated (world_cull.cpp's *_tr, the reference).
-//   0  the transliterations, as before;
-//   1  the hand-written culls (the default); the transliteration still runs where they cannot (a VU0 micro program running,
-//      RAC1_PERF_VU0_NF=0);
-//   2  both, compared at every call: the hand-written cull runs inside a journal of EE memory, its results (the EE RAM, the
-//      scratchpad, the VU0 registers and flags, the DMA registers, the visible lists) are kept, the memory put back, then the
-//      transliteration runs and its results are compared; the game goes on with the transliteration's. Differences are printed
-//      (the first few) and counted, and the counts printed at the end of the run (they must be 0). Slow: two 32 MB copies a call
-//      (RAC1_HAND_CHECK_EVERY: about one call in n).
-// orig: (host)
+// Journalled comparison for the tracked moby draw loop (RAC1_PERF_MOBY_DRAW=2).
 #include <game/ovl/world_cull.h>
-#include <game/camera/cameras_state.h>
-#include <game/camera/cameras.h>
 #include <game/ovl/world_cull_hand.h>
 
 #include <runtime/kernel/ee_memory.h>
@@ -29,17 +17,9 @@ using world_hand::HandCheck;
 
 namespace {
 
-int cull_mode() {
-    static const int m = [] {
-        const char* e = std::getenv("RAC1_WORLD_CULL_FAST");
-        return e != nullptr ? std::atoi(e) : 1;
-    }();
-    return m;
-}
-
 constexpr uint32_t RAM_BYTES = 0x02000000u;  // the EE's 32 MB (what the oracle compares)
 
-// the state a cull leaves behind, beside EE memory
+// the state a draw leaves behind, beside EE memory
 struct Side {
     VUState vu;  // (vf, acc, q and the flags compared)
     std::array<uint32_t, 0x500 / 4> dma{};
@@ -100,7 +80,7 @@ bool same_visible(const WorldVisible& a, const WorldVisible& b) {
 }  // namespace
 
 // orig: (host) the checks' counts (the host's run end: it leaves with _Exit, no atexit handler runs)
-void world_cull_check_report() {
+void hand_check_report() {
     for (const HandCheck* c : checks())
         if (c->calls != 0) std::fprintf(stderr, "%s check (%s=2): %s, %llu calls, %llu differing\n", c->tag, c->var, c->name, c->calls, c->differing);
 }
@@ -147,39 +127,5 @@ void world_hand::hand_check(HandCheck& c, const std::function<bool()>& hand, con
     }
     if (d != 0) ++c.differing;
 }
-
-namespace {
-
-HandCheck g_checks[3] = {{"[world-cull]", "RAC1_WORLD_CULL_FAST", "tfrag cull"},
-                         {"[world-cull]", "RAC1_WORLD_CULL_FAST", "tie cull"},
-                         {"[world-cull]", "RAC1_WORLD_CULL_FAST", "shrub cull"}};
-
-void run(int which, bool (*hand)(), void (*tr)()) {
-    // the transliteration reads the view's position by its EE address (view + 0x140): with RAC1_CAMERAS=native its words
-    // are lent to EE memory for the frame first (cameras.h), the hand-written routines read them through the view
-    const auto tr_lent = [&tr] {
-        if (cameras_state_native()) (void)camera_view().position.ee_addr();
-        tr();
-    };
-    const int m = cull_mode();
-    if (m == 0) return tr_lent();
-    // (the LOD slider's / wide view's re-runs are inside the renderer's own journal: no check there)
-    if (m == 1 || ee_journal_active()) {
-        if (!hand()) tr_lent();
-        return;
-    }
-    if (!vu0l::usable()) return tr_lent();
-    if (cameras_state_native()) (void)camera_view().position.ee_addr();  // (before both runs: the same RAM for each)
-    hand_check(g_checks[which], hand, tr);
-}
-
-}  // namespace
-
-// orig: 0x00294368 -- see world_cull.cpp's world_tfrag_cull_tr
-void world_tfrag_cull() { run(0, world_hand::tfrag_cull, world_tfrag_cull_tr); }
-// orig: 0x00295fa0
-void world_tie_cull() { run(1, world_hand::tie_cull, world_tie_cull_tr); }
-// orig: 0x00286f10
-void world_shrub_cull() { run(2, world_hand::shrub_cull, world_shrub_cull_tr); }
 
 }  // namespace rac1

@@ -47,13 +47,12 @@ struct HdMenu {
     ui::ChatPane chat;
     ui::Toasts toasts;
     std::optional<ui::Keyboard> keys;
-    // The chat's second tab, the Multiplayer panel (Tab, or Select on the pad): the editor stays open under it, so what is
-    // written is kept and the game goes on, idled, exactly as while a message is written.
+    // The chat's second tab, the game chat's menu (Tab, or Select on the pad; mp_screens.h): the editor stays open under it, so what
+    // is written is kept and the game goes on, idled, exactly as while a message is written.
     bool menu = false;
-    int cell = 502;      // the panel's choice (panel_cells)
+    bool menu_last = false;  // the pad's own way in (Select held) opens the tab last used
     int place = -1;      // the member whose window is being placed
-    int nav = 0;         // the keyboard's presses in the panel, as pad buttons
-    std::atomic<int> hover{0};
+    int nav = 0;         // the keyboard's presses in the menu, as pad buttons
     Edit edit = Edit::Code;
     std::string directory;
     Txt server_status = Txt::kCount;
@@ -305,6 +304,7 @@ void HdMenu::update_chat(bool in) {
             line.text = txt(Txt::kChatArchiveEnded);
             channel = ui::Channel::kServer;
         }
+        if (channel == ui::Channel::kPlayer) game_chat()->say(line.member, line.text, now_us());
         chat.append({line, channel});
     }
     if (!g_chat_hint.empty()) {
@@ -318,43 +318,18 @@ void HdMenu::update_chat(bool in) {
         }
 }
 
-// The Multiplayer panel's choices, row by row: this machine's screen, then each player's buttons.
-constexpr int kTabChat = 500, kTabMenu = 501, kShare = 502, kCopyCode = 503, kPerson = 510;  // kPerson + 4 * player + one of the next
-constexpr int kWatch = 0, kPlace = 1, kKick = 2;
-struct PanelCell {
-    int row, action;
-};
-std::vector<PanelCell> panel_cells(const ScreensNow &screens) {
-    std::vector<PanelCell> cells;
-    if (screens.offered) cells.push_back({0, kShare});
-    auto has = [](const std::vector<uint8_t> &v, uint8_t m) { return std::find(v.begin(), v.end(), m) != v.end(); };
-    for (int i = 0; i < int(hd.room.players.size()) && i < 4; ++i) {
-        const auto &player = hd.room.players[i];
-        const uint8_t m = player.row.member;
-        if (!player.couch && has(screens.shared, m)) cells.push_back({i + 1, kPerson + 4 * i + kWatch});
-        if (!player.couch && has(screens.watched, m)) cells.push_back({i + 1, kPerson + 4 * i + kPlace});
-        if (player.kickable) cells.push_back({i + 1, kPerson + 4 * i + kKick});
-    }
-    return cells;
-}
-ScreensNow screens_now;  // (hd_frame's, each game frame)
+constexpr int kTabChat = 500, kTabMenu = 501;
 void HdMenu::turn() {
     opening = false;
     menu = !menu;
+    menu_last = menu;
     place = kick = -1;
     nav = 0;
-    hover = 0;
     invalid = false;
-    if (menu) {  // on what the player most likely came for: a screen not watched yet, or their own
-        cell = kShare;
-        for (auto c : panel_cells(screens_now))
-            if (c.action >= kPerson && (c.action - kPerson) % 4 == kWatch && !screens_watched(room.players[(c.action - kPerson) / 4].row.member)) {
-                cell = c.action;
-                break;
-            }
-    }
+    game_chat()->open(menu);
     std::printf("[mp] HD chat: the %s tab\n", menu ? "Multiplayer" : "Chat");
 }
+// The game chat's menu by the pad, the keyboard or the mouse: what each choice does is the engine's (rac/ui/game_chat.h)
 void HdMenu::panel_pad(int press) {
     if (physical && host_input::g_last_device == 2) press = 0;  // (a mouse button is not the pad)
     if (press) physical = false;
@@ -362,18 +337,22 @@ void HdMenu::panel_pad(int press) {
     press |= nav;
     if (click >= 1000) press |= click - 1000;
     nav = 0;
+    ChatItem item;
+    const bool clicked = screens_clicked(item);
     if (place >= 0) {
         const auto m = uint8_t(place);
-        if (!screens_watched(m) || (press & (Cross | Back | Start))) {
+        auto chat = game_chat();
+        if (!chat->windows().is_open(m) || (press & (Cross | Back | Start))) {
             place = -1;
+            chat->open(true);
             return;
         }
         // the pad moves it while held, the keyboard by its key's repeats
         const int by = by_pad ? held : press;
         const float step = by_pad ? 4.f : 14.f, grow = by_pad ? 3.f : 12.f;
-        screens_move(m, step * (!!(by & Right) - !!(by & Left)), step * (!!(by & Down) - !!(by & Up)));
-        if (by & (L1 | R1)) screens_grow(m, by & R1 ? grow : -grow);
-        if (press & Square) screens_corner(m);
+        chat->windows().move(m, step * (!!(by & Right) - !!(by & Left)), step * (!!(by & Down) - !!(by & Up)));
+        if (by & (L1 | R1)) chat->windows().grow(m, by & R1 ? grow : -grow);
+        if (press & Square) chat->windows().next_corner(m);
         return;
     }
     if (kick >= 0) {
@@ -385,41 +364,27 @@ void HdMenu::panel_pad(int press) {
         keys.reset();
         return;
     }
-    if ((press & Select) || click == kTabChat) return turn();
-    if ((press & Square) || click == kCopyCode) lobby_press(-2);
-    auto cells = panel_cells(screens_now);
-    if (cells.empty()) return;
-    auto at = std::find_if(cells.begin(), cells.end(), [&](auto &c) { return c.action == cell; });
-    if (at == cells.end()) {  // what it was on is gone: the same player's first, or the first
-        at = std::find_if(cells.begin(), cells.end(), [&](auto &c) { return c.row == (cell < kPerson ? 0 : (cell - kPerson) / 4 + 1); });
-        if (at == cells.end()) at = cells.begin();
+    if (press & Select) return turn();
+    if (press & Square) lobby_press(-2);
+    std::optional<ChatItem> ours;
+    {
+        auto chat = game_chat();
+        if (!chat->is_open()) chat->open(true);  // (the session was not there yet)
+        if (press & (Left | Right)) chat->move(press & Right ? 1 : -1, 0);
+        if (press & (Up | Down)) chat->move(0, press & Down ? 1 : -1);
+        if (clicked) ours = chat->act(item);
+        else if (press & Cross) ours = chat->press();
+        else if (press & (L1 | R1)) {  // a value the other way
+            const ChatAct a = chat->focus().act;
+            if (a == ChatAct::kShareQuality || a == ChatAct::kWatchQuality || a == ChatAct::kQuality || a == ChatAct::kLayout || a == ChatAct::kSide)
+                chat->press(press & R1 ? 1 : -1);
+        }
+        if (ours && ours->act == ChatAct::kPlace) chat->open(false);  // (its window, not its tile)
     }
-    int i = int(at - cells.begin());
-    const int n = int(cells.size());
-    if (press & (Left | Right)) i = cycle(i, press & Right ? 1 : -1, n);
-    if (press & (Up | Down)) {
-        const int row = cells[i].row, d = press & Down ? 1 : -1;
-        int j = i;
-        for (int k = 0; k < n && cells[j].row == row; ++k)
-            j = cycle(j, d, n);
-        while (j > 0 && cells[j - 1].row == cells[j].row)
-            --j;  // (a row's first)
-        i = j;
-    }
-    cell = cells[i].action;
-    const int over = hover.exchange(0);
-    for (auto &c : cells) {
-        if (c.action == over) cell = c.action;
-        if (c.action == click) cell = c.action, press |= Cross;
-    }
-    if (!(press & Cross)) return;
-    if (cell == kShare) return screens_share(!screens_now.sharing);
-    const uint8_t m = room.players[(cell - kPerson) / 4].row.member;
-    switch ((cell - kPerson) % 4) {
-    case kWatch: screens_watch(m, !screens_watched(m)); break;
-    case kPlace: place = m; break;
-    case kKick: kick = m; break;
-    }
+    if (!ours) return;
+    if (ours->act == ChatAct::kText) turn();
+    if (ours->act == ChatAct::kPlace) place = ours->member;
+    if (ours->act == ChatAct::kRemove) kick = ours->member;
 }
 
 // Only forward original page actions. Suppress every button and axis used by
@@ -1063,94 +1028,24 @@ void tabs(Box b, bool menu) {
         paint.hit(t, i ? kTabMenu : kTabChat);
     }
 }
-// The Multiplayer tab: who is in the game, their screens, and this machine's.
-void panel_view() {
+// What the game chat's menu says of the game: its mode and planet, and the host's code
+ScreensSay panel_say() {
     auto &p = lobby();
     auto &l = *p.lobby;
-    const auto &screens = screens_now;
-    paint.targets.clear();
-    if (hd.place >= 0) {  // a window being placed: only what the buttons do, out of the way
-        const float at = screens_low(uint8_t(hd.place)) ? 20.f : 384.f;
-        paint.panel({71, at, 370, 44});
-        const char *k = hd.physical ? "PgUp / PgDn  " : "L1 / R1  ";
-        paint.label({80, at + 3, 352, 19}, std::string(txt(Txt::kScreenMove)) + "       " + k + txt(Txt::kScreenSize), Ink::kSystem, .8f);
-        paint.label({80, at + 22, 352, 19},
-                    std::string(hd.physical ? "Space  " : "Square  ") + txt(Txt::kScreenCorner) + "       " + (hd.physical ? "Enter  " : "X  ") + txt(Txt::kHdOK),
-                    Ink::kSystem, .8f);
-        return;
-    }
-    const float top = 150;
-    paint.panel({34, top, 444, 270});
-    paint.text({53, top + 8, 200, 23}, txt(Txt::kPlayers), Ink::kSystem);
-    tabs({258, top + 8, 206, 22}, true);
-    {
-        GameSettings gs;
-        const bool host = l.is_host(), known = p.settings(gs);
-        const auto ps = net_play_status();
-        const int mode = ps.active ? (ps.free_mode ? (ps.independent ? 2 : 1) : 0)
-                         : host    ? (p.open_independent ? 2 : p.open_free ? 1 : 0)
-                                   : known && gs.independent ? 2 : known && gs.driver != GameSettings::kHeroes ? 1 : 0;
-        const int level = ps.active ? int(lw(0x0015ed84)) : host ? int(p.room_level) : gs.level;
-        std::string about = txt(modes[mode]);
-        if (ps.active || known || host) about += std::string("   /   ") + txt_level(level);
-        paint.label({53, top + 36, 270, 18}, about, Ink::kText, .85f, false);
-        if (host && !l.code().empty()) {
-            const std::string key = hd.physical ? "C  " : "Square  ";
-            paint.label({330, top + 36, 132, 18}, key + txt(Txt::kHdCopy) + "  " + l.code(), Ink::kFocus, .85f);
-            paint.hit({330, top + 36, 132, 18}, kCopyCode);
-        }
-    }
-    const Box mine{47, top + 59, 418, 27};
-    if (screens.offered) {
-        std::string s = std::string(txt(Txt::kScreenShare)) + ":  " + yes(screens.sharing);
-        if (screens.sharing) {
-            char n[64];
-            std::snprintf(n, sizeof n, txt(Txt::kScreenWatching), screens.watchers);
-            s += std::string("   -   ") + n;
-        }
-        button(mine, kShare, s, hd.cell == kShare, .95f);
-    } else {
-        paint.rect(mine, 0x523c3021);
-        paint.label({mine.x + 4, mine.y, mine.w - 8, mine.h}, txt(screens.host_lacks ? Txt::kScreenHostLacks : Txt::kScreenNone), Ink::kMuted, .85f);
-    }
-    auto has = [](const std::vector<uint8_t> &v, uint8_t m) { return std::find(v.begin(), v.end(), m) != v.end(); };
-    const auto cells = panel_cells(screens);
-    for (int i = 0; i < 4; ++i) {
-        constexpr uint32_t colours[] = {0x80ffb67a, 0x808886ff, 0x808fff97, 0x80ef9aff};  // (people's)
-        const Box b{47, top + 91 + 35.f * i, 418, 32};
-        paint.rect(b, 0x56352a22);
-        if (i >= int(hd.room.players.size())) {
-            paint.rect({b.x, b.y, 3, b.h}, 0x40808080);
-            paint.label({b.x + 10, b.y, b.w - 20, b.h}, i < int(hd.room.players.size()) + hd.room.free ? txt(Txt::kHdVacant) : "-", Ink::kMuted, .85f);
-            continue;
-        }
-        const auto &player = hd.room.players[i];
-        const auto &r = player.row;
-        paint.rect({b.x, b.y, 3, b.h}, colours[r.slot & 3]);
-        paint.label({b.x + 10, b.y, 112, b.h}, r.name, pad_ink(r.slot), 1.f, false);
-        std::string about = r.host ? txt(Txt::kHdHost) : "";
-        if (!r.local || player.couch) {
-            if (!about.empty()) about += "  ";
-            about += txt(player.couch ? Txt::kHdCouch : r.direct ? Txt::kHdDirect : Txt::kRelay);
-            if (r.ping_ms) about += " " + std::to_string(r.ping_ms) + " ms";
-        }
-        paint.label({b.x + 126, b.y, 98, b.h}, about, Ink::kText, .75f, false);
-        for (auto &c : cells) {
-            if (c.row != i + 1) continue;
-            const int what = (c.action - kPerson) % 4;
-            const bool on = has(screens.watched, r.member);
-            const Txt name = what == kWatch ? (on ? Txt::kScreenClose : Txt::kScreenWatch) : what == kPlace ? Txt::kScreenPlace : Txt::kRemove;
-            button({b.x + 228 + 63.f * what, b.y + 3, 60, b.h - 6}, c.action, txt(name), hd.cell == c.action, .8f);
-        }
-    }
-    const float y = top + 237;
-    if (hd.physical)
-        paint.text({55, y, 402, 24}, std::string("Enter  ") + txt(Txt::kHdSelect) + "       Esc  " + txt(Txt::kBack));
-    else {
-        hint(53, 180, 16, Cross, Txt::kHdSelect);
-        hint(300, 150, 18, Back, Txt::kBack);
-    }
-    if (hd.kick >= 0) kick_question();
+    ScreensSay say;
+    GameSettings gs;
+    const bool host = l.is_host(), known = p.settings(gs);
+    const auto ps = net_play_status();
+    const int mode = ps.active ? (ps.free_mode ? (ps.independent ? 2 : 1) : 0)
+                     : host    ? (p.open_independent ? 2 : p.open_free ? 1 : 0)
+                               : known && gs.independent ? 2 : known && gs.driver != GameSettings::kHeroes ? 1 : 0;
+    const int level = ps.active ? int(lw(0x0015ed84)) : host ? int(p.room_level) : gs.level;
+    say.about = txt(modes[mode]);
+    if (ps.active || known || host) say.about += std::string("   /   ") + txt_level(level);
+    if (host) say.code = l.code();
+    say.keyboard = hd.physical;
+    say.place = hd.panel() ? hd.place : -1;
+    return say;
 }
 void keyboard_view() {
     auto &k = *hd.keys;
@@ -1193,7 +1088,7 @@ void keyboard_view() {
     if (chat) suggest({48, y - 37, 416, 24});
 }
 void HdMenu::draw() {
-    cover = !keys || small() ? Box{} : !menu ? Box{34, 23, 444, 399} : place < 0 ? Box{34, 150, 444, 270} : Box{};
+    cover = !keys || small() || (menu && kick < 0) ? Box{} : Box{34, 23, 444, 399};
     switch (screen) {
     case Screen::Main:
         if (prefs)
@@ -1245,8 +1140,10 @@ void HdMenu::draw() {
     }
     if (small())
         chat_line();
-    else if (panel())
-        panel_view();
+    else if (panel()) {  // (mp_game_chat.cpp draws it, over the whole window)
+        paint.targets.clear();
+        if (kick >= 0) kick_question();
+    }
     else if (keys)
         keyboard_view();
     float y = screen == Screen::None ? 32 : 4;
@@ -1264,6 +1161,8 @@ void hd_frame(unsigned long long frame, uint8_t *packet, int game_mode) {
     // The Multiplayer pages, the chat and the toasts are these for everyone, whatever HD Menus (Daino, 22/12): that option is the pause menu's and the settings' style only
     const auto ps = net_play_status();
     if (game_mode != -1 && game_mode != 3 && !room_menu_on()) surface = 0;
+    // (the title's question - New Game over a card with saves: Yes / No - is drawn without the menu under it: no page over it either, until the menu is back)
+    if (game_mode == -1 && lw(OV(0x0015f5c4)) == 4) surface = 0;
     int page = surface.load();
     Screen screen = Screen(page / 256);
     hd.row = page % 256;
@@ -1298,15 +1197,27 @@ void hd_frame(unsigned long long frame, uint8_t *packet, int game_mode) {
         int limit = session ? session->roster().max_players : 0;
         hd.room.refresh(l.rows(), limit ? limit : lobby().max_players, l.is_host(), hd.server);
     }
-    {  // the players' screens: their windows follow the session, and a player who begins to share is said once
+    {  // the game chat follows the session, and a player who begins to share is said once
         static bool had = false;
         if (in || had) {
-            std::vector<ScreenPerson> people;
+            std::vector<ChatPerson> people;
             if (in)
-                for (auto &player : hd.room.players)
-                    if (!player.couch) people.push_back({player.row.member, player.row.slot & 3, player.row.name});
+                for (auto &player : hd.room.players) {
+                    if (player.couch) continue;
+                    const auto &r = player.row;
+                    ChatPerson who;
+                    who.member = r.member, who.colour = r.slot & 3, who.name = r.name;
+                    who.self = r.local, who.host = r.host, who.relay = !r.local && !r.direct, who.removable = player.kickable;
+                    if (!r.local && r.ping_ms) who.ping_ms = r.ping_ms;
+                    people.push_back(std::move(who));
+                }
+            {
+                auto chat = game_chat();
+                if (!hd.panel()) chat->open(false);
+                chat->accompany(in && (screen == Screen::Room || screen == Screen::Pause || screen == Screen::Players));
+            }
             std::vector<std::string> news;
-            screens_now = screens_update(std::move(people), news);
+            screens_update(people, in ? panel_say() : ScreensSay{}, news);
             for (auto &name : news) {
                 char text[160];
                 std::snprintf(text, sizeof text, txt(Txt::kScreenNews), name.c_str());
@@ -1314,11 +1225,11 @@ void hd_frame(unsigned long long frame, uint8_t *packet, int game_mode) {
             }
         }
         had = in;
-        screens_mark(hd.panel() ? hd.place : -1);
-        bool moved = false;
-        if (frame % 60 == 0) {  // (the windows' places are kept for the next time)
+        if (frame % 60 == 0) {  // (its choices and the windows' places are kept for the next time)
+            bool moved = false;
             auto layout = screens_layout(moved);
-            if (moved) g_screens_layout = layout, prefs_write();
+            if (moved) g_screens_layout = layout;
+            if (game_chat()->settings_changed() || moved) prefs_write();
         }
     }
     for (auto &b : g_banners)
@@ -1361,7 +1272,10 @@ void hd_frame(unsigned long long frame, uint8_t *packet, int game_mode) {
     if (in && !hd.voting && !hd.keys && screen == Screen::None && game_mode == 0 && !room_menu_on()) {
         if (raw & Select) {
             buttons &= ~Select;
-            if (++hd.select_ticks == 25) hd.keyboard(Edit::Chat);
+            if (++hd.select_ticks == 25) {
+                hd.keyboard(Edit::Chat);
+                if (hd.menu_last) hd.turn();
+            }
         } else {
             if (hd.select_ticks && hd.select_ticks < 25) buttons |= Select;
             hd.select_ticks = 0;
@@ -1412,10 +1326,8 @@ static float g_page_at[4] = {0, 0, 1, 1};  // the pages' 4:3 in the window, 0 ..
 bool page_quick_mouse() { return g_quick_mouse.load(std::memory_order_relaxed); }
 bool page_mouse(float x, float y, bool down) {
     static bool was = false;
-    static float at_x = -1, at_y = -1;
-    const bool pressed = down && !was, moved = x != at_x || y != at_y;
+    const bool pressed = down && !was;
     was = down;
-    at_x = x, at_y = y;
     int over = 0;
     bool covered = false;
     {
@@ -1428,9 +1340,20 @@ bool page_mouse(float x, float y, bool down) {
     }
     // a page, the panel or the editor is drawn over the others' screens: they have the mouse where they are, unless it holds a window
     if ((!covered || screens_held()) && screens_mouse(x, y, down)) return true;
-    if (!page_quick_mouse() || !over || (!pressed && !moved)) return false;
-    hd.hover.store(over);
-    if (pressed) clicked.store(over);
+    if (!page_quick_mouse() || !over || !pressed) return false;
+    clicked.store(over);
+    return true;
+}
+bool page_place(float (&view)[4], float &xscale) {
+    if (!screens_beside() && screens_page().w == 1 && screens_page().h == 1) return false;
+    if (surface.load() / 256 != int(Screen::None)) {  // (a page of ours, 4:3)
+        std::lock_guard lock(display_lock);
+        std::copy(std::begin(g_page_at), std::end(g_page_at), view);
+        xscale = 1;
+    } else {
+        const ScreensPlace g = screens_game();
+        view[0] = g.x, view[1] = g.y, view[2] = g.w, view[3] = g.h;
+    }
     return true;
 }
 void page_present(int w, int h, int x, int y, int vw, int vh) {
@@ -1438,10 +1361,18 @@ void page_present(int w, int h, int x, int y, int vw, int vh) {
     std::lock_guard lock(display_lock);
     if (paint.frame.prims.empty()) return;
     gs::Viewport vp;
-    vp.w = std::min(vw, vh * 4 / 3);
-    vp.h = vh;
-    vp.x = std::max(x, x + (vw - vp.w) / 2 - int(hud_shift * vp.w / 512));
-    vp.y = y;
+    const int wide = std::min(vw, vh * 4 / 3);
+    const ScreensPlace page = screens_page();
+    if (page.w == 1 && page.h == 1) {
+        vp.w = wide, vp.h = vh;
+        vp.x = std::max(x, x + (vw - vp.w) / 2 - int(hud_shift * vp.w / 512));
+        vp.y = y;
+    } else {  // the room the game chat's tiles leave; what is at the picture's left stays at its left
+        const float room_w = page.w * w, room_h = page.h * h;
+        vp.w = int(std::min(room_w, room_h * 4 / 3)), vp.h = vp.w * 3 / 4;
+        const float side = (room_w - vp.w) / 2, shift = vw > wide ? hud_shift * wide / 512 * side / ((vw - wide) / 2.f) : 0;
+        vp.x = int(page.x * w + std::max(0.f, side - shift)), vp.y = int(page.y * h + (room_h - vp.h) / 2);
+    }
     vp.sprite_clamp = true;
     g_page_at[0] = float(vp.x) / w, g_page_at[1] = float(vp.y) / h, g_page_at[2] = float(vp.w) / w, g_page_at[3] = float(vp.h) / h;
     mrp_2d_draw(paint.frame, w, h, 512, 448, nullptr, &vp);

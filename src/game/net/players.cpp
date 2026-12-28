@@ -7464,6 +7464,9 @@ void players_net_rejoin(int number) {
     g.trails[number-1] = {};
     holds_drop_player(number, "rejoined");
     p->seen = false;
+    // (the ranges' addresses on this level, as the newcomer has them from the state it was given: without them the host's own drawing went on
+    // writing the cameras' cells into the game until it placed the player, whose context is a copy of those bytes)
+    translate();
     std::fprintf(stderr, "[multihero] game frame %llu: player %d joins the running game\n", g.game_frame, number);
 }
 

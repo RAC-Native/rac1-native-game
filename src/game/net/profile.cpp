@@ -79,10 +79,6 @@ void begin() {
     device = read_device();
     for (int i = 1; i < 4; ++i) other_local[i] = {local_style(i + 1), mine.rings};
     neutral_device();
-    // Normalize once, before the host captures the baseline. A later transfer
-    // includes live group volumes (e.g. music ducked to 716 on Veldin).
-    // Overwriting them after import invalidates the final state hash.
-    groups(1024, 1024);
     coupled = true;
     in_place = local_hero = 1;
     std::fill_n(heroes, 5, Hero{});
@@ -97,8 +93,22 @@ void playing(int local, bool snapshot) {
     if (!snapshot) heroes[in_place] = {read_style(), read_rings()};
     // Leave the device preferences entirely outside the canonical sound block.
     neutral_device();
-    mix(true);
+    reference_groups();
     log("playing", local, mine);
+}
+
+void reference_groups() {
+    if (!coupled) return;
+    groups(1024, 1024);
+    mix(true);
+}
+std::array<int32_t, 6> groups_now() {
+    std::array<int32_t, 6> v{};
+    for (int i = 0; i < 6; ++i) v[i] = sound_view().group_volume[i];
+    return v;
+}
+void groups_put(const std::array<int32_t, 6>& levels) {
+    for (int i = 0; i < 6; ++i) sound_view().group_volume[i] = levels[i];
 }
 
 void end() {

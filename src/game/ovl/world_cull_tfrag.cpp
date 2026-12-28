@@ -1,7 +1,4 @@
-// The tfrag pass's culling and chain building (0x294368), written by hand from the routine: the same arithmetic, the same memory
-// written in the same layout, the VU0 registers as a local copy (vu0_local.h) written back at the end. The transliteration
-// (world_tfrag_cull_tr, world_cull.cpp) stays the reference: RAC1_WORLD_CULL_FAST (world_cull_fast.cpp) picks one or checks one
-// against the other.
+// Visibility tests and packet chains for the tfrag pass.
 //
 // What the routine does. The tfrag table (*(0x160f4c), *(0x160f50) entries of 0x40 bytes: a bounding sphere, the entry's data
 // base, its LOD packets' offsets and sizes, a visibility group) comes into the scratchpad 32 entries at a time, double buffered
@@ -27,9 +24,11 @@
 
 #include <bit>
 
-namespace rac1::world_hand {
+namespace rac1 {
 
 namespace {
+
+using namespace world_hand;
 
 constexpr uint32_t SPR = 0x70000000u;
 // the scratchpad's layout during the pass
@@ -52,14 +51,15 @@ enum : int {
     GUARD = 22,                                      // the guard band's scale (0x160f20)
 };
 
+template <class Registers>
 struct Pass {
-    vu0l::Vu u;
+    Registers u;
     Spr spr;
     uint32_t pkt = 0;    // the frame packet's cursor (RAM): where the packet buffer's bytes go
     uint32_t sp = 0;     // the packet buffer's cursor (scratchpad)
     uint32_t relight = RELIGHT, clipped = CLIPPED, pairs = PAIRS;
     Qw tpl[4];           // the chain records' templates (0x160a40 .. 0x160a70: two REF records, a CNT, the record's tail)
-    const bool noting = world_chained_noting();  // (host: the entries chained here noted for the MRP, world_chained.h)
+    const bool noting = vu0l::usable() && world_chained_noting();  // (host: the entries chained here noted for the MRP, world_chained.h)
 
     // orig: (helper) a quadword of the packet buffer written, the buffer flushed when its half is full (the original tests
     // `sp & 0x700 == 0x700` after each record: a half's last 0x100 bytes)
@@ -156,7 +156,8 @@ struct Pass {
 
 // orig: 0x00294368 (its start) -- the scratchpad's save area, the first DMA, the groups, the VU0 registers, the templates and the
 // program's start
-void Pass::setup() {
+template <class Registers>
+void Pass<Registers>::setup() {
     for (uint32_t a = 0x3fa8; a < 0x4000; a += 8) spr.set64(SPR + a, 0);  // (the s registers' save: zeros here, the port's)
     const uint32_t table = lwu(OV(0x00160f4cu));
     spr.set32(TABLE, table);
@@ -172,6 +173,7 @@ void Pass::setup() {
     ram_load_vf(u, VIEW0, view + 0x0);
     ram_load_vf(u, VIEW1, view + 0x10);
     ram_load_vf(u, VIEW2, view + 0x20);
+    u.interlock();
     u.mulbc(CAM_POS, CAM_POS, u.lane(1, 0), vu0l::XYZW);
     ram_load_vf(u, 12, view + 0x100);
     ram_load_vf(u, 13, view + 0x110);
@@ -201,7 +203,8 @@ void Pass::setup() {
 // orig: (helper) 0x29496c .. 0x294b5c -- an entry on a plane: its 8 corners (halfwords x 64 at RAM base + *(+0x38)) into SPR
 // CORNERS as floats, transformed by the clip matrix and clip-tested as they are and scaled by the guard band. Returns whether
 // it is outside one plane, inside the guard band, or to be clipped.
-Pass::Clip Pass::clip_test(uint32_t e, uint32_t base) {
+template <class Registers>
+auto Pass<Registers>::clip_test(uint32_t e, uint32_t base) -> Clip {
     const uint32_t pts = spr.u16(e + 0x38) + base;
     for (uint32_t k = 0; k < 8; ++k) {  // (pextlh / psraw 10 / qmtc2 / vitof0.xyz: x, y, z as h x 64; w the integer's bits)
         const uint64_t h = ld(pts + 8 * k);
@@ -260,7 +263,8 @@ Pass::Clip Pass::clip_test(uint32_t e, uint32_t base) {
     return (first_guard | second_guard) != 0 ? Clip::Clipped : Clip::Inside;
 }
 
-void Pass::draw(uint32_t e, uint32_t entry_addr, uint32_t base, uint32_t single_lod_depth) {
+template <class Registers>
+void Pass<Registers>::draw(uint32_t e, uint32_t entry_addr, uint32_t base, uint32_t single_lod_depth) {
     const auto rd8 = [&](uint32_t o) { return static_cast<uint32_t>(spr.u8(e + o)); };
     const auto rd16 = [&](uint32_t o) { return static_cast<uint32_t>(spr.u16(e + o)); };
     queue_relight(rd8, rd16, entry_addr);
@@ -286,7 +290,8 @@ void Pass::draw(uint32_t e, uint32_t entry_addr, uint32_t base, uint32_t single_
 }
 
 // orig: (helper) 0x294520 .. 0x294bf4 -- the table, 32 entries at a time
-void Pass::table() {
+template <class Registers>
+void Pass<Registers>::table() {
     const uint32_t table = spr.u32(TABLE);
     uint32_t count = lwu(OV(0x00160f50u));
     uint32_t next = table + 0x800;      // the next batch's source
@@ -354,7 +359,8 @@ void Pass::table() {
 
 // orig: (helper) 0x294bf8 .. 0x294f4c -- the table's end: the program's end packet, the lists' ends, the pairs' twins out to 0x1c5000,
 // then the clipped entries (LOD 2, their records from RAM) as a second program
-void Pass::finish() {
+template <class Registers>
+void Pass<Registers>::finish() {
     copy_packet(OV(0x001c2980u), 4);
     sp = flush_packets(sp, pkt, sp & 0x7ffu, 0x800u);
     spr.set32(pairs, 0);
@@ -381,16 +387,14 @@ void Pass::finish() {
 }  // namespace
 
 // orig: 0x00294368
-bool tfrag_cull() {
-    if (!vu0l::usable()) return false;
-    Pass p;
-    p.u.load();
-    p.setup();
-    p.table();
-    p.finish();
-    p.u.store();
-    if (p.noting) world_chained_done();
-    return true;
+void world_tfrag_cull() {
+    world_hand::prepare_view(!vu0l::usable());
+    world_hand::run_pass<Pass>([](auto& p) {
+        p.setup();
+        p.table();
+        p.finish();
+        if (p.noting) world_chained_done();
+    });
 }
 
-}  // namespace rac1::world_hand
+}  // namespace rac1

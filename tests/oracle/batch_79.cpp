@@ -22,6 +22,7 @@
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <vector>
@@ -506,13 +507,15 @@ void batch_79() {
         vu0::vif0_send_chain(0x0010e4c0, true);
         const auto& micro = vu0::global().micro;
         struct Entry { uint32_t pc; VuNativeStep step; };
-        const Entry entries[] = {{0x000, &moby_vu0_skin_step}, {0x111, &moby_vu0_skin_step}, {0x121, &moby_vu0_skin_step},
-                                 {0x12d, &moby_vu0_skin_step}, {0x190, &moby_vu0_shadow_step}, {0x192, &moby_vu0_shadow_step}};
-        const int cases = 300;
+        constexpr Entry entries[] = {{0x000, &moby_vu0_skin_step}, {0x111, &moby_vu0_skin_step}, {0x121, &moby_vu0_skin_step},
+                                     {0x12d, &moby_vu0_skin_step}, {0x190, &moby_vu0_shadow_step}, {0x192, &moby_vu0_shadow_step},
+                                     // The orientation helper also runs the paired sine/cosine and matrix paths.
+                                     {0x1a3, &moby_vu0_shadow_step}};
+        constexpr int cases = 50 * std::size(entries);
         int ok = 0, shown = 0;
         uint64_t steps_total = 0;
         for (int c = 0; c < cases; ++c) {
-            const Entry& e = entries[c % 6];
+            const Entry& e = entries[c % std::size(entries)];
             VUState a{};
             for (int r = 1; r < 32; ++r)
                 for (int l = 0; l < 4; ++l) a.vf[static_cast<size_t>(r)].f[l] = ri(0, 9) == 0 ? u2f(R()) : rf(-50, 50);

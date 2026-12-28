@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
-# usage: vu_micro.py <elf> moby_vu0 | moby_vu1 | world <name> | light [out.bin]
+# usage: vu_micro.py <elf> moby_vu0 | moby_vu1 [out.bin]
 #
 # The VU micro programs the game uploads, read from the boot ELF (assets/dumps/SCUS_971.99, setup.sh): the VIF
 # packets that MPG them into micro memory are data of the ELF, so the code generators of the ported VU programs
-# (gen_moby_vu_fast.py, gen_moby_vu.py, gen_world_vu.py, gen_light_vu0.py) need no capture of the running game:
+# (gen_moby_vu_fast.py, gen_moby_vu.py, gen_world_vu.py) need no capture of the running game:
 #   moby_vu0   VU0 micro memory (4 KB): MPG 0x10008c (0x000..0x0ff), 0x100894 (0x100..0x147), 0x10e4cc (0x190..0x1ed)
 #   moby_vu1   VU1 micro memory (16 KB): the VIF1 packet of the moby pass's chain, 0x10faa0 (its qword count at 0x10fa90): 0x000..0x507
 #   world      one of the world passes' sets (tools/codegen/gen_world_vu.py SETS: the address of its first MPG; the set from micro 0)
-#   light      the static lighting's VU0 set (MPG 0x100aec: 0x000..0x0af)
 # Each image is checked against the fnv1a64 the ports register (the uploaded set's hash), so a wrong ELF fails here.
 import os
 import struct
@@ -85,7 +84,7 @@ def vif_mpgs(elf, mem, va, end):
     return mem
 
 
-# the registered fnv1a64 of each set (src/game/ovl/moby_vu0_host.cpp, moby_vu1_host.cpp, gen_world_vu.py SETS, world_light_vu0.cpp)
+# the registered fnv1a64 of each set (src/game/ovl/moby_vu0_host.cpp, moby_vu1_host.cpp, gen_world_vu.py SETS)
 MOBY_VU0 = [(0x000, 0x148, 0x007ee420f0ef0448), (0x190, 0x05e, 0x115121753a51f441)]
 MOBY_VU1 = (0x000, 0x508)
 

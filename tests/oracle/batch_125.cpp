@@ -1,6 +1,5 @@
 // Oracle batch 125 (task 0363): the world's static lighting VU0 set (micro 0x000..0x0af, MPG'd from 0x100af0 by the VIF0 chain
-// 0x100ae0; started by the tie lighting 0x297728 at 0x058 / 0x084 and the shrub lighting 0x288908 at 0x000 / 0x02c), ported by
-// tools/codegen/gen_light_vu0.py, against the VU interpreter running the uploaded original:
+// 0x100ae0; started by the tie lighting 0x297728 at 0x058 / 0x084 and the shrub lighting 0x288908 at 0x000 / 0x02c), against the VU interpreter running the uploaded original:
 // - world_light_vu0 (exact): in lock step, the whole state compared after every instruction (as batch 79);
 // - world_light_vu0_fast: compared at each call's return (as batch 95: vf / vi / ACC / Q / I, the flags, the data memory, the
 //   pipeline) and at the end; random states at every entry in three profiles, and the states the programs start on in the game

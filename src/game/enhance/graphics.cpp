@@ -59,6 +59,7 @@
 #include <platform/gpu_select.h>
 #include <platform/platform.h>
 #include <runtime/vk/vk_backend.h>
+#include <rac/safe_start/kept_file.h>
 #if defined(RAC1_HAVE_D3D12)
 #include <rac/vk/d3d12/d3d12_host.h>
 #endif
@@ -70,6 +71,8 @@
 #include <any>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 
 namespace rac1 {
@@ -393,37 +396,37 @@ constexpr const char* TEXTS[5][T_COUNT] = {
 #if !defined(__APPLE__) && !defined(__ANDROID__)
 // The Renderer row's help when the renderer running is not the row's choice (the value then reads "Vulkan (OpenGL)"): why,
 // by RendererWhy (kNone: the row changed since the start)
-constexpr const char* RENDERER_WHY[4][10] = {
+constexpr const char* RENDERER_WHY[4][9] = {
     {"The renderer chosen runs from the next start.", "OpenGL now: this build has no Vulkan shaders. Run the setup again.",
      "OpenGL now: no Vulkan driver is installed.", "OpenGL now: the graphics driver has no Vulkan 1.3.", "OpenGL now: no GPU can show Vulkan's picture.",
      "OpenGL now: the GPU lacks features Vulkan needs (the log lists them).", "OpenGL now: Vulkan could not start (the log says why).",
-     "OpenGL now: the last Vulkan start crashed. Choose Vulkan again to retry.", "OpenGL now: the GPU stopped in the last Vulkan run. Choose Vulkan again to retry.",
+     "OpenGL now: safe mode, for this start only.",
      "Chosen for this run by RAC1_RENDERER."},
     {"Die Wahl gilt ab dem n\x87" "chsten Start.", "Jetzt OpenGL: dieser Build hat keine Vulkan-Shader. Setup erneut ausf\xa7hren.",
      "Jetzt OpenGL: kein Vulkan-Treiber installiert.", "Jetzt OpenGL: der Grafiktreiber hat kein Vulkan 1.3.", "Jetzt OpenGL: keine GPU kann das Vulkan-Bild zeigen.",
      "Jetzt OpenGL: der GPU fehlen Funktionen f\xa7r Vulkan (siehe Log).", "Jetzt OpenGL: Vulkan konnte nicht starten (siehe Log).",
-     "Jetzt OpenGL: der letzte Vulkan-Start ist abgest\xa7rzt. Vulkan erneut w\x87hlen.", "Jetzt OpenGL: die GPU stoppte im letzten Vulkan-Lauf. Vulkan erneut w\x87hlen.",
+     "Jetzt OpenGL: abgesicherter Modus, nur f\xa7r diesen Start.",
      "F\xa7r diesen Lauf von RAC1_RENDERER gew\x87hlt."},
     {"Lo elegido se aplica al siguiente inicio.", "Ahora OpenGL: esta versi\x9cn no tiene shaders de Vulkan. Ejecuta el setup otra vez.",
      "Ahora OpenGL: no hay driver de Vulkan instalado.", "Ahora OpenGL: el driver gr\x84" "fico no tiene Vulkan 1.3.", "Ahora OpenGL: ninguna GPU puede mostrar la imagen de Vulkan.",
      "Ahora OpenGL: a la GPU le faltan funciones de Vulkan (ver el log).", "Ahora OpenGL: Vulkan no pudo arrancar (ver el log).",
-     "Ahora OpenGL: el \xa4ltimo inicio con Vulkan fall\x9c. Elige Vulkan otra vez.", "Ahora OpenGL: la GPU se detuvo con Vulkan la \xa4ltima vez. Elige Vulkan otra vez.",
+     "Ahora OpenGL: modo seguro, solo en este inicio.",
      "Elegido para esta ejecuci\x9cn por RAC1_RENDERER."},
     {"La scelta vale dal prossimo avvio.", "Ora OpenGL: questa build non ha gli shader Vulkan. Rifai il setup.",
      "Ora OpenGL: nessun driver Vulkan installato.", "Ora OpenGL: il driver grafico non ha Vulkan 1.3.", "Ora OpenGL: nessuna GPU pu\x9d mostrare l'immagine Vulkan.",
      "Ora OpenGL: alla GPU mancano funzioni di Vulkan (vedi il log).", "Ora OpenGL: Vulkan non \x8d partito (vedi il log).",
-     "Ora OpenGL: l'ultimo avvio con Vulkan \x8d fallito. Riscegli Vulkan per riprovare.", "Ora OpenGL: la GPU si \x8d fermata con Vulkan l'ultima volta. Riscegli Vulkan.",
+     "Ora OpenGL: modalit\x85 sicura, solo per questo avvio.",
      "Scelto per questa esecuzione da RAC1_RENDERER."},
 };
 #endif
 #if defined(RAC1_HAVE_D3D12)
 // The Renderer row's third value, DirectX 12 (Windows; the engine's docs/d3d12.md), and its help when another renderer runs, per
-// language as TEXTS: Vulkan runs (it could not start), OpenGL runs (the safety net: its last run went wrong)
+// language as TEXTS: Vulkan runs (it could not start), OpenGL runs (neither could)
 constexpr const char* D3D12_WHY[4][2] = {
-    {"Vulkan now: DirectX 12 could not start (the log says why).", "OpenGL now: the last DirectX 12 run failed. Choose it again to retry."},
-    {"Jetzt Vulkan: DirectX 12 konnte nicht starten (siehe Log).", "Jetzt OpenGL: der letzte DirectX-12-Lauf schlug fehl. Erneut w\x87hlen."},
-    {"Ahora Vulkan: DirectX 12 no pudo arrancar (ver el log).", "Ahora OpenGL: DirectX 12 fall\x9c la \xa4ltima vez. El\x94gelo otra vez."},
-    {"Ora Vulkan: DirectX 12 non \x8d partito (vedi il log).", "Ora OpenGL: l'ultimo avvio con DirectX 12 \x8d fallito. Risceglilo per riprovare."},
+    {"Vulkan now: DirectX 12 could not start (the log says why).", "OpenGL now: neither DirectX 12 nor Vulkan could start (the log says why)."},
+    {"Jetzt Vulkan: DirectX 12 konnte nicht starten (siehe Log).", "Jetzt OpenGL: weder DirectX 12 noch Vulkan konnte starten (siehe Log)."},
+    {"Ahora Vulkan: DirectX 12 no pudo arrancar (ver el log).", "Ahora OpenGL: ni DirectX 12 ni Vulkan pudieron arrancar (ver el log)."},
+    {"Ora Vulkan: DirectX 12 non \x8d partito (vedi il log).", "Ora OpenGL: n\x8c DirectX 12 n\x8c Vulkan sono partiti (vedi il log)."},
 };
 #endif
 // The Lighting row's Original (#138; not texts asked for by id - the ids end at the Controls page's): its help, and the help of the rows
@@ -704,12 +707,14 @@ struct State : PageState {
     int scale_override = -1;
     int mips_seen[2] = {1, 1};  // the mip globals as the settings left them: a change by the debug menu is taken into the row
     // the renderer running (graphics_set_renderer_running; run_known false until the host says), why it is not the row's, the
-    // row's value it started from (another value chosen since: "until restart"), the host's hook for a new choice
+    // row's value it started from (another value chosen since: "until restart")
     bool run_known = false, run_vulkan = false;
     int run_renderer = 0;  // (the renderer running as the row's value: 0 OpenGL, 1 Vulkan, 2 DirectX 12 - run_vulkan is true for both)
     RendererWhy run_why = RendererWhy::kNone;
-    int run_choice = 0, renderer_seen = 0;  // (renderer_seen: the row's value at the last change, for the hook)
-    void (*chosen_hook)() = nullptr;
+    int run_choice = 0, renderer_seen = 0;  // (renderer_seen: the row's value at the last change)
+    // safe mode (graphics_set_safe_mode): the settings in use are not the player's, so the preferences file takes only the rows changed since
+    bool safe = false;
+    ::rac::safe_start::KeptFile kept;
     // the Renderer row never chosen (`renderer auto`: Vulkan in a window, OpenGL headless; the row shows the renderer running),
     // and the row chosen by the player (`renderer_set 1`: a file without it, from 0.5.0..0.7.x whose `renderer opengl` was
     // the default then, is read as auto once). Never in State()'s value: S_RENDERER's EE byte stays 0 (the RAM hashes)
@@ -896,6 +901,7 @@ void apply() {
         d.vulkan = d.vulkan_auto || std::strcmp(env, "vulkan") == 0 || std::strcmp(env, "vk") == 0 || std::strcmp(env, "d3d12") == 0 ||
                    std::strcmp(env, "dx12") == 0;
     }
+    if (gs_.safe) d.vulkan = d.vulkan_auto = false;  // (over RAC1_RENDERER too)
 #if defined(__APPLE__) || defined(__ANDROID__)
     d.vulkan = true;  // (macOS: Vulkan on Metal; Android: Vulkan is the only renderer)
 #endif
@@ -1096,34 +1102,44 @@ void prefs_migrate() {
     std::printf("[graphics] the display settings taken from devmenu_display.txt\n");
 }
 
+// orig: (none) — enhancement: the preferences' text, from the settings now
+std::string prefs_text() {
+    const int* v = gs_.value;
+    static constexpr const char* kFormat =
+        "display %d\nmonitor %s\nwindow %d %d\nrender_scale %d\naspect %d\nfit %d\nlod %d\nfov %d\nvsync %d\nfps_cap %d\nlighting %d\ndynamic_shadows %d\nlamp_shadows %d\nsecondary_lights %d\nshadow_distance %d\nambient_occlusion %d\ntexture_detail %d\nshadow_strength %d\nsun_rays_quality %d\nao_intensity %d\nambient_particles %d\nhud %d\nrenderer %s\nrenderer_set %d\nsurface_detail %d\ngrass %d\nwater_reflections %d\ngraphics %d\nlighting_quality %d\ndetail_layers %d\ngrid_menus %d\nratchet_fur %d\npixel_lighting %d\nfocus_pause %d\ngame_speed %d\nreactive_water %d\nfxaa %d\n";
+    // (`lighting` as the versions before the switch read it: 0 Original, 1..3 Low..High; Lighting: Original their Original)
+    const int old_lighting = v[S_GFX] != 0 && v[S_LIGHTING] != LIGHTING_ORIGINAL ? v[S_LIGHTING] + 1 : 0;
+    auto format = [&](char* out, size_t n) {
+        return std::snprintf(out, n, kFormat, v[S_DISPLAY], gs_.monitor_name.c_str(), gs_.win_w, gs_.win_h, SCALES[v[S_SCALE]], v[S_ASPECT], v[S_FIT], v[S_LOD], FOVS[v[S_FOV]], v[S_VSYNC], CAPS[v[S_CAP]], old_lighting, v[S_DYN_SHADOWS] != 0 ? 1 : 0, v[S_DYN_SHADOWS] == 2 ? 1 : 0,
+                 v[S_SEC_LIGHTS], v[S_SHADOW_DIST], v[S_AO], v[S_MIPS], SHADOW_STRS[v[S_SHADOW_STR]], v[S_SUN_RAYS], AO_STRS[v[S_AO_STR]], v[S_PARTICLES], v[S_HUD], gs_.renderer_auto ? "auto" : v[S_RENDERER] == 2 ? "d3d12" : v[S_RENDERER] != 0 ? "vulkan" : "opengl", gs_.renderer_set ? 1 : 0, v[S_SURFACE], v[S_GRASS], v[S_WREFL],
+                 v[S_GFX], v[S_LIGHTING], v[S_DETAIL_LAYERS], v[S_GRID_MENUS], v[S_FUR], v[S_PIXEL_LIGHT], v[S_FOCUS_PAUSE], SPEEDS[v[S_GAME_SPEED]], v[S_REACTIVE_WATER], v[S_FXAA]);
+    };
+    const int len = format(nullptr, 0);
+    std::string text(static_cast<size_t>(std::max(len, 0)) + 1, '\0');
+    format(text.data(), text.size());
+    text.resize(static_cast<size_t>(std::max(len, 0)));
+    if (!gs_.gpu_name.empty() || !gs_.gpu_uuid.empty()) {  // (the GPU row: only when chosen; Automatic writes nothing)
+        text += "gpu " + gs_.gpu_name + "\n";
+        if (!gs_.gpu_uuid.empty()) text += "gpu_uuid " + gs_.gpu_uuid + "\n";
+    }
+    return text;
+}
+
 // orig: (none) — enhancement: the preferences written
 void prefs_write() {
+    gs_.dirty = false;
     const std::filesystem::path path = prefs_path();
+    std::string text = prefs_text();
+    if (gs_.safe) {  // (safe mode: the player's file, with the rows changed in this run alone)
+        std::string file;
+        if (std::ifstream in(path, std::ios::binary); in) file.assign(std::istreambuf_iterator<char>(in), {});
+        text = gs_.kept.merge(file, text);
+        if (text == file) return;
+    }
     std::error_code ec;
     if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path(), ec);
-    {
-        const int* v = gs_.value;
-        static constexpr const char* kFormat =
-            "display %d\nmonitor %s\nwindow %d %d\nrender_scale %d\naspect %d\nfit %d\nlod %d\nfov %d\nvsync %d\nfps_cap %d\nlighting %d\ndynamic_shadows %d\nlamp_shadows %d\nsecondary_lights %d\nshadow_distance %d\nambient_occlusion %d\ntexture_detail %d\nshadow_strength %d\nsun_rays_quality %d\nao_intensity %d\nambient_particles %d\nhud %d\nrenderer %s\nrenderer_set %d\nsurface_detail %d\ngrass %d\nwater_reflections %d\ngraphics %d\nlighting_quality %d\ndetail_layers %d\ngrid_menus %d\nratchet_fur %d\npixel_lighting %d\nfocus_pause %d\ngame_speed %d\nreactive_water %d\nfxaa %d\n";
-        // (`lighting` as the versions before the switch read it: 0 Original, 1..3 Low..High; Lighting: Original their Original)
-        const int old_lighting = v[S_GFX] != 0 && v[S_LIGHTING] != LIGHTING_ORIGINAL ? v[S_LIGHTING] + 1 : 0;
-        auto format = [&](char* out, size_t n) {
-            return std::snprintf(out, n, kFormat, v[S_DISPLAY], gs_.monitor_name.c_str(), gs_.win_w, gs_.win_h, SCALES[v[S_SCALE]], v[S_ASPECT], v[S_FIT], v[S_LOD], FOVS[v[S_FOV]], v[S_VSYNC], CAPS[v[S_CAP]], old_lighting, v[S_DYN_SHADOWS] != 0 ? 1 : 0, v[S_DYN_SHADOWS] == 2 ? 1 : 0,
-                     v[S_SEC_LIGHTS], v[S_SHADOW_DIST], v[S_AO], v[S_MIPS], SHADOW_STRS[v[S_SHADOW_STR]], v[S_SUN_RAYS], AO_STRS[v[S_AO_STR]], v[S_PARTICLES], v[S_HUD], gs_.renderer_auto ? "auto" : v[S_RENDERER] == 2 ? "d3d12" : v[S_RENDERER] != 0 ? "vulkan" : "opengl", gs_.renderer_set ? 1 : 0, v[S_SURFACE], v[S_GRASS], v[S_WREFL],
-                     v[S_GFX], v[S_LIGHTING], v[S_DETAIL_LAYERS], v[S_GRID_MENUS], v[S_FUR], v[S_PIXEL_LIGHT], v[S_FOCUS_PAUSE], SPEEDS[v[S_GAME_SPEED]], v[S_REACTIVE_WATER], v[S_FXAA]);
-        };
-        // (through a temporary file: a crash or a full disk never leaves the preferences half written)
-        const int len = format(nullptr, 0);
-        std::string text(static_cast<size_t>(std::max(len, 0)) + 1, '\0');
-        format(text.data(), text.size());
-        text.resize(static_cast<size_t>(std::max(len, 0)));
-        if (!gs_.gpu_name.empty() || !gs_.gpu_uuid.empty()) {  // (the GPU row: only when chosen; Automatic writes nothing)
-            text += "gpu " + gs_.gpu_name + "\n";
-            if (!gs_.gpu_uuid.empty()) text += "gpu_uuid " + gs_.gpu_uuid + "\n";
-        }
-        if (!platform::write_file_replace(path, text)) std::fprintf(stderr, "[graphics] cannot write %s\n", path.string().c_str());
-    }
-    gs_.dirty = false;
+    // (through a temporary file: a crash or a full disk never leaves the preferences half written)
+    if (!platform::write_file_replace(path, text)) std::fprintf(stderr, "[graphics] cannot write %s\n", path.string().c_str());
 }
 
 void rows_write(int p);
@@ -1141,8 +1157,6 @@ void changed() {
     apply();
     values_to_ee();
     gs_.dirty = true;
-    // (the Renderer row chosen again: the host's safety net markers removed, vk_safety.h)
-    if (renderer_chosen && gs_.chosen_hook != nullptr) gs_.chosen_hook();
     gs_.renderer_seen = gs_.value[S_RENDERER];
     // (the Graphics page's rows: the switch alone with Original, all of them with Enhanced)
     if (gs_.installed && (gs_.value[S_GFX] != 0) != (gs_.shown_count[P_GRAPHICS] > 1)) rows_write(P_GRAPHICS);
@@ -1216,7 +1230,7 @@ void ask_check(int kind) {
     bool differs = false;
     if (kind == 1) differs = gs_.gpu_name != gs_.gpu_start_name || gs_.gpu_uuid != gs_.gpu_start_uuid;
 #if !defined(__APPLE__)
-    else differs = gs_.run_known && gs_.value[S_RENDERER] != gs_.run_choice;
+    else differs = gs_.run_known && gs_.value[S_RENDERER] != gs_.run_choice && gs_.value[S_RENDERER] != gs_.run_renderer;
 #endif
     gs_.ask = differs ? kind : 0;
     gs_.ask_due = differs;
@@ -1314,7 +1328,7 @@ std::string renderer_help() {
     if (auto_fell || (gs_.run_known && gs_.run_renderer != v)) {
         const int why = v != gs_.run_choice ? 0 : static_cast<int>(gs_.run_why);
 #if defined(RAC1_HAVE_D3D12)
-        if (v == 2 && why != 0 && gs_.run_why != RendererWhy::kEnv)
+        if (v == 2 && why != 0 && gs_.run_why != RendererWhy::kEnv && gs_.run_why != RendererWhy::kSafeMode)
             return D3D12_WHY[t == TEXTS[1] ? 1 : t == TEXTS[2] ? 2 : t == TEXTS[3] ? 3 : 0][gs_.run_renderer == 1 ? 0 : 1];
 #endif
         return RENDERER_WHY[t == TEXTS[1] ? 1 : t == TEXTS[2] ? 2 : t == TEXTS[3] ? 3 : 0][why];
@@ -1809,6 +1823,7 @@ void graphics_set_renderer_running(bool vulkan, RendererWhy why) {
     gs_.run_why = why;
     if (why == RendererWhy::kNone && gs_.run_renderer != gs_.value[S_RENDERER])  // (DirectX 12 chosen, Vulkan running: it could not start)
         gs_.run_why = std::getenv("RAC1_RENDERER") == nullptr && gs_.value[S_RENDERER] == 2 ? RendererWhy::kOther : RendererWhy::kEnv;
+    if (gs_.safe) gs_.kept.begin(prefs_text(), {"window"});  // (the last of the start's own changes: from here on they are the player's)
 }
 // orig: (none) — enhancement: DirectX 12 asked for, by RAC1_RENDERER or by the Renderer row (the host, orig_main.cpp, which declares it:
 // the headers of src/game are the generated code's fingerprint)
@@ -1880,7 +1895,22 @@ void graphics_restart_failed() {
     if (gs_.ask == 0) gs_.ask = gs_.value[S_RENDERER] != gs_.run_choice ? 2 : 1;
 }
 // orig: (none) — enhancement (graphics.h)
-void graphics_set_renderer_chosen_hook(void (*fn)()) { gs_.chosen_hook = fn; }
+void graphics_set_safe_mode() {
+    graphics_load();  // (the preferences: the Renderer row's and the GPU row's choices are still shown)
+    if (gs_.safe || g_advanced_disabled) return;
+    gs_.safe = true;
+    const State defaults;
+    const int renderer = gs_.value[S_RENDERER];
+    std::copy(std::begin(defaults.value), std::end(defaults.value), std::begin(gs_.value));
+    gs_.value[S_RENDERER] = renderer;
+    gs_.monitor_name.clear();
+    gs_.win_w = 640;
+    gs_.win_h = 480;
+    texture_mods::enable_details(false);
+    apply();
+    values_to_ee();
+}
+bool graphics_safe_mode() { return gs_.safe; }
 
 namespace {
 // orig: (none) — enhancement: the 14 menu mobys `mobys` put on page `to`'s boxes at once (graphics_menu_back / _forward)
@@ -2111,7 +2141,7 @@ bool graphics_leave_ask(uint32_t w, uint32_t ms) {
     // (still different from what the game started with: a row set back before leaving asks nothing)
     const bool gpu = gs_.gpu_name != gs_.gpu_start_name || gs_.gpu_uuid != gs_.gpu_start_uuid;
 #if !defined(__APPLE__)
-    const bool renderer = gs_.run_known && gs_.value[S_RENDERER] != gs_.run_choice;
+    const bool renderer = gs_.run_known && gs_.value[S_RENDERER] != gs_.run_choice && gs_.value[S_RENDERER] != gs_.run_renderer;  // (not for the one running already, a fallback now chosen)
 #else
     const bool renderer = false;
 #endif

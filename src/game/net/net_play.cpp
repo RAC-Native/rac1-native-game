@@ -126,6 +126,10 @@ constexpr uint32_t kLevelWord = 0x0015ed84u;
 constexpr int kMaxRetries = 120;  // (a guest on another level asked again at most this often, every half second)
 constexpr uint64_t kRefusedGraceUs = 3'000'000;  // (a newcomer refused for its level leaves by itself; kicked after this)
 constexpr uint32_t kTravelQuietFrames = 60;      // (a guest gone to the host's level: quiet this long there before it asks)
+// (the longest a trip to the host's level may take: from the title to Veldin the story's cards and movies come first,
+// about 95 s with the loading; it was 90 s for the lobby's hold and 60 s for the join's phase, and a guest that joined
+// from the title gave up during the movies, in 0.9.2 too)
+constexpr uint64_t kTravelLimitUs = 180'000'000;
 constexpr uint32_t kTitleLevel = 0xffffffffu;    // (the level a guest on the title screen names: in no game yet)
 
 enum : uint32_t {
@@ -310,9 +314,7 @@ struct Play {
     std::unique_ptr<Progress> progress;  // free (NetDriver::kFree): the campaign's progress, no lockstep
     std::unique_ptr<Chat> chat;          // the players' messages, as long as the session (the lobby's: it outlives the play)
     Session* chat_session = nullptr;     // the session the chat was made for
-#if RAC1_SCREEN_SHARE
     std::unique_ptr<rac::net::ScreenShare> screens;  // the players' screens: made and dropped with the chat (screens_with_chat_locked)
-#endif
     const void* chat_owner = nullptr;    // the lobby's model when the chat is the lobby's (net_play_chat_session); null: the play's own
     Session* (*chat_probe)() = nullptr;  // the lobby's session as it is now (a lobby's chat is checked against it before it is used)
     std::unique_ptr<Presence> presence;  // free: where everyone is (multiplayer-modes.md 12.5)
@@ -1629,9 +1631,7 @@ void on_event(SessionEvent e) {
     if (g.free_mode && g.progress && g.progress->on_event(e)) return;
     if (g.free_mode && g.presence && g.presence->on_event(e)) return;
     if (g.chat && g.chat->on_event(e)) return;
-#if RAC1_SCREEN_SHARE
     if (g.screens && g.screens->on_event(e)) return;
-#endif
     switch (e.kind) {
         case SessionEvent::Kind::kMessage:
             if (scoped(e.type)) {
@@ -2354,6 +2354,10 @@ bool transfer_quiet() {
     return ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u)) == 0 && ee_read<int32_t>(0x00151720u) == 0 && ee_read<int32_t>(0x001516ecu) == -1;
 }
 
+// a join's phase does not time out while this machine is still on its way to the host's level (the trip's own limit,
+// kTravelLimitUs, is net_game_frame's lobby_since): the phase's 60 s count from the arrival
+bool travelling() { return g_travel.level >= 0 && g_travel.quiet < kTravelQuietFrames; }
+
 // U2, before each game frame (the place RAC1_GOTO asks its change, orig_main.cpp): toward the host's level. On the title
 // screen the boot's skip to it (the debug menu's); in play, once quiet (no cutscene, no dialog stream: mode 0), the game's
 // own level change (0x24d430 then 0x28eeb0, the Levels tab's), once. Then it counts the quiet frames there
@@ -2604,7 +2608,11 @@ Served serve_member(uint8_t member, const std::vector<uint8_t>& req, const Servi
     const bool tail_ok = g.driver == NetDriver::kHeroes ? req.size() >= hashes_end : req.size() == hashes_end;
     if (their_level != s.level || their_n != s.n || !tail_ok) return refuse();
     const StateSource src = state_source(false);  // (the engine's page state, 9.23)
-    const std::vector<uint32_t> differ = state_pages_differing(src, req.data() + 8, s.n);
+    std::vector<uint32_t> differ = state_pages_differing(src, req.data() + 8, s.n);
+    // (not the host's copy of the level's render assets, host_layout.h's CORE to the end of TEX_HEAP's textures: each machine makes it from its
+    // disc when the level loads, and it is no part of the game's state. A Wii U draws from other files and has none there: a PC sent it all)
+    constexpr uint32_t kTexturesEnd = 0x03c00000;
+    std::erase_if(differ, [](uint32_t p) { return p >= host_layout::CORE / kPage && p < kTexturesEnd / kPage; });
     membership::Manifest m;
     const bool packed = g.session->is_host() || member == kHostMember ? g.session->state_pack_with(member)
                                                                       : g.session->state_pack_with(kHostMember) && !pack_guests_off();
@@ -2643,6 +2651,9 @@ void host_serve() {
         }
     }
     links.accepted.clear();
+    // (the save the host loaded from the waiting room has its player's volumes in the sound groups; sent as they were, every guest found another
+    // state than the host's after its own playing() had put them at the reference level, and was turned away: "final canonical state mismatch")
+    if (g.driver == NetDriver::kHeroes) profile::reference_groups();
     if (!g.free_mode) {  // (the session's rules for the play's start, before any state goes)
         std::vector<uint8_t> members;
         for (const auto& [member, req] : g.requests) members.push_back(static_cast<uint8_t>(member));
@@ -2961,11 +2972,16 @@ void guest_apply() {
     const bool newcomer = !m.heroes.empty() && !m.parts.empty() && m.parts.front();
     g.heroes_state = std::move(m.heroes);
     g.controls_state = std::move(m.controls);
+    const auto sent_groups = profile::groups_now();  // (a host up to 0.9.2 sends its own volumes at a start from the waiting room: host_serve)
     enter_playing();
     if (g.phase != Phase::kPlaying) return;
     if (first_mods) --g.resyncs;  // (after a flight together: nothing had drifted apart, nothing to say)
     if (newcomer) install_join(m.parts);
-    if (state_hash() != m.hash) return tx.barrier.cancel("final canonical state mismatch");
+    const auto groups = profile::groups_now();
+    profile::groups_put(sent_groups);
+    const bool as_sent = state_hash() == m.hash;
+    profile::groups_put(groups);
+    if (!as_sent) return tx.barrier.cancel("final canonical state mismatch");
     test_gate("installed");
     if (std::getenv("RAC1_HEADLESS") && std::getenv("RAC1_NET_TEST_ABORT"))
         return tx.barrier.cancel("injected abort after install");
@@ -4177,7 +4193,7 @@ bool net_game_frame(unsigned long long game_frame) {
     static uint64_t lobby_since = 0;
     if (!g_lobby_hold && g_travel.level < 0) lobby_since = 0;
     else if (!lobby_since) lobby_since = now_us();
-    else if (now_us() - lobby_since > 90'000'000) {
+    else if (now_us() - lobby_since > kTravelLimitUs) {
         std::fprintf(stderr, "[net] timeout waiting for the lobby or level travel\n");
         abort_pending = true;
         return false;
@@ -4207,7 +4223,8 @@ bool net_game_frame(unsigned long long game_frame) {
     // Do not let keepalives disguise a stalled transfer or a missing input.
     // Time the simulation boundary, including repeated calls for the same frame.
     const auto now = now_us();
-    if (g.waited != g.phase || g.wait_tick != g.last_tick || !g.wait_since || g.phase == Phase::kFree) {
+    if (g.waited != g.phase || g.wait_tick != g.last_tick || !g.wait_since || g.phase == Phase::kFree ||
+        (g.phase != Phase::kPlaying && travelling())) {
         g.waited = g.phase;
         g.wait_tick = g.last_tick;
         g.wait_since = now;
@@ -4817,7 +4834,6 @@ void chat_archive_update_locked(uint64_t now) {
 }
 }  // namespace
 // ---- the players' screens (mp_screens.h, docs/multiplayer-screens.md) ----
-#if RAC1_SCREEN_SHARE
 namespace {
 std::shared_ptr<rac::net::ScreenFeed> screen_feed() {
     static const auto feed = std::make_shared<rac::net::ScreenFeed>();
@@ -4843,45 +4859,15 @@ void screens_update_locked() {
 }
 }  // namespace
 rac::net::ScreenFeed& net_play_screen_feed() { return *screen_feed(); }
-ScreensNow net_play_screens() {
+void net_play_with_screens(const std::function<void(rac::net::ScreenShare*, bool)>& with) {
     std::lock_guard<std::mutex> lock(g.mutex);
-    ScreensNow now;
-    if (!chat_valid_locked() || g.screens == nullptr || g.chat_session->ended()) return now;
-    now.offered = g.screens->available();
-    now.host_lacks = !now.offered && g.chat_session->member() != kNoMember;
-    now.sharing = g.screens->offering();
-    if (const rac::net::ScreenShared* mine = g.screens->shared_by(g.chat_session->member())) now.watchers = static_cast<int>(mine->watchers.size());
-    for (const rac::net::ScreenShared& s : g.screens->shared()) {
-        if (s.member == g.chat_session->member()) continue;
-        now.shared.push_back(s.member);
-        if (g.screens->watching(s.member)) now.watched.push_back(s.member);
-    }
-    return now;
-}
-void net_play_screen_offer(bool on) {
-    std::lock_guard<std::mutex> lock(g.mutex);
-    if (!chat_valid_locked() || g.screens == nullptr || (on && !g.screens->available())) return;
-    g.screens->offer(on);
-    std::printf("[mp] screen: %s\n", on ? "shared with the other players" : "no longer shared");
+    if (!chat_valid_locked() || g.screens == nullptr || g.chat_session->ended()) return with(nullptr, false);
+    const bool was = g.screens->offering();
+    with(g.screens.get(), !g.screens->available() && g.chat_session->member() != kNoMember);
+    if (g.screens->offering() == was) return;
+    std::printf("[mp] screen: %s\n", was ? "no longer shared" : "shared with the other players");
     std::fflush(stdout);
 }
-void net_play_screen_watch(uint8_t member, bool on) {
-    std::lock_guard<std::mutex> lock(g.mutex);
-    if (!chat_valid_locked() || g.screens == nullptr) return;
-    g.screens->watch(member, on);
-    std::printf("[mp] screen: member %u's %s\n", static_cast<unsigned>(member), on ? "watched" : "closed");
-    std::fflush(stdout);
-}
-bool net_play_screen_watching(uint8_t member) {
-    std::lock_guard<std::mutex> lock(g.mutex);
-    return chat_valid_locked() && g.screens != nullptr && g.screens->watching(member);
-}
-#else
-namespace {
-void screens_with_chat_locked() {}
-void screens_update_locked() {}
-}  // namespace
-#endif
 
 bool net_play_chat_say(const std::string& text) {
     std::lock_guard<std::mutex> lock(g.mutex);
@@ -4941,9 +4927,7 @@ bool net_play_chat_event(const SessionEvent& e) {
     std::lock_guard<std::mutex> lock(g.mutex);
     if (g.phase != Phase::kOff || !chat_valid_locked()) return false;
     if (g.chat->on_event(e)) return true;
-#if RAC1_SCREEN_SHARE
     if (g.screens && g.screens->on_event(e)) return true;
-#endif
     return false;
 }
 void net_play_chat_update(uint64_t now) {
