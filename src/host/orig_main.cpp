@@ -3588,9 +3588,9 @@ int main(int argc, char** argv) {
     const bool vsync0 = !headless && (env_vsync >= 0 ? env_vsync != 0 : rac1::graphics_display().vsync);
     rac1::android_host::configure_vulkan();
     rac1::vk::set_device_lost_hook(device_lost);
-    if (window == nullptr || !rac1::vk::init(window, vsync0, headless)) {
+    if ((!headless && window == nullptr) || !rac1::vk::init(window, vsync0, headless)) {
         std::fprintf(stderr, "rac1-native: Vulkan could not start on Android (%s)\n",
-                     window == nullptr ? "no window" : rac1::vk::init_failure_text().c_str());
+                     !headless && window == nullptr ? "no window" : rac1::vk::init_failure_text().c_str());
         return 1;
     }
     rac1::android_host::set_vulkan_active(true);
@@ -4251,7 +4251,7 @@ int main(int argc, char** argv) {
 #endif
         int prof_events = rac1::prof::begin(rac1::prof::kEvents);
 #if defined(__ANDROID__)
-        if (!rac1::android_host::poll_events()) break;
+        if (!headless && !rac1::android_host::poll_events()) break;
         window = reinterpret_cast<GLFWwindow*>(rac1::android_host::native_window());
         if (rac1::exit_menu_take()) {  // the main menu's Exit confirmed: request activity finish
             std::printf("[orig] Exit chosen in the main menu: the window closes\n");
@@ -4872,7 +4872,8 @@ int main(int argc, char** argv) {
                 }
             }
 #if defined(__ANDROID__)
-            rac1::android_host::window_size(&fd.w, &fd.h);
+            if (headless) { fd.w = win_w0; fd.h = win_h0; }
+            else rac1::android_host::window_size(&fd.w, &fd.h);
 #else
             glfwGetFramebufferSize(window, &fd.w, &fd.h);
 #endif
