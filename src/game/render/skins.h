@@ -60,15 +60,18 @@ std::string choice(int player, Character character);
 void choose(int player, Character character, const std::string& id);
 // orig: (none) — enhancement: how many times own_look() has changed (the network game sends it again)
 uint32_t own_look_changes();
+uint32_t clank_look_changes();
 
 // orig: (none) — enhancement: this machine's own player's look as the session's table carries it: "<stamp, 16 hex digits>:
 // <id>" of the skin chosen, ":original" (also a chosen skin that is not here any more), or empty (automatic)
 std::string own_look();
+// The optional Clank message uses an empty look for Original.
+std::string clank_look(int player);
 // A network game as the skins see it: each session slot's look, and which slot's player each hero is now (-1: not here).
 // In free mode a player is hero 1 at home and another number in a room: the look stays the player's
 struct SessionView {
     uint64_t seed = 0;
-    std::array<std::string, 4> looks;
+    std::array<std::string, 4> looks, clank_looks;
     std::array<int, 4> hero_slot{-1, -1, -1, -1};
     bool operator==(const SessionView&) const = default;
 };

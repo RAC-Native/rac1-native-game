@@ -10,6 +10,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/region_core.h>  // (region_core_moved: the PAL disc 2.00)
 #include <game/render/skins.h>
+#include "clank_look.h"
 
 #include <runtime/kernel/disc.h>
 #include <runtime/kernel/mods.h>
@@ -169,6 +170,7 @@ LobbyConfig lobby_config(const char* relay, bool drop_in) {
     const Lobby& l = lobby();
     const bool separate = l.open_free && l.open_independent && !l.room;
     c.hello.capabilities.push_back({kCapabilityScreen, 1, false});  // (the players' screens, mp_screens.h: a peer without it plays on)
+    c.hello.capabilities.push_back({clank_look::capability, 1, false});
     for (const Capability& x : join_check_capabilities(separate)) c.hello.capabilities.push_back(x);
     c.vet = [separate](const Hello& theirs) { return disc_vet(theirs, separate); };
     std::printf("[net] manifest port=%u punching=%d relay=%d", c.host_port, env_on("RAC1_NET_PUNCH", true), *relay != 0);

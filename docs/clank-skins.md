@@ -36,3 +36,27 @@ Only matching textures change. A skin for both forms should name the back
 and playable hashes separately. Giant Clank shares the playable texture.
 His other surfaces, the ship's own texture and the three packs keep their
 originals when using the two Clank textures.
+
+## Installing a skin
+
+A mod can add `skins/<id>/skin.json` with `"game": "rac1"` and
+`"character": "clank"`. Pick a unique folder name across both characters.
+The engine uses the first matching ID in mod order, then the game's data
+directory. The texture keys above use the [usual skin format](../engine/docs/skins.md).
+Clank ignores `slot_default`. A missing choice always gives the original model.
+
+## Online
+
+`rac1.clank` version 1 is optional. The session's Ratchet look stays unchanged.
+The reliable game message `kMsgClankLook` contains a one-byte roster slot (0–3),
+a one-byte length (0–96) and exactly that many bytes. Zero clears the choice.
+Otherwise the text is 16 lowercase hex digits of the skin's file stamp, a colon
+and its local catalog ID. There are no images, downloads or filesystem lookups
+from received IDs.
+
+A guest sends its own slots to the session host. The host checks ownership and
+forwards choices to peers that agreed to this capability, even if the host
+doesn't have the skin. A guest accepts remote choices only from the host.
+A peer without the same Clank skin and stamp draws the original. Shared rooms
+map the session slots to their current heroes as they do for Ratchet. A 0.9.x
+host cannot relay Clank choices. Each new client still sees its own choice.

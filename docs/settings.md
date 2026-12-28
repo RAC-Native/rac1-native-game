@@ -285,6 +285,10 @@ The modern renderer draws skins. Original graphics, movies and surfaces with dif
 textures stay unchanged. See [Clank models and packs](clank-skins.md) for the hashes.
 A missing skin falls back to the original. Choices affect drawing only.
 
+Online, players with the same skin see your choice, including changes in pause.
+An older peer still sees Ratchet as before and Clank in his original colours.
+Only the skin ID and file stamp travel. See [online skins](clank-skins.md#online).
+
 The local file `skins.txt` keeps `player1 <id>` through `player4 <id>` for Ratchet.
 The optional `clank1 <id>` through `clank4 <id>` entries are independent. Older
 builds ignore them and may discard them when saving their own changes. For testing,
