@@ -10,11 +10,13 @@ namespace rac1 {
 // translation until the next overlay or region change.
 struct MobyLayout : moby::Rac1 {
     static constexpr uint32_t kLightPalette = 0x0017fec0;  // 250350, 2503c0
+    static constexpr uint32_t kJointTags = 0x00196f00;  // 254108
     static constexpr uint32_t kJointMask = 0x00196e00;  // 253fa0, 253e48
     static constexpr uint32_t kCaptures = 0x0018ecc0;  // 24ebc0
     static uint32_t at(uint32_t address) {
         switch (address) {
         case kLightPalette: return OV(kLightPalette);
+        case kJointTags: return OV(kJointTags);
         case kJointMask: return OV(kJointMask);
         case kCaptures: return OV(kCaptures);
         case kMobysPtr: return OV(kMobysPtr);

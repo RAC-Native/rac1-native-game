@@ -16,6 +16,7 @@
 #include <game/ovl/shared_mobys.h>
 #include <game/ovl/pause_menu.h>
 #include <rac/moby/chains.h>
+#include <rac/moby/masked.h>
 #include <rac/moby/animation.h>
 #include <rac/moby/set_anim.h>
 #include <rac/moby/anim_record.h>
@@ -1602,7 +1603,7 @@ namespace {
 // VU0 macro-mode lane arithmetic as the interpreter models it (operands and results clamped)
 static float vmul(float a, float b) { return vuc(vuc(a) * vuc(b)); }
 static float vmadd(float acc, float a, float b) { return vuc(vuc(acc) + vuc(a) * vuc(b)); }
-static float vmsub(float acc, float a, float b) { return vuc(vuc(acc) - vuc(a) * vuc(b)); }
+
 }  // namespace
 
 // orig: 0x00250df8
@@ -1950,11 +1951,19 @@ void map_reveal(uint32_t pos) {
 
 
 namespace {
-struct Q4 {
-    float v[4];
-};
-static Q4 lq4(uint32_t a) { return Q4{{lwc1(a), lwc1(a + 4), lwc1(a + 8), lwc1(a + 12)}}; }
-static void sq4(uint32_t a, const Q4& q) { for (uint32_t i = 0; i < 4; ++i) swc1(a + i * 4, q.v[i]); }
+using moby::pose::Q4;
+using moby::pose::lq4;
+using moby::pose::sq4;
+using moby::pose::rot_rec;
+using moby::pose::pos_rec;
+using moby::pose::key_q;
+using moby::pose::sq3w;
+using moby::pose::top2;
+using moby::pose::nlerp_q;
+using moby::pose::scale4;
+using moby::pose::xform_row;
+using moby::pose::pose_overrides_one;
+
 static float vadd(float a, float b) { return vuc(vuc(a) + vuc(b)); }
 static float vsub(float a, float b) { return vuc(vuc(a) - vuc(b)); }
 // VRSQRT Q = 1 / sqrt(|t|) with the VU zero-divisor rule (s = +1)
@@ -1967,25 +1976,6 @@ static float vrsqrt1(float t) {
     }
     return vuc(1.0f / std::sqrt(std::fabs(b)));
 }
-// a joint rotation record (8 bytes): three u16 * 8 as 1.15 fixed point, the joint byte at +6
-static Q4 rot_rec(uint32_t a) {
-    Q4 q{{0.0f, 0.0f, 0.0f, 0.0f}};
-    for (uint32_t i = 0; i < 3; ++i) q.v[i] = static_cast<float>(static_cast<int32_t>(static_cast<uint32_t>(lhu(a + i * 2)) << 3)) * (1.0f / 32768.0f);
-    return q;
-}
-// a joint translation record: three s16 as integers
-static Q4 pos_rec(uint32_t a) {
-    Q4 q{{0.0f, 0.0f, 0.0f, 1.0f}};
-    for (uint32_t i = 0; i < 3; ++i) q.v[i] = static_cast<float>(lh(a + i * 2));
-    return q;
-}
-// a key quaternion: four s16 as 1.15 fixed point
-static Q4 key_q(uint32_t a) {
-    Q4 q{};
-    for (uint32_t i = 0; i < 4; ++i) q.v[i] = static_cast<float>(lh(a + i * 2)) * (1.0f / 32768.0f);
-    return q;
-}
-static void sq3w(uint32_t a, const Q4& q, float w) { swc1(a, q.v[0]); swc1(a + 4, q.v[1]); swc1(a + 8, q.v[2]); swc1(a + 12, w); }
 // blend the joints listed from list to end: (1 - t) * the quadword at +off + t * the one at
 // +off + 0x10, xyz into +dst (its w kept); the list end gets a dummy entry
 static void pose_blend_list(float t, float tw, uint32_t list, uint32_t end, uint32_t off, uint32_t dst, uint32_t dummy = 0x70001e00u) {
@@ -2178,37 +2168,6 @@ void moby_pose_blend(uint32_t m) {
 
 
 namespace {
-static Q4 nlerp_q(const Q4& pa, const Q4& pb) {
-    Q4 o{}, pr{}, sq{};
-    for (int i = 0; i < 4; ++i) { o.v[i] = vadd(pa.v[i], pb.v[i]); pr.v[i] = vmul(pa.v[i], pb.v[i]); }
-    const float d = vmadd(vmadd(vadd(pr.v[1], pr.v[0]), 1.0f, pr.v[2]), 1.0f, pr.v[3]);
-    uint32_t du;
-    std::memcpy(&du, &d, 4);
-    if ((du & 0x80000000u) != 0) for (int i = 0; i < 4; ++i) o.v[i] = vsub(pa.v[i], pb.v[i]);
-    for (int i = 0; i < 4; ++i) sq.v[i] = vmul(o.v[i], o.v[i]);
-    const float q = vrsqrt1(vmadd(vmadd(vadd(sq.v[0], sq.v[1]), 1.0f, sq.v[2]), 1.0f, sq.v[3]));
-    for (int i = 0; i < 4; ++i) o.v[i] = vmul(o.v[i], q);
-    return o;
-}
-static Q4 scale4(const Q4& a, float s, int lanes) {
-    Q4 o = a;
-    for (int i = 0; i < lanes; ++i) o.v[i] = vmul(a.v[i], s);
-    return o;
-}
-// rows * parent: r' = p0 * r.x + p1 * r.y + p2 * r.z (+ p3 for the translation row)
-static Q4 xform_row(const Q4 p[4], const Q4& r, bool trans) {
-    Q4 o{};
-    for (int i = 0; i < 4; ++i) {
-        float acc = vmadd(vmul(p[0].v[i], r.v[0]), p[1].v[i], r.v[1]);
-        if (!trans) {
-            o.v[i] = vmadd(acc, p[2].v[i], r.v[2]);
-        } else {
-            acc = vmadd(acc, p[2].v[i], r.v[2]);
-            o.v[i] = vmadd(acc, p[3].v[i], 1.0f);
-        }
-    }
-    return o;
-}
 // key quaternions of two frames (s16 1.15 at ka / kb, 8 bytes per joint) blended into the joint
 // records +0, two joints per step: linear, or normalised (shorter way) when nlerp is set
 static void pose_keys2(uint32_t ka, uint32_t kb, int32_t n, bool nlerp, float t, float tw) {
@@ -2242,7 +2201,6 @@ static void pose_keys1(uint32_t k, int32_t n) {
         c -= 4;
     } while (c > 0);
 }
-static uint32_t top2(uint32_t rec) { return static_cast<uint32_t>(ld(rec) >> 62); }
 // blend layers over the joint records (layer records as moby_pose_blend makes them: quaternion,
 // scale, translation -> joint at +0x2c), DMA'd to the scratchpad at spr_off; limit (if nonzero)
 // ends a layer at the first joint record at or past it
@@ -2280,33 +2238,6 @@ static void pose_layers(uint32_t layer, uint32_t spr_off, uint32_t limit, uint32
             if (src == end) break;
         }
     }
-}
-// one per-joint override node o applied to the joint record at: mode 0 multiplies (quaternion
-// product, scale product, translation sum), otherwise blends by the weight +0xc
-static void pose_overrides_one(uint32_t cur, uint32_t at) {
-    const uint32_t mode = lbu(cur + 3);
-    Q4 q = lq4(at), sc = lq4(at + 0x10), tr = lq4(at + 0x20);
-    const Q4 oq = lq4(cur + 0x10), os = lq4(cur + 0x20), ot = lq4(cur + 0x30);
-    if (mode == 0) {
-        const float w = vmul(oq.v[3], q.v[3]);
-        const float dot = vmadd(vadd(vmul(oq.v[0], q.v[0]), vmul(oq.v[1], q.v[1])), 1.0f, vmul(oq.v[2], q.v[2]));
-        const float cr[3] = {vmsub(vmul(q.v[1], oq.v[2]), oq.v[1], q.v[2]), vmsub(vmul(q.v[2], oq.v[0]), oq.v[2], q.v[0]),
-                             vmsub(vmul(q.v[0], oq.v[1]), oq.v[0], q.v[1])};
-        Q4 r = q;
-        for (int i = 0; i < 3; ++i) r.v[i] = vadd(vadd(vmul(oq.v[i], q.v[3]), vmul(q.v[i], oq.v[3])), cr[i]);
-        r.v[3] = vsub(w, dot);
-        q = r;
-        for (int i = 0; i < 3; ++i) { sc.v[i] = vmul(sc.v[i], os.v[i]); tr.v[i] = vadd(tr.v[i], ot.v[i]); }
-    } else {
-        const float t = lwc1(cur + 0xc), tw = vsub(1.0f, t);
-        const Q4 pa = scale4(q, tw, 4), pb = scale4(oq, t, 4);
-        const Q4 s1 = scale4(sc, tw, 3), s2 = scale4(os, t, 3), t1 = scale4(tr, tw, 3), t2 = scale4(ot, t, 3);
-        for (int i = 0; i < 3; ++i) { sc.v[i] = vadd(s1.v[i], s2.v[i]); tr.v[i] = vadd(t1.v[i], t2.v[i]); }
-        q = nlerp_q(pa, pb);
-    }
-    sq4(at, q);
-    sq4(at + 0x10, sc);
-    sq4(at + 0x20, tr);
 }
 // the per-joint override list from o; limit (if nonzero) skips joint records at or past it
 static void pose_overrides(uint32_t o, uint32_t limit) {
@@ -2828,269 +2759,10 @@ void moby_pose_eval(uint32_t m) {
 }
 
 
-namespace {
-// quaternion -> rotation rows (VU0 sequence shared by the pose routines)
-static void quat_rows(const Q4& q, Q4& r0, Q4& r1, Q4& r2) {
-    Q4 q2{};
-    for (int i = 0; i < 4; ++i) q2.v[i] = vadd(q.v[i], q.v[i]);
-    float a[3], b[3];
-    for (int i = 0; i < 3; ++i) { a[i] = vmul(q2.v[i], q.v[3]); b[i] = vmul(q2.v[i], q.v[0]); }
-    const float c1 = vmul(q2.v[1], q.v[1]), c2 = vmul(q2.v[2], q.v[1]), d2 = vmul(q2.v[2], q.v[2]);
-    r0 = Q4{{1.0f, 0.0f, 0.0f, 0.0f}};
-    r1 = Q4{{0.0f, 1.0f, 0.0f, 0.0f}};
-    r2 = Q4{{0.0f, 0.0f, 1.0f, 0.0f}};
-    r1.v[0] = vadd(0.0f, a[2]);
-    r2.v[0] = vsub(0.0f, a[1]);
-    r2.v[1] = vadd(0.0f, a[0]);
-    r0.v[0] = vsub(r0.v[0], c1);
-    r1.v[1] = vsub(r1.v[1], b[0]);
-    r2.v[2] = vsub(r2.v[2], b[0]);
-    r0.v[1] = vsub(b[1], a[2]);
-    r0.v[2] = vadd(b[2], a[1]);
-    r1.v[2] = vsub(c2, a[0]);
-    r1.v[0] = vadd(r1.v[0], b[1]);
-    r2.v[0] = vadd(r2.v[0], b[2]);
-    r2.v[1] = vadd(r2.v[1], c2);
-    r0.v[0] = vsub(r0.v[0], d2);
-    r1.v[1] = vsub(r1.v[1], d2);
-    r2.v[2] = vsub(r2.v[2], c1);
-}
-static bool sign64(uint32_t a) { return (ld(a) >> 63) != 0; }
-static float len4(const Q4& v) {  // vadday.x, vmaddaz.x, vmaddw.x of v * v
-    Q4 s{};
-    for (int i = 0; i < 4; ++i) s.v[i] = vmul(v.v[i], v.v[i]);
-    return vmadd(vmadd(vadd(s.v[0], s.v[1]), 1.0f, s.v[2]), 1.0f, s.v[3]);
-}
-static float dot4y(const Q4& a, const Q4& b) {  // vaddax.y, vmaddaz.y, vmaddw.y of a * b
-    Q4 p{};
-    for (int i = 0; i < 4; ++i) p.v[i] = vmul(a.v[i], b.v[i]);
-    return vmadd(vmadd(vadd(p.v[1], p.v[0]), 1.0f, p.v[2]), 1.0f, p.v[3]);
-}
-static bool fneg(float f) { uint32_t u; std::memcpy(&u, &f, 4); return (u & 0x80000000u) != 0; }
-}  // namespace
-
-// orig: 0x00254108 — the moby's joint matrices on the scratchpad for the joints flagged in
-// mask[] (count mask[0x7f]): key frames +0x68 / +0x6c (one chained DMA via the tags at 0x196f00)
-// blended by +0x54 over the class bind pose, the +0x60 layers and +0x64 overrides, then
-// quaternion -> matrix (scaled when +0x1c is set) times the parent matrix at +0x2c (0: identity).
+// orig: 0x00254108
 void moby_pose_matrices_masked(uint32_t m, uint32_t mask) {
-    const uint32_t S = 0x70000000u, TAGS = OV(0x00196f00u);
-    const uint32_t cls = lwu(m + 0x24);
-    const uint32_t n = lbu(cls + 8);
-    if (n == 0) return;
-    const uint32_t fa = lwu(m + 0x68) + 0x10, fb = lwu(m + 0x6c) + 0x10;
-    const uint32_t blend = lwu(m + 0x54);
-    const int32_t na = lh(fa - 0xa);
-    const uint32_t nb = lhu(fb - 0xa);
-    sh(TAGS, n); sh(TAGS + 2, 0x3000); sw(TAGS + 4, lwu(cls + 0x18));
-    sh(TAGS + 0x12, 0x3000); sh(TAGS + 0x10, static_cast<uint32_t>(na)); sw(TAGS + 0x14, fa);
-    sw(TAGS + 0x24, fb); sw(TAGS + 0x20, nb);
-    if (blend == 0) sh(TAGS + 0x12, 0);
-    const uint32_t ka = S + 0x2000 + n * 16, kb = ka + static_cast<uint32_t>(na) * 16, kend = kb + nb * 16;
-    sw(ka - 4, 0xffffffffu);
-    sw(kb - 4, 0xffffffffu);
-    sw(kend - 4, 0xffffffffu);
-    // the chain: bind pose (n), frame A (na) and, when blending, frame B (nb), back to back
-    spr_dma_to(0x2000, lwu(cls + 0x18), n);
-    spr_dma_to(0x2000 + n * 16, fa, static_cast<uint32_t>(na));
-    if (blend != 0) spr_dma_to(0x2000 + n * 16 + static_cast<uint32_t>(na) * 16, fb, nb);
-    const int32_t na_rot = lh(fa - 6), na_pos = lh(fa - 2), nb_rot = lh(fb - 6), nb_pos = lh(fb - 2);
-    const Q4 one{{1.0f, 1.0f, 1.0f, 0.0f}};
-    for (uint32_t r = S; r != S + n * 64; r += 0x40) { sq4(r, one); sq4(r + 0x10, one); }
-    const int32_t d = ((static_cast<int32_t>(lbu(m + 0x51)) - lbu(m + 0x50)) & 0xfffe) + (static_cast<int32_t>(lbu(m + 0x52)) - lbu(m + 0x53));
-    const bool linear = d == 0;
-    uint32_t bs = S + 0x2000, br = S - 0x100;
-    int32_t bc = static_cast<int32_t>(n);
-    do {
-        br += 0x100;
-        bc -= 4;
-        const Q4 b[4] = {lq4(bs), lq4(bs + 0x10), lq4(bs + 0x20), lq4(bs + 0x30)};
-        for (uint32_t i = 0; i < 4; ++i) {
-            sq4(br + i * 0x40 + 0x20, b[i]);
-            Q4 w = b[i];
-            w.v[3] = vmul(w.v[3], 0.0f);
-            sq4(br + i * 0x40 + 0x30, w);
-        }
-        bs += 0x40;
-    } while (bc > 0);
-    const float t = lwc1(m + 0x54), tw = vsub(1.0f, t);
-    const int32_t count = lbu(mask + 0x7f);
-    const Q4 zero4 = {};
-    sq4(S + 0x2000, zero4);
-    if (blend != 0) {
-        // frame A: rotations (records with the top bit set) and translations into linked lists
-        uint32_t a = ka + n * 8, tail = S + 0x1ff4;
-        for (int32_t c = na_rot; c != 0;) {
-            const uint32_t rec = a;
-            --c;
-            a += 8;
-            if (!sign64(rec)) continue;
-            const uint32_t r = S + static_cast<uint32_t>(lbu(rec + 6)) * 64;
-            sw(tail + 0xc, r);
-            tail = r;
-            sw(r + 0x1c, top2(rec) - 1);
-            sq3w(r, rot_rec(rec), 0.0f);
-        }
-        uint32_t ptail = S + 0x1fc8;
-        for (int32_t c = na_pos; c != 0; --c, a += 8) {
-            const uint32_t r = S + static_cast<uint32_t>(lbu(a + 6)) * 64;
-            const uint32_t keep = lwu(r + 0x2c);
-            sw(ptail + 0x3c, r);
-            ptail = r;
-            sq3w(r + 0x20, pos_rec(a), 0.0f);
-            sw(r + 0x2c, keep);
-        }
-        sw(ptail + 0x3c, 0);
-        // frame B: joints not yet listed are appended
-        a = kb + n * 8;
-        for (int32_t c = nb_rot; c != 0;) {
-            const uint32_t rec = a;
-            --c;
-            a += 8;
-            const uint32_t r = S + static_cast<uint32_t>(lbu(rec + 6)) * 64;
-            const uint32_t next = lwu(r + 0xc);
-            if (!sign64(rec)) continue;
-            Q4 q = rot_rec(rec);
-            q.v[3] = 0.0f;
-            sq4(r + 0x10, q);
-            sw(r + 0x1c, top2(rec) - 1);
-            if (next != 0) continue;
-            sw(tail + 0xc, r);
-            tail = r;
-            sw(tail + 0xc, 0);
-        }
-        for (int32_t c = nb_pos; c != 0; --c, a += 8) {
-            const uint32_t r = S + static_cast<uint32_t>(lbu(a + 6)) * 64;
-            const uint32_t next = lwu(r + 0x3c);
-            sq3w(r + 0x30, pos_rec(a), 0.0f);
-            sw(r + 0x3c, next);
-            if (next != 0) continue;
-            sw(ptail + 0x3c, r);
-            ptail = r;
-            sw(ptail + 0x3c, 0);
-        }
-        for (uint32_t r = lwu(S + 0x2000); r != 0;) {
-            const Q4 x = lq4(r), y = lq4(r + 0x10);
-            Q4 o = y;
-            for (int i = 0; i < 3; ++i) o.v[i] = vmadd(vmul(x.v[i], tw), y.v[i], t);
-            const uint32_t next = lwu(r + 0xc);
-            sq4(r + 0x10, o);
-            r = next;
-        }
-        for (uint32_t r = lwu(S + 0x2004); r != 0;) {
-            const Q4 x = lq4(r + 0x20), y = lq4(r + 0x30);
-            Q4 o = x;
-            for (int i = 0; i < 3; ++i) o.v[i] = vmadd(vmul(x.v[i], tw), y.v[i], t);
-            const uint32_t next = lwu(r + 0x3c);
-            sq4(r + 0x20, o);
-            r = next;
-        }
-        // key quaternions, two joints per step
-        uint32_t qa = ka, qb = kb, r = S - 0x80;
-        for (int32_t c = count; c > 0; c -= 2, qa += 0x10, qb += 0x10) {
-            r += 0x80;
-            for (uint32_t h = 0; h < 2; ++h) {
-                const Q4 A = key_q(qa + h * 8), B = key_q(qb + h * 8);
-                Q4 o{};
-                if (linear) {
-                    for (int i = 0; i < 4; ++i) o.v[i] = vmadd(vmul(A.v[i], tw), B.v[i], t);
-                } else {
-                    const float dt = dot4y(A, B);
-                    for (int i = 0; i < 4; ++i) {
-                        const float acc = vmul(A.v[i], tw);
-                        o.v[i] = fneg(dt) ? vmadd(acc, vmul(B.v[i], -1.0f), t) : vmadd(acc, B.v[i], t);
-                    }
-                    const float q = vrsqrt1(len4(o));
-                    for (int i = 0; i < 4; ++i) o.v[i] = vmul(o.v[i], q);
-                }
-                sq4(r + h * 0x40, o);
-            }
-        }
-    } else {
-        uint32_t a = ka + n * 8;
-        for (int32_t c = na_rot; c != 0;) {
-            const uint32_t rec = a;
-            --c;
-            a += 8;
-            if (!sign64(rec)) continue;
-            const uint32_t r = S + static_cast<uint32_t>(lbu(rec + 6)) * 64;
-            sq3w(r + 0x10, rot_rec(rec), 0.0f);
-            sw(r + 0x1c, top2(rec) - 1);
-        }
-        for (int32_t c = na_pos; c != 0; --c, a += 8) {
-            const uint32_t r = S + static_cast<uint32_t>(lbu(a + 6)) * 64;
-            const uint32_t keep = lwu(r + 0x2c);
-            const Q4 w1 = Q4{{0.0f, 0.0f, 0.0f, 1.0f}};
-            sq4(r + 0x30, w1);
-            sq4(r + 0x20, pos_rec(a));
-            sw(r + 0x2c, keep);
-        }
-        uint32_t qa = ka, r = S - 0x80;
-        for (int32_t c = count; c > 0; c -= 2, qa += 0x10) {
-            r += 0x80;
-            sq4(r, key_q(qa));
-            sq4(r + 0x40, key_q(qa + 8));
-        }
-    }
-    // layers: each record blended into its joint in turn
-    for (uint32_t layer = lwu(m + 0x60); layer != 0;) {
-        const uint32_t cnt = lhu(layer + 2) * 3;
-        spr_dma_to(0x2000, lwu(layer + 0x10), cnt);
-        const float w = lwc1(layer + 8), ww = vsub(1.0f, w);
-        const uint32_t end = S + 0x2000 + cnt * 16;
-        layer = lwu(layer + 0x1c);
-        uint32_t src = S + 0x2000;
-        do {
-            const uint32_t at = lwu(src + 0x2c);
-            src += 0x30;
-            const Q4 l0 = scale4(lq4(src - 0x30), w, 4), l1 = scale4(lq4(src - 0x20), w, 3), l2 = scale4(lq4(src - 0x10), w, 3);
-            const Q4 d0 = scale4(lq4(at), ww, 4);
-            Q4 d1 = scale4(lq4(at + 0x10), ww, 3), d2 = scale4(lq4(at + 0x20), ww, 3);
-            for (int i = 0; i < 3; ++i) { d1.v[i] = vadd(d1.v[i], l1.v[i]); d2.v[i] = vadd(d2.v[i], l2.v[i]); }
-            const Q4 q = nlerp_q(d0, l0);
-            sq4(at + 0x10, d1);
-            sq4(at + 0x20, d2);
-            if (lwu(at + 0x1c) == 0) sw(at + 0x1c, lwu(src - 0x14));
-            sq4(at, q);
-        } while (src != end);
-    }
-    // overrides; each marks its joint scaled (+0x1c = 1)
-    for (uint32_t o = lwu(m + 0x64); o != 0;) {
-        const uint32_t at = lwu(o + 4);
-        const uint32_t next = lwu(o + 8);
-        pose_overrides_one(o, at);
-        sw(at + 0x1c, 1);
-        o = next;
-    }
-    // matrices of the flagged joints
-    const uint32_t end = S + static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(lbu(mask + 0x7f))) * 64);
-    uint32_t j = S, mp = mask;
-    do {
-        const int8_t f = static_cast<int8_t>(lbu(mp));
-        ++mp;
-        const uint32_t rec = j;
-        j += 0x40;
-        if (f == 0) continue;
-        Q4 r0, r1, r2;
-        quat_rows(lq4(rec), r0, r1, r2);
-        const uint32_t scaled = lwu(rec + 0x1c), par = lwu(rec + 0x2c);
-        const Q4 sc = lq4(rec + 0x10), tr = lq4(rec + 0x20);
-        if (scaled != 0) {
-            r0 = scale4(r0, sc.v[0], 3);
-            r1 = scale4(r1, sc.v[1], 3);
-            r2 = scale4(r2, sc.v[2], 3);
-        }
-        Q4 p[4] = {Q4{{1.0f, 0.0f, 0.0f, 0.0f}}, Q4{{0.0f, 1.0f, 0.0f, 0.0f}}, Q4{{0.0f, 0.0f, 1.0f, 0.0f}}, Q4{{0.0f, 0.0f, 0.0f, 1.0f}}};
-        if (par != 0) for (uint32_t i = 0; i < 4; ++i) p[i] = lq4(par + i * 0x10);
-        const Q4 r3 = Q4{{vadd(0.0f, tr.v[0]), vadd(0.0f, tr.v[1]), vadd(0.0f, tr.v[2]), 1.0f}};
-        sq4(rec, xform_row(p, r0, false));
-        sq4(rec + 0x10, xform_row(p, r1, false));
-        sq4(rec + 0x20, xform_row(p, r2, false));
-        sq4(rec + 0x30, xform_row(p, r3, true));
-        if (j == end) break;
-    } while (true);
+    moby::moby_pose_matrices_masked(moby::Moby<MobyLayout>(m), mask, MobyLayout::at(MobyLayout::kJointTags), spr_dma_to);
 }
-
 
 // orig: 0x0024f190 — advance the moby animation state s (the first argument is unused): time
 // +0x24 += rate +0x28 * speed +0x2c (snapped to 1 within 0.99..1.01); each whole frame moves to
