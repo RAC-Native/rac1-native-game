@@ -113,11 +113,12 @@ REGIONS = ROOT / "data/regions"
 # (a PAL disc's code is read at NTSC-U's addresses through them). No header of src/game: the generators left read
 # none. (The boot executable they also read is a step of its own, below.)
 # (ENGINE_CODEGEN: the ones the ports share, tools/codegen/engine_tools.py's NAMES)
-ENGINE_CODEGEN = ["engine/tools/codegen/%s.py" % n for n in ("r5900dis", "vu_timing", "vu2cpp", "vu2cpp_fast", "gen_common")]
+ENGINE_CODEGEN = ["engine/tools/codegen/%s.py" % n for n in ("r5900dis", "gen_common")]
 CODE_SOURCES = ["tools/codegen/**/*", *ENGINE_CODEGEN, "tools/overlay_match/overlay_match.py", "tools/overlay_match/front_match.py",
                 "tools/overlay_match/region_maps.py", "tools/overlay_match/region_view.py", "data/regions/*.txt"]
-# What the generated VU programs come from, for the data steps that run them
-VU_CODEGEN = ["engine/tools/codegen/vu2cpp*.py", "engine/tools/codegen/vu_timing.py", "tools/codegen/vu_micro.py"]
+# Shared inputs to the native draw programs used by the exporters
+VU_SOURCES = ["src/game/ovl/vu1_*.h", "src/setup/iso_extract.*", "src/setup/setup_manager.cpp",
+              "engine/src/rac/ps2/vu*.h", "data/regions/*.txt"]
 
 # The disc's files: every byte of the image, extracted once (redone when the disc or the extractor changes).
 DISC_STEP = ("disc", "the disc's files", ["tools/disc_extract.py"])
@@ -132,13 +133,13 @@ CODE_STEPS = [
 STEPS = [
     ("moby", "the moby models and textures",
      ["src/setup/mrp_export.*", "src/setup/kick_trace.*", "src/formats/**/*", "src/game/ovl/moby_vu1*",
-      "tools/codegen/gen_moby_vu_fast.py", *VU_CODEGEN, "runtime/vu/**/*"]),
+      *VU_SOURCES, "runtime/vu/**/*"]),
     ("world", "the world geometry and textures",
      ["src/setup/mrp_export.*", "src/setup/world_trace.*", "src/formats/**/*", "src/game/ovl/world_vu1*",
-      "tools/codegen/gen_world_vu.py", *VU_CODEGEN, "src/game/render/mrp_world_assets.*", "runtime/vu/**/*"]),
+      *VU_SOURCES, "src/game/render/mrp_world_assets.*", "runtime/vu/**/*"]),
     ("flight", "the flight between planets (the loading screen)",
-     ["src/setup/scene_export.*", "src/setup/kick_trace.*", "src/formats/**/*", "src/game/ovl/moby_vu1*",
-      "tools/codegen/gen_moby_vu_fast.py", *VU_CODEGEN, "src/game/render/mrp_world_assets.*", "runtime/vu/**/*"]),
+     ["src/setup/scene_export.*", "src/setup/kick_trace.*", "src/setup/world_trace.*", "src/game/ovl/world_vu1*", "src/formats/**/*", "src/game/ovl/moby_vu1*",
+      *VU_SOURCES, "src/game/render/mrp_world_assets.*", "runtime/vu/**/*"]),
 ]
 STEP_NAMES = [DISC_STEP[0]] + [s[0] for s in CODE_STEPS] + [s[0] for s in STEPS]
 
@@ -1199,9 +1200,8 @@ def extract_disc(iso, forced):
 
 
 # --- 3. The generated code ----------------------------------------------------------------------
-# Part of the game's code is generated from the game's own MIPS and VU code on the disc, by tools/codegen/
-# (docs/architecture.md, "The generated code"). It needs the boot executable and the overlay address maps, and
-# comes before the build: the build compiles it from assets/generated/src/.
+# No disc translations remain. Keep the empty source list for existing
+# CMake build trees and remove stale generated files on upgrade.
 
 def sources_files(patterns):
     return sorted({p for pat in patterns for p in ROOT.glob(pat) if p.is_file() and "__pycache__" not in p.parts})
@@ -1236,7 +1236,7 @@ def region_table(iso):
 
 def extract_elf(iso):
     """The boot executable (SCUS_971.99, or the PAL disc's SCES_509.16), copied from the disc's root directory: the
-    generators read the VU programs and the boot module from it, and the game reads it while it runs."""
+    game reads the loaded core and the exporter uses the same drawing parameters."""
     elf = boot_elf(iso)
     found = iso_root_file(iso, elf.name)
     if found is None:
@@ -1338,6 +1338,7 @@ def generate_code(iso, jobs):
         if p.is_file() and p.suffix in (".cpp", ".h") and p.resolve() not in keep:
             p.unlink()
     rel = [f[len("src/"):] for f in files]
+    GEN_SRC.mkdir(parents=True, exist_ok=True)  # An empty unit list creates no directories.
     GEN_LIST.write_text("# Written by ./setup.sh (tools/setup.py) with the generated code: do not edit.\n"
                         f"set(RAC1_CODEGEN_FINGERPRINT \"{code_sources_fingerprint()}\")\n"
                         "set(RAC1_GENERATED_SOURCES\n" + "".join(f"    {f}\n" for f in rel) + ")\n")

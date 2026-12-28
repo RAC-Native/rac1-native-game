@@ -711,8 +711,12 @@ add_library(rac1_game STATIC
     ovl/moby_skin_pass.cpp
     ovl/moby_joints.cpp
     ovl/moby_shadows.cpp
+    ovl/moby_vu1.cpp
     ovl/moby_vu1_run.cpp
     ovl/world_vu1.cpp
+    ovl/world_vu1_tfrag.cpp
+    ovl/world_vu1_tie.cpp
+    ovl/world_vu1_shrub.cpp
     ovl/world_passes.cpp
     ovl/world_textures.cpp
     ovl/hand_check.cpp
@@ -823,10 +827,8 @@ target_link_libraries(rac1_game PUBLIC rac1_runtime tinygltf_headers ${CMAKE_DL_
 target_sources(rac1_runtime PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/bridge/guard.cpp)
 
 # ---- the generated sources ----
-# Part of the game's code is generated from the game's own MIPS and VU code, read from your disc image, by the
-# generators in tools/codegen/ (docs/architecture.md, "The generated code"). It is not in the repository: ./setup.sh
-# generates it into assets/generated/src/ (the same tree as src/), with generated_sources.cmake, the list of its files
-# and the fingerprint of the generators and inputs that made them.
+# Setup still checks its manifest on upgrades. With every translation
+# retired, the current list is empty.
 if(RAC1_NO_GENERATED)
     message(STATUS "RAC1_NO_GENERATED: the game's generated sources are left out (no executable is linked)")
     return()
@@ -846,15 +848,9 @@ foreach(_f IN LISTS RAC1_GENERATED_SOURCES)
     endif()
     list(APPEND _rac1_gen_files "${RAC1_GENERATED_SRC}/${_f}")
 endforeach()
-target_sources(rac1_game PRIVATE ${_rac1_gen_files})
-# The generated code without debug info: the same machine code (the objects' code is identical), about a third less time to
-# compile it, a far smaller link and binary and less memory per compile job (the setup's job count follows the free memory).
-# RAC1_GEN_DEBUG_INFO=ON keeps it, for stepping into the generated files in a debugger.
-option(RAC1_GEN_DEBUG_INFO "Compile the generated sources with debug info (the build type's -g)" OFF)
-if(NOT RAC1_GEN_DEBUG_INFO AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    set_source_files_properties(${_rac1_gen_files} PROPERTIES COMPILE_OPTIONS "-g0")
+if(_rac1_gen_files)
+    target_sources(rac1_game PRIVATE ${_rac1_gen_files})
 endif()
-
 # The generated code must match the generators and their inputs: a `git pull` that changes them
 # reconfigures the build (CMAKE_CONFIGURE_DEPENDS), and this check then asks for ./setup.sh, which regenerates the code.
 find_package(Python3 COMPONENTS Interpreter REQUIRED)

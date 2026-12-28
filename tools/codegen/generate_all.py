@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 # usage: generate_all.py [--out ROOT] [--check] [--no-insn-comments] [--jobs N] [--only UNIT ...] [--list] [--files]
 #
-# Setup generates the two VU1 units below from the player's boot executable.
-#   vu:moby         tools/codegen/gen_moby_vu_fast.py   the moby pass's VU1 programs (exact and fast)
-#   vu:world        tools/codegen/gen_world_vu.py       the world passes' six VU1 programs (exact and fast)
+# All disc translations have retired. Keep the empty list for the setup manifest.
 # --out ROOT        write ROOT/src/... (default: the repository: the dev repo commits the generated files)
 # --check           generate into a temporary root and compare with the repository's files, byte for byte (exit 1 on a difference)
 # --no-insn-comments  without the comments that carry the original instruction (the public setup): the code is the same
@@ -30,12 +28,6 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 W = os.path.abspath(os.path.join(HERE, '..', '..'))
 OVL = 'src/game/ovl/'
-VU = {
-    'vu:moby': ['moby_vu1.cpp', 'moby_vu1_fast.cpp'],
-    'vu:world': ['world_vu1_%s%s.cpp' % (s, f) for s in ('tfrag_a', 'tfrag_b', 'tie_a', 'tie_b', 'shrub_a', 'shrub_b') for f in ('', '_fast')],
-}
-
-
 UNITS_LIST = os.path.join(HERE, 'gen', 'units.txt')
 
 
@@ -65,8 +57,6 @@ def units():
     gone = sorted(listed - set(out))
     if gone:
         sys.exit('[generate_all] gen/units.txt lists unit(s) whose inputs are missing: %s' % ' '.join(gone))
-    for k, fs in VU.items():
-        out[k] = [OVL + f for f in fs]
     return out
 
 
@@ -75,11 +65,6 @@ def command(unit, root, strip):
     py = sys.executable
     if kind == 'asm2cpp':
         return [py, os.path.join(HERE, 'gen_asm2cpp.py'), 'gen', name, '--out', root] + (['--no-insn-comments'] if strip else [])
-    out = os.path.join(root, OVL)
-    if unit == 'vu:moby':
-        return [py, os.path.join(HERE, 'gen_moby_vu_fast.py'), '--out', out]
-    if unit == 'vu:world':
-        return [py, os.path.join(HERE, 'gen_world_vu.py'), out]
     raise SystemExit('unknown unit ' + unit)
 
 

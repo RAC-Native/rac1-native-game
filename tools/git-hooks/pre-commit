@@ -19,8 +19,10 @@ refuse() {
 # the generated sources' paths, as generate_all.py lists them (src/game/...)
 generated=""
 if [ -f tools/codegen/generate_all.py ]; then
-    generated=$(python3 tools/codegen/generate_all.py --files 2>/dev/null) || generated=""
-    [ -n "$generated" ] || echo "pre-commit: warning: could not list the generated sources" >&2
+    generated=$(python3 tools/codegen/generate_all.py --files 2>/dev/null) || {
+        echo "pre-commit: warning: could not list the generated sources" >&2
+        generated=""
+    }
 fi
 
 while IFS= read -r -d '' path; do

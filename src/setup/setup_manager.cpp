@@ -8,6 +8,7 @@
 #include "mrp_export.h"
 #include "save_cli.h"
 #include "scene_export.h"
+#include "world_trace.h"
 
 #include <io/asset_paths.h>
 #include <io/mapped_file.h>
@@ -569,6 +570,23 @@ int run_setup(int argc, char** argv) {
     }
 
     // (the exporters skip, level by level, what already exists unless forced)
+    if ((want("moby") || want("world") || want("flight")) && !read_draw_parameters(iso_span, *val.disc)) {
+        std::cerr << "[setup] Cannot read draw parameters from the boot executable.\n";
+        return 1;
+    }
+    if (want("world") || want("flight")) {
+        std::string table;
+        if (std::string(val.disc->region) != "NTSC-U") {
+            std::string name = val.disc->serial;
+            if (std::string(val.disc->version) != "1.00") name += std::string("-") + val.disc->version;
+            table = (repo_root() / "data/regions" / (name + ".txt")).string();
+        }
+        if (!mrpw::read_trace_packets(table)) {
+            std::cerr << "[setup] Cannot read Veldin's draw packets from the disc and region table.\n";
+            return 1;
+        }
+    }
+
     if (want("moby")) {
         begin(2, "Converting the moby models and textures, level");
         if (!export_mrp_mobys(iso_span, (assets_path / "generated/mrp/moby").string(), level_arg, force)) {
