@@ -20,6 +20,7 @@
 #include <rac/moby/matrices.h>
 #include <rac/moby/lifetime.h>
 #include <rac/moby/init.h>
+#include <rac/moby/anim_time.h>
 #include <rac/moby/blend.h>
 #include <rac/moby/capture.h>
 #include <rac/moby/animation.h>
@@ -513,15 +514,7 @@ void sub_0024a7e8(float* x, float* y, int32_t idx, float sx, float sy) {
 // orig: 0x0024edc8 — current animation position of the moby in frames (frame times are s16
 // 1/16 units at +4 of the frame records), interpolated by +0x54 inside one set.
 float moby_anim_time(uint32_t m) {
-    const uint32_t cur = lbu(m + 0x52) == 0xff ? lwu(m + 0x6c) : lwu(m + 0x68);
-    const float t = lwc1(m + 0x54);
-    if (t == 0.0f) return int_to_float(lh(cur + 4)) * 0.0625f;
-    if (lbu(m + 0x52) != lbu(m + 0x53) || lbu(m + 0x51) < lbu(m + 0x50))
-        return int_to_float(lh(cur + 4)) * 0.0625f + lwc1(m + 0x54);
-    const uint32_t next = lwu(m + 0x6c);
-    const float a = int_to_float(lh(cur + 4)) * (1.0f - lwc1(m + 0x54));
-    const float b = int_to_float(lh(next + 4)) * lwc1(m + 0x54);
-    return (a + b) * 0.0625f;
+    return moby::moby_anim_time(moby::Moby<MobyLayout>(m)).value;
 }
 
 // orig: 0x0025b8c0 — spring p towards target with velocity *v (spring_step); snaps when
