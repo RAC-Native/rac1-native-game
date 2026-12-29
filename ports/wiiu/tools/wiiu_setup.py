@@ -16,7 +16,8 @@ files of an earlier build) and stages the whole SD card tree in a folder, laid o
 
 A file a pack holds is not staged on its own (the game reads it from the pack). The tree is made of hard links to
 assets/ and the build where the file system allows it (copies otherwise), and kept in step: run again, it changes only
-what changed and removes what is no longer part of it. Then a manifest of it, one line per file:
+what changed and removes what an earlier run put there and is no longer part of it. It is a folder of the PC's, never a real
+card: that is --card, which copies the tree onto one and leaves everything else on it alone (sd_card.py). Then a manifest of it, one line per file:
 
   <sha1>\\t<size>\\t<component>\\t<path on the card>
 
@@ -25,6 +26,7 @@ Components: game, shaders, config, core, level/<n>, movies (toc's .pss files) - 
 order.
 
     python3 tools/setup.py --wiiu [--build-dir build-wiiu] [--sd DIR] [-j N] [--no-build] [--json]
+                                  [--card DIR [--keep-aside] [--no-movies] [--verify]]
 """
 import argparse
 import hashlib
@@ -39,6 +41,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE))
+import sd_card  # noqa: E402
 import sd_level_packs  # noqa: E402
 import sd_mrp_packs  # noqa: E402
 
@@ -51,6 +54,7 @@ BOOT_ELFS = ("SCUS_971.99", "SCES_509.16")
 MANIFEST_HEAD = "# rac1-native Wii U SD manifest 1"
 CARD_GAME = "rac1-native"  # the game's folder on the card
 RPX_ON_CARD = "wiiu/apps/rac1-native/rac1-native.rpx"
+STAGED = "sd-staged.json"  # in the build folder: the files of the last staged tree
 COMPONENT_ORDER = ("game", "shaders", "config", "core", "level", "movies")
 
 # The console's run.cfg as it is today (2026-11-09): sent only when the card has none (wiiu_backend.py).
@@ -89,19 +93,28 @@ class Report:
         else:
             print("  " + msg, flush=True)
 
+    def percent(self, pct):
+        if self.json:
+            self.event("percent", percent=pct)
+        elif pct % 5 == 0 or not sys.stdout.isatty():
+            print("  %3d%%" % pct, flush=True)
+
 
 # ------------------------------------------------------------------------------------------------------------------
 # Checks
 
-def check_pc_setup(pc_build):
+def check_pc_setup(pc_build, build=True):
     """What the Wii U build and the SD tree need from the PC setup; the boot executable's name."""
     need = [
         (DISC / "layout.txt", "the disc's files (./setup.sh extracts them)"),
-        (ASSETS / "generated/src/generated_sources.cmake", "the generated code (./setup.sh)"),
         (MRP / "moby", "the MRP export (./setup.sh, 'Generating the game's data')"),
         (OVERLAY, "the overlay maps (./setup.sh)"),
-        (pc_build / "_deps", "the PC build (./setup.sh builds it; the Wii U build uses its downloaded dependencies)"),
     ]
+    if build:
+        need += [
+            (ASSETS / "generated/src/generated_sources.cmake", "the generated code (./setup.sh)"),
+            (pc_build / "_deps", "the PC build (./setup.sh builds it; the Wii U build uses its downloaded dependencies)"),
+        ]
     missing = [(p, why) for p, why in need if not p.exists()]
     if missing:
         raise SetupError("the PC setup has not run (or not to the end) in %s:\n%s" % (
@@ -314,8 +327,41 @@ def tree_files(build_dir, packs, boot_elf, shaders_dir, packed_hdr, packed_mrp):
     return files
 
 
-def stage(rep, files, sd, link=True):
-    """Makes `sd` hold exactly `files` (hard links, or copies); removes the rest. Returns (linked, copied, kept, removed)."""
+def write_staged(sd, build_dir, names):
+    tmp = build_dir / (STAGED + ".tmp")
+    tmp.write_text(json.dumps({"sd": str(sd), "files": sorted(names)}))
+    os.replace(tmp, build_dir / STAGED)
+
+
+def staged_before(sd, build_dir):
+    """The files an earlier run staged in `sd` (lower case: a file system may not tell capitals apart), which this one may
+    replace and remove; None for all of them: the build's own folder from before there was a record."""
+    if any((sd / d).exists() for d in ("wiiu/environments", CARD_GAME + "/memcard", CARD_GAME + "/.link")):
+        raise SetupError("%s is a real SD card (or a copy of one): give it with --card, which keeps what else is on it" % sd)
+    try:
+        rec = json.loads((build_dir / STAGED).read_text())
+        if rec["sd"] == str(sd):
+            return set(rec["files"])
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    if not sd.exists() or not os.listdir(sd):
+        return set()
+    if sd == build_dir / "sd" and not sd.is_symlink() and not os.path.ismount(sd):
+        return None
+    raise SetupError("%s is not empty and was not made by this setup: give an empty folder with --sd. To write onto a real "
+                     "SD card, which keeps what else is on it, use --card" % sd)
+
+
+def stage(rep, files, sd, build_dir, link=True):
+    """Makes `sd` hold `files` (hard links, or copies) and removes what an earlier run put there and is no longer among them;
+    anything else in it is left alone. Returns {linked, copied, kept, removed}."""
+    before = staged_before(sd, build_dir)
+    foreign = [] if before is None else [rel for rel in files if rel.lower() not in before and os.path.lexists(sd / rel)]
+    if foreign:
+        raise SetupError("%s has files that this setup did not put there, where its own go (%d, e.g. %s): give an empty "
+                         "folder with --sd" % (sd, len(foreign), foreign[0]))
+    if before is not None:  # (recorded first: a run stopped half way knows its files the next time)
+        write_staged(sd, build_dir, before | {rel.lower() for rel in files})
     sd.mkdir(parents=True, exist_ok=True)
     counts = {"linked": 0, "copied": 0, "kept": 0, "removed": 0}
     for rel, (src, _comp) in files.items():
@@ -340,15 +386,20 @@ def stage(rep, files, sd, link=True):
                 link = False  # (another file system, or none: copies from now on)
         shutil.copy2(src, dst)
         counts["copied"] += 1
-    want = {sd / rel for rel in files}
-    for dirpath, dirnames, names in os.walk(sd, topdown=False):
+    want = {rel.lower() for rel in files}
+    emptied = set()
+    for dirpath, _dirnames, names in os.walk(sd, topdown=False):
         for n in names:
             p = Path(dirpath) / n
-            if p not in want:
+            rel = p.relative_to(sd).as_posix().lower()
+            if rel not in want and (before is None or rel in before):
                 p.unlink()
+                emptied.add(dirpath)
                 counts["removed"] += 1
-        if dirpath != str(sd) and not os.listdir(dirpath):
+        if dirpath != str(sd) and (dirpath in emptied or before is None) and not os.listdir(dirpath):
             os.rmdir(dirpath)
+            emptied.add(os.path.dirname(dirpath))
+    write_staged(sd, build_dir, want)
     return counts
 
 
@@ -452,6 +503,9 @@ def main(argv=None):
                     "(default 4: the generated code takes ~2 GB a job)")
     ap.add_argument("--no-build", action="store_true", help="stage the tree from the existing build")
     ap.add_argument("--copy", action="store_true", help="copy the files into the tree instead of hard links")
+    ap.add_argument("--card", help="then write the tree onto this SD card (its folder or drive); everything else on the card "
+                                   "is left alone")
+    sd_card.add_options(ap)
     ap.add_argument("--json", action="store_true", help="JSON lines on stdout (for the launcher)")
     args = ap.parse_args(argv)
     rep = Report(args.json)
@@ -460,9 +514,9 @@ def main(argv=None):
     pc_build = Path(args.pc_build).expanduser().resolve()
     t_all = time.monotonic()
     try:
-        total = 5
+        total = 6 if args.card else 5
         rep.step(1, total, "Checking the PC setup")
-        boot_elf = check_pc_setup(pc_build)
+        boot_elf = check_pc_setup(pc_build, not args.no_build)
         rep.info("game folder %s, boot executable %s" % (ROOT, boot_elf))
         rep.step(2, total, "Building the Wii U game")
         glslc = find_glslc(args.glslc, build_dir)
@@ -488,7 +542,7 @@ def main(argv=None):
         packed_mrp = mrp_packs(rep, packs)
         rep.step(4, total, "Staging the SD card's tree in %s" % sd)
         files = tree_files(build_dir, packs, boot_elf, shaders_dir, packed_hdr, packed_mrp)
-        c = stage(rep, files, sd, link=not args.copy)
+        c = stage(rep, files, sd, build_dir, link=not args.copy)
         size = sum(src.stat().st_size for src, _ in files.values())
         rep.info("%d files, %.2f GiB: %d linked, %d copied, %d unchanged, %d removed" % (
             len(files), size / 2**30, c["linked"], c["copied"], c["kept"], c["removed"]))
@@ -502,17 +556,19 @@ def main(argv=None):
             comps[k] = (n + 1, b + src.stat().st_size)
         for k in sorted(comps, key=lambda k: order_key(k)):
             rep.info("  %-8s %5d files %9.1f MiB" % (k, comps[k][0], comps[k][1] / 2**20))
+        if args.card:
+            rep.step(6, total, "Writing the SD card in %s" % args.card)
+            sd_card.write_card(rep, read_manifest(manifest), sd, args.card, args.keep_aside, not args.no_movies, args.verify)
         rep.event("done", sd=str(sd), manifest=str(manifest), files=len(files), bytes=size,
                   seconds=round(time.monotonic() - t_all, 1))
-        if not args.json:
+        if args.card and not args.json:
+            print("\nThe card is ready: take it out safely, then start the game from the Wii U Menu.")
+        elif not args.json:
             print("\nThe Wii U's SD tree is ready: %s\nIts manifest: %s\nSend it to the console with "
-                  "tools/wiiu_backend.py send (or copy the tree onto the card)." % (sd, manifest))
+                  "tools/wiiu_backend.py send (or onto a card in this PC with --card)." % (sd, manifest))
         return 0
-    except SetupError as e:
-        rep.event("error", text=str(e))
-        if not args.json:
-            print("\nerror: %s" % e, file=sys.stderr)
-        return 1
+    except (SetupError, sd_card.CardError, OSError) as e:
+        return sd_card.failed(rep, e)
 
 
 if __name__ == "__main__":

@@ -9,10 +9,19 @@ It takes devkitPro with the `wiiu-dev` packages, CafeGLSL's compiler for the sha
 generated sources come from the player's own disc (`./setup.sh`), and nothing of the game is in this repository.
 
 ```bash
-python3 tools/setup.py --wiiu --sd <folder>
+python3 tools/setup.py --wiiu                  # the .rpx, and the card's tree in build-wiiu/sd (--sd <folder>: an empty one)
+python3 tools/setup.py --wiiu --card <card>    # the same, then onto an SD card in this PC (its folder, or E:\ on Windows)
 ```
 
-builds the `.rpx` and lays out the whole SD card in `<folder>` (`tools/wiiu_setup.py`). The program alone:
+The tree in a folder is `tools/wiiu_setup.py`'s, the card is `tools/sd_card.py`'s. The card can be the one with Aroma and other programs
+on it: only `rac1-native/` and `wiiu/apps/rac1-native/` are written; a file is replaced or removed only when the card's record
+(`rac1-native/.link/manifest.txt`, shared with rac1-link) says this program put it there and it has not changed since; saves, options,
+mods and an existing `run.cfg` are never touched. Another file where one of the game's goes stops it before anything is written
+(exit code 3); `--keep-aside` moves such files to `rac1-native/kept-files/<date>/`. `--no-movies` leaves the movies out (2.9 of 4.6 GB),
+`--verify` reads again what is already there. Stopped half way, it goes on when run again. The card must be FAT32.
+Its tests need no disc: `python3 tests/setup/test_wiiu_card.py`.
+
+The program alone:
 
 ```bash
 /opt/devkitpro/portlibs/wiiu/bin/powerpc-eabi-cmake -S ports/wiiu/game -B build-wiiu
