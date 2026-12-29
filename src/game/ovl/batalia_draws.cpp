@@ -13,6 +13,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/particle_16_spawn.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/quad_draw.h>
 #include <game/ovl/shared_helpers.h>
 #include <game/ovl/variants_l8.h>
@@ -242,6 +243,7 @@ void bat_class440_draw_l8(uint32_t m) {
 // (texture 0x13) spun by pvars +0x74 and coloured by +0x78 when +0x6c is non-zero.
 // orig: L8:0x002e5188
 void bat_class452_draw_l8(uint32_t m) {
+    player_parts_need(kPartView);
     const uint32_t pv = lwu(m + 0x78);
     if (lh(pv + 0x6c) == 0) return;
     const uint32_t sp = ee_stack_alloc(272);

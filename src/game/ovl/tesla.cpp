@@ -1,6 +1,7 @@
 // Ported overlay code: Tesla Claw weapon moby update, target selection, beam simulation, and hit recording.
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/tesla.h>
 
 #include <game/collision/collision.h>
@@ -22,6 +23,7 @@ namespace rac1 {
 
 // orig: 0x002b9310 — reset the Tesla Claw's beam arrays and side-arc timers when 0x161590 is set.
 void tesla_2b9310(uint32_t p0) {
+    player_parts_need(kPartWeapons);
     const uint32_t pv = lwu(p0 + 0x78);
     if (lw(OV(0x00161590u)) == 0) return;
 
@@ -75,6 +77,7 @@ void tesla_2b9310(uint32_t p0) {
 // orig: 0x002b94d0 — pick primary/secondary targets, advance the two 20-point beams and 4 side arcs,
 // collide segments, apply shock hits, and spawn muzzle/impact spark particles.
 void tesla_2b94d0(uint32_t p0) {
+    player_parts_need(kPartWeapons);
     const uint32_t gold = inventory_view().gold[0x13];
     const float gold_f = static_cast<float>(static_cast<int32_t>(gold));
     const uint32_t pv = lwu(p0 + 0x78);
@@ -524,6 +527,7 @@ void tesla_2b94d0(uint32_t p0) {
 
 // orig: 0x002b87e0 — Tesla Claw weapon moby update (class update registered at 0x002b87e0).
 void tesla_update(uint32_t m) {
+    player_parts_need(kPartWeapons);
     constexpr uint32_t PAD = 0x0013c940u;
     const uint32_t pv = lwu(m + 0x78);
 
@@ -532,6 +536,7 @@ void tesla_update(uint32_t m) {
         swc1(pv + 0x24, u2f(0x3f4ccccdu));
     }
 
+    player_parts_need(kPartPose);
     swc1(OV(0x0017aebcu), u2f(0x3f666666u));
     const int32_t ammo = sub_00233e98(-1);
     bool firing = false;

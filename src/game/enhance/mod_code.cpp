@@ -65,6 +65,7 @@
 #include <game/hero/inventory_state.h>
 #include <game/hero/hero_state.h>
 #include <game/camera/cameras_state.h>
+#include <game/ovl/player_parts.h>
 
 // (stage 7) ABI 7's room filled with its 16 services: the services after it where they were (ABI 8's path_find first)
 static_assert(offsetof(rac1_api, path_find) == offsetof(rac1_api, rail_find) + 16 * sizeof(void (*)(void)), "ABI 7's room is 16 entries");
@@ -240,6 +241,7 @@ template <typename F>
 void with(Plugin& p, F&& f) {
     Plugin* prev = g_cur;
     g_cur = &p;
+    player_parts_need(~0u);  // (a plugin may read its player's context through api->ram, in a moby's update too: all of it in place, player_parts.h)
     sound_state_flush();  // (a plugin may read the sound block through api->ram: its EE image made current first, sound_state.h)
     inventory_state_flush();  // (and the inventory: inventory_state.h)
     hero_state_flush();  // (and the hero's object: hero_state.h)
@@ -645,8 +647,8 @@ void api_camera_position(float out[3]) {
 constexpr uint32_t PAD = 0x0013c940;
 bool g_pad_seen = false;
 uint32_t g_pad_held = 0, g_pad_pressed = 0;
-uint32_t api_pad_held() { return g_pad_seen ? g_pad_held : lwu(PAD + 0x1b0); }
-uint32_t api_pad_pressed() { return g_pad_seen ? g_pad_pressed : lwu(PAD + 0x1c4); }
+uint32_t api_pad_held() { player_parts_need(kPartPad); return g_pad_seen ? g_pad_held : lwu(PAD + 0x1b0); }
+uint32_t api_pad_pressed() { player_parts_need(kPartPad); return g_pad_seen ? g_pad_pressed : lwu(PAD + 0x1c4); }
 
 uint32_t api_random() {
     if (g_cur == nullptr) return 0;

@@ -1,0 +1,34 @@
+# The parts of a player's context that stay behind in the moby pass (src/game/ovl/player_parts.h): what no update may touch without
+# player_parts_need. For RAC1_BRIDGE_RANGES: RAC1_BRIDGE_GUARD=trap with RAC1_MP_PARTS=trap stops at the first access to one that is away.
+# Veldin's addresses; after `#` the part.
+pose_layers   186d40 18ecc0  # Pose
+pose_nodes    17a680 17bbd0  # Pose
+cam_records   167150 168f50  # Cameras
+cam_work      169110 169610  # Cameras
+cam_words     166e00 167020  # CameraWords
+cam_effects   169040 169110  # CameraWords
+hud           17dac0 17e3a0  # Hud
+hud_weapon    15f968 15f974  # Hud
+hud_quick     15fa90 15fac4  # Hud
+hud_qpage     15f72c 15f730  # Hud
+hud_qside     15f784 15f788  # Hud
+prompt_text   17e530 17e580  # Hud
+tesla         1db5a0 1dbb60  # Weapons
+tesla_w       161590 161680  # Weapons
+suck_w        161b40 161b88  # Weapons
+dust          1e4c80 1e5f30  # Weapons
+cone          1e5f40 1e6ca0  # Weapons
+pad_state     13c940 13cae0  # Pad
+pad_history   13cb00 13cc90  # Pad
+view_mats     166c80 166dc0  # View
+ratios        16cc10 16cc40  # View
+zones_vis     173d00 173e00  # View
+ammo_counts   13dd70 13df34  # AmmoCounts
+joint_keys    173ec0 173fc0  # Joints
+joint_b0      174708 174750  # Joints
+joint_b1      174f08 174f50  # Joints
+joint_b2      175708 175750  # Joints
+joint_b3      175f08 175f50  # Joints
+joint_b4      176708 176750  # Joints
+joint_b5      176f08 176f50  # Joints
+joint_b6      177708 177750  # Joints

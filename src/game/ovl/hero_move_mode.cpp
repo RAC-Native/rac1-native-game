@@ -1,6 +1,7 @@
 #include <game/hero/hero.h>
 #include <game/hero/hero_state.h>
 #include <game/hero/inventory.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/hero_move_mode.h>
 
 #include <game/ovl/hero_l1.h>
@@ -14,6 +15,7 @@ namespace {
 constexpr uint32_t P = g::PLAYER;
 
 void update_mode1_clank() {
+    player_parts_need(kPartPose);
     swc1(OV(0x0017b85cu), lwc1(0x0015ee18u));
     clank_glow_blink();
 
@@ -165,6 +167,7 @@ void update_mode1_clank() {
 }
 
 void update_mode2_giant_clank() {
+    player_parts_need(kPartPose);
     if (lbu(0x0015edb3u) != 0) {
         swc1(OV(0x0017ba6cu), fpu_mul(lwc1(0x0015ee18u), u2f(0x3fb33333u)));
     }
@@ -180,6 +183,7 @@ void update_mode2_giant_clank() {
 }
 
 void update_mode3_hologuise() {
+    player_parts_need(kPartPose);
     if (lbu(0x0015edb1u) != 0) {
         swc1(OV(0x0017bbccu), u2f(0x3ff33333u));
     }

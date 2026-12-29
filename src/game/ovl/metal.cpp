@@ -7,6 +7,7 @@
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/ovl/player_parts.h>
 #include <game/sound/sound_slots.h>
 
 namespace rac1 {
@@ -64,6 +65,7 @@ void metal_2d2e28(uint32_t p0) {
 
 // orig: 0x002d2ee8
 void metal_update(uint32_t m) {
+    player_parts_need(kPartPad);
     if (m == 0) return;
     const uint32_t pv = lwu(m + 0x78);
     if (pv == 0) return;

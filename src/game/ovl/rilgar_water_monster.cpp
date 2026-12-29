@@ -3,6 +3,7 @@
 // 0x2d1e30, 0x2d1fd8), the original's order of calls and float operations kept (the random sequence above all).
 #include <game/camera/cameras.h>
 #include <game/hero/hero.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/rilgar_own.h>
 
 #include <game/level/level_data.h>
@@ -86,6 +87,7 @@ void ril_2d1fd8_l5(uint32_t pos) {
 // back 8 below its surface.
 // orig: L5:0x002d1688
 void ril_class35_update_l5(uint32_t m) {
+    player_parts_need(kPartView);
     const uint32_t pv = lwu(m + 0x78);
     const uint32_t sp = ee_stack_alloc(0xb0);
     const uint32_t state = lbu(m + 0x20);

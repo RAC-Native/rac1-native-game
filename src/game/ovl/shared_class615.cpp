@@ -13,6 +13,7 @@
 // record +0xe8 (-1 none), the texture base +0xec, the camera's start +0xf0 / +0x100 and the blend +0x110 / its speed
 // +0x114, the sound flags +0x11e.
 #include <game/hero/hero.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/shared_class615.h>
 
 #include <game/math/vecmath.h>
@@ -424,6 +425,7 @@ void class615_camera_goal(uint32_t pos, uint32_t rot, uint32_t m) {
 
 // orig: L2:0x002d8ad0 L4:0x002d4ae0 L6:0x002e1940 L8:0x002f2030 L11:0x002fcda8 L13:0x002f5618 L18:0x002d8fd0
 void class615_update(uint32_t m) {
+    player_parts_need(kPartPad);
     const uint32_t pv = lwu(m + 0x78);
     if (pv == 0) return;
     const uint32_t sp = ee_stack_alloc(0x90);

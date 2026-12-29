@@ -1,5 +1,6 @@
 // The collision module (moved from ovl_1e_1f.cpp unchanged): sphere_collide 0x1f0d60, the nearest contact of a sphere
 // with the level's collision and the mobys.
+#include <game/ovl/player_parts.h>
 #include <game/ovl/moby_fields.h>
 #include <game/collision/collide_common.h>
 #include <game/collision/collide_hit.h>
@@ -174,6 +175,7 @@ int32_t sphere_collide_v(const Vec4& pos, float radius, uint32_t flags, uint32_t
                 if (nj != 0) {
                     if (((flags & 2) == 0 ? 1u : 0u) == vbytes) continue;
                     const uint32_t key = moby_pose_key(m);
+                    player_parts_need(kPartJoints);
                     const uint32_t ring = lwu(OUTB + 8);
                     const uint32_t bufs = lwu(OUTB + 4);
                     bool cached = false;

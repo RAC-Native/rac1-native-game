@@ -18,6 +18,7 @@
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/shadows.h>
 #include <game/ovl/variants_l9.h>
 
@@ -208,6 +209,7 @@ void gas_21e8c0_l9(uint32_t recs, int32_t n, int32_t a, int32_t b, float blend) 
 // +0x1c) on screen within 256; the record's end.
 // orig: L9:0x002c1978
 void gas_2c1978_l9(uint32_t rec, uint32_t strips, int32_t n) {
+    player_parts_need(kPartView);
     const uint32_t view = L9_ADDR(0x0016cbc0);
     const int32_t fog_mode = lw(L9_ADDR(0x0015f458));
     swc1(L9_ADDR(0x001612f8), lwc1(L9_ADDR(0x0016cdd8)));

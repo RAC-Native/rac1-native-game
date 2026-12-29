@@ -11,6 +11,7 @@
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/variants.h>
 #include <game/ovl/variants_l10.h>
 #include <game/ovl/variants_l11.h>
@@ -224,6 +225,7 @@ int32_t cam_type18_cone_check(uint32_t cam, float max_yaw_deg, float max_pitch_d
 // the count +0x20 / +0x3e of the frames the turn waits, then the follow camera turned and set.
 // orig: L3:0x002ecd28 L2:0x002fb9c8 L6:0x00315a68 L7:0x003287e8 L8:0x003159c8 L12:0x00315ba8 L18:0x00305a70
 void cam_type18_update(uint32_t cam) {
+    player_parts_need(kPartPad);
     const uint32_t data = lvd::camera_data_of(entry_of(cam));
     if (lw(data + 0x50u) != 0) {
         sh(data + 0x20u, 0);

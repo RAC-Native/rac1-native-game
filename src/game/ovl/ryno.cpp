@@ -2,6 +2,7 @@
 // acquisition scan (0x002cc360), and rocket spawner (0x002ccee0).
 #include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/ryno.h>
 
 #include <game/collision/collision.h>
@@ -186,6 +187,7 @@ int32_t ryno_2cc360(uint32_t p0, uint32_t p1, uint32_t p2, float pf12, float pf1
 // R.Y.N.O. hand moby update.
 // orig: 0x002cc608
 void ryno_update(uint32_t m) {
+    player_parts_need(kPartView);
     const uint32_t pv = lwu(m + 0x78);
 
     Mat4 cam_m{}, cam_t{};

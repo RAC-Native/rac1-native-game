@@ -50,8 +50,10 @@
 #include <any>
 #include <cstring>
 #include <filesystem>
+#include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -95,6 +97,8 @@
 #include <game/ovl/screen_fade.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
+#include <game/ovl/player_parts.h>
+#include <game/bridge/guard.h>
 #include <game/ovl/vendor_tr.h>
 #include <game/ovl/veldin_mobys.h>  // (movie_play: the testing switch RAC1_MULTIHERO_MOVIE_AT)
 #include <game/lib/movie_player.h>  // (a room's movie shown, 15.19)
@@ -165,7 +169,7 @@ constexpr uint32_t kMobySize = 0x100;
 constexpr unsigned long long kPressByGame = 1ull << 63;  // (Player::presses: the frame is a game frame, P<n>_PRESS=g<n>:btn)
 constexpr uint32_t kAnim = 0x00186d40u, kAnimSize = 0x0018ecc0u - kAnim;  // (the animation layers' keys and pool, as kList)
 constexpr uint32_t kItemLoaded = 0x0016000cu, kItemBuffers = 0x00173e10u, kItemBufferSize = 0x18000u;
-const Range kList[] = {
+constexpr Range kList[] = {
     {kPad, kPadSize, false, "pad 1 (its state, history)"},
     {kHero, kHeroSize, false, "the hero block"},
     {0x0013d428u, 0x13d50c - 0x13d428, false, "inventory 1", 1},
@@ -269,6 +273,88 @@ const Range kList[] = {
     {kOrxonEase, 4, true, "camera: Orxon pad transition", 0, false},
 };
 constexpr size_t kCount = sizeof kList / sizeof kList[0];
+// The part a range belongs to (player_parts.h; 0: exchanged at every change) ...
+constexpr uint32_t kCone = 0x001e5f30u, kDust = 0x001e4c80u, kConeDust = 0x10;
+constexpr uint32_t kViewPlace = 0x40, kPadNow = 0x1a0, kPadNowEnd = 0x1c0;
+constexpr uint32_t part_of(const Range& r) {
+    switch (r.lo) {
+    case kPad: return kPartPad;
+    case 0x0013dd70u: return kPartAmmoCounts;
+    case kAnim:
+    case 0x0017a680u: return kPartPose;
+    case kCamRecords:
+    case 0x00169110u: return kPartCameras;
+    case 0x00166dc0u:
+    case kCamEffects: return kPartCameraWords;
+    case 0x00166c80u:
+    case 0x0016cc10u:
+    case 0x00173d00u: return kPartView;
+    case 0x00173ec0u:
+    case 0x00174708u:
+    case 0x00174f08u:
+    case 0x00175708u:
+    case 0x00175f08u:
+    case 0x00176708u:
+    case 0x00176f08u:
+    case 0x00177708u: return kPartJoints;
+    case 0x0015f968u:
+    case 0x0015fa90u:
+    case 0x0015f72cu:
+    case 0x0015f784u:
+    case 0x0017e530u:
+    case 0x0017dac0u: return kPartHud;
+    case 0x00161590u:
+    case 0x00161b40u:
+    case 0x001db5a0u:
+    case kCone:
+    case kDust: return kPartWeapons;
+    default: return 0;
+    }
+}
+// ... and which of its bytes are the part's, one or two runs of them. Not the part's: the 16 bytes the Suck Cannon's cone and dust share (the dust's
+// last ones are the cone's first), which go round with every change, in kList's order; the pad's buttons now, and the view's place, angles and shake,
+// which a moby's update reads
+struct Runs {
+    uint32_t a0, a1, b0, b1;  // [a0, a1) and [b0, b1)
+};
+constexpr Runs part_runs(const Range& r) {
+    switch (r.lo) {
+    case kPad: return {0, kPadNow, kPadNowEnd, r.size};
+    case 0x00166dc0u: return {kViewPlace, r.size, r.size, r.size};
+    case kCone: return {kConeDust, r.size, r.size, r.size};
+    case kDust: return {0, r.size - kConeDust, r.size, r.size};
+    default: return {0, r.size, r.size, r.size};
+    }
+}
+// The pieces of the ranges each part has, after those that every change between two mobys exchanges, all in kList's order
+struct Piece {
+    uint16_t range, from, to;
+};
+struct Pieces {
+    Piece piece[2 * kCount + 8]{};
+    uint16_t first[kPlayerParts + 2]{};  // (every change's: from first[0] up to first[1]; part 1 << k's: from first[k + 1] up to first[k + 2])
+};
+constexpr Pieces pieces_made() {
+    Pieces out;
+    uint16_t n = 0;
+    auto put = [&](size_t i, uint32_t from, uint32_t to) {
+        if (from < to) out.piece[n++] = {static_cast<uint16_t>(i), static_cast<uint16_t>(from), static_cast<uint16_t>(to)};
+    };
+    for (size_t i = 0; i < kCount; ++i) {
+        const Runs r = part_runs(kList[i]);
+        if (part_of(kList[i]) == 0) put(i, 0, kList[i].size);
+        else put(i, 0, r.a0), put(i, r.a1, r.b0), put(i, r.b1, kList[i].size);
+    }
+    for (int k = 0; k < kPlayerParts; ++k) {
+        out.first[k + 1] = n;
+        for (size_t i = 0; i < kCount; ++i)
+            if (part_of(kList[i]) == 1u << k) put(i, part_runs(kList[i]).a0, part_runs(kList[i]).a1), put(i, part_runs(kList[i]).b0, part_runs(kList[i]).b1);
+    }
+    out.first[kPlayerParts + 1] = n;
+    return out;
+}
+constexpr Pieces kPieces = pieces_made();
+static_assert(kDust + 200 * 0x18 == kCone + kConeDust);
 
 enum class Source { kIdle, kMirror, kPad, kNet, kWalk, kKeyboard };
 constexpr uint32_t kCamView = 0x00166dc0u;  // (the camera's place, the first words of the view range: moby_visible_queue)
@@ -398,6 +484,8 @@ struct State {
     // M4's nearest player (docs/multi-hero.md 36): RAC1_MULTIHERO_TARGET=nearest (default) | p1 (every moby with player 1)
     bool target_nearest = true;
     int upd_player = 1;                      // whose context is in place during the moby updates (a number)
+    int parts_in[kPlayerParts] = {1, 1, 1, 1, 1, 1, 1, 1, 1};  // (whose player_parts.h parts are: the same outside the moby pass)
+    unsigned long long parts_taken[kPlayerParts] = {};  // (times each was asked for while away)
     int boarder = 0;                         // F4c: the player whose context was in place when the ship's boarding was asked
     bool board_was = false;                  //   (0x15f630 set during the moby pass; docs/multiplayer-modes.md 14.5)
     unsigned long long target_swaps = 0;     // (context changes in the pass)
@@ -529,11 +617,13 @@ struct CostScope {
 // (by the page: a pointer from the accessors for each piece within a 4 KB page, so a journal still saves the pages
 // written, then memcpy. The byte-by-byte loops before cost about 4 accessor calls a byte, and the moby pass's context
 // changes run this over some 85 KB each: docs/multi-hero.md 45)
-void exchange(uint32_t a, std::vector<uint8_t>& buf) {
+// (`from`, `to`: those of its bytes alone)
+void exchange(uint32_t a, std::vector<uint8_t>& buf, size_t from = 0, size_t to = SIZE_MAX) {
     uint8_t tmp[0x1000];
-    for (size_t i = 0; i < buf.size();) {
+    to = std::min(to, buf.size());
+    for (size_t i = from; i < to;) {
         const uint32_t at = a + static_cast<uint32_t>(i);
-        const size_t n = std::min<size_t>(buf.size() - i, 0x1000u - (at & 0xfffu));
+        const size_t n = std::min<size_t>(to - i, 0x1000u - (at & 0xfffu));
         auto* p = static_cast<uint8_t*>(ee_ram_ptr_write(at, static_cast<uint32_t>(n)));
         if (p == nullptr) {  // (not plain RAM: the accessors byte by byte)
             for (size_t k = 0; k < n; ++k) {
@@ -1385,10 +1475,69 @@ void sounds_exchange(uint32_t a, uint32_t b) {
         else if (m == b) e.moby = a;
     }
 }
-void swap_player(Player& p) {
+// ---- player_parts.h: the parts of a context left where they are in the moby pass ----
+// RAC1_MP_PARTS: 1 (the default) on, 0 every change a whole one. Testing, with RAC1_BRIDGE_GUARD the same: `trap` on, and the guard lets pass every
+// access but those to a part that is away; `census` whole changes, and the guard counts the moby pass's accesses alone: which functions have to ask
+enum class PartsMode { kWhole, kOn, kTrap, kCensus };
+PartsMode parts_mode() {
+    static const PartsMode mode = [] {
+        const char* v = std::getenv("RAC1_MP_PARTS");
+        const std::string_view s = v != nullptr ? v : "";
+        return s == "0" ? PartsMode::kWhole : s == "trap" ? PartsMode::kTrap : s == "census" ? PartsMode::kCensus : PartsMode::kOn;
+    }();
+    return mode;
+}
+// kPieces' from first[k] up to first[k + 1], p's and those in place exchanged
+void pieces_exchange(Player& p, int k) {
+    for (size_t n = kPieces.first[k]; n < kPieces.first[k + 1]; ++n) {
+        const Piece& c = kPieces.piece[n];
+        if (g.at[c.range] != 0 && !p.ctx[c.range].empty()) exchange(g.at[c.range], p.ctx[c.range], c.from, c.to);
+    }
+}
+// `parts` made the player's in place (through player 1, as a whole change is)
+void parts_take(uint32_t parts) {
+    g_player_parts_away &= ~parts;
+    for (int k = 0; k < kPlayerParts; ++k) {
+        const uint32_t part = 1u << k;
+        if ((parts & part) == 0 || g.parts_in[k] == g.upd_player) continue;
+        if (Player* p = player(g.parts_in[k])) pieces_exchange(*p, k + 1);
+        if (Player* p = player(g.upd_player)) pieces_exchange(*p, k + 1);
+        g.parts_in[k] = g.upd_player;
+        ++g.parts_taken[k];
+    }
+}
+// the context in place whole again
+void parts_settle() {
+    if (g_player_parts_away != 0) parts_take(~0u);
+}
+// (PartsMode::kTrap: what the guard asks at each access to a range of its list)
+bool parts_lent(uint32_t addr, uint32_t size) {
+    for (int k = 0; k < kPlayerParts; ++k) {
+        for (size_t n = kPieces.first[k + 1]; (g_player_parts_away >> k & 1u) != 0 && n < kPieces.first[k + 2]; ++n) {
+            const Piece& c = kPieces.piece[n];
+            if (g.at[c.range] != 0 && addr < g.at[c.range] + c.to && addr + std::max(size, 1u) > g.at[c.range] + c.from) return false;
+        }
+    }
+    return true;
+}
+// (told before main: a level's load writes the parts, with the extra players not on yet)
+[[maybe_unused]] const bool g_parts_trap = parts_mode() == PartsMode::kTrap && (rac::verify::guard_lent(parts_lent), true);
+std::optional<rac::verify::BridgeScope> g_parts_scope;  // (the census: everything but the moby pass, counted apart)
+void parts_census(bool pass) {
+    if (parts_mode() != PartsMode::kCensus || !bridge_guard_on()) return;
+    if (pass) g_parts_scope.reset();
+    else if (!g_parts_scope) g_parts_scope.emplace();
+}
+
+// (`whole` false: the moby pass's, player_parts.h's parts left as they are)
+void swap_player(Player& p, bool whole = true) {
+    if (whole) parts_settle();
     vibration_context(p.number, items_shared());
-    for (size_t i = 0; i < kCount; ++i)
-        if (g.at[i] != 0 && !p.ctx[i].empty()) exchange(g.at[i], p.ctx[i]);
+    for (size_t i = 0; i < kCount && whole; ++i) {
+        if (g.at[i] == 0 || p.ctx[i].empty()) continue;
+        exchange(g.at[i], p.ctx[i]);
+    }
+    if (!whole) pieces_exchange(p, 0);
     moby_exchange(lwu(OV(0x0015ffd8)), p.moby);
     sounds_exchange(lwu(OV(0x0015ffd8)), p.moby);
     poses_exchange(lwu(OV(0x0015ffd8)), p.moby);
@@ -2120,11 +2269,27 @@ int nearest_player(uint32_t m) {
     return duel::claim(m, cls, want == 0 ? 1 : want);
 }
 // the context of player `want` in place for the moby pass (through player 1)
+void upd_switch_between(int want);
 void upd_switch(int want) {
+    // (after a pass that left parts where they were: the small change first, or each of them would come to the player in place only to go back)
+    if (want != g.upd_player && g_player_parts_away != 0) upd_switch_between(want);
+    parts_settle();
     if (want == g.upd_player) return;
     if (Player* p = player(g.upd_player)) swap_player(*p);
     if (Player* p = player(want)) swap_player(*p);
     g.upd_player = want;
+    std::fill(std::begin(g.parts_in), std::end(g.parts_in), want);
+}
+// ... between two mobys' updates: player_parts.h's parts stay whose they are until one is asked for
+void upd_switch_between(int want) {
+    if (parts_mode() == PartsMode::kWhole || parts_mode() == PartsMode::kCensus) return upd_switch(want);
+    if (want == g.upd_player) return;
+    if (Player* p = player(g.upd_player)) swap_player(*p, false);
+    if (Player* p = player(want)) swap_player(*p, false);
+    g.upd_player = want;
+    uint32_t away = 0;
+    for (int k = 0; k < kPlayerParts; ++k) away |= g.parts_in[k] != want ? 1u << k : 0u;
+    g_player_parts_away = away;
 }
 // S4, the Vendor (docs/multi-hero-n.md 12.22). A Vendor opens from inside a context: the Vendor moby's update (run with
 // the nearest player's context in place, 36) when that player presses at it, or a hero's own frame (its PDA). The
@@ -2174,12 +2339,14 @@ void scripted_put_back() {
 bool private_scene();  // (below)
 void movie_origin_note(int who);  // (F7 part 5, below)
 void vendor_begin(int number) {
+    parts_settle();
     const int32_t mode = lw(OV(0x0015f5c4));
     g.vendor_player = number;
     g.moment_scene = mode != 5;
     g.moment_live = g.moment_scene && private_scene();
     scripted_keep();
     g.upd_player = number;
+    std::fill(std::begin(g.parts_in), std::end(g.parts_in), number);
     g.menu_player = number;  // (pad 1 its packet until play again, players_pad)
     g.menu_open = true;
     g.menu_wait = 0;
@@ -2572,6 +2739,7 @@ bool scene_world(bool begin) {
 }
 
 void moby_update_hook(uint32_t m) {
+    parts_census(m != 0);
     if (g.scene_objects && lw(OV(0x0015f5c4)) != 2) sw(OV(0x0015f5c4), 2);
     g.cur_moby = m;  // (a room's movie asked for now: its object, 15.19)
     query_charge(m);
@@ -2601,7 +2769,7 @@ void moby_update_hook(uint32_t m) {
     if (Player* p = player(want)) ++p->target_count;
     if (want != g.upd_player) {
         const CostScope cost(g_cost.mobys);
-        upd_switch(want);
+        upd_switch_between(want);
         ++g.target_swaps;
     }
     const int cls = lh(m + 0xa6);
@@ -3754,6 +3922,29 @@ void isolate_save() {
         g.pvars.assign(ram() + (pv & 0x01ffffffu), ram() + (pv & 0x01ffffffu) + n);
     }
 }
+// each byte of the RAM's image from EE `at` on that is not `was`'s put back, `changed(i)` told of it; 32 bytes at a time while nothing differs
+template <class Changed>
+void put_back_bytes(uint32_t at, const std::vector<uint8_t>& was, Changed&& changed) {
+    const uint8_t *const now = ram() + (at & 0x01ffffffu), *const old = was.data();
+    const size_t n = was.size();
+    for (size_t i = 0; i < n;) {
+        const size_t end = std::min(n, i + 32);
+        if (end - i == 32) {
+            uint32_t a[8], b[8];
+            std::memcpy(a, now + i, 32);
+            std::memcpy(b, old + i, 32);
+            if (((a[0] ^ b[0]) | (a[1] ^ b[1]) | (a[2] ^ b[2]) | (a[3] ^ b[3]) | (a[4] ^ b[4]) | (a[5] ^ b[5]) | (a[6] ^ b[6]) | (a[7] ^ b[7])) == 0) {
+                i = end;
+                continue;
+            }
+        }
+        for (; i < end; ++i) {
+            if (now[i] == old[i]) continue;
+            sb(ee_host_byte(at + static_cast<uint32_t>(i)), old[i]);  // (`was` and `now`: the RAM's image, raw)
+            changed(i);
+        }
+    }
+}
 void isolate_restore() {
     if (g.seed_at != 0) sw(g.seed_at, g.seed);
     for (size_t i = 0; i < g.part_flags.size(); ++i) {
@@ -3765,12 +3956,7 @@ void isolate_restore() {
         }
     }
     auto put_back = [](uint32_t at, const std::vector<uint8_t>& was, uint64_t* by_off, uint32_t stride) {
-        const uint8_t* now = ram() + (at & 0x01ffffffu);
-        for (size_t i = 0; i < was.size(); ++i) {
-            if (now[i] == was[i]) continue;
-            sb(ee_host_byte(at + static_cast<uint32_t>(i)), was[i]);  // (`was` and `now`: the RAM's image, raw)
-            ++by_off[i % stride];
-        }
+        put_back_bytes(at, was, [&](size_t i) { ++by_off[i % stride]; });
     };
     if (g.mobys_at != 0) put_back(g.mobys_at, g.mobys, g.put_back_moby, kMobySize);
     if (g.pvars_at != 0) put_back(g.pvars_at, g.pvars, g.put_back_pvars, 0x80);
@@ -3778,23 +3964,13 @@ void isolate_restore() {
         const uint32_t at = g.coll[k].first;
         const std::vector<uint8_t>& was = g.coll[k].second;
         if (at == 0) continue;
-        const uint8_t* now = ram() + (at & 0x01ffffffu);
-        for (size_t i = 0; i < was.size(); ++i) {
-            if (now[i] == was[i]) continue;
-            sb(ee_host_byte(at + static_cast<uint32_t>(i)), was[i]);  // (`was` and `now`: the RAM's image, raw)
-            ++g.put_back_coll[k];
-        }
+        put_back_bytes(at, was, [&](size_t) { ++g.put_back_coll[k]; });
     }
     for (size_t k = 0; k < g.cuts.size() && k < kLeakCutCount; ++k) {
         const uint32_t at = g.cuts[k].first;
         const std::vector<uint8_t>& was = g.cuts[k].second;
         if (at == 0) continue;
-        const uint8_t* now = ram() + (at & 0x01ffffffu);
-        for (size_t i = 0; i < was.size(); ++i) {
-            if (now[i] == was[i]) continue;
-            sb(ee_host_byte(at + static_cast<uint32_t>(i)), was[i]);  // (`was` and `now`: the RAM's image, raw)
-            ++g.put_back_cuts[k];
-        }
+        put_back_bytes(at, was, [&](size_t) { ++g.put_back_cuts[k]; });
     }
     g_coll_state = g.coll_state;  // (the native hit and list: the EE words past +0x18 are only a flush's copy)
 }
@@ -3844,16 +4020,24 @@ void view_block_exchange() {
     if (g_view_block.size() != at) return;
     at = 0;
     for (const auto& b : kViewBlocks)
-        for (uint32_t a = ovl_xlate_data(b[0]), e = a + (b[1] - b[0]); a < e; ++a, ++at) {
-            const uint8_t v = lbu(a);
-            if (v != g_view_block[at]) sb(a, g_view_block[at]);
-            g_view_block[at] = v;
+        for (uint32_t a = ovl_xlate_data(b[0]), e = a + (b[1] - b[0]); a < e; a += 4, at += 4) {
+            const uint32_t v = lwu(a);
+            uint32_t w;
+            std::memcpy(&w, g_view_block.data() + at, 4);
+            if (v != w) sw(a, w);
+            std::memcpy(g_view_block.data() + at, &v, 4);
         }
 }
 void view_block_take() {  // (player 2's block, as its drawing left it)
-    g_view_block.clear();
+    size_t at = 0;
+    for (const auto& b : kViewBlocks) at += b[1] - b[0];
+    g_view_block.resize(at);
+    at = 0;
     for (const auto& b : kViewBlocks)
-        for (uint32_t a = ovl_xlate_data(b[0]), e = a + (b[1] - b[0]); a < e; ++a) g_view_block.push_back(static_cast<uint8_t>(lbu(a)));
+        for (uint32_t a = ovl_xlate_data(b[0]), e = a + (b[1] - b[0]); a < e; a += 4, at += 4) {
+            const uint32_t v = lwu(a);
+            std::memcpy(g_view_block.data() + at, &v, 4);
+        }
 }
 // the record whose cameras this machine's drawing shows (F7 part 4, 15.13): its own player's, but in a live scene that
 // an extra player started (vendor_begin: that player in the hero slot, player 1's context in that player's record) the
@@ -3883,13 +4067,8 @@ uint32_t cameras_keep_in(std::vector<std::vector<uint8_t>>& kept, bool restore) 
         if (std::strncmp(kList[i].what, "camera", 6) != 0 || g.at[i] == 0) continue;
         if (kept.size() < kCount) kept.resize(kCount);
         std::vector<uint8_t>& k = kept[i];
-        if (!restore) {
-            k.resize(kList[i].size);
-            for (uint32_t b = 0; b < kList[i].size; ++b) k[b] = lbu(g.at[i] + b);
-        } else if (k.size() == kList[i].size) {
-            for (uint32_t b = 0; b < kList[i].size; ++b)
-                if (lbu(g.at[i] + b) != k[b]) sb(g.at[i] + b, k[b]), ++changed;
-        }
+        if (!restore) copy_in(g.at[i], k, kList[i].size);
+        else if (k.size() == kList[i].size) put_back_bytes(g.at[i], k, [&](size_t) { ++changed; });
     }
     return changed;
 }
@@ -5363,6 +5542,8 @@ void turn_on(const char* how) {
     ee_host_area_classes(true);  // (the extra players' items in hand)
     g_after_display_hook = after_display;
     if (g.target_nearest) g_moby_update_hook = moby_update_hook;
+    g_player_parts_take = parts_take;
+    parts_census(false);
     g_hero_lost_hook = hero_lost_hook;
     if (g_frame_stage_hook != stage_hook) {
         g.next_hook = g_frame_stage_hook;
@@ -6944,6 +7125,7 @@ bool players_private_menu_allowed(int number, int mode) {
 }
 
 void players_context_copy(int number) {
+    parts_settle();
     const Player* p = number == g.upd_player ? nullptr : player(number == 1 ? g.upd_player : number);
     if (p == nullptr || p->moby == 0) return;
     for (size_t i = 0; i < kCount; ++i)
@@ -6954,6 +7136,8 @@ void players_context_copy(int number) {
 }
 
 uint32_t players_word(int number, uint32_t at) {
+    for (size_t i = 0; g_player_parts_away != 0 && i < kCount; ++i)
+        if (part_of(kList[i]) != 0 && g.at[i] != 0 && at + 4 > g.at[i] && at < g.at[i] + kList[i].size) parts_settle();
     const Player* const p = number == g.upd_player ? nullptr : player(number == 1 ? g.upd_player : number);
     for (size_t i = 0; p != nullptr && i < kCount; ++i) {
         if (g.at[i] == 0 || at < g.at[i] || at + 4 > g.at[i] + p->ctx[i].size()) continue;
@@ -7297,6 +7481,8 @@ bool players_set_net_state(const std::vector<uint8_t>& b) {
     g.movie_origin = static_cast<int>((v[4] >> 32) & 15);
     movie_audio_set();
     g.upd_player = static_cast<int>(v[5]);
+    std::fill(std::begin(g.parts_in), std::end(g.parts_in), g.upd_player);
+    g_player_parts_away = 0;
     g_extra_view_centres = static_cast<int>(v[6]);
     std::memcpy(g_extra_view_centre, centres.data(), centres.size());
     const uint64_t loads = lvd::registry_loads();

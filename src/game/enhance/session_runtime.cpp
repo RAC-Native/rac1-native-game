@@ -1,5 +1,6 @@
 // See session_runtime.h.
 #include <game/enhance/mod_state.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/mobys_state.h>
 #include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
@@ -106,6 +107,7 @@ bool kid_valid(uint32_t m, const Kid& k) {
 // the animation layers (a moby's list at +0x60: nodes of the 6-entry pool 0x18eb40) a moby holds given back: a level's start clears the
 // pool and every moby; the soft reset has the hero's moby (the arrival's record, its list kept) and the ones it takes out
 void release_layers(uint32_t m) {
+    player_parts_need(kPartPose);
     constexpr uint32_t POOL = 0x0018eb40u;
     uint32_t n = lwu(m + 0x60);
     for (int guard = 0; n != 0 && guard < 16; ++guard) {
@@ -120,6 +122,7 @@ void release_layers(uint32_t m) {
 // The player's weapon mobys and the hero's state they leave, as a level's start leaves none (`gameplay_load`: the moby array and the
 // layer pool cleared, the player block cleared by `hero_init`): everything the hero spawned and what it spawned, and the hero's animation layers
 int layers_in_use() {
+    player_parts_need(kPartPose);
     int k = 0;
     for (uint32_t i = 0; i < 6; ++i) k += lbu(OV(0x0018eb40) + (i << 6) + 4) != 0 ? 1 : 0;
     return k;
@@ -513,6 +516,7 @@ void session_rt_loaded() {
 
 // orig: (host) see session_runtime.h
 void session_respawn() {
+    player_parts_need(kPartView);
     ++g_rt.respawns;
     hero_modes_respawn_begin();  // (in Clank's or Giant Clank's form: Ratchet's own moby the hero's again first: hero_modes.h)
     weapons_reset(hero_view().moby);  // (the weapons' mobys and the hero's layers: before his state is cleared, which forgets them)

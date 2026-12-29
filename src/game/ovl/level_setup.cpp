@@ -10,6 +10,7 @@
 #include <game/enhance/pool.h>
 #include <game/enhance/session.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/ovl/player_parts.h>
 #include <game/lib/libgraph.h>
 #include <game/math/vecmath.h>
 #include <game/port_stubs.h>
@@ -830,6 +831,7 @@ void level_slot_set(uint32_t v, int32_t i) {
 // 0x13cad0 / 0x13cace cleared.
 // orig: 0x00266d48
 void sub_00266d48() {
+    player_parts_need(kPartPad);
     sw(0x0013cad0, 0);
     sh(0x0013cace, 0);
 }

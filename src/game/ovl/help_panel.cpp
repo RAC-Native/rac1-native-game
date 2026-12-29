@@ -7,6 +7,7 @@
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/ovl/player_parts.h>
 
 namespace rac1 {
 
@@ -32,6 +33,7 @@ void help_panel_update_tr(uint32_t e) {
 
 // orig: 0x00237200
 void help_panel_draw_tr(uint32_t e) {
+    player_parts_need(kPartHud);
     const int32_t y_base = lw(OV(0x0015f770u)) + (lw(0x0015ed80u) != 0 ? 0xa : 0x12);
 
     float t = fpu_div(int_to_float(lbu(e + 0x70)), frame_scale_f(8.0f));

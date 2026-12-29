@@ -6,6 +6,7 @@
 #include <game/hero/hero.h>
 #include <game/enhance/level_mod_hero.h>
 #include <game/lib/libvu0.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/hero_l1.h>
 #include <game/ovl/frame_stages.h>
@@ -217,6 +218,7 @@ void sub_002121c0() {
 // orig: 0x00215ef8 — in state 2, drive the held item's (PLAYER+0x1184) sway parameters in the
 // effect block FX_PARAMS from the hero's turn rate PLAYER+0x188.
 void sub_00215ef8() {
+    player_parts_need(kPartPose);
     uint32_t m = hero_view().slots[3].moby_2;
     if (m == 0) return;
     const float base = lwc1(0x0015ee18);
@@ -646,6 +648,7 @@ void hero_gait_update() {
 // offsets in 0x17a680 (+0x10e0/+0x10e8/+0x1190/+0x1194/+0x1198/+0x1240) for states 0x44
 // and 0x4f, and for sub-states 2/4.
 void hero_body_lean() {
+    player_parts_need(kPartPose);
     constexpr OvConst<0x0017a680u> B{};
     const int32_t st = hero_view().state;
     if (st == 0x44) {
@@ -720,6 +723,7 @@ void hero_body_lean() {
 // into clamped bone angles (limit depends on the state and on PLAYER+0x2fc), and refresh the
 // effect parameters (fx_params_set_1).
 void hero_aim_bones() {
+    player_parts_need(kPartPose);
     constexpr OvConst<0x0017a680u> B{};
     if (hero_view().half_308 == 0) return;
     Vec4 d{0.0f, 0.0f, 0.0f, 0.0f};
@@ -1141,6 +1145,7 @@ void hero_horizontal_velocity() {
 // PLAYER+0x188: state 2 (run; sharper with +0x2088 == 1, weighted by speed +0x164), states
 // 8/0x81 (slide/skid; 0x81 also leans into the velocity +0x100), else sub-states 2/4.
 void hero_run_lean() {
+    player_parts_need(kPartPose);
     const uint32_t B = g::FX_PARAMS;
     const int32_t st = hero_view().state;
     const float c04 = u2f(0x3d23d70au), c2 = u2f(0x3e4ccccdu);
@@ -1564,6 +1569,7 @@ void hero_collide_resolve() {
 // the hero snaps to the ground +0x2d8 within 0.15.
 // orig: 0x002167d0
 void hero_slide_move() {
+    player_parts_need(kPartPad);
     hero_stick_move(0, 1.0f);
     sub_00211e30(0, lwc1(0x0015ed64) * u2f(0x3ca3d70au), lwc1(0x0015ed64) * u2f(0x3e4ccccdu), lwc1(0x0015ed6c) * u2f(0x406a927fu));
     const int32_t st = hero_view().state;

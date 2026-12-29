@@ -11,6 +11,7 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/weapons.h>
 #include <game/port_stubs.h>
 #include <game/camera/cameras.h>
@@ -126,6 +127,7 @@ void doom_agent_launch(uint32_t from, uint32_t agent, uint32_t vel) {
 // aiming resets 0x13fda0.
 // orig: 0x002c7548
 void doom_aim(uint32_t hand, uint32_t pv, uint32_t from_pos) {
+    player_parts_need(kPartView);
     const uint32_t frame = ee_stack_alloc(0x1a0);
     const uint32_t sp = frame;
     V(sp) = V(from_pos);

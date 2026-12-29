@@ -13,6 +13,7 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/weapons.h>
 #include <game/port_stubs.h>
 #include <game/camera/cameras.h>
@@ -153,6 +154,7 @@ void mine_throw_start(const Vec4& from, uint32_t mine, uint32_t vel) {
 // throws it (stats 0x141708, the list 0x1b07b0), 6 drops it.
 // orig: 0x002c1ad0
 void mine_glove_update(uint32_t m) {
+    player_parts_need(kPartView);
     if (m == 0) return;
     const uint32_t pv = lwu(m + 0x78);
     {

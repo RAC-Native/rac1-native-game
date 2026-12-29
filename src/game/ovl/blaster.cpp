@@ -8,6 +8,7 @@
 // (5 + upgrade bounces) and leaves a trail of 16 glows (type 0x48) behind its head glow, sparks
 // (type 0x1b) where it hits; 0x2cbcc0 ends it. The hand's pvars: +0 the fire timer, +4 the
 // lock-on timer, +0x10 the light slot, +0x14 the light's frames.
+#include <game/ovl/player_parts.h>
 #include <game/ovl/hit_hook.h>
 #include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
@@ -555,6 +556,7 @@ uint32_t blaster_auto_aim(uint32_t m, uint32_t pos, uint32_t yaw, uint32_t pitch
 // The Blaster's frame (see the file's head).
 // orig: 0x002b49a8
 void blaster_update(uint32_t m) {
+    player_parts_need(kPartView);
     const uint32_t f = ee_stack_alloc(0xd0);  // the original's frame (its records go by address)
     const uint32_t dir = f, aim = f + 0x10, muzzle = f + 0x20, v30 = f + 0x30, v40 = f + 0x40, mat = f + 0x60, hit = f + 0xa0;
     const uint32_t yaw_s = f + 0xc0, pitch_s = f + 0xc4;
@@ -615,6 +617,7 @@ void blaster_update(uint32_t m) {
         if (hero_view().leaning == 1) {
             swc1(yaw_s, lwc1(m + 0x48));
             yaw_r = lwc1(m + 0x48);
+            player_parts_need(kPartPose);
             swc1(pitch_s, lwc1(OV(0x0017acf4)));
             pitch_r = lwc1(OV(0x0017acf4));
         }

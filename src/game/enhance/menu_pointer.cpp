@@ -1,4 +1,5 @@
 // The mouse in the game's own menus: see src/host/menu_pointer.h and docs/menu-mouse.md. Not a port.
+#include <game/ovl/player_parts.h>
 #include <game/enhance/mp_menu.h>
 #include <host/menu_pointer.h>
 #include <game/ovl/ovl.h>
@@ -122,6 +123,7 @@ rac::ui::PointerFrame take() {
 }
 
 void press(uint32_t bits) {
+    player_parts_need(kPartPad);
     if (bits == 0) return;
     if (log_on()) std::printf("[pointer] press %x\n", bits);
     for (const uint32_t o : {0x1a4u, 0x1b4u, 0x1c4u}) sw(PAD + o, lwu(PAD + o) | bits);

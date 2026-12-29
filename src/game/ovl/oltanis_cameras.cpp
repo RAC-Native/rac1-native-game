@@ -28,6 +28,7 @@
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/math/vecmath.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/camera_types.h>
 #include <game/ovl/oltanis_mobys.h>
@@ -385,6 +386,7 @@ void olt_cam_type21_init_l14(uint32_t cam) {
 
 // orig: L14:0x00315d48
 void olt_cam_type21_update_l14(uint32_t cam) {
+    player_parts_need(kPartPose);
     const uint32_t d = cam_data(cam);
     const uint32_t st = camera_at(cam).work;
     const uint32_t s = st + 0x60, vel = st + 0x74, run = st + 0x88;

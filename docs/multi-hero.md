@@ -1549,3 +1549,40 @@ M4's rules hold over the network across a planet change: soft deaths, the neares
 scenes, the level change. The design for three and four heroes is [multi-hero-n.md](multi-hero-n.md). It needs no new
 machinery. Each piece above becomes per extra player: N1 makes that refactor with no change of behaviour, N2 adds local
 runs, N3 the network, N4 join and leave.
+
+## 53. The parts of a context left behind in the moby pass (28 December 2026)
+
+Section 36's rule changes the context about a hundred times in a pass on a busy level (Kerwan, two heroes: 117 changes a game frame), and since
+sections 35 and 51 each change moved every range of `kList`, some 73 KB each way. A moby's update reads a few hundred bytes of them.
+
+Now the ranges an update rarely reads are nine **parts** (`src/game/ovl/player_parts.h`): the hero's animation layers, the cameras, the
+cameras' fixed words, the HUD's elements, the weapons' effects, the pad's history, the view's matrices, the ammo counts and the collision's
+posed joints. Between two mobys' updates (`upd_switch_between`) they stay whose they are; only the rest changes hands: the hero's block, the
+view's place, the inventory, the bolts and a few words. What reads or writes a part says so first:
+
+    player_parts_need(kPartPose);  // (a test of one word when nothing is away: one player, or outside the pass)
+
+The first call in an update whose player's part is away has `parts_take` exchange it (through player 1, as a whole change does). Everything
+else finds a context whole: `upd_switch`, `swap_player`, the Vendor's start, `players_context_copy` and the end of the pass settle the parts
+first. A mod's code reads the game's memory on its own (`api->ram`), so a callback in a moby's update has all of them asked for before it runs.
+Every machine still computes the same bytes: the order of the exchanges is `kList`'s, and nothing that is away can be read.
+
+**Which functions ask.** `RAC1_MP_PARTS=census` with `RAC1_BRIDGE_GUARD=census` leaves the changes whole and counts who reaches the parts in the
+pass; `RAC1_MP_PARTS=trap RAC1_BRIDGE_GUARD=trap RAC1_BRIDGE_RANGES=tools/bridge/player_parts.txt` stops at the first access to a part that
+is away. New code that a moby's update can call and that names an address of `player_parts.txt` (or goes through `cameras.h`, whose
+accessors ask by themselves) needs the call; the trap finds one that is missing.
+
+**Around the drawing** (section 23's isolation) the bytes put back are compared 32 at a time, and the view's block and the cameras are copied by
+words: the same bytes put back, counted as before.
+
+**Checked**: the whole of the game's memory after every step, against dev 0048d539: one hero with random pads for 2,000 game frames and two heroes
+for 1,600, on the 19 levels, and two on Kerwan with the Suck Cannon, the Bomb Glove, the Devastator, the Blaster and the Pyrocitor: the same bytes.
+The trap stops nowhere on Kerwan and Novalis; in the Wii U port's build of the same code, which watches the hero's block too, nowhere on the 19
+levels, nor on Kerwan with fifteen weapons and gadgets. Rooms with a 0.9.2, 3,600 steps, hosting and joining, Co-op and Shared, and one Separate:
+every step the same. (There before this, and as before: a PC of dev that joins a 0.9.2 host in the first seconds can differ at one fingerprint in
+the second hero's zones, 12 bytes at 0x15f608 which the drawing writes, and is repaired by the next.)
+
+**What it gives**: the main thread's own time a game frame, headless on the integrated GPU (Ryzen AI 9 HX 470, its fast cores), the middle of three
+runs, before and after: two heroes on Kerwan 2.81 and 2.38 ms, Batalia 2.84 and 2.61, Kalebo III 2.20 and 1.97, Novalis 2.11 and 1.95; four heroes
+on Kerwan 4.56 and 3.64, Kalebo III 2.70 and 2.39. One hero: as before (Kerwan 2.07 and 2.01, Batalia 1.84 and 1.91). `RAC1_MP_PARTS=0` is the
+whole change of before.

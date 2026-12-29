@@ -10,6 +10,7 @@
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/ovl/ovl_common.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/variants_l16.h>
 #include <game/port_stubs.h>
 #include <game/camera/cameras.h>
@@ -149,6 +150,7 @@ int32_t cam_mod_inside(uint32_t cam) {
 // those it found); kinds 10 / 11 set the follow camera's state +0x230. Outside, it lets go.
 // orig: 0x002ec988
 void cam_mod_update(uint32_t cam) {
+    player_parts_need(kPartPad);
     const uint32_t d = lvd::camera_data_of(entry(cam));
     const int32_t k0 = lh(d + 0x2c);
     if (k0 == 8 && camera_follow_work_at(work()).state == 0) return;
