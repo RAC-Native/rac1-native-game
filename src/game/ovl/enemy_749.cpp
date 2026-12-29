@@ -27,22 +27,15 @@ void debug_stub_1f6c28() {}
 
 // a's squared length (VU0 macro: x*x + y*y, + 1 * z*z).
 // orig: 0x001ff430
-float vec3_length_sq_vu(const Vec4& a) { return vuc(vuc(vuc(a.x * a.x) + vuc(a.y * a.y)) + vuc(a.z * a.z)); }
+float vec3_length_sq_vu(const Vec4& a) {
+    return math::vec3_length2(as_math(a));
+}
 
 // d = a scaled down to length max_len (w: a's) when it is at least that long: 1; 0 (d untouched)
 // when a is zero or shorter (VU0 macro: vsqrt, max - len tested as a 64-bit integer, vdiv).
 // orig: 0x001ff598
 int32_t vec3_clamp_length_vu(Vec4& d, const Vec4& a, float max_len) {
-    const Vec4 v = a;
-    const float l2 = vuc(vuc(vuc(v.x * v.x) + vuc(v.y * v.y)) + vuc(v.z * v.z));
-    const float len = vuc(std::sqrt(std::fabs(l2)));
-    const float mx = vuc(max_len);
-    const float over = vuc(mx - len);
-    if (f2u(len) == 0) return 0;  // (the 64-bit test also takes lane y, y*y: zero whenever len is)
-    if (static_cast<int32_t>(f2u(over)) > 0) return 0;  // dsll32 + bgtz: positive and non-zero
-    const float q = vuc(mx / len);
-    d = Vec4{vuc(v.x * q), vuc(v.y * q), vuc(v.z * q), v.w};
-    return 1;
+    return math::vec3_clamp_length(as_math(d), as_math(a), max_len);
 }
 
 // a wrapped into [-pi, pi) through its fraction of 2 pi.

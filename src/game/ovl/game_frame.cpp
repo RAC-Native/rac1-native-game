@@ -11,6 +11,7 @@
 #include <game/ovl/memory_card.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/ovl/shared_mobys.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/frame_stages.h>  // (g_frame_stage_hook defined here)
@@ -286,20 +287,7 @@ void draw_lists_reset() {
 // reuse frame +0x38 passed), counting every slot after the first such once one is found.
 // orig: 0x0024e7a8
 void moby_free_slots_count() {
-    uint32_t m = lwu(OV(0x0015ffdc));
-    bool found = false;
-    sw(OV(0x0015ffbc), 0);
-    if (!(m < lwu(OV(0x0015ffe0)))) return;
-    const uint64_t now = lwu(OV(0x0015f5cc));
-    const uint32_t end = lwu(OV(0x0015ffe0));
-    do {
-        const uint32_t st = lbu(m + 0x20);
-        if ((st >= 0xfe && !(now < ld(m + 0x38))) || found) {
-            sw(OV(0x0015ffbc), lwu(OV(0x0015ffbc)) + 1);
-            if (lbu(m + 0x20) == 0xff) found = true;
-        }
-        m += 0x100;
-    } while (m < end);
+    moby::moby_free_slots_count<MobyLayout>(MobyLayout::pool());
 }
 
 // 16 spinning markers 0x16ea40 (0x20 each): frames left +0x10, height +0x12 (up 5 a frame in the

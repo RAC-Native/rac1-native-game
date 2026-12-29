@@ -154,7 +154,7 @@ void batch_79() {
                         const uint32_t node = area + 0x200 + c * 0x40;
                         w32(prev + 8, node);
                         w8(node + 3, coin() ? 0u : 1u);
-                        w32(node + 4, joint());
+                        w32(node + 4, ri(0, 7) == 0 ? 0u : joint());  // (0: a node not yet given its joint, applied to address 0)
                         w32(node + 8, 0);
                         wf(node + 0xc, rf(0, 1));
                         quat(node + 0x10);

@@ -100,11 +100,11 @@ set(RAC_GAME_ENV_PREFIX RAC1_)      # (every variable the engine reads keeps its
 set(RAC_GAME_NAMESPACE rac1)
 set(RAC_GAME_ENGINE_API 0)
 # the engine release engine/ is pinned to (the tag v0.1.32, engine/CHANGELOG.md): the configure stops when they differ
-set(RAC_GAME_ENGINE_VERSION 0.1.33)
+set(RAC_GAME_ENGINE_VERSION 0.1.36)
 set(RAC_GAME_TRACE_ID 0)            # (the behaviour trace's header word: the goldens hold 0)
 set(RAC_GAME_REQUIRED_OPTIONS -frounding-math -ffp-contract=off -fno-strict-aliasing)  # (checked by the engine)
 # (the modules taken from the engine so far; the rest of the description comes with each later module)
-set(RAC_GAME_MODULES pad platform io audio profiler jobs vk verify ps2 content edit skin fur control input ui look water mods progress ps2_card crash safe_start games formats borrow)  # (look: the occlusion's and the sun's rays' GLSL, engine docs/graphics.md; control: game/enhance/advanced.cpp; fur: game/render/fur.h; skin: game/render/skins.h; input: host/host_input.h; ui: src/host/menu_pointer.h; water: game/render/mrp_waves.h; mods: runtime/kernel/mods.cpp, game/enhance/mods_menu.cpp; progress: the launcher's progress.json, src/host/progress.cpp; ps2_card: the PS2 memory cards of save_cli; games, formats, borrow: runtime/kernel/mods_borrow.cpp)
+set(RAC_GAME_MODULES math anim collision moby logic pad platform io audio profiler jobs vk verify ps2 content edit skin fur control input ui look water mods progress ps2_card crash safe_start games formats borrow)  # (look: the occlusion's and the sun's rays' GLSL, engine docs/graphics.md; control: game/enhance/advanced.cpp; fur: game/render/fur.h; skin: game/render/skins.h; input: host/host_input.h; ui: src/host/menu_pointer.h; water: game/render/mrp_waves.h; mods: runtime/kernel/mods.cpp, game/enhance/mods_menu.cpp; progress: the launcher's progress.json, src/host/progress.cpp; ps2_card: the PS2 memory cards of save_cli; games, formats, borrow: runtime/kernel/mods_borrow.cpp)
 # (the multiplayer, on the main menu and in the pause menu: src/game/net/ over the engine's net module. OFF leaves it out)
 option(RAC1_NET_LOBBY "the multiplayer: online and split screen (the engine's net module)" ON)
 if(RAC1_NET_LOBBY)

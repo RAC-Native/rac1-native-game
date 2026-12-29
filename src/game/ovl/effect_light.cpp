@@ -252,13 +252,7 @@ namespace rac1 {
 // (VU0 macro, the sign of the result taken).
 // orig: 0x001ff4b8
 int32_t spheres_overlap(uint32_t a, uint32_t b) {
-    const Vec4 p = V(a), q = V(b);
-    const float dx = vuc(p.x - q.x), dy = vuc(p.y - q.y), dz = vuc(p.z - q.z), r = vuc(p.w + q.w);
-    const float sx = vuc(dx * dx), sy = vuc(dy * dy), sz = vuc(dz * dz), r2 = vuc(r * r);
-    float acc = vuc(sy + sx);
-    acc = vuc(acc + vuc(1.0f * sz));
-    const float res = vuc(acc - vuc(1.0f * r2));
-    return std::signbit(res) ? 1 : 0;
+    return math::spheres_overlap(as_math(V(a)), as_math(V(b)));
 }
 
 namespace {

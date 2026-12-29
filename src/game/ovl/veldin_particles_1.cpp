@@ -1,6 +1,7 @@
 // Veldin's particle updates, part 1 of 2 (formerly particle_types_tr.cpp, unit veldin_particles):
 // types 0x03, 0x09, 0x0a, 0x0e, 0x14 (with helper local_offset_coord, 0x25c230), 0x18, 0x1d, 0x1e, 0x1f,
 // 0x24, 0x25, and 0x26. Declarations in particle_types_tr.h.
+#include <rac/math/motion.h>
 #include <game/camera/cameras.h>
 #include <game/ovl/particle_types_tr.h>
 
@@ -27,18 +28,7 @@ int32_t div4_s32(int32_t x) {
 // Transforms `(pt - origin)` by the transpose of `mat`'s upper 3x3 and returns coordinate `axis` (0..3).
 // orig: 0x0025c230
 float local_offset_coord(const Vec4& origin, const Mat4& mat, const Vec4& pt, int32_t axis) {
-    Vec4 diff{};
-    Mat4 inv{};
-    Vec4 out{};
-    vec3_sub(diff, pt, origin);
-    mat3_transpose(inv, mat);
-    mat4_transform(out, diff, inv);
-    switch (axis) {
-    case 0: return out.x;
-    case 1: return out.y;
-    case 2: return out.z;
-    default: return out.w;
-    }
+    return math::local_offset_coord(as_math(origin), as_math(mat), as_math(pt), axis);
 }
 
 // Type 0x03: ambient mote drifting with wind (0x1cb7c4 / 0x1cb7d4), wrapped into the camera's forward cone
