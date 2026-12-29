@@ -2546,8 +2546,10 @@ void build_frame() {
     for (uint32_t mi = 0; mi < f.mobys.size(); ++mi) {
         const MrpMoby& m = f.mobys[mi];
         const bool own_view = F.title_menu && m.other_view && !m.rt;
-        // (a hero wearing a skin: skins.h; the Ratchet of the menus' panels, as the hero of the menu's player; a cutscene's, as this machine's)
-        const int skin_slot = !skins::on() ? -1 : skins::worn_slot(m.menu_hero != 0 ? m.menu_hero : skins::hero_of(m.moby, m.class_id));
+        // A Clank captured without an owner (e.g. on a pad) keeps the original.
+        const bool clank = skins::clank_class(m.class_id);
+        const int owner = clank || m.skin_owner ? m.skin_owner : skins::on() ? skins::hero_of(m.moby, m.class_id) : 0;
+        const int skin_slot = owner == 0 ? -1 : skins::worn_slot(owner, clank ? skins::Character::Clank : skins::Character::Ratchet);
         CachedMoby* cm = nullptr;
         size_t cm_used = 0;  // (the moby's cached parts kept as they are, each one's room reused: no allocations frame after frame)
         struct Trim {

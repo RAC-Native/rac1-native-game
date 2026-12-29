@@ -1,6 +1,7 @@
 // src/game/net/net_play.cpp - rac1 over the network (net_play.h). Host code, no game function.
 #include <game/net/net_play.h>
 #include "players.h"
+#include "clank_look.h"
 #include "duel.h"
 #include "race.h"
 #include "profile.h"
@@ -169,6 +170,7 @@ enum : uint32_t {
     // message, so it goes in one of its own):
     kMsgLevelMod,  // before a guest's kMsgProbe, and before the lead's kMsgRetry or kMsgRefuse: u32 level_slots_current_key()
     kMsgModWait,   // lead -> a newcomer whose request it holds (mod_state_hold), every 2 s: the state comes later, wait on
+    kMsgClankLook, // optional, reliable, outside the room and simulation (clank_look.h)
 };
 constexpr uint16_t kProfileAction = 0x105, kRulesAction = 0x106;
 struct RoomEvent : ProgressEvent {
@@ -297,7 +299,28 @@ void apply_records(const std::vector<uint8_t>& all, size_t slots, NetDriver driv
     advanced_host_input(extra_input(rec));
 }
 
+// Cosmetic state belongs to this play, outside the snapshots, tick stream and hashes.
+struct ClankLooks {
+    clank_look::Looks looks;
+    std::array<uint8_t, 4> owners{kNoMember, kNoMember, kNoMember, kNoMember};
+    uint32_t choices = 0;
+    bool dirty = true;
+
+    void sync_roster(const std::vector<SessionPlayer>& players) {
+        auto next = owners;
+        next.fill(kNoMember);
+        for (const auto& p : players)
+            if (p.slot < next.size()) next[p.slot] = p.member;
+        if (next == owners) return;
+        for (size_t i = 0; i < next.size(); ++i)
+            if (next[i] != owners[i]) looks[i].clear();
+        owners = next;
+        dirty = true;
+    }
+};
+
 struct Play {
+    ClankLooks clank;
     std::mutex mutex;
     Phase phase = Phase::kOff;
     Phase waited = Phase::kOff;
@@ -683,6 +706,7 @@ void reset_locked() {
     g.phase = Phase::kOff;
     g.wait_since = 0;
     g.session = nullptr;
+    g.clank = {};
     g.lockstep.reset();
     g.progress.reset();
     g.presence.reset();
@@ -782,6 +806,17 @@ bool sent(bool ok, uint8_t to, uint32_t type, size_t bytes) {
                           to, type, bytes, g.room, static_cast<long long>(g.last_tick));
     return ok;
 }
+bool clank_peer(Session& session, uint8_t member) {
+    const auto address = session.address_of(member);
+    auto& endpoint = session.endpoint();
+    for (const auto peer : endpoint.peers()) {
+        if (endpoint.address(peer) != address) continue;
+        const auto* agreed = endpoint.negotiation(peer);
+        return agreed && agreed->version_of(clank_look::capability) == 1;
+    }
+    return false;
+}
+
 // Probe and offer precede allocation. A link is scoped to the current
 // session and survives repair but never a departure or room recreation.
 bool scoped(uint32_t type) {
@@ -1654,6 +1689,13 @@ void on_event(SessionEvent e) {
     if (g.screens && g.screens->on_event(e)) return;
     switch (e.kind) {
         case SessionEvent::Kind::kMessage:
+            if (e.type == kMsgClankLook) {
+                g.clank.sync_roster(g.session->roster().players);
+                if (e.channel == Channel::kReliable && clank_peer(*g.session, e.member) &&
+                    clank_look::receive(g.clank.looks, e.data, g.session->roster(), g.session->member(), e.member) &&
+                    g.session->is_host()) g.clank.dirty = true;
+                break;
+            }
             if (scoped(e.type)) {
                 if (!g.lockstep || e.data.size() < 8) break;
                 Reader r(e.data.data(), e.data.size());
@@ -1824,6 +1866,7 @@ void on_event(SessionEvent e) {
             }
             break;
         case SessionEvent::Kind::kMemberJoined:
+            g.clank.dirty = true;
             g_fix_offers.erase(e.member);  // (a new machine: only what it offers itself counts)
             g_level_mods.erase(e.member);
             if (tx.barrier.id) {
@@ -1833,6 +1876,9 @@ void on_event(SessionEvent e) {
             if (online::session && online::host && g.free_mode) reliable(e.member, kMsgRules, &online::desired, 1);
             break;
         case SessionEvent::Kind::kMemberLeft:
+            for (size_t i = 0; i < g.clank.owners.size(); ++i)
+                if (g.clank.owners[i] == e.member) g.clank.looks[i].clear();
+            g.clank.dirty = true;
             g_fix_offers.erase(e.member);  // (its number may come back as another machine's, with its own offer or none)
             g_level_mods.erase(e.member);
             g.message = "member " + std::to_string(e.member) + " left (its players now idle)";
@@ -4188,15 +4234,42 @@ void room_merge(unsigned long long game_frame) {
 }
 
 namespace {
+// A guest announces its own slots only. The session host also forwards choices
+// it cannot display locally. Re-send on a join, even in a different Shared room.
+void clank_frame(Session& session) {
+    auto& state = g.clank;
+    const auto& players = session.roster().players;
+    const uint8_t me = session.member();
+    state.sync_roster(players);
+    const auto changes = skins::clank_look_changes();
+    if (!state.dirty && changes == state.choices) return;
+    state.choices = changes;
+    state.dirty = false;
+    for (const auto& p : players)
+        if (p.member == me && p.slot < state.owners.size()) state.looks[p.slot] = skins::clank_look(p.local_index + 1);
+    for (const auto& to : players) {
+        if (to.local_index || to.member == me || (!session.is_host() && to.member != kHostMember) ||
+            !clank_peer(session, to.member)) continue;
+        for (const auto& p : players) {
+            if (p.slot >= state.owners.size() || p.member == to.member || (!session.is_host() && p.member != me)) continue;
+            const auto& look = state.looks[p.slot];
+            const auto msg = clank_look::encode(p.slot, clank_look::valid(look) ? std::string_view(look) : std::string_view{});
+            if (!session.send(to.member, Channel::kReliable, kMsgClankLook, msg.data(), msg.size())) state.dirty = true;
+        }
+    }
+}
+
 // the skins' view of the session (skins.h, rac-engine docs/skins.md S3): whose look each hero wears now. Cosmetic
 void skins_frame() {
-    if (!skins::on()) return;
     if (g.session == nullptr || g.phase == Phase::kOff || g.phase == Phase::kEnded || g.phase == Phase::kFailed) return skins::session_frame(nullptr);
+    clank_frame(*g.session);
+    if (!skins::on()) return;
     // a choice made in the menu during the session: sent again (the engine's session: the host's table, a guest's message)
     static uint32_t s_sent = skins::own_look_changes();
     if (const uint32_t now = skins::own_look_changes(); now != s_sent && g.session->set_local_looks({skins::own_look()})) s_sent = now;
     skins::SessionView v;
     v.seed = g.session->seed();
+    v.clank_looks = g.clank.looks;
     for (const SessionPlayer& p : g.session->roster().players) {
         if (p.slot >= 4) continue;
         v.looks[p.slot] = p.look;

@@ -149,9 +149,14 @@ void on_draw(uint32_t moby, uint32_t chain_begin, uint32_t chain_end, uint32_t r
     m.light_set_b = lbu(moby + 0x39);
     m.light_blend = lbu(moby + 0x3a);
     m.alpha_base = lbu(moby + 0x23);
+    if (!rt && skins::clank_class(m.class_id)) {
+        int owner = skins::hero_of(moby, m.class_id);
+        if (!owner && m.class_id == 419 && lw(OV(0x0015f5c4)) == 2) owner = skins::menu_hero();
+        m.skin_owner = static_cast<uint8_t>(owner);
+    }
     if (rt) {
         m.rt = true;
-        if (m.class_id == 0) m.menu_hero = static_cast<uint8_t>(skins::menu_hero());
+        if (m.class_id == 0 || skins::clank_class(m.class_id)) m.skin_owner = static_cast<uint8_t>(skins::menu_hero());
         for (uint32_t i = 0; i < 6; ++i) m.rt_proj[i] = vec4_at(OV(0x0016ca40) + 16 * i);
         m.rt_w = view_w;
         m.rt_h = view_h;

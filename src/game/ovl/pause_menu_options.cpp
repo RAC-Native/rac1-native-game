@@ -3,6 +3,7 @@
 // Camera (a list of settings, each a byte cycled through its texts), Subtitles and Help Desk
 // (on / off switches), Quit Game.
 #include <game/enhance/options_ui.hpp>
+#include <game/enhance/skins_menu.h>
 #include <host/menu_pointer.h>  // (enhancement: the mouse in the menus)
 #include <game/ovl/frame_stages.h>
 #include <game/enhance/advanced.h>
@@ -321,6 +322,26 @@ static void locked_row(int right, int y, uint32_t name, uint32_t value, uint64_t
     ee_stack_free(16);
 }
 
+// The classic pause list has room for only one string across. Keep the
+// native selection and pointer hit area, with the value below its character.
+// The wider title list can fit two columns, even with a long mod name.
+static void skin_row(int width, int y, uint32_t name, uint32_t value, uint64_t label_colour, uint64_t value_colour) {
+    const bool stacked = skins_preview() != 0;
+    const int available = width - 24;
+    const int left = stacked ? available : available * 3 / 5;
+    const auto draw = [=](uint32_t text, uint64_t colour, bool label) {
+        const int natural = text_width_small(text, -1);
+        const int space = stacked ? available : label ? left - 4 : available - left - 4;
+        if (natural <= 0 || space <= 0) return;
+        const float scale = natural > space ? float(space) / natural : 1.f;
+        const float x = stacked ? (width - natural * scale) * .5f : label ? 12.f : width - 12.f - natural * scale;
+        const int line = stacked ? y + (label ? -11 : 11) : y;
+        text_draw_f(colour, text, -1, effect_tex0(1), OV(0x001c3150), x, line + 8.f * (1.f - scale), scale);
+    };
+    draw(name, label_colour, true);
+    draw(value, value_colour, false);
+}
+
 // orig: 0x0027f0a8
 int32_t menu_settings_draw(uint32_t w) {
     sub_002a0ba8(0x47, 0x2004b);
@@ -345,7 +366,9 @@ int32_t menu_settings_draw(uint32_t w) {
             ++i;
             const int32_t xr = lw(w + 0x20) - 0xc;
             const uint32_t t = e + static_cast<uint32_t>(lbu(lwu(e + 4))) * 4;
-            if (online::locked(lwu(e + 4))) {
+            if (skins_page() && w == lwu(skins_page() + 0x40)) {
+                skin_row(xr + 12, y, sub_00203ad8(lw(e)), sub_00203ad8(lw(t + 8)), c, cv);
+            } else if (online::locked(lwu(e + 4))) {
                 locked_row(xr, y, sub_00203ad8(lw(e)), sub_00203ad8(lw(t + 8)), c, cv);
             } else {
                 text_small(0xc, y, c, sub_00203ad8(lw(e)), -1);

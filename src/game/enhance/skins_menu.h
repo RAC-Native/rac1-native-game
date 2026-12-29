@@ -1,5 +1,5 @@
-// The Skins page of Options (docs/options-ui.md): who wears what (game/render/skins.h). In the main menu's Options one row
-// a player of this machine, 1 to 4; in the pause menu's the row of the player whose menu it is, with Ratchet beside it
+// The Skins page of Options (docs/options-ui.md): who wears what (game/render/skins.h). In the main menu's Options two rows
+// per player. The pause menu shows the current player's pair, with the selected character beside it
 // wearing the choice. A choice is worn at once, saved, and told to a network game. No page without skins, nor with the
 // enhancements off.
 #pragma once
@@ -25,7 +25,7 @@ bool skins_setting_changed(uint32_t byte);
 bool skins_settings_dpad(uint32_t w, uint32_t e, uint32_t pressed);
 // orig: (none) — enhancement: the page's rows as the grid menus draw them
 GraphicsRows skins_rows();
-// orig: (none) — enhancement: the widget with Ratchet, 0 when the page has none (the main menu's: no level, no Ratchet)
+// orig: (none) — enhancement: the widget with Ratchet or Clank, 0 when the page has none (the main menu's: no level, no Ratchet)
 uint32_t skins_preview();
 // orig: (none) — enhancement: a function of that widget called (`fn` its address): true when it is one, `r` its result
 bool skins_widget_call(uint32_t fn, uint32_t w, int32_t& r);
