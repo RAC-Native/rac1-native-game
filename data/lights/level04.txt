@@ -88,3 +88,6 @@ light 259.257 120.554 60.491  1.000 0.224 0.224  1.355 4.647 0.000 1
 light 255.520 121.635 62.970  1.000 0.224 0.224  1.355 4.647 0.000 1
 emissive tie 285 tex 4  2.25 0.00
 emissive tie 285 tex 5  2.26 0.00
+# Eudora: our ambient particles, fireflies and motes (Daino's; Options > Graphics > Ambient Particles).
+particles fireflies 1.52  0.996 0.823 0
+particles motes 0.49  0.479 0.235 0  wind -0.34 -0.16

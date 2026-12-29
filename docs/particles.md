@@ -13,6 +13,7 @@ comes from the disc: the kinds, their looks and where they are are our art choic
 
 | Level | Particles | Notes |
 |---|---|---|
+| Eudora | fireflies, motes | golden fireflies and a few brown motes on a slight wind (Daino's) |
 | Rilgar | rain | a very light rain (Anya-Thoughtmane's experiment, #102 batch 1, after Ratchet & Clank 2016's Rilgar) |
 | Umbris | embers | rising from the lava itself, only near it: the Snagglebeast's lava cave (Anya-Thoughtmane's suggestion; denser and slower since #102 batch 1) |
 | Batalia | rain | slanted by the wind (with its gusts), splashes on the ground; drawn with the game's own rain (`keep`, since #102 batch 1) |

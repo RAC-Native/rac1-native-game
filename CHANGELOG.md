@@ -62,6 +62,8 @@ What changed in each release. Releases are source only: you build the game with 
   yellow or green.
 
 ### Graphics
+- **Eudora's fireflies and motes are back** (Options > Graphics > Ambient Particles): their two lines were lost on 4 November, when the
+  level's light file was replaced with one made before they were added.
 - **Less delay between the pad and the screen with V-Sync on**, above all on a 60 Hz display: the game waits for the display before it reads
   the pad, and keeps one picture waiting to be shown (`RAC1_FRAME_QUEUE=0`: as before).
 - **The Trespasser's message shows the left stick again**: the new sharp letters had the two sticks' pictures the wrong way round.
