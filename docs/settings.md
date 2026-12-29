@@ -281,8 +281,10 @@ rows. Highlight a character to preview it and press left or right to change look
 | Pseudo-Rivet, Toasty, Faded | Ratchet skins by Anya-Thoughtmane |
 | Installed skins | Enabled mods can add skins for either character. Each row lists only that character's skins. |
 
-The modern renderer draws skins. Original graphics, movies and surfaces with different
-textures stay unchanged. See [Clank models and packs](clank-skins.md) for the hashes.
+The modern renderer draws skins with either graphics preset. Choosing a skin
+leaves the Graphics setting alone. The faithful debug renderer, recorded movies
+and surfaces with different textures (including armour) keep their original
+appearance. See [Clank models and packs](clank-skins.md) for the hashes.
 A missing skin falls back to the original. Choices affect drawing only.
 
 Online, players with the same skin see your choice, including changes in pause.

@@ -148,8 +148,7 @@ void slot_replace(uint32_t from, uint32_t to) {
         if (lwu(PAGE + 0x44 + i * 4) == from) sw(PAGE + 0x44 + i * 4, to);
 }
 
-// orig: (none) — enhancement: Ratchet in the panel, as the hero panel's focus in puts him (menu_hero_focus_in) but nearer, without
-// Clank, the weapons and their buffers
+// The two preview models share a panel. Draw only the selected character.
 void preview_in(uint32_t w) {
     // Activate the second row on focus. Unopened pause pages keep their original
     // EE layout, including the zero terminator, on every game frame.
@@ -160,8 +159,8 @@ void preview_in(uint32_t w) {
         sh(clank + 0x34, 0);
         swc1(clank + 0x10, camera_view().position.x + 1.4f);
         swc1(clank + 0x14, camera_view().position.y);
-        swc1(clank + 0x18, camera_view().position.z - 0.3f);
-        swc1(clank + 0x48, PI_F);
+        swc1(clank + 0x18, camera_view().position.z - 0.08f);
+        swc1(clank + 0x48, 0.0f);
         sw(clank + 0x74, OVF(0x002827a8));
         moby_update_transform(clank);
     }
@@ -198,6 +197,8 @@ uint32_t skins_page_install(uint32_t parent, bool front) {
     for (int i = 0; i < capacity; ++i) {
         const int offset = i < PLAYERS ? i : i - PLAYERS + I_EXTRA_NAME - I_NAME;
         const uint32_t row = ROWS + static_cast<uint32_t>(i) * 0x18, value = static_cast<uint32_t>(TEXT_FIRST + I_VALUE + offset);
+        // The pause preview names row 1 on focus, before either menu reads
+        // the list. Keep the old terminator until then for the gameplay RAM trace.
         const bool shown = front || i == 0;
         sw(row, shown ? static_cast<uint32_t>(TEXT_FIRST + I_NAME + offset) : 0u);
         sw(row + 4, STEPS + static_cast<uint32_t>(i));

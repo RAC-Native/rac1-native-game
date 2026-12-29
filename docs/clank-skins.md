@@ -81,7 +81,7 @@ a key to leave that surface alone. Export WebP images as PNG before use.
 Keep any textures containing game artwork local.
 
 Enable the mod under Options > Mods, restart the game, and open Options >
-Skins with modern graphics. Pick a Clank row, then press left or right.
+Skins with the default renderer. Pick a Clank row, then press left or right.
 The pause menu shows the current player's two choices. Check the `[mods]`
 and `[skins]` lines in the [log](mods.md#before-you-start) if a choice is
 missing. Use lowercase `clank` for Clank and `hero` for Ratchet. Choose a
@@ -104,3 +104,8 @@ doesn't have the skin. A guest accepts remote choices only from the host.
 A peer without the same Clank skin and stamp draws the original. Shared rooms
 map the session slots to their current heroes as they do for Ratchet. A 0.9.x
 host cannot relay Clank choices. Each new client still sees its own choice.
+
+The existing session check for active mods still applies. Both machines need
+the same enabled mod folders and versions in the same order. Their skin
+files can differ. To test fallback, keep the same mod enabled and omit a
+skin subfolder on one machine.
