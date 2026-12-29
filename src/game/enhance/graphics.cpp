@@ -42,6 +42,7 @@
 #include <game/enhance/mods_menu.h>
 #include <game/enhance/skins_menu.h>
 #include <game/enhance/update_notice.h>
+#include <game/enhance/voice_language.h>  // (pages_language)
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
@@ -1161,7 +1162,7 @@ void changed() {
 
 // The small font's accent codes follow the disc's order (movie_subtitles.cpp).
 const char* const* texts() {
-    switch (lwu(0x0015ed88)) {
+    switch (pages_language()) {
         case 2: return TEXTS[4];
         case 3: return TEXTS[1];
         case 4: return TEXTS[2];
@@ -1642,7 +1643,7 @@ uint32_t graphics_display_page() { return DPAGE; }
 // Use the same help for the original widgets and the HD presentation, including
 // the explanation for a choice that is currently unavailable.
 static std::string graphics_label(int32_t key) {
-    const auto lang = std::min(lwu(0x0015ed88), 5u);
+    const auto lang = std::min(pages_language(), 5u);
     if (key == T_GRID_MENUS || key == H_GRID_MENUS) return GRID_TEXTS[lang][key == H_GRID_MENUS];
     if (key == H_FUR && !fur::available()) return FUR_NOT_HERE[lang];
     if (key == T_FUR || key == H_FUR) return FUR_TEXTS[lang][key == H_FUR];

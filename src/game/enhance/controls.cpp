@@ -20,6 +20,7 @@
 #include <game/enhance/controls.h>
 
 #include <game/enhance/advanced.h>
+#include <game/enhance/voice_language.h>  // (pages_language)
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
@@ -233,7 +234,7 @@ int& device_shown() {
 
 // orig: (none) — enhancement: the language's texts
 const char* const* texts() {
-    switch (lwu(0x0015ed88)) {
+    switch (pages_language()) {
         case 2: return TEXTS[4];
         case 3: return TEXTS[1];
         case 4: return TEXTS[2];

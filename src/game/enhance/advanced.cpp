@@ -37,6 +37,7 @@
 #include <game/enhance/vibration.h>
 
 #include <game/ovl/player_parts.h>
+#include <game/enhance/voice_language.h>  // (pages_language)
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 
@@ -578,7 +579,7 @@ std::string options_ui::value(int id) {
     for (const Row& row : SETTINGS_ROWS) {
         if (row.id != id) continue;
         int k = lbu(row.byte);
-        if (k < 4 && row.values[k] >= 0) return TEXTS[std::min(lwu(0x0015ed88), 5u)][row.values[k]];
+        if (k < 4 && row.values[k] >= 0) return TEXTS[std::min(pages_language(), 5u)][row.values[k]];
     }
     return {};
 }
@@ -838,7 +839,7 @@ uint32_t advanced_text(int32_t id) {
     if (const uint32_t s = level_slots_text(id)) return s;
     if (const uint32_t s = quick_rings_text(id)) return s;
     if (id < TEXT_FIRST || id >= TEXT_FIRST + T_COUNT) return 0;
-    uint32_t lang = lwu(0x0015ed88);
+    uint32_t lang = pages_language();
     if (lang >= 6) lang = 0;
     return STRINGS + (lang * T_COUNT + static_cast<uint32_t>(id - TEXT_FIRST)) * STRING_SIZE;
 }

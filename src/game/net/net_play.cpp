@@ -569,16 +569,20 @@ struct OwnTextsTest {
     OwnTextsTest() {
         if (const char* v = std::getenv("RAC1_TEST_OWN_LANGUAGE"); v != nullptr && *v != 0) {
             g_lang_own = std::atoi(v);
+            pages_language_own(g_lang_own);
             g_text_shown_hook = own_text;
             g_texts_loaded_hook = own_texts_loaded;
         }
     }
 } g_own_texts_test;
 
-void lang_start() {
+// (the texts of our own pages are written in the game's 32 MB at each lookup: this machine's own words where the desync
+// hash is the simulation's alone; with one hero for everybody it covers all of the memory, and they stay the session's)
+void lang_start(NetDriver driver) {
     if (g_lang_own >= 0) return;
     g_lang_own = lw(0x0015ed88);
     voice_session_own(g_lang_own);
+    pages_language_own(driver == NetDriver::kHeroes || driver == NetDriver::kFree ? g_lang_own : -1);
     own_texts_from_table();
     g_text_shown_hook = own_text;
     g_texts_loaded_hook = own_texts_loaded;
@@ -598,6 +602,7 @@ void lang_end() {
         sw(0x0015ed88, static_cast<uint32_t>(g_lang_own));
     }
     voice_session_own(-1);
+    pages_language_own(-1);
     g_text_shown_hook = nullptr;
     g_texts_loaded_hook = nullptr;
     {
@@ -3299,7 +3304,7 @@ void net_play_start(Session& session, NetDriver driver, bool drop_in, bool indep
     keepalive_start();
     std::lock_guard<std::mutex> lock(g.mutex);
     reset_locked();
-    lang_start();
+    lang_start(driver);
     g_guest_over = false;  // (joined again: not over)
     g.session = &session;
     if (session.is_host() && driver != NetDriver::kFree) links.lease = next_lease();
