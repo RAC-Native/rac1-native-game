@@ -129,6 +129,9 @@ void pose(uint32_t a0, uint32_t a1) {
     // extra slots survive, as do the values written through them. In particular
     // the second key tests the OLD +0x1c before replacing the work scale.
     const uint32_t last = SPR + un * 0x40;
+    // Only the records of this skeleton are pose_joints'. A joint elsewhere is written as the original does: past the skeleton, or
+    // at address 0, which an override not yet given its joint names (two heroes on level 10).
+    const auto posed = [&](uint32_t j) { return j - SPR < un * 0x40; };
     uint32_t scale = a1, move = a1 + 4, own = a1 + 0xc;
     const auto record = [&](uint32_t first, uint32_t moves, uint32_t count, bool second) {
         for (uint32_t p = first; p != moves; p += 8) {
@@ -157,7 +160,7 @@ void pose(uint32_t a0, uint32_t a1) {
                 move = r + 0x3c;
                 sw(move, 0);
             }
-            if (r >= last) {
+            if (!posed(r)) {
                 const uint32_t dst = r + (second ? 0x30 : 0x20);
                 const uint32_t keep = lwu(dst + 0xc);
                 unpack_s16(v[8], ld(p));
@@ -198,7 +201,7 @@ void pose(uint32_t a0, uint32_t a1) {
         do {
             const uint32_t j = lwu(r + 0x2c);
             r += 0x30;
-            if (j < last) continue;
+            if (posed(j)) continue;
             v[13] = lqc2(r - 0x30);
             v[14] = lqc2(r - 0x20);
             v[15] = lqc2(r - 0x10);
@@ -228,7 +231,7 @@ void pose(uint32_t a0, uint32_t a1) {
         const uint32_t r = t8;
         const uint32_t j = lwu(r + 4);
         t8 = lwu(r + 8);
-        if (j < last) continue;
+        if (posed(j)) continue;
         const uint32_t mode = lbu(r + 3);
         v[8] = lqc2(j);
         v[10] = lqc2(j + 0x10);
