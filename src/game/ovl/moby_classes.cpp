@@ -1,7 +1,10 @@
 // Ported overlay code: the update functions of the moby classes (moby +0x74, called by the
 // update pass 0x264848 through ovl_call_moby_fn) and their helpers.
-#include <game/enhance/session_fix.h>
+#include <rac/math/motion.h>
+#include <rac/math/trig.h>
 #include <game/ovl/moby_fields.h>
+#include <rac/logic/crate.h>
+#include <game/enhance/session_fix.h>
 #include <game/hero/hero.h>
 #include <game/hero/hero_state.h>
 #include <game/hero/inventory.h>
@@ -20,6 +23,7 @@
 #include <game/ovl/enemy_749.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/player_parts.h>
+#include <game/ovl/shared_mobys.h>
 #include <game/lib/libc.h>
 #include <game/port_stubs.h>
 #include <game/level/level_data.h>
@@ -277,11 +281,7 @@ void moby_1413_update(uint32_t m) {
 // reaches 0, 0 before.
 // orig: 0x001fefc8
 int32_t countdown_u8(uint32_t p) {
-    const uint32_t v = lbu(p);
-    if (v == 0) return 1;
-    const int32_t n = static_cast<int32_t>(v < 1u ? 1u : v) - 1;
-    sb(p, static_cast<uint32_t>(n));
-    return n > 0 ? 0 : 2;
+    return math::timer_tick(ee_ref<uint8_t>(p));
 }
 
 // Whether a point (w: its weight) of radius r is on screen (VU0): its view-space position by the
@@ -327,27 +327,7 @@ int64_t point_on_screen(uint32_t pt, float r) { return point_on_screen_v(V(pt), 
 // (0, 1) none. 0 when `out` holds one, -1 at the end (or for a group past 0x15fff4).
 // orig: 0x002591d0
 int32_t group_first_r(uint32_t& out, int32_t group, int32_t a, int32_t b) {
-    if (group < 0 || lw(OV(0x0015fff4)) < group) {
-        out = 0;
-        return -1;
-    }
-    out = 0;
-    sw(OV(0x00160114), 0);
-    const uint32_t list = lwu(OV(0x001ab840) + static_cast<uint32_t>(group) * 4);
-    sw(OV(0x0016010c), list);
-    if (list == 0) return -1;
-    const uint32_t id = lhu(list) & 0x7fffu;
-    sh(OV(0x00160110), id);
-    const uint32_t m = lwu(OV(0x0015ffd8)) + (id << 8);
-    sw(OV(0x00160114), m);
-    out = m;
-    const bool dead = static_cast<int8_t>(lbu(m + 0x20)) < 0;
-    if (a != 0) {
-        if (b == 0 || dead) return 0;
-    } else if (b == 0 && !dead) {
-        return 0;
-    }
-    return group_next_r(out, lwu(OV(0x00160114)), a, b);
+    return SharedMobys::group_first(out, group, a, b);
 }
 // orig: 0x002591d0 (EE-address form)
 int32_t group_first(uint32_t out, int32_t group, int32_t a, int32_t b) {
@@ -361,49 +341,7 @@ int32_t group_first(uint32_t out, int32_t group, int32_t a, int32_t b) {
 // group's list and goes on past it.
 // orig: 0x002592b8
 int32_t group_next_r(uint32_t& out, uint32_t cur, int32_t a, int32_t b) {
-    out = 0;
-    uint32_t e;
-    if (cur == lwu(OV(0x00160114))) {
-        e = lwu(OV(0x0016010c));
-        if (lh(e) < 0) return -1;
-    } else {
-        if (lw(OV(0x0015fff4)) < static_cast<int32_t>(lbu(cur + 0x21))) return -1;
-        sw(OV(0x00160114), 0);
-        const uint32_t list = lwu(OV(0x001ab840) + lbu(cur + 0x21) * 4);
-        sw(OV(0x0016010c), list);
-        if (list == 0) return -1;
-        sw(OV(0x0016010c), list - 2);
-        for (;;) {
-            const uint32_t q = lwu(OV(0x0016010c));
-            e = q + 2;
-            sw(OV(0x0016010c), e);
-            const uint32_t id = lhu(q + 2) & 0x7fffu;
-            sh(OV(0x00160110), id);
-            const uint32_t m = lwu(OV(0x0015ffd8)) + (id << 8);
-            sw(OV(0x00160114), m);
-            if (lh(q + 2) < 0) return -1;
-            if (cur == m) break;
-        }
-    }
-    for (;;) {
-        sw(OV(0x0016010c), e + 2);
-        const uint32_t id = lhu(e + 2) & 0x7fffu;
-        sh(OV(0x00160110), id);
-        const uint32_t m = lwu(OV(0x0015ffd8)) + (id << 8);
-        sw(OV(0x00160114), m);
-        out = m;
-        const bool dead = static_cast<int8_t>(lbu(m + 0x20)) < 0;
-        if (a != 0) {
-            if (b == 0 || dead) return 0;
-        } else if (b == 0 && !dead) {
-            return 0;
-        }
-        e = lwu(OV(0x0016010c));
-        if (lh(e) < 0) {
-            out = 0;
-            return -1;
-        }
-    }
+    return SharedMobys::group_next(out, cur, a, b);
 }
 // orig: 0x002592b8 (EE-address form)
 int32_t group_next(uint32_t out, uint32_t cur, int32_t a, int32_t b) {
@@ -1415,6 +1353,97 @@ void crate_stack_update(uint32_t m) {
     }
 }
 
+namespace {
+// Veldin 2cf218 / 2cfcb8. The pose key and paths may be in native storage.
+struct CrateGame : moby::ObjectFields {
+    static constexpr moby::Field<uint32_t> vars{0x78};
+    static constexpr moby::Field<int16_t> kind{0xa6};
+    static constexpr uint32_t kAngles = 0x40, kLinks = 0xa0, kSlots = 0x0014ee90, kQuarterTurn = 0x3fc90fdb;
+    static constexpr moby::Field<uint8_t> hit_index{0xa4};
+    static constexpr uint32_t kCollision = 0x94;
+    static int frames(int n) { return frame_scale_i(n); }
+    static constexpr bool kRestackOnReturn = true;
+    static constexpr uint16_t kFloorFlags = 0x1000;
+    static constexpr moby::Field<uint8_t> class_index{0x22}, unknown_0x72{0x72};
+    static constexpr moby::Field<uint32_t> class_ptr{0x24}, last_frame{0xfc};
+    static constexpr moby::Field<uint16_t> top_flags{0x3e};
+    static constexpr bool kCarryUnknown2c = true;
+    static uint16_t pose_count(uint32_t m) { return moby_pose_count(m); }
+    static bool has_slot(int k) { return k == 501; }
+    static uint32_t at(uint32_t ref) {
+        if (ref != kSlots) return ovl_xlate_data(ref);
+        if (!session_fix(SessionFix::kCrateSettle)) return 0x0015ee90u;
+        return kSlots;
+    }
+    struct Path {
+        uint32_t ea;
+        int32_t count() const { return lvd::path_n(ea); }
+        uint32_t word(int i) const { return lvd::path_u32(ea + i * 16 + 0x1c); }
+        void set_word(int i, uint32_t x) const { lvd::set_path_word(ea + i * 16 + 0x1c, x); }
+    };
+    static Path path(int32_t index) { return {lvd::path(index)}; }
+    struct Calls;
+};
+static_assert(CrateGame::kSize == 0x100 && CrateGame::vars.offset == 0x78 && CrateGame::kind.offset == 0xa6);
+using Box = moby::Moby<CrateGame>;
+
+struct CrateGame::Calls {
+    bool countdown(uint32_t addr) { return countdown_u8(addr) != 0; }
+    uint8_t short_fuse() { return static_cast<uint8_t>(float_to_int(frame_scale_f(rand_range_f(5.0f, 15.0f)))); }
+    void beep(Box m) { moby_sound_start(1, 0x20, m.address()); }
+    int hero_substate() { return hero_view().substate; }
+    void blow_up(Box m) {
+        crate_shatter(m.address(), 1, 0);
+        crate_break_drops(m.address());
+    }
+    uint32_t respawn_first(Box m) { return first(0, m.group()); }
+    uint32_t respawn_next(uint32_t a) { return next(0, a); }
+    float distance_xy(Box a, Box b) { return vec2_distance(V(a.position()), V(b.position())); }
+    float floor(Box m) { return floor_probe(0.5f, m.position(), 0); }
+    void begin_settle(Box) {}
+    void stack_cursor(uint32_t) {}
+    int rand_mod(int n) { return rac1::rand_mod(n); }
+    float angle_add(float a, float b) { return rac1::angle_add(a, b); }
+    void retire(Box m) { moby_retire(m.address()); }
+    bool is_crate(uint32_t a, logic::CrateCheck) { return moby_in_range_class_500(a) != 0; }
+    bool platform_data(uint32_t a) { return moby_pvar_word2(a) != 0; }
+    uint32_t hit() { return coll_hit_moby(); }
+    float hit_z() { return coll_hit_point().z; }
+    bool ray_down(Box m, float dz, bool) {
+        Vec4 from = V(m.position()), to = from;
+        from.z += dz;
+        to.z = 0.1f;
+        return segment_collide_v(from, to, 2, 0, nullptr) != 0;
+    }
+    void attach(Box m, uint32_t target, uint32_t pos, uint32_t angles, bool) {
+        sub_00260668(0, target, m.position(), m.angles(), pos, angles);
+    }
+    void add_up(Box m, Box below) { vec3_add(V(m.position()), V(m.position()), V(below.up())); }
+    void distance(Box a, Box b) { vec3_distance(V(a.position()), V(b.position())); }
+    void invalid_link() { debug_trap(); }
+    uint32_t first(int, int group) {
+        uint32_t cursor = 0;
+        group_first_r(cursor, group, 0, 0);
+        return cursor;
+    }
+    uint32_t next(int, uint32_t a) {
+        uint32_t cursor = 0;
+        group_next_r(cursor, a, 0, 0);
+        return cursor;
+    }
+};
+
+struct LocalCrate final : logic::CrateBehaviour<CrateGame> {
+    void update(Object box, Calls& calls) const override;
+};
+}  // namespace
+
+// orig: 0x002cfcb8
+void crate_settle(uint32_t m) {
+    CrateGame::Calls calls;
+    logic::Crate<CrateGame>::crate_settle(Box(m), calls);
+}
+
 // The crate classes' update (0x1f4..0x1ff). Each frame: drop dead stack links, the "nothing on
 // top" flag, the stack fall, the hit entry (a hit of type 0x1000000 only "kills" it) and, for
 // the 0x1fb..0x1fd crates, the hit reaction. Then by state:
@@ -1431,181 +1460,145 @@ void crate_stack_update(uint32_t m) {
 //    (stacked) or on the floor; on level 0x12 only when few weapons are short of ammo.
 // orig: 0x002cf218
 void crate_update(uint32_t m) {
-    const uint32_t pv = lwu(m + 0x78);
-    if (lw(pv + 0xa0) != 0 && moby_in_range_class_500(lwu(pv + 0xa0)) == 0) sw(pv + 0xa0, 0);
-    if (lw(pv + 0xa4) != 0 && moby_in_range_class_500(lwu(pv + 0xa4)) == 0) sw(pv + 0xa4, 0);
+    static const LocalCrate behaviour;
+    CrateGame::Calls calls;
+    behaviour.update(Box(m), calls);
+}
+
+void LocalCrate::update(Object box, Calls& calls) const {
+    const uint32_t m = box.address();
+    const auto p = logic::Crate<CrateGame>::vars(box);
+    const uint32_t pv = p.address();
+    validate_links(box, calls);
     const uint32_t hs = pv + 0x20;
-    sw(pv + 0xfc, lwu(OV(0x0015f5cc)));
-    if (lw(pv + 0xa0) == 0) {
-        sh(hs + 0x1e, lhu(hs + 0x1e) | 1u);
-    } else {
-        sh(hs + 0x1e, lhu(hs + 0x1e) & 0xfffeu);
-    }
-    if (lw(pv + 0xb4) != lw(OV(0x0015f5cc)) && lbu(m + 0x20) != 0 && (lwu(pv + 0xac) & 0xcu) != 0) crate_stack_update(m);
+    CrateGame::last_frame.at(pv) = lwu(OV(0x0015f5cc));
+    auto flags = CrateGame::top_flags.at(pv);
+    flags = p.above() ? flags & 0xfffeu : flags | 1u;
+    if (p.stack_frame() != lwu(OV(0x0015f5cc)) && box.state() && (p.flags() & 12)) crate_stack_update(m);
     uint32_t hit = sub_0025a420(m, 0x01830000u, 0);
     bool killed = false;
-    if (hit != 0 && lwu(hit + 0x24) == 0x01000000u) {
+    if (hit != 0 && Hit{hit}.kind() == 0x01000000u) {
         hit = 0;
         killed = true;
     }
     int32_t hstate = 0, weapon = 0;
     float dmg = 0.0f;
-    if (static_cast<uint32_t>(lhu(m + 0xa6)) - 0x1fbu < 3u) moby_hit_react_r(m, hit, hs, 0, hstate, &dmg, &weapon, 4);
+    if (static_cast<uint32_t>(box.kind()) - 0x1fbu < 3u) moby_hit_react_r(m, hit, hs, 0, hstate, &dmg, &weapon, 4);
     const uint32_t level = lwu(0x0015ed84);
-    switch (lbu(m + 0x20)) {
+    if (timed_state(box, hit, calls)) {
+        box.hit_index() = 0xff;
+        return;
+    }
+    switch (box.state()) {
     case 0: {
         vec_clear(V(pv + 0x40));
-        if (level == 0x12 && lh(m + 0xa6) == 0x1ff && lbu(pv + 0xc8) != 0) {
-            sb(m + 0x20, 6);
-            sw(m + 0x94, 0);
-            sh(m + 0x34, (lhu(m + 0x34) | 0x41u) & 0xefffu);
+        if (level == 0x12 && box.kind() == 0x1ff && p.respawn() != 0) {
+            box.state() = 6;
+            box.collision() = 0;
+            box.flags() = (box.flags() | 0x41u) & 0xefffu;
         } else {
-            sb(m + 0x20, 1);
+            box.state() = 1;
         }
-        sw(pv + 0xa8, 0);
-        if ((lwu(pv + 0xac) & 1u) == 0) crate_settle(m);
-        sw(pv + 0xac, lwu(pv + 0xac) | 0x14u);
-        if (lh(m + 0xa6) == 0x1ff) {
-            sh(pv + 0xc6, 100);
-        } else if (lh(m + 0xa6) == 0x1f5) {
+        p.unknown_08() = 0;
+        settle_if_needed(box, calls);
+        p.flags() = p.flags() | 0x14u;
+        if (box.kind() == 0x1ff) {
+            p.unknown_26() = 100;
+        } else if (box.kind() == 0x1f5) {
             crate_spawn_companion(m);
         }
         break;
     }
     case 1: {
-        if (lh(m + 0xa6) == 0x1f9) {
+        if (box.kind() == 0x1f9) {
             if (hero_view().word_240.as<uint32_t>() == m || hero_view().word_23c.as<uint32_t>() == m || (hero_view().word_2fc.as<uint32_t>() == m && hero_view().half_30e == 0) || hero_view().word_4f8.as<uint32_t>() == m || killed) {
-                sb(m + 0xbc, 0);
-                sb(m + 0x20, 5);
+                box.timer() = 0;
+                box.state() = 5;
                 break;
             }
         }
         if (hit == 0) break;
-        if (!(0.0f < lwc1(hit + 0x2c))) break;
+        if (!(0.0f < Hit{hit}.damage())) break;
         bool breaks = true;
-        if (lh(m + 0xa6) == 0x1f6 && (lwu(hit + 0x24) & 0x20000u) == 0) breaks = false;
-        if (lh(m + 0xa6) == 0x1f9) {
-            sb(m + 0x20, 5);
-            uint32_t t = 1;
-            if ((lwu(hit + 0x24) & 0x20000u) == 0) t = static_cast<uint32_t>(float_to_int(frame_scale_f(rand_range_f(5.0f, 15.0f))));
-            sb(m + 0xbc, t);
-            sd(pv + 0xb8, ld(m + 0x38));
+        if (box.kind() == 0x1f6 && (Hit{hit}.kind() & 0x20000u) == 0) breaks = false;
+        if (box.kind() == 0x1f9) {
+            arm(box, Hit{hit}, calls);
             breaks = false;
         }
-        if (static_cast<uint32_t>(lhu(m + 0xa6)) - 0x1fbu < 3u) {
-            if ((lwu(hit + 0x24) & 0x20000u) != 0) sh(m + 0xa6, 0x1fe);
-            if (hstate == 3) sh(m + 0xa6, 0x1fe);
-            if ((lwu(hit + 0x24) & 0x500000u) != 0 || weapon == 0xb4) {
-                int32_t c = lh(m + 0xa6) + 1;
+        if (static_cast<uint32_t>(box.kind()) - 0x1fbu < 3u) {
+            if ((Hit{hit}.kind() & 0x20000u) != 0) box.kind() = 0x1fe;
+            if (hstate == 3) box.kind() = 0x1fe;
+            if ((Hit{hit}.kind() & 0x500000u) != 0 || weapon == 0xb4) {
+                int32_t c = box.kind() + 1;
                 if (!(c < 0x1ff)) c = 0x1fe;
-                sh(m + 0xa6, static_cast<uint32_t>(c));
+                box.kind() = static_cast<uint32_t>(c);
             }
-            if (lh(m + 0xa6) != 0x1fe) {
-                const uint32_t c = lhu(m + 0xa6) + 1u;
-                sh(m + 0xa6, c);
+            if (box.kind() != 0x1fe) {
+                const uint32_t c = box.kind() + 1u;
+                box.kind() = c;
                 const uint32_t idx = lbu(OV(0x00197bc0) + static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(c))));
-                sb(m + 0x22, idx);
-                sw(m + 0x24, lwu(OV(0x00197300) + idx * 4));
+                CrateGame::class_index.at(m) = idx;
+                CrateGame::class_ptr.at(m) = lwu(OV(0x00197300) + idx * 4);
                 sub_0024ebc0(m);
-                sb(m + 0x72, lbu(lwu(m + 0x24) + 0xe));
-                sb(m + 0x20, 2);
-                sb(m + 0xbc, static_cast<uint32_t>(frame_scale_i(0xf)));
+                CrateGame::unknown_0x72.at(m) = lbu(box.class_record() + 0xe);
+                box.state() = 2;
+                box.timer() = static_cast<uint32_t>(frame_scale_i(0xf));
                 breaks = false;
             }
         }
         if (!breaks) break;
-        crate_shatter(m, lh(m + 0xa6) == 0x1f9 ? 1u : 0u, hit);
-        if (lbu(pv + 0xc8) != 0 && hit != 0 && lw(hit + 0x20) != 0 && (lh(lwu(hit + 0x20) + 0xa6) == 0x2cd || lh(lwu(hit + 0x20) + 0xa6) == 0x22c)) {
-            const uint32_t keep = lhu(m + 0xb4);
-            sh(m + 0xb4, 0);
+        crate_shatter(m, box.kind() == 0x1f9 ? 1u : 0u, hit);
+        if (p.respawn() != 0 && hit != 0 && Hit{hit}.source().address() != 0 && (Hit{hit}.source().kind() == 0x2cd || Hit{hit}.source().kind() == 0x22c)) {
+            const int16_t keep = box.count();
+            box.count() = 0;
             crate_break_drops(m);
-            sh(m + 0xb4, keep);
+            box.count() = keep;
             break;
         }
         crate_break_drops(m);
         break;
     }
-    case 2: {
-        const uint32_t t = (lbu(m + 0xbc) - 1u) & 0xffu;
-        sb(m + 0xbc, t);
-        if (t == 0xff) {
-            sb(m + 0xa4, 0xff);
-            sb(m + 0x20, 1);
-        }
-        break;
-    }
     case 3: {
-        if (lh(m + 0xa6) == 0x1f9 && !(frame_scale_i(0x14) < static_cast<int32_t>(lbu(pv + 0xca)))) {
+        if (box.kind() == 0x1f9 && !(frame_scale_i(0x14) < static_cast<int32_t>(p.blast_age()))) {
             // the hit record: zero vector, the crate, the kind, (+0x18: an unset stack word in
             // the original), 2.0, 0
             uint32_t rec[9] = {0, 0, 0, 0, m, 1, 0, f2u(2.0f), 0};
             Vec4 at;
-            vec3_set_length(at, V(m + 0xe0), 0.5f);
-            vec3_add(at, at, V(m + 0x10));
-            const float r = fpu_div(int_to_float(lbu(pv + 0xca)), frame_scale_f(20.0f));
+            vec3_set_length(at, V(box.up()), 0.5f);
+            vec3_add(at, at, V(box.position()));
+            const float r = fpu_div(int_to_float(p.blast_age()), frame_scale_f(20.0f));
             mobys_in_sphere_v(at, r + r, 0x10, m, rec);
             rec[5] = 0x30000;
             mobys_in_sphere_v(at, r * 3.0f, 0x10, hero_view().moby, rec);
-            sb(pv + 0xca, lbu(pv + 0xca) + 1u);
+            p.blast_age() = p.blast_age() + 1u;
             break;
         }
-        if (lbu(pv + 0xc8) == 0) {
+        if (p.respawn() == 0) {
             moby_retire(m);
             return;
         }
-        sw(m + 0x94, 0);
-        sh(m + 0x34, (lhu(m + 0x34) | 1u) & 0xefffu);
-        sb(m + 0x31, 0);
-        if (!(lh(m + 0xb4) < 2)) sh(m + 0xb4, 1);
-        sb(m + 0x20, 6);
-        sb(pv + 0xc9, static_cast<uint32_t>(level == 0x12 ? rand_range(300, 0x2d0) : rand_range(0x1e, 0x3c)));
-        break;
-    }
-    case 4:
-        if (countdown_u8(m + 0xbc) != 0) {
-            sb(m + 0x20, 1);
-            sh(m + 0x34, lhu(m + 0x34) & 0xfffeu);
-        }
-        break;
-    case 5: {
-        if (lbu(m + 0xbc) == 0) {
-            const int32_t s = frame_scale_i(0x3c);
-            sb(m + 0xbc, static_cast<uint32_t>(s * 3 - 1));
-            sd(pv + 0xb8, ld(m + 0x38));
-        } else {
-            const int32_t t = lbu(m + 0xbc);
-            if (frame_scale_i(0xf) < t && hit != 0) sb(m + 0xbc, static_cast<uint32_t>(float_to_int(frame_scale_f(rand_range_f(5.0f, 15.0f)))));
-        }
-        int32_t ph = static_cast<int32_t>(lbu(m + 0xbc)) % frame_scale_i(0x3c);
-        if (ph == frame_scale_i(0x3c) - 3 || static_cast<int32_t>(lbu(m + 0xbc)) == frame_scale_i(0xd)) moby_sound_start(1, 0x20, m);
-        ph = static_cast<int32_t>(lbu(m + 0xbc)) % frame_scale_i(0x3c);
-        if (frame_scale_i(0x28) < ph || static_cast<int32_t>(lbu(m + 0xbc)) < frame_scale_i(0xf)) {
-            moby_set_color_hi(m, 0xc8, 0x40, 0x40);
-        } else {
-            sd(m + 0x38, ld(pv + 0xb8));
-        }
-        if (lbu(m + 0xbc) == 1 || hero_view().substate == 0x16) {
-            sd(m + 0x38, ld(pv + 0xb8));
-            crate_shatter(m, 1, 0);
-            crate_break_drops(m);
-        }
-        sb(m + 0xbc, lbu(m + 0xbc) - 1u);
+        box.collision() = 0;
+        box.flags() = (box.flags() | 1u) & 0xefffu;
+        box.draw() = 0;
+        if (!(box.count() < 2)) box.count() = 1;
+        box.state() = 6;
+        p.delay() = static_cast<uint32_t>(level == 0x12 ? rand_range(300, 0x2d0) : rand_range(0x1e, 0x3c));
         break;
     }
     case 6: {
-        Vec4 top = V(m + 0x10);
+        Vec4 top = V(box.position());
         top.z = top.z + 0.5f;
         top.w = 1.0f;
-        if (point_on_screen_v(top, static_cast<float>(lh(m + 0x32))) != -1) break;
-        if (countdown_u8(pv + 0xc9) == 0) break;
-        auto show = [m] {
-            sb(m + 0x31, 1);
-            sb(m + 0x20, 1);
-            sh(m + 0x34, lhu(m + 0x34) & 0xfffeu);
-            sh(m + 0x34, lhu(m + 0x34) | 0x1000u);
-            sw(m + 0x94, lwu(lwu(m + 0x24) + 0x10));
+        if (point_on_screen_v(top, static_cast<float>(box.radius())) != -1) break;
+        if (countdown_u8(p.delay_address()) == 0) break;
+        auto show = [box] {
+            box.draw() = 1;
+            box.state() = 1;
+            box.flags() = box.flags() & 0xfffeu;
+            box.flags() = box.flags() | 0x1000u;
+            box.collision() = box.class_collision();
         };
-        if (lbu(m + 0x21) == 0xff) {
+        if (box.group() == 0xff) {
             show();
             break;
         }
@@ -1622,36 +1615,13 @@ void crate_update(uint32_t m) {
             if (own < 3 && low != own) go = false;
         }
         if (!go) break;
-        uint32_t c = 0;
-        group_first_r(c, lbu(m + 0x21), 0, 0);
-        while (c != 0) {
-            if (m != c && !(0.1f < vec2_distance(V(m + 0x10), V(c + 0x10))) && lbu(c + 0x20) == 1 && lw(lwu(c + 0x78) + 0xa0) == 0) {
-                V(m + 0x10) = V(c + 0x10);
-                swc1(m + 0x18, lwc1(m + 0x18) + 1.0f);
-                sw(lwu(c + 0x78) + 0xa0, m);
-                sw(pv + 0xa0, 0);
-                sw(pv + 0xa4, c);
-                show();
-                sw(pv + 0xac, lwu(pv + 0xac) | 4u);
-                break;
-            }
-            group_next_r(c, c, 0, 0);
-        }
-        if (lbu(m + 0x20) == 1) break;
-        swc1(m + 0x18, floor_probe(0.5f, m + 0x10, 0));
-        sb(m + 0x20, 1);
-        sw(pv + 0xa4, 0);
-        sw(pv + 0xa0, 0);
-        sb(m + 0x31, 1);
-        sh(m + 0x34, lhu(m + 0x34) & 0xfffeu);
-        sh(m + 0x34, lhu(m + 0x34) | 0x1000u);
-        sw(m + 0x94, lwu(lwu(m + 0x24) + 0x10));
+        respawn_stack(box, calls);
         break;
     }
     default:
         break;
     }
-    sb(m + 0xa4, 0xff);
+    box.hit_index() = 0xff;
 }
 
 // A bolt is picked up: its value (class 0xe 5, 0xf 20, 0x10 50, else 1) added to the source's
@@ -2745,36 +2715,7 @@ void yaw_turn_damped(uint32_t m, uint32_t vel, float target, float accel, float 
 // way is braked first. Returns the spin, or the error left when it lands on the target.
 // orig: 0x0025be00
 float yaw_seek(uint32_t ang, uint32_t vel, float target, float accel, float decel, float vmax) {
-    const float err = angle_sub(target, lwc1(ang));
-    const float v = lwc1(vel);
-    if (!(0.0f <= v * err) || err == 0.0f) {
-        turn_towards(vel, 0, 0.0f, decel);
-        swc1(ang, angle_add(lwc1(vel), lwc1(ang)));
-        return lwc1(vel);
-    }
-    const float stop = fpu_div(v * v, decel) * 0.5f;
-    if (abs_f(err) < stop) {
-        const float run = abs_f(err) + abs_f(lwc1(vel));
-        if (stop < run) {
-            approach_f(vel, 0.0f, decel);
-        } else {
-            approach_f(vel, 0.0f, decel * u2f(0x3f8ccccdu));
-        }
-    } else {
-        float top = sqrt_f((decel + decel) * err);
-        if (vmax < top) top = vmax;
-        if (err < 0.0f) {
-            turn_towards(vel, 0, -top, accel);
-        } else {
-            turn_towards(vel, 0, top, accel);
-        }
-    }
-    if (abs_f(lwc1(vel)) < abs_f(err)) {
-        swc1(ang, angle_add(lwc1(vel), lwc1(ang)));
-        return lwc1(vel);
-    }
-    swc1(ang, target);
-    return err;
+    return math::Motion<1>::yaw_seek(ee_ref<float>(ang), ee_ref<float>(vel), 0, target, accel, decel, vmax);
 }
 
 namespace {
@@ -3096,19 +3037,13 @@ uint32_t enemy_physics(uint32_t m, uint32_t p) {
 // Swaps the words *a / *b (mask 1), *b / *c (2), *c / *a (4), in that order.
 // orig: 0x0025c088
 void swap3_by_mask(uint32_t& a, uint32_t& b, uint32_t& c, uint32_t mask) {
-    if ((mask & 1u) != 0) std::swap(a, b);
-    if ((mask & 2u) != 0) std::swap(b, c);
-    if ((mask & 4u) != 0) std::swap(c, a);
+    math::swap3_by_mask(a, b, c, mask);
 }
 
 // A colour 0xaabbggrr with its r / g / b channels swapped by `mask` (0x25c088).
 // orig: 0x0025c0e8
 uint32_t color_swap_channels(uint32_t col, uint32_t mask) {
-    if (mask == 0) return col;
-    uint32_t r = col & 0xffu, g = (col & 0xff00u) >> 8, b = (col >> 16) & 0xffu;
-    const uint32_t a = col >> 24;
-    swap3_by_mask(r, g, b, mask);
-    return (a << 24) | (b << 16) | (g << 8) | r;
+    return math::color_swap_channels(col, mask);
 }
 
 // Spawns an effect moby (class 0x27f) at `pos` from the effect description `def` (its
@@ -3187,7 +3122,9 @@ void enemy_death_burst(uint32_t src, uint32_t pos, float scale, float size) {
 
 // An angle part way from a to b (the wrapped difference times t).
 // orig: 0x0025b750
-float angle_lerp(float a, float b, float t) { return angle_add(a, angle_sub(b, a) * t); }
+float angle_lerp(float a, float b, float t) {
+    return math::angle_lerp(a, b, t);
+}
 
 // v rounded to n decimals (half up, truncated by the conversion).
 // orig: 0x00261858
@@ -3507,183 +3444,6 @@ bool g_debug_trap_is_noop = false;  // oracle tests only: the EE interpreter tre
 void debug_trap() {
     if (g_debug_trap_is_noop) return;
     throw std::runtime_error("EE debug trap (0x1ff008): the original halts here");
-}
-
-namespace {
-// Crates of kind 0x1f4 turn a quarter (one in two) when they stand level; crates of kind
-// 0x1f5 whose pickup slot [+0xb0] was taken after this one (pvars +0xf8) are gone.
-// Returns false when the crate was retired.
-// orig: (helper) repeated in 0x002cfcb8
-bool crate_settle_start(uint32_t m, uint32_t p) {
-    if (lh(m + 0xa6) == 0x1f4 && rand_mod(2) != 0 && lwc1(m + 0x40) == 0.0f && lwc1(m + 0x44) == 0.0f) {
-        swc1(m + 0x48, angle_add(lwc1(m + 0x48), u2f(0x3fc90fdbu)));
-    }
-    if (lh(m + 0xa6) == 0x1f5 && lbu(m + 0xb0) != 0xff) {
-        // The disc reads the death counts. A session compatible with 0.9.0 must keep its old table.
-        const uint32_t table = session_fix(SessionFix::kCrateSettle) ? 0x0014ee90u : 0x0015ee90u;
-        if (lw(table + lbu(m + 0xb0) * 4) < lw(p + 0xf8)) {
-            moby_retire(m);
-            return false;
-        }
-    }
-    sw(p + 0xac, lwu(p + 0xac) | 1u);
-    sh(p + 0xc4, moby_pose_count(m));
-    swc1(p + 0xb0, 1.0f);
-    return true;
-}
-
-// The segment down from `above` over the crate to z 0.1, against the level and the mobys.
-// orig: (helper) repeated in 0x002cfcb8
-int32_t crate_ray_down(uint32_t m, float above, uint32_t ignore) {
-    Vec4 from = V(m + 0x10), to = V(m + 0x10);
-    to.z = u2f(0x3dcccccdu);
-    from.z = from.z + above;
-    return segment_collide_v(from, to, 2, ignore, nullptr);
-}
-}  // namespace
-
-// The crates settle at the start: each crate (alone, or every live crate of its group) is put on
-// what is under it (the ground: its height; another crate: on top of it, stacked through
-// pvars +0xa4 / +0xa0; a moving platform with pvars +8: riding it, 0x260668); then down each
-// stack the platform ride and the path state (the paths 0x1b04b0[pvars +0xc0]) are handed up.
-// orig: 0x002cfcb8
-void crate_settle(uint32_t m0) {
-    uint32_t p = lwu(m0 + 0x78);
-    const uint32_t grp = lbu(m0 + 0x21);
-    sw(p + 0xac, lwu(p + 0xac) | 4u);
-    if (grp == 0xff) {
-        const uint32_t m = m0;
-        if (!crate_settle_start(m, p)) return;
-        if (crate_ray_down(m, 0.5f, 0) == 0) {
-            sw(p + 0xa4, 0);
-            return;
-        }
-        const uint32_t hit = coll_hit_moby();
-        if (hit == 0) {
-            swc1(m + 0x18, coll_hit_point().z);
-            sw(p + 0xa4, 0);
-            return;
-        }
-        if (moby_in_range_class_500(hit) != 0) return;
-        sw(p + 0xa4, 0);
-        sw(p + 0xac, lwu(p + 0xac) | 8u);
-        if (moby_pvar_word2(hit) == 0) return;
-        if (m != 0) sh(m + 0x36, 0x7f80);
-        sub_00260668(0, hit, m + 0x10, m + 0x40, p + 0xd0, p + 0xe0);
-        sw(p + 0xf4, 0);
-        sw(p + 0xf0, hit);
-        return;
-    }
-    uint32_t c40 = 0, c44 = 0, c48 = 0;  // the walk cursors (the original's stack)
-    group_first_r(c40, static_cast<int32_t>(grp), 0, 0);
-    while (c40 != 0) {  // each crate onto what is under it
-        const uint32_t m = c40;
-        p = lwu(m + 0x78);
-        if (moby_in_range_class_500(m) != 0 && crate_settle_start(m, p)) {
-            if (crate_ray_down(m, 0.5f, 0) == 0) {
-                sw(p + 0xa4, 0);
-            } else if (const uint32_t hit = coll_hit_moby(); hit == 0) {
-                swc1(m + 0x18, coll_hit_point().z);
-                sw(p + 0xa4, 0);
-            } else if (moby_in_range_class_500(hit) == 0 && lhu(hit + 0xa6) - 0x128u >= 2u) {
-                sw(p + 0xa4, 0);
-                sb(m + 0x30, 0xff);
-                sw(p + 0xac, lwu(p + 0xac) | 8u);
-            } else if (lwu(hit + 0x78) == 0) {
-                sw(p + 0xa4, 0);
-            } else if (lbu(hit + 0x21) != lbu(m + 0x21)) {
-                sw(p + 0xa4, 0);
-            } else if (moby_in_range_class_500(hit) == 0) {
-                sw(p + 0xcc, 0);
-                sw(p + 0xa4, 0);
-                swc1(m + 0x18, coll_hit_point().z);
-            } else {  // on another crate of the group
-                sw(p + 0xa4, coll_hit_moby());
-                const uint32_t below = coll_hit_moby();
-                lq_sq(m + 0x10, below + 0x10);
-                vec3_add(V(m + 0x10), V(m + 0x10), V(below + 0xe0));
-                const uint32_t bp = lwu(coll_hit_moby() + 0x78);
-                if (moby_in_range_class_500(m) != 0) {
-                    sw(bp + 0xa0, m);
-                } else {
-                    debug_trap();
-                    sw(bp + 0xa0, 0);
-                }
-            }
-        }
-        group_next_r(c40, m, 0, 0);
-    }
-    group_first_r(c44, static_cast<int32_t>(grp), 0, 0);
-    while (c44 != 0) {  // from each bottom crate up its stack
-        const uint32_t m2 = c44;
-        p = lwu(m2 + 0x78);
-        if (moby_in_range_class_500(m2) != 0 && lwu(p + 0xa4) == 0) {
-            const float up = lwc1(p + 0xb0) * 0.5f;
-            if (crate_ray_down(m2, up, c40) != 0) {
-                const uint32_t hit = coll_hit_moby();
-                if (hit != 0 && moby_pvar_word2(hit) != 0) {
-                    if (c40 != 0) sh(c40 + 0x36, 0x7f80);
-                    sub_00260668(0, coll_hit_moby(), m2 + 0x10, m2 + 0x40, p + 0xd0, p + 0xe0);
-                    sw(p + 0xf4, 0);
-                    sw(p + 0xac, lwu(p + 0xac) | 8u);
-                    sw(p + 0xf0, coll_hit_moby());
-                }
-            }
-            c40 = m2;
-            while (c40 != 0) {
-                const uint32_t cur = c40;
-                p = lwu(cur + 0x78);
-                const uint32_t below = lwu(p + 0xa4);
-                const uint32_t q = below != 0 ? lwu(below + 0x78) : 0u;
-                if (q != 0) {
-                    sw(p + 0xcc, lwu(q + 0xcc));
-                    if (lwu(q + 0xf0) != 0) {
-                        sb(cur + 0x30, 0xff);
-                        sw(p + 0xac, lwu(p + 0xac) | 8u);
-                        lq_sq(p + 0xd0, q + 0xd0);
-                        lq_sq(p + 0xe0, q + 0xe0);
-                        sw(p + 0xf0, lwu(q + 0xf0));
-                        swc1(p + 0xf4, lwc1(q + 0xf4) + 1.0f);
-                    }
-                }
-                if ((lh(p + 0xc6) != 0 || lh(cur + 0xa6) == 0x1f5) && lwu(p + 0xa0) != 0) {
-                    const int32_t idx = lw(p + 0xc0);
-                    if (idx != -1) {
-                        const uint32_t path = lvd::path(idx);
-                        const int32_t n = lvd::path_n(path);
-                        const uint32_t st = lvd::path_u32(path + 0x1c);
-                        if (n == 0 || st == 1 || st == 3 || st == 0x111) {
-                            sw(p + 0xc0, 0xffffffffu);
-                        } else if (st - 0x11u < 0x100u) {
-                            if (static_cast<int32_t>(st - 0x10u) < n) {
-                                lvd::set_path_word(path + 0x1c, st + 1);
-                            } else {
-                                sw(p + 0xc0, 0xffffffffu);
-                            }
-                        } else {
-                            lvd::set_path_word(path + 0x1c, 0x11);
-                            for (int32_t k = 0; k < lvd::path_n(lvd::path(lwu(p + 0xc0))); ++k)
-                                lvd::set_path_word(lvd::path(lwu(p + 0xc0)) + static_cast<uint32_t>(k) * 0x10 + 0x1c, 0);
-                        }
-                    }
-                }
-                c40 = lwu(p + 0xa0);
-            }
-        }
-        group_next_r(c44, m2, 0, 0);
-    }
-    group_first_r(c40, static_cast<int32_t>(grp), 0, 0);
-    while (c40 != 0) {  // (a distance pass whose result is not used)
-        const uint32_t m = c40;
-        if (moby_in_range_class_500(m) != 0) {
-            group_next_r(c48, m, 0, 0);
-            while (c48 != 0) {
-                if (moby_in_range_class_500(c48) != 0) vec3_distance(V(m + 0x10), V(c48 + 0x10));
-                group_next_r(c48, c48, 0, 0);
-            }
-        }
-        group_next_r(c40, m, 0, 0);
-    }
 }
 
 // The ported class update functions, by their EE address.

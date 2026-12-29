@@ -1,4 +1,6 @@
 // The class-1440 enemy of Veldin (update 0x2e0b88) and the helpers its chain needs.
+#include <rac/math/motion.h>
+#include <game/ovl/random_motion.h>
 #include <game/hero/hero.h>
 #include <cmath>
 #include <game/collision/collision.h>
@@ -60,11 +62,7 @@ int32_t fx1471_set(uint32_t v, uint32_t mat, uint32_t vec) { return fx1471_set_v
 
 // A random vector of length lo..hi in a random direction (two random angles).
 // orig: 0x00257d00
-void rand_dir_scaled_v(Vec4& d, float lo, float hi) {
-    const float a = rand_angle();
-    const float b = rand_angle();
-    vec_from_spherical_v(d, rand_range_f(lo, hi), a, b);
-}
+void rand_dir_scaled_v(Vec4& d, float lo, float hi) { Motion::rand_dir_scaled(random_seed(), as_math(d), lo, hi); }
 // orig: 0x00257d00 (EE-address form)
 void rand_dir_scaled(uint32_t d, float lo, float hi) { rand_dir_scaled_v(V(d), lo, hi); }
 
@@ -192,20 +190,10 @@ void joint_node_spring(uint32_t m, uint32_t node, uint32_t idx, float k, float d
 // rule on the crossings of the horizontal through p left of it.
 // orig: 0x00259740 (the point by value: a shape's centre read through the level data's read API)
 int32_t point_in_polygon_v(const Vec4& p, uint32_t v, int32_t n) {
-    int32_t in = 0;
-    const float px = p.x, py = p.y;
-    int32_t j = 0;
-    const lvd::PathView pts(v);  // (the polygon's points: one lookup for the loop)
-    for (int32_t i = 0; i < n; ++i) {
-        const uint32_t a = v + static_cast<uint32_t>(i) * 0x10;
-        if (++j == n) j = 0;
-        const uint32_t b = v + static_cast<uint32_t>(j) * 0x10;
-        const float ay = pts.f32(a + 4), by = pts.f32(b + 4);
-        if (!((ay < py && py <= by) || (by < py && py <= ay))) continue;
-        const float x = pts.f32(a) + fpu_div(py - ay, by - ay) * (pts.f32(b) - pts.f32(a));
-        if (x < px) in = in == 0 ? 1 : 0;
-    }
-    return in;
+    const lvd::PathView pts(v);
+    const auto at = [v](int32_t i) { return v + static_cast<uint32_t>(i) * 0x10; };
+    return math::point_in_polygon_xy(as_math(p), n, [&](int32_t i) { return pts.f32(at(i)); },
+                                     [&](int32_t i) { return pts.f32(at(i) + 4); });
 }
 // orig: 0x00259740 (EE-address form)
 int32_t point_in_polygon(uint32_t p, uint32_t v, int32_t n) { return point_in_polygon_v(V(p), v, n); }
@@ -432,31 +420,7 @@ int32_t target_select_any(uint32_t self, uint32_t out, float range) { return tar
 // it can still stop) to land on the target; moving away it first brakes to 0. Returns the step.
 // orig: 0x0025b970
 float seek_1d_v(float& pos, float& v, float target, float turn, float accel, float vmax) {
-    const float e = target - pos;
-    if (!(0.0f <= fpu_mul(v, e)) || e == 0.0f) {
-        approach_f_v(v, 0.0f, accel);
-        pos = pos + v;
-        return v;
-    }
-    const float stop = fpu_div(v * v, accel) * 0.5f;
-    if (abs_f(e) < stop) {
-        const float sum = abs_f(e) + abs_f(v);
-        if (stop < sum) {
-            approach_f_v(v, 0.0f, accel);
-        } else {
-            approach_f_v(v, 0.0f, accel * u2f(0x3f8ccccdu));
-        }
-    } else {
-        float sp = sqrt_f((accel + accel) * e);
-        if (vmax < sp) sp = vmax;
-        approach_f_v(v, e < 0.0f ? -sp : sp, turn);
-    }
-    if (abs_f(v) < abs_f(e)) {
-        pos = pos + v;
-        return v;
-    }
-    pos = target;
-    return e;
+    return math::Motion<1>::seek_1d(pos, v, target, turn, accel, vmax);
 }
 // orig: 0x0025b970 (EE-address form)
 float seek_1d(uint32_t pos, uint32_t vel, float target, float turn, float accel, float vmax) {

@@ -156,6 +156,18 @@ public:
         else std::memcpy(host_, &v, 4);
     }
 
+    // A native field may be unaligned. Preserve aliasing if the caller uses
+    // the same float for the position and the speed.
+    template <class Step>
+    float with_speed(float& position, const Step& step) const {
+        const void* const addr = host_ ? host_ : ee_ram_ptr(ee_);
+        if (addr == &position) return step(position);
+        float speed = get();
+        const float result = step(speed);
+        set(speed);
+        return result;
+    }
+
 private:
     RAC1_HOT_INLINE F32Cell(uint32_t a, uint8_t* p) : ee_(a), host_(p) {}
     uint32_t ee_;
