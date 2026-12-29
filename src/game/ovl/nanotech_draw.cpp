@@ -3,6 +3,7 @@
 // the cluster's mesh (a 290-point table through the billboard matrix, three strip lists drawn
 // as GIF packets by 0x1fde98), then, while the crate is in state 1, four quads of the
 // bounds' texture coordinates wrapped by 0x200260. Header nanotech_draw.h.
+#include <rac/math/motion.h>
 #include <game/ovl/nanotech_draw.h>
 
 #include <game/camera/cameras.h>
@@ -35,10 +36,7 @@ inline uint32_t pad_zero(uint32_t a) {
 // the VU float rules. Only the x lanes of the registers it uses are modelled.
 // orig: 0x00200260
 float float_fmod_vu(float a, float b) {
-    const float q = vu0m::div(a, b);
-    const float x = vu0m::add(0.0f, q);                                                          // VADDq.x vf1, vf0, Q (vf0.x = 0)
-    const float whole = static_cast<float>(static_cast<int32_t>(vu0m::ftoi(x, 1.0f)));            // VFTOI0.x, VITOF0.x
-    return vu0m::mul(vu0m::sub(x, whole), b);                                                    // VSUB.x, VMUL.x
+    return math::fmod_f(a, b);
 }
 
 // `n` vertices as one packet at the cursor *(0x1611c0) (the cursor's value kept at its start for the tag's QWC): the
