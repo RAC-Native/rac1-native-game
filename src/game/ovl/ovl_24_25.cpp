@@ -1,4 +1,5 @@
 // Ported overlay code 0x00240000..0x0025ffff.
+#include <game/ovl/player_parts.h>
 #include <game/ovl/hit_hook.h>
 #include <game/ovl/race_hooks.h>
 #include <game/ovl/moby_fields.h>
@@ -176,6 +177,7 @@ int32_t moby_in_range_class_500(uint32_t moby) {
 // orig: 0x0024f590 — initialise a free node (byte +1 == 0) for anim slot `idx` of the
 // moby's class and push it on the moby's list at +0x64.
 void sub_0024f590(uint32_t moby, uint32_t idx, uint32_t node) {
+    player_parts_need(kPartPose);
     if (lbu(node + 1) != 0) return;
     sb(node + 0, idx);
     sb(node + 1, 1);
@@ -293,6 +295,7 @@ void sub_0025f780(uint32_t p, uint32_t list, int32_t max) {
 
 // orig: 0x0024f608 — unlink node from the moby's list (+0x64, next at +8) and clear it.
 void sub_0024f608(uint32_t moby, uint32_t node) {
+    player_parts_need(kPartPose);
     if (node == 0) return;
     const uint32_t head = lwu(moby + 0x64);
     if (head == node) {
@@ -447,6 +450,7 @@ uint32_t rgba_pack(float r, float g, float b, float a) {
 // orig: 0x0024f0e8 — unlink *slot from the moby's list (+0x60, next at +0x1c), clear the
 // node and the slot.
 void sub_0024f0e8(uint32_t moby, uint32_t slot) {
+    player_parts_need(kPartPose);
     const uint32_t node = lwu(slot);
     if (node == 0) return;
     const uint32_t head = lwu(moby + 0x60);
@@ -495,6 +499,7 @@ void sub_0024ebc0(uint32_t m) {
 // orig: 0x0024f028 — take a slot of the 6-entry pool at 0x18eb40 (first with byte +4 clear;
 // index 6 if none, as in the original) for animation `idx` and push it on the moby's list +0x60.
 uint32_t sub_0024f028(uint32_t moby, uint32_t idx) {
+    player_parts_need(kPartPose);
     constexpr OvConst<0x0018eb40u> POOL{};
     int32_t i = 0;
     if (lbu(POOL + 4) != 0) {
@@ -2665,6 +2670,7 @@ static uint32_t top2(uint32_t rec) { return static_cast<uint32_t>(ld(rec) >> 62)
 // scale, translation -> joint at +0x2c), DMA'd to the scratchpad at spr_off; limit (if nonzero)
 // ends a layer at the first joint record at or past it
 static void pose_layers(uint32_t layer, uint32_t spr_off, uint32_t limit, uint32_t dummy = 0x70001e00u) {
+    if (layer != 0) player_parts_need(kPartPose);
     constexpr uint32_t S = 0x70000000u;
     while (layer != 0) {
         const uint32_t cnt = lhu(layer + 2) * 3;
@@ -2728,6 +2734,7 @@ static void pose_overrides_one(uint32_t cur, uint32_t at) {
 }
 // the per-joint override list from o; limit (if nonzero) skips joint records at or past it
 static void pose_overrides(uint32_t o, uint32_t limit) {
+    if (o != 0) player_parts_need(kPartPose);
     while (o != 0) {
         const uint32_t at = lwu(o + 4);
         const uint32_t cur = o;
@@ -3450,6 +3457,7 @@ void moby_pose_matrices_masked(uint32_t m, uint32_t mask) {
             sq4(r + 0x40, key_q(qa + 8));
         }
     }
+    if (lwu(m + 0x60) != 0 || lwu(m + 0x64) != 0) player_parts_need(kPartPose);
     // layers: each record blended into its joint in turn
     for (uint32_t layer = lwu(m + 0x60); layer != 0;) {
         const uint32_t cnt = lhu(layer + 2) * 3;

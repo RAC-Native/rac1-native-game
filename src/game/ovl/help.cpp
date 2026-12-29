@@ -5,6 +5,7 @@
 // 16 bytes: +0 the text, +8 the voice line), +0x24 the message to show next, +0x28 the stat
 // counted, +0x30 the help enabled (after 2 s of the d-pad / a first press), +0x38 / +0x3a / +0x3c
 // a pending repeat. The voice lines are the dialog streams' (0x1516d0).
+#include <game/ovl/player_parts.h>
 #include <game/lib/libc.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/lib/snd989.h>
@@ -36,6 +37,7 @@ void help_stat(bool count) {
 // The HUD message line 0x17e530: the text `s` (the default 0x1e84d8 first, under 0x50 long).
 // orig: 0x00237718
 void hud_message_text_set(uint32_t s) {
+    player_parts_need(kPartHud);
     if (static_cast<uint32_t>(libc_strlen(s)) < 0x50) {
         for (uint32_t i = 0; i < 0x13; ++i) sb(OV(0x0017e530) + i, lbu(OV(0x001e84d8) + i));
     }

@@ -7,6 +7,7 @@
 
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/hero_l1.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/hero_l1.h>
@@ -249,6 +250,7 @@ void run_update() {
 // the trail of 0xd / 0x10 and the shove of 0x10, then gravity and the wall check.
 // orig: L1:0x002370b8 (block 0x23b4e4)
 void jump_update() {
+    player_parts_need(kPartPad);
     if (hero_view().state == 0x1c && hero_view().half_22d8 == 0 && hero_view().slots[3].item == 3 && sub_00211870(10.0f) != 0) {
         hero_sound_start(4, 0);
     }
@@ -766,6 +768,7 @@ void throw_stance_update() {
 // and pitch +0x94 after 100 frames, swim wobble parameters.
 // orig: L1:0x002370b8 (block 0x23a7cc)
 void surface_swim_update(uint32_t hm) {
+    player_parts_need(kPartPose);
     hero_sound_slot(2, hm, lw(0x0015ed84) == 0xf ? 0x1d : 6);
     if (lw(0x0015ed84) != 0xf) {
         hero_smoke_puffs(4, 2);
@@ -1041,6 +1044,7 @@ void underwater_update() {
 // 0x17bfc0), 0x37 floats.
 // orig: L1:0x002370b8 (block 0x238a24)
 void surface_update() {
+    player_parts_need(kPartPad);
     if (hero_view().state == 0x37) sub_00209540(0xf, 0x1e);
     if (fs6c() * 1.5f < hero_view().float_164) sub_00209848(4, 0xc);
     if (hero_view().state == 0x36 && fs6c() < hero_view().float_164) sub_00209638(0, 1);
@@ -1168,6 +1172,7 @@ void comet_update() {
 // The velocity follows the pitch and the speed +0x194; the roll +0x90 the turn rate.
 // orig: L1:0x002370b8 (block 0x2378bc)
 void swim_update() {
+    player_parts_need(kPartPad | kPartPose);
     constexpr uint32_t PAD = 0x0013c940;
     if (hero_view().state == 0x35) {
         hero_sound_slot(5, hero_view().moby, 0x13);

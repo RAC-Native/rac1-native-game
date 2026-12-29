@@ -11,6 +11,7 @@
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/ovl/player_parts.h>
 
 namespace rac1 {
 
@@ -400,6 +401,7 @@ void particle_1d_update(uint32_t p) {
 // nodes, sphere collision against the world, screen-space tangent orientation, and tail alpha decay.
 // orig: 0x0026e670
 void particle_1e_update(uint32_t p) {
+    player_parts_need(kPartView);
     const uint32_t sp = ee_stack_alloc(0x100);
     const uint32_t q = p + 0x20;
 

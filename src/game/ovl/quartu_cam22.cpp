@@ -14,6 +14,7 @@
 // original's order of calls and float operations is kept. Header quartu_mobys.h.
 #include <game/hero/hero.h>
 #include <game/level/level_read.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/quartu_mobys.h>
 #include <game/camera/cameras.h>
 
@@ -78,6 +79,7 @@ bool qua_2f8698_l15(uint32_t cam, float turn_tol, float tilt_tol) {
 
 // orig: L15:0x002f88e8
 void qua_2f88e8_l15(uint32_t cam) {
+    player_parts_need(kPartPad);
     const uint32_t d = data_of(cam);
     const uint32_t box = lvd::box(lvd::BOXES, lw(d + 0x48));
     if (cam_mod_claim(cam) <= 0) {

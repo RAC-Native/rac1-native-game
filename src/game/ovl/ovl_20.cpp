@@ -7,6 +7,7 @@
 #include <game/hero/hero.h>
 #include <game/hero/hero_state.h>
 #include <game/enhance/setpieces.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/hero_l1.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -44,13 +45,13 @@ uint32_t sub_00205110(int32_t kind) {
 }
 
 // orig: 0x0020a1e0
-void fx_params_set_0(float a, float b) { swc1(g::FX_PARAMS + 0x0a8, b); swc1(g::FX_PARAMS + 0x0a4, a); }
+void fx_params_set_0(float a, float b) { player_parts_need(kPartPose); swc1(g::FX_PARAMS + 0x0a8, b); swc1(g::FX_PARAMS + 0x0a4, a); }
 // orig: 0x0020a1f8
-void fx_params_set_1(float a, float b) { swc1(g::FX_PARAMS + 0x158, b); swc1(g::FX_PARAMS + 0x154, a); }
+void fx_params_set_1(float a, float b) { player_parts_need(kPartPose); swc1(g::FX_PARAMS + 0x158, b); swc1(g::FX_PARAMS + 0x154, a); }
 // orig: 0x0020a210
-void fx_params_set_2(float a, float b) { swc1(g::FX_PARAMS + 0x208, b); swc1(g::FX_PARAMS + 0x204, a); }
+void fx_params_set_2(float a, float b) { player_parts_need(kPartPose); swc1(g::FX_PARAMS + 0x208, b); swc1(g::FX_PARAMS + 0x204, a); }
 // orig: 0x0020a228
-void fx_params_set_3(float a, float b) { swc1(g::FX_PARAMS + 0x2b8, b); swc1(g::FX_PARAMS + 0x2b4, a); }
+void fx_params_set_3(float a, float b) { player_parts_need(kPartPose); swc1(g::FX_PARAMS + 0x2b8, b); swc1(g::FX_PARAMS + 0x2b4, a); }
 
 // orig: 0x0020a240 — wall ahead of the hero: segment along the hero's local x at local height z,
 // from just inside its radius (PLAYER+0x234 - 0.02) out to `reach`, against flag 2. On a hit
@@ -455,6 +456,7 @@ void hero_air_wall_check() {
 // the FX parameter records 2 and 3 (pitch +0x274, yaw * 0.7 +0x278, +0x1c8 = 0.55 of that).
 // orig: 0x0020ac98
 void hero_look_at_update() {
+    player_parts_need(kPartPose);
     const uint32_t  X = g::FX_PARAMS;
     const int32_t sub = hero_view().substate;
     if (!(sub == 1 || sub == 4 || sub == 2 || sub == 7 || sub == 0)) {
@@ -536,6 +538,7 @@ void hero_look_at_update() {
 // +0x6d8 are 0.05 / 0.3 of the frame scale and PLAYER+0x22c8 = 1 (else 0).
 // orig: 0x0020a318
 void hero_wall_lean() {
+    player_parts_need(kPartPose);
     const uint32_t  X = g::FX_PARAMS;
     hero_view().leaning = 0;
     if (hero_view().byte_20ab == 0) return;
@@ -887,6 +890,7 @@ void hero_camera_7_update() {
 // orig: 0x00205538 — reset the 31 effect records at FX_PARAMS (stride 0xb0): detach
 // active ones from their owner moby, clear three vectors, scale = 1.
 void sub_00205538() {
+    player_parts_need(kPartPose);
     uint32_t r = g::FX_PARAMS;
     for (int32_t k = 0; k < 31; ++k, r += 0xb0) {
         if (lbu(r + 1) != 0) {
@@ -1104,6 +1108,7 @@ void sub_002090d0(uint32_t pivot, float x, float y, float z) { sub_002090d0_v(V(
 // the attached moby *(PLAYER+0x86c) at the hero's hand offset (0, 0, 0.21) rotated by the hero
 // matrix and the angles 0x17a6c0.
 void sub_002078a8() {
+    player_parts_need(kPartPose);
     if (hero_has_sink_7f()) {
         const float k = lwc1(0x0015ed6c);
         if (hero_view().state == 0x7f)
@@ -1321,6 +1326,7 @@ float target_score(uint32_t t, int32_t* rejected, float yaw, float max_dist, flo
 // re-roll random head/body angles (PLAYER+0x1024.. pairs, stride 0x10; the 4th alternates its
 // sign) and copy the angles into effect records 13..16 of FX_PARAMS.
 void sub_0020a9e8() {
+    player_parts_need(kPartPose);
     if (hero_view().state != 0) return;
     if (lbu(hero_view().moby + 0x53) != 0) return;
     for (uint32_t k = 0; k < 4; ++k) {
@@ -1462,6 +1468,7 @@ void cheat_input() {
 // 7 head-anim nodes PLAYER+0xd30.. with their tables 0x17c040/0c0b0/0c120 and set their blend
 // from 0x17c190[step]; when it ends detach them.
 void hero_head_look() {
+    player_parts_need(kPartPose);
     constexpr OvConst<0x0017a680u> B{};
     const float yaw = lwc1(B + 0x278) * 0.25f;
     swc1(B + 0x8a8, yaw);
@@ -1554,6 +1561,7 @@ void bone_node_update(uint32_t n) {
 
 // orig: 0x002054e8 — step all 31 bone-offset nodes at FX_PARAMS (stride 0xb0).
 void bone_nodes_update() {
+    player_parts_need(kPartPose);
     for (uint32_t n = g::FX_PARAMS; n < g::FX_PARAMS + 0x1550; n += 0xb0) bone_node_update(n);
 }
 
@@ -1832,6 +1840,7 @@ void hero_rail_land_check() {
 // idle (state 0, anims 1..2 or 0x3a) glance around at random times (+0x1010 timer, angles
 // +0x1004/+0x1008, blend +0x1014/+0x1018). Results go to the bone offsets in FX_PARAMS.
 void hero_head_motion() {
+    player_parts_need(kPartPose);
     const uint32_t B = g::FX_PARAMS;
     if (lbu(0x0015edb3) != 0 && hero_view().slots[3].moby_2.as<int32_t>() != 0) swc1(B + 0xd0c, lwc1(OV(0x00166c00u - 0x7de8)));
     swc1(B + 0xc5c, lwc1(0x0015ee14));
@@ -2158,6 +2167,7 @@ void moby_pose_encode(uint32_t list, uint32_t out, uint32_t cls, int32_t pad, ui
 // not wanted (P+0x20ab / +0x20af), create it (sub_0024f028) when wanted, then follow the hero
 // moby's animation (sets via sub_0020d5b8 / sub_0020d5d0, cross-fades +0x24) and step it.
 void hero_layers_update() {
+    player_parts_need(kPartPose);
     const float k01 = u2f(0x3dcccccdu);
     auto frames_to = [](uint32_t r, uint32_t i) {
         for (uint32_t k = 0; k < 2; ++k) {
@@ -2547,6 +2557,7 @@ void hero_hold_update() {
 // state 3 / early sub-state 4; and +0x12a8 frames of sparks (particle 0x1c, +0x12ac per hand
 // joint 0x16 / 0x17, speed +0x12a0 +- +0x12a4, along the hero rotation when +0x12ae bit 0).
 void hero_look_fx() {
+    player_parts_need(kPartPose);
     constexpr OvConst<0x0017a680u> T{};
     if (sub_0020d568() != 0) return;
     bool moving = u2f(0x3cf5c28fu) < abs_f(hero_view().floats_2c0[0]) || u2f(0x3cf5c28fu) < abs_f(hero_view().floats_2c0[1]);
@@ -2913,6 +2924,7 @@ void hero_slot_update(int32_t k, uint32_t prev) {
 // PLAYER+0xaf0 (positions) / PLAYER+0xac0 (matrices). Kinds 5..7 / 0x1c..0x1d get an encoded
 // fixed pose; slot 3's second moby also carries the glow moby PLAYER+0x118c (class 0x4b4).
 void hero_slot_mobys_update() {
+    player_parts_need(kPartPose);
     const uint32_t P = g::PLAYER;
     const uint32_t KINDS = OV(0x00179ac0), PTS = 0x0013fe10;
     for (int32_t k = 0; k < 7; ++k) {

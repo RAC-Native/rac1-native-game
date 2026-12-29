@@ -1,5 +1,6 @@
 // The collision module (moved from ovl_1e_1f.cpp unchanged): mobys_in_sphere 0x1f2868, the mobys a sphere touches, with
 // its test of a moby's primitive records.
+#include <game/ovl/player_parts.h>
 #include <game/ovl/moby_fields.h>
 #include <game/collision/collide_common.h>
 #include <game/collision/collide_hit.h>
@@ -140,6 +141,7 @@ int32_t mobys_in_sphere_v(const Vec4& pos, float radius, uint32_t flags, uint32_
                 const uint32_t key = moby_pose_key(m);
                 moby_set_query_stamp(m, query);
                 if (nj != 0) {
+                    player_parts_need(kPartJoints);
                     const uint32_t ring = lwu(OUTB + 8);
                     uint32_t buf = lwu(OUTB + 4);
                     bool cached = false;

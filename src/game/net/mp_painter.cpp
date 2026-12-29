@@ -79,7 +79,7 @@ bool HdPainter::prepare() {
     return true;
 }
 
-void HdPainter::sprite(Box b, uint32_t col, const uint8_t *glyph) {
+void HdPainter::sprite(Box b, uint32_t col, const uint8_t *glyph, int texels) {
     auto &p = frame.prims.emplace_back();
     p.type = 6;
     p.st.prim = 6 | 64 | (glyph ? 16 | 256 : 0);
@@ -103,7 +103,7 @@ void HdPainter::sprite(Box b, uint32_t col, const uint8_t *glyph) {
         p.st.clamp = 5;
         a.u = glyph[0];
         a.v = glyph[1];
-        z.u = a.u + 16;
+        z.u = a.u + texels;
         z.v = a.v + 16;
     }
     p.v = {a, z};
@@ -154,7 +154,11 @@ void HdPainter::label(Box b, std::string_view s, Ink ink, float scale, bool cent
                 sprite({x + dx * scale, y + int8_t(g[2]) * scale, 16 * scale, 16 * scale}, colour(ink), g);
             };
             if (c >= 128 && c < 168) draw(font.glyph[c + 64], int8_t(font.glyph[c + 64][3]));
-            draw(font.glyph[c], 0);
+            if (c < 32) {  // (a controller's button: 24 wide, in its own colours)
+                sprite({x, y + int8_t(font.glyph[c][2]) * scale, 24 * scale, 16 * scale}, 0x80808080, font.glyph[c], 24);
+            } else {
+                draw(font.glyph[c], 0);
+            }
         }
         x += scale * advance(c);
     }

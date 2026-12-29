@@ -11,6 +11,7 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
+#include <game/ovl/player_parts.h>
 #include <game/port_stubs.h>
 #include <game/camera/cameras.h>
 
@@ -191,6 +192,7 @@ void bomb_throw_start(uint32_t from, uint32_t bomb, uint32_t vel) {
 // 0x1416d0 ..), 6 drops it.
 // orig: 0x002c26c8
 void bomb_glove_update(uint32_t m) {
+    player_parts_need(kPartView);
     if (m == 0) return;
     Vec4 hand_off{};
     hand_off.y = u2f(0xbdb851ecu);

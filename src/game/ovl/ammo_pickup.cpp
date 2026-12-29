@@ -13,6 +13,7 @@
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
+#include <game/ovl/player_parts.h>
 
 namespace rac1 {
 
@@ -52,6 +53,7 @@ float moby_sphere_gap(uint32_t a, uint32_t b) {
 //   4: grows to the class's scale (3% a frame), then state 1 with the class's +0x10 at +0x94.
 // orig: 0x002c53c0
 void ammo_pickup_update(uint32_t m) {
+    player_parts_need(kPartAmmoCounts);
     const uint32_t p = lwu(m + 0x78);
     {
         int32_t t = lw(p + 0x20);

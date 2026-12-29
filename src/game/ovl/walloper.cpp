@@ -6,6 +6,7 @@
 // fade progress goes to 0x1616d4 and the draw callback 0x2bbb00 is registered.
 #include <game/hero/hero.h>
 #include <game/math/vecmath.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
@@ -34,7 +35,10 @@ void walloper_update(uint32_t m) {
     const uint32_t sp = frame;
     const uint32_t A = OV(0x001dbec0), Bt = OV(0x001dbef0), Ct = OV(0x001dbf08), D = OV(0x001dbed8), PTS = OV(0x001dbba0);
     sw(sp + 0x80, 0);
-    if (lbu(hero_view().moby + 0x53) != 0x82) swc1(OV(0x0017aebc), u2f(0x3dcccccdu));
+    if (lbu(hero_view().moby + 0x53) != 0x82) {
+        player_parts_need(kPartPose);
+        swc1(OV(0x0017aebc), u2f(0x3dcccccdu));
+    }
     const uint32_t st = lbu(m + 0x20);
     if (st == 0) {
         sb(m + 0x20, 2);

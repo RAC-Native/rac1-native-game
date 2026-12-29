@@ -15,6 +15,7 @@
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/ovl/ovl_common.h>
+#include <game/ovl/player_parts.h>
 #include <game/sound/sound_slots.h>
 #include <game/camera/cameras.h>
 
@@ -63,6 +64,7 @@ void music_pause_timer(int32_t t) {
 // orig: 0x00266e80 — sample of a 30-entry float ring in the pad block,
 // `back` frames ago (clamped to the number of valid samples at pad+0x190).
 float pad_stick_history(int32_t back) {
+    player_parts_need(kPartPad);
     int32_t n = lw(g::PAD + 0x190);
     if (!(n < back)) n = back;
     const int32_t idx = (static_cast<int32_t>(lh(g::PAD + 0x18e)) - n + 0x1e) % 0x1e;
@@ -276,6 +278,7 @@ uint32_t spawn_projectile_100(uint32_t owner, uint32_t pos, uint32_t target, flo
 // orig: 0x00266d60 — most recent of the last `back` frames (ring at pad+0x1e0) where a button
 // in `mask` was held: returns those bits and stores how many frames ago in *ago.
 uint32_t pad_button_history(uint32_t mask, int32_t back, int32_t* ago) {
+    player_parts_need(kPartPad);
     int32_t n = lw(g::PAD + 0x190);
     if (!(n < back)) n = back;
     const int32_t end = n + 1;

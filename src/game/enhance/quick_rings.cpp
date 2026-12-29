@@ -9,6 +9,7 @@
 #include <host/mod_code.h>
 
 #include <game/math/vecmath.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
@@ -52,11 +53,12 @@ int g_kept_current = 0;
 int ring_wrap(int r) { return ((r % 3) + 3) % 3; }
 
 // orig: (none) — enhancement: the quick select open (slot 3 of the HUD's elements, its update 0x237ba0), in gameplay
-bool quick_select_open() { return lw(OV(0x0015f5c4)) == 0 && lwu(OV(0x0017dc50) + 3 * 0x90 + 0x14) == OVF(0x00237ba0); }
+bool quick_select_open() { player_parts_need(kPartHud); return lw(OV(0x0015f5c4)) == 0 && lwu(OV(0x0017dc50) + 3 * 0x90 + 0x14) == OVF(0x00237ba0); }
 
 // orig: (none) — enhancement: the quick select's slots made from the ring shown, as quick_select_start makes them from ring 1
 // (an item a plugin's weapon_allow disallows: the place shown empty)
 void slots_fill() {
+    player_parts_need(kPartHud);
     for (uint32_t i = 0; i < 8; ++i) {
         uint32_t item = quick_rings_item(g_current, static_cast<int>(i));
         if (!mod_code_weapon_allowed(item) || !quick_rings_item_valid(item)) item = 0;
@@ -175,6 +177,7 @@ void quick_rings_start(uint32_t) {
 
 // orig: (none) — enhancement (quick_rings.h)
 void quick_rings_update(uint32_t e) {
+    player_parts_need(kPartHud | kPartPad);
     if (quick_rings_count() < 3) return;
     if (g_fade < fade_frames()) ++g_fade;
     const int d = g_switch;

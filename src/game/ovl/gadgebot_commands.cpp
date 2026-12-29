@@ -8,6 +8,7 @@
 // The element's slot shown +0x74, the stick's hold timer +0x78, its fade counters +0x70 / +0x71.
 #include <game/hero/hero.h>
 #include <game/lib/libc.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl.h>
@@ -20,6 +21,7 @@ namespace {
 constexpr uint32_t PAD = 0x0013c940;
 // orig: (helper) repeated in 0x00238b80 / 0x00238f88 — the current page's slot `i`
 uint32_t gc_slot(int32_t i) {
+    player_parts_need(kPartHud);
     return static_cast<uint32_t>(i * 0x1c) + lwu(lwu(OV(0x0015fac0)) + lwu(OV(0x0015f72c)) * 4);
 }
 // orig: (helper) repeated in 0x00238f88 — a ratio clamped to 0..1 (the compares keep NaN)
@@ -37,6 +39,7 @@ float gc_clamp01(float v) {
 // (-2), the stick timer 1/2 s, page 0.
 // orig: 0x00238b18
 void gadgebot_cmd_start(uint32_t e) {
+    player_parts_need(kPartHud);
     sw(OV(0x0015fa90), 4);
     sw(OV(0x0015fac0), OV(0x0015f740));
     sh(e + 0x48, 0);
@@ -54,6 +57,7 @@ void gadgebot_cmd_start(uint32_t e) {
 // go the chosen slot's command is written to 0x141610 (0 with none), the ring fades out and is cleared.
 // orig: 0x00238b80
 void gadgebot_cmd_update(uint32_t e) {
+    player_parts_need(kPartHud | kPartPad);
     const uint32_t b = e + 0x70;
     sw(e + 0x7c, static_cast<uint32_t>(frame_scale_i(0xb4)));
     sw(e + 0x6c, 0x18);
@@ -128,6 +132,7 @@ void gadgebot_cmd_update(uint32_t e) {
 // table 0x15f7e0, in the colours 0x15f7d4 / 0x15f7d8 over a black shadow).
 // orig: 0x00238f88
 int32_t gadgebot_cmd_draw(uint32_t e) {
+    player_parts_need(kPartHud);
     const float fbox = gc_clamp01(fpu_div(int_to_float(lbu(e + 0x70)), int_to_float(lw(OV(0x0015f780)))));
     const float fin = gc_clamp01(fpu_div(int_to_float(lbu(e + 0x71)), int_to_float(lw(OV(0x0015f780)))));
     const int32_t ph = ee_rem(lw(OV(0x0015f5cc)), lw(OV(0x0015f7b0)));

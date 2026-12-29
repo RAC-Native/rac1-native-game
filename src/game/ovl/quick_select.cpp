@@ -8,6 +8,7 @@
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <game/lib/libc.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl.h>
@@ -24,6 +25,7 @@ namespace {
 constexpr uint32_t PAD = 0x0013c940;
 // orig: (helper) repeated in 0x00237ba0 / 0x002382a0 — the current page's slot `i`
 uint32_t qs_slot(int32_t i) {
+    player_parts_need(kPartHud);
     return static_cast<uint32_t>(i) * 0x1c + lwu(lwu(OV(0x0015fac0)) + lwu(OV(0x0015f72c)) * 4);
 }
 // orig: (helper) repeated in 0x002382a0 — a ratio clamped to 0..1 (the compares keep NaN)
@@ -40,6 +42,7 @@ float qs_clamp01(float v) {
 // The element with serial `serial` emptied (an empty request on its slot): 1, or 0 for none.
 // orig: 0x00235908
 int32_t hud_request_clear(int32_t serial) {
+    player_parts_need(kPartHud);
     int32_t i = 0;
     for (; i < 0xd; ++i)
         if (lw(OV(0x0017dc50) + static_cast<uint32_t>(i) * 0x90 + 0x64) == serial) break;
@@ -72,6 +75,7 @@ int32_t text_centered_small(int32_t x, int32_t y, uint64_t colour, uint32_t s, i
 // chosen (-2), the stick timer 1/2 s; the slots from the quick-select items 0x141ea0.
 // orig: 0x00237ae8
 void quick_select_start(uint32_t e) {
+    player_parts_need(kPartHud);
     sw(OV(0x0015fa90), 8);
     sw(OV(0x0015fac0), OV(0x0015f738));
     sh(e + 0x48, 0);
@@ -98,6 +102,7 @@ void quick_select_start(uint32_t e) {
 // cleared.
 // orig: 0x00237ba0
 void quick_select_update(uint32_t e) {
+    player_parts_need(kPartHud | kPartPad);
     const uint32_t b = e + 0x70;
     quick_rings_update(e);  // (enhancement: L1 / L2 / R1 / R2 show another ring, src/host/quick_rings.h)
     sw(e + 0x7c, static_cast<uint32_t>(frame_scale_i(0xb4)));
@@ -216,6 +221,7 @@ void quick_select_update(uint32_t e) {
 // the chosen item's ammo and its name (split in two lines at its '-' or first space).
 // orig: 0x002382a0
 int32_t quick_select_draw(uint32_t e) {
+    player_parts_need(kPartHud);
     const float fbox = qs_clamp01(fpu_div(int_to_float(lbu(e + 0x70)), int_to_float(lw(OV(0x0015f780)))));
     const float fin = qs_clamp01(fpu_div(int_to_float(lbu(e + 0x71)), int_to_float(lw(OV(0x0015f780)))));
     const int32_t ph = ee_rem(lw(OV(0x0015f5cc)), lw(OV(0x0015f7b0)));

@@ -12,6 +12,7 @@
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/weapon_classes.h>
 #include <game/ovl/weapons.h>
 #include <game/sound/sound_slots.h>
@@ -584,6 +585,7 @@ int32_t morph_2bc3b0(uint32_t p0, uint32_t p1, uint32_t p2, uint32_t p3) {
 
 // orig: 0x002bc7e8
 void morph_update(uint32_t m) {
+    player_parts_need(kPartView);
     const bool mode_is_3 = hero_view().slots[0].state == 3;
     const uint32_t st = lbu(m + 0x20u);
     const uint32_t pv = lwu(m + 0x78u);

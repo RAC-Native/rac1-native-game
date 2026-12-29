@@ -34,7 +34,7 @@ public:
 private:
     HostFont font;
     std::shared_ptr<gs::TexImage> atlas;
-    void sprite(Box b, uint32_t colour, const uint8_t *glyph = nullptr);
+    void sprite(Box b, uint32_t colour, const uint8_t *glyph = nullptr, int texels = 16);  // (texels: the glyph's width on the sheet)
     float advance(uint8_t c) const;
 };
 } // namespace rac1::mp

@@ -13,6 +13,7 @@
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
+#include <game/ovl/player_parts.h>
 #include <game/port_stubs.h>
 
 #include <vector>
@@ -104,6 +105,7 @@ int32_t hud_anim_frame(uint32_t a) {
 // 0x15fab0.
 // orig: 0x002395b0
 void hud_health_start(uint32_t e) {
+    player_parts_need(kPartHud);
     const int32_t t = frame_scale_i(0xb4);
     sh(e + 0x4a, 0);
     sw(e + 0x7c, static_cast<uint32_t>(t + 0x1e));
@@ -241,6 +243,7 @@ void hud_counter_start(uint32_t e) {
 // The bolts element's start: the counter's, its animation counter 0x15fab8.
 // orig: 0x00239cc8
 void hud_bolts_start(uint32_t e) {
+    player_parts_need(kPartHud);
     hud_counter_start(e);
     sw(e + 0x80, OV(0x0015fab8));
     sh(OV(0x0015fab8), 0);

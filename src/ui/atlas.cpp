@@ -119,7 +119,7 @@ std::vector<uint32_t> render_font(const std::vector<uint32_t>& pixels, int scale
             }
         }
     }
-    constexpr Button prompts[] = {Cross, Square, Triangle, Circle, L1, L2, R1, R2, StickL, StickR};
+    constexpr Button prompts[] = {Cross, Square, Triangle, Circle, L1, L2, R1, R2, StickR, StickL};  // (the disc's sheet has the right stick first)
     for (int i = 0; i < 10; ++i) {
         const auto& icon = icons[prompts[i]];
         const int x = (i < 8 ? i * 24 : 208 + (i - 8) * 24) + (24 - icon.width) / 2;

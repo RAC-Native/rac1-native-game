@@ -1,5 +1,6 @@
 // Ported overlay code: Suck Cannon (item 0x09) hand moby state machine, vortex beam simulation/draw,
 // carried-moby suction helpers, and ammo bar HUD callbacks.
+#include <game/ovl/player_parts.h>
 #include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
@@ -138,6 +139,7 @@ int32_t suck_2d9f78() {
 
 // orig: 0x002defe0
 void suck_2defe0(uint32_t m) {
+    player_parts_need(kPartWeapons);
     const uint32_t alphas = OV(0x001e6008u);
     if (lh(alphas) <= 0) return;
     for (uint32_t i = 0; i < 10u; ++i) {
@@ -150,6 +152,7 @@ void suck_2defe0(uint32_t m) {
 
 // orig: 0x002ddca0
 void suck_2ddca0() {
+    player_parts_need(kPartWeapons);
     sw(OV(0x00161b44u), 1u);
     sh(OV(0x001e6008u), 0);
     sw(OV(0x00161b40u), 1u);
@@ -240,6 +243,7 @@ void suck_2da250(uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
 
 // orig: 0x002ddcb8
 void suck_2ddcb8(uint32_t a0, uint32_t a1) {
+    player_parts_need(kPartWeapons);
     if (lwu(OV(0x00161b40u)) == 0u) return;
 
     swc1(OV(0x00161b84u), u2f(0x3fd9999au));
@@ -285,6 +289,7 @@ void suck_2ddcb8(uint32_t a0, uint32_t a1) {
 
 // orig: 0x002ddf60
 void suck_2ddf60(uint32_t a0, uint32_t a1) {
+    player_parts_need(kPartWeapons);
     suck_2ddcb8(a0, a1);
 
     Mat4 frame{};
@@ -572,6 +577,7 @@ void suck_2ddf60(uint32_t a0, uint32_t a1) {
 
 // orig: 0x002df1e0
 void suck_2df1e0(uint32_t a0) {
+    player_parts_need(kPartWeapons);
     if (a0 == 0u) return;
     const uint8_t st = lbu(a0 + 0x20);
     if (st == 0xfeu || st == 0xfdu) return;
@@ -666,6 +672,7 @@ void suck_2da360(uint32_t a0, uint32_t a1) {
 
 // orig: 0x002df048
 void suck_2df048(uint32_t a0) {
+    player_parts_need(kPartWeapons);
     const float half_spd = fpu_mul(lwc1(OV(0x00161b50u)), 0.5f);
     const uint32_t ptable_base = OV(0x001e4c80u);
     const uint32_t pts = OV(0x001e5f40u);
@@ -723,6 +730,7 @@ void suck_2da660() {
 
 // orig: 0x002da790
 void suck_cannon_update(uint32_t m) {
+    player_parts_need(kPartView);
     camera_request(4u, 0x753fu, OVF(0x00237798u), OVF(0x002377b8u), OVF(0x00237840u), hero_view().word_2078.ee_key(), 5u);
 
     const uint32_t pvar = lwu(m + 0x78);
@@ -1088,6 +1096,7 @@ void suck_cannon_update(uint32_t m) {
 
 // orig: 0x002dd8e8
 void suck_beam_draw(uint32_t m) {
+    player_parts_need(kPartWeapons);
     (void)m;
     const uint32_t desc = ee_stack_alloc(0x90);
 

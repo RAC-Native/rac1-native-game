@@ -10,6 +10,7 @@
 #include <game/hero/hero.h>
 #include <game/hero/hero_state.h>
 #include <game/hero/inventory.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/hero_l1.h>
 #include <game/ovl/ovl_common.h>
@@ -52,6 +53,7 @@ void set(uint32_t state) { hero_set_state(state, 1); }
 // board 0x2f and starting to run 2.
 // orig: L1:0x00242930 (state 0, block 0x242d30)
 void stand_input(uint32_t hm0) {
+    player_parts_need(kPartPose);
     if ((buttons() & 5) != 0) {
         set(1);
         return;
@@ -302,6 +304,7 @@ void run_jump() {
 // still running: the gait.
 // orig: L1:0x00242930 (states 2, 0x2f, 0x73, 0x7e, block 0x24410c)
 void run_input(uint32_t hm0) {
+    player_parts_need(kPartPad);
     if (hero_view().half_3bc != 0 && (u2f(0x3f666666u) < lwc1(hm0 + 0x54) || lbu(hm0 + 0x52) != 0xff)) hero_view().half_3bc = 0;
     if (hero_view().byte_12ea != 0 && hero_view().half_30c.as<int16_t>() == 0) {
         set(0x79);
@@ -694,6 +697,7 @@ void low_crouch_input() {
 // faster → run 2, else standing.
 // orig: L1:0x00242930 (state 8, block 0x24582c)
 void slam_land_input() {
+    player_parts_need(kPartPad);
     if (hero_view().word_1b4 != 0 && hero_view().state_frames < frame_scale_i(9)) {
         if (st_in(hero_view().prev_state.as<uint32_t>(), {7, 9, 0xe, 0x11})) set(0x11);
         return;
@@ -1255,6 +1259,7 @@ bool lost_timer(float drop, int32_t frames) {
 // riding off 2, the ready animation 0x5b, and back to standing after 30 frames with +0x1d4.
 // orig: L2:0x00232108 (Veldin state 0x3f, block 0x22bfcc)
 void board_ready_input() {
+    player_parts_need(kPartPad);
     const float r = hero_view().speed * 27.0f;
     hero_view().anim_speed = r;
     if (r < 0.5f) hero_view().anim_speed = 0.5f;
@@ -1352,6 +1357,7 @@ void hold_input() {
 // the transitions of the states Aridia's build has and Novalis's has not; -1: not one of them
 // orig: L2:0x00230988 (the cases of the jump table 0x1f8c00)
 int32_t transitions_aridia(uint32_t state) {
+    player_parts_need(kPartPad);
     switch (state) {
     case 0x31: case 0x33: case 0x34: case 0x35: case 0x36: case 0x37: case 0x75: case 0x76:
         return 0;  // (Novalis's states Aridia's has not: the table's common end)
@@ -1683,6 +1689,7 @@ bool transitions(uint32_t state, uint32_t hm0) {
 // hero moby's animation resets the timers +0x1a0 / +0x1a4.
 // orig: L1:0x00242930 L2:0x00230988 L3:0x0021c668
 void hero_input_update_l1() {
+    player_parts_need(kPartPad);
     const uint32_t hm = hero_view().moby;
     const uint32_t mode0 = hero_view().substate.as<uint32_t>();
     const uint32_t sub0 = hero_view().word_2088.as<uint32_t>();

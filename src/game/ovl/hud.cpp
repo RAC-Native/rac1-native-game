@@ -4,6 +4,7 @@
 // the textures, +0x28 the palettes) comes from the level; its textures go into the GS memory on
 // demand (the upload queue 0x16cd80). Sprites and text are GS packets (REGLIST) in the frame
 // packet; positions in 1/16 pixels from the screen area origin 0x13e510 / 0x13e514.
+#include <game/ovl/player_parts.h>
 #include <game/ovl/frame_stages.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
@@ -405,6 +406,7 @@ void hud_message_box(int32_t x, int32_t y, uint64_t colour, uint32_t s) {
 // orig: 0x0023af48
 int g_hud_drawing = 0;
 void hud_draw() {
+    player_parts_need(kPartHud);
     struct HudDrawScope {  // (host: the shown player's HUD in place, frame_stages.h; nothing unless set)
         HudDrawScope() { ++g_hud_drawing; if (g_hud_draw_hook != nullptr) g_hud_draw_hook(true); }
         ~HudDrawScope() { if (g_hud_draw_hook != nullptr) g_hud_draw_hook(false); --g_hud_drawing; }
@@ -470,6 +472,7 @@ uint32_t hud_alloc(int32_t n) {
 // pending).
 // orig: 0x002359f8
 void hud_request_flags(int32_t serial, uint32_t f) {
+    player_parts_need(kPartHud);
     int32_t i = 0;
     for (; i < 0xd; ++i)
         if (lw(OV(0x0017dc50) + static_cast<uint32_t>(i) * 0x90 + 0x64) == serial) break;
@@ -483,6 +486,7 @@ void hud_request_flags(int32_t serial, uint32_t f) {
 // the 0x2800 / 0x1400 buffers 0x15fa70 / 0x15fa7c (once) and the first cleared.
 // orig: 0x00234e98
 void hud_init() {
+    player_parts_need(kPartHud);
     sw(H, 0);
     sw(H + 4, 0);
     for (uint32_t i = 0; i < 0xd; ++i) {
@@ -510,6 +514,7 @@ void hud_init() {
 // it is not 0) one lower, when there is one.
 // orig: 0x0023af30
 void hud_weapon_element_release() {
+    player_parts_need(kPartHud);
     const int32_t hold = lw(OV(0x0015f968));
     if (hold != 0) sw(OV(0x0015f968), static_cast<uint32_t>(hold - 1));
 }
@@ -518,6 +523,7 @@ void hud_weapon_element_release() {
 // while 0x1413f4 (P+0x20a4)), or with P+0x20a4 = 2 the element 0xffff on P+0x1630.
 // orig: 0x0023adb8
 void hud_weapon_element() {
+    player_parts_need(kPartHud);
     if (lw(OV(0x0015f968)) != 0) return;
     int32_t item = hero_view().slots[0].item;
     const uint32_t mode = hero_view().form;
@@ -549,6 +555,7 @@ void hud_weapon_element() {
 // request started once faded out, the update function (+0x14) with `run`. The slots shown.
 // orig: 0x0023ac78
 int32_t hud_update(int32_t run) {
+    player_parts_need(kPartHud);
     const FrameStageScope stage_scope(FrameStage::Hud);  // (host: the testing hook, frame_stages.h; nothing unless set)
     hud_weapon_element();
     int32_t shown = 0;

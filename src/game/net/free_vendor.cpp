@@ -9,6 +9,7 @@
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/ovl/player_parts.h>
 
 namespace rac1::mp {
 
@@ -73,6 +74,7 @@ VendorList free_vendor_list(int player, bool pda) {
 }
 
 void free_vendor_buy(int player, int32_t item, bool ammo, int32_t count, unsigned long long game_frame, bool pda) {
+    player_parts_need(kPartAmmoCounts);
     if (item < 0 || item >= 0x25) return;
     const char* what = "nothing (bolts short, or full)";
     players_run_as(player, [&] {

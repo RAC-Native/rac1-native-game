@@ -19,6 +19,7 @@
 #include <game/ovl/ovl.h>
 #include <game/ovl/enemy_749.h>
 #include <game/ovl/ovl_common.h>
+#include <game/ovl/player_parts.h>
 #include <game/lib/libc.h>
 #include <game/port_stubs.h>
 #include <game/level/level_data.h>
@@ -2050,6 +2051,7 @@ int32_t ammo_add(uint32_t w, int32_t n) {
 // sound at most every 10 frames (0x161838). Returns 1 when any was taken.
 // orig: 0x002c5be8
 int32_t pickup_collect(uint32_t m) {
+    player_parts_need(kPartAmmoCounts);
     const uint32_t p = lwu(m + 0x78);
     if (lbu(m + 0x20) == 2) return 0;
     const int32_t before = inventory_view().ammo[lwu(p + 8)];
