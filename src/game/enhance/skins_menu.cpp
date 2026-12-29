@@ -13,6 +13,7 @@
 #include <game/enhance/advanced.h>
 #include <game/net/players.h>
 #include <game/ovl/moby_pass.h>
+#include <game/enhance/voice_language.h>  // (pages_language)
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
@@ -47,7 +48,6 @@ constexpr OvConst<0x001b5a60u> CAMERA_PAGE{};
 constexpr OvConst<0x001b5ae8u> CAMERA_TITLE{};
 constexpr OvConst<0x001b5ba0u> CAMERA_SETTINGS{};
 constexpr OvConst<0x001b6678u> TALL_PAGE{};  // its slot 3 box: the Graphics page's settings box
-constexpr uint32_t LANGUAGE = 0x0015ed88u;   // the game's language
 constexpr float PI_F = 3.14159274f;
 
 constexpr int PLAYERS = 4;
@@ -73,7 +73,7 @@ constexpr const char* TEXTS[5][T_COUNT] = {
      "Da soli l'originale, in multigiocatore una skin tua.", "Ratchet come l'ha fatto il gioco.", "Questa skin non c'\x8d: resta l'originale."},
 };
 const char* word(int32_t t) {
-    const uint32_t l = lwu(LANGUAGE);
+    const uint32_t l = pages_language();
     return TEXTS[l >= 2 && l <= 5 ? l - 1 : 0][t];
 }
 

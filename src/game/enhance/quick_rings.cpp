@@ -10,6 +10,7 @@
 
 #include <game/math/vecmath.h>
 #include <game/ovl/player_parts.h>
+#include <game/enhance/voice_language.h>  // (pages_language)
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
@@ -353,7 +354,7 @@ uint32_t quick_rings_text(int32_t id) {
     if (id < TEXT_FIRST || id >= TEXT_FIRST + 3) return 0;
     // per language (0x15ed88: 0 English, 2 French, 3 German, 4 Spanish, 5 Italian)
     static const char* const WORD[6] = {"Ring", "Ring", "Anneau", "Ring", "Anillo", "Anello"};
-    uint32_t lang = lwu(0x0015ed88);
+    uint32_t lang = pages_language();
     if (lang >= 6) lang = 0;
     char s[0x20];
     std::snprintf(s, sizeof s, "%s %d", WORD[lang], id - TEXT_FIRST + 1);

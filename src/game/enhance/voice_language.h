@@ -48,6 +48,11 @@ uint32_t voice_language();
 // language kept here meanwhile, the voices' when the choice is "the same as the text" (-1: none, the game alone)
 void voice_session_own(int32_t language);
 int32_t voice_session_own_language();  // (-1: no session)
+// orig: (none) — the language of the texts of our own (the option pages, the Vendor's All Ammo, a mod level's names): the
+// text language 0x15ed88, and in a game over the network this machine's own (pages_language_own; -1: none), as the
+// game's own texts are shown there
+uint32_t pages_language();
+void pages_language_own(int32_t language);
 
 // The voice sites: the sector the game would play (`text_lsn`, the text language's) and what the voice language plays
 // instead (`text_lsn` itself when the voice is the text's, or the voice has no such line).

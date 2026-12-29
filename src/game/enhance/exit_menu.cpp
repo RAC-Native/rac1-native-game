@@ -19,6 +19,7 @@
 // block's texts (0xfb000), in the PS2 kernel's first megabyte: nothing of the game or the runtime lives there.
 #include <game/enhance/advanced.h>
 #include <game/enhance/ee_text.h>  // (the menus' strings as the PS2's bytes)
+#include <game/enhance/voice_language.h>  // (pages_language)
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
@@ -166,7 +167,7 @@ bool exit_menu_take() {
 uint32_t exit_menu_text(int32_t id) {
     if (id < TEXT_FIRST || id >= TEXT_FIRST + I_COUNT) return 0;
     const char* const* t = TEXTS[0];
-    switch (lwu(0x0015ed88)) {
+    switch (pages_language()) {
         case 3: t = TEXTS[1]; break;
         case 4: t = TEXTS[2]; break;
         case 5: t = TEXTS[3]; break;

@@ -12,6 +12,7 @@
 #include <game/enhance/bug_fixes.h>
 #include <game/enhance/mods_menu.h>
 #include <game/enhance/skins_menu.h>
+#include <game/enhance/voice_language.h>  // (pages_language)
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
@@ -117,7 +118,7 @@ struct Grid {
     }
 };
 const char* tr(const char* en, const char* fr, const char* de, const char* es, const char* it) {
-    switch (lwu(0x15ed88)) {
+    switch (pages_language()) {
         case 2:
             return fr;
         case 3:
@@ -583,7 +584,7 @@ void caption_text(int cx, int cy, int width, const std::string& label, bool focu
     text(cx, cy, width, label, focused);
 }
 std::string game_text(int id) {
-    uint32_t s = sub_00203ad8(id);
+    const uint32_t s = text_shown(sub_00203ad8(id));  // (over the network: in this machine's own language)
     return s ? ee_get_text(s) : "";
 }
 const char* controls_label() {
@@ -730,9 +731,9 @@ void grid(const Grid& g) {
         // (the icon and the capitals under it: about the same space above, between and below, in each of the three heights)
         icon(e.icon, x, b.y + b.h / 2 - (b.h > 60 ? 10 : 9), f, b.h > 60 ? 2 : 1);
         std::string label = game_text(lh(g.list + e.index * 12));
-        if (lwu(0x15ed88) == 3 && e.icon == 14) label = "Korrekturen";
+        if (pages_language() == 3 && e.icon == 14) label = "Korrekturen";
         if (e.icon == 0) label = controls_label();
-        if (lwu(0x15ed88) == 2) {
+        if (pages_language() == 2) {
             if (e.icon == 5) label = "Langue";
             if (e.icon == 8) label = "Mises \x85 jour";
             if (e.icon == 14) label = "Correctifs";

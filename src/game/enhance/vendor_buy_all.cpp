@@ -19,6 +19,7 @@
 
 #include <game/lib/libc.h>
 
+#include <game/enhance/voice_language.h>  // (pages_language)
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/vendor_tr.h>
@@ -70,7 +71,7 @@ bool g_tile = false;        // the strip's next sprite is the entry's tile
 
 // orig: (none) — enhancement: the entry's texts in the game's language
 const Texts& texts() {
-    const uint32_t lang = lwu(0x0015ed88);
+    const uint32_t lang = pages_language();
     return TEXTS[lang < 6 ? lang : 0];
 }
 
