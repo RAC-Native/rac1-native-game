@@ -146,7 +146,11 @@ void start() {
     for (const std::string& l : log) std::printf("%s\n", l.c_str());
     for (size_t i = 0; i < cat->skins().size(); ++i) {
         const auto& skin = cat->skins()[i];
-        if (skin.character != "hero" && skin.character != "clank") continue;
+        if (skin.character != "hero" && skin.character != "clank") {
+            std::printf("[skins] %s: unsupported character '%s' (expected hero or clank): skipped\n",
+                        skin.id.c_str(), skin.character.c_str());
+            continue;
+        }
         (skin.character == "hero" ? g_ratchet : g_clank).slots.push_back(static_cast<int>(i));
         for (const auto& t : skin.textures) g_wanted.insert(t.texture);
     }

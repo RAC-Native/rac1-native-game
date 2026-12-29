@@ -39,11 +39,55 @@ originals when using the two Clank textures.
 
 ## Installing a skin
 
-A mod can add `skins/<id>/skin.json` with `"game": "rac1"` and
-`"character": "clank"`. Pick a unique folder name across both characters.
-The engine uses the first matching ID in mod order, then the game's data
-directory. The texture keys above use the [usual skin format](../engine/docs/skins.md).
-Clank ignores `slot_default`. A missing choice always gives the original model.
+Start in the game folder, beside `assets/`. For a local full-texture mod,
+use this complete layout with your own PNG files. The folder directly
+inside `mods/` is the mod. Each folder inside its `skins/` is a separate choice.
+
+```text
+mods/
+└── my-robots/
+    ├── mod.json
+    └── skins/
+        └── blue-clank/
+            ├── skin.json
+            ├── back.png
+            └── playable.png
+```
+
+Save this minimal `mods/my-robots/mod.json`.
+
+```json
+{"name": "My robots", "version": "1.0"}
+```
+
+Save this complete `mods/my-robots/skins/blue-clank/skin.json`.
+
+```json
+{
+  "name": "Blue Clank",
+  "game": "rac1",
+  "character": "clank",
+  "textures": {
+    "74fb09cd39135adc": "back.png",
+    "368f0441571e098a": "playable.png"
+  }
+}
+```
+
+Each hash needs a filename or a [recipe](../engine/docs/skins.md). An empty
+object `{}` gives a “changes nothing” error. The loader doesn't search for
+files named after hashes. You can point both keys at the same PNG or omit
+a key to leave that surface alone. Export WebP images as PNG before use.
+Keep any textures containing game artwork local.
+
+Enable the mod under Options > Mods, restart the game, and open Options >
+Skins with modern graphics. Pick a Clank row, then press left or right.
+The pause menu shows the current player's two choices. Check the `[mods]`
+and `[skins]` lines in the [log](mods.md#before-you-start) if a choice is
+missing. Use lowercase `clank` for Clank and `hero` for Ratchet. Choose a
+unique folder ID across both characters. The first matching ID wins in mod
+order, followed by the game's data directory. Clank ignores `slot_default`
+and defaults to Original.
 
 ## Online
 
