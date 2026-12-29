@@ -16,9 +16,11 @@ function(rac1_check_sources dir)
                 endif()
                 if(property MATCHES "SOURCES$" AND path MATCHES "[.](cc|cpp|cxx|c|mm)$")
                     get_source_file_property(generated "${input}" DIRECTORY "${dir}" GENERATED)
-                    # The Vulkan shader bundle embeds SPIR-V compiled from the
-                    # renderer and engine sources. No disc file is an input.
-                    if(target STREQUAL "rac1_runtime" AND path STREQUAL "${RAC1_VK_SHADERS_CPP}")
+                    # The shader bundles hold what the renderer's and the engine's
+                    # sources compile to: SPIR-V for Vulkan, DXIL's table for
+                    # DirectX 12 (Windows). No disc file is an input.
+                    if(target STREQUAL "rac1_runtime" AND (path STREQUAL "${RAC1_VK_SHADERS_CPP}"
+                       OR path STREQUAL "${CMAKE_BINARY_DIR}/generated_d3d12/d3d12_shader_table.cpp"))
                         continue()
                     endif()
                     if(generated)
