@@ -21,6 +21,7 @@
 #include <game/enhance/update_notice.h>
 
 #include <game/enhance/advanced.h>
+#include <game/enhance/voice_language.h>  // (pages_language)
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 
@@ -170,7 +171,7 @@ void slot_replace(uint32_t page, uint32_t from, uint32_t to) {
 
 // orig: (none) — enhancement: the language's texts
 const char* const* texts() {
-    switch (lwu(0x0015ed88)) {
+    switch (pages_language()) {
         case 3: return TEXTS[1];
         case 4: return TEXTS[2];
         case 5: return TEXTS[3];

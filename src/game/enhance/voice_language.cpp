@@ -26,6 +26,7 @@ constexpr uint32_t LANGUAGE = 0x0015ed88u;      // the game's language: the text
 
 int32_t g_choice = -1;  // the setting
 int32_t g_session_own = -1;  // (voice_session_own)
+int32_t g_pages_own = -1;    // (pages_language_own)
 
 constexpr const char* NAMES[6] = {"en", "ja", "fr", "de", "es", "it"};
 
@@ -174,6 +175,10 @@ void voice_session_own(int32_t language) {
     snd989_own_line(0, 0);
 }
 int32_t voice_session_own_language() { return g_session_own; }
+
+// orig: (none)
+void pages_language_own(int32_t language) { g_pages_own = language >= 0 && language < 6 ? language : -1; }
+uint32_t pages_language() { return g_pages_own >= 0 ? static_cast<uint32_t>(g_pages_own) : lwu(LANGUAGE); }
 
 // orig: (none)
 uint32_t voice_language() {
