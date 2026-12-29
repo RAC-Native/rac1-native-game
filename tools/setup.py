@@ -3071,6 +3071,20 @@ def print_code_inputs():
         print(p)
 
 
+def ps5_setup(argv):
+    """setup.py --ps5: what the PS5 needs of this game (docs/ps5.md); the console reads the disc's files from its own image."""
+    try:
+        sys.path.insert(0, str(ROOT / "engine/tools/ps5"))
+        import ps5_setup as ps5
+    except ImportError:
+        fail("engine/ has no tools for the PS5: run the setup once, or `git submodule update --init`.")
+    made = ASSETS_DIR / "generated"
+    files = [("data", ROOT / "data"), ("assets/dumps", DUMPS), ("assets/disc/layout.txt", DISC_DIR / "layout.txt")]
+    files += [(f"assets/generated/{d.name}", d) for d in sorted(made.glob("*")) if d.name != "src" and d.is_dir()]
+    files += [(f"mods/{m.name}", ROOT / "mods" / m.name) for m in sorted((ROOT / "bundled-mods").glob("*")) if (ROOT / "mods" / m.name).is_dir()]
+    return ps5.main(argv, ROOT, "rac1", GEN_SRC, code_current(), files)
+
+
 def main():
     if sys.argv[1:] == ["--code-inputs"]:
         print_code_inputs()
@@ -3083,6 +3097,8 @@ def main():
     if sys.argv[1:] == ["--check-system"]:  # step 1 only: exit status 0, 1 (missing), or 20 (build in a container)
         check_system()
         return
+    if "--ps5" in sys.argv[1:]:  # the PS5's program and files, after this setup (engine/tools/ps5/ps5_setup.py)
+        sys.exit(ps5_setup([a for a in sys.argv[1:] if a != "--ps5"]))
     if sys.argv[1:] == ["--check"]:  # exit status 10 when a setup is due (what it would redo, one per line)
         due = setup_due()
         print("\n".join(due) if due else "up to date")
