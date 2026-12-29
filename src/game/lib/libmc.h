@@ -11,8 +11,10 @@
 // The card: port 0, slot 0 (the game polls port 0 only) is a virtual 8 MB PS2 card held in
 // memory, optionally backed by a host directory (written through: each write, mkdir and delete
 // reaches the directory at once; the card's files are the files the game's code wrote, nothing
-// added). No card inserted: every call on it answers -10 (sceMcResNoCard). Port 1 never has a
-// card. With the saves in the r1s form (RAC1_SAVE_FORMAT=r1s, src/game/save/save_system.h) the
+// added). A file there that cannot be read is shown with its size and reads as empty; it is tried
+// again when opened, and until it is read, writing or deleting it answers -5: the save on the host
+// is never replaced from an empty one. The game's folder may be a link. No card inserted: every
+// call on it answers -10 (sceMcResNoCard). Port 1 never has a card. With the saves in the r1s form (RAC1_SAVE_FORMAT=r1s, src/game/save/save_system.h) the
 // game's card machine does not run and the save system answers the game's card calls: the card
 // is then only asked whether it is there (mc_card_status, and the boot's own card check), and the
 // save system reads the card folder's older saves at the insertion to import them.
@@ -78,6 +80,9 @@ std::vector<uint8_t> mc_card_get(const std::string& path);
 // directory) when the card is present and DIR exists, else false; read: false when absent.
 bool mc_card_file_write(const std::string& path, const std::vector<uint8_t>& data);
 bool mc_card_file_read(const std::string& path, std::vector<uint8_t>& out);
+// Whether the game making its saves (EE string `name`: one of them) must leave this file as it is: on a card backed by a
+// directory, a file with more than its two sizes in it, or (`unread_too`) one that cannot be read. (A session's card: never.)
+bool mc_card_keeps(uint32_t name, bool unread_too);
 // The network's card (docs/multi-hero.md 41): the host's card and pending command as bytes (sent at the join); a guest
 // holds that card in memory only (false: a bad image, the card kept), and gets its own back at the session's end
 std::vector<uint8_t> mc_net_image();

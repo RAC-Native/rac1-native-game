@@ -370,9 +370,10 @@ void HdMenu::pad(int &buttons, int press) {
                 if (press & Back)
                     prefs = false, focus = 2;
                 else {
-                    focus = cycle(focus, dy + dx, 3);
+                    focus = cycle(focus, dy + dx, 4);
                     if (target >= 0) focus = target, target = -1, press |= Cross;
-                    if (press & Cross) keyboard(Edit(int(Edit::Name) + focus));
+                    if ((press & Cross) && focus == 3) set_by_address(!g_by_address), prefs_write();  // (Allow Joining by Address)
+                    else if (press & Cross) keyboard(Edit(int(Edit::Name) + focus));
                 }
                 return;
             }
@@ -404,7 +405,7 @@ void HdMenu::pad(int &buttons, int press) {
             }
         } else if (dx && screen != Screen::Pause && focus != 2)
             buttons = dx > 0 ? Down : Up;
-        if (screen == Screen::Settings && (press & Cross)) {
+        if (screen == Screen::Settings && (press & Cross) && row != 3) {  // (row 3, Allow Joining by Address: the menu's Cross)
             keyboard(Edit(int(Edit::Name) + std::clamp(row, 0, 2)));
             buttons = 0;
         }
@@ -438,9 +439,9 @@ void HdMenu::pad(int &buttons, int press) {
         }
         if (press & Cross) {
             if (auto g = browser.current()) {
-                if (g->block == ui::Block::kNone) {
-                    g_join_games = {
-                        {browser.tab() == ui::Tab::kLan, g->target, g->route == ui::Route::kCode, g->route == ui::Route::kListed, g->name}};
+                if (g->block == ui::Block::kNone && !(g->route == ui::Route::kListed && row_other_disc(g->mode, g->build))) {
+                    g_join_games = {{browser.tab() == ui::Tab::kLan, g->target, g->route == ui::Route::kCode, g->route == ui::Route::kListed,
+                                     g->name, g->route == ui::Route::kListed ? g->build : std::string()}};
                     buttons = Cross;
                 }
             } else
@@ -533,14 +534,15 @@ void tiles(Txt title, std::initializer_list<std::pair<Txt, Txt>> entries, int se
 void settings(int row) {
     heading(txt(Txt::kSettings));
     const auto &p = lobby();
-    std::string values[] = {p.name, p.server[0] ? plain_server(p.server) : plain_server(p.server_address()), p.relay};
-    Txt fields[] = {Txt::kYourName, Txt::kServer, Txt::kRelay};
-    for (int i = 0; i < 3; ++i) {
-        float y = 88 + i * 94.f;
-        paint.panel({48, y, 416, 81});
-        button({55, y + 7, 402, 30}, i + 1, txt(fields[i]), i == row);
-        paint.label({62, y + 40, 387, 28}, values[i].empty() ? "-" : values[i], Ink::kSystem, .96f);
+    std::string values[] = {p.name, p.server[0] ? plain_server(p.server) : plain_server(p.server_address()), p.relay, yes(g_by_address)};
+    Txt fields[] = {Txt::kYourName, Txt::kServer, Txt::kRelay, Txt::kByAddress};
+    for (int i = 0; i < 4; ++i) {  // (the fourth: Allow Joining by Address, Cross changes it; its help under it when chosen)
+        float y = 78 + i * 72.f;
+        paint.panel({48, y, 416, 66});
+        button({55, y + 5, 402, 28}, i + 1, txt(fields[i]), i == row);
+        paint.label({62, y + 35, 387, 26}, values[i].empty() ? "-" : values[i], Ink::kSystem, .92f);
     }
+    if (row == 3) paint.label({48, 366, 416, 18}, txt(Txt::kByAddressHelp), Ink::kText, .66f);
     standard_hints();
 }
 void split_tiles(bool layouts, int row) {
@@ -640,7 +642,8 @@ void browser_page() {
         for (int i = b.top(); i < int(b.rows().size()) && i < b.top() + 7; ++i) {
             auto &g = b.rows()[i];
             float y = 159 + 18.f * (i - b.top());
-            bool block = g.block != ui::Block::kNone;
+            const bool disc = g.route == ui::Route::kListed && g.block == ui::Block::kNone && row_other_disc(g.mode, g.build);
+            bool block = g.block != ui::Block::kNone || disc;
             Ink ink = block ? Ink::kMuted : i == b.index() ? Ink::kFocus : Ink::kSystem;
             if (i == b.index()) {
                 paint.rect({39, y, 432, 18}, 0x292f3835);
@@ -651,7 +654,7 @@ void browser_page() {
             col(1, y, mode_name(g.mode), ink);
             col(2, y, g.map.empty() ? txt(Txt::kLobby) : g.map, ink);
             col(3, y, count(g), ink);
-            Txt why = g.block == ui::Block::kBuild ? Txt::kAnotherVersion : g.block == ui::Block::kFull ? Txt::kFull : Txt::kHdClosed;
+            Txt why = disc ? Txt::kOtherDisc : g.block == ui::Block::kBuild ? Txt::kAnotherVersion : g.block == ui::Block::kFull ? Txt::kFull : Txt::kHdClosed;
             col(4, y, block ? txt(why) : link(g), ink);
         }
         paint.panel({30, 305, 452, 67});
@@ -659,7 +662,16 @@ void browser_page() {
         paint.text({97, 314, 178, 23}, game->name, Ink::kFocus);
         paint.text({97, 337, 178, 24}, mode_name(game->mode) + "  " + game->map, Ink::kSystem);
         paint.text({286, 314, 174, 23}, std::string(txt(game->playing ? Txt::kPlaying : Txt::kLobby)) + "   " + link(*game));
-        paint.text({286, 337, 174, 24}, game->build, Ink::kMuted);
+        {  // (the version, the disc and the mods, or, for a game this machine cannot join, whose they are against its own)
+            std::string about = game->route == ui::Route::kListed ? row_build_text(game->build) : game->build;
+            const BuildInfo host = parse_build(game->build), mine = own_build();
+            char line[160];
+            if (game->route == ui::Route::kListed && row_other_disc(game->mode, game->build))
+                std::snprintf(line, sizeof line, txt(Txt::kRowHostYou), host.disc.c_str(), mine.disc.c_str()), about = line;
+            else if (game->block == ui::Block::kBuild && host.known && host.version != mine.version)
+                std::snprintf(line, sizeof line, txt(Txt::kRowHostYou), host.version.c_str(), mine.version.c_str()), about = line;
+            paint.text({286, 337, 174, 24}, about, Ink::kMuted);
+        }
         if (game->password) {
             paint.rect({255, 320, 14, 9}, 0x806affff);
             paint.rect({258, 314, 8, 7}, 0x806affff);

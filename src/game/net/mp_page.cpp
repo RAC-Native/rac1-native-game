@@ -147,6 +147,7 @@ void do_close_or_leave() {
     std::fflush(stdout);
 }
 void do_join(const char* address) {
+    g_joined_build.clear();
     Lobby& p = lobby();
     std::snprintf(p.address, sizeof p.address, "%s", address);
     p.join_address();
@@ -157,7 +158,8 @@ void do_join(const char* address) {
 // ---- U5: this machine's multiplayer settings and its recent games (multiplayer-menus.md U5) ----
 // <config>/multiplayer.txt (RAC1_MP_FILE instead): "name <name>", "relay <@host[:port]>", "server <the online list's
 // address>" (none: the project's), "public 1" / "public 0" (a game opened is on that list, or for friends with its code; no line: public,
-// so that two players see each other's games without a code), "recent code <code>",
+// so that two players see each other's games without a code), "by_address 1" / "by_address 0" (Allow Joining by Address,
+// net_lobby.h; no line: off), "recent code <code>",
 // "recent address <address>" (the last five joined, newest first). RAC1_NET_NAME / RAC1_NET_RELAY still win.
 struct Recent {
     bool code = false;  // a code, else an address
@@ -183,6 +185,7 @@ void prefs_write() {
     if (p.relay[0] != 0) o << "relay " << p.relay << "\n";
     if (p.server[0] != 0) o << "server " << p.server << "\n";
     o << "public " << (p.listed ? 1 : 0) << "\n";
+    o << "by_address " << (g_by_address ? 1 : 0) << "\n";
     for (const Recent& r : g_recent) o << "recent " << (r.code ? "code " : "address ") << r.what << "\n";
 }
 void prefs_read() {
@@ -201,6 +204,7 @@ void prefs_read() {
         else if (key == "relay" && std::getenv("RAC1_NET_RELAY") == nullptr) std::snprintf(p.relay, sizeof p.relay, "%s", value.c_str());
         else if (key == "server") std::snprintf(p.server, sizeof p.server, "%s", value.c_str());
         else if (key == "public") p.listed = value == "1";
+        else if (key == "by_address") g_by_address = value == "1";
         else if (key == "recent" && g_recent.size() < 5) {
             const size_t sp2 = value.find(' ');
             if (sp2 == std::string::npos) continue;
@@ -218,6 +222,7 @@ void recent_add(bool code, const std::string& what) {
     prefs_write();
 }
 void do_join_code(const char* code) {
+    g_joined_build.clear();  // (no row: the refusal says what the handshake tells)
     Lobby& p = lobby();
     std::snprintf(p.code, sizeof p.code, "%s", code);
     p.join_code();
@@ -227,6 +232,7 @@ void do_join_code(const char* code) {
 }
 // the n-th game the LAN list shows (joined by its address: a refusal for the level joins it again the same way, U2)
 void do_join_lan(size_t n) {
+    g_joined_build.clear();  // (no row: the refusal says what the handshake tells)
     Lobby& p = lobby();
     const std::vector<LanServer>& lan = p.lobby->lan();
     if (n >= lan.size() || !lan[n].compatible || lan[n].full()) {
@@ -422,6 +428,7 @@ struct JoinGame {
     bool code;
     bool net = false;
     std::string name = {};
+    std::string build = {};  // (the row's build string: what a refusal says of the host, net_lobby.h g_joined_build)
 };
 std::vector<JoinGame> g_join_games;  // (the last list given to the page)
 // (a text of ours in the game's letters: the accents off, then plain ASCII)
@@ -471,7 +478,7 @@ int32_t join_games(char (*names)[64], int32_t* kinds, int32_t max) {
     }
     for (const DirectoryGame& g : lobby().look().games) {  // (the online list's)
         if (static_cast<int32_t>(g_join_games.size()) >= max) break;
-        if (!g.joinable()) continue;
+        if (!g.joinable() || row_other_disc(g.mode, g.build)) continue;
         bool lan = false;  // (a game of the local network, already on the list)
         for (const auto& [key, value] : g.extra) lan = lan || (key == "tag" && std::find(lan_tags.begin(), lan_tags.end(), value) != lan_tags.end());
         if (lan) continue;
@@ -479,7 +486,7 @@ int32_t join_games(char (*names)[64], int32_t* kinds, int32_t max) {
         std::snprintf(line, sizeof line, "%.8s %d/%d", g.name.c_str(), g.players, g.max_players);
         ascii_copy(names[g_join_games.size()], 64, line);
         kinds[g_join_games.size()] = 2;
-        g_join_games.push_back({false, g.id, false, true, g.name});
+        g_join_games.push_back({false, g.id, false, true, g.name, g.build});
     }
     for (const Recent& r : g_recent) {
         if (static_cast<int32_t>(g_join_games.size()) >= max) break;
@@ -502,7 +509,7 @@ int32_t join_games(char (*names)[64], int32_t* kinds, int32_t max) {
 void join_pick(int32_t i) {
     if (i < 0 || static_cast<size_t>(i) >= g_join_games.size()) return;
     const JoinGame j = g_join_games[static_cast<size_t>(i)];
-    if (j.net) do_join_network(j.what, j.name);
+    if (j.net) g_joined_build = j.build, do_join_network(j.what, j.name);
     else if (j.code) do_join_code(j.what.c_str());
     else {
         do_join(j.what.c_str());
@@ -642,6 +649,11 @@ int32_t keys_frame(uint32_t pressed, MpKeysView* out) {
 void settings_text(int32_t row, char* name, char* help) {
     const Lobby& p = lobby();
     if (row < 0) return ascii_copy(name, 64, menu_ascii(txt(Txt::kSettings)));
+    if (row == 3) {  // (Allow Joining by Address: on or off, then what it does)
+        ascii_copy(name, 64, menu_ascii(std::string(txt(Txt::kByAddress)) + ": " + txt(g_by_address ? Txt::kHdOn : Txt::kHdOff)));
+        ascii_copy(help, 160, menu_ascii(txt(Txt::kByAddressHelp)));
+        return;
+    }
     const std::string now = row == 0 ? p.name : row == 1 ? p.server : p.relay;
     ascii_copy(name, 64, menu_ascii(txt(row == 0 ? Txt::kYourName : row == 1 ? Txt::kServer : Txt::kRelay)));
     ascii_copy(help, 160, menu_ascii((now.empty() ? std::string() : now.substr(0, 40) + ". ") +
@@ -867,6 +879,11 @@ const bool g_menu_hooks_set = [] {
         if (set >= 0 && p.listed != (set != 0)) p.listed = set != 0, prefs_write();
         return p.listed ? 1 : 0;
     };
+    h.by_address = [](int32_t set) -> int32_t {
+        prefs_read();
+        if (set >= 0 && g_by_address != (set != 0)) set_by_address(set != 0), prefs_write();
+        return g_by_address ? 1 : 0;
+    };
     h.shared = menu_shared;
     h.net_players = [](char (*rows)[64], char* code, int32_t size) {  // (G6: the pause menu's Players page)
         LobbyModel& l = *lobby().lobby;
@@ -956,9 +973,12 @@ void menu_choice_apply() {
     const bool free_mode = c == 2;
     if (st != MpMenuState::kOff) {
         if ((st == MpMenuState::kFree) == free_mode && !lobby().open_independent) return;  // (already so; independent -> free: a change)
+        const bool was_separate = lobby().open_independent;
         lobby().open_free = free_mode;
         lobby().open_independent = false;  // (the pause menu offers co-op and free: independent from the Online page)
-        if (net_play_mode_notice(free_mode)) {  // (guests told: they join again)
+        // (from Separate the game opens again, never told: its handshake took any region's disc, net_lobby.cpp, and the
+        // guests of another region must be asked again)
+        if (!was_separate && net_play_mode_notice(free_mode)) {  // (guests told: they join again)
             std::printf("[mp] the Multiplayer page: the guests told of the change to %s mode\n", free_mode ? "free" : "together");
             std::fflush(stdout);
             g_mode_close_in = 30;
@@ -1633,6 +1653,15 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
     {
         const LobbyState ls = lobby().lobby->state();
         g_session_on.store(ls != LobbyState::kIdle && ls != LobbyState::kEnded, std::memory_order_relaxed);
+        static LobbyState last = LobbyState::kIdle;  // (the log: why a lobby ended, as the page says it; tests read it)
+        if (ls == LobbyState::kEnded && last != LobbyState::kEnded) {
+            const LobbyModel& m = *lobby().lobby;
+            const char* why = txt_end(m.end());
+            std::printf("[mp] the lobby ended: reason %d, detail \"%s\": %s\n", static_cast<int>(m.end().reason), m.end().detail.c_str(),
+                        why != nullptr ? why : txt(Txt::kEnded));
+            std::fflush(stdout);
+        }
+        last = ls;
     }
     chat_step(game_frame);
     {  // what is said over the game, and the room's pages with this frame's buttons
@@ -1802,12 +1831,13 @@ void page_draw(bool tests) {
                 if (++shown > 8) break;
                 ImGui::PushID(g.id.c_str());
                 const char* mode = g.mode == "coop" ? txt(Txt::kTogether) : g.mode == "free" ? txt(Txt::kFreeShort) : g.mode == "independent" ? txt(Txt::kIndependentShort) : g.mode.c_str();
-                const char* why = !g.compatible ? txt(Txt::kAnotherVersion) : g.full() ? txt(Txt::kFull) : !g.joinable() ? txt(Txt::kPlaying) : nullptr;
-                if (why) ImGui::TextDisabled("%s  %s  %s  %d / %d  (%s)", g.name.c_str(), mode, g.map.c_str(), g.players, g.max_players, why);
-                else ImGui::Text("%s  %s  %s  %d / %d", g.name.c_str(), mode, g.map.c_str(), g.players, g.max_players);
+                const char* why = !g.compatible ? txt(Txt::kAnotherVersion) : row_other_disc(g.mode, g.build) ? txt(Txt::kOtherDisc) : g.full() ? txt(Txt::kFull) : !g.joinable() ? txt(Txt::kPlaying) : nullptr;
+                const std::string about = row_build_text(g.build);
+                if (why) ImGui::TextDisabled("%s  %s  %s  %d / %d  %s  (%s)", g.name.c_str(), mode, g.map.c_str(), g.players, g.max_players, about.c_str(), why);
+                else ImGui::Text("%s  %s  %s  %d / %d  %s", g.name.c_str(), mode, g.map.c_str(), g.players, g.max_players, about.c_str());
                 if (!why) {
                     ImGui::SameLine(w - 60);
-                    if (ImGui::SmallButton((std::string(txt(Txt::kJoin)) + "##net").c_str())) do_join_network(g.id, g.name);
+                    if (ImGui::SmallButton((std::string(txt(Txt::kJoin)) + "##net").c_str())) g_joined_build = g.build, do_join_network(g.id, g.name);
                 }
                 ImGui::PopID();
             }
@@ -1874,6 +1904,9 @@ void page_draw(bool tests) {
                 lobby().server_changed();
             }
             ImGui::TextWrapped("%s", txt(Txt::kServerHelp));
+            bool by_address = g_by_address;  // (who may join by this host's address over the internet: online.md 9.34)
+            if (ImGui::Checkbox((std::string(txt(Txt::kByAddress)) + "##byaddress").c_str(), &by_address)) set_by_address(by_address), prefs_write();
+            ImGui::TextWrapped("%s", txt(Txt::kByAddressHelp));
         }
         // what this machine's player brings (multi-hero.md M3): weapons, ammo, bolts and health; on the title a save's,
         // read from its slot without loading it ("Choose your save", U5); in a game, the game's own

@@ -103,6 +103,8 @@ void io_failed(int32_t r, uint32_t code, uint32_t err) {
 //   7 / 8   the save's directory (chdir) and save0.bin's two block sizes checked;
 //   9 / 0xa the save made on the card: its directory, icon.sys, static.ico, save0..4.bin (the
 //           disc's default save) and the settings file, from save_game.bin;
+//           (host) on a card kept in a folder, a save<n>.bin already there is kept: with save0.bin gone, empty or
+//           unreadable the game says there is no save and asks to make one, and all five went back to the default;
 //   0xb / 0xc the save's directory emptied and deleted;
 //   0xd / 0xe a save file (slot +0x14) read into the game (its two blocks, 20 levels);
 //   0xf / 0x10 the game saved into its slot (the game's block, then the level's block);
@@ -351,6 +353,11 @@ void card_step(uint32_t st, uint32_t sp) {
                         if (d8 == 5) libc_strcpy(sp, 0x0013d200);  // icon.sys
                     } else if (d8 == 0xd) {
                         save_name(sp, lw(rec(0x14)));  // save<n>.bin
+                        if (mc_card_keeps(sp, lw(rec(0x14)) > 0)) {  // (host) a save already there stays: the next one
+                            sw(S + 0xd8, 0x11);
+                            sw(S + 0xcc, 0);
+                            return;
+                        }
                     } else if (d8 == 0x12) {
                         libc_strcpy(sp, 0x0013d240);  // the settings file
                     }

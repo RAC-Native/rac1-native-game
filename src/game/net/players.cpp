@@ -1,6 +1,7 @@
 // src/game/net/players.cpp - see players.h. Host code, no game function.
 #include <game/boot/front_end.h>
 #include "players.h"
+#include <game/enhance/session_fix.h>
 #include "race.h"
 #include <rac/core/player_activity.h>
 #include <rac/core/respawn.h>
@@ -5819,10 +5820,12 @@ Parts sim_parts(uint32_t moby_groups) {
             add(n);
             feed(ram() + kList[i].lo, kList[i].size);
         }
+        // (the visible zones: the drawing's, left out once the session agrees: session_fix.h, kZonesLocal)
+        const bool drawn_only = kList[i].lo == 0x00173d00u && session_fix(SessionFix::kZonesLocal);
         for (const Player& q : g.ex) {  // (player 2's part keeps its name: two players hash as before)
             std::snprintf(n, sizeof n, "p%d:%06x", q.number, kList[i].lo);
             add(n);
-            feed(q.ctx[i].data(), q.ctx[i].size());
+            if (!drawn_only) feed(q.ctx[i].data(), q.ctx[i].size());
         }
     }
     add("seed");
@@ -6558,6 +6561,21 @@ void players_go_alone(int keep) {
         for (uint32_t a = m0; a < end; a += kMobySize)
             if (is_jet(a) && (jet_owner(a) == 1 || jet_owner(a) == keep)) jet_own(a, jet_owner(a) == 1 ? keep : 1);
         std::fprintf(stderr, "[multihero] game frame %llu: player %d takes player 1's place (alone again)\n", g.game_frame, keep);
+    } else if (p != nullptr && !p->gone) {
+        // (alone after a level exit, its hero not placed on the new level yet: no moby record to take, but what the player
+        // brings and takes home (the player part's ranges: its inventory, bolts, health's most) and this machine's own
+        // settings of it (the enhancements', the quick select's, its options) are its own, not player 1's, the host's.
+        // Before, the leaver went on with the host's (0.9.0's known issue). The hero block, the camera and the rest are the
+        // new level's, as player 1's start made them)
+        vibration_context(p->number, items_shared());
+        for (size_t i = 0; i < kCount; ++i)
+            if (kList[i].part != 0 && g.at[i] != 0 && p->ctx[i].size() == kList[i].size) exchange(g.at[i], p->ctx[i]);
+        advanced_hero_swap(p->number);
+        quick_rings_hero_swap(p->number);
+        options_swap(*p);
+        item_class_in_place();
+        std::fprintf(stderr, "[multihero] game frame %llu: player %d's own part and settings in place (alone again after a level exit)\n",
+                     g.game_frame, keep);
     }
     for (Player& p : g.ex)
         if (p.moby != 0 && !p.gone) retire(p);
