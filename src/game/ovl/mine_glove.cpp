@@ -9,6 +9,7 @@
 #include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/enhance/advanced.h>
+#include <game/enhance/held_thing.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/ovl.h>
@@ -178,6 +179,7 @@ void mine_glove_update(uint32_t m) {
     Vec4 off;
     mat4_transform(off, hand_off, w);
     vec3_add(V(pv + 0x40), p0, off);
+    if (lwu(pv + 0x50) != 0 && held_thing_lost(m, lwu(pv + 0x50), 0x4a, 0x30)) sw(pv + 0x50, 0);  // (enhancement: held_thing.h)
     if (lwu(pv + 0x50) != 0) {
         sw(lwu(pv + 0x50) + 0x98, 1);
         const uint32_t b = lwu(pv + 0x50);

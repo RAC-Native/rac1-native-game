@@ -1435,3 +1435,27 @@ sight, cameras), so his body is only `player_bodies()` (`players.cpp`, `SessionF
 
 It reads only the simulation's bytes, so every machine moves them alike. Off with a 0.9.x player in the session.
 Test: `tests/net/online_profiles.py --case bodies` (`RAC1_MULTIHERO_BODIES=1`).
+
+## 19. What a glove holds (2026-12-30)
+
+The Bomb Glove, the Mine Glove and the Glove of Doom name the thing in their hand in their pvars +0x50. Every frame they write
+its throw's speed (the thing's pvars +0) and its place, and they drop the word only when they find the thing retired (+0x20 0xfd
+or 0xfe). One hero's glove runs every frame and a retired moby's slot stays empty for two, so that is enough. With more heroes:
+
+- **A glove that comes back to a slot taken meanwhile.** A bomb in the hand is no hero's item, so its update runs with the nearest
+  living hero's context, and `bomb_update` retires a bomb in the hand when that hero holds no Bomb Glove: while its own is down, or
+  another stands nearer. Its slot goes to the next moby made, and a glove that did not run in those frames writes a bomb's speed
+  into that one's pvars.
+- **A copied glove.** The items of a hero placed, or put back beside a living one, are copies with their pvars (`moby_copy`): the
+  copy names the other hero's bomb. Two hands hold it, and whoever throws first throws the other's.
+
+Seen in a Co-op of 25,600 ticks on Kerwan between a Wii U and a 0.9.2 PC: four frames after player 2 came back, a puff behind a taxi
+(class 235, whose first word names its taxi) held 0x33111110 there, the x of a bomb's speed (`cos_vu` of a quarter turn, by 8.5, by a
+60th). Both machines fell at the puff's next update, in the same step. Then with two heroes in one game on Kerwan, player 2 lost again
+and again with the glove in hand (`RAC1_MULTIHERO_KILL`): the glove does not run while its player is down, and at each of nine returns,
+601 frames later, its word named a retired slot (3), a puff (5) or a thing of class 898 (1). With the fix the same nine returns leave
+every other moby alone.
+
+The fix (`held_thing_lost`, `src/game/enhance/held_thing.h`, `SessionFix::kHeldThing`): before anything is written, a thing that is not of
+the glove's class, or names another glove as its own, is let go as a retired one is, and the glove makes a new one. With one hero the
+test never finds anything. Off with a 0.9.x player in the session, where the old behaviour stays, and its fall with it.
