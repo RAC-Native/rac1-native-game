@@ -8,3 +8,9 @@
 
 void wiiu_log_start();  // stdout and stderr taken
 void wiiu_log_sync();   // what is not sent yet, sent now; from here on every line by who writes it (the end, a crash)
+
+// A game that falls takes the player back to the Wii U Menu, and its log went out on the network, where nobody listens. crash.txt, beside the
+// game on the SD card, is what they can send: why, when, the build, where it came from, and the log's last lines without the network's addresses.
+// The one before it is kept as crash-before.txt.
+void wiiu_fall_line(const char* s);    // a line for its head: a throw and where it came from (the last ones are kept)
+void wiiu_fall_tell(const char* why);  // the file written, once a run

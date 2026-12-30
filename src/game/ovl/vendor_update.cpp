@@ -4,6 +4,7 @@
 #include <game/hero/hero.h>
 #include <game/hero/hero_state.h>
 #include <game/hero/inventory.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/vendor_screens.h>
 
 #include <game/enhance/vendor_buy_all.h>
@@ -216,6 +217,7 @@ namespace vendor {
 
 // orig: 0x0029ba78
 void vendor_purchase_update() {
+    player_parts_need(kPartAmmoCounts);
     const int32_t step = lw(VS + STEP);
     if (step == 0) return;
     const auto box = [] { return lwu(VS + MOBYS) + 0x400; };

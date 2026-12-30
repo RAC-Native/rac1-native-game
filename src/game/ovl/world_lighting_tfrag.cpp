@@ -1,8 +1,4 @@
-// The tfrag entries' static lighting (0x295350), written by hand from the routine: the same arithmetic, the same memory read and
-// written in the same order, the VU0 registers as a local copy (vu0_local.h) written back at the end; as with the
-// transliteration's ops (vu0_nf.h), only the op into vf0 (the point lights' range test) makes flags. The transliteration
-// (world_tfrag_lighting_tr, world_lighting.cpp) stays the reference: RAC1_WORLD_LIGHTING_FAST (world_lighting_fast.cpp) picks one
-// or checks one against the other.
+// Static lighting for tfrag entries.
 //
 // What the routine does. For each index of the list (halfwords, ended by 0xffff) the tfrag entry (0x40 bytes at *(0x160f4c)) has
 // its vertices' colours made again: per vertex (8 bytes at its data + s16 entry[+0x30] + 0x10) a normal from two angle indices
@@ -31,11 +27,14 @@
 #include <game/ovl/ovl.h>
 #if RAC1_PPCF
 #include <cstdlib>
+#include <type_traits>
 #endif
 
-namespace rac1::world_hand {
+namespace rac1 {
 
 namespace {
+
+using namespace world_hand;
 
 constexpr uint32_t SPR = 0x70000000u;
 // the scratchpad's layout during the routine
@@ -60,8 +59,9 @@ enum : int {
     OFFSET = 20, POS = 10,           // the entry's offset, a vertex's position (floats of the 1/4096 fixed point)
 };
 
+template <class Registers>
 struct Lighting {
-    vu0l::Vu u;
+    Registers u;
     Spr spr;
 
     // orig: (helper) a halfword / byte of EE RAM, sign-extended (LH / LB)
@@ -95,6 +95,7 @@ struct Lighting {
 
     // orig: (helper) the back factors out of the colours' w (BACK.x / .y), the colours' w set to -1
     void take_back_factors() {
+        u.interlock();
         u.addbc(BACK, 0, u.lane(COLOUR1, 3), vu0l::X);
         u.addbc(BACK, 0, u.lane(COLOUR2, 3), vu0l::Y);
         u.subbc(COLOUR1, 0, u.lane(0, 3), vu0l::W);
@@ -175,6 +176,7 @@ struct Lighting {
                 // nothing reads: vf1 is written whole below before z is read, w first), x as 1/4096 fixed point, w = 1 - x
                 u.vf[1].v[0] = u2f((w >> 4) & 0xff0u);
                 u.vf[1].v[1] = 0.0f;
+                u.interlock();
                 u.itof(1, 1, X, 1.0f / 4096.0f);
                 u.subbc(1, 0, u.lane(1, 0), W);
                 const uint32_t second = (((w >> 4) & 0xfu) << 6) + sets;
@@ -264,7 +266,7 @@ struct Lighting {
             u.maddbc(4, ONES, u.lane(4, 2), X);     // distance^2
             u.mulbc(11, 0, u.q, W);                 // 1 / radius
             u.subbc(0, 4, u.lane(4, 0), W);         // radius^2 - distance^2: its sign (the MAC flags' w sign bit)
-            const uint32_t mac = u.mac;              // (CFC2 17)
+            const uint32_t mac = u.macflags();              // (CFC2 17)
             u.sqrt(u.lane(4, 0));
             if ((mac & 0x10u) == 0) {
                 u.mulbc(11, 11, u.q, W);            // distance / radius
@@ -332,6 +334,7 @@ struct Lighting {
 
     bool pairs_ready() {
         static const bool on = std::getenv("RAC1_WORLD_LIGHTING_PAIRS") == nullptr || std::atoi(std::getenv("RAC1_WORLD_LIGHTING_PAIRS")) != 0;
+        if (!std::is_same_v<Registers, vu0l::Vu> || vu0::running()) return false;  // (each op's flags wanted, or a micro program to wait for)
         if (!on || !ppcf::on() || u.word(ONES, 0) != 0x3f800000u) return false;
         const uint32_t* const t = reinterpret_cast<const uint32_t*>(spr.base + Spr::off(ANGLES));
         uint32_t bad = 0;
@@ -628,19 +631,9 @@ struct Lighting {
 
 }  // namespace
 
-// orig: 0x00295350 -- see world_lighting.cpp's world_tfrag_lighting_tr
-bool tfrag_lighting(uint32_t list) {
-#if defined(RAC1_VU0_EXACT)
-    (void)list;
-    return false;  // (every op of the transliteration makes its flags in this build: it runs)
-#else
-    if (!vu0l::usable()) return false;
-    Lighting l;
-    l.u.load();
-    l.run(list);
-    l.u.store();
-    return true;
-#endif
+// orig: 0x00295350
+void world_tfrag_lighting(uint32_t list) {
+    world_hand::run_pass<Lighting>([list](auto& lighting) { lighting.run(list); });
 }
 
-}  // namespace rac1::world_hand
+}  // namespace rac1

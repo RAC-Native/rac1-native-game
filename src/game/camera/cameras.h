@@ -48,6 +48,7 @@
 // types' work blocks of camera_types.cpp, shared_race_camera.h, shared_cam19.cpp, oltanis_cameras.cpp, kerwan_camera.cpp
 // and arrival_mobys.cpp (each field's comment below); a field named by its offset (`f_` a scalar, `v_` a vector) has a role nobody has described yet.
 #include <game/math/vecmath.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 
@@ -1086,9 +1087,22 @@ template <uint32_t B>
 }
 // the EE address of the field at `off`: B 0, `off` is the address; else Veldin's address B translated, plus `off`
 template <uint32_t B>
-[[gnu::always_inline]] inline uint32_t at(uint32_t off) {
+[[gnu::always_inline]] inline uint32_t key(uint32_t off) {
     if constexpr (B == 0) return off;
     else return ov_site<B>() + off;
+}
+// (host) a field at `off` of block B about to be reached: the camera records and the work blocks (also by their EE address, B 0) are a part a
+// player's context may have elsewhere during the moby pass, and so is what the active and the previous camera's pointers name (player_parts.h)
+template <uint32_t B>
+[[gnu::always_inline]] inline void in_place([[maybe_unused]] uint32_t off) {
+    if constexpr (B == 0 || B == 0x167150u || B == 0x169110u || B == 0x169390u) player_parts_need(kPartCameras);
+    else if constexpr (B == 0x166e00u) player_parts_need(off < 8 ? kPartCameras | kPartCameraWords : kPartCameraWords);
+}
+// ... and its address, to read or write there
+template <uint32_t B>
+[[gnu::always_inline]] inline uint32_t at(uint32_t off) {
+    in_place<B>(off);
+    return key<B>(off);
 }
 template <typename T>
 using Stored = std::conditional_t<std::is_same_v<T, float>, float, std::conditional_t<sizeof(T) == 8, uint64_t, uint32_t>>;
@@ -1117,6 +1131,7 @@ template <typename T>
 // A read of the field at `off` of block B as T (load's; native: from cameras_state_at's bytes).
 template <typename T, uint32_t B>
 [[gnu::always_inline]] inline T read(uint32_t off) {
+    in_place<B>(off);
     if (native<B>(off, sizeof(T))) {
         T v;
         std::memcpy(&v, cameras_state_at(B, off, sizeof(T)), sizeof(T));
@@ -1127,6 +1142,7 @@ template <typename T, uint32_t B>
 // A write of the field at `off` of block B (store's; native: its bytes as T into cameras_state_at's).
 template <typename T, uint32_t B>
 [[gnu::always_inline]] inline void write(uint32_t off, Stored<T> v) {
+    in_place<B>(off);
     if (native<B>(off, sizeof(T))) {
         const T t = static_cast<T>(v);
         std::memcpy(cameras_state_at(B, off, sizeof(T)), &t, sizeof(T));
@@ -1137,12 +1153,14 @@ template <typename T, uint32_t B>
 // The EE address of `n` bytes at `off` of block B, for a callee that takes one (native: lent first).
 template <uint32_t B>
 [[gnu::always_inline]] inline uint32_t addr(uint32_t off, uint32_t n) {
+    in_place<B>(off);
     if (native<B>(off, n)) return cameras_state_lend(B, off, n);
     return at<B>(off);
 }
 // The host bytes of `n` bytes at `off` of block B (V() / M()'s in EE memory; native: cameras_state_at's).
 template <uint32_t B>
 [[gnu::always_inline]] inline uint8_t* host(uint32_t off, uint32_t n) {
+    in_place<B>(off);
     if (native<B>(off, n)) return cameras_state_at(B, off, n);
     return static_cast<uint8_t*>(ee_ram_ptr(at<B>(off)));
 }
@@ -1381,7 +1399,7 @@ public:
     [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0xa0); }
     // the EE address of the block as a key, without a lend: for a pointer word that names the block (its readers go
     // through the view)
-    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::at<B>(off_); }
+    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::key<B>(off_); }
     // the 0xa0 bytes at EE `src` copied into the block (mem_copy128; native: into the bytes where the block lives)
     [[gnu::always_inline]] void copy_from_ee(uint32_t src) const {
         if (cam_detail::native<B>(off_, 0xa0)) {
@@ -1621,7 +1639,7 @@ public:
     [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
     // the EE address of the block as a key, without a lend: for a pointer word that names the block (its readers go
     // through the view)
-    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::at<B>(off_); }
+    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::key<B>(off_); }
     // the 0x280 bytes at EE `src` copied into the block (mem_copy128; native: into the bytes where the block lives)
     [[gnu::always_inline]] void copy_from_ee(uint32_t src) const {
         if (cam_detail::native<B>(off_, 0x280)) {
@@ -1673,7 +1691,7 @@ public:
     [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
     // the EE address of the block as a key, without a lend: for a pointer word that names the block (its readers go
     // through the view)
-    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::at<B>(off_); }
+    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::key<B>(off_); }
     // the 0x280 bytes at EE `src` copied into the block (mem_copy128; native: into the bytes where the block lives)
     [[gnu::always_inline]] void copy_from_ee(uint32_t src) const {
         if (cam_detail::native<B>(off_, 0x280)) {
@@ -1757,7 +1775,7 @@ public:
     [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
     // the EE address of the block as a key, without a lend: for a pointer word that names the block (its readers go
     // through the view)
-    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::at<B>(off_); }
+    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::key<B>(off_); }
     // the 0x280 bytes at EE `src` copied into the block (mem_copy128; native: into the bytes where the block lives)
     [[gnu::always_inline]] void copy_from_ee(uint32_t src) const {
         if (cam_detail::native<B>(off_, 0x280)) {
@@ -1859,7 +1877,7 @@ public:
     [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
     // the EE address of the block as a key, without a lend: for a pointer word that names the block (its readers go
     // through the view)
-    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::at<B>(off_); }
+    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::key<B>(off_); }
     // the 0x280 bytes at EE `src` copied into the block (mem_copy128; native: into the bytes where the block lives)
     [[gnu::always_inline]] void copy_from_ee(uint32_t src) const {
         if (cam_detail::native<B>(off_, 0x280)) {
@@ -1945,7 +1963,7 @@ public:
     [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
     // the EE address of the block as a key, without a lend: for a pointer word that names the block (its readers go
     // through the view)
-    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::at<B>(off_); }
+    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::key<B>(off_); }
     // the 0x280 bytes at EE `src` copied into the block (mem_copy128; native: into the bytes where the block lives)
     [[gnu::always_inline]] void copy_from_ee(uint32_t src) const {
         if (cam_detail::native<B>(off_, 0x280)) {
@@ -2087,7 +2105,7 @@ public:
     [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
     // the EE address of the block as a key, without a lend: for a pointer word that names the block (its readers go
     // through the view)
-    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::at<B>(off_); }
+    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::key<B>(off_); }
     // the 0x280 bytes at EE `src` copied into the block (mem_copy128; native: into the bytes where the block lives)
     [[gnu::always_inline]] void copy_from_ee(uint32_t src) const {
         if (cam_detail::native<B>(off_, 0x280)) {
@@ -2189,7 +2207,7 @@ public:
     [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
     // the EE address of the block as a key, without a lend: for a pointer word that names the block (its readers go
     // through the view)
-    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::at<B>(off_); }
+    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::key<B>(off_); }
     // the 0x280 bytes at EE `src` copied into the block (mem_copy128; native: into the bytes where the block lives)
     [[gnu::always_inline]] void copy_from_ee(uint32_t src) const {
         if (cam_detail::native<B>(off_, 0x280)) {
@@ -2259,7 +2277,7 @@ public:
     [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
     // the EE address of the block as a key, without a lend: for a pointer word that names the block (its readers go
     // through the view)
-    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::at<B>(off_); }
+    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::key<B>(off_); }
     // the 0x280 bytes at EE `src` copied into the block (mem_copy128; native: into the bytes where the block lives)
     [[gnu::always_inline]] void copy_from_ee(uint32_t src) const {
         if (cam_detail::native<B>(off_, 0x280)) {
@@ -2329,7 +2347,7 @@ public:
     [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
     // the EE address of the block as a key, without a lend: for a pointer word that names the block (its readers go
     // through the view)
-    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::at<B>(off_); }
+    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::key<B>(off_); }
     // the 0x280 bytes at EE `src` copied into the block (mem_copy128; native: into the bytes where the block lives)
     [[gnu::always_inline]] void copy_from_ee(uint32_t src) const {
         if (cam_detail::native<B>(off_, 0x280)) {
@@ -2379,7 +2397,7 @@ public:
     [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
     // the EE address of the block as a key, without a lend: for a pointer word that names the block (its readers go
     // through the view)
-    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::at<B>(off_); }
+    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::key<B>(off_); }
     // the 0x280 bytes at EE `src` copied into the block (mem_copy128; native: into the bytes where the block lives)
     [[gnu::always_inline]] void copy_from_ee(uint32_t src) const {
         if (cam_detail::native<B>(off_, 0x280)) {
@@ -2429,7 +2447,7 @@ public:
     [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
     // the EE address of the block as a key, without a lend: for a pointer word that names the block (its readers go
     // through the view)
-    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::at<B>(off_); }
+    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::key<B>(off_); }
     // the 0x280 bytes at EE `src` copied into the block (mem_copy128; native: into the bytes where the block lives)
     [[gnu::always_inline]] void copy_from_ee(uint32_t src) const {
         if (cam_detail::native<B>(off_, 0x280)) {
@@ -2507,7 +2525,7 @@ public:
     [[gnu::always_inline]] uint32_t ee_addr() const { return cam_detail::addr<B>(off_, 0x280); }
     // the EE address of the block as a key, without a lend: for a pointer word that names the block (its readers go
     // through the view)
-    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::at<B>(off_); }
+    [[gnu::always_inline]] uint32_t ee_key() const { return cam_detail::key<B>(off_); }
     // the 0x280 bytes at EE `src` copied into the block (mem_copy128; native: into the bytes where the block lives)
     [[gnu::always_inline]] void copy_from_ee(uint32_t src) const {
         if (cam_detail::native<B>(off_, 0x280)) {

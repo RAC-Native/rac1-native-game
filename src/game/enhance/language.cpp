@@ -94,7 +94,7 @@ bool g_front = false;      // the page is the main menu's (the Text row shown)
 
 // orig: (none) — enhancement: the table of the text language now
 uint32_t table() {
-    switch (lwu(LANGUAGE)) {
+    switch (pages_language()) {
         case 3: return 1;
         case 4: return 2;
         case 5: return 3;

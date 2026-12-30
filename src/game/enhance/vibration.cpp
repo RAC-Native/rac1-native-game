@@ -95,6 +95,15 @@ bool g_counting = false, g_one_inventory = false;
 // orig: (none) — enhancement: the changes since the last call given to the player in place
 void common_count() {
     if (!g_counting) return;
+#if defined(__WIIU__)
+    // (nothing of it changed since the last call, as at nearly every change of player: every account stays as it is)
+    bool same = lw(0x0015eea8) == g_last.hits;
+    if (same && g_one_inventory) {
+        same = lw(0x0015ed98) == g_last.bolts;
+        for (int i = 0; same && i < 0x40; ++i) same = inventory_view().ammo[i] == g_last.ammo[i];
+    }
+    if (same) return;
+#endif
     Common now;
     now.hits = lw(0x0015eea8);
     if (g_one_inventory) {

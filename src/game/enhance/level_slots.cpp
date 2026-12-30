@@ -13,6 +13,7 @@
 #include <host/mod_code.h>
 
 #include <game/ovl/level_change.h>
+#include <game/enhance/voice_language.h>  // (pages_language)
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
@@ -510,7 +511,7 @@ bool level_slots_key_on(uint32_t key, int32_t base) {
 std::string level_slots_name_of_key(uint32_t key) {
     const ModInfo* m = mods_level_by_id(level_slots_id_of_key(key));
     if (m == nullptr) return "";
-    const uint32_t lang = lwu(0x0015ed88);
+    const uint32_t lang = pages_language();
     return names(m->level_slot).names[lang < 6 ? lang : 0];
 }
 
@@ -785,7 +786,7 @@ uint32_t level_slots_text(int32_t id) {
     const std::vector<const ModInfo*> ls = mods_levels();
     const size_t k = static_cast<size_t>(id - TEXT_NAME) / 2;
     if (k >= ls.size()) return 0;
-    uint32_t lang = lwu(0x0015ed88);
+    uint32_t lang = pages_language();
     if (lang >= 6) lang = 0;
     const bool name = (id - TEXT_NAME) % 2 == 0;
     const Names& n = names(ls[k]->level_slot);

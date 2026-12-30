@@ -5,6 +5,10 @@
 #include <host/menu_pointer.h>  // (enhancement: the mouse in the menus)
 #include <game/camera/cameras.h>
 #include <game/enhance/mods_menu.h>
+#if defined(__WIIU__)
+#include <game/enhance/ee_text.h>
+#include <ui/atlas.h>
+#endif
 #include <game/boot/title.h>
 
 #if defined(__WIIU__)
@@ -224,6 +228,24 @@ void title_update() {
     }
 }
 
+#if defined(__WIIU__)
+// orig: (none) -- enhancement: "press start" in words, its button the pads' own (the disc's is a picture that says START). False: that one
+static bool press_start_text(int32_t alpha) {
+    if (!ui_atlas::enabled()) return false;
+    static constexpr const char* kText[5] = {"Press \x1a", "Appuie sur \x1a", "Dr\xa7" "cke \x1a", "Pulsa \x1a", "Premi \x1a"};  // (0x15ed88: 1 or 0 English, 2 French, 3 German, 4 Spanish, 5 Italian)
+    const int32_t language = lw(0x0015ed88);
+    const uint32_t at = ee_stack_alloc(0x20);
+    ee_put_text(at, kText[language >= 1 && language <= 5 ? language - 1 : 0], 0x20);
+    sub_002a0ba8(0x42, 0x44);  // (as mods_notice_draw)
+    sub_002a0ba8(0x47, 0x2004b);
+    const int32_t y = lw(0x0013e504) - 0x50 + 0x30 - 7;  // (the picture's middle)
+    const uint64_t a = static_cast<uint64_t>(alpha & 0xff) << 24;
+    text_centered_small(0x101, y + 1, a, at, -1);
+    text_centered_small(0x100, y, a | 0xffa888u, at, -1);
+    ee_stack_free(0x20);
+    return true;
+}
+#endif
 // The title's frame drawn: the sky's clear, the camera, the moby animation lerp slots, the
 // static packets, the sky, the scene's passes (tfrag, ties, shrubs: the levels' passes), the
 // menu (mode 3) or the scene's mobys, the particles, the logo (256 x 128 at 0xec, 0x10) and
@@ -279,7 +301,11 @@ void title_draw() {
         const uint64_t colour = static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(lwu(FR(0x0015ef50)) << 24 | 0x00808080u)));
         glyph_sprite(0xec, 0x10, 0x100, 0x80, 0, 0, 0x100, 0x80, colour, ld(FR(0x0015ef48)));
     }
+#if defined(__WIIU__)
+    if (lw(FR(0x0015ef54)) != 0 && !press_start_text(lw(FR(0x0015ef54)))) {  // "press start"
+#else
     if (lw(FR(0x0015ef54)) != 0) {  // "press start"
+#endif
         int32_t lang = lw(0x0015ed88) - 1;
         if (!(-1 < lang)) lang = 0;
         const uint64_t tex = effect_tex0(lang + 4);

@@ -9,11 +9,16 @@
 
 #include <coreinit/debug.h>
 #include <coreinit/event.h>
+#include <coreinit/filesystem_fsa.h>
 #include <coreinit/thread.h>
 #include <coreinit/time.h>
 #include <sys/iosupport.h>
 #include <unistd.h>
 #include <whb/log.h>
+
+#include "rac1_sim_id.h"
+#include "wiiu_heap.h"
+#include <rac1_version.h>
 
 namespace {
 constexpr uint32_t kRing = 256 * 1024;   // (a power of two)
@@ -24,6 +29,7 @@ std::atomic<uint32_t> g_in{0}, g_out{0};  // (bytes ever written, ever sent)
 std::mutex g_in_m;   // the writers: the game's thread's lines, the workers', the main thread's
 std::mutex g_out_m;  // who sends
 std::atomic<bool> g_apart{false};
+bool g_console = true;  // (the system's own log written too, RAC1_WIIU_LOG_CONSOLE)
 OSEvent g_more;
 OSThread g_thread;
 alignas(16) unsigned char g_stack[16 * 1024];
@@ -42,7 +48,7 @@ bool send_some() {
         if (n + k > kPacket) break;      // (the next packet's)
         for (uint32_t i = 0; i < k; ++i) packet[n + i] = g_ring[(out + i) % kRing];
         packet[n + k] = 0;
-        OSConsoleWrite(packet + n, k);
+        if (g_console) OSConsoleWrite(packet + n, k);
         n += k;
         out += k;
     }
@@ -93,9 +99,12 @@ void wiiu_log_start() {
     g_dot.write_r = &console_write;
     devoptab_list[STD_OUT] = &g_dot;
     devoptab_list[STD_ERR] = &g_dot;
+    if (const char* e = std::getenv("RAC1_WIIU_LOG_CONSOLE"); e != nullptr) g_console = std::atoi(e) != 0;
     if (const char* e = std::getenv("RAC1_WIIU_LOG_THREAD"); e != nullptr && std::atoi(e) == 0) return;
+    uint32_t cores = OS_THREAD_ATTRIB_AFFINITY_ANY;
+    if (const char* e = std::getenv("RAC1_WIIU_LOG_CORE"); e != nullptr && std::atoi(e) >= 0 && std::atoi(e) <= 2) cores = OS_THREAD_ATTRIB_AFFINITY_CPU0 << std::atoi(e);
     OSInitEvent(&g_more, FALSE, OS_EVENT_MODE_AUTO);
-    if (!OSCreateThread(&g_thread, sender, 0, nullptr, g_stack + sizeof g_stack, sizeof g_stack, 30, OS_THREAD_ATTRIB_AFFINITY_ANY)) return;
+    if (!OSCreateThread(&g_thread, sender, 0, nullptr, g_stack + sizeof g_stack, sizeof g_stack, 30, static_cast<OSThreadAttributes>(cores))) return;
     OSSetThreadName(&g_thread, "rac1 log");
     g_apart.store(true);
     OSResumeThread(&g_thread);
@@ -112,4 +121,99 @@ void wiiu_log_sync() {
         }
         OSSleepTicks(OSMillisecondsToTicks(1));
     }
+}
+
+// ---- crash.txt ----
+// By a file client of this file's own: the C library's files may be in the hands of the thread that fell.
+namespace {
+constexpr const char* kFall = "/vol/external01/rac1-native/crash.txt";
+constexpr const char* kFallBefore = "/vol/external01/rac1-native/crash-before.txt";
+constexpr uint32_t kFallLog = 160 * 1024;  // (of the log's ring: an evening of play writes little)
+constexpr int kFallLines = 4;
+char g_fall_line[kFallLines][512];
+std::atomic<uint32_t> g_fall_n{0};
+alignas(64) char g_fall_out[8 * 1024];
+struct Fall {
+    int fsa = -1;
+    FSAFileHandle file = 0;
+    uint32_t n = 0;
+    void send() {
+        if (n != 0) FSAWriteFile(fsa, g_fall_out, 1, n, file, 0);
+        n = 0;
+    }
+    void put(char c) {
+        g_fall_out[n++] = c;
+        if (n == sizeof g_fall_out) send();
+    }
+    void put(const char* s) {
+        while (*s != 0) put(*s++);
+    }
+};
+// four numbers with a dot between them at ring place `i`: how many characters (0: not an address)
+uint32_t fall_address(uint32_t i, uint32_t end) {
+    const uint32_t from = i;
+    for (int part = 0; part < 4; ++part) {
+        if (part != 0 && (i == end || g_ring[i++ % kRing] != '.')) return 0;
+        uint32_t digits = 0;
+        while (i != end && digits < 4 && g_ring[i % kRing] >= '0' && g_ring[i % kRing] <= '9') ++i, ++digits;
+        if (digits == 0 || digits > 3) return 0;
+    }
+    return i != end && g_ring[i % kRing] == '.' ? 0 : i - from;
+}
+}  // namespace
+
+void wiiu_fall_line(const char* s) {
+    char* to = g_fall_line[g_fall_n.fetch_add(1) % kFallLines];
+    std::strncpy(to, s, sizeof g_fall_line[0] - 1);
+}
+void wiiu_fall_tell(const char* why) {
+    static std::atomic<bool> told{false};
+    if (told.exchange(true)) return;
+    FSAInit();
+    Fall f;
+    f.fsa = FSAAddClient(nullptr);
+    if (f.fsa < 0) return;
+    FSARemove(f.fsa, kFallBefore);
+    FSARename(f.fsa, kFall, kFallBefore);
+    if (FSAOpenFileEx(f.fsa, kFall, "w", static_cast<FSMode>(0x666), static_cast<FSOpenFileFlags>(0), 0, &f.file) == FS_ERROR_OK) {
+        char s[600], heap[200];
+        OSCalendarTime t;
+        OSTicksToCalendarTime(OSGetTime(), &t);
+        const char* thread = OSGetThreadName(OSGetCurrentThread());
+        std::snprintf(s, sizeof s, "RAC1 Native for Wii U fell: %s, in the thread \"%s\"\n%04d-%02d-%02d %02d:%02d:%02d, version %s, build %s\n", why, thread != nullptr ? thread : "?",
+                      static_cast<int>(t.tm_year), static_cast<int>(t.tm_mon) + 1, static_cast<int>(t.tm_mday), static_cast<int>(t.tm_hour), static_cast<int>(t.tm_min),
+                      static_cast<int>(t.tm_sec), RAC1_VERSION, RAC1_SIM_ID);
+        f.put(s);
+        wiiu_heap_line(heap, sizeof heap);
+        f.put("memory: ");
+        f.put(heap);
+        f.put("\n\nWhat was thrown last, the oldest first:\n");
+        const uint32_t lines = g_fall_n.load();
+        for (uint32_t i = lines > kFallLines ? lines - kFallLines : 0; i < lines; ++i) {
+            f.put(g_fall_line[i % kFallLines]);
+            f.put('\n');
+        }
+        f.put("\nThe log's last lines:\n");
+        const uint32_t end = g_in.load(std::memory_order_acquire);
+        uint32_t i = end > kFallLog ? end - kFallLog : 0;
+        if (i != 0)
+            while (i != end && g_ring[i++ % kRing] != '\n') {
+            }
+        for (bool number = false; i != end;) {
+            const char c = g_ring[i % kRing];
+            const bool digit = c >= '0' && c <= '9';
+            if (const uint32_t n = digit && !number ? fall_address(i, end) : 0; n != 0) {
+                f.put("(address)");
+                i += n;
+            } else {
+                f.put(c);
+                ++i;
+            }
+            number = digit || c == '.';
+        }
+        f.send();
+        FSACloseFile(f.fsa, f.file);
+        FSAFlushVolume(f.fsa, "/vol/external01");
+    }
+    FSADelClient(f.fsa);
 }

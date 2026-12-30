@@ -167,6 +167,9 @@ int32_t gs_exec_store_image(uint32_t lp, uint32_t dst) {
 int32_t gs_sync_path(int32_t mode, int32_t timeout) {
     (void)mode;
     (void)timeout;
+#if defined(__WIIU__)
+    mrp_chain_let_go();  // (but for the host's reading of the last chain)
+#endif
     return 0;
 }
 

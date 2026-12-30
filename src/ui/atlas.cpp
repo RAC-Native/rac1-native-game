@@ -64,6 +64,20 @@ bool font_sheet(const std::vector<uint32_t>& pixels) {
     return colour > 1000 && ink > 3000 && ink < 10000;
 }
 
+#if defined(__WIIU__)
+// orig: (none) -- enhancement (atlas.h)
+void render_buttons(std::vector<uint32_t>& sheet, int scale) {
+    using namespace rac1::wiiu_buttons;
+    const int stride = 256 * scale;
+    for (int g = kCross; g < kEnd; ++g) {
+        const Cell c = cell(g);
+        const auto& icon = icons[picture(g)];
+        uint32_t* const at = sheet.data() + (c.y * stride + c.x) * scale;
+        for (int y = 0; y < 16 * scale; ++y) std::fill_n(at + y * stride, 24 * scale, 0x00808080u);
+        draw_icon(icon, at + (24 - icon.width) / 2 * scale, stride, scale);
+    }
+}
+#endif
 std::vector<uint32_t> render_font(const std::vector<uint32_t>& pixels, int scale) {
     // RAC1 and RAC2 share the arched A and round counters. RAC1's faces
     // have different ink boxes, vertical offsets and a shaded lower half.
@@ -119,12 +133,16 @@ std::vector<uint32_t> render_font(const std::vector<uint32_t>& pixels, int scale
             }
         }
     }
-    constexpr Button prompts[] = {Cross, Square, Triangle, Circle, L1, L2, R1, R2, StickL, StickR};
+#if defined(__WIIU__)
+    render_buttons(out, scale);
+#else
+    constexpr Button prompts[] = {Cross, Square, Triangle, Circle, L1, L2, R1, R2, StickR, StickL};  // (the disc's sheet has the right stick first)
     for (int i = 0; i < 10; ++i) {
         const auto& icon = icons[prompts[i]];
         const int x = (i < 8 ? i * 24 : 208 + (i - 8) * 24) + (24 - icon.width) / 2;
         draw_icon(icon, out.data() + (96 * stride + x) * scale, stride, scale);
     }
+#endif
     return out;
 }
 } // namespace rac1::ui_atlas

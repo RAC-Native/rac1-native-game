@@ -7,6 +7,7 @@
 #include <game/level/level_read.h>
 #include <cstring>
 
+#include <game/ovl/player_parts.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/hero_l1.h>
 #include <game/ovl/ovl_common.h>
@@ -15,7 +16,11 @@
 namespace rac1 {
 
 namespace {
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+constexpr PlayerHero P{};
+#else
 constexpr uint32_t P = g::PLAYER;
+#endif
 
 float fs6c() { return lwc1(0x0015ed6c); }
 float fs70() { return lwc1(0x0015ed70); }
@@ -254,6 +259,7 @@ void run_update() {
 // the trail of 0xd / 0x10 and the shove of 0x10, then gravity and the wall check.
 // orig: 0x00217970 (block 0x21ead0)
 void jump_update() {
+    player_parts_need(kPartPad);
     if (hero_view().state == 0x1c && hero_view().half_22d8 == 0 && hero_view().slots[3].item == 3 && sub_00211870(10.0f) != 0) {
         hero_sound_start(4, 0);
     }
@@ -851,6 +857,7 @@ void beam_update() {
 // float on a platform or drop velocity.
 // orig: 0x00217970 (block 0x21c438)
 void board_update(uint32_t hm) {
+    player_parts_need(kPartPose);
     const float k2 = u2f(0x3e4ccccdu), k04 = u2f(0x3d23d70au);
     hero_slide_move();
     fx_params_set_0(k04, k2);
@@ -891,6 +898,7 @@ void board_update(uint32_t hm) {
 // and pitch +0x94 after 100 frames, swim wobble parameters.
 // orig: 0x00217970 (block 0x21c674)
 void surface_swim_update(uint32_t hm) {
+    player_parts_need(kPartPose);
     hero_sound_slot(2, hm, lw(0x0015ed84) == 0xf ? 0x1d : 6);
     if (lw(0x0015ed84) != 0xf) {
         hero_smoke_puffs(4, 2);
@@ -1371,6 +1379,7 @@ void clank_land_update() {
 // 30 / 0, stick move and turn, speed cut by the turn, the body sway parameters by the turn rate.
 // orig: 0x00217970 (block 0x220b28)
 void clank_walk_update() {
+    player_parts_need(kPartPose);
     const float turn = angle_dist(hero_view().rot.z, hero_view().target_yaw);
     const float q = u2f(0x3f490fdbu);
     for (int32_t i = 0; i < 3; ++i) {
@@ -1483,6 +1492,7 @@ void underwater_update() {
 // 0x17bfc0), 0x37 floats.
 // orig: 0x00217970 (block 0x2193a4)
 void surface_update() {
+    player_parts_need(kPartPad);
     if (hero_view().state == 0x37) sub_00209540(0xf, 0x1e);
     if (fs6c() * 1.5f < hero_view().float_164) sub_00209848(4, 0xc);
     if (hero_view().state == 0x36 && fs6c() < hero_view().float_164) sub_00209638(0, 1);
@@ -1856,6 +1866,7 @@ int32_t* pi32(uint32_t a) { return static_cast<int32_t*>(ee_ram_ptr(a)); }
 float* pf32(uint32_t a) { return static_cast<float*>(ee_ram_ptr(a)); }
 
 void grind_rail_update() {
+    player_parts_need(kPartPose);
     const uint32_t st0 = hero_view().state.as<uint32_t>();
     if (st0 - 0x29u < 2u || st0 == 0x42) {
         sound_slot_stop(0);
@@ -2137,6 +2148,7 @@ void grind_rail_update() {
 // The velocity follows the pitch and the speed +0x194; the roll +0x90 the turn rate.
 // orig: 0x00217970 (block 0x21823c)
 void swim_update() {
+    player_parts_need(kPartPad | kPartPose);
     constexpr uint32_t PAD = 0x0013c940;
     if (hero_view().state == 0x35) {
         hero_sound_slot(5, hero_view().moby, 0x13);

@@ -12,6 +12,7 @@
 #include <game/enhance/bug_fixes.h>
 #include <game/enhance/mods_menu.h>
 #include <game/enhance/skins_menu.h>
+#include <game/enhance/voice_language.h>  // (pages_language)
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
@@ -117,7 +118,7 @@ struct Grid {
     }
 };
 const char* tr(const char* en, const char* fr, const char* de, const char* es, const char* it) {
-    switch (lwu(0x15ed88)) {
+    switch (pages_language()) {
         case 2:
             return fr;
         case 3:
@@ -353,6 +354,7 @@ void resize(int w, int h) {
 // approach to a grid, fan the last projected boxes out to the new locations.
 // The reverse transition converges before handing back to the original path.
 static bool custom(uint32_t page) {
+    if (page && page == skins_page()) return grid();
     return page && ((page == options() && grid()) || page == controls_page() || graphics_values_page(page));
 }
 static int transition(uint32_t ms) {
@@ -486,9 +488,11 @@ Layout layout(uint32_t page, int section) {
         if (n < 5) n = 9 + (mods_page() != 0) + (skins_page() != 0);
         for (int i = 0; i < n; ++i) out.add(tile(i, n, extra));
     } else if (page == skins_page() && skins_preview()) {
-        out.add(skin_card(extra));
+        const Box card = skin_card(extra);
+        out.add({card.x, card.y, card.w, 104});
         out.add(value_help(extra));
         out.add(skin_model(extra));
+        out.add({card.x, card.y + 109, card.w, 104});
     } else if (graphics_values_page(page)) {
         out.add(value_list(extra));
         out.add(value_help(extra));
@@ -596,7 +600,7 @@ void caption_text(int cx, int cy, int width, const std::string& label, bool focu
     text(cx, cy, width, label, focused);
 }
 std::string game_text(int id) {
-    uint32_t s = sub_00203ad8(id);
+    const uint32_t s = text_shown(sub_00203ad8(id));  // (over the network: in this machine's own language)
     return s ? ee_get_text(s) : "";
 }
 const char* controls_label() {
@@ -630,7 +634,11 @@ void heading(const std::string& name, bool link, bool values = false) {
     const char* action = values ? tr("Change", "Modifier", "\x83ndern", "Cambiar", "Cambia") : cross_action(link);
     hint(0, cross, prompt(0, "\x10") + " " + action);
     hint(1, back, prompt(3, "\x12") + " " + tr("Back", "Retour", "Zur\xa7" "ck", "Volver", "Indietro"));
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    if (pause) hint(2, 0x800, prompt(10, "START") + " " + tr("Resume", "Reprendre", "Weiter", "Reanudar", "Riprendi"));
+#else
     if (pause) hint(2, 0x800, prompt(10, "Start") + " " + tr("Resume", "Reprendre", "Weiter", "Reanudar", "Riprendi"));
+#endif
 }
 void help(const std::string& message, int width, int cy = 319) {
     std::string lines[3];
@@ -682,18 +690,32 @@ void values(uint32_t page) {
     const int n = static_cast<int>(view.lines.size());
     panel(boxes.boxes[3]);
     help(view.help, boxes.boxes[3].w - 24);
+    if (page == skins_page() && skins_preview()) {
+        for (int i = 0; i < n; ++i) {
+            const Box card{list.x, list.y + i * 109, list.w, 104};
+            const int mid = card.x + card.w / 2;
+            const bool selected = i == view.selected;
+            panel(card, selected);
+            text(mid, card.y + 30, card.w - 24, view.lines[i].label, selected, true);
+            text(mid, card.y + 71, card.w - 60, view.lines[i].value, selected, true);
+            if (selected) {
+                text(card.x + 20, card.y + 71, 18, "<", true);
+                text(card.x + card.w - 20, card.y + 71, 18, ">", true);
+            }
+            pointer_item(view.widget, i, card);
+            pointer_item(view.widget, i, {card.x, card.y, card.w / 2, card.h}, left);
+        }
+        return;
+    }
     if (view.total == 1 && n == 1) {
-        // Original graphics hides the individual effects. Keep the one remaining
-        // switch centred, with the same icon as its Options tile.
-        // The Skins page's one row is the same card, Ratchet beside it.
-        const bool skins = page == skins_page();
-        const Box card = skins ? list : Box{118 - extra, 104, 276 + 2 * extra, 142};
+        // Original graphics hides the individual effects.
+        const Box card{118 - extra, 104, 276 + 2 * extra, 142};
         const int middle = card.x + card.w / 2;
         panel(card, true);
-        icon(skins ? skins_icon : 3, middle, card.y + (skins ? 78 : 46), false, 4);
-        text(middle, card.y + (skins ? 157 : 104), card.w - 60, view.lines.front().value, true, true);
-        text(card.x + 20, card.y + (skins ? 157 : 104), 18, "<", true);
-        text(card.x + card.w - 20, card.y + (skins ? 157 : 104), 18, ">", true);
+        icon(3, middle, card.y + 46, false, 4);
+        text(middle, card.y + 104, card.w - 60, view.lines.front().value, true, true);
+        text(card.x + 20, card.y + 104, 18, "<", true);
+        text(card.x + card.w - 20, card.y + 104, 18, ">", true);
         pointer_item(view.widget, 0, card);
         pointer_item(view.widget, 0, {card.x, card.y, card.w / 2, card.h}, left);
         return;
@@ -743,9 +765,9 @@ void grid(const Grid& g) {
         // (the icon and the capitals under it: about the same space above, between and below, in each of the three heights)
         icon(e.icon, x, b.y + b.h / 2 - (b.h > 60 ? 10 : 9), f, b.h > 60 ? 2 : 1);
         std::string label = game_text(lh(g.list + e.index * 12));
-        if (lwu(0x15ed88) == 3 && e.icon == 14) label = "Korrekturen";
+        if (pages_language() == 3 && e.icon == 14) label = "Korrekturen";
         if (e.icon == 0) label = controls_label();
-        if (lwu(0x15ed88) == 2) {
+        if (pages_language() == 2) {
             if (e.icon == 5) label = "Langue";
             if (e.icon == 8) label = "Mises \x85 jour";
             if (e.icon == 14) label = "Correctifs";

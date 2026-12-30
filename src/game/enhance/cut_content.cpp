@@ -24,6 +24,7 @@
 #include <cstdlib>
 #if defined(__WIIU__)
 #include <io/host_endian.h>
+#include <mutex>
 #endif
 #include <cstring>
 #include <exception>
@@ -91,6 +92,10 @@ struct IdleSource {
 // orig: (none) — enhancement: the idle's rotations read from level 6's core on the disc (once a run; none: the citizens
 // keep their rest pose)
 void fred_idle_read() {
+#if defined(__WIIU__)
+    static std::mutex m;  // (cut_content_ahead's thread: waited for)
+    std::scoped_lock lock(m);
+#endif
     if (g_idle.tried) return;
     g_idle.tried = true;
     std::vector<std::byte> wad;
@@ -137,9 +142,15 @@ void fred_idle_read() {
                 uint16_t at = 0, count = 0;
                 std::memcpy(&at, c + fo + 0xc, 2);
                 std::memcpy(&count, c + fo + 0xe, 2);
+#if defined(__WIIU__)
+                le_fix_fields(at, count);  // (as read they were 256 translations from somewhere else in the file: the citizens shook)
+#endif
                 std::vector<uint64_t> t(count);
                 if (count != 0 && fo + 0x10 + at + count * 8u <= room) std::memcpy(t.data(), c + fo + 0x10 + at, count * 8u);
                 else t.clear();
+#if defined(__WIIU__)
+                for (uint64_t& x : t) le_fix_field(x);
+#endif
                 g_idle.moves.push_back(std::move(t));
             }
             if (g_idle.rotations.size() != c[seq + 0x10]) {
@@ -226,6 +237,12 @@ bool cut_content_on(const char* item) {
     return advanced_cut_content();
 }
 
+#if defined(__WIIU__)
+// orig: (none) — enhancement (cut_content.h)
+void cut_content_ahead(int level) {
+    if (level == 3 && cut_content_on("fred")) fred_idle_read();
+}
+#endif
 // orig: (none) — enhancement (cut_content.h)
 void cut_content_fred_dispatch_l3(uint32_t m) {
     // (the choice is made at the citizen's first update, right after the level's load: the original retires it there)
@@ -266,7 +283,11 @@ void cut_content_fred_update_l3(uint32_t m) {
         swc1(pv + FRED_SPIN, 0.0f);  // (no spin left over)
         return;
     }
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    const float to = atan2_f(lwc1(player_hero_addr(0x0013ff80 + 0x80)) - lwc1(m + 0x10), lwc1(player_hero_addr(0x0013ff80 + 0x84)) - lwc1(m + 0x14));
+#else
     const float to = atan2_f(lwc1(0x0013ff80 + 0x80) - lwc1(m + 0x10), lwc1(0x0013ff80 + 0x84) - lwc1(m + 0x14));
+#endif
     yaw_turn_damped(m, pv + FRED_SPIN, to, FRED_ACCEL, FRED_DAMP, FRED_VMAX * lwc1(0x0015ed60));
 }
 

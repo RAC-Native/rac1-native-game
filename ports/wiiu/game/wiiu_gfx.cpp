@@ -15,6 +15,7 @@
 #include <runtime/gs/gs_emu.h>
 #include <runtime/gs/gs_memory.h>
 #include <runtime/ipu/movie_hw.h>
+#include <game/boot/front_end.h>
 #include <runtime/vu/vu1.h>
 #include <platform/core_timeline.h>
 #include <profiler/host_profiler.h>
@@ -60,6 +61,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cstdarg>
 #include <cstdio>
 #include <algorithm>
 #include <chrono>
@@ -167,6 +169,17 @@ bool g_world_ready = false;  // (the MRP world's ties / shrubs' GX2 backend up)
 }  // namespace
 
 bool rac1_wiiu_picture() { return g_on; }
+bool rac1_wiiu_over_picture() { return g_m2d_ready && (rac1::mp::page_present_due() || rac1::pad_chat_screen() != rac1::PadScreen::kGame); }
+namespace {
+uint64_t g_picture_of[3] = {};  // (rac1_wiiu_picture_of's: a room's pictures of a step just run, of a step without its drawing, of the same step again)
+int g_picture_now = -1;         // (the prepared frame's)
+}  // namespace
+void rac1_wiiu_picture_of(int what) {
+    g_picture_now = what;
+    if (++g_picture_of[what]; (g_picture_of[0] + g_picture_of[1] + g_picture_of[2]) % 600 == 0)
+        std::printf("[wiiu] a room's pictures: %llu of a step just run, %llu of a step without its drawing, %llu of the same step again\n",
+                    static_cast<unsigned long long>(g_picture_of[0]), static_cast<unsigned long long>(g_picture_of[1]), static_cast<unsigned long long>(g_picture_of[2]));
+}
 void rac1_wiiu_picture_frame(const rac1::gs::Gs* replica, float fb_w, float fb_h, int screen_fbp, int skip_fbp, uint64_t game_frame, int back, int menu_fbp,
                              bool moby_order) {
     g_2d.game_frame = game_frame;
@@ -309,6 +322,16 @@ bool tm_on() {
     static const bool on = (std::getenv("RAC1_WIIU_TIMING") != nullptr && std::atoi(std::getenv("RAC1_WIIU_TIMING")) != 0) || debug_menu_wanted();
     return on;
 }
+// the measures' lines on the log ("[timing]", "[core0]", "[gpu]", "[gx2]", "[game]"): only when asked for (RAC1_WIIU_TIMING=1). The debug menu
+// alone has the measures taken for its own pages: about twelve lines a second for nobody, each one's text made and sent while the game runs
+[[gnu::format(printf, 1, 2)]] void tm_say(const char* format, ...) {
+    static const bool told = std::getenv("RAC1_WIIU_TIMING") != nullptr && std::atoi(std::getenv("RAC1_WIIU_TIMING")) != 0;
+    if (!told) return;
+    va_list args;
+    va_start(args, format);
+    std::vprintf(format, args);
+    va_end(args);
+}
 double ms_since(std::chrono::steady_clock::time_point t) { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count(); }
 }  // namespace
 
@@ -437,19 +460,19 @@ void rac1_wiiu_cycle(int mode) {
     char t0[24], t1[24];
     at(ctl::kTail0, t0, sizeof t0);
     at(ctl::kPrep1, t1, sizeof t1);
-    std::printf("[core0] %u cycles, %.1f ms each, ms from the prepare's start: main: chain kicked %s, prepared %s, drawing %s, world join %s->%s, chain join %s->%s, "
+    tm_say("[core0] %u cycles, %.1f ms each, ms from the prepare's start: main: chain kicked %s, prepared %s, drawing %s, world join %s->%s, chain join %s->%s, "
                 "fx/2D built %s, GPU wait done %s, swap wait done %s, draws' world join %s->%s, TV drawn %s, held for the flip until %s, frame done %s, game thread join %s->%s | game thread %s->%s | "
                 "chain reader %s->%s | world job %s->%s: first half ->%s, the chain waited %s->%s, second half %s->%s\n",
                 w.cycles, w.len / n, b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[24], b[13], b[14], b[15], b[16], b[17], b[18], b[19], b[20], t1,
                 b[21], b[22], b[23], t0, t1);
     static const char* const kJob[6] = {"not started", "in its first half", "between its halves", "waiting for the chain", "in its second half", "done"};
-    std::printf("[core0] the world job at the drawing's join:");
+    tm_say("[core0] the world job at the drawing's join:");
     for (int k = 0; k < 6; ++k)
-        if (w.job_at[0][k] != 0) std::printf(" %s %u,", kJob[k], w.job_at[0][k]);
-    std::printf(" at the draws' join:");
+        if (w.job_at[0][k] != 0) tm_say(" %s %u,", kJob[k], w.job_at[0][k]);
+    tm_say(" at the draws' join:");
     for (int k = 0; k < 6; ++k)
-        if (w.job_at[1][k] != 0) std::printf(" %s %u,", kJob[k], w.job_at[1][k]);
-    std::printf(" the chain still reading at the drawing's join %u, the draws' %u, the chain join %u; its first half on cores 0/1/2 %u/%u/%u, its second %u/%u/%u\n",
+        if (w.job_at[1][k] != 0) tm_say(" %s %u,", kJob[k], w.job_at[1][k]);
+    tm_say(" the chain still reading at the drawing's join %u, the draws' %u, the chain join %u; its first half on cores 0/1/2 %u/%u/%u, its second %u/%u/%u\n",
                 w.chain_busy[0], w.chain_busy[1], w.chain_busy[2], w.prep_core[0], w.prep_core[1], w.prep_core[2], w.tail_core[0], w.tail_core[1], w.tail_core[2]);
     {  // ((2026-10-31) the side job: the effects' prepare on the world's worker, RAC1_WIIU_FX_WORKER)
         char s0[24], s1[24], j0[24], j1[24];
@@ -457,22 +480,22 @@ void rac1_wiiu_cycle(int mode) {
         at(ctl::kSide1, s1, sizeof s1);
         at(ctl::kSideJ0, j0, sizeof j0);
         at(ctl::kSideJ1, j1, sizeof j1);
-        std::printf("[core0] the effects' prepare %s->%s on cores 0/1/2 %u/%u/%u; the main thread's wait for it before the effects' draws %s->%s\n", s0, s1, w.side_core[0],
+        tm_say("[core0] the effects' prepare %s->%s on cores 0/1/2 %u/%u/%u; the main thread's wait for it before the effects' draws %s->%s\n", s0, s1, w.side_core[0],
                     w.side_core[1], w.side_core[2], j0, j1);
     }
-    std::printf("[core0] the chain reader, ms a cycle: the walk (VIF, GIF, primitives) %.2f, VU1 programs in the effects' ranges %.2f (%.0f runs), elsewhere %.2f (%.0f runs), "
+    tm_say("[core0] the chain reader, ms a cycle: the walk (VIF, GIF, primitives) %.2f, VU1 programs in the effects' ranges %.2f (%.0f runs), elsewhere %.2f (%.0f runs), "
                 "their kicks %.2f, textures %.2f, GS uploads %.2f; programs by time (start, in a range, ms, runs a cycle):",
                 w.cat[ctl::kCatVif] / n, w.cat[ctl::kCatVuRange] / n, w.runs[0] / n, w.cat[ctl::kCatVuOther] / n, w.runs[1] / n, w.cat[ctl::kCatKick] / n, w.cat[ctl::kCatTex] / n,
                 w.cat[ctl::kCatXfer] / n);
     std::sort(w.prog, w.prog + w.nprog, [](const CycleWindow::Prog& x, const CycleWindow::Prog& y) { return x.ms > y.ms; });
     for (int i = 0; i < std::min(w.nprog, 10); ++i)
-        std::printf(" %#x%s %.2f/%.1f,", w.prog[i].pc, w.prog[i].range ? "r" : "", w.prog[i].ms / n, w.prog[i].runs / n);
+        tm_say(" %#x%s %.2f/%.1f,", w.prog[i].pc, w.prog[i].range ? "r" : "", w.prog[i].ms / n, w.prog[i].runs / n);
     // ((2026-10-31) the lookups of the programs' ports (all threads: RAC1_PERF_VU1_LOOKUP), the textures' memo, program 7's kicks read without
     // their vertices (RAC1_MRP_VU7_KICK), the fast lane rules (RAC1_VU1_FAST)
     {
         const rac1::vu1::LookupStats ls = rac1::vu1::lookup_stats();
         const uint64_t memo = 0;  // (the textures' memo of the old runtime/gs: not in the engine's gs_memory yet)
-        std::printf(" | a cycle: ports' lookups %.1f (ranges hashed %.1f, %.1f KB; images compared %.1f), textures from the memo %.1f, program 7's kicks without "
+        tm_say(" | a cycle: ports' lookups %.1f (ranges hashed %.1f, %.1f KB; images compared %.1f), textures from the memo %.1f, program 7's kicks without "
                     "their vertices %.1f (%.0f vertices); RAC1_VU1_FAST %s, RAC1_PERF_VU1_LOOKUP %s\n",
                     (ls.misses - g_cw_lookups.misses) / n, (ls.hashed - g_cw_lookups.hashed) / n, static_cast<double>(ls.hashed_bytes - g_cw_lookups.hashed_bytes) / 1024.0 / n,
                     (ls.reused - g_cw_lookups.reused) / n, static_cast<double>(memo - g_cw_tex_memo) / n, w.vu7_kicks / n, w.vu7_verts / n,
@@ -499,15 +522,15 @@ uint32_t g_dd_other = 0;
 void gx2c_window(int frames, std::vector<std::string>& menu) {
     using rac1::gx2c::g;
     const double n = frames > 0 ? frames : 1;
-    std::printf("[gx2] per host frame: GX2DrawDone %.1f, GX2Invalidate %.1f, draws %.1f, DCFlushRange %.1f (%.1f KB); DrawDone sites:", g.draw_done / n,
+    tm_say("[gx2] per host frame: GX2DrawDone %.1f, GX2Invalidate %.1f, draws %.1f, DCFlushRange %.1f (%.1f KB); DrawDone sites:", g.draw_done / n,
                 g.invalidate / n, g.draws / n, g.flushes / n, static_cast<double>(g.flush_bytes) / 1024.0 / n);
     for (int i = 0; i < g_dd_nsites; ++i) {
         if (g_dd_sites[i].n == 0) continue;
         const char* base = std::strrchr(g_dd_sites[i].file, '/');
-        std::printf(" %s:%d %.2f,", base != nullptr ? base + 1 : g_dd_sites[i].file, g_dd_sites[i].line, g_dd_sites[i].n / n);
+        tm_say(" %s:%d %.2f,", base != nullptr ? base + 1 : g_dd_sites[i].file, g_dd_sites[i].line, g_dd_sites[i].n / n);
         g_dd_sites[i].n = 0;
     }
-    std::printf(" other %.2f; blendings reading the destination's alpha %llu\n", g_dd_other / n, static_cast<unsigned long long>(rac1::gs::g_blend_dst_alpha));
+    tm_say(" other %.2f; blendings reading the destination's alpha %llu\n", g_dd_other / n, static_cast<unsigned long long>(rac1::gs::g_blend_dst_alpha));
     char b[96];
     std::snprintf(b, sizeof b, "DrawDone %.1f  Inval %.1f  draws %.0f", g.draw_done / n, g.invalidate / n, g.draws / n);
     menu.emplace_back(b);
@@ -697,7 +720,22 @@ void gpu_read(int set) {
         g_glead[k] += bot[k] > top[k] ? gpu_ms(bot[k] - top[k]) : 0.0;
         prev = end = bot[k];
     }
-    g_gbusy += gpu_ms(end - bot[0]) - held;
+    const double busy = gpu_ms(end - bot[0]) - held;
+    g_gbusy += busy;
+    // (testing, RAC1_WIIU_GPU_OVER=<ms>: a picture that took the GPU that long, its passes on a line of its own)
+    static const double over = std::getenv("RAC1_WIIU_GPU_OVER") != nullptr ? std::atof(std::getenv("RAC1_WIIU_GPU_OVER")) : 0.0;
+    if (over > 0.0 && busy >= over) {
+        char line[320];
+        int at = std::snprintf(line, sizeof line, "[gpu-over] host frame %llu, before game frame %llu: %.1f ms:", static_cast<unsigned long long>(g_gframe[set]),
+                               static_cast<unsigned long long>(g_2d.game_frame), busy);
+        uint64_t from = bot[0];
+        for (int k = 1; k < kGmN && at < static_cast<int>(sizeof line) - 40; ++k) {
+            if ((g_gmarked[set] & (1u << k)) == 0) continue;
+            at += std::snprintf(line + at, sizeof line - static_cast<size_t>(at), " %s %.2f,", kGmName[k], gpu_ms(bot[k] - from));
+            from = bot[k];
+        }
+        std::printf("%s\n", line);
+    }
     gsub_read(set, bot, swapped);
     if (g_gprev_end != 0 && g_gprev_frame + 1 == g_gframe[set] && bot[0] >= g_gprev_end) {  // (from the frame before's end: the GPU idle)
         g_ggap += gpu_ms(bot[0] - g_gprev_end);
@@ -738,28 +776,28 @@ void gpu_frame_begin(bool on, uint64_t frame) {
 // the window's averages on the log and the menu's lines (with the [timing] line)
 void gpu_window(std::vector<std::string>& menu) {
     if (g_gn == 0) {
-        if (g_gslots != nullptr) std::printf("[gpu] no frame read (%llu late, %llu unreadable)\n", static_cast<unsigned long long>(g_glate), static_cast<unsigned long long>(g_gbad));
+        if (g_gslots != nullptr) tm_say("[gpu] no frame read (%llu late, %llu unreadable)\n", static_cast<unsigned long long>(g_glate), static_cast<unsigned long long>(g_gbad));
         return;
     }
     const double n = static_cast<double>(g_gn);
     char b[96];
-    std::printf("[gpu] %llu TV frames: busy %.1f ms (pass ms / the CP's lead at its end ms):", static_cast<unsigned long long>(g_gn), g_gbusy / n);
+    tm_say("[gpu] %llu TV frames: busy %.1f ms (pass ms / the CP's lead at its end ms):", static_cast<unsigned long long>(g_gn), g_gbusy / n);
     std::snprintf(b, sizeof b, "GPU %.1f ms a frame, idle between %.1f", g_gbusy / n, g_gnperiod != 0 ? g_ggap / static_cast<double>(g_gnperiod) : 0.0);
     menu.emplace_back(b);
     for (int k = 1; k < kGmN; ++k) {
-        std::printf(" %s %.2f/%.1f,", kGmName[k], g_gsum[k] / n, g_glead[k] / n);
+        tm_say(" %s %.2f/%.1f,", kGmName[k], g_gsum[k] / n, g_glead[k] / n);
         if (g_gsum[k] / n >= 0.3) {
             std::snprintf(b, sizeof b, "  gpu %-20.20s %6.1f", kGmName[k], g_gsum[k] / n);
             menu.emplace_back(b);
         }
         g_gsum[k] = g_glead[k] = 0.0;
     }
-    std::printf(" idle between frames %.1f; %llu late, %llu unreadable, %llu byte-swapped\n", g_gnperiod != 0 ? g_ggap / static_cast<double>(g_gnperiod) : 0.0,
+    tm_say(" idle between frames %.1f; %llu late, %llu unreadable, %llu byte-swapped\n", g_gnperiod != 0 ? g_ggap / static_cast<double>(g_gnperiod) : 0.0,
                 static_cast<unsigned long long>(g_glate), static_cast<unsigned long long>(g_gbad), static_cast<unsigned long long>(g_gswapped));
     if (g_gsub != nullptr) {  // (RAC1_WIIU_GPU_TIME=2)
-        std::printf("[gpu-world] ms a TV frame (passes a frame, the CP's gap ms):");
+        tm_say("[gpu-world] ms a TV frame (passes a frame, the CP's gap ms):");
         for (int k = 0; k < kSubKinds; ++k) {
-            std::printf(" %s %.2f (%.1f, gap %.2f),", kSubName[k], g_gsub_ms[k] / n, static_cast<double>(g_gsub_cnt[k]) / n, g_gsub_gap[k] / n);
+            tm_say(" %s %.2f (%.1f, gap %.2f),", kSubName[k], g_gsub_ms[k] / n, static_cast<double>(g_gsub_cnt[k]) / n, g_gsub_gap[k] / n);
             if (g_gsub_ms[k] / n >= 0.3) {
                 std::snprintf(b, sizeof b, "   %-19.19s %6.1f", kSubName[k], g_gsub_ms[k] / n);
                 menu.emplace_back(b);
@@ -767,20 +805,20 @@ void gpu_window(std::vector<std::string>& menu) {
             g_gsub_ms[k] = g_gsub_gap[k] = 0.0;
             g_gsub_cnt[k] = 0;
         }
-        std::printf(" %llu frames past %d marks\n", static_cast<unsigned long long>(g_gsub_over), kSubMax);
+        tm_say(" %llu frames past %d marks\n", static_cast<unsigned long long>(g_gsub_over), kSubMax);
         g_gsub_over = 0;
-        std::printf("[gpu-2d] ms a TV frame (marks a frame):");
+        tm_say("[gpu-2d] ms a TV frame (marks a frame):");
         for (int k = 0; k < kSub2d; ++k) {
-            if (g_g2d_cnt[k] != 0) std::printf(" %s %.2f (%.1f),", kSub2dName[k], g_g2d_ms[k] / n, static_cast<double>(g_g2d_cnt[k]) / n);
+            if (g_g2d_cnt[k] != 0) tm_say(" %s %.2f (%.1f),", kSub2dName[k], g_g2d_ms[k] / n, static_cast<double>(g_g2d_cnt[k]) / n);
             g_g2d_ms[k] = 0.0, g_g2d_cnt[k] = 0;
         }
-        std::printf("\n");
-        std::printf("[gpu-sky] the sky's pass 1 by batch, ms a TV frame:");
+        tm_say("\n");
+        tm_say("[gpu-sky] the sky's pass 1 by batch, ms a TV frame:");
         for (int j = 0; j < kSkyMarks; ++j) {
-            if (g_gsky_ms[j] != 0.0) std::printf(" %.2f", g_gsky_ms[j] / n);
+            if (g_gsky_ms[j] != 0.0) tm_say(" %.2f", g_gsky_ms[j] / n);
             g_gsky_ms[j] = 0.0;
         }
-        std::printf("\n");
+        tm_say("\n");
     }
     g_gbusy = g_ggap = 0.0;
     g_gn = g_gnperiod = g_glate = g_gswapped = 0;
@@ -853,7 +891,9 @@ bool g_movie_active = false;
 uint64_t g_movie_tex_serial = 0;
 void movie_tex_free() {
     if (g_movie_tex.surface.image != nullptr) {
-        GX2DrawDone();
+        // (the foreground given back, the GPU is idle and GX2 the menu's: asked then, it writes at no address - the program ended by a
+        // fault when it was closed with a film or a picture of the boot on the screen)
+        if (g_foreground) GX2DrawDone();
         MEMFreeToDefaultHeap(g_movie_tex.surface.image);
     }
     g_movie_tex = GX2Texture{};
@@ -1031,10 +1071,20 @@ void pad_button_draw() {
     float corners[16];
     if (const GX2Texture* t = blit_ready() ? rac1::pad_chat_button(corners) : nullptr) quad_draw(*t, WHBGfxGetDRCColourBuffer(), WHBGfxGetDRCDepthBuffer(), corners);
 }
-// .pss FMV picture uploaded to `g_movie_tex` once per host frame (after the previous frame's GPU commands finished)
+// the picture that is the whole frame: a movie's, or one of the boot's (the memory card's message, the copyright)
+const std::vector<uint8_t>* whole_picture(int& w, int& h, uint64_t& serial) {
+    if (g_ending) return nullptr;
+    if (const std::vector<uint8_t>* movie = rac1::movie_hw_shown(w, h)) {
+        serial = rac1::movie_hw_shown_serial();
+        return movie;
+    }
+    return rac1::boot_picture_host(w, h, serial);
+}
+// ... uploaded to `g_movie_tex` once per host frame (after the previous frame's GPU commands finished)
 void movie_sync() {
     int mw = 0, mh = 0;
-    const std::vector<uint8_t>* movie_rgba = !g_ending ? rac1::movie_hw_shown(mw, mh) : nullptr;
+    uint64_t serial = 0;
+    const std::vector<uint8_t>* movie_rgba = whole_picture(mw, mh, serial);
     if (movie_rgba == nullptr || mw <= 0 || mh <= 0 || movie_rgba->size() < static_cast<size_t>(mw) * static_cast<size_t>(mh) * 4) {
         if (g_movie_tex.surface.image != nullptr) movie_tex_free();
         g_movie_active = false;
@@ -1073,7 +1123,6 @@ void movie_sync() {
         g_movie_tex.compMap = GX2_COMP_MAP(GX2_SQ_SEL_R, GX2_SQ_SEL_G, GX2_SQ_SEL_B, GX2_SQ_SEL_1);
         GX2InitTextureRegs(&g_movie_tex);
     }
-    const uint64_t serial = rac1::movie_hw_shown_serial();
     if (serial != g_movie_tex_serial) {
         const uint8_t* src = movie_rgba->data();
         uint8_t* dst = static_cast<uint8_t*>(g_movie_tex.surface.image);
@@ -1597,6 +1646,60 @@ void shot(const GX2ColorBuffer* cb, uint64_t n, const char* what = "") {
 }  // namespace
 
 namespace {
+// (testing, RAC1_WIIU_FILM=<game frame>:<count>[:<every>]: the TV's pictures of consecutive host frames from that game frame on, 320 x 180, kept in memory
+// and written to film_<game frame>.rgb after the last one; a line of the log for each: its game frame, what it was made of - rac1_wiiu_picture_of -)
+void film(const GX2ColorBuffer* cb, uint64_t n) {
+    static unsigned long long from = 0, count = 0, every = 1, seen = 0;
+    static const bool on = [] {
+        const char* e = std::getenv("RAC1_WIIU_FILM");
+        return e != nullptr && std::sscanf(e, "%llu:%llu:%llu", &from, &count, &every) >= 2 && count != 0 && count <= 400;
+    }();
+    constexpr uint32_t kW = 320, kH = 180;
+    static std::vector<uint8_t> kept;
+    static unsigned long long taken = 0;
+    if (!on || n < from || taken >= count || seen++ % std::max(1ull, every) != 0) return;
+    static GX2Surface lin{};
+    if (lin.image == nullptr) {
+        lin = cb->surface;
+        lin.tileMode = GX2_TILE_MODE_LINEAR_ALIGNED;
+        lin.aa = GX2_AA_MODE1X;
+        lin.mipLevels = 1;
+        lin.mipmaps = nullptr;
+        lin.mipmapSize = 0;
+        lin.swizzle = 0;
+        GX2CalcSurfaceSizeAndAlignment(&lin);
+        lin.image = std::aligned_alloc(lin.alignment, (lin.imageSize + lin.alignment - 1) / lin.alignment * lin.alignment);
+        kept.reserve(static_cast<size_t>(count) * kW * kH * 3);
+        if (lin.image == nullptr) taken = count;
+        if (lin.image == nullptr) return;
+    }
+    DCInvalidateRange(lin.image, lin.imageSize);
+    GX2CopySurface(&cb->surface, 0, 0, &lin, 0, 0);
+    GX2DrawDone();
+    DCInvalidateRange(lin.image, lin.imageSize);
+    for (uint32_t y = 0; y < kH; ++y) {
+        const uint8_t* row = static_cast<const uint8_t*>(lin.image) + static_cast<size_t>((2 * y + 1) * lin.height / (2 * kH)) * lin.pitch * 4;
+        for (uint32_t x = 0; x < kW; ++x) {
+            const uint8_t* p = row + static_cast<size_t>((2 * x + 1) * lin.width / (2 * kW)) * 4;
+            kept.insert(kept.end(), p, p + 3);
+        }
+    }
+    static const char* const what[] = {"-", "a step just run", "a step without its drawing", "the same step again"};
+    std::printf("[film] %llu: game frame %llu, %s\n", taken, static_cast<unsigned long long>(n), what[g_picture_now + 1]);
+    if (++taken < count) return;
+    char path[64];
+    std::snprintf(path, sizeof path, "film_%llu.rgb", from);
+    if (std::FILE* f = std::fopen(path, "wb")) {
+        std::fwrite(kept.data(), 1, kept.size(), f);
+        std::fclose(f);
+        std::printf("[film] %s written (%u x %u, %llu pictures)\n", path, kW, kH, taken);
+    }
+    std::free(lin.image);
+    std::vector<uint8_t>().swap(kept);
+}
+}  // namespace
+
+namespace {
 // ((2026-11-01) RAC1_WIIU_FRAMES_IN_FLIGHT: 1 or 2 - unset 1, wiiu_main.cpp sets 2; read once - mrp_fx.cpp reads it too, for its vertices'
 // count)
 int frames_in_flight_env() {
@@ -1637,7 +1740,7 @@ void wiiu_gfx_frame() {
             if (++g_tm_frames == window) {
                 const double n = window;
                 double known = 0.0;
-                std::printf("[timing] %d host frames, %.1f ms each:", window, g_tm_total / n);
+                tm_say("[timing] %d host frames, %.1f ms each:", window, g_tm_total / n);
                 g_menu_stats.clear();
                 char b[96];
                 const uint64_t steps = g_2d.game_frame - g_tm_steps_mark;
@@ -1649,7 +1752,7 @@ void wiiu_gfx_frame() {
                 const double gt_steps = g_tm[kTmGameSteps];
                 for (int i = 0; i < kTmN; ++i) {
                     if (i == kTmGameSteps) continue;  // (the game thread's: below)
-                    std::printf(" %s %.1f,", kTmName[i], g_tm[i] / n);
+                    tm_say(" %s %.1f,", kTmName[i], g_tm[i] / n);
                     if (g_tm[i] / n >= 0.3) {
                         std::snprintf(b, sizeof b, "  %-24.24s %6.1f", kTmName[i], g_tm[i] / n);
                         g_menu_stats.emplace_back(b);
@@ -1661,7 +1764,7 @@ void wiiu_gfx_frame() {
                 g_tm[kTmGameSteps] = g_tm_mark[kTmGameSteps] = 0.0;
                 // (the steps the main thread ran itself - in series -, then those the game thread ran beside the drawing: their host
                 // frames of the window, their time a host frame of the window)
-                std::printf(" the rest (the game's steps) %.1f; game thread: %llu of %d host frames, its steps %.1f\n", (g_tm_total - known) / n,
+                tm_say(" the rest (the game's steps) %.1f; game thread: %llu of %d host frames, its steps %.1f\n", (g_tm_total - known) / n,
                             static_cast<unsigned long long>(g_tm_gt_frames), window, gt_steps / n);
                 std::snprintf(b, sizeof b, "  %-24.24s %6.1f", "the game's steps", (g_tm_total - known) / n);
                 g_menu_stats.emplace_back(b);
@@ -1682,13 +1785,13 @@ void wiiu_gfx_frame() {
                     std::sort(rows.begin(), rows.end(), [](const auto& x, const auto& y) { return x.first > y.first; });
                     std::snprintf(b, sizeof b, "game code %.1f ms, %.1f steps a frame", sm.game_code, sm.steps);
                     g_menu_stats.emplace_back(b);
-                    std::printf("[game] code %.1f ms, %.1f steps:", sm.game_code, sm.steps);
+                    tm_say("[game] code %.1f ms, %.1f steps:", sm.game_code, sm.steps);
                     for (const auto& r : rows) {
                         std::snprintf(b, sizeof b, "  %-26.26s %6.1f", rac1::prof::stage_info(r.second).name, r.first);
                         g_menu_stats.emplace_back(b);
-                        std::printf(" %s %.1f,", rac1::prof::stage_info(r.second).name, r.first);
+                        tm_say(" %s %.1f,", rac1::prof::stage_info(r.second).name, r.first);
                     }
-                    std::printf("\n");
+                    tm_say("\n");
                 }
                 g_tm_total = 0.0;
                 g_tm_frames = 0;
@@ -1712,7 +1815,8 @@ void wiiu_gfx_frame() {
     static const bool prebuild_on = std::getenv("RAC1_WIIU_2D_PREBUILD") == nullptr || std::atoi(std::getenv("RAC1_WIIU_2D_PREBUILD")) != 0;
     const bool chain_2d = g_2d.have && g_2d.replica == nullptr;
     int pre_mw = 0, pre_mh = 0;
-    const bool has_movie = !g_ending && rac1::movie_hw_shown(pre_mw, pre_mh) != nullptr;
+    uint64_t pre_serial = 0;
+    const bool has_movie = whole_picture(pre_mw, pre_mh, pre_serial) != nullptr;
     rac1::ctl::mark(rac1::ctl::kGfx);
     // ((2026-10-30) RAC1_WIIU_WJOIN_LATE=1 with RAC1_WIIU_PREP_ON_MAIN=0: the world's job, on its worker, not waited for here but before the
     // world's draws (draw_frame) - the chain's join, the effects' prepare, the 2D's build and the waits for the GPU and the swap meanwhile.
@@ -1762,6 +1866,16 @@ void wiiu_gfx_frame() {
     gpu_frame_begin(tm && gpu_time, g_frames);  // (the GPU's marks of two frames ago read, this frame's begun)
     wiiu_ee_faults_log();
     wiiu_heap_check("a frame");  // (testing: RAC1_WIIU_HEAP_CHECK)
+    {  // (testing, RAC1_WIIU_HEAP_WHO=<f1>,<f2>,... with RAC1_WIIU_HEAP_CHECK=1: who holds the memory at those host frames)
+        static const char* who = std::getenv("RAC1_WIIU_HEAP_WHO");
+        if (who != nullptr && *who != 0 && g_frames == std::strtoull(who, nullptr, 10)) {
+            char at[32];
+            std::snprintf(at, sizeof at, "frame %llu", static_cast<unsigned long long>(g_frames));
+            wiiu_heap_who(at);
+            who = std::strchr(who, ',');
+            if (who != nullptr) ++who;
+        }
+    }
     if (g_frames % 300 == 0) {  // (the memory left, on the log: a leak shows)
         const WiiuHeap h = wiiu_heap();  // (free: all that malloc may still give, in pieces the largest of which is the last figure)
         const unsigned largest = std::max(h.big_largest, h.gap);
@@ -1775,8 +1889,10 @@ void wiiu_gfx_frame() {
             char line[256];
             wiiu_heap_line(line, sizeof line);
             std::printf("[wiiu] host frame %llu: %s\n", static_cast<unsigned long long>(g_frames), line);
+            wiiu_heap_verify();
         }
         wiiu_heap_log();
+        wiiu_game_stack_check();
         wiiu_stacks_log();
     }
     if (chain_2d && !prebuild_on) {
@@ -1836,6 +1952,7 @@ void wiiu_gfx_frame() {
     lap(kTmFinishTv);
     const uint64_t shot_due = shot_wanted(g_2d.game_frame);
     if (shot_due != 0) shot(WHBGfxGetTVColourBuffer(), shot_due);
+    film(WHBGfxGetTVColourBuffer(), g_2d.game_frame);
     // (testing, RAC1_WIIU_DRC=0: the GamePad's screen cleared only, the frame drawn for the TV alone)
     static const bool drc = std::getenv("RAC1_WIIU_DRC") == nullptr || std::atoi(std::getenv("RAC1_WIIU_DRC")) != 0;
     // ((2026-10-28) the game's picture on the GamePad, RAC1_WIIU_GAMEPAD: 1 (the default) the TV's colour buffer copied down to the

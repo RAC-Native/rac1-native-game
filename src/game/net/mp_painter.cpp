@@ -2,6 +2,9 @@
 #include "mp_painter.h"
 #include "profile.h"
 #include <ui/atlas.h>
+#if defined(__WIIU__)
+#include <ports/wiiu/game/wiiu_buttons.h>
+#endif
 
 #include <algorithm>
 #if defined(__WIIU__)
@@ -72,8 +75,18 @@ bool HdPainter::prepare() {
     frame.prims.clear();
     targets.clear();
     opacity = 1;
+#if defined(__WIIU__)
+    if (atlas) {
+        if (ui_atlas::enabled()) wiiu_buttons::entries(font.glyph);  // (the pads' buttons follow the controls)
+        return true;
+    }
+#else
     if (atlas) return true;
+#endif
     if (!read_host_font(font)) return false;
+#if defined(__WIIU__)
+    if (ui_atlas::enabled()) wiiu_buttons::entries(font.glyph);
+#endif
     atlas = std::make_shared<gs::TexImage>();
     atlas->id = 1ull << 61;
     atlas->w = font.tw;
@@ -82,7 +95,7 @@ bool HdPainter::prepare() {
     return true;
 }
 
-void HdPainter::sprite(Box b, uint32_t col, const uint8_t *glyph) {
+void HdPainter::sprite(Box b, uint32_t col, const uint8_t *glyph, int texels) {
     auto &p = frame.prims.emplace_back();
     p.type = 6;
     p.st.prim = 6 | 64 | (glyph ? 16 | 256 : 0);
@@ -111,7 +124,7 @@ void HdPainter::sprite(Box b, uint32_t col, const uint8_t *glyph) {
         p.st.clamp = 5;
         a.u = glyph[0];
         a.v = glyph[1];
-        z.u = a.u + 16;
+        z.u = a.u + texels;
         z.v = a.v + 16;
     }
     p.v = {a, z};
@@ -162,7 +175,11 @@ void HdPainter::label(Box b, std::string_view s, Ink ink, float scale, bool cent
                 sprite({x + dx * scale, y + int8_t(g[2]) * scale, 16 * scale, 16 * scale}, colour(ink), g);
             };
             if (c >= 128 && c < 168) draw(font.glyph[c + 64], int8_t(font.glyph[c + 64][3]));
-            draw(font.glyph[c], 0);
+            if (c < 32) {  // (a controller's button: 24 wide, in its own colours)
+                sprite({x, y + int8_t(font.glyph[c][2]) * scale, 24 * scale, 16 * scale}, 0x80808080, font.glyph[c], 24);
+            } else {
+                draw(font.glyph[c], 0);
+            }
         }
         x += scale * advance(c);
     }
@@ -213,7 +230,13 @@ void HdPainter::icon(Box b, int id, Ink ink) {
         }
 }
 void HdPainter::legend(Box b, int key, std::string_view s) {
+#if defined(__WIIU__)
+    using namespace wiiu_buttons;
+    const bool own = ui_atlas::enabled();
+    std::string k = key == 0x800 ? (own ? std::string(1, char(kStart)) : "Start") : key == 0x400 ? (own ? std::string(1, char(kR3)) : "R3") : std::string(1, char(key));
+#else
     std::string k = key == 0x800 ? "Start" : key == 0x400 ? "R3" : std::string(1, char(key));
+#endif
     float w = std::min(b.w * .38f, std::max(16.f, measure(k) + 2));
     label({b.x, b.y, w, b.h}, k, Ink::kFocus, .91f);
     label({b.x + w + 6, b.y, b.w - w - 8, b.h}, s, Ink::kText, .81f, false);

@@ -1088,6 +1088,7 @@ void emit_host_meshes(Build& b) {
         const char* e = std::getenv("RAC1_HOST_MESH_FAR");
         return e != nullptr ? static_cast<float>(std::atof(e)) : 1000.0f;
     }();  // (0: none culled)
+    static const bool check_alpha = std::getenv("RAC1_PERF_HOST_OPAQUE") == nullptr || std::atoi(std::getenv("RAC1_PERF_HOST_OPAQUE")) != 0;
     const int view = b.view(false);
     const size_t n_static = w->host_meshes.size();
     for (size_t ii = 0; ii < n_static + in.host_dyn.size(); ++ii) {
@@ -1131,9 +1132,14 @@ void emit_host_meshes(Build& b) {
         x.fog = tie_fog[0] == 0.0f && tie_fog[2] == 0.0f ? 0xffu : (static_cast<uint32_t>(ftoi4(fog)) >> 4) & 0xff;
         x.colour_first = static_cast<uint32_t>(b.f.colours.size());
         b.f.colours.resize(b.f.colours.size() + 64);
-        for (uint32_t k = 0; k < 64; ++k)
-            for (int l = 0; l < 4; ++l)  // (2^23 + byte, as STMOD 1 leaves them; its palette's entries, then its one colour)
-                b.f.colours[x.colour_first + k][static_cast<size_t>(l)] = 0x4b000000u + (k < ci.palette.size() ? ci.palette[k][static_cast<size_t>(l)] : ci.rgba[l]);
+        // A host tie always uses detail 0 with morph.zw = (256, 0). Even for a fat vertex,
+        // multiplying 2^23 + byte by 256 changes only the exponent, preserving the alpha byte.
+        x.host_opaque = check_alpha;
+        for (uint32_t k = 0; k < 64; ++k) {
+            const uint8_t* rgba = k < ci.palette.size() ? ci.palette[k].data() : ci.rgba;
+            x.host_opaque &= rgba[3] >= 0x80;
+            for (size_t l = 0; l < 4; ++l) b.f.colours[x.colour_first + k][l] = 0x4b000000u + rgba[l];
+        }
         const uint32_t inst = static_cast<uint32_t>(b.f.insts.size());
         b.f.insts.push_back(x);
         for (const TiePacket& pk : c.packets) {

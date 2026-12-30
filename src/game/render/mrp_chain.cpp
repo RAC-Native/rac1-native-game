@@ -15,6 +15,7 @@
 #endif
 #if defined(__WIIU__)
 #include <ports/wiiu/game/wiiu_fx_direct.h>
+#include <game/ovl/ovl_reloc.h>
 #include <ports/wiiu/game/wiiu_gs_uploads.h>
 #endif
 
@@ -94,6 +95,22 @@ struct Capture {
     std::vector<std::array<uint32_t, 3>> spans;  // (address as asked, offset, length; 0xffffffff: none)
 #if defined(__WIIU__)
     bool still = false;  // (MrpChainInput::still: no copy, the bytes read where they lie)
+    bool runs = false;   // (a span for each row of bytes asked for one after the other, not for each asking: capture())
+    // (runs) the bytes asked for next, the span `at` under way, `taken` of it asked for before (nullptr: the walk found none there)
+    // orig: (host)
+    const uint8_t* next(uint32_t a, uint32_t n, size_t& at, uint32_t& taken) const {
+        if (at >= spans.size() || a != spans[at][0] + taken) return nullptr;  // (never: the capture followed the same tags)
+        const std::array<uint32_t, 3>& sp = spans[at];
+        if (sp[2] == 0xffffffffu) {
+            ++at;
+            return nullptr;
+        }
+        if (n > sp[2] - taken) return nullptr;
+        const uint8_t* const b = bytes.data() + sp[1] + taken;
+        taken += n;
+        if (taken == sp[2]) ++at, taken = 0;
+        return b;
+    }
 #endif
 };
 
@@ -296,6 +313,9 @@ public:
         };
         std::unique_ptr<Saved> saved;
         size_t at = 0;
+#if defined(__WIIU__)
+        uint32_t taken = 0;  // (Capture::next)
+#endif
         Walk w(in);
         // (host, 22/12) a reading that runs over 400 ms is let go: the frame drawn as far as it got. A guest's first frames
         // after a join had readings of 2 s to a minute (the game's thread waiting on it, the network not pumped, Orxon and
@@ -306,8 +326,9 @@ public:
         w.stop = &too_long;
         w.run(
 #if defined(__WIIU__)
-            [&c, &at, &w](uint32_t a, uint32_t) -> const uint8_t* {
+            [&c, &at, &taken, &w](uint32_t a, uint32_t n) -> const uint8_t* {
                 if (c.still) return w.sub_mem(a);
+                if (c.runs) return c.next(a, n, at, taken);
 #else
             [&c, &at](uint32_t a, uint32_t) -> const uint8_t* {
 #endif
@@ -1975,6 +1996,59 @@ void Reader::particles_compare() {
                     static_cast<unsigned long long>(d.xy_bad), d.xy_max, static_cast<unsigned long long>(d.z_bad), d.z_max, static_cast<unsigned long long>(d.out));
 }
 #endif
+#if defined(__WIIU__)
+// (RAC1_WIIU_CHAIN_RUNS=2, testing: what the walk asks for, an asking at a time, against the copy made by rows - its bytes and their places)
+// orig: (host)
+void runs_check(const Capture& c) {
+    static uint64_t frames = 0, asked = 0, bad = 0;
+    size_t at = 0, size = 0;
+    uint32_t taken = 0;
+    Walk w(c.in);
+    w.run(
+        [&](uint32_t a, uint32_t n) -> const uint8_t* {
+            const uint8_t* const src = w.sub_mem(a);
+            const uint8_t* const got = c.next(a, n, at, taken);
+            ++asked;
+            if (src == nullptr ? got != nullptr : got != c.bytes.data() + size || std::memcmp(got, src, n) != 0) ++bad;
+            if (src != nullptr) size += n;
+            return src;
+        },
+        [](uint32_t, const uint8_t*, const uint8_t*, uint32_t, long, bool, bool, int, int) {});
+    if (size != c.bytes.size() || at != c.spans.size()) ++bad;
+    if (++frames % 600 == 0)
+        std::printf("[chain-copy] %llu frames, %llu askings, %llu differ\n", static_cast<unsigned long long>(frames), static_cast<unsigned long long>(asked),
+                    static_cast<unsigned long long>(bad));
+}
+#endif
+#if defined(__WIIU__)
+// (RAC1_WIIU_CHAIN_PLACE=2, testing: the reading is over; the copy made at its start against the memory as it is now)
+// orig: (host)
+void place_check(const Capture& c) {
+    static uint64_t readings = 0, spans = 0, bytes = 0, bad = 0;
+    static int told = 0;
+    for (const std::array<uint32_t, 3>& sp : c.spans) {
+        if ((sp[0] & kSubFlag) != 0 || sp[2] == 0xffffffffu) continue;
+        ++spans;
+        bytes += sp[2];
+        const uint8_t* const now = static_cast<const uint8_t*>(ee_ram_ptr_read(sp[0]));
+        const uint8_t* const was = c.bytes.data() + sp[1];
+        if (std::memcmp(now, was, sp[2]) == 0) continue;
+        ++bad;
+        if (told < 60) {
+            ++told;
+            uint32_t first = 0, n = 0;
+            for (uint32_t i = sp[2]; i-- > 0;)
+                if (now[i] != was[i]) first = i, ++n;
+            std::printf("[chain-place] level %d mode %d: %08x, %u bytes (the chain %08x .. %08x): %u of them changed under the reading, the first at +%x\n",
+                        ee_read<int32_t>(0x0015ed84u), ee_read<int32_t>(OV(0x0015f5c4u)), sp[0], sp[2], c.in.start, c.in.end, n, first);
+        }
+    }
+    if (++readings % 600 == 0)
+        std::printf("[chain-place] %llu readings, %.0f KB and %.0f rows each: %llu rows changed under them\n", static_cast<unsigned long long>(readings),
+                    static_cast<double>(bytes) / 1024.0 / static_cast<double>(readings), static_cast<double>(spans) / static_cast<double>(readings),
+                    static_cast<unsigned long long>(bad));
+}
+#endif
 // The capture: the walk's tags and data copied in its order (the game's thread)
 // orig: (host)
 void capture(MrpChainInput&& in, Capture& c) {
@@ -1995,9 +2069,40 @@ void capture(MrpChainInput&& in, Capture& c) {
     c.spans.clear();
 #if defined(__WIIU__)
     c.still = c.in.still;
-    if (c.still) return;
+    if (c.still && mrp_chain_place_mode() != 2) return;
 #endif
     Walk w(c.in);
+#if defined(__WIIU__)
+    // ((2026-12-30) RAC1_WIIU_CHAIN_RUNS, default 1) what the walk asks for in a row and lies in a row - a tag, its data, the next tag - is one span
+    // and one copy, made as the row ends: the same bytes at the same places, with a call and a span for some hundreds of bytes in place of 16
+    static const int runs = std::getenv("RAC1_WIIU_CHAIN_RUNS") != nullptr ? std::atoi(std::getenv("RAC1_WIIU_CHAIN_RUNS")) : 1;
+    c.runs = runs != 0;
+    if (runs != 0) {
+        constexpr uint32_t kRow = 4096;  // (a row is copied at the latest here: what was read of it is still in the first cache)
+        const uint8_t* from = nullptr;   // the row under way where it lies, its length, the address after it
+        uint32_t len = 0, next = 0;
+        w.run(
+            [&](uint32_t a, uint32_t n) -> const uint8_t* {
+                const uint8_t* const src = w.sub_mem(a);
+                if (src != nullptr && a == next && src == from + len && len < kRow) {
+                    len += n;
+                    next += n;
+                    c.spans.back()[2] += n;
+                    return src;
+                }
+                if (len != 0) c.bytes.insert(c.bytes.end(), from, from + len);
+                c.spans.push_back({a, static_cast<uint32_t>(c.bytes.size()), src == nullptr ? 0xffffffffu : n});
+                from = src;
+                len = src == nullptr ? 0 : n;
+                next = a + n;
+                return src;
+            },
+            [](uint32_t, const uint8_t*, const uint8_t*, uint32_t, long, bool, bool, int, int) {});
+        if (len != 0) c.bytes.insert(c.bytes.end(), from, from + len);
+        if (runs == 2) runs_check(c);
+        return;
+    }
+#endif
     w.run(
         [&c, &w](uint32_t a, uint32_t len) -> const uint8_t* {
             const uint8_t* src = w.sub_mem(a);
@@ -2046,7 +2151,7 @@ Capture g_capture;
 Worker g_worker;
 bool g_used = false;
 #if defined(__WIIU__)
-std::atomic<uint32_t> g_copying{0};  // (the start of the chain the worker is to copy, 0 when it has)
+std::atomic<uint32_t> g_copying{0};  // (the start of the chain the worker is to copy, 0 when it has; of one read where it lies, until it is read)
 std::atomic<void (*)()> g_before{nullptr};  // (mrp_chain_before_copy's, for the next start)
 std::atomic<uint32_t> g_read_end{0};        // (OSGetTick at the last reading's end)
 #endif
@@ -2080,7 +2185,7 @@ void Worker::loop() {
                 }
                 lk.lock();
                 capture_pending = false;
-                g_copying.store(0, std::memory_order_release);
+                if (!g_capture.still) g_copying.store(0, std::memory_order_release);
                 cv.notify_all();
                 lk.unlock();
             }
@@ -2091,6 +2196,9 @@ void Worker::loop() {
             const rac1::prof::Job prof_job(rac1::prof::kWorkerChain);  // (the debug menu's profiler: the job's time)
 #endif
             g_reader.read(g_capture);
+#if defined(__WIIU__)
+            if (g_capture.still && mrp_chain_place_mode() == 2) place_check(g_capture);
+#endif
         } catch (...) {
             error = std::current_exception();
         }
@@ -2098,6 +2206,9 @@ void Worker::loop() {
         g_read_end.store(OSGetTick(), std::memory_order_relaxed);
 #endif
         lk.lock();
+#if defined(__WIIU__)
+        g_copying.store(0, std::memory_order_release);
+#endif
         busy = false;
         cv.notify_all();
     }
@@ -2148,7 +2259,12 @@ void mrp_chain_start(MrpChainInput&& in, bool async) {
         // core 1 -, -1: any core. Created there: pinned_thread.h)
         const char* ce = std::getenv("RAC1_WIIU_CHAIN_CORE");
         const int core = ce != nullptr ? std::atoi(ce) : 0;
-        w.th.start(core, 16, "MRP chain worker", [&w, core] {
+        // ((2026-12-30) its priority there, RAC1_WIIU_CHAIN_PRIO: over the sound's mirror (15, wiiu_audio.cpp), 2 ms of a frame: the picture waits for
+        // this reading, and the second core with it, where the voices hold 50 ms. Under what is shared out of the game's step (12): over it, a piece
+        // begun was held for the whole of the reading and the game's thread waited for it - Pokitaru's 13th stop at 43 pictures a second, not 58)
+        const char* const pe = std::getenv("RAC1_WIIU_CHAIN_PRIO");
+        const int prio = pe != nullptr ? std::clamp(std::atoi(pe), 4, 28) : 14;
+        w.th.start(core, prio, "MRP chain worker", [&w, core] {
             rac1::prof::thread_name("MRP chain worker");
 #if defined(__WIIU__)
             std::printf("[mrp-chain] the chain worker on core %u (RAC1_WIIU_CHAIN_CORE %d)\n", OSGetCoreId(), core);
@@ -2166,6 +2282,9 @@ void mrp_chain_start(MrpChainInput&& in, bool async) {
         rac1::prof::thread_name("MRP chain worker");
         w.loop();
     });
+#endif
+#if defined(__WIIU__)
+    g_copying.store(g_capture.still ? g_capture.in.start : 0u, std::memory_order_release);
 #endif
     w.error = nullptr;
     w.busy = true;
@@ -2209,6 +2328,16 @@ uint32_t mrp_chain_read_end();
 uint32_t mrp_chain_read_end() { return g_read_end.load(std::memory_order_relaxed); }
 
 // orig: (host) see mrp_chain.h
+bool mrp_chain_reading() {
+    Worker& w = g_worker;
+    std::lock_guard<std::mutex> lk(w.m);
+    return w.busy;
+}
+
+// orig: (host) see mrp_chain.h
+bool mrp_chain_busy() { return __atomic_load_n(&g_worker.busy, __ATOMIC_RELAXED); }
+
+// orig: (host) see mrp_chain.h
 int mrp_chain_live_mode() {
     static const int mode = std::getenv("RAC1_WIIU_CHAIN_LIVE") != nullptr ? std::atoi(std::getenv("RAC1_WIIU_CHAIN_LIVE")) : 1;
     return mode;
@@ -2216,8 +2345,20 @@ int mrp_chain_live_mode() {
 
 // orig: (host) see mrp_chain.h
 void mrp_chain_buffer_taken(uint32_t start) {
+    constexpr uint32_t kPackets = 0x170000;  // (*(0x1611cc): a packet buffer's size)
     if (start == g_capture.in.start) live_check_if_armed();
-    if (g_copying.load(std::memory_order_acquire) == start && start != 0) mrp_chain_wait_captured();
+    if (const uint32_t at = g_copying.load(std::memory_order_acquire); at != 0 && start != 0 && at - start < kPackets) mrp_chain_wait_captured();
+}
+
+// orig: (host) see mrp_chain.h
+int mrp_chain_place_mode() {
+    static const int mode = mrp_chain_live_mode() != 1 ? 0 : std::getenv("RAC1_WIIU_CHAIN_PLACE") != nullptr ? std::atoi(std::getenv("RAC1_WIIU_CHAIN_PLACE")) : 1;
+    return mode;
+}
+
+// orig: (host) see mrp_chain.h
+void mrp_chain_let_go() {
+    if (g_copying.load(std::memory_order_acquire) != 0) mrp_chain_wait_captured();
 }
 
 // (testing: the check's frame and level; armed at the start of an update, off at its first wait for the copy or at its end: game thread only)

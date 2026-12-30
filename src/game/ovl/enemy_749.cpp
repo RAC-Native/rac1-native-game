@@ -27,19 +27,28 @@ void debug_stub_1f6c28() {}
 
 // a's squared length (VU0 macro: x*x + y*y, + 1 * z*z).
 // orig: 0x001ff430
-float vec3_length_sq_vu(const Vec4& a) { return vuc(vuc(vuc(a.x * a.x) + vuc(a.y * a.y)) + vuc(a.z * a.z)); }
+float vec3_length_sq_vu(const Vec4& a) {
+    return math::vec3_length2(as_math(a));
+}
 
 // d = a scaled down to length max_len (w: a's) when it is at least that long: 1; 0 (d untouched)
 // when a is zero or shorter (VU0 macro: vsqrt, max - len tested as a 64-bit integer, vdiv).
 // orig: 0x001ff598
 int32_t vec3_clamp_length_vu(Vec4& d, const Vec4& a, float max_len) {
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
     const Vec4 v = a;
     const float l2 = vuc(vuc(vuc(v.x * v.x) + vuc(v.y * v.y)) + vuc(v.z * v.z));
+#else
+    return math::vec3_clamp_length(as_math(d), as_math(a), max_len);
+#endif
 #if RAC1_PPCF
     const float len = ppcf::sqrt_abs(l2);
 #else
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
     const float len = vuc(std::sqrt(std::fabs(l2)));
 #endif
+#endif
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
     const float mx = vuc(max_len);
     const float over = vuc(mx - len);
     if (f2u(len) == 0) return 0;  // (the 64-bit test also takes lane y, y*y: zero whenever len is)
@@ -47,6 +56,7 @@ int32_t vec3_clamp_length_vu(Vec4& d, const Vec4& a, float max_len) {
     const float q = vuc(mx / len);
     d = Vec4{vuc(v.x * q), vuc(v.y * q), vuc(v.z * q), v.w};
     return 1;
+#endif
 }
 
 // a wrapped into [-pi, pi) through its fraction of 2 pi.
@@ -176,6 +186,14 @@ int32_t path_push_out_2d_v(uint32_t path, const Vec4& pos, Vec4& out, float r) {
         rel.z = 0.0f;
         vec3_sub(seg, lvd::path_row(lvd::path(path) + o + 0x20), lvd::path_row(lvd::path(path) + o + 0x10));
         seg.z = 0.0f;
+#if defined(__WIIU__)
+        // (host: an edge the point is well past r from left out here, without its unit vector: |rel x seg|^2 against ((r + what the
+        // sums lose) |seg|)^2 with a thousandth to spare - a second Veldin's enemy has a whole fence of them, and is near one or none)
+        if (r >= 0.0f) {
+            const float c = rel.x * seg.y - rel.y * seg.x, reach = r + (abs_f(rel.x) + abs_f(rel.y)) * 0x1p-18f;
+            if (c * c > reach * reach * (seg.x * seg.x + seg.y * seg.y) * 1.001f) continue;
+        }
+#endif
         vec3_set_length(dir, seg, 1.0f);
         vec3_cross_ba(cr, rel, dir);
         if (r < abs_f(cr.z)) continue;

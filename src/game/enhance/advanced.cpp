@@ -36,6 +36,8 @@
 #include <game/enhance/update_notice.h>
 #include <game/enhance/vibration.h>
 
+#include <game/ovl/player_parts.h>
+#include <game/enhance/voice_language.h>  // (pages_language)
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 
@@ -577,7 +579,7 @@ std::string options_ui::value(int id) {
     for (const Row& row : SETTINGS_ROWS) {
         if (row.id != id) continue;
         int k = lbu(row.byte);
-        if (k < 4 && row.values[k] >= 0) return TEXTS[std::min(lwu(0x0015ed88), 5u)][row.values[k]];
+        if (k < 4 && row.values[k] >= 0) return TEXTS[std::min(pages_language(), 5u)][row.values[k]];
     }
     return {};
 }
@@ -841,7 +843,7 @@ uint32_t advanced_text(int32_t id) {
     if (const uint32_t s = level_slots_text(id)) return s;
     if (const uint32_t s = quick_rings_text(id)) return s;
     if (id < TEXT_FIRST || id >= TEXT_FIRST + T_COUNT) return 0;
-    uint32_t lang = lwu(0x0015ed88);
+    uint32_t lang = pages_language();
     if (lang >= 6) lang = 0;
     return STRINGS + (lang * T_COUNT + static_cast<uint32_t>(id - TEXT_FIRST)) * STRING_SIZE;
 }
@@ -1037,6 +1039,7 @@ bool g_world_pause_off = false;  // (free mode, F5)
 void advanced_world_pause_off(bool off) { g_world_pause_off = off; }
 
 bool advanced_world_paused() {
+    player_parts_need(kPartHud | kPartPad);
     if (g_world_pause_off || (!online::session && mp::players_on())) return false;
     if (lbu(QS_PAUSE) == 0) return false;
     if (online::coupled && mp::players_quick_open()) return true;
@@ -1270,6 +1273,7 @@ uint32_t lock_pad(uint32_t held) {
 // orig: (none) — decide only at the two original wheel requests. Raw
 // Triangle stays available to interactions, the Vendor and Clank.
 SelectDecision quick_tap_decide(bool press) {
+    player_parts_need(kPartHud | kPartPad);
     // (one history, not one per hero: single player's alone)
     if (g_advanced_disabled || !lbu(TAP_MODE) || mp::players_on()) return {press, true};
     const uint32_t form = hero_view().form;
@@ -1589,6 +1593,7 @@ void lock_step(float rx, float ry) {
 
 // orig: (none) — enhancement (advanced.h)
 void advanced_aim_before_camera() {
+    player_parts_need(kPartPad);
     if (lock_mode() || g_lock.frame.active) lock_step(lwc1(PAD + 0x100), lwc1(PAD + 0x104));
     const bool lock = g_lock.frame.active;
     // the strafe holds the heading (the right stick's x turns it); the modern aim and the Lock-Strafe Mode also the pitch
@@ -1751,6 +1756,7 @@ void aim_pitch_hold(uint32_t cam, bool aiming) {
 
 // orig: (none) — enhancement (advanced.h)
 void advanced_aim_after_camera() {
+    player_parts_need(kPartPad);
     swc1(PAD + 0x100, g_saved_rx);
     swc1(PAD + 0x104, g_saved_ry);
     // while aiming the camera is held on the aim. When the aim ends the follow camera's own state
@@ -1859,6 +1865,7 @@ Vec4 aim_beside(const Vec4& eye, const Vec4& from, const Vec4& f) {
 // first thing the screen's centre ray meets within AIM_DISTANCE ahead of the weapon, not the hero; else that far), of
 // length `speed`
 Vec4 aim_shot(const Vec4& from, float speed) {
+    player_parts_need(kPartView);
     // the camera's forward (the view matrix 0x166c80 transposed, as the blaster's first-person aim)
     Mat4 t;
     mat3_transpose(t, camera_view().view_matrices[0].ref());
@@ -1928,6 +1935,7 @@ void advanced_aim_frame_hand(uint32_t hand, uint32_t rows) {
 
 // orig: (none) — enhancement (advanced.h)
 Vec4 advanced_throw_eye(const Vec4& from) {
+    player_parts_need(kPartView);
     const Vec4 eye = camera_view().position.ref();
     if (!advanced_aiming()) return eye;
     Mat4 t;
@@ -1965,13 +1973,14 @@ float g_mouse_pitch = 0.0f;                 // its pitch target (the spring's un
 bool g_item_was[2] = {};                    // the PC actions held the last gameplay frame (next, previous)
 
 // orig: (none) — enhancement: the quick select's current page's slot `i` (as quick_select.cpp's qs_slot)
-uint32_t qs_slot_of(int32_t i) { return static_cast<uint32_t>(i) * 0x1c + lwu(lwu(OV(0x0015fac0)) + lwu(OV(0x0015f72c)) * 4); }
+uint32_t qs_slot_of(int32_t i) { player_parts_need(kPartHud); return static_cast<uint32_t>(i) * 0x1c + lwu(lwu(OV(0x0015fac0)) + lwu(OV(0x0015f72c)) * 4); }
 
 // orig: (none) — enhancement: the next (`dir` 1) / previous (-1) weapon: while the quick select is open its ring's
 // selection moves to the next slot holding an item (equipped when Triangle is let go, the game's way); else the next
 // slot's item after the one in hand is equipped, as the quick select equips (0x237ba0: the request +0x20b8, the
 // ammo clamped), where the hero could open the quick select (hero_input_update 0x229b70's conditions)
 void item_cycle(int32_t dir) {
+    player_parts_need(kPartHud);
     if (lw(OV(0x0015f5c4)) != 0) return;
     const uint32_t e = OV(0x0017dc50) + 3 * 0x90;
     if (lwu(e + 0x14) == OVF(0x00237ba0)) {  // the ring open (its start 0x237ae8 made 0x15fa90 slots of the page 0x15fac0)
@@ -2020,6 +2029,7 @@ void item_cycle(int32_t dir) {
 
 // orig: (none) — enhancement: once a gameplay frame (advanced_frame): the PC's next / previous weapon on their press
 void items_frame() {
+    player_parts_need(kPartHud);
     const bool held[2] = {g_host_in.next_item, g_host_in.prev_item};
     for (int i = 0; i < 2; ++i) {
         if (held[i] && !g_item_was[i]) item_cycle(i == 0 ? 1 : -1);

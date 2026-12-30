@@ -8,6 +8,8 @@
 // (5 + upgrade bounces) and leaves a trail of 16 glows (type 0x48) behind its head glow, sparks
 // (type 0x1b) where it hits; 0x2cbcc0 ends it. The hand's pvars: +0 the fire timer, +4 the
 // lock-on timer, +0x10 the light slot, +0x14 the light's frames.
+#include <game/ovl/player_parts.h>
+#include <rac/math/motion.h>
 #include <game/ovl/hit_hook.h>
 #include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
@@ -222,23 +224,7 @@ void particle_48_update(uint32_t p) {
 // +-1) less damp * *v, capped by vmax (when not 0) and by the gap itself; returns cur + *v.
 // orig: 0x00258110
 float angle_seek_rate(uint32_t v, float cur, float target, float k, float damp, float vmax) {
-    const float gap = angle_sub(target, cur);
-    float t = fpu_div(gap, u2f(0x3e20d97cu));
-    if (1.0f < t) t = 1.0f;
-    else if (t < -1.0f) t = -1.0f;
-    const float r0 = lwc1(v);
-    swc1(v, r0 + (k * t - damp * r0));
-    const float r = lwc1(v);
-    if (vmax != 0.0f) {
-        if (vmax < r) swc1(v, vmax);
-        else if (r < -vmax) swc1(v, -vmax);
-    }
-    if (abs_f(gap) < lwc1(v)) {
-        swc1(v, abs_f(gap));
-    } else if (lwc1(v) < -abs_f(gap)) {
-        swc1(v, -abs_f(gap));
-    }
-    return angle_add(cur, lwc1(v));
+    return math::Motion<1>::angle_seek_rate(ee_ref<float>(v), cur, target, k, damp, vmax);
 }
 
 // The shot `o` ends: its head and trail glows freed (pvars +0x2c, 17 of them); with `sparks`,
@@ -559,6 +545,7 @@ uint32_t blaster_auto_aim(uint32_t m, uint32_t pos, uint32_t yaw, uint32_t pitch
 // The Blaster's frame (see the file's head).
 // orig: 0x002b49a8
 void blaster_update(uint32_t m) {
+    player_parts_need(kPartView);
     const uint32_t f = ee_stack_alloc(0xd0);  // the original's frame (its records go by address)
     const uint32_t dir = f, aim = f + 0x10, muzzle = f + 0x20, v30 = f + 0x30, v40 = f + 0x40, mat = f + 0x60, hit = f + 0xa0;
     const uint32_t yaw_s = f + 0xc0, pitch_s = f + 0xc4;
@@ -619,6 +606,7 @@ void blaster_update(uint32_t m) {
         if (hero_view().leaning == 1) {
             swc1(yaw_s, lwc1(m + 0x48));
             yaw_r = lwc1(m + 0x48);
+            player_parts_need(kPartPose);
             swc1(pitch_s, lwc1(OV(0x0017acf4)));
             pitch_r = lwc1(OV(0x0017acf4));
         }

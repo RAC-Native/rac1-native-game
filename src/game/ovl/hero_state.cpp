@@ -12,7 +12,11 @@
 namespace rac1 {
 
 namespace {
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+constexpr PlayerHero P{};
+#else
 constexpr uint32_t P = g::PLAYER;
+#endif
 
 // the default animation for idle-like states: the "stand" set of the current item
 // (sub_00205000), blended over 18 frames when that set is 0x54, else with the set's default

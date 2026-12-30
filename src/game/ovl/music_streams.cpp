@@ -9,6 +9,9 @@
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/port_stubs.h>
+#if defined(__WIIU__)
+#include <game/render/mrp_chain.h>
+#endif
 
 namespace rac1 {
 
@@ -345,6 +348,9 @@ void dialog_play_10000(int32_t id, int32_t a, int32_t vol) {
 // recorded for a retry; its byte count, 0 when it could not start (a message, the debug trap).
 // orig: 0x00265fa0
 int32_t stream_disc_read(uint32_t buf, uint32_t lsn, uint32_t n) {
+#if defined(__WIIU__)
+    mrp_chain_let_go();  // orig: (host) (as wad_decompress's: a scene's blocks go into the ends of the packet buffers)
+#endif
     if (lh(S + 8) != 0 || n == 0) return 0;
     if (snd_stream_cd_read(lsn, n, buf, S + 0x30) != 0) {
         sw(S + 0x14, buf);

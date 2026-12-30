@@ -1,6 +1,7 @@
 // src/game/net/net_play.cpp - rac1 over the network (net_play.h). Host code, no game function.
 #include <game/net/net_play.h>
 #include "players.h"
+#include "clank_look.h"
 #include "duel.h"
 #include "race.h"
 #include "profile.h"
@@ -63,6 +64,9 @@
 #include <rac/net/progress.h>
 #include <rac/net/state_sync.h>
 #include <game/hero/hero.h>
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+#include <game/render/mrp_scene.h>
+#endif
 #include <game/render/mrp_world_scene.h>
 #include <game/render/render_view.h>  // (render_view_projection_undo)
 #include <game/net/progress_map.h>
@@ -81,6 +85,10 @@
 #include <runtime/ee/ee_thread.h>
 #include <runtime/ee/ee_timer.h>
 #include "wire_le.h"  // (the messages' numbers little-endian on every machine)
+#if defined(__WIIU__)
+#include <platform/pinned_thread.h>
+#include <ports/wiiu/game/wiiu_net_thread.h>  // (rac1_wiiu_net_counts, rac1_wiiu_nap)
+#endif
 #include <game/enhance/voice_language.h>  // (voice_session_own: the session's language)
 #include <mutex>
 #include <unordered_map>
@@ -101,6 +109,9 @@ extern void (*g_texts_loaded_hook)(uint32_t header, uint32_t table, int32_t coun
 
 namespace rac1 {
 uint64_t host_vsyncs();  // (orig_main.cpp)
+#if defined(__WIIU__)
+bool wiiu_join_pages(uint32_t level);  // (ports/wiiu/game/wiiu_join_pages.cpp)
+#endif
 }  // namespace rac1
 
 namespace rac1::mp {
@@ -108,6 +119,14 @@ namespace rac1::mp {
 void room_end(const char* why);  // (F4b, below: outside the unnamed namespace)
 void room_send_pending(uint8_t member);  // (F4d, below)
 void room_end_now(unsigned long long game_frame);  // (F4b, below)
+#if defined(__WIIU__)
+// (players.cpp's, declared here) the simulation's hash made beside the game (27 ms there): its bytes taken now, as they are after `tick`; the hash
+// when _take says so (`wait`: at once), or dropped. _later: whether to (testing: RAC1_WIIU_ROOM_CUTS)
+bool players_sim_hash_later();
+void players_sim_hash_begin(uint32_t tick);
+bool players_sim_hash_take(bool wait, uint32_t& tick, uint64_t& hash, std::vector<uint64_t>& parts);
+void players_sim_hash_drop();
+#endif
 
 AutoFrameHook g_auto_frame = nullptr;
 
@@ -129,6 +148,10 @@ constexpr uint32_t kLevelWord = 0x0015ed84u;
 constexpr int kMaxRetries = 120;  // (a guest on another level asked again at most this often, every half second)
 constexpr uint64_t kRefusedGraceUs = 3'000'000;  // (a newcomer refused for its level leaves by itself; kicked after this)
 constexpr uint32_t kTravelQuietFrames = 60;      // (a guest gone to the host's level: quiet this long there before it asks)
+// (the longest a trip to the host's level may take: from the title to Veldin the story's cards and movies come first,
+// about 95 s with the loading; it was 90 s for the lobby's hold and 60 s for the join's phase, and a guest that joined
+// from the title gave up during the movies, in 0.9.2 too)
+constexpr uint64_t kTravelLimitUs = 180'000'000;
 constexpr uint32_t kTitleLevel = 0xffffffffu;    // (the level a guest on the title screen names: in no game yet)
 
 enum : uint32_t {
@@ -168,6 +191,7 @@ enum : uint32_t {
     // message, so it goes in one of its own):
     kMsgLevelMod,  // before a guest's kMsgProbe, and before the lead's kMsgRetry or kMsgRefuse: u32 level_slots_current_key()
     kMsgModWait,   // lead -> a newcomer whose request it holds (mod_state_hold), every 2 s: the state comes later, wait on
+    kMsgClankLook, // optional, reliable, outside the room and simulation (clank_look.h)
 };
 constexpr uint16_t kProfileAction = 0x105, kRulesAction = 0x106;
 struct RoomEvent : ProgressEvent {
@@ -304,7 +328,28 @@ void apply_records(const std::vector<uint8_t>& all, size_t slots, NetDriver driv
     advanced_host_input(extra_input(rec));
 }
 
+// Cosmetic state belongs to this play, outside the snapshots, tick stream and hashes.
+struct ClankLooks {
+    clank_look::Looks looks;
+    std::array<uint8_t, 4> owners{kNoMember, kNoMember, kNoMember, kNoMember};
+    uint32_t choices = 0;
+    bool dirty = true;
+
+    void sync_roster(const std::vector<SessionPlayer>& players) {
+        auto next = owners;
+        next.fill(kNoMember);
+        for (const auto& p : players)
+            if (p.slot < next.size()) next[p.slot] = p.member;
+        if (next == owners) return;
+        for (size_t i = 0; i < next.size(); ++i)
+            if (next[i] != owners[i]) looks[i].clear();
+        owners = next;
+        dirty = true;
+    }
+};
+
 struct Play {
+    ClankLooks clank;
     std::mutex mutex;
     Phase phase = Phase::kOff;
     Phase waited = Phase::kOff;
@@ -576,16 +621,20 @@ struct OwnTextsTest {
     OwnTextsTest() {
         if (const char* v = std::getenv("RAC1_TEST_OWN_LANGUAGE"); v != nullptr && *v != 0) {
             g_lang_own = std::atoi(v);
+            pages_language_own(g_lang_own);
             g_text_shown_hook = own_text;
             g_texts_loaded_hook = own_texts_loaded;
         }
     }
 } g_own_texts_test;
 
-void lang_start() {
+// (the texts of our own pages are written in the game's 32 MB at each lookup: this machine's own words where the desync
+// hash is the simulation's alone; with one hero for everybody it covers all of the memory, and they stay the session's)
+void lang_start(NetDriver driver) {
     if (g_lang_own >= 0) return;
     g_lang_own = lw(0x0015ed88);
     voice_session_own(g_lang_own);
+    pages_language_own(driver == NetDriver::kHeroes || driver == NetDriver::kFree ? g_lang_own : -1);
     own_texts_from_table();
     g_text_shown_hook = own_text;
     g_texts_loaded_hook = own_texts_loaded;
@@ -605,6 +654,7 @@ void lang_end() {
         sw(0x0015ed88, static_cast<uint32_t>(g_lang_own));
     }
     voice_session_own(-1);
+    pages_language_own(-1);
     g_text_shown_hook = nullptr;
     g_texts_loaded_hook = nullptr;
     {
@@ -685,6 +735,7 @@ void reset_locked() {
     g.phase = Phase::kOff;
     g.wait_since = 0;
     g.session = nullptr;
+    g.clank = {};
     g.lockstep.reset();
     g.progress.reset();
     g.presence.reset();
@@ -771,6 +822,9 @@ void reset_locked() {
     g.reported.clear();
     g.kept.clear();
     g.parts_kept.clear();
+#if defined(__WIIU__)
+    players_sim_hash_drop();
+#endif
 }
 
 // the page's word for the message (NetWord)
@@ -784,6 +838,17 @@ bool sent(bool ok, uint8_t to, uint32_t type, size_t bytes) {
                           to, type, bytes, g.room, static_cast<long long>(g.last_tick));
     return ok;
 }
+bool clank_peer(Session& session, uint8_t member) {
+    const auto address = session.address_of(member);
+    auto& endpoint = session.endpoint();
+    for (const auto peer : endpoint.peers()) {
+        if (endpoint.address(peer) != address) continue;
+        const auto* agreed = endpoint.negotiation(peer);
+        return agreed && agreed->version_of(clank_look::capability) == 1;
+    }
+    return false;
+}
+
 // Probe and offer precede allocation. A link is scoped to the current
 // session and survives repair but never a departure or room recreation.
 bool scoped(uint32_t type) {
@@ -896,10 +961,17 @@ void fixes_at(uint32_t tick) {
     fixes_say(tick, g_session_fixes);
     if (!duel::known()) duel::close();
 }
+#if defined(__WIIU__)
+// the rules of tick `tick`, those given for it counted before fixes_at takes them
+uint32_t fixes_of(uint32_t tick) { return g_fixes_at.set && g_fixes_at.tick <= tick ? g_fixes_at.mask : g_session_fixes; }
+#endif
 // the same rules at a join, before the newcomer's state is taken and before the tick's inputs are read: a duel that they no
 // longer allow ends here, as a machine that does not know duels cannot read a state with one in it
 void fixes_end_duel(uint32_t tick) {
     if (g_fixes_at.set && g_fixes_at.tick <= tick && (g_fixes_at.mask >> static_cast<int>(SessionFix::kDuel) & 1u) == 0) duel::close();
+#if defined(__WIIU__)
+    if (g.driver == NetDriver::kHeroes) players_region_ranges(session_fix_in(SessionFix::kRegionRanges, fixes_of(tick)));  // (what of the contexts a machine without it does not have)
+#endif
 }
 // Co-op over the network (Daino, 18/12): each player's pause menu and Vendor are its own and the world goes on, as in a free
 // room; what they change reaches every machine as a room's events do, the session's host numbering them (lead) and its
@@ -1158,6 +1230,27 @@ void drop_peer(uint8_t member, const char* why) {
     room_let_go(member);
 }
 
+// The host: a newcomer whose request was accepted before this machine's level loaded again (the hero lost and the level
+// started over, another planet). The request is out of date but the newcomer did nothing wrong, so it is not removed: it is
+// told this level, as one refused for its level is (serve_member). It leaves, goes there if it is elsewhere, and its lobby
+// joins again by itself, 0.9.2's too; removed only if it is still here after kRefusedGraceUs. A room's newcomer asks again
+// by meeting the room again: let go as before
+uint32_t planet();
+bool send_level_mod(uint8_t to);
+bool level_loaded_since(const membership::Offer& o) { return o.level != planet() || o.load != lvd::registry_loads(); }
+void turn_back(uint8_t member) {
+    if (g.room || !g.session->is_host() || boot_active()) return drop_peer(member, "level loaded again");
+    std::printf("[net] member %u sent back to join again at tick %u (this level loaded again meanwhile: level %u)\n", member,
+                g.lockstep->tick(), planet());
+    std::fflush(stdout);
+    uint8_t body[4];
+    put_le(body, planet());
+    send_level_mod(member);
+    reliable(member, kMsgRefuse, body, sizeof body);
+    g.refused_at[member] = now_us();
+    room_let_go(member);
+}
+
 // another member's parts at a tick whose checksums differed: the ones that differ from this machine's, in the log
 void parts_compare(uint8_t member, const std::vector<uint8_t>& d, bool reply) {
     uint32_t tick = 0;
@@ -1293,6 +1386,9 @@ void discard_transfer() {
             }
             tx.journal.swap(state_source(false));
             mrpw::scene_begin_update();
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+            mrp_scene_begin_frame();  // (as in guest_apply)
+#endif
 #if defined(__WIIU__)
             g_state_taken = false;
 #endif
@@ -1641,6 +1737,13 @@ void on_event(SessionEvent e) {
     if (g.screens && g.screens->on_event(e)) return;
     switch (e.kind) {
         case SessionEvent::Kind::kMessage:
+            if (e.type == kMsgClankLook) {
+                g.clank.sync_roster(g.session->roster().players);
+                if (e.channel == Channel::kReliable && clank_peer(*g.session, e.member) &&
+                    clank_look::receive(g.clank.looks, e.data, g.session->roster(), g.session->member(), e.member) &&
+                    g.session->is_host()) g.clank.dirty = true;
+                break;
+            }
             if (scoped(e.type)) {
                 if (!g.lockstep || e.data.size() < 8) break;
                 Reader r(e.data.data(), e.data.size());
@@ -1648,8 +1751,13 @@ void on_event(SessionEvent e) {
                 if (!id) break;
                 if (e.type == kMsgHashes && lead() && !links.active.count(e.member)) {
                     const auto it = links.offered.find(e.member);
-                    if (it == links.offered.end() || it->second.load != lvd::registry_loads() || !it->second.accepts(id, now_us(), planet(), binding(e.member)) ||
+                    if (it == links.offered.end() || !it->second.accepts(id, now_us(), it->second.level, binding(e.member)) ||
                         g.session->roster().of_member(e.member).empty()) break;
+                    if (level_loaded_since(it->second)) {  // (between the offer and its answer)
+                        g.lockstep->bind_generation(e.member, id);
+                        turn_back(e.member);
+                        break;
+                    }
                     links.accepted[e.member] = it->second;
                     links.offered.erase(it);
                     g.lockstep->bind_generation(e.member, id);
@@ -1806,6 +1914,7 @@ void on_event(SessionEvent e) {
             }
             break;
         case SessionEvent::Kind::kMemberJoined:
+            g.clank.dirty = true;
             g_fix_offers.erase(e.member);  // (a new machine: only what it offers itself counts)
             g_level_mods.erase(e.member);
             if (tx.barrier.id) {
@@ -1815,6 +1924,9 @@ void on_event(SessionEvent e) {
             if (online::session && online::host && g.free_mode) reliable(e.member, kMsgRules, &online::desired, 1);
             break;
         case SessionEvent::Kind::kMemberLeft:
+            for (size_t i = 0; i < g.clank.owners.size(); ++i)
+                if (g.clank.owners[i] == e.member) g.clank.looks[i].clear();
+            g.clank.dirty = true;
             g_fix_offers.erase(e.member);  // (its number may come back as another machine's, with its own offer or none)
             g_level_mods.erase(e.member);
             g.message = "member " + std::to_string(e.member) + " left (its players now idle)";
@@ -2072,12 +2184,15 @@ void pump_locked() {
             const auto m = static_cast<uint8_t>(key);
             if (links.active.count(m)) continue;
             const auto offer = links.accepted.find(m);
-            if (offer == links.accepted.end() || offer->second.load != lvd::registry_loads() ||
-                offer->second.generation != g.lockstep->generation(m) || offer->second.level != planet() ||
+            if (offer == links.accepted.end() || offer->second.generation != g.lockstep->generation(m) ||
                 offer->second.binding != binding(m)) {
                 // Expiry was checked on acceptance, before this request
                 // could be queued behind a different peer's transfer.
-                drop_peer(m, "accepted slot or level changed");
+                drop_peer(m, "accepted slot changed");
+                break;
+            }
+            if (level_loaded_since(offer->second)) {
+                turn_back(m);
                 break;
             }
             // (a level mod's state goes with the game's: a wave's own classes, a section, waited out before it comes in)
@@ -2185,8 +2300,21 @@ uint64_t profiles_hash() {
     return hash;
 }
 
+#if defined(__WIIU__)
+// Whether the machine whose state this one is to have sends its copy of the level's render assets with it (serve_member): one up to 0.9.2, which knows no
+// shared screens either; a room's host that is not the session's says nothing of itself here
+bool lead_sends_assets() {
+    if (lead_member() != kHostMember) return true;
+    for (const PeerId p : g.session->endpoint().peers())
+        if (const Negotiation* const n = g.session->endpoint().negotiation(p)) return n->version_of(kCapabilityScreen) == 0;
+    return true;
+}
+#endif
 void guest_send_hashes() {
     projection_home();
+#if defined(__WIIU__)
+    if (lead_sends_assets()) wiiu_join_pages(planet());
+#endif
     std::vector<uint8_t> body(4);
     const uint32_t level = boot_active() ? kTitleLevel : ee_read<uint32_t>(kLevelWord);  // (the title: in no game, U2)
     put_le(body.data(), level);
@@ -2361,6 +2489,10 @@ bool transfer_quiet() {
     return ee_read<int32_t>(ovl_xlate_data(0x0015f5c4u)) == 0 && ee_read<int32_t>(0x00151720u) == 0 && ee_read<int32_t>(0x001516ecu) == -1;
 }
 
+// a join's phase does not time out while this machine is still on its way to the host's level (the trip's own limit,
+// kTravelLimitUs, is net_game_frame's lobby_since): the phase's 60 s count from the arrival
+bool travelling() { return g_travel.level >= 0 && g_travel.quiet < kTravelQuietFrames; }
+
 // U2, before each game frame (the place RAC1_GOTO asks its change, orig_main.cpp): toward the host's level. On the title
 // screen the boot's skip to it (the debug menu's); in play, once quiet (no cutscene, no dialog stream: mode 0), the game's
 // own level change (0x24d430 then 0x28eeb0, the Levels tab's), once. Then it counts the quiet frames there
@@ -2447,6 +2579,9 @@ void enter_playing() {
         for (uint8_t slot : g.lockstep->local_slots())
             if (hero_of_slot(slot) <= kMaxHeroes) mine.push_back(hero_of_slot(slot));
         players_net_split(mine);
+#if defined(__WIIU__)
+        players_region_ranges(session_fix_in(SessionFix::kRegionRanges, fixes_of(g.lockstep->tick())));  // (the state is read by it)
+#endif
         // (a newcomer, drop-in: the extra players as the host had them at the join's tick, docs/multi-hero-n.md 14)
         const bool snapshot = !g.heroes_state.empty();
         if (snapshot) {
@@ -2655,9 +2790,12 @@ void host_serve() {
     if (!g.guests) return enter_playing();
     for (const auto& [member, req] : g.requests) {
         const auto it = links.accepted.find(member);
-        if (it == links.accepted.end() || it->second.level != planet() || it->second.load != lvd::registry_loads() ||
-            it->second.binding != binding(member) || g.session->roster().of_member(member).empty()) {
-            drop_peer(member, "start membership or load changed");
+        if (it == links.accepted.end() || it->second.binding != binding(member) || g.session->roster().of_member(member).empty()) {
+            drop_peer(member, "start membership changed");
+            return;
+        }
+        if (level_loaded_since(it->second)) {  // (this machine played on alone meanwhile: the others at the next frames)
+            turn_back(member);
             return;
         }
     }
@@ -2880,7 +3018,9 @@ bool resync_step() {
     const bool all = std::all_of(members.begin(), members.end(), [](uint8_t m) { return g.requests.count(m) != 0; });
     if (!all && now - g.resync_since < 10'000'000) {
         ++g.stalls;
+#if !defined(__WIIU__)  // (net_play_wait_inputs waits, the lock not held)
         std::this_thread::sleep_for(std::chrono::microseconds(500));
+#endif
         return false;
     }
     if (!all) {
@@ -2962,7 +3102,21 @@ void guest_apply() {
     g_state_taken = true;
 #endif
     mrpw::scene_begin_update();
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    // the mobys noted by the last step too: a picture drawn before the next one read their classes in the memory that has just
+    // changed, and an item class held here in one of its two buffers may never have been unpacked there on the host's machine
+    mrp_scene_begin_frame();
+#endif
     g.pages_moved = m.count;
+#if defined(__WIIU__)
+    if (m.count > 2048) {  // (where they were, per MB of the EE's memory, when there were many: as serve_member says of its own)
+        std::map<uint32_t, uint32_t> per_mb;
+        for (const auto& [p, page] : tx.journal.pages) ++per_mb[p / ((1u << 20) / kPage)];
+        std::string where;
+        for (const auto& [mb, k] : per_mb) where += " " + std::to_string(mb) + ":" + std::to_string(k);
+        std::printf("[net] the pages taken, per MB:%s\n", where.c_str());
+    }
+#endif
     if (state_hash() != m.hash) return tx.barrier.cancel("post-import state mismatch");
     if (!mc_net_mount(m.card)) return tx.barrier.cancel("invalid virtual card");
     g.card_mounted = true;
@@ -3048,7 +3202,13 @@ const char* phase_name(Phase p) {
 // a long first-time stall (shaders), or a frame held by the game leaves the network unpumped; after 5 s the peers drop
 // each other ("timeout"). While the game has not pumped for 100 ms, this thread updates the Lockstep (the session's
 // sends, acks and keepalives; its game events stay queued for the game's own pump), under the same lock.
+#if defined(__WIIU__)
+// (on core 0, below the sound and above the chain's reader. As a std::thread it is wut's: any core, a third of its time the game thread's,
+// which it stopped each time, and turns of 1 ms)
+PinnedThread g_keepalive;
+#else
 std::thread g_keepalive;
+#endif
 std::atomic<bool> g_keepalive_stop{false};
 // (docs/multi-hero.md 30: the windowed join that timed out with nothing logged on the host. The keepalive thread also
 // reports, on stderr and without waiting for the game: the network lock held by the game for over a second; the game not
@@ -3246,7 +3406,11 @@ void keepalive_loop() {
 void keepalive_start() {
     if (g_keepalive.joinable()) return;
     g_keepalive_stop.store(false);
+#if defined(__WIIU__)
+    g_keepalive.start(0, 14, "rac1 net keepalive", keepalive_loop);
+#else
     g_keepalive = std::thread(keepalive_loop);
+#endif
     std::atexit(net_play_at_exit);
 }
 
@@ -3290,7 +3454,7 @@ void net_play_start(Session& session, NetDriver driver, bool drop_in, bool indep
     keepalive_start();
     std::lock_guard<std::mutex> lock(g.mutex);
     reset_locked();
-    lang_start();
+    lang_start(driver);
     g_guest_over = false;  // (joined again: not over)
     g.session = &session;
     if (session.is_host() && driver != NetDriver::kFree) links.lease = next_lease();
@@ -3397,6 +3561,9 @@ void net_play_stop() {
     std::lock_guard<std::mutex> lock(g.mutex);
     discard_transfer();
     if (g.driver == NetDriver::kHeroes && g.phase != Phase::kOff) players_save_part();  // (what the guest takes home)
+#if defined(__WIIU__)
+    if (g.driver == NetDriver::kHeroes && g.phase != Phase::kOff) players_region_ranges(true, false);  // (outside a session every fix is on)
+#endif
     reset_locked();
 }
 
@@ -3404,6 +3571,60 @@ bool net_play_active() { return g.phase != Phase::kOff; }
 
 bool net_play_lockstep() { return g.lockstep != nullptr && g.phase != Phase::kOff && g.phase != Phase::kEnded && g.phase != Phase::kFailed; }
 bool net_play_stepping() { return g.lockstep != nullptr && g.phase == Phase::kPlaying; }
+#if defined(__WIIU__)
+namespace {
+// (the first tick whose inputs are not all here: the engine's Lockstep keeps it to itself)
+template <uint32_t Lockstep::*M>
+struct CompleteUpto {
+    friend uint32_t complete_upto(const Lockstep& ls) { return ls.*M; }
+};
+uint32_t complete_upto(const Lockstep& ls);
+template struct CompleteUpto<&Lockstep::complete_upto_>;
+struct Waits {
+    uint64_t steps = 0, us = 0, longest = 0, gave_up = 0;
+} g_waits;
+std::atomic<uint64_t> g_waited_us{0};  // (net_play_waited_take)
+std::atomic<int> g_room_late{0};       // (net_play_late)
+struct StepTimes {
+    uint64_t steps = 0, page = 0, lock = 0, pump = 0, rest = 0;  // (us)
+    uint64_t waits_us = 0, waits = 0;                             // (g_waits' at the line before)
+    uint32_t late[11] = {};                                       // (the steps by their lateness, -4 and under .. 6 and over)
+    uint64_t caught_up = 0, let_go = 0;                           // (g_room_pace's)
+} g_step_times;
+}  // namespace
+RoomPace g_room_pace;
+uint64_t net_play_waited_take() { return g_waited_us.exchange(0); }
+int net_play_late() { return g_room_late.load(std::memory_order_relaxed); }
+void net_play_page_time(uint64_t us) { g_step_times.page += us; }
+// orig: (none) -- enhancement (net_play.h)
+bool net_play_wait_inputs(unsigned long long game_frame, int ms) {
+    const uint64_t from = now_us(), until = from + static_cast<uint64_t>(ms) * 1000;
+    bool here = false;
+    while (!here && net_play_stepping() && now_us() < until) {
+        rac1_wiiu_nap(500);  // (the lock free meanwhile: the drawing asks for the pages' and the chat's things)
+        here = net_game_frame(game_frame);
+    }
+    const uint64_t took = now_us() - from;
+    ++g_waits.steps;
+    g_waits.us += took;
+    g_waited_us.fetch_add(took);
+    g_waits.longest = std::max(g_waits.longest, took);
+    if (!here) ++g_waits.gave_up;
+    if (g_waits.steps % 600 == 0)
+        std::printf("[net] game frame %llu: %llu waits for the others' inputs, %.1f ms each, the longest %.1f; %llu of them given up (the picture kept, asked again)\n", game_frame,
+                    static_cast<unsigned long long>(g_waits.steps), static_cast<double>(g_waits.us) / 1000.0 / static_cast<double>(g_waits.steps),
+                    static_cast<double>(g_waits.longest) / 1000.0, static_cast<unsigned long long>(g_waits.gave_up));
+    return here;
+}
+// orig: (none) -- enhancement (net_play.h)
+bool net_play_next_here() {
+    std::lock_guard<std::mutex> lock(g.mutex);
+    if (g.lockstep == nullptr || !g.held_all.empty() || g.resync_want || g.resync_tick >= 0) return false;
+    for (const Play::Join& j : g.joins)
+        if (!j.done) return false;
+    return complete_upto(*g.lockstep) > g.lockstep->tick();
+}
+#endif
 bool net_play_change(std::function<void()> f) {
     std::lock_guard<std::mutex> lock(g.mutex);
     if (g.lockstep == nullptr || g.phase == Phase::kOff || g.phase == Phase::kEnded || g.phase == Phase::kFailed) return false;
@@ -3677,6 +3898,9 @@ void room_end_now(unsigned long long game_frame) {
     g.heroes_state.clear();
     g.controls_state.clear();
     g.reported.clear();  // (the next room's ticks start again from 0)
+#if defined(__WIIU__)
+    players_sim_hash_drop();
+#endif
     g.kept.clear();
     g.parts_kept.clear();
     g.last_tick = -1;
@@ -4177,15 +4401,42 @@ void room_merge(unsigned long long game_frame) {
 }
 
 namespace {
+// A guest announces its own slots only. The session host also forwards choices
+// it cannot display locally. Re-send on a join, even in a different Shared room.
+void clank_frame(Session& session) {
+    auto& state = g.clank;
+    const auto& players = session.roster().players;
+    const uint8_t me = session.member();
+    state.sync_roster(players);
+    const auto changes = skins::clank_look_changes();
+    if (!state.dirty && changes == state.choices) return;
+    state.choices = changes;
+    state.dirty = false;
+    for (const auto& p : players)
+        if (p.member == me && p.slot < state.owners.size()) state.looks[p.slot] = skins::clank_look(p.local_index + 1);
+    for (const auto& to : players) {
+        if (to.local_index || to.member == me || (!session.is_host() && to.member != kHostMember) ||
+            !clank_peer(session, to.member)) continue;
+        for (const auto& p : players) {
+            if (p.slot >= state.owners.size() || p.member == to.member || (!session.is_host() && p.member != me)) continue;
+            const auto& look = state.looks[p.slot];
+            const auto msg = clank_look::encode(p.slot, clank_look::valid(look) ? std::string_view(look) : std::string_view{});
+            if (!session.send(to.member, Channel::kReliable, kMsgClankLook, msg.data(), msg.size())) state.dirty = true;
+        }
+    }
+}
+
 // the skins' view of the session (skins.h, rac-engine docs/skins.md S3): whose look each hero wears now. Cosmetic
 void skins_frame() {
-    if (!skins::on()) return;
     if (g.session == nullptr || g.phase == Phase::kOff || g.phase == Phase::kEnded || g.phase == Phase::kFailed) return skins::session_frame(nullptr);
+    clank_frame(*g.session);
+    if (!skins::on()) return;
     // a choice made in the menu during the session: sent again (the engine's session: the host's table, a guest's message)
     static uint32_t s_sent = skins::own_look_changes();
     if (const uint32_t now = skins::own_look_changes(); now != s_sent && g.session->set_local_looks({skins::own_look()})) s_sent = now;
     skins::SessionView v;
     v.seed = g.session->seed();
+    v.clank_looks = g.clank.looks;
     for (const SessionPlayer& p : g.session->roster().players) {
         if (p.slot >= 4) continue;
         v.looks[p.slot] = p.look;
@@ -4204,6 +4455,80 @@ void skins_frame() {
 bool net_play_state_taken() { return g_state_taken; }
 void net_play_state_ran() { g_state_taken = false; }
 #endif
+#if defined(__WIIU__)
+// a checksum whose hash was made beside the game (players_sim_hash_begin) told, as below, once it is there: a few steps after its own; `wait`: now
+static void later_hash_told(Lockstep& ls, bool wait) {
+    uint32_t tick = 0;
+    uint64_t h = 0;
+    std::vector<uint64_t> parts;
+    if (!players_sim_hash_take(wait, tick, h, parts)) return;
+    g.parts_kept[tick] = std::move(parts);
+    while (g.parts_kept.size() > 16) g.parts_kept.erase(g.parts_kept.begin());
+    ls.report_checksum(tick, h);
+    g.reported[tick] = h;
+    while (g.reported.size() > 64) g.reported.erase(g.reported.begin());
+    static const bool told = std::getenv("RAC1_NET_TEST_HASH") != nullptr;
+    if (told) std::printf("[net-test] hash tick=%u %016llx (told at %lld)\n", static_cast<unsigned>(tick), static_cast<unsigned long long>(h), static_cast<long long>(g.last_tick));
+}
+#endif
+#if defined(__WIIU__)
+namespace {
+// (the guests' records here already, by the one the fewest are here of: the ticks past the one to run, less those its lead gives. The engine's Lockstep keeps them to itself)
+template <auto M>
+struct FewestAhead {
+    friend int64_t fewest_ahead(const Lockstep& ls, uint32_t lead) {
+        int64_t n = INT64_MAX;
+        for (const auto& rm : ls.*M)
+            if (!rm.gone && ls.tick() >= rm.from) n = std::min(n, static_cast<int64_t>(rm.next_needed) - ls.tick() - (rm.lead != 0 ? rm.lead : lead) - 1);
+        return n == INT64_MAX ? 0 : n;
+    }
+};
+int64_t fewest_ahead(const Lockstep& ls, uint32_t lead);
+template struct FewestAhead<&Lockstep::remotes_>;
+constexpr uint32_t kDelay = 3;  // (LockstepConfig::delay below)
+// how late this machine's steps are beside the others', in ticks. 0 (or -1, the way between them): in step. Down to -3: their records are only just here
+// when a step wants them. Above 2: the others are about to wait for this machine's (a guest's lead gives it up to three more)
+int late_of(const Lockstep& ls) {
+    const int64_t n = lead() ? fewest_ahead(ls, kDelay) : static_cast<int64_t>(complete_upto(ls)) - ls.tick() - kDelay - 1;
+    return static_cast<int>(std::clamp<int64_t>(n, -9, 9));
+}
+// a step's time outside the game's own update, by its part, and how late it was: a line every 600 ticks
+struct StepScope {
+    uint64_t from = now_us(), locked = 0, pumped = 0;
+    static inline int64_t s_tick = -1;
+    ~StepScope() {
+        if (locked == 0 || g.lockstep == nullptr || g.phase != Phase::kPlaying) return;
+        const uint64_t end = now_us();
+        const bool again = s_tick == static_cast<int64_t>(g.game_frame);
+        s_tick = static_cast<int64_t>(g.game_frame);
+        if (again) return;  // (asked again: net_play_wait_inputs's time)
+        ++g_step_times.steps;
+        g_step_times.lock += locked - from;
+        if (pumped != 0) g_step_times.pump += pumped - locked, g_step_times.rest += end - pumped;
+    }
+};
+void step_times_line(uint32_t tick) {
+    StepTimes& t = g_step_times;
+    const double n = std::max<uint64_t>(t.steps, 1);
+    WiiuNetCounts c;
+    rac1_wiiu_net_counts(&c);
+    static WiiuNetCounts was;
+    std::printf("[net] tick %u: us a step: the pages %.0f, the lock %.0f, the network read and sent %.0f, the rest %.0f, waited for the others %.0f (%.2f times); packets a step %.1f in, %.1f out (%u by the game itself, "
+                "%u lost, at most %u waiting); late by -4 .. 6 ticks:",
+                tick, static_cast<double>(t.page) / n, static_cast<double>(t.lock) / n, static_cast<double>(t.pump) / n, static_cast<double>(t.rest) / n, static_cast<double>(g_waits.us - t.waits_us) / n,
+                static_cast<double>(g_waits.steps - t.waits) / n, (c.in - was.in) / n, (c.out - was.out) / n, c.direct - was.direct, c.lost - was.lost, c.most_in);
+    for (const uint32_t v : t.late) std::printf(" %u", v);
+    std::printf("; %llu steps more to catch up with the others, %llu owed ones let go\n", static_cast<unsigned long long>(g_room_pace.caught_up - t.caught_up),
+                static_cast<unsigned long long>(g_room_pace.let_go - t.let_go));
+    was = c;
+    t = StepTimes{};
+    t.waits_us = g_waits.us;
+    t.waits = g_waits.steps;
+    t.caught_up = g_room_pace.caught_up;
+    t.let_go = g_room_pace.let_go;
+}
+}  // namespace
+#endif
 bool net_game_frame(unsigned long long game_frame) {
     stall_stack_note_thread();
     {  // (testing: RAC1_NET_TEST_STALL=<frame>:<ms>, the game's thread stopped there: the stall's stack in the log)
@@ -4213,11 +4538,14 @@ bool net_game_frame(unsigned long long game_frame) {
             std::this_thread::sleep_for(std::chrono::milliseconds(c != nullptr ? std::atoi(c + 1) : 3000));
         }
     }
+#if defined(__WIIU__)
+    StepScope times;
+#endif
     players_frame_begin();  // (testing: RAC1_MULTIHERO_DRAW_APART=check, docs/multi-hero.md 25)
     static uint64_t lobby_since = 0;
     if (!g_lobby_hold && g_travel.level < 0) lobby_since = 0;
     else if (!lobby_since) lobby_since = now_us();
-    else if (now_us() - lobby_since > 90'000'000) {
+    else if (now_us() - lobby_since > kTravelLimitUs) {
         std::fprintf(stderr, "[net] timeout waiting for the lobby or level travel\n");
         abort_pending = true;
         return false;
@@ -4226,6 +4554,9 @@ bool net_game_frame(unsigned long long game_frame) {
     g_quiet_frames = net_play_quiet() ? g_quiet_frames + 1 : 0;
     if (g_auto_frame != nullptr && !g_auto_frame(game_frame)) return false;  // (testing: RAC1_NET_AUTO's lobby, not started yet)
     std::lock_guard<std::mutex> lock(g.mutex);
+#if defined(__WIIU__)
+    times.locked = now_us();
+#endif
     skins_frame();
     if (g.phase == Phase::kOff || g.phase == Phase::kEnded || g.phase == Phase::kFailed) {
         log_phase(game_frame);
@@ -4241,13 +4572,17 @@ bool net_game_frame(unsigned long long game_frame) {
         return !g_lobby_hold;  // (offline; held while the lobby waits for the players on their way to this level)
     }
     pump_locked();
+#if defined(__WIIU__)
+    times.pumped = now_us();
+#endif
     log_phase(game_frame);
     g.game_frame = game_frame;
     if (!decision_step()) return false;
     // Do not let keepalives disguise a stalled transfer or a missing input.
     // Time the simulation boundary, including repeated calls for the same frame.
     const auto now = now_us();
-    if (g.waited != g.phase || g.wait_tick != g.last_tick || !g.wait_since || g.phase == Phase::kFree) {
+    if (g.waited != g.phase || g.wait_tick != g.last_tick || !g.wait_since || g.phase == Phase::kFree ||
+        (g.phase != Phase::kPlaying && travelling())) {
         g.waited = g.phase;
         g.wait_tick = g.last_tick;
         g.wait_since = now;
@@ -4432,6 +4767,15 @@ bool net_game_frame(unsigned long long game_frame) {
             std::fflush(stderr);
             std::_Exit(0);  // (at once: the session's goodbye sent, nothing of this machine's game matters to the others)
         }
+#if defined(__WIIU__)
+        const bool later = g.driver == NetDriver::kHeroes && players_sim_hash_later() && dump_on_desync() == nullptr &&
+                           ls.checksum_due(static_cast<uint32_t>(g.last_tick)) && !parts_due(static_cast<uint32_t>(g.last_tick));
+        later_hash_told(ls, ls.checksum_due(static_cast<uint32_t>(g.last_tick)));  // (the one before it first: they are told in their order)
+        if (later) {
+            players_range_dump(static_cast<unsigned long long>(g.last_tick));
+            players_sim_hash_begin(static_cast<uint32_t>(g.last_tick));
+        } else
+#endif
         if (ls.checksum_due(static_cast<uint32_t>(g.last_tick))) {  // (two heroes: the simulation's hash, each machine draws its own view)
             if (g.driver == NetDriver::kHeroes && parts_due(static_cast<uint32_t>(g.last_tick)))  // (testing: RAC1_NET_PARTS)
                 players_log_parts("tick", static_cast<unsigned long long>(g.last_tick));
@@ -4524,10 +4868,20 @@ bool net_game_frame(unsigned long long game_frame) {
     if (!resync_step()) return false;
     if (g.drop_in && !joins_at(ls.tick())) {  // (drop-in: a join at this tick not done yet, docs/multi-hero-n.md 14)
         ++g.stalls;
+#if !defined(__WIIU__)  // (net_play_wait_inputs waits, the lock not held)
         std::this_thread::sleep_for(std::chrono::microseconds(500));
+#endif
         return false;
     }
     fixes_end_duel(ls.tick());  // (every machine at the same point of the tick)
+#if defined(__WIIU__)
+    if (static uint32_t s_late_tick = UINT32_MAX; ls.tick() != s_late_tick) {  // (once a tick, as it is first asked for)
+        s_late_tick = ls.tick();
+        const int late = late_of(ls);
+        g_room_late.store(late, std::memory_order_relaxed);
+        ++g_step_times.late[std::clamp(late + 4, 0, 10)];
+    }
+#endif
     if (ls.needs_input()) {
         std::vector<uint8_t> mine(ls.local_count() * kRecord, 0);
         if (!mine.empty() && coop_events()) trip_pad(my_player(), g_host_pad_packet);
@@ -4571,14 +4925,18 @@ bool net_game_frame(unsigned long long game_frame) {
         tick = g.held_tick;
     } else if (!ls.advance(all)) {
         ++g.stalls;
+#if !defined(__WIIU__)  // (net_play_wait_inputs waits, the lock not held)
         std::this_thread::sleep_for(std::chrono::microseconds(500));  // (a headless run waits here for the others' records)
+#endif
         return false;
     }
     if (!room_seq_take(all, game_frame, tick, false)) {  // (F4d: an event the tick applies has not arrived: held until it has)
         g.held_all.swap(all);
         g.held_tick = tick;
         ++g.stalls;
+#if !defined(__WIIU__)  // (net_play_wait_inputs waits, the lock not held)
         std::this_thread::sleep_for(std::chrono::microseconds(500));
+#endif
         return false;
     }
     room_seq_take(all, game_frame, tick, true);
@@ -4606,6 +4964,9 @@ bool net_game_frame(unsigned long long game_frame) {
         std::printf("[net] game frame %llu: tick %u, frames %llu, held %llu, desyncs %llu%s%s\n", game_frame, tick,
                     static_cast<unsigned long long>(g.frames), static_cast<unsigned long long>(g.stalls),
                     static_cast<unsigned long long>(g.desyncs), g.desyncs ? ", last " : "", g.last_desync.c_str());
+#if defined(__WIIU__)
+        step_times_line(tick);
+#endif
         std::fflush(stdout);
     }
     return true;

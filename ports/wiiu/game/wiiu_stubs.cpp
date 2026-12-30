@@ -55,6 +55,20 @@ uint64_t __atomic_fetch_add_8(volatile void* p, uint64_t v, int) {
 }
 }
 
+// The room for the way round every atomic store (tools/atomic_stores.py fills it after the link, and says why): their number, then three
+// instructions for each.
+__asm__(
+    "\t.section .text.rac1_wiiu_atomic_room,\"ax\",@progbits\n"
+    "\t.balign 32\n"
+    "\t.global rac1_wiiu_atomic_room\n"
+    "\t.type rac1_wiiu_atomic_room, @function\n"
+    "rac1_wiiu_atomic_room:\n"
+    "\t.space 49152\n"
+    "\t.size rac1_wiiu_atomic_room, .-rac1_wiiu_atomic_room\n"
+    "\t.previous\n");
+extern "C" const uint32_t rac1_wiiu_atomic_room[];
+unsigned rac1_wiiu_atomic_stores() { return *static_cast<const volatile uint32_t*>(rac1_wiiu_atomic_room); }
+
 // GLFW: no window system on the console. RAC1_NO_GRAPHICS never opens a window; these answer as GLFW does with none.
 #include <GLFW/glfw3.h>
 

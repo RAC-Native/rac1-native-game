@@ -75,6 +75,9 @@ void mrp_world_gx2_drop_level();
 // the prepared frame's drop shadows (mrp_shadows) and 3D effects / program 7 surfaces / particles (mrp_fx) into `cb` / `db`; `part`
 // ((2026-12-26) the game's order: MrpFxWiiuBatch::pre): 0 the effects chained before the mobys alone, 1 all the rest, -1 everything
 void mrp_world_gx2_draw_fx(const GX2ColorBuffer* cb, GX2DepthBuffer* db, const gs::Viewport& vp, int part = -1);
+// orig: (host) ((2026-12-30) RAC1_WIIU_FX_CUT) whether the particles' quads are drawn without their textures' empty corners: the reader marks
+// them then (wiiu_fx_direct.cpp)
+bool mrp_world_gx2_fx_cut();
 // ((2026-10-30) RAC1_WIIU_SHADOWS_GPU) the drop shadows drawn by the GPU from the game's shadow shapes (mrp_shadows_gpu.inc): a counter
 // of the shapes' prisms in a mask of its own against `db` (tested, not written), then `cb` darkened softly where it counts. Called between
 // the first chain's mobys and the deferred ones (mrp_moby_gx2_draw's parts 1 and 2); true when it drew. State left: as mrp_world_gx2_draw's.

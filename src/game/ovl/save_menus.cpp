@@ -7,6 +7,7 @@
 // Game page (0x281200: a new game, or the challenge mode's new game keeping the items, saved
 // into the slot, then Veldin). The drawing: the slot list (0x281628) and the focused slot's
 // planet (0x2809e0).
+#include <game/ovl/player_parts.h>
 #include <game/enhance/options_ui.hpp>
 #include <host/menu_pointer.h>  // (enhancement: the mouse in the menus)
 #include <game/hero/inventory.h>
@@ -102,6 +103,7 @@ bool exit_keys(int32_t& out) {
 // pressed (`pressed`) or repeated keys (+0x30 & 1).
 // orig: (helper) repeated in 0x00280bd0 / 0x00280f20 / 0x00281200
 uint32_t slot_keys(uint32_t w, uint32_t pressed) {
+    player_parts_need(kPartPad);
     const uint32_t keys = (lwu(w + 0x30) & 1) != 0 ? lwu(PAD + 0x1b4) : lwu(PAD + pressed);
     const int32_t last = lw(LAST);
     sw(w + 0x40, static_cast<uint32_t>(last));

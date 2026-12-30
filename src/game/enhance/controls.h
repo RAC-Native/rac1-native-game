@@ -81,6 +81,13 @@ bool controls_setting_changed(uint32_t byte);
 // `pressed`), once a frame while focused: our page's scrolling, left / right, the rebinding's end;
 // true when handled
 bool controls_settings_dpad(uint32_t w, uint32_t e, uint32_t pressed);
+#if defined(__WIIU__)
+// orig: (none) — enhancement: Help > Controls' box `w` drawn (pause_menu_help.cpp two_pictures_draw): the GamePad and what each of its
+// buttons does now, in the place of the disc's picture of the PS2's pad
+int32_t controls_help_draw(uint32_t w);
+// orig: (none) — enhancement: the GamePad's picture in the middle of a box, `width` wide; its height, `top` its top (-1: the middle)
+int32_t controls_gamepad_draw(uint32_t w, int32_t width, int32_t top);
+#endif
 
 }  // namespace rac1
 

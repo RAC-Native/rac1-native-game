@@ -1,5 +1,6 @@
 // Ported overlay code: Tesla Claw beam strip and muzzle glow draw callback (0x002ba970).
 #include <game/hero/hero.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/tesla_ball.h>
 
 #include <game/math/vecmath.h>
@@ -13,6 +14,7 @@ namespace rac1 {
 
 // orig: 0x002ba970 — scroll UV phase, draw both 20-point beams and all 4 5-point side arcs, then muzzle glow.
 void tesla_2ba970_update(uint32_t m) {
+    player_parts_need(kPartWeapons);
     const float du = fpu_mul(lwc1(OV(0x001615f0u)), lwc1(0x0015ed60u));
     const float u_next = fpu_sub(lwc1(OV(0x001615ecu)), du);
     const uint32_t pv = lwu(m + 0x78);
@@ -42,6 +44,7 @@ void tesla_2ba970_update(uint32_t m) {
 
 // orig: 0x002baae0 — draw a polyline `p0` (`p3` points) as a core quad strip (`q0`) and outer glow quads (`q1`).
 void tesla_ball_2baae0(uint32_t p0, uint32_t p1, uint32_t p2, uint32_t p3, float pf12, float pf13, float pf14) {
+    player_parts_need(kPartWeapons);
     (void)pf12;
     const uint32_t frame = ee_stack_alloc(0x120);
     const uint32_t q0 = frame;
@@ -199,6 +202,7 @@ void tesla_ball_2baae0(uint32_t p0, uint32_t p1, uint32_t p2, uint32_t p3, float
 
 // orig: 0x002bb0b0 — draw the two billboarded muzzle glow quads for the Tesla Claw.
 void tesla_ball_2bb0b0(uint32_t p0) {
+    player_parts_need(kPartWeapons);
     const uint32_t q = ee_stack_alloc(0x90);
     const uint32_t pv = lwu(p0 + 0x78);
 

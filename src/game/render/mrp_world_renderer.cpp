@@ -37,6 +37,9 @@
 #include <game/render/mrp_world_check.h>
 #include <game/render/mrp_world_scene.h>
 #ifdef RAC1_HAS_NATIVE_WORLD
+#if defined(__WIIU__)
+#include <game/ovl/drawn_view.h>
+#endif
 #include <native/world_adapter.h>
 #endif
 #include <game/render/mrp_world_static.h>
@@ -100,6 +103,9 @@
 #endif
 
 namespace rac1 {
+#if defined(__WIIU__)
+void wiiu_let_go(std::shared_ptr<void> what);  // (ports/wiiu/game/wiiu_ahead.cpp)
+#endif
 
 int g_mrp_world_projection = 0;
 int g_mrp_world_mip = 0;
@@ -248,6 +254,14 @@ TfragColours g_tcols;
 // ((2026-10-30) the tfrags' programs in a vertex shader, mrp_tfrag_gpu_vs.inc: the level's tables - the Wii U's RAC1_WIIU_TFRAG_VS, the
 // PC's check RAC1_MRPW_TFRAG_VS_CHECK)
 TfragVsLevel g_tvs;
+#ifdef RAC1_HAS_NATIVE_WORLD
+// ((2026-12-30) what the game's own scene of a level is built from - the tfrags' images and plans, the vertex shader's tables, the ties' and shrubs'
+// templates - takes 1.2-1.7 s of its arrival with the picture still, and nothing asks for it where the engine draws the world (Frame::lean): left
+// for the first frame that is not lean. RAC1_NATIVE_TABLES=1: made at the load, as before)
+bool g_tables_due = false;
+bool tables_can_wait(int id);
+void tables_make();
+#endif
 // (the tfrags' lit colours changed since the vertex shader's last send: wiiu_prep_tail keeps them for it, the backend takes them)
 bool g_tvs_cols_all = true;
 std::vector<std::pair<uint32_t, uint32_t>> g_tvs_cols_dirty;
@@ -539,6 +553,12 @@ int g_lean_hold = 0;  // (frames whose scene is built, after one that lacked it)
 // worker while its section streams in, taken by load_level when the section is entered)
 struct Prefetched {
     std::unique_ptr<World> world;
+#if defined(__WIIU__)
+    std::unique_ptr<WorldIndex> idx;  // (`world`'s, made by its reader)
+#ifdef RAC1_HAS_NATIVE_WORLD
+    std::shared_ptr<void> made;  // (what the engine's world has from its files alone: native_world::ahead)
+#endif
+#endif
     std::vector<mrp::Texture> tex[3];
     bool ok = false;
 };
@@ -546,6 +566,9 @@ std::mutex g_pf_mu;
 std::map<int, std::shared_future<std::shared_ptr<Prefetched>>> g_pf;
 const char* const kTexNames[3] = {"tfrag", "tie", "shrub"};
 
+#if defined(__WIIU__)
+void prefetch_hurry();
+#endif
 std::shared_ptr<Prefetched> prefetch_take(int id) {
     std::shared_future<std::shared_ptr<Prefetched>> f;
     {
@@ -554,6 +577,9 @@ std::shared_ptr<Prefetched> prefetch_take(int id) {
         if (it == g_pf.end()) return nullptr;
         f = it->second;
         g_pf.erase(it);
+#if defined(__WIIU__)
+        if (f.wait_for(std::chrono::seconds(0)) != std::future_status::ready) prefetch_hurry();  // (it is waited for here)
+#endif
     }
     return f.get();
 }
@@ -709,7 +735,10 @@ void load_textures(Level& L, Prefetched* pf = nullptr) {
 
 void free_level(Level& L) {
 #if defined(__WIIU__)
-    L = Level{};  // (the Wii U: no GL / Vulkan objects - the GX2 backend frees its own when the level's `loads` changes)
+    // (the Wii U: no GL / Vulkan objects - the GX2 backend frees its own when the level's `loads` changes. The level itself is a tenth of a second
+    // and more of small blocks: let go beside the game)
+    if (L.world != nullptr) wiiu_let_go(std::make_shared<Level>(std::move(L)));
+    L = Level{};
     return;
 #endif
 #else
@@ -955,8 +984,13 @@ void load_level(int id) {
     if (!session) {  // (no sections: another level's read, for a level not entered after all, freed once done - the last
                      // std::async future's end waits for its task)
         std::lock_guard<std::mutex> lk(g_pf_mu);
+#if defined(__WIIU__)  // (not the level being flown to: its read is done before the flight's own world, level 101's, is asked for when its files came early)
+        for (auto it = g_pf.begin(); it != g_pf.end();)
+            it = it->first != lw(0x0015ed84) && it->second.wait_for(std::chrono::seconds(0)) == std::future_status::ready ? g_pf.erase(it) : std::next(it);
+#else
         for (auto it = g_pf.begin(); it != g_pf.end();)
             it = it->second.wait_for(std::chrono::seconds(0)) == std::future_status::ready ? g_pf.erase(it) : std::next(it);
+#endif
     }
     if (const auto it = g_wcache.find(id); it != g_wcache.end()) {
         CachedWorld c = std::move(it->second);
@@ -979,6 +1013,9 @@ void load_level(int id) {
         free_level(c.L);
     }
     free_level(g_level);
+#if defined(__WIIU__) && defined(RAC1_HAS_NATIVE_WORLD)
+    native_world::give_ahead(pf != nullptr ? std::move(pf->made) : nullptr);
+#endif
     Level& L = g_level;
     L.id = id;
     L.tried = true;
@@ -986,8 +1023,19 @@ void load_level(int id) {
     L.world = std::make_unique<World>();
     int dir_level = id;
     const std::string root = world_root(id, dir_level);
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    if (pf != nullptr && pf->ok) {
+        L.world = std::move(pf->world);
+#else
     if (pf != nullptr && pf->ok) L.world = std::move(pf->world);
     else if (!load_world(root, dir_level, *L.world)) {
+#endif
+#if defined(__WIIU__)
+        L.idx = std::move(pf->idx);
+#endif
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    } else if (!load_world(root, dir_level, *L.world)) {
+#endif
         std::fprintf(stderr, "[mrpw] no MRP world asset for level %d (%s/%s/world.mrpw): run setup.sh\n", id, root.c_str(), level_dir_name(dir_level).c_str());
         L.world.reset();
         return;
@@ -996,8 +1044,15 @@ void load_level(int id) {
     const double t_w = now_ms();
 #endif
     const double t_world = now_ms();
+#if defined(__WIIU__)
+    if (L.idx == nullptr) {
+        L.idx = std::make_unique<WorldIndex>();
+        L.idx->add(L.world.get());
+    }
+#else
     L.idx = std::make_unique<WorldIndex>();
     L.idx->add(L.world.get());
+#endif
     if (level_slot_base(id) >= 0) {  // (a level mod's host meshes, src/formats/host_meshes.h: their placements, drawn by the scene itself)
         const std::string path = level_slot_build_dir(id) + "/host_meshes.mrpc";
         HostMeshes hm;
@@ -1039,6 +1094,10 @@ void load_level(int id) {
     const double t_t = now_ms();
 #endif
     const double t_tex = now_ms();
+#ifdef RAC1_HAS_NATIVE_WORLD
+    g_tables_due = tables_can_wait(id);
+    if (!g_tables_due)
+#endif
     // the GPU path's templates (static)
     build_templates(L);
 #if defined(__WIIU__)
@@ -1153,9 +1212,18 @@ void load_level(int id) {
     L.loaded = true;
     const double t_gpu = now_ms();
     static_level_build(g_slevel, *L.world);  // (the classes as the passes find them in EE memory)
-    tfrag_level_build(g_tlevel, *L.world);   // (the tfrag images / plans from EE memory)
 #if defined(__WIIU__)
+#ifdef RAC1_HAS_NATIVE_WORLD
+    if (g_tables_due) g_tlevel = TfragLevel{}, g_tvs = TfragVsLevel{};  // (the last level's)
+    else
+#endif
+    tfrag_level_build(g_tlevel, *L.world);   // (the tfrag images / plans from EE memory)
+#ifdef RAC1_HAS_NATIVE_WORLD
+    if (!g_tables_due)
+#endif
     if (tfrag_vs_wanted()) tfrag_vs_build(g_tlevel, g_tvs);  // ((2026-10-30) the vertex shader's tables)
+#else
+    tfrag_level_build(g_tlevel, *L.world);   // (the tfrag images / plans from EE memory)
 #endif
     const double t_ee = now_ms();
     if (world_renderer_level_get() == id && level_slot() >= 19) g_wkey[id] = world_cache_key();  // (a world section's: kept when left)
@@ -1178,6 +1246,28 @@ void load_level(int id) {
                     id, pf != nullptr && pf->ok ? "read on a worker before" : "read now", t_world - t0, t_index - t_world, t_tex - t_index, t_gpu - t_tex, t_ee - t_gpu,
                     now_ms() - t_ee);
 }
+#if defined(__WIIU__)
+#ifdef RAC1_HAS_NATIVE_WORLD
+bool prep_all_on();
+bool tables_can_wait(int id) {
+    static const bool off = (std::getenv("RAC1_NATIVE_TABLES") != nullptr && std::atoi(std::getenv("RAC1_NATIVE_TABLES")) != 0) ||
+                            (std::getenv("RAC1_NATIVE_LEAN") != nullptr && std::atoi(std::getenv("RAC1_NATIVE_LEAN")) == 0);
+    // (the flights and the title: their scenes are the game's, or their tables next to nothing; a level mod's meshes are the game's to draw)
+    return !off && id >= 0 && id < 19 && level_slot() < 19 && prep_all_on() && native_world::draws_gx2();
+}
+void tables_make() {
+    const double t0 = now_ms();
+    g_tables_due = false;
+    build_templates(g_level);
+    ++g_level_loads;
+    tfrag_level_build(g_tlevel, *g_level.world);
+    if (tfrag_vs_wanted()) tfrag_vs_build(g_tlevel, g_tvs);
+    g_tcols = TfragColours{};
+    ++g_tcols_resets;
+    std::printf("[mrpw] level %d: the tables of the game's own scene, asked for after all: %.0f ms\n", g_level.id, now_ms() - t0);
+}
+#endif
+#endif
 
 // ---- shaders -----------------------------------------------------------------------------------
 
@@ -3045,7 +3135,7 @@ std::vector<uint8_t> g_host_slot_amin;  // (a level mod's host meshes': their co
 // 2^23 + byte, the result's low byte - is at least that of three colours of alpha A: the operations are monotonic for weights >= 0,
 // and the low byte is too while the bits above it do not change (checked with three colours of alpha 0xff)
 bool tie_vert_opaque(const SceneInst& si) {
-    if (!si.resident) return false;
+    if (!si.resident) return si.host_opaque;
     // (remade when the mirror's colours changed: its count of instances changed, not of its updates - one a frame, which remade the
     // table of every tie's lowest alpha every frame; RAC1_PERF_OPAQUE_KEEP=0: as before)
     static const bool keep = std::getenv("RAC1_PERF_OPAQUE_KEEP") == nullptr || std::atoi(std::getenv("RAC1_PERF_OPAQUE_KEEP")) != 0;
@@ -6281,6 +6371,8 @@ int program_index(uint64_t hash) {
 // a new one waits for the last to end. RAC1_WIIU_PREFETCH=0: none, the world read at the level's first frame as before)
 namespace {
 PinnedThread g_wiiu_pf_thread;
+// (g_pf_mu held) before the other threads of its core: somebody waits for it
+void prefetch_hurry() { g_wiiu_pf_thread.set_priority(15); }
 }  // namespace
 void mrp_world_prefetch(int level) {
     if (level < 0 || level >= 19) return;
@@ -6298,6 +6390,17 @@ void mrp_world_prefetch(int level) {
         p->ok = load_world(root, level, *p->world);
         for (int k = 0; k < 3 && p->ok; ++k)
             mrp::read_textures(root + "/" + level_dir_name(level) + "/textures_" + kTexNames[k] + ".mrpt", p->tex[k]);
+        if (p->ok) {
+            p->idx = std::make_unique<WorldIndex>();
+            p->idx->add(p->world.get());
+#ifdef RAC1_HAS_NATIVE_WORLD
+            try {
+                p->made = native_world::ahead(*p->world, p->tex, level);
+            } catch (const std::exception& e) {  // (no memory after all: its first frame makes it)
+                std::printf("[native world] level %d: not made ahead: %s\n", level, e.what());
+            }
+#endif
+        }
         if (std::getenv("RAC1_LOAD_PROF") != nullptr)
             std::printf("[load] world prefetch of level %d: %s in %.0f ms (core 0)\n", level, p->ok ? "read" : "failed",
                         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
@@ -7864,6 +7967,9 @@ bool part_time_on() {
 }  // namespace
 
 // orig: (host) see mrp_world_sky.inc
+void mrp_world_wiiu_sky_again() { sky_host_again(); }
+
+// orig: (host) see mrp_world_sky.inc
 void mrp_world_wiiu_sky_capture(bool walk) {
     mrp_world_wiiu_join();  // (the last run, which reads the copy and the sky host model, done)
     mrp_world_wiiu_join();  // (a frame prepared and not drawn: the first call only handed it to the worker)
@@ -7894,6 +8000,7 @@ void mrp_world_wiiu_sky_capture(bool walk) {
         g_sky_cap_level = id;
         return;
     }
+    sky_host_forget();  // (none noted: the next picture has none of an older step's)
     const PassRange* r = nullptr;
     for (const PassRange& p : scene_passes())
         if (p.pass == 3) r = &p;
@@ -7942,10 +8049,11 @@ bool wiiu_native_reads(HeadIn& in) {
     scene_host_meshes_capture(in.host);
     if (in.host.any) return false;
     F.env_fog = (lwu(OV(0x0016cc70)) | lwu(OV(0x0016cc74)) << 8 | lwu(OV(0x0016cc78)) << 16) & 0xffffffu;
+    if (g_drawn_view.fog_on && drawn_view_used()) F.env_fog = (g_drawn_view.fog[4] | g_drawn_view.fog[5] << 8 | g_drawn_view.fog[6] << 16) & 0xffffffu;  // (the view drawn: drawn_view.h)
     const std::vector<uint32_t>* const notes[3] = {tfrag_colours_touched(), resident_colours_touched(false), resident_colours_touched(true)};
     native_world::update(*g_level.world, g_level.tex, g_level.id, notes);
     static const bool off = std::getenv("RAC1_NATIVE_LEAN") != nullptr && std::atoi(std::getenv("RAC1_NATIVE_LEAN")) == 0;
-    if (off || !prep_all_on() || !native_world::loaded_gx2()) return false;
+    if (off || !prep_all_on() || !(native_world::loaded_gx2() || (g_tables_due && native_world::to_load_gx2()))) return false;
     if (g_lean_hold > 0) return --g_lean_hold, false;  // (mrp_world_lean_missed)
     return true;
 }
@@ -8028,6 +8136,7 @@ bool wiiu_prepare_reads(bool sky_fresh) {
         const ColourSource src = colour_source();
 #ifdef RAC1_HAS_NATIVE_WORLD
         F.lean = wiiu_native_reads(g_head_in);
+        if (!F.lean && g_tables_due) tables_make();
 #endif
         if (g_was_lean && !F.lean) g_rcols.all_dirty = g_tcols.all_dirty = g_pages_renote = true;  // (all of it looked at again)
         g_was_lean = F.lean;
@@ -8649,13 +8758,18 @@ int title_core() {
     static const int core = std::getenv("RAC1_WIIU_PREP_TITLE_CORE") != nullptr ? std::atoi(std::getenv("RAC1_WIIU_PREP_TITLE_CORE")) : 2;
     return core;
 }
+// (its priority: the chain's reader's, mrp_chain.cpp, and one over it for a frame late for its world. RAC1_WIIU_PREP_PRIO)
+int prep_prio(bool urgent) {
+    static const int prio = std::getenv("RAC1_WIIU_PREP_PRIO") != nullptr ? std::clamp(std::atoi(std::getenv("RAC1_WIIU_PREP_PRIO")), 4, 28) : 14;
+    return urgent ? prio - 1 : prio;
+}
 void ensure_prep_worker_started(PrepWorker& w) {
     PinnedThread& th = w.on2 ? w.th2 : w.th;
     if (th.joinable()) return;
     const char* ce = std::getenv("RAC1_WIIU_PREP_CORE");
     const bool second = w.on2;
     const int core = second ? title_core() : ce != nullptr ? std::atoi(ce) : 0;
-    th.start(core, 16, second ? "MRP title prep worker" : "MRP world prep worker", [&w, core, second] {
+    th.start(core, prep_prio(false), second ? "MRP title prep worker" : "MRP world prep worker", [&w, core, second] {
         std::printf("[mrpw] the world's preparation worker%s on core %u (%d wanted)\n", second ? " of the title" : "", OSGetCoreId(), core);
         std::unique_lock<std::mutex> l(w.m);
         for (;;) {
@@ -8897,7 +9011,7 @@ void mrp_world_wiiu_title(bool on) {
 void mrp_world_wiiu_urgent(bool on) {
     if (on == g_prep_urgent.load(std::memory_order_relaxed)) return;
     g_prep_urgent.store(on, std::memory_order_release);
-    g_prep.th.set_priority(on ? 15 : 16);
+    g_prep.th.set_priority(prep_prio(on));
 }
 
 // orig: (host) see mrp_world_renderer.h

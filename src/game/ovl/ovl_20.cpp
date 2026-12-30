@@ -7,6 +7,7 @@
 #include <game/hero/hero.h>
 #include <game/hero/hero_state.h>
 #include <game/enhance/setpieces.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/hero_l1.h>
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
@@ -44,13 +45,13 @@ uint32_t sub_00205110(int32_t kind) {
 }
 
 // orig: 0x0020a1e0
-void fx_params_set_0(float a, float b) { swc1(g::FX_PARAMS + 0x0a8, b); swc1(g::FX_PARAMS + 0x0a4, a); }
+void fx_params_set_0(float a, float b) { player_parts_need(kPartPose); swc1(g::FX_PARAMS + 0x0a8, b); swc1(g::FX_PARAMS + 0x0a4, a); }
 // orig: 0x0020a1f8
-void fx_params_set_1(float a, float b) { swc1(g::FX_PARAMS + 0x158, b); swc1(g::FX_PARAMS + 0x154, a); }
+void fx_params_set_1(float a, float b) { player_parts_need(kPartPose); swc1(g::FX_PARAMS + 0x158, b); swc1(g::FX_PARAMS + 0x154, a); }
 // orig: 0x0020a210
-void fx_params_set_2(float a, float b) { swc1(g::FX_PARAMS + 0x208, b); swc1(g::FX_PARAMS + 0x204, a); }
+void fx_params_set_2(float a, float b) { player_parts_need(kPartPose); swc1(g::FX_PARAMS + 0x208, b); swc1(g::FX_PARAMS + 0x204, a); }
 // orig: 0x0020a228
-void fx_params_set_3(float a, float b) { swc1(g::FX_PARAMS + 0x2b8, b); swc1(g::FX_PARAMS + 0x2b4, a); }
+void fx_params_set_3(float a, float b) { player_parts_need(kPartPose); swc1(g::FX_PARAMS + 0x2b8, b); swc1(g::FX_PARAMS + 0x2b4, a); }
 
 // orig: 0x0020a240 — wall ahead of the hero: segment along the hero's local x at local height z,
 // from just inside its radius (PLAYER+0x234 - 0.02) out to `reach`, against flag 2. On a hit
@@ -455,6 +456,7 @@ void hero_air_wall_check() {
 // the FX parameter records 2 and 3 (pitch +0x274, yaw * 0.7 +0x278, +0x1c8 = 0.55 of that).
 // orig: 0x0020ac98
 void hero_look_at_update() {
+    player_parts_need(kPartPose);
     const uint32_t  X = g::FX_PARAMS;
     const int32_t sub = hero_view().substate;
     if (!(sub == 1 || sub == 4 || sub == 2 || sub == 7 || sub == 0)) {
@@ -536,6 +538,7 @@ void hero_look_at_update() {
 // +0x6d8 are 0.05 / 0.3 of the frame scale and PLAYER+0x22c8 = 1 (else 0).
 // orig: 0x0020a318
 void hero_wall_lean() {
+    player_parts_need(kPartPose);
     const uint32_t  X = g::FX_PARAMS;
     hero_view().leaning = 0;
     if (hero_view().byte_20ab == 0) return;
@@ -887,6 +890,7 @@ void hero_camera_7_update() {
 // orig: 0x00205538 — reset the 31 effect records at FX_PARAMS (stride 0xb0): detach
 // active ones from their owner moby, clear three vectors, scale = 1.
 void sub_00205538() {
+    player_parts_need(kPartPose);
     uint32_t r = g::FX_PARAMS;
     for (int32_t k = 0; k < 31; ++k, r += 0xb0) {
         if (lbu(r + 1) != 0) {
@@ -1104,6 +1108,7 @@ void sub_002090d0(uint32_t pivot, float x, float y, float z) { sub_002090d0_v(V(
 // the attached moby *(PLAYER+0x86c) at the hero's hand offset (0, 0, 0.21) rotated by the hero
 // matrix and the angles 0x17a6c0.
 void sub_002078a8() {
+    player_parts_need(kPartPose);
     if (hero_has_sink_7f()) {
         const float k = lwc1(0x0015ed6c);
         if (hero_view().state == 0x7f)
@@ -1321,6 +1326,7 @@ float target_score(uint32_t t, int32_t* rejected, float yaw, float max_dist, flo
 // re-roll random head/body angles (PLAYER+0x1024.. pairs, stride 0x10; the 4th alternates its
 // sign) and copy the angles into effect records 13..16 of FX_PARAMS.
 void sub_0020a9e8() {
+    player_parts_need(kPartPose);
     if (hero_view().state != 0) return;
     if (lbu(hero_view().moby + 0x53) != 0) return;
     for (uint32_t k = 0; k < 4; ++k) {
@@ -1462,6 +1468,7 @@ void cheat_input() {
 // 7 head-anim nodes PLAYER+0xd30.. with their tables 0x17c040/0c0b0/0c120 and set their blend
 // from 0x17c190[step]; when it ends detach them.
 void hero_head_look() {
+    player_parts_need(kPartPose);
     constexpr OvConst<0x0017a680u> B{};
     const float yaw = lwc1(B + 0x278) * 0.25f;
     swc1(B + 0x8a8, yaw);
@@ -1481,27 +1488,47 @@ void hero_head_look() {
         if (lwc1(B + 0x8a4) < u2f(0xbdfa35ddu)) swc1(B + 0x8a4, u2f(0xbdfa35ddu));
     }
     sub_00205600();
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    const uint32_t P = g::PLAYER;  // (the nodes' addresses as the moby's list keeps them; at now: player_hero_addr)
+#else
     const uint32_t P = g::PLAYER;
+#endif
     if (hero_view().event_active == 0) return;
     const int32_t step = hero_view().event_active + 1;
     hero_view().event_active = static_cast<uint32_t>(step);
     if (!(step < 12)) hero_view().event_active = 0;
     if (hero_view().event_active == 0) {
         for (uint32_t i = 0; i < 7; ++i) {
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+            if (lbu(kPlayerHero + 0xd31 + i * 0x40) != 0) sub_0024f608(hero_view().moby.as<int32_t>(), P + 0xd30 + i * 0x40);
+#else
             if (lbu(P + 0xd31 + i * 0x40) != 0) sub_0024f608(hero_view().moby.as<int32_t>(), P + 0xd30 + i * 0x40);
+#endif
         }
         return;
     }
     for (uint32_t i = 0; i < 7; ++i) {
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+        const uint32_t key = P + 0xd30 + i * 0x40, n = player_hero_addr(key);
+#else
         const uint32_t n = P + 0xd30 + i * 0x40;
+#endif
         if (lbu(n + 1) != 0) continue;
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+        sub_0024f590(hero_view().moby.as<int32_t>(), lw(OV(0x0017c1c0) + i * 4), key);
+#else
         sub_0024f590(hero_view().moby.as<int32_t>(), lw(OV(0x0017c1c0) + i * 4), n);
+#endif
         sb(n + 3, 1);
         lq_sq(n + 0x10, OV(0x0017c040) + i * 16);
         lq_sq(n + 0x20, OV(0x0017c0b0) + i * 16);
         lq_sq(n + 0x30, OV(0x0017c120) + i * 16);
     }
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    for (uint32_t i = 0; i < 7; ++i) swc1(kPlayerHero + 0xd3c + i * 0x40, lwc1(OV(0x0017c190) + static_cast<uint32_t>(hero_view().event_active) * 4));
+#else
     for (uint32_t i = 0; i < 7; ++i) swc1(P + 0xd3c + i * 0x40, lwc1(OV(0x0017c190) + static_cast<uint32_t>(hero_view().event_active) * 4));
+#endif
 }
 
 // orig: 0x00205168 — step one bone-offset node n (anim node of the moby picked by kind
@@ -1509,7 +1536,12 @@ void hero_head_look() {
 // and its offset +0x70 (vel +0x80) to +0x90 using stiffness/damping +0xa4/+0xa8, attach it to
 // the moby, write its quaternion +0x10, offset +0x30 and scale +0x20 (= +0xac). A node at rest
 // with zero targets is detached instead. Targets are then cleared and the scale reset to 1.
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+void bone_node_update(uint32_t key) {
+    const uint32_t n = player_hero_addr(key);  // (three of them are in the hero's block; the moby's list has the original's addresses)
+#else
 void bone_node_update(uint32_t n) {
+#endif
     const uint32_t moby = sub_00205110(lh(n + 0xa2));
     if (moby == 0) return;
     if (hero_view().form == 0) {
@@ -1525,7 +1557,11 @@ void bone_node_update(uint32_t n) {
     if (rest) rest = lwc1(n + 0xac) == 1.0f;
     if (rest) rest = abs_f(lwc1(n + 0x40)) < ea && abs_f(lwc1(n + 0x44)) < ea && abs_f(lwc1(n + 0x48)) < ea;
     if (rest) {
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+        if (lbu(n + 1) != 0) sub_0024f608(moby, key);
+#else
         if (lbu(n + 1) != 0) sub_0024f608(moby, n);
+#endif
     } else {
         if (lbu(0x0015edb5) != 0) {
             swc1(n + 0x60, -lwc1(n + 0x60));
@@ -1539,7 +1575,11 @@ void bone_node_update(uint32_t n) {
         for (uint32_t i = 0; i < 3; ++i) {
             spring_to(n + 0x70 + 4 * i, n + 0x80 + 4 * i, lwc1(n + 0x90 + 4 * i), lwc1(n + 0xa4), lwc1(n + 0xa8), 0.0f);
         }
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+        if (lbu(n + 1) == 0) sub_0024f590(moby, static_cast<uint32_t>(lh(n + 0xa0)), key);
+#else
         if (lbu(n + 1) == 0) sub_0024f590(moby, static_cast<uint32_t>(lh(n + 0xa0)), n);
+#endif
         quat_from_euler(n + 0x10, n + 0x40);
         lq_sq(n + 0x30, n + 0x70);
         const float s = lwc1(n + 0xac);
@@ -1554,6 +1594,7 @@ void bone_node_update(uint32_t n) {
 
 // orig: 0x002054e8 — step all 31 bone-offset nodes at FX_PARAMS (stride 0xb0).
 void bone_nodes_update() {
+    player_parts_need(kPartPose);
     for (uint32_t n = g::FX_PARAMS; n < g::FX_PARAMS + 0x1550; n += 0xb0) bone_node_update(n);
 }
 
@@ -1634,7 +1675,11 @@ int32_t find_rail(uint32_t pos, uint32_t path_out, uint32_t point, uint32_t idx,
 // the window's newest matrices minus the 1-2 most different, Euler angles to obj+0x40. The
 // difference sums start from an uninitialised stack array in the original (0 here).
 void hero_rot_smooth(uint32_t obj, uint32_t src) {
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    const uint32_t P = kPlayerHero;
+#else
     const uint32_t P = g::PLAYER;
+#endif
     const uint32_t RING = P + 0x12f0;
     auto slot = [&](int32_t back) { return RING + static_cast<uint32_t>(ee_rem(hero_view().word_21b8 - (back - 15), 16)) * 0x30; };
     mat3_copy(M(RING + static_cast<uint32_t>(hero_view().word_21b8) * 0x30), M(src));
@@ -1832,6 +1877,7 @@ void hero_rail_land_check() {
 // idle (state 0, anims 1..2 or 0x3a) glance around at random times (+0x1010 timer, angles
 // +0x1004/+0x1008, blend +0x1014/+0x1018). Results go to the bone offsets in FX_PARAMS.
 void hero_head_motion() {
+    player_parts_need(kPartPose);
     const uint32_t B = g::FX_PARAMS;
     if (lbu(0x0015edb3) != 0 && hero_view().slots[3].moby_2.as<int32_t>() != 0) swc1(B + 0xd0c, lwc1(OV(0x00166c00u - 0x7de8)));
     swc1(B + 0xc5c, lwc1(0x0015ee14));
@@ -1896,7 +1942,11 @@ void hero_head_motion() {
 // run the blink: timer +0xffc arms a 22-step blink (+0xffe) that drives the 4 eye anim nodes
 // PLAYER+0xef0.. (tables 0x17c1e0/0c220/0c260, blend 0x17c2a0[step]).
 void clank_glow_blink() {
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    const uint32_t P = g::PLAYER;  // (the nodes' addresses as the moby's list keeps them; at now: player_hero_addr)
+#else
     const uint32_t P = g::PLAYER;
+#endif
     approach_f(0x0015ee18, lbu(0x0015edb3) != 0 ? u2f(0x3fe66666u) : 1.0f, u2f(0x3d4ccccdu));
     uint32_t m;
     if (static_cast<uint32_t>(hero_view().form) - 1 < 2u) {
@@ -1951,21 +2001,37 @@ void clank_glow_blink() {
     if (!(static_cast<int16_t>(step) < 0x16)) hero_view().half_ffe = 0;
     if (hero_view().half_ffe == 0) {
         for (uint32_t i = 0; i < 4; ++i) {
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+            if (lbu(kPlayerHero + 0xef1 + i * 0x40) != 0) sub_0024f608(m, P + 0xef0 + i * 0x40);
+#else
             if (lbu(P + 0xef1 + i * 0x40) != 0) sub_0024f608(m, P + 0xef0 + i * 0x40);
+#endif
         }
         return;
     }
     for (uint32_t i = 0; i < 4; ++i) {
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+        const uint32_t key = P + 0xef0 + i * 0x40, n = player_hero_addr(key);
+#else
         const uint32_t n = P + 0xef0 + i * 0x40;
+#endif
         if (lbu(n + 1) != 0) continue;
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+        sub_0024f590(m, lw(OV(0x00166c00u - 0x7508) + i * 4), key);
+#else
         sub_0024f590(m, lw(OV(0x00166c00u - 0x7508) + i * 4), n);
+#endif
         sb(n + 3, 1);
         lq_sq(n + 0x10, OV(0x0017c1e0) + i * 16);
         lq_sq(n + 0x20, OV(0x0017c220) + i * 16);
         lq_sq(n + 0x30, OV(0x0017c260) + i * 16);
         vec3_scale(V(n + 0x30), V(n + 0x30), lwc1(m + 0x2c));
     }
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    for (uint32_t i = 0; i < 4; ++i) swc1(kPlayerHero + 0xefc + i * 0x40, lwc1(OV(0x0017c2a0) + static_cast<uint32_t>(hero_view().half_ffe) * 4));
+#else
     for (uint32_t i = 0; i < 4; ++i) swc1(P + 0xefc + i * 0x40, lwc1(OV(0x0017c2a0) + static_cast<uint32_t>(hero_view().half_ffe) * 4));
+#endif
 }
 
 // orig: 0x00208a10 — push the hero state into the hero moby: flags (0x20a5 ? set : clear),
@@ -2158,6 +2224,7 @@ void moby_pose_encode(uint32_t list, uint32_t out, uint32_t cls, int32_t pad, ui
 // not wanted (P+0x20ab / +0x20af), create it (sub_0024f028) when wanted, then follow the hero
 // moby's animation (sets via sub_0020d5b8 / sub_0020d5d0, cross-fades +0x24) and step it.
 void hero_layers_update() {
+    player_parts_need(kPartPose);
     const float k01 = u2f(0x3dcccccdu);
     auto frames_to = [](uint32_t r, uint32_t i) {
         for (uint32_t k = 0; k < 2; ++k) {
@@ -2547,6 +2614,7 @@ void hero_hold_update() {
 // state 3 / early sub-state 4; and +0x12a8 frames of sparks (particle 0x1c, +0x12ac per hand
 // joint 0x16 / 0x17, speed +0x12a0 +- +0x12a4, along the hero rotation when +0x12ae bit 0).
 void hero_look_fx() {
+    player_parts_need(kPartPose);
     constexpr OvConst<0x0017a680u> T{};
     if (sub_0020d568() != 0) return;
     bool moving = u2f(0x3cf5c28fu) < abs_f(hero_view().floats_2c0[0]) || u2f(0x3cf5c28fu) < abs_f(hero_view().floats_2c0[1]);
@@ -2913,8 +2981,14 @@ void hero_slot_update(int32_t k, uint32_t prev) {
 // PLAYER+0xaf0 (positions) / PLAYER+0xac0 (matrices). Kinds 5..7 / 0x1c..0x1d get an encoded
 // fixed pose; slot 3's second moby also carries the glow moby PLAYER+0x118c (class 0x4b4).
 void hero_slot_mobys_update() {
+    player_parts_need(kPartPose);
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    const uint32_t P = kPlayerHero;
+    const uint32_t KINDS = OV(0x00179ac0), PTS = P + 0xac0;
+#else
     const uint32_t P = g::PLAYER;
     const uint32_t KINDS = OV(0x00179ac0), PTS = 0x0013fe10;
+#endif
     for (int32_t k = 0; k < 7; ++k) {
         const int32_t mode = lw(OV(0x0015f5c4));
         if ((mode == 2 || mode == 6) && k != 4 && k != 5) continue;
@@ -3068,7 +3142,11 @@ void hero_slot_close(int32_t k, int32_t delay) {
 // bone node pointer past the last node after slot 0).
 // orig: 0x00210748
 void hero_slots_update(uint32_t prev) {
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    const uint32_t P = kPlayerHero;
+#else
     const uint32_t P = g::PLAYER;
+#endif
     uint32_t s1 = prev;
     for (int32_t k = 0; k < 7; ++k) {
         const uint32_t ks = static_cast<uint32_t>(k);
@@ -3082,7 +3160,11 @@ void hero_slots_update(uint32_t prev) {
             hero_view().slots[ks].word_40 = hero_view().slots[ks].word_40.as<uint32_t>() + 1;
             hero_slot_update(k, s1);
             if (k == 0) {
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+                s1 = g::PLAYER + 0x18f0;  // (as the original's: bone_node_update finds its place, and the last one goes on to use_agents, which keeps it)
+#else
                 s1 = P + 0x18f0;
+#endif
                 for (uint32_t s0 = P; s0 < P + 0x210; s0 += 0xb0, s1 += 0xb0) {
                     if (lh(s0 + 0x1990) != -1) {
                         sh(s0 + 0x1992, 5);

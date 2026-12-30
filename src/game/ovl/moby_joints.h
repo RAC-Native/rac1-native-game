@@ -20,6 +20,11 @@ void moby_joints_pose(uint32_t job, uint32_t work);
 // an estimated 1 / sqrt), 2 exact (each op rounded as the VU0's); RAC1_WIIU_FAST_POSE (1 on the Wii U, 0 elsewhere); the Wii U's
 // debug menu cycles it
 extern int g_pose_fast;
+// ((2026-12-29) RAC1_WIIU_POSE_ASIDE, mrp_scene.cpp) the pose of `job` for any thread: its joint matrices as moby_joints_pose leaves them on the
+// scratchpad, in `core`'s own room (0 the game's thread's, 1 and 2 the other cores') until that core's next one. Null: a job for
+// moby_joints_pose alone. While moby_joints_aside_ok()
+const void* moby_joints_pose_aside(uint32_t job, int core);
+bool moby_joints_aside_ok();
 #endif
 // orig: (host) the second moby pass's pose memo (render/mrp_pose_memo.h), null when off: `lookup` before the pose of `job`
 // (true: its joint matrices are on the scratchpad already, the pose is not run), `store` after the pose ran

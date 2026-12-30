@@ -4,6 +4,7 @@
 #include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/enhance/hero_modes.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/hero_l1.h>
 #include <game/ovl/ovl_common.h>
 
@@ -190,6 +191,7 @@ float sub_00233d30(uint32_t v) { return sub_00233d30_v(V(v)); }
 
 // orig: 0x00233db8 — take `amount` from counter idx (0x13d428) into 0x13dea0; 0 if not enough.
 int32_t sub_00233db8(int32_t idx, int32_t amount) {
+    player_parts_need(kPartAmmoCounts);
     if (idx == -1) idx = hero_view().slots[0].item;
     if (lhu(OV(0x001c40b0) + static_cast<uint32_t>(idx * 0x18) + 0xe) == 0) return 1;
     const int32_t cur = inventory_view().ammo[idx];
@@ -213,6 +215,7 @@ void sub_00235988(uint32_t obj, uint32_t key) {
 namespace {
 // orig: 0x002359f8 (search loop, duplicated in 0x00235e18). Index of the 0x90-byte record (13 at 0x17dc50) whose word +0x64 is key; 13 if none.
 int32_t find_rec_17dc50(uint32_t key) {
+    player_parts_need(kPartHud);
     if (lwu(OV(0x0017dc50) + 0x64) == key) return 0;
     uint32_t p = OV(0x0017dc50) + 0x64;
     int32_t i = 1;
@@ -736,7 +739,11 @@ void hero_path_push_out() {
 // step the frame pair (flags +0xa98; +0xab8/+0xab0 force frame jumps), rescaled per frame. Then one
 // sound event, looping-sound sync, per-frame hooks, anim time +0xaa8/+0xaac and blend flag +0xa9c.
 void hero_anim_advance() {
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    const uint32_t P = kPlayerHero;
+#else
     const uint32_t P = g::PLAYER;
+#endif
     const uint32_t m = hero_view().moby.as<int32_t>();
     sub_002321a8();
     hero_view().anim_flags = static_cast<uint32_t>(hero_view().anim_flags) & ~3u;
@@ -1156,6 +1163,7 @@ float hero_fall_time(float t, float g, float h) {
 // Returns the request's serial (0 when refused).
 // orig: 0x00235700
 int32_t camera_request(uint32_t id, uint32_t key, uint32_t start, uint32_t cb2, uint32_t cb3, uint32_t arg, uint32_t arg2) {
+    player_parts_need(kPartHud);
     const uint32_t slot = id & 0xf, flags = id & 0xfff0;
     const uint32_t e = OV(0x0017dc50) + slot * 0x90;
     if (lw(OV(0x0015f5c4)) == 5 && slot != 2 && slot != 0) return 0;
@@ -1185,6 +1193,7 @@ int32_t camera_request(uint32_t id, uint32_t key, uint32_t start, uint32_t cb2, 
 // flags, +8 / +0xc arguments, +0x10 / +0x14 / +0x18 callbacks) and the start callback runs.
 // orig: 0x00235810
 void camera_slot_start(uint32_t e) {
+    player_parts_need(kPartHud);
     sub_00235988(e, lwu(e + 0x20));
     const uint32_t start = lwu(e + 0x30);
     sw(e + 4, lwu(e + 0x24));
@@ -1199,6 +1208,7 @@ void camera_slot_start(uint32_t e) {
 
 // orig: 0x00235878 — reset the 13 controller slots (an empty request each, -6 at +0x6c).
 void camera_slots_reset() {
+    player_parts_need(kPartHud);
     for (uint32_t i = 0; i < 0xd; ++i) {
         const uint32_t e = OV(0x0017dc50) + i * 0x90;
         camera_request(i, 0xffff, 0, 0, 0, 0, 1);
@@ -1210,6 +1220,7 @@ void camera_slots_reset() {
 
 // orig: 0x0023aef8 — reset the controller slots and the camera globals 0x15f968..0x15f970.
 void camera_reset() {
+    player_parts_need(kPartHud);
     camera_slots_reset();
     sw(OV(0x0015f968), 1);
     sw(OV(0x0015f970), 0xffffffffu);

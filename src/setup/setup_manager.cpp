@@ -8,6 +8,7 @@
 #include "mrp_export.h"
 #include "save_cli.h"
 #include "scene_export.h"
+#include "world_trace.h"
 
 #include <io/asset_paths.h>
 #include <io/mapped_file.h>
@@ -52,9 +53,8 @@ void print_usage(const char* prog) {
               << "  --output-dir <dir> where the game's data goes, and what every other option reads and writes there (the\n"
               << "                     disc's files, the pool, the mods' builds). Default: $RAC1_ASSETS, else the folder in\n"
               << "                     assets.txt next to this program, else assets/ in the current folder. The game reads\n"
-              << "                     the same: run it with RAC1_ASSETS=<dir>, or use --remember. (The generated sources,\n"
-              << "                     assets/generated/src/, are a build input: they stay in the repository's assets/.\n"
-              << "                     The overlay maps step still runs Python: tools/overlay_match/. docs/setup.md)\n"
+              << "                     the same: run it with RAC1_ASSETS=<dir>, or use --remember.\n"
+              << "                     The overlay maps step uses Python. See docs/setup.md.\n"
               << "  --assets <dir>     the same as --output-dir (the older name)\n"
               << "  --remember         with --output-dir: write that folder into assets.txt next to this program, so that\n"
               << "                     the game finds its data there wherever it is started from\n"
@@ -91,7 +91,7 @@ void print_status(const fs::path& root) {
         std::error_code ec;
         std::cout << "  The game reads " << io::asset_root() << " (" << (io::asset_root_source() == "default" ? "the default, relative to the current folder" : io::asset_root_source())
                   << ")\n  Pointer file (--remember): " << (pf.empty() ? std::string("none (this program's folder is unknown)") : pf + (fs::exists(pf, ec) ? "" : " (none)"))
-                  << "\n  The generated sources (a build input) stay in the repository's assets/generated/src/\n\n";
+                  << "\n\n";
     }
 
     auto check_file = [&](const std::string& desc, const fs::path& p) {
@@ -173,6 +173,14 @@ fs::path repo_root() {
 // Runs a program (looked up in PATH) with its standard output discarded; returns its exit code (-1: not started).
 int run_quiet(const std::vector<std::string>& args) { return platform::run_quiet(args); }
 
+// The two PAL releases share a serial and boot filename, but use different maps.
+fs::path region_table(const KnownDisc& disc) {
+    if (std::string(disc.region) == "NTSC-U") return {};
+    std::string name = disc.serial;
+    if (std::string(disc.version) != "1.00") name += std::string("-") + disc.version;
+    return repo_root() / "data/regions" / (name + ".txt");
+}
+
 bool overlay_maps(const fs::path& assets, const std::string& iso_path, const KnownDisc* disc) {
     const fs::path tools = repo_root() / "tools/overlay_match";
     const fs::path out = assets / "generated/overlay_map";
@@ -184,10 +192,8 @@ bool overlay_maps(const fs::path& assets, const std::string& iso_path, const Kno
     const fs::path elf = assets / "dumps" / disc->boot_file;
     const std::string py = platform::python_program();
     int r = 0;
-    if (std::string(disc->region) != "NTSC-U") {
-        // another region's disc: through its region table (data/regions/<serial>.txt): the game's maps, then the code
-        // generators' (tools/setup.py does the same)
-        const fs::path table = repo_root() / "data/regions" / (std::string(disc->serial) + ".txt");
+    if (const auto table = region_table(*disc); !table.empty()) {
+        // Runtime maps, followed by the maps for the developer port inventory.
         std::cout << " (region table)" << std::flush;
         r = run_quiet({py, (tools / "region_maps.py").string(), "apply", "--iso", iso_path, "--elf", elf.string(),
                        "--table", table.string(), "-o", out.string()});
@@ -569,6 +575,17 @@ int run_setup(int argc, char** argv) {
     }
 
     // (the exporters skip, level by level, what already exists unless forced)
+    if ((want("moby") || want("world") || want("flight")) && !read_draw_parameters(iso_span, *val.disc)) {
+        std::cerr << "[setup] Cannot read draw parameters from the boot executable.\n";
+        return 1;
+    }
+    if (want("world") || want("flight")) {
+        if (!mrpw::read_trace_packets(region_table(*val.disc).string())) {
+            std::cerr << "[setup] Cannot read Veldin's draw packets from the disc and region table.\n";
+            return 1;
+        }
+    }
+
     if (want("moby")) {
         begin(2, "Converting the moby models and textures, level");
         if (!export_mrp_mobys(iso_span, (assets_path / "generated/mrp/moby").string(), level_arg, force)) {

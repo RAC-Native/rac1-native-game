@@ -1,22 +1,11 @@
 #ifndef RAC1_GAME_MATH_VECMATH_H
 #define RAC1_GAME_MATH_VECMATH_H
 
-// Vector / matrix / scalar helpers of the Veldin overlay (0x001fef10..0x002002e0).
-//
-// Faithful ports: every function reproduces the original's arithmetic in the
-// same order, including which lanes are written (e.g. vec3_add keeps a.w in
-// the result, because the original loads `a` into the VU register and only
-// writes .xyz). Verified against the original with the EE interpreter
-// (ADR 0006).
-//
-// Arguments that were EE pointers in the original are host references here;
-// pass ee_ref<Vec4>(addr) for data living in EE RAM.
-
-#include <runtime/kernel/vu0.h>  // rac1::Vec4
-#if defined(__WIIU__) || defined(RAC1_WIIU_VIEW_PC)
-#include <game/math/ppc_float.h>
-#endif
-
+// The game's existing call signatures on rac::math. The EE runtime owns Vec4,
+// including forward declarations in drawing and game headers. Its layout and
+// row order must match the engine's (-fno-strict-aliasing, as for ee_ref).
+#include <runtime/kernel/vu0.h>
+#include <rac/math/vec.h>
 #include <bit>
 #include <cstdint>
 
@@ -25,6 +14,13 @@ namespace rac1 {
 struct alignas(16) Mat4 {
     Vec4 r[4];
 };
+
+static_assert(sizeof(Vec4) == sizeof(math::Vec4) && alignof(Vec4) == alignof(math::Vec4));
+static_assert(sizeof(Mat4) == sizeof(math::Mat4) && alignof(Mat4) == alignof(math::Mat4));
+inline math::Vec4& as_math(Vec4& v) { return reinterpret_cast<math::Vec4&>(v); }
+inline const math::Vec4& as_math(const Vec4& v) { return reinterpret_cast<const math::Vec4&>(v); }
+inline math::Mat4& as_math(Mat4& m) { return reinterpret_cast<math::Mat4&>(m); }
+inline const math::Mat4& as_math(const Mat4& m) { return reinterpret_cast<const math::Mat4&>(m); }
 
 // --- frame-rate scaling (g_frame_scale at 0x0015ed68, 1.0 at 60 Hz) --------
 float frame_scale_f(float v);          // orig: 0x001fef10
@@ -62,65 +58,20 @@ float int_to_float(int32_t v);         // orig: 0x00200240
 int32_t float_to_int(float v);         // orig: 0x00200250
 
 // --- vectors ------------------------------------------------------------------
-// The five smallest (a clear, the add, the in-place add, the sub, the scale) are defined here, forced inline (RAC1_VEC_INLINE):
-// the ported code's inner steps call them (Kerwan's traffic's spline, the paths, the banking), each was a call for three lane
-// operations, and GCC left a plain inline copy out of line in the files that call them most. The
-// same C++ expressions as before (vecmath.cpp), so the same values: the build's -ffp-contract=off -frounding-math keep every
-// operation rounded on its own wherever it is inlined.
+// These five operations are hot in the path and banking loops.
 #define RAC1_VEC_INLINE [[gnu::always_inline]] inline
-namespace vecmath_detail {
-// orig: (helper) a VU0 result: denormals become signed zero, Inf / NaN +-max
-RAC1_VEC_INLINE float vu_result(float f) {
-    uint32_t u = std::bit_cast<uint32_t>(f);
-    const uint32_t e = u & 0x7f800000u;
-    if (e == 0) u &= 0x80000000u;
-    else if (e == 0x7f800000u) u = (u & 0x80000000u) | 0x7f7fffffu;
-    return std::bit_cast<float>(u);
-}
-// orig: (helper) a VU0 operand: Inf / NaN is read as +-max, a denormal as a signed zero (so -denormal + 0 is +0, not -0; the Devastator's rocket)
-RAC1_VEC_INLINE float vu_in(float f) {
-    uint32_t u = std::bit_cast<uint32_t>(f);
-    if ((u & 0x7f800000u) == 0) u &= 0x80000000u;
-    else if ((u & 0x7f800000u) == 0x7f800000u) u = (u & 0x80000000u) | 0x7f7fffffu;  // (exponent 255: read as +-max, as the VU0 / PCSX2's vuDouble do)
-    return std::bit_cast<float>(u);
-}
-}  // namespace vecmath_detail
 // orig: 0x001ff260
-RAC1_VEC_INLINE void vec_clear(Vec4& d) { d = Vec4{0.0f, 0.0f, 0.0f, 0.0f}; }
+RAC1_VEC_INLINE void vec_clear(Vec4& d) { math::vec_clear(as_math(d)); }
 void vec_set_unit_z(Vec4& d);                             // orig: 0x001ff268
 // orig: 0x001ff278
-RAC1_VEC_INLINE void vec3_add(Vec4& d, const Vec4& a, const Vec4& b) {
-#if RAC1_PPCF
-    if (ppcf::three<ppcf::kPsAdd>(&d.x, &a.x, &b.x)) return;  // (by paired singles, w copied as a word; the rules where a lane has exponent 255)
-#endif
-    using vecmath_detail::vu_in, vecmath_detail::vu_result;
-    d = Vec4{vu_result(vu_in(a.x) + vu_in(b.x)), vu_result(vu_in(a.y) + vu_in(b.y)), vu_result(vu_in(a.z) + vu_in(b.z)), a.w};
-}
+RAC1_VEC_INLINE void vec3_add(Vec4& d, const Vec4& a, const Vec4& b) { math::vec3_add(as_math(d), as_math(a), as_math(b)); }
 // orig: 0x001ff290
-RAC1_VEC_INLINE void vec3_add_inplace(Vec4& a, const Vec4& b) {
-#if RAC1_PPCF
-    if (ppcf::three<ppcf::kPsAdd>(&a.x, &a.x, &b.x)) return;
-#endif
-    using vecmath_detail::vu_in, vecmath_detail::vu_result;
-    a = Vec4{vu_result(vu_in(a.x) + vu_in(b.x)), vu_result(vu_in(a.y) + vu_in(b.y)), vu_result(vu_in(a.z) + vu_in(b.z)), a.w};
-}
+RAC1_VEC_INLINE void vec3_add_inplace(Vec4& a, const Vec4& b) { math::vec3_add(as_math(a), as_math(a), as_math(b)); }
 // orig: 0x001ff2a8
-RAC1_VEC_INLINE void vec3_sub(Vec4& d, const Vec4& a, const Vec4& b) {
-#if RAC1_PPCF
-    if (ppcf::three<ppcf::kPsSub>(&d.x, &a.x, &b.x)) return;
-#endif
-    using vecmath_detail::vu_in, vecmath_detail::vu_result;
-    d = Vec4{vu_result(vu_in(a.x) - vu_in(b.x)), vu_result(vu_in(a.y) - vu_in(b.y)), vu_result(vu_in(a.z) - vu_in(b.z)), a.w};
-}
+RAC1_VEC_INLINE void vec3_sub(Vec4& d, const Vec4& a, const Vec4& b) { math::vec3_sub(as_math(d), as_math(a), as_math(b)); }
 void vec3_lerp(Vec4& d, const Vec4& a, const Vec4& b, float t);  // orig: 0x001ff2d8
 // orig: 0x001ff300
-RAC1_VEC_INLINE void vec3_scale(Vec4& d, const Vec4& a, float s) {
-#if RAC1_PPCF
-    if (ppcf::three_bc<ppcf::kPsMul>(&d.x, &a.x, s)) return;
-#endif
-    using vecmath_detail::vu_in, vecmath_detail::vu_result;
-    d = Vec4{vu_result(vu_in(a.x) * vu_in(s)), vu_result(vu_in(a.y) * vu_in(s)), vu_result(vu_in(a.z) * vu_in(s)), a.w};
-}
+RAC1_VEC_INLINE void vec3_scale(Vec4& d, const Vec4& a, float s) { math::vec3_scale(as_math(d), as_math(a), s); }
 void vec4_scale(Vec4& d, const Vec4& a, float s);         // orig: 0x001ff330
 void vec3_mul(Vec4& d, const Vec4& a, const Vec4& b);     // orig: 0x001ff348
 void vec4_mul(Vec4& d, const Vec4& a, const Vec4& b);     // orig: 0x001ff360

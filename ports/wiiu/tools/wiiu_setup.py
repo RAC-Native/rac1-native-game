@@ -111,10 +111,7 @@ def check_pc_setup(pc_build, build=True):
         (OVERLAY, "the overlay maps (./setup.sh)"),
     ]
     if build:
-        need += [
-            (ASSETS / "generated/src/generated_sources.cmake", "the generated code (./setup.sh)"),
-            (pc_build / "_deps", "the PC build (./setup.sh builds it; the Wii U build uses its downloaded dependencies)"),
-        ]
+        need.append((pc_build / "_deps", "the PC build (./setup.sh builds it; the Wii U build uses its downloaded dependencies)"))
     missing = [(p, why) for p, why in need if not p.exists()]
     if missing:
         raise SetupError("the PC setup has not run (or not to the end) in %s:\n%s" % (
@@ -163,8 +160,7 @@ def build_game(rep, build_dir, pc_build, glslc, jobs):
     wrapper = devkitpro()
     log = build_dir / "wiiu-build.log"
     build_dir.mkdir(parents=True, exist_ok=True)
-    want = {"CMAKE_BUILD_TYPE": "Release", "RAC1_PC_BUILD": str(pc_build),
-            "RAC1_GENERATED_SRC": str(ASSETS / "generated/src"), "RAC1_WIIU_GLSLC": glslc or ""}
+    want = {"CMAKE_BUILD_TYPE": "Release", "RAC1_PC_BUILD": str(pc_build), "RAC1_WIIU_GLSLC": glslc or ""}
     if any((cached(build_dir, k) or "") != v for k, v in want.items()):
         rep.info("configuring %s" % build_dir)
         cmd = [str(wrapper), "-S", str(ROOT / "ports/wiiu/game"), "-B", str(build_dir)] + \
@@ -499,8 +495,7 @@ def main(argv=None):
     ap.add_argument("--glslc", help="CafeGLSL's glslcompiler (default: RAC1_WIIU_GLSLC, the build's, or on the PATH)")
     ap.add_argument("--shaders-from", help="without CafeGLSL: a folder of .gsh files to use (default: the build's, from "
                                            "an earlier build with CafeGLSL)")
-    ap.add_argument("-j", "--jobs", type=int, default=max(1, min(4, os.cpu_count() or 1)), help="parallel jobs "
-                    "(default 4: the generated code takes ~2 GB a job)")
+    ap.add_argument("-j", "--jobs", type=int, default=max(1, min(4, os.cpu_count() or 1)), help="parallel jobs (default 4)")
     ap.add_argument("--no-build", action="store_true", help="stage the tree from the existing build")
     ap.add_argument("--copy", action="store_true", help="copy the files into the tree instead of hard links")
     ap.add_argument("--card", help="then write the tree onto this SD card (its folder or drive); everything else on the card "

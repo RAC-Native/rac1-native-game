@@ -3,6 +3,9 @@
 #include <profiler/host_profiler.h>
 
 #include <game/ovl/moby_shadows.h>
+#if defined(__WIIU__)
+#include <game/ovl/moby_skin.h>
+#endif
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #if defined(__WIIU__)
@@ -511,6 +514,9 @@ bool ds_capture_impl() {
             const MrpMoby& mm = sc.mobys[k];
             if (mm.moby != m) continue;
             if (mm.joint_count == nj && nj > 0 && mm.ring != 0 && static_cast<uint32_t>(lh(mm.ring + 0x10)) == nj && mm.joint_first + nj <= sc.joints.size()) {
+#if defined(__WIIU__)
+                if (!mm.deferred) moby_poses_wait();  // (its joints may be on their way: RAC1_WIIU_POSE_ASIDE)
+#endif
                 ps.skin = &sc.joints[mm.joint_first].r[0];
                 ps.bind = lwu(mm.ring + 0x1c);
                 ps.joints = nj;
@@ -524,6 +530,9 @@ bool ds_capture_impl() {
                 const MrpMoby& mm = sc.mobys[k];
                 if (mm.moby != m) continue;
                 if (mm.joint_count == nj && nj > 0 && mm.ring != 0 && static_cast<uint32_t>(lh(mm.ring + 0x10)) == nj && mm.joint_first + nj <= sc.joints.size()) {
+#if defined(__WIIU__)
+                    if (!mm.deferred) moby_poses_wait();
+#endif
                     scene_ps.skin = &sc.joints[mm.joint_first].r[0];
                     scene_ps.bind = lwu(mm.ring + 0x1c);
                     scene_ps.joints = nj;

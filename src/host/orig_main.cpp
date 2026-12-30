@@ -236,16 +236,23 @@ bool graphics_d3d12_chosen();   // (src/game/enhance/graphics.cpp)
 #include <rac/ui/focus.h>
 #include "host_input.h"
 #if defined(__WIIU__)
+#include <ports/wiiu/game/wiiu_buttons.h>
 #if defined(__WIIU__)
 rac1::host_input::HostState rac1_wiiu_pad_state();  // ports/wiiu/game/wiiu_input.cpp: the GamePad and the Pro / Classic controllers
 bool rac1_wiiu_frame();                             // (ProcUI each host frame: false when the application closes)
 bool rac1_wiiu_picture();                           // ports/wiiu/game/wiiu_gfx.cpp: the picture is up (RAC1_WIIU_GFX)
+bool rac1_wiiu_over_picture();                      // (an online game's page, notice or chat goes over it)
+void rac1_wiiu_picture_of(int what);                // (a room's: 0 a step just run, 1 a step without its drawing, 2 the same step again; counted, noted by RAC1_WIIU_FILM)
 // (the frame's 2D for the picture: the game's frame size, its page, the page not drawn in a fade; `replica`: the GS replica walked
 // the frame's chain (RAC1_WIIU_REPLICA=1), its primitives drawn; nullptr: the MRP's chain reader read it, mrp_chain_frame drawn; `moby_order`:
 // what the chain has before its mobys goes under them, as the PC's pre_moby)
 void rac1_wiiu_picture_frame(const rac1::gs::Gs* replica, float fb_w, float fb_h, int screen_fbp, int skip_fbp, uint64_t game_frame, int back, int menu_fbp, bool moby_order);
 void rac1_wiiu_time(int slot, double ms);  // (testing, RAC1_WIIU_TIMING: a stage's time of the host frame - wiiu_gfx.cpp)
 void rac1_wiiu_cycle(int mode);                    // (testing, RAC1_WIIU_TIMING: the cores' timeline, a cycle from a prepare to the next - wiiu_gfx.cpp)
+namespace rac1 {
+void wiiu_ahead(int level);    // ports/wiiu/game/wiiu_ahead.cpp: the next level's files read before they are needed
+void wiiu_ahead_data_done();  // (its data copied: let go)
+}
 bool wiiu_tour_next(uint64_t frame, float at[4]);  // (testing, RAC1_WIIU_TOUR: the hero all over the level - ports/wiiu/game/wiiu_tour.h)
 bool rac1_wiiu_game_thread();  // ports/wiiu/game/debug_menu.cpp: the game's steps on the game thread beside the drawing (RAC1_WIIU_GAME_THREAD)
 void debug_menu_flush();       // (the GamePad menu's taps held while the game thread ran, flipped once it is joined)
@@ -351,7 +358,7 @@ void level_started_hold_sound() {
 void audio_out_step(bool in_step);
 namespace rac1 {
 void gs_texture_cache_clear();  // runtime/gs/gs_renderer.cpp (its header clashes with gs_emu.h)
-void world_cull_check_report();  // src/game/ovl/world_cull_fast.cpp (testing: RAC1_WORLD_CULL_FAST=2's counts)
+void hand_check_report();  // src/game/ovl/hand_check.cpp (testing: RAC1_PERF_MOBY_DRAW=2's counts)
 }
 void audio_out_stop();
 
@@ -478,6 +485,7 @@ static bool test_zero_fb(uint64_t frame) { return g_test_zero_fb_to != 0 && fram
 double g_last_steps_ms = 0.0;
 #if defined(__WIIU__)
 uint64_t g_step_waits = 0;  // (the host frames that waited for their game frame to be due: RAC1_WIIU_STEP_WAIT)
+int g_room_not_run = 0;       // (the steps the last host frame owed a room whose inputs did not come: RAC1_WIIU_ROOM_PACE)
 #endif
 #if defined(__WIIU__)
 // ((2026-10-29) the Wii U: a drawn game step - the last of a host frame, RAC1_DRAW_LAST_STEP - took 50-60 ms on Novalis, every host frame
@@ -2215,6 +2223,9 @@ bool level_enter(bool files_read) {
         }))
         return false;
     if (!level_host_load(level)) return false;
+#if defined(__WIIU__)
+    wiiu_ahead_data_done();
+#endif
     {
         LoadProf prof("overlay_entry_start (the game's level setup)");
         overlay_entry_start();
@@ -3083,6 +3094,9 @@ void pad_packet(GLFWwindow* win, uint64_t frame, int pre = -1) {
     // and the PC's weapon actions: given to the game beside the packet
     const bool direct = rac1::advanced_mouse_direct() && g_bindings.mouse_mode == hi::MouseMode::kDirect;
     rac1::AdvancedHostInput extra;
+#if defined(__WIIU__)
+    rac1::wiiu_buttons::follow(g_bindings);  // (the texts' button pictures: ports/wiiu/game/wiiu_buttons.h)
+#endif
     if (win != nullptr && !simulated && g_input_ready) {
         devices = pre >= 0 && static_cast<size_t>(pre) < g_pad_pre.size() ? g_pad_pre[static_cast<size_t>(pre)] : host_state(win, g_remap.active());
         have_devices = true;
@@ -4823,6 +4837,25 @@ int main(int argc, char** argv) {
                 }
 #endif
                 alone_seen = alone_now;
+#if defined(__WIIU__) && defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+                // ((2026-12-29) a room's pace: RAC1_WIIU_ROOM_PACE=<late>[:<every>], default 1:6; 0: as alone. A step of a room takes most of a picture's time here, so two
+                // of them in one, to be again at the clock's time after a late one, make the next late too: 42 pictures a second on Kerwan with a PC, whose steps
+                // one by one would have fitted. And the clock's time is not what the room needs: the machines may be some ticks apart before anyone waits. So the time
+                // waited for the others' inputs is not owed (this machine's steps come that much later from then on, and find their inputs here), nor are the
+                // steps past one a picture; one more is run only as the others come near to waiting for this machine's inputs: with net_play_late at <late> in one
+                // picture in <every>, a tick later in every other one, from two later on in each. When a step runs changes, not what it does)
+                static int pace_late = 1, pace_every = 6;
+                static const bool pace_read = [] {
+                    if (const char* e = std::getenv("RAC1_WIIU_ROOM_PACE")) std::sscanf(e, "%d:%d", &pace_late, &pace_every);
+                    return true;
+                }();
+                const bool room_pace = pace_read && pace_late > 0 && rac1::mp::net_play_stepping();
+                {
+                    const uint64_t waited = rac1::mp::net_play_waited_take();
+                    if (room_pace) game_time += g_room_not_run - static_cast<double>(waited) / 1e6 * 60.0 * speed;  // (a step whose inputs did not come at all is still due)
+                    g_room_not_run = 0;
+                }
+#endif
                 // (the nearest whole number of game frames, the rest carried (-0.5 .. 0.5): host frames of 1/60 s give one
                 // game frame each even when their measured length jitters around it - the floor gave 0 then 2, a frame shown twice)
                 steps = static_cast<int>(std::floor(game_time + 0.5));
@@ -4839,6 +4872,20 @@ int main(int argc, char** argv) {
                     steps = max_steps;
                     game_time = std::min(game_time, 0.0);
                 }
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+                if (static int since = 0; room_pace && steps > 0) {
+                    ++since;
+                    const int late = rac1::mp::net_play_late() - pace_late;
+                    if (late >= 0 && since >= (late == 0 ? pace_every : late == 1 ? 2 : 1)) {
+                        if (steps < 2) ++rac1::mp::g_room_pace.caught_up;
+                        steps = 2;
+                        since = 0;
+                    } else if (steps > 1) {
+                        rac1::mp::g_room_pace.let_go += static_cast<uint64_t>(steps - 1);
+                        steps = 1;
+                    }
+                }
+#endif
                 // ((2026-12-26) RAC1_WIIU_STEP_WAIT, default 1) a host frame with no game frame due yet: the next one waited for here, as
                 // the PC does at the end of its host frame ("shows nothing new") - drawn at once, the picture shown twice was one the display
                 // could have had new, its drawing not beside an update. The host frames after a long one are shorter than 1/60 s now
@@ -4995,6 +5042,16 @@ int main(int argc, char** argv) {
 #endif
 #if defined(__WIIU__)
         bool chain_live = false;  // (the first update beside the chain's copy: mrp_chain_live_mode, a frame of the game's main loop alone)
+        // ((2026-12-28) a room's pictures (RAC1_WIIU_ROOM_PICTURE, default 3; 0: as before; 1: this player's own view alone, at the prepare below; 2: this alone).
+        // Of the two steps a host frame owes the second may be held for another machine's
+        // inputs: the one that ran had been taken for a catch-up step and its drawing left out (RAC1_DRAW_LAST_STEP), and the picture made of it was one with
+        // no mobys, no sky, or black. A step's drawing is left out now only when the next one's inputs are here, and no picture is made of such a step.
+        // A held step is waited for beside the drawing, and starts as the inputs come; a host frame that ran none keeps the picture on the screen)
+        static const int room_fix = std::getenv("RAC1_WIIU_ROOM_PICTURE") != nullptr ? std::atoi(std::getenv("RAC1_WIIU_ROOM_PICTURE")) : 3;
+        const bool room_steps = (room_fix & 2) != 0;
+        static bool room_undrawn = false;  // (the last step ran without its drawing)
+        static std::chrono::steady_clock::time_point room_made{};  // (when the last picture was made)
+        int room_ran = 0;  // (this host frame's steps)
 #endif
         auto game_frames = [&]() {
 #if defined(__WIIU__)
@@ -5025,13 +5082,29 @@ int main(int argc, char** argv) {
     #endif
     #if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
                 // (the Multiplayer page, mp_page.h: Select in the pause menu opens it; pad 1 idle while it is open)
+#if defined(__WIIU__)
+                const auto page_from = std::chrono::steady_clock::now();
+#endif
                 if (!ee_thread_suspended()) rac1::mp::page_pad(game_frame, g_host_pad_packet, boot_active() ? -1 : lw(OV(0x0015f5c4)));
                 else rac1::mp::page_held(game_frame, g_host_pad_packet, boot_active());
                 // (testing: online play, net_play.h: the frame held until every player's record for it is here; the
                 // packet then every machine's same)
-                if (!rac1::mp::net_game_frame(game_frame)) break;
 #if defined(__WIIU__)
+                rac1::mp::net_play_page_time(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - page_from).count()));
+                if (!rac1::mp::net_game_frame(game_frame) && !(room_steps && rac1::mp::net_play_wait_inputs(game_frame, 30))) {
+                    g_room_not_run = steps - k;
+                    break;
+                }
                 rac1::mp::net_play_state_ran();
+                {
+                    const bool room = rac1::mp::net_play_stepping();
+                    if (room && room_steps && !g_mrp_lod_frame_drawn && !rac1::mp::room_menu_shown() && (room_undrawn || !rac1::mp::net_play_next_here()))
+                        g_mrp_lod_frame_drawn = true;
+                    room_undrawn = room && rac1::g_draw_last_step_only && !g_mrp_lod_frame_drawn;
+                    ++room_ran;
+                }
+#else
+                if (!rac1::mp::net_game_frame(game_frame)) break;
 #endif
     #endif
     #ifdef RAC1_DEVTOOLS
@@ -5246,6 +5319,7 @@ int main(int argc, char** argv) {
                     } else if (boot_active() ? !boot_frame() : !overlay_frame()) {  // the main loop (or the boot's title loop) left (0x15f570): the level exit
 #if defined(__WIIU__)
                         sync_main_for_transition();
+                        wiiu_ahead(lw(OV(0x0015f5c0)));  // (before the exit's start: it reads the level's header, and with it its banks. -1: to the title)
 #endif
                         switch (level_exit_start()) {
                             case LevelExit::Load:
@@ -5489,10 +5563,17 @@ int main(int argc, char** argv) {
             // (the host's state just taken, no game frame run on it yet: its frame packets' words name bytes that did not come with it - read as this
             // frame's, 4 MB textures of nothing until the memory was over -; the picture on the screen stays)
             const bool state_taken = rac1::mp::net_play_state_taken();
+            // (a room's host frame with nothing new to show, or nothing drawn: room_steps above. The picture is made again now and then for what goes over it)
+            const bool room = rac1::mp::net_play_stepping() && !rac1::mp::room_menu_ready() && !host_paused;
+            const auto room_now = std::chrono::steady_clock::now();
+            const bool room_kept = room_steps && room &&
+                                   (room_undrawn || (room_ran == 0 && room_now - room_made < std::chrono::milliseconds(rac1_wiiu_over_picture() ? 30 : 100)));
+            if (room && !room_kept) rac1_wiiu_picture_of(room_undrawn ? 1 : room_ran == 0 ? 2 : 0);
 #else
-            constexpr bool state_taken = false;
+            constexpr bool state_taken = false, room_kept = false;
 #endif
-            const bool walk = walk_test || (rac1_wiiu_picture() && !state_taken);
+            const bool walk = walk_test || (rac1_wiiu_picture() && !state_taken && !room_kept);
+            if (walk) room_made = std::chrono::steady_clock::now();
 #else
             const bool walk = walk_test;
 #endif
@@ -5584,6 +5665,13 @@ int main(int argc, char** argv) {
                 const bool wiiu_title = boot_active();
                 const bool title_view = wiiu_title && mrp_title_view_swap_in();
                 mrp_world_wiiu_title(title_view);
+                // ((2026-12-28) a machine that shows another player than player 1 - the one that joined a game -: that player's cameras and view block in
+                // place for every read of the frame below, player 1's back after them, as around the PC's picture (frame_view_swap). Without it what the
+                // game had made for this player's view was drawn from player 1's: ground missing, its own hero out of the picture, grey or black where
+                // player 1's camera was in a wall. Not with this player's own menu on the screen: its bytes are in place already)
+                rac1::mrp_world_wiiu_wait_ee();
+                if (!room_menu && (room_fix & 1) != 0) rac1::frame_view_swap(true);
+                const bool other_view = rac1::mp::players_view_in_place();
                 const bool wiiu_flight = exiting && level_exit_loading_screen();
                 const bool wiiu_scene = ee_thread_suspended() && ee_thread_frame() == rac1::EeVsyncFrame::Scene;
                 int wiiu_mw = 0, wiiu_mh = 0;
@@ -5603,7 +5691,10 @@ int main(int argc, char** argv) {
                 // ((2026-12-26) any other's: the next update only once it is drawn, its chain read where it lies - MrpChainInput::still; its
                 // update waits for the reading, game_frames. Not with the title's view put back below, a write. RAC1_WIIU_CHAIN_STILL=0: copied)
                 static const bool chain_still = std::getenv("RAC1_WIIU_CHAIN_STILL") == nullptr || std::atoi(std::getenv("RAC1_WIIU_CHAIN_STILL")) != 0;
-                const bool wiiu_still = chain_still && chain_async && !(wiiu_gt_on && wiiu_plain) && !title_view;
+                const bool wiiu_still = chain_still && chain_async && !(wiiu_gt_on && wiiu_plain) && !title_view && !other_view;
+                // ((2026-12-30) a plain frame's too: the copy was 1.5 to 2 ms a frame with the effects about, and the drawing waited for what comes after it.
+                // The updates beside it write the other packet buffer; what may write over anything it names waits for the reading (mrp_chain_let_go))
+                const bool wiiu_place = mrp_chain_place_mode() != 0 && chain_async && wiiu_gt_on && wiiu_plain && !title_view;
                 if (!fade_held && !already_kicked && start != 0 && end > start && !wiiu_movie) {
 #else
                 if (!fade_held && !already_kicked && start != 0 && end > start) {
@@ -5663,7 +5754,7 @@ int main(int argc, char** argv) {
                             ci.skips.push_back(MrpChainInput::Skip{r.first, r.last, static_cast<uint32_t>(r.mscals.size()), r.host_3d, r.moby, true});
                         ci.regs_tag = world_first;
 #if defined(__WIIU__)
-                        ci.still = wiiu_still;
+                        ci.still = wiiu_still || wiiu_place;
                         if (!prev_chain && !wiiu_menu_mode) {
                             if (auto layers = render_view_layers(); !layers.empty()) ci.layers = std::move(layers);
                             if (const auto notes = render_view_hud_notes(); !notes.empty()) {
@@ -5713,6 +5804,8 @@ int main(int argc, char** argv) {
                         }
                         const auto ts = std::chrono::steady_clock::now();
                         // (a room's own menu, map or Vendor: the sky is the world's, whose update ran before them, and would hide the picture kept under them)
+                        static uint64_t sky_of = ~0ull;  // (the game frame the last picture was made of)
+                        if (std::exchange(sky_of, game_frame) == game_frame) mrp_world_wiiu_sky_again();
                         mrp_world_wiiu_sky_capture(!prev_chain && !fade && !room_menu);
                         const auto tc0 = std::chrono::steady_clock::now();
                         rac1_wiiu_time(3, std::chrono::duration<double, std::milli>(tc0 - ts).count());
@@ -5785,7 +5878,9 @@ int main(int argc, char** argv) {
                     const struct mallinfo mi = mallinfo();
                     std::printf("[heap] game frame %llu: %d KB in use, %d KB in mapped blocks\n", static_cast<unsigned long long>(game_frame), mi.uordblks / 1024, mi.hblkhd / 1024);
                 }
+#if !defined(__WIIU__)  // (kept: the picture may be made of the same step again; each step clears them before its drawing)
                 rac1::g_world_pass_ranges.clear();
+#endif
 #if defined(__WIIU__)
                 {  // the MRP's mobys (ports/wiiu/game/mrp_moby_gx2.h): the frame prepared for the picture (begin_frame ran before mrp_chain_start)
                     rac1::gs::Viewport mgv;
@@ -5805,10 +5900,12 @@ int main(int argc, char** argv) {
                     // frame is the time the game stands still / (1 - an update's time / 16.7). The world's reads are waited for on the game's
                     // thread as it starts; the copy by the game's flip and by a second update: game_frames. The title's view put back
                     // below is a write)
-                    if (!(wiiu_gt_on && wiiu_plain && !title_view && mrp_chain_live_mode() == 1)) {
-                        if (!wiiu_still) mrp_chain_wait_captured();
-                        rac1::mrp_world_wiiu_wait_ee();
-                    }
+                    // ((2026-12-29) nor for another player's view, put back below: the world's reads take its cameras, the chain names none of
+                    // their bytes, and the copy, a millisecond of it, goes on. RAC1_WIIU_CHAIN_LIVE=2 finds none changed after it but the packet
+                    // buffer's first words as the game turns it over, which mrp_chain_buffer_taken waits for)
+                    const bool beside = wiiu_gt_on && wiiu_plain && !title_view && mrp_chain_live_mode() == 1;
+                    if (!beside && !wiiu_still) mrp_chain_wait_captured();
+                    if (!beside || other_view) rac1::mrp_world_wiiu_wait_ee();
                     rac1::ctl::mark(rac1::ctl::kPrepEnd);
                     rac1_wiiu_time(1, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tm1).count());
                 }
@@ -5824,6 +5921,7 @@ int main(int argc, char** argv) {
                 if (title_view) {
                     mrp_title_view_swap_out();
                 }
+                if (other_view) rac1::frame_view_swap(false);
                 if (room_menu) {  // (its chain read, its mobys taken: the world's bytes back for the update beside its drawing)
                     render_view_projection_undo();
                     rac1::mp::room_menu_frame_end();
@@ -5840,7 +5938,7 @@ int main(int argc, char** argv) {
             }
             if (!wiiu_pend.on) {
 #if defined(__WIIU__)
-                if (state_taken) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                if (state_taken || room_kept) std::this_thread::sleep_for(std::chrono::microseconds(room_kept ? 200 : 1000));
                 else if (!rac1_wiiu_frame()) break;  // (the HOME menu's closing)
 #endif
             }
@@ -7757,7 +7855,7 @@ int main(int argc, char** argv) {
         std::printf("[mrp-skip] verify: skipped skinning's next record equal %llu, different %llu\n", static_cast<unsigned long long>(g_moby_mrp_skip_next_ok),
                     static_cast<unsigned long long>(g_moby_mrp_skip_next_bad));
 #endif
-    rac1::world_cull_check_report();  // (testing: RAC1_WORLD_CULL_FAST=2)
+    rac1::hand_check_report();  // (testing: RAC1_PERF_MOBY_DRAW=2)
     rac1::lvd::registry_verify_end();  // (testing: RAC1_LD_VERIFY)
     rac1::lvd::read_report();  // (testing: printed when RAC1_LD_READ is set or with RAC1_LD_READ_CHECK: the misses)
     rac1::sound_state_report();  // (testing: printed with RAC1_SOUND_STATE=native)

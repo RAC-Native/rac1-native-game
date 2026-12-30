@@ -1,5 +1,5 @@
-// The static lighting of the level's ties (0x297728) and shrubs (0x288908) by paired singles, in place of the transliterations
-// (world_lighting.cpp) and their VU0 micro programs, which stay the reference and take what these cannot. The linker gives every caller
+// The static lighting of the level's ties (0x297728) and shrubs (0x288908) by paired singles, in place of the PC's routines
+// (world_instance_lighting.cpp) and their VU0 micro programs, which stay the reference and take what these cannot. The linker gives every caller
 // of world_tie_lighting / world_shrub_lighting the __wrap_ ones at the end of this file (CMakeLists.txt).
 //
 // An instance's vertices (a tie's 64, each a normal and a base colour of 1:5:5:5; a shrub's 24, one base colour for all) are lit by the
@@ -11,10 +11,10 @@
 //
 // The same operations in the same order, each product rounded on its own (nothing fused), so the same words. What they take as given is
 // tested first: no operand a denormal or with exponent 255. An instance with one, or with a lane that went below its form's first float,
-// is made by the transliteration in its place. The VU0's registers end as the routines leave them: settle() runs the last instance's last two
+// is made by the PC's routine in its place. The VU0's registers end as the routines leave them: settle() runs the last instance's last two
 // steps on the micro program itself.
 //
-// RAC1_WIIU_STEP_FAST as for the step's other functions (step_fast.h): 0 the transliterations, 1 these, 2 both, compared.
+// RAC1_WIIU_STEP_FAST as for the step's other functions (step_fast.h): 0 the PC's routines, 1 these, 2 both, compared.
 // orig: (host)
 #include <game/math/ppc_float.h>
 #include <game/ovl/ovl.h>
@@ -238,7 +238,7 @@ struct Lighting {
         return true;
     }
 
-    // one instance; false: nothing but its colours written, the transliteration has to make it
+    // one instance; false: nothing but its colours written, the PC's routine has to make it
     bool instance(uint32_t index) {
         const uint32_t e = bounds + (index << 5);
         const uint32_t* const b = words(e, 0x20);
@@ -394,9 +394,9 @@ struct Lighting {
         }
     }
 
-    // the list, an instance after the other; `before` the transliteration
+    // the list, an instance after the other; `before` the PC's routine
     void list(uint32_t l, void (*before)(unsigned int), stepfast::Check& c) {
-        // the caller's s registers' places in the scratchpad (the transliteration's own copies are zero)
+        // the caller's s registers' places in the scratchpad (the PC's routine writes zeros there)
         for (uint32_t a = Shrub ? 0x70003fe0u : 0x70003fd8u; a < 0x70004000u; a += 4) sw(a, 0);
         const Quantized gqr;
         for (; lhu(l) != 0xffffu; l += 2) {
@@ -441,6 +441,6 @@ void run(uint32_t list, void (*before)(unsigned int), stepfast::Check& c) {
 }  // namespace
 }  // namespace rac1
 
-// orig: 0x00297728, 0x00288908 (their transliterations: world_lighting.cpp)
+// orig: 0x00297728, 0x00288908 (the PC's: world_instance_lighting.cpp)
 extern "C" void __wrap__ZN4rac118world_tie_lightingEj(unsigned int list) { rac1::run<false>(list, __real__ZN4rac118world_tie_lightingEj, rac1::g_ties); }
 extern "C" void __wrap__ZN4rac120world_shrub_lightingEj(unsigned int list) { rac1::run<true>(list, __real__ZN4rac120world_shrub_lightingEj, rac1::g_shrubs); }

@@ -35,6 +35,9 @@
 #include <game/math/vecmath.h>
 #include <game/ovl/globals.h>
 #include <game/ovl/ovl_common.h>
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+#include <game/ovl/player_parts.h>
+#endif
 
 #include <cstddef>
 #include <cstdint>
@@ -1442,7 +1445,11 @@ uint8_t* hero_state_at(uint32_t off, uint32_t n);
 uint32_t hero_state_lend(uint32_t off, uint32_t n);
 
 namespace hero_detail {
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+[[gnu::always_inline]] inline uint32_t ee_base() { return g_player_hero_at; }  // (player_parts.h: the block of the player in place)
+#else
 [[gnu::always_inline]] inline uint32_t ee_base() { return g::PLAYER; }
+#endif
 // The EE address of `n` bytes at `off` (native: lent first).
 [[gnu::always_inline]] inline uint32_t ee_addr(uint32_t off, uint32_t n) {
     if (__builtin_expect(g_hero_native, false)) return hero_state_lend(off, n);
@@ -1529,7 +1536,11 @@ public:
     [[gnu::always_inline]] uint32_t ee_addr() const { return hero_detail::ee_addr(off_, sizeof(T)); }
     // the field's EE address as a key, without a lend, for a HUD element or a particle that keeps it and reads the field
     // back through HeroView::at; not a place to read or write (in native the EE bytes of an owned word are stale)
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    [[gnu::always_inline]] uint32_t ee_key() const { return g::PLAYER + off_; }
+#else
     [[gnu::always_inline]] uint32_t ee_key() const { return hero_detail::ee_base() + off_; }
+#endif
     // the field as a host reference, for a callee that takes one: the EE memory's bytes through ee_ram_ptr (ee), the
     // object's (native)
     [[gnu::always_inline]] T& ref() const {
@@ -1702,8 +1713,16 @@ struct HeroView {
     // original's load at `a` either way)
     template <typename T>
     [[gnu::always_inline]] static T at(uint32_t a) {
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+        const uint32_t off = a - g::PLAYER;
+#else
         const uint32_t off = a - hero_detail::ee_base();
+#endif
+#if defined(__WIIU__)
+        if (off <= sizeof(Hero) - sizeof(T)) return hero_detail::load<T>(off);
+#else
         if (__builtin_expect(g_hero_native, false) && off <= sizeof(Hero) - sizeof(T)) return hero_detail::load<T>(off);
+#endif
         return hero_detail::load_ee<T>(a);
     }
     static constexpr HeroMat4 matrix{offsetof(Hero, matrix)};

@@ -4,6 +4,9 @@
 #include <game/render/mrp_moby_renderer.h>
 #endif
 #include <ui/atlas.h>
+#if defined(__WIIU__)
+#include <ports/wiiu/game/wiiu_buttons.h>
+#endif
 #include <game/render/texture_mods.h>
 #if defined(__WIIU__)
 
@@ -32,6 +35,9 @@
 #include <string>
 #include <tuple>
 #include <unordered_map>
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+#include <utility>
+#endif
 #include <vector>
 
 namespace rac1 {
@@ -444,9 +450,9 @@ int rt_scale_for(const Viewport& v, float fb_h) {
     }();
     if (s_env != 0) return s_env;
     return std::clamp(static_cast<int>(std::ceil(static_cast<float>(v.h) / std::max(fb_h, 1.0f) - 1.0f / 64.0f)), 1, 8);
-#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
 }
 
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
 // RAC1_2D_CENSUS=1 (testing): the states the 2D's primitives are drawn with, each with how many and the call it was first seen in;
 // "3D": one a VU1 program kicked, or tested against the scene's depth (what a producer's range left to the 2D)
 struct Census {
@@ -482,9 +488,9 @@ Census* census() {
         return new Census;
     }();
     return c;
-#endif
 }
 
+#endif
 #if defined(__WIIU__)
 // (the Wii U: its 2D renderer draws the game's textures alone, ports/wiiu/game/mrp_2d_gx2.cpp)
 std::shared_ptr<const texture_mods::Image> mod_texture(const TexImage*) { return nullptr; }
@@ -496,9 +502,29 @@ struct FontPage {
     std::shared_ptr<const TexImage> source, atlas;
 #if defined(__WIIU__)
     int scale = 0;  // (the GamePad's picture has another)
+    uint32_t buttons = 0;  // (the controls its button pictures are of: wiiu_buttons::version)
+    std::shared_ptr<const TexImage> before;  // (their last ones': a picture made with them may still be drawn)
 #endif
 };
 std::vector<std::unique_ptr<FontPage>> font_pages;
+#if defined(__WIIU__)
+uint64_t font_id() {
+    static uint64_t id = ui_atlas::host_id + 2;
+    return ++id;
+}
+// (the pads' buttons follow the controls: looked at as a picture's sprites begin)
+void font_pages_follow() {
+    const uint32_t now = wiiu_buttons::version();
+    for (auto& f : font_pages) {
+        if (!f->atlas || f->buttons == now) continue;
+        auto image = std::make_shared<TexImage>(*f->atlas);
+        image->id = font_id();
+        ui_atlas::render_buttons(image->px, f->scale);
+        f->before = std::exchange(f->atlas, std::move(image));
+        f->buttons = now;
+    }
+}
+#endif
 const std::shared_ptr<const TexImage>* font_page(const std::shared_ptr<const TexImage>& source, int scale) {
     if (!source || source->w != 256 || source->h != 128 || !ui_atlas::enabled()) return nullptr;
 #if defined(__WIIU__)
@@ -534,11 +560,16 @@ const std::shared_ptr<const TexImage>* font_page(const std::shared_ptr<const Tex
     page->source = source;
 #if defined(__WIIU__)
     page->scale = scale;
+    page->buttons = wiiu_buttons::version();
 #endif
     if (mod_texture(source.get())) return nullptr; // explicit texture replacements win
     auto image = std::make_shared<TexImage>();
+#if defined(__WIIU__)
+    image->id = font_id();
+#else
     static uint64_t id = ui_atlas::host_id + 2;
     image->id = ++id;
+#endif
     image->w = 256 * scale;
     image->h = 128 * scale;
     image->px = ui_atlas::render_font(source->px, scale);
@@ -571,11 +602,27 @@ void option_tile(Key& k, std::vector<V>& verts, uint32_t note, float pixels) {
     k.tex.img = tex.get();
     k.tex.own = &tex;
 }
+#if defined(__WIIU__)
+// The GamePad's picture over the whole of the rectangle that names it (Help > Controls: ports/wiiu/game/wiiu_buttons.h)
+void gamepad_picture(Key& k, std::vector<V>& verts, float pixels) {
+    const auto& tex = wiiu_buttons::gamepad(static_cast<int>((verts[1].x - verts[0].x) * pixels));
+    for (int i = 0; i < 6; ++i) {
+        verts[i].s = i == 1 || i == 3 || i == 4 ? 1.0f : 0.0f;
+        verts[i].t = i == 2 || i == 4 || i == 5 ? 1.0f : 0.0f;
+        verts[i].q = 1;
+    }
+    k.tme = k.tcc = k.lin = 1;
+    k.tfx = 0;
+    k.tex.img = tex.get();
+    k.tex.own = &tex;
+}
+#endif
 
 // orig: (host)
 #if defined(__WIIU__)
 void build_frame(const MrpChainFrame& f, int win_w, int win_h, float FB_W, float FB_H, const DepthMap* depth, const Viewport& v, size_t from, size_t to, Built& out,
                  const mrp2d::BuildOptions& opt) {
+    font_pages_follow();
     out.verts.clear();
     out.items.clear();
     out.prims = out.drawn = 0;
@@ -894,6 +941,9 @@ void build(const MrpChainFrame& f, int win_w, int win_h, float FB_W, float FB_H,
             k.lin = 1;
         }
         if ((note & 0xffff0000) == ui_atlas::tag && ((note >> 8) & 255) < 23) option_tile(k, verts, note, v.h / FB_H);
+#if defined(__WIIU__)
+        if ((note & 0xffff0000) == ui_atlas::tag && ((note >> 8) & 255) == wiiu_buttons::kGamePad) gamepad_picture(k, verts, v.w / FB_W);
+#endif
         k.mip_lo = p.mip_lo;
         k.lcm = static_cast<int>(field(st.tex1, 0, 1));
         k.mxl = static_cast<int>(std::min(field(st.tex1, 2, 3), 3u));

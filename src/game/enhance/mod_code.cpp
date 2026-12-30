@@ -76,6 +76,10 @@
 #include <game/hero/inventory_state.h>
 #include <game/hero/hero_state.h>
 #include <game/camera/cameras_state.h>
+#include <game/ovl/player_parts.h>
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+#include <game/ovl/player_whole.h>
+#endif
 #if defined(__WIIU__)
 // (the Wii U: no dynamic libraries - each mod's plugin built into the game, its two entry points renamed per mod: the build's
 // table, mod_plugins_wiiu.cpp, ports/wiiu/game/CMakeLists.txt. lib_open's "library" is its entry, found by the mod's folder)
@@ -262,6 +266,11 @@ template <typename F>
 void with(Plugin& p, F&& f) {
     Plugin* prev = g_cur;
     g_cur = &p;
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    const PlayerWhole whole;  // (a plugin may read its player's context through api->ram, in a moby's update too: all of it in place, player_whole.h)
+#else
+    player_parts_need(~0u);  // (a plugin may read its player's context through api->ram, in a moby's update too: all of it in place, player_parts.h)
+#endif
     sound_state_flush();  // (a plugin may read the sound block through api->ram: its EE image made current first, sound_state.h)
     inventory_state_flush();  // (and the inventory: inventory_state.h)
     hero_state_flush();  // (and the hero's object: hero_state.h)
@@ -300,7 +309,11 @@ void api_sw(uint32_t a, uint32_t v) {
     const HeroEeWrite hw(a, 4);
     const CamerasEeWrite cw(a, 4);
     const MobysEeWrite mw(a, 4);
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    sw(player_hero_addr(a), v);
+#else
     sw(a, v);
+#endif
 }
 void api_sh(uint32_t a, uint32_t v) {
     if (!addr_ok(a, 2)) return say("a write", a);
@@ -309,7 +322,11 @@ void api_sh(uint32_t a, uint32_t v) {
     const HeroEeWrite hw(a, 2);
     const CamerasEeWrite cw(a, 2);
     const MobysEeWrite mw(a, 2);
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    sh(player_hero_addr(a), v);
+#else
     sh(a, v);
+#endif
 }
 void api_sb(uint32_t a, uint32_t v) {
     if (!addr_ok(a, 1)) return say("a write", a);
@@ -318,7 +335,11 @@ void api_sb(uint32_t a, uint32_t v) {
     const HeroEeWrite hw(a, 1);
     const CamerasEeWrite cw(a, 1);
     const MobysEeWrite mw(a, 1);
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    sb(player_hero_addr(a), v);
+#else
     sb(a, v);
+#endif
 }
 void api_swf(uint32_t a, float v) {
     if (!addr_ok(a, 4)) return say("a write", a);
@@ -327,16 +348,27 @@ void api_swf(uint32_t a, float v) {
     const HeroEeWrite hw(a, 4);
     const CamerasEeWrite cw(a, 4);
     const MobysEeWrite mw(a, 4);
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    swc1(player_hero_addr(a), v);
+#else
     swc1(a, v);
+#endif
 }
 
 // (ABI 20) the typed reads and writes (sdk/rac1_mod.h; rac-engine docs/modding.md, section 13): each the read or the write a
 // plugin made through api->ram and api_sw / api_sb / api_swf at that place, nothing more (the same journaled writes, in the
 // same order); a read the game's memory does not hold gives 0
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+uint32_t rd_w(uint32_t a) { return addr_ok(a, 4) ? lwu(player_hero_addr(a)) : 0; }
+uint32_t rd_h(uint32_t a) { return addr_ok(a, 2) ? static_cast<uint32_t>(lhu(player_hero_addr(a))) : 0; }
+uint32_t rd_b(uint32_t a) { return addr_ok(a, 1) ? static_cast<uint32_t>(lbu(player_hero_addr(a))) : 0; }
+float rd_f(uint32_t a) { return addr_ok(a, 4) ? lwc1(player_hero_addr(a)) : 0.0f; }
+#else
 uint32_t rd_w(uint32_t a) { return addr_ok(a, 4) ? lwu(a) : 0; }
 uint32_t rd_h(uint32_t a) { return addr_ok(a, 2) ? static_cast<uint32_t>(lhu(a)) : 0; }
 uint32_t rd_b(uint32_t a) { return addr_ok(a, 1) ? static_cast<uint32_t>(lbu(a)) : 0; }
 float rd_f(uint32_t a) { return addr_ok(a, 4) ? lwc1(a) : 0.0f; }
+#endif
 constexpr uint32_t ITEMS_OWNED = 0x0013d4c0, ITEMS_GOLD = 0x0013e520, HERO_STATE_W = 0x001413d4, HERO_ITEM_W = 0x00140408,
                    HEALTH_W = 0x001415f8, LANGUAGE_W = 0x0015ed88, LEVEL_W = 0x0015ed84;
 
@@ -667,8 +699,8 @@ void api_camera_position(float out[3]) {
 constexpr uint32_t PAD = 0x0013c940;
 bool g_pad_seen = false;
 uint32_t g_pad_held = 0, g_pad_pressed = 0;
-uint32_t api_pad_held() { return g_pad_seen ? g_pad_held : lwu(PAD + 0x1b0); }
-uint32_t api_pad_pressed() { return g_pad_seen ? g_pad_pressed : lwu(PAD + 0x1c4); }
+uint32_t api_pad_held() { player_parts_need(kPartPad); return g_pad_seen ? g_pad_held : lwu(PAD + 0x1b0); }
+uint32_t api_pad_pressed() { player_parts_need(kPartPad); return g_pad_seen ? g_pad_pressed : lwu(PAD + 0x1c4); }
 
 uint32_t api_random() {
     if (g_cur == nullptr) return 0;

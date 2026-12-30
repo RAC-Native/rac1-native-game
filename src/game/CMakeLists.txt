@@ -707,24 +707,34 @@ add_library(rac1_game STATIC
     ovl/moby_draw_fast.cpp
     ovl/moby_draw_hand.cpp
     ovl/moby_pass.cpp
+    ovl/moby_skin.cpp
+    ovl/moby_skin_pass.cpp
     ovl/moby_joints.cpp
     ovl/moby_shadows.cpp
+    ovl/moby_vu1.cpp
     ovl/moby_vu1_run.cpp
     ovl/world_vu1.cpp
-    ovl/world_cull_fast.cpp
+    ovl/world_vu1_tfrag.cpp
+    ovl/world_vu1_tie.cpp
+    ovl/world_vu1_shrub.cpp
+    ovl/world_passes.cpp
+    ovl/world_textures.cpp
+    ovl/hand_check.cpp
     ovl/world_cull_tfrag.cpp
     ovl/world_cull_tie.cpp
     ovl/world_cull_shrub.cpp
     ovl/world_chained.cpp
-    ovl/world_lighting_fast.cpp
     ovl/world_lighting_tfrag.cpp
-    ovl/moby_shadows_fast.cpp
+    ovl/world_instance_lighting.cpp
+    ovl/world_light_vu0.cpp
     ovl/moby_shadows_hand.cpp
     ovl/sky_fast.cpp
     ovl/sky_hand.cpp
     ovl/ovl_reloc.cpp
     ovl/region_core.cpp
     ovl/moby_vu0_reg.cpp
+    ovl/moby_vu0_skin.cpp
+    ovl/moby_vu0_shadow.cpp
     ovl/palette_blend.cpp
     ovl/particles_vu1.cpp
     ovl/shadows.cpp
@@ -812,59 +822,9 @@ add_library(rac1_game STATIC
 set_property(SOURCE ../ui/atlas.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_BINARY_DIR}")
 target_include_directories(rac1_game PUBLIC ${CMAKE_SOURCE_DIR}/src)
 set_source_files_properties(render/mrp_moby_renderer.cpp render/mrp_world_renderer.cpp PROPERTIES INCLUDE_DIRECTORIES ${CMAKE_BINARY_DIR}/generated_glsl)  # (model_light_glsl.inc: the engine's shader text, the top CMakeLists.txt)
-target_link_libraries(rac1_game PUBLIC rac1_runtime tinygltf_headers ${CMAKE_DL_LIBS} rac::look PRIVATE rac::skin rac::fur rac::control rac::safe_start rac::ui rac::water rac::mods)  # (rac::look: render/mrp_lighting.h, the light files, the materials and the GLSL) (rac::ui: enhance/menu_pointer.cpp) (rac::water: render/mrp_waves.cpp) (rac::skin: render/skins.cpp)  # (dlopen: the mods' plugins, enhance/mod_code.cpp)
+target_link_libraries(rac1_game PUBLIC rac1_runtime tinygltf_headers ${CMAKE_DL_LIBS} rac::look PRIVATE rac::math rac::anim rac::collision rac::moby rac::logic rac::skin rac::fur rac::control rac::safe_start rac::ui rac::water rac::mods)  # (rac::look: render/mrp_lighting.h, the light files, the materials and the GLSL) (rac::ui: enhance/menu_pointer.cpp) (rac::water: render/mrp_waves.cpp) (rac::skin: render/skins.cpp)  # (dlopen: the mods' plugins, enhance/mod_code.cpp)
 # the bridge guard (bridge/guard.h): in the runtime's library, beside ee_memory.cpp that calls it (so every program linking it has it)
 target_sources(rac1_runtime PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/bridge/guard.cpp)
-
-# ---- the generated sources ----
-# Part of the game's code is generated from the game's own MIPS and VU code, read from your disc image, by the
-# generators in tools/codegen/ (docs/architecture.md, "The generated code"). It is not in the repository: ./setup.sh
-# generates it into assets/generated/src/ (the same tree as src/), with generated_sources.cmake, the list of its files
-# and the fingerprint of the generators and inputs that made them.
-if(RAC1_NO_GENERATED)
-    message(STATUS "RAC1_NO_GENERATED: the game's generated sources are left out (no executable is linked)")
-    return()
-endif()
-set(RAC1_GENERATED_SRC "${CMAKE_SOURCE_DIR}/assets/generated/src" CACHE PATH "Where ./setup.sh generated the game's generated sources")
-set(_rac1_gen_list "${RAC1_GENERATED_SRC}/generated_sources.cmake")
-if(NOT EXISTS "${_rac1_gen_list}")
-    message(FATAL_ERROR "The game's generated sources are missing (${_rac1_gen_list}).\n"
-                        "Run ./setup.sh first: it generates them from your disc image, then builds the game.")
-endif()
-include("${_rac1_gen_list}")  # RAC1_GENERATED_SOURCES (paths under src/), RAC1_CODEGEN_FINGERPRINT
-set(_rac1_gen_files "")
-foreach(_f IN LISTS RAC1_GENERATED_SOURCES)
-    if(NOT EXISTS "${RAC1_GENERATED_SRC}/${_f}")
-        message(FATAL_ERROR "A generated source is missing: ${RAC1_GENERATED_SRC}/${_f}\n"
-                            "Run ./setup.sh again: it regenerates the code.")
-    endif()
-    list(APPEND _rac1_gen_files "${RAC1_GENERATED_SRC}/${_f}")
-endforeach()
-target_sources(rac1_game PRIVATE ${_rac1_gen_files})
-# The generated code without debug info: the same machine code (the objects' code is identical), about a third less time to
-# compile it, a far smaller link and binary and less memory per compile job (the setup's job count follows the free memory).
-# RAC1_GEN_DEBUG_INFO=ON keeps it, for stepping into the generated files in a debugger.
-option(RAC1_GEN_DEBUG_INFO "Compile the generated sources with debug info (the build type's -g)" OFF)
-if(NOT RAC1_GEN_DEBUG_INFO AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    set_source_files_properties(${_rac1_gen_files} PROPERTIES COMPILE_OPTIONS "-g0")
-endif()
-
-# The generated code must match the generators and their inputs: a `git pull` that changes them
-# reconfigures the build (CMAKE_CONFIGURE_DEPENDS), and this check then asks for ./setup.sh, which regenerates the code.
-find_package(Python3 COMPONENTS Interpreter REQUIRED)
-execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/setup.py" --code-inputs
-                OUTPUT_VARIABLE _rac1_gen_inputs RESULT_VARIABLE _rac1_r OUTPUT_STRIP_TRAILING_WHITESPACE)
-if(NOT _rac1_r EQUAL 0)
-    message(FATAL_ERROR "tools/setup.py --code-inputs failed")
-endif()
-string(REPLACE "\n" ";" _rac1_gen_inputs "${_rac1_gen_inputs}")
-list(POP_FRONT _rac1_gen_inputs _rac1_fingerprint)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_rac1_gen_list}" ${_rac1_gen_inputs})
-if(NOT _rac1_fingerprint STREQUAL RAC1_CODEGEN_FINGERPRINT)
-    message(FATAL_ERROR "The game's generated sources are out of date: the generators (tools/codegen/) or their "
-                        "inputs changed since they were generated.\n"
-                        "Run ./setup.sh again: it regenerates the code, then builds the game.")
-endif()
 if(TARGET rac1_native_world)  # (RAC1_NATIVE_WORLD_PC)
     target_link_libraries(rac1_game PRIVATE $<LINK_ONLY:rac1_native_world>)
 endif()

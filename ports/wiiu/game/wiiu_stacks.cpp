@@ -1,18 +1,19 @@
 // The threads' stacks on the Wii U: see wiiu_stacks.h.
 #include "wiiu_stacks.h"
 
+#include "wiiu_heap.h"
+
 #include <coreinit/core.h>
 #include <coreinit/kernel.h>
 #include <coreinit/memdefaultheap.h>
 #include <coreinit/thread.h>
 
-#if defined(RAC_PS2_EE_DIRECT) && RAC_PS2_EE_DIRECT
 #include <rac/platform/platform.h>
-#endif
 
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <mutex>
 
 // void wiiu_call_on_stack(void (*fn)(void*) /* r3 */, void* arg /* r4 */, void* top /* r5: 16-byte aligned */)
@@ -60,6 +61,7 @@ std::uint32_t addr(const void* p) { return static_cast<std::uint32_t>(reinterpre
 }  // namespace
 
 void wiiu_stack_watch(const char* name, void* low, std::uint32_t bytes) {
+    if (std::strcmp(name, "rac1 game thread") == 0) wiiu_heap_own(name);  // (runtime/ee/game_thread.cpp, about to begin it)
     if (!on() || low == nullptr) return;
     const std::uint32_t sp = addr(__builtin_frame_address(0));
     std::uint32_t* const from = reinterpret_cast<std::uint32_t*>((addr(low) + 3u) & ~3u);
@@ -84,25 +86,35 @@ void wiiu_stack_unwatch(const void* low) {
         }
 }
 
+// The game's own frames: the coroutine rac1::ee_thread_run (the engine's rac/ps2/ee_thread.cpp) makes for the PS2 program's main loop. The engine
+// asks for 64 MB, addresses alone where a page costs memory once it is touched; here it was 64 MB of the console's memory, a tenth of what
+// the game has, and Novalis' last movie found none left (2026-12-29). RAC1_WIIU_GAME_STACK_KB of it (2048), its lowest words marked and looked
+// at with the log's lines; how deep it goes: RAC1_WIIU_STACKS=1. (The other threads' code, the renderers', runs on their own.)
+constexpr std::uint32_t kEnd = 0xdeadbabeu;  // (as the system marks a stack's end)
+extern "C" bool __real__ZN3rac8platform16coroutine_createEj(std::uint32_t bytes);
+extern "C" bool __wrap__ZN3rac8platform16coroutine_createEj(std::uint32_t bytes) {
+    std::uintptr_t lo = 0, hi = 0;
+    if (rac::platform::coroutine_stack(lo, hi)) return true;
+    const char* const e = std::getenv("RAC1_WIIU_GAME_STACK_KB");
+    const std::uint32_t kb = e != nullptr ? static_cast<std::uint32_t>(std::clamp(std::atoi(e), 256, 65536)) : 2048u;
+    if (!__real__ZN3rac8platform16coroutine_createEj(std::min(bytes, kb * 1024u))) return false;
+    if (rac::platform::coroutine_stack(lo, hi)) {
+        for (std::uint32_t i = 0; i < 64; ++i) reinterpret_cast<std::uint32_t*>(lo)[i] = kEnd;
+        wiiu_stack_watch("the game's steps", reinterpret_cast<std::uint32_t*>(lo) + 64, static_cast<std::uint32_t>(hi - lo) - 256u);
+    }
+    return true;
+}
+
+void wiiu_game_stack_check() {
+    static bool said = false;
+    std::uintptr_t lo = 0, hi = 0;
+    if (said || !rac::platform::coroutine_stack(lo, hi)) return;
+    for (std::uint32_t i = 0; i < 64 && !said; ++i) said = reinterpret_cast<const volatile std::uint32_t*>(lo)[i] != kEnd;
+    if (said) std::printf("[stacks] THE GAME'S STEPS WENT PAST THE END OF THEIR STACK (%u KB): RAC1_WIIU_GAME_STACK_KB\n", static_cast<unsigned>((hi - lo) >> 10));
+}
+
 void wiiu_stacks_log() {
     if (!on()) return;
-#if defined(RAC_PS2_EE_DIRECT) && RAC_PS2_EE_DIRECT
-    static bool co = false;
-    if (!co) {  // (the game's own frames: the highest 8 MB of their stack)
-        std::uintptr_t lo = 0, hi = 0;
-        if (rac::platform::coroutine_stack(lo, hi)) {
-            co = true;  // (painted but for its top 1 MB, where it may be running)
-            std::uint32_t* p = reinterpret_cast<std::uint32_t*>(hi - (8u << 20));
-            for (volatile std::uint32_t* q = p; addr(const_cast<std::uint32_t*>(q)) < hi - (1u << 20); ++q) *q = kPaint;
-            std::lock_guard<std::mutex> lg(g_m);
-            for (Watch& w : g_watch)
-                if (w.low == nullptr) {
-                    w = {"the game's steps", p, (8u << 20) / 4u, 0u};
-                    break;
-                }
-        }
-    }
-#endif
     char line[400];
     int n = 0, k = 0;
     const std::uint32_t sp = addr(__builtin_frame_address(0));

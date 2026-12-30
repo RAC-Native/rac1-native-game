@@ -109,6 +109,8 @@ RAMHASH frame by frame against the PC. Slow, but it proves 1a-1f before touching
 - 1e: `ps2_fpu.h` on 32-bit PowerPC: `mtfsfi 7,5` (NI = 1, RN = toward zero), `NearestScope` through FPSCR RN; the
   job pool's `FloatEnv` carries the whole FPSCR.
 - 1f: `src/platform/coroutine_ppc.S` (r14-r31, f14-f31, CR, LR, FPSCR) and its frame in `ctx_switch.h`.
+- `ports/wiiu/mathtest/` (30/12/2026): the engine's maths, its own form and the console's (`over_engine/rac/math/`), compared on the console, with the
+  cycles of both.
 - `ports/wiiu/fputest/`: the float rules and the coroutine, the same hashes expected on the PC and the console
   (PC: add 99ea71e4 mul b8b53831 div 51f61c66 sqrt 09edfac3 denorm 7fb2bb3c vendor 3f8ccccb, coroutine same).
   On the console (2026-10-26): add, mul, div, sqrt, vendor and the coroutine match the PC exactly (newlib's `sqrtf`

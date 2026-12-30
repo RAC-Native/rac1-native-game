@@ -1,4 +1,5 @@
 // Ported overlay code: the hero's per-frame update root (0x2070d0) and its direct helpers.
+#include <game/ovl/player_parts.h>
 #include <game/ovl/frame_stages.h>
 #include <game/hero/hero.h>
 #include <game/hero/hero_state.h>
@@ -18,7 +19,11 @@
 namespace rac1 {
 
 namespace {
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+constexpr PlayerHero P{};
+#else
 constexpr uint32_t P = g::PLAYER;
+#endif
 constexpr uint32_t PAD = 0x0013c940;
 
 int32_t& i32_at(uint32_t a) { return *static_cast<int32_t*>(ee_ram_ptr(a)); }  // orig: (helper) EE word
@@ -43,6 +48,7 @@ int32_t ring32(int32_t i) { return i - ((i < 0 ? i + 31 : i) >> 5) * 32; }
 // ground, else +0xd0); lost below z 1.
 // orig: 0x002215c8
 void hero_timers_update() {
+    player_parts_need(kPartPad);
     if (on_l1_family() || on_rilgar()) return hero_timers_update_l1();
     if (hero_view().byte_20ad == 0) hero_tilt_update();
     hero_view().state_frames = hero_view().state_frames.as<uint32_t>() + 1;
@@ -151,6 +157,7 @@ void hero_timers_update() {
 // +0x90 and its transpose (+0x40), then the gait, the motion and the per-frame timers.
 // orig: 0x00211670
 void hero_tick() {
+    player_parts_need(kPartPad);
     const int32_t mode = sub_00233440();
     hero_view().move_mode = static_cast<uint32_t>(mode);
     const float tilt = sub_00211830();
@@ -326,7 +333,11 @@ void hero_equipment_spawn() {
             }
         }
         item_class_load(lwu(ITEMS + item * 0x4c + 0x10), -1);
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+        for (uint32_t b = P + 0x18f0, end = b + 0x210; b < end; b += 0xb0) {
+#else
         for (uint32_t b = 0x00140c40; b < 0x00140c40 + 0x210; b += 0xb0) {
+#endif
             mem_fill32(b, 0, 0xb0);
             sh(b + 0xa0, 0xffff);
         }
@@ -529,6 +540,7 @@ void hero_frame_update() {
 // frames), +0xd20 / +0x1014 / +0x1018.
 // orig: 0x00204c60
 void hero_init() {
+    player_parts_need(kPartPose);
     {
         const HeroEeWrite w(P, 0x2310);  // (the raw clear goes past the view: hero_state.h)
         mem_fill32(P, 0, 0x2310);

@@ -11,6 +11,7 @@
 #include <game/enhance/bug_fixes.h>
 
 #include <game/enhance/advanced.h>
+#include <game/enhance/voice_language.h>  // (pages_language)
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/sound_emitter.h>
@@ -41,7 +42,6 @@ constexpr OvConst<0x001b5a60u> CAMERA_PAGE{};
 constexpr OvConst<0x001b5ae8u> CAMERA_TITLE{};
 constexpr OvConst<0x001b5ba0u> CAMERA_SETTINGS{};
 constexpr OvConst<0x001b6678u> TALL_PAGE{};  // its slot 3 box: the Graphics page's settings box
-constexpr uint32_t LANGUAGE = 0x0015ed88u;   // the game's language
 
 // The texts (ids TEXT_FIRST + T_*): the page's own, then a name and a help per fix
 constexpr int32_t TEXT_FIRST = 0x7b00;
@@ -118,7 +118,7 @@ bool g_built = false;
 
 // orig: (none) — enhancement: the table of the text language now
 const char* const* texts() {
-    switch (lwu(LANGUAGE)) {
+    switch (pages_language()) {
         case 3: return TEXTS[1];
         case 4: return TEXTS[2];
         case 5: return TEXTS[3];

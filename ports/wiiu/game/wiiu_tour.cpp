@@ -1,12 +1,15 @@
 #include "wiiu_tour.h"
 
+#include <game/ovl/cutscene.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/ovl/veldin_mobys.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <vector>
 
 namespace rac1 {
@@ -53,11 +56,33 @@ void pick(Tour& t) {
     }
     std::printf("[tour] %zu crates, %zu stops of %llu frames from frame %llu\n", all.size(), t.places.size(), t.every, t.first);
 }
+
+// RAC1_WIIU_SCENES=<frame>:<s|h><n>[,<s|h><n>...]: from that frame the level's scene n (s) or the movie n of the scenes' table (h), each at
+// the first frame of play after the one before, as the game's own mobys ask for them (Novalis's Infobot: s3,h3,s4)
+void scenes_next(uint64_t frame) {
+    static const char* next = std::getenv("RAC1_WIIU_SCENES");
+    if (next == nullptr || *next == 0) return;
+    static const uint64_t first = [] {
+        const uint64_t f = std::strtoull(next, nullptr, 10);
+        next = std::strchr(next, ':');
+        if (next != nullptr) ++next;
+        return f;
+    }();
+    if (next == nullptr || *next == 0 || frame < first) return;
+    const char what = *next++;
+    char* end = nullptr;
+    const int n = static_cast<int>(std::strtol(next, &end, 10));
+    next = end != nullptr && *end == ',' ? end + 1 : nullptr;
+    std::printf("[tour] %s %d asked for at frame %llu\n", what == 's' ? "the scene" : "the movie", n, static_cast<unsigned long long>(frame));
+    if (what == 's') cutscene_start(n);
+    else movie_play(n);
+}
 }  // namespace
 }  // namespace rac1
 
 bool wiiu_tour_next(uint64_t frame, float at[4]) {
     using namespace rac1;
+    scenes_next(frame);
     static Tour t = [] {
         Tour r;
         const char* e = std::getenv("RAC1_WIIU_TOUR");

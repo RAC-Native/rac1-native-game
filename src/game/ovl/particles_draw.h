@@ -11,6 +11,14 @@ namespace rac1 {
 
 // orig: 0x00267c98
 void particles_draw();
+#if defined(__WIIU__)
+// (host) the cull of this frame's particles begun on the other cores, the view set (particles_draw.cpp, RAC1_WIIU_CULL_ASIDE); the draw takes it. Before
+// the frame's drawing is over: particles_cull_end, whether it was taken or not
+void particles_cull_ahead();
+void particles_cull_end();
+// a particle was given or taken back (alloc_particle, free_particle)
+extern uint32_t g_particle_turns;
+#endif
 
 #if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
 // orig: (host) the observer of the pass's list, once it is made and before its packets: `count` halfwords at `list`, the records drawn,

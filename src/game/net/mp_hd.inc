@@ -812,8 +812,13 @@ void browser_page() {
         paint.label({x + 19, 82, 108, 31}, txt(tabs[i]), active ? Ink::kFocus : Ink::kSystem, 1.f);
         if (active) paint.rect({x + 55, 110, 36, 1}, 0x806affff);
     }
+#if defined(__WIIU__)
+    paint.label({38, 82, 19, 31}, wiiu_buttons::names("L1"), Ink::kText, .77f);
+    paint.label({456, 82, 19, 31}, wiiu_buttons::names("R1"), Ink::kText, .77f);
+#else
     paint.label({38, 82, 19, 31}, "L1", Ink::kText, .77f);
     paint.label({456, 82, 19, 31}, "R1", Ink::kText, .77f);
+#endif
 
     if (auto game = b.current()) {
         paint.panel({30, 127, 452, 171});
@@ -898,7 +903,11 @@ void chat_box(Box b, bool compact) {
     paint.text({b.x + 13, b.y + 6, 110, 21}, txt(Txt::kHdChat), Ink::kSystem);
     if (!compact || hd.keys) {
         const char *controls = !hd.keys ? "L2 / R2" : hd.physical ? "PgUp / PgDn" : "R Stick";
+#if defined(__WIIU__)
+        paint.label({b.x + b.w - 151, b.y + 6, 138, 21}, wiiu_buttons::names(controls) + "  " + txt(Txt::kHdHistory), Ink::kMuted, .7f);
+#else
         paint.label({b.x + b.w - 151, b.y + 6, 138, 21}, std::string(controls) + "  " + txt(Txt::kHdHistory), Ink::kMuted, .7f);
+#endif
     }
     paint.rect({b.x + 12, b.y + 27, b.w - 24, 1}, 0x604f7769);
     float y = b.y + 31 + (n - int(lines.size())) * 16 + pane.slide(now_us()) * 10;
@@ -1012,7 +1021,11 @@ void room_page(bool pause) {
 #else
             paint.label({276, 306, 186, 24}, host ? code : connection, Ink::kFocus, .88f);
 #endif
+#if defined(__WIIU__)
+            paint.label({276, 332, 186, 23}, host ? wiiu_buttons::names("L1 / R1  ") + txt(Txt::kPlayers) : txt_level(lw(0x0015ed84)), Ink::kMuted, .83f);
+#else
             paint.label({276, 332, 186, 23}, host ? std::string("L1 / R1  ") + txt(Txt::kPlayers) : txt_level(lw(0x0015ed84)), Ink::kMuted, .83f);
+#endif
         } else
             paint.icon({351, 292, 36, 36}, 100, Ink::kSystem);
     } else {
@@ -1031,7 +1044,11 @@ void room_page(bool pause) {
         bool saving = host ? net_play_chat_archive_wanted() : !hd.room.archive_server.empty();
         auto value = saving && !hd.room.archive_server.empty() ? hd.room.archive_server : std::string(yes(saving));
         if (archive.rfind("off:", 0) == 0) value = txt(Txt::kHdOffline);
+#if defined(__WIIU__)
+        paint.text({45, 102, 418, 19}, wiiu_buttons::names(host && !players ? "R1  " : "") + txt(Txt::kHdArchive) + "  " + value, Ink::kMuted);
+#else
         paint.text({45, 102, 418, 19}, std::string(host && !players ? "R1  " : "") + txt(Txt::kHdArchive) + "  " + value, Ink::kMuted);
+#endif
         if (host && !players) paint.hit({45, 102, 418, 19}, 1000 + R1);
         people({}, false);
         chat_box({30, 226, 452, 147}, false);
@@ -1115,7 +1132,11 @@ void chat_line() {
 // The two tabs, at the right of the editor's and the panel's first line.
 void tabs(Box b, bool menu) {
     const float key = 40, w = (b.w - key) / 2;
+#if defined(__WIIU__)
+    paint.label({b.x, b.y, key - 4, b.h}, hd.physical ? "Tab" : wiiu_buttons::names("Select"), Ink::kText, .75f);
+#else
     paint.label({b.x, b.y, key - 4, b.h}, hd.physical ? "Tab" : "Select", Ink::kText, .75f);
+#endif
     for (int i = 0; i < 2; ++i) {
         Box t{b.x + key + w * i, b.y, w - 4, b.h};
         paint.label(t, txt(i ? Txt::kTabMultiplayer : Txt::kHdChat), menu == !!i ? Ink::kFocus : Ink::kMuted, .9f);
@@ -1152,7 +1173,11 @@ void keyboard_view() {
     paint.panel({34, y, 444, hd.physical ? 101.f : 307.f});
     constexpr Txt fields[] = {Txt::kKeysCode, Txt::kHdAddress, Txt::kYourName, Txt::kServer, Txt::kRelay, Txt::kHdRoomName, Txt::kHdChatOpen};
     paint.text({53, y + 8, 236, 23}, txt(hd.invalid ? Txt::kHdInvalid : fields[int(hd.edit)]), Ink::kSystem);
+#if defined(__WIIU__)
+    if (code) paint.label({300, y + 8, 160, 23}, wiiu_buttons::names(hd.physical ? "Tab  " : "Select  ") + txt(Txt::kHdSwitch), Ink::kFocus, .83f);
+#else
     if (code) paint.label({300, y + 8, 160, 23}, std::string(hd.physical ? "Tab  " : "Select  ") + txt(Txt::kHdSwitch), Ink::kFocus, .83f);
+#endif
 #if !defined(__WIIU__)  // (the console has the chat alone)
     if (chat) tabs({258, y + 8, 206, 22}, false);
 #endif
@@ -1172,11 +1197,19 @@ void keyboard_view() {
             ++j;
         }
         if (chat) {
+#if defined(__WIIU__)
+            paint.text({48, y + 219, 26, 23}, wiiu_buttons::names("R3"), Ink::kSystem);
+#else
             paint.text({48, y + 219, 26, 23}, "R3", Ink::kSystem);
+#endif
             for (int i = 0; i < 5; ++i)
                 button({75 + 78.f * i, y + 219, 75, 23}, 400 + i, phrase(i), hd.quick == i, .72f);
         }
+#if defined(__WIIU__)
+        paint.label({50, y + 246, 405, 21}, wiiu_buttons::names("L1 / R1  ") + txt(Txt::kHdLayer) + wiiu_buttons::names("       L2 / R2  ") + txt(Txt::kHdCaret), Ink::kSystem,
+#else
         paint.label({50, y + 246, 405, 21}, std::string("L1 / R1  ") + txt(Txt::kHdLayer) + "       L2 / R2  " + txt(Txt::kHdCaret), Ink::kSystem,
+#endif
                     .81f);
         hint(53, 126, 19, Square, Txt::kHdDelete);
         hint(189, 128, 18, Back, Txt::kBack);
@@ -1257,6 +1290,19 @@ void HdMenu::draw() {
     }
 }
 
+#if defined(__WIIU__)
+// page_pad's quiet steps: nothing of these pages on the screen, asked for or waiting for a button to be let go. The pad's buttons are noted
+// as a full step does, so that what is held when a page opens is not a press on it
+bool hd_quiet(const uint8_t *packet) {
+    if (surface.load() / 256 != int(Screen::None) || hd.screen != Screen::None || hd.keys || hd.kick >= 0 || hd.released || hd.select_ticks || hd.voting ||
+        clicked.load() != 0 || !g_banners.empty() || !paint.frame.prims.empty())
+        return false;
+    const int raw = (~packet[0] & 255) * 256 + (~packet[1] & 255);
+    hd.held_frames = hd.held == raw ? hd.held_frames + 1 : 0;
+    hd.held = raw;
+    return true;
+}
+#endif
 void hd_frame(unsigned long long frame, uint8_t *packet, int game_mode) {
     static bool active = false;
     // The Multiplayer pages, the chat and the toasts are these for everyone, whatever HD Menus (Daino, 22/12): that option is the pause menu's and the settings' style only

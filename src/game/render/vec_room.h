@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 #include <vector>
 
 namespace rac1 {
@@ -26,6 +27,23 @@ inline void vec_room_zeroed(std::vector<T>& v, size_t add) {
     (void)add;
 #endif
 }
+
+#if defined(__WIIU__)
+// ((2026-12-30) the Wii U) `v` made `n` elements long, the new ones as their memory is: for those that others write whole before anybody reads
+// them. resize() makes each its default first - the joints of a crowd, 300 KB and more a frame, for the cores that then pose them
+template <class T>
+inline void vec_resize_raw(std::vector<T>& v, size_t n) {
+    static_assert(std::is_trivially_copyable_v<T> && std::is_trivially_destructible_v<T>);
+    if (v.capacity() < n) v.reserve(std::max(v.capacity() * 2, n));
+    struct Ends : std::vector<T> {
+        static void set(std::vector<T>& of, size_t to) {
+            auto& in = of.*(&Ends::_M_impl);
+            in._M_finish = in._M_start + to;
+        }
+    };
+    Ends::set(v, n);
+}
+#endif
 
 }  // namespace rac1
 

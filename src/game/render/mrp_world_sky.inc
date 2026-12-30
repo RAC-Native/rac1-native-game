@@ -47,6 +47,8 @@ namespace rac1 {
 // joined first: its VU1 programs and the capture's never run at once), when the GX2 backend draws the sky (mrp_world_gx2_sky_ready) and
 // `walk` (the frame's own chain, no fade). orig_main.cpp's walk branch, right before the chain's reading starts
 void mrp_world_wiiu_sky_capture(bool walk);
+// orig: (host) before it: this picture is made of the same step as the one before (its sky's state is noted by a step's drawing alone)
+void mrp_world_wiiu_sky_again();
 // orig: (host) the game's sky pass run (overlay_entry.cpp sky_wanted): not while the GX2 world is up and the sky is off (ports/wiiu/game
 // mrp_world_gx2.cpp: its work - ~7 ms a frame on the console - is the sky's chain alone, which nothing reads then; the pass also updates
 // a little state the moby pass reads, so the game's frames then differ from the PC's by that much). Without the picture (the console's

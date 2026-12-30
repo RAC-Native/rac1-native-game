@@ -1,5 +1,6 @@
 // Ported overlay code: the screen-space effects (see screen_effects.h).
 #include <game/hero/hero.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/screen_effects.h>
 
 #include <game/ovl/ovl_reloc.h>
@@ -17,6 +18,7 @@ uint64_t sx64(int32_t v) { return static_cast<uint64_t>(static_cast<int64_t>(v))
 
 // orig: 0x001f6c38
 void screen_project(uint32_t out, uint32_t in) {
+    player_parts_need(kPartView);
     Mat4 t;
     mat4_identity(t);
     t.r[3].x = fpu_mul(-camera_view().position.x, 1024.0f);
@@ -128,6 +130,7 @@ void screen_effect_draw(uint32_t e, float x, float y) {
 
 // orig: 0x001ee040
 void screen_effects_draw() {
+    player_parts_need(kPartCameraWords);
     constexpr OvConst<0x00169040u> L{};
     if (hero_view().state == 0x72) sw(L + 0xc0, 0);
     if (lw(L + 0xc0) == 0) return;

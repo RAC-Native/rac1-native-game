@@ -11,6 +11,7 @@
 //   the ammo 0x13d428[item], the ammo bought 0x13dd70[item], the bolts 0x15ed98;
 //   0x161e18 / 0x161e10: the screens busy (an opening, the quantity box): the list does not move; 0x161e30 the pad's
 //     buttons of the frame before (a press counts once: vendor::pad_before()); 0x161e38 the cursor moved (the hologram made again).
+#include <game/ovl/player_parts.h>
 #include <game/hero/inventory.h>
 #include <game/enhance/vendor_buy_all.h>
 
@@ -18,6 +19,7 @@
 
 #include <game/lib/libc.h>
 
+#include <game/enhance/voice_language.h>  // (pages_language)
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/vendor_tr.h>
@@ -69,7 +71,7 @@ bool g_tile = false;        // the strip's next sprite is the entry's tile
 
 // orig: (none) — enhancement: the entry's texts in the game's language
 const Texts& texts() {
-    const uint32_t lang = lwu(0x0015ed88);
+    const uint32_t lang = pages_language();
     return TEXTS[lang < 6 ? lang : 0];
 }
 
@@ -218,6 +220,7 @@ void vendor_buy_all_list_built() {
 
 // orig: (none) — enhancement (vendor_buy_all.h)
 void vendor_buy_all_input() {
+    player_parts_need(kPartAmmoCounts);
     static uint32_t frames = 0;  // (the Vendor's frames, for the trace: the game's frame counters stand still there)
     if (const int t = trace_every(); t > 0 && lw(MODE) == 5 && frames++ % static_cast<uint32_t>(t) == 0) {
         std::printf("[vendor] state %d step %d busy %d/%d scroll %d cursor %d count %d pda %d bolts %d price %d |", lw(LIST), lw(LIST + 0x5c),

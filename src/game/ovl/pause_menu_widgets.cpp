@@ -2,6 +2,10 @@
 // text), the picture
 // panel (an image read from the disc into one of the menu's buffers, unpacked and drawn),
 // the menu's buffers (0x1ba1b8) and the image upload.
+#if defined(__WIIU__)
+#include <game/enhance/controls.h>
+#include <ui/atlas.h>
+#endif
 #include <game/hero/inventory.h>
 #include <game/enhance/advanced.h>
 #include <host/level_slots.h>
@@ -682,6 +686,13 @@ int32_t menu_picture_draw(uint32_t w) {
         if (lh(e + 4) == 0 && inventory_view().owned[static_cast<uint32_t>(lh(e + 6))] == 0) return 1;
         if (lh(e + 4) == 1 && lbu(static_cast<uint32_t>(lh(e + 6)) + 0x0013d388) == 0) return 1;
     }
+#if defined(__WIIU__)
+    // (enhancement: the Help menu's second picture, Controls', is the PS2's pad)
+    if (ui_atlas::enabled() && w == OV(0x001b3a20u) && lw(w + (st < 4 ? 0x50 : 0x54)) == 1) {
+        controls_gamepad_draw(w, lw(w + 0x20) * 94 / 100, -1);
+        return 2;  // (a unit a pixel of the box)
+    }
+#endif
     texture_block_begin(0);
     const uint32_t img = lw(w + 0x44) < 4 ? lwu(w + 0x48) : lwu(w + 0x4c);
     const uint64_t t = image_upload(img);

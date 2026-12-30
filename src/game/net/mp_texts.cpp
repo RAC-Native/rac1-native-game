@@ -1,8 +1,16 @@
 // src/game/net/mp_texts.cpp - see mp_texts.h.
 #include "mp_texts.h"
+#if defined(__WIIU__)
+#include <ports/wiiu/game/wiiu_buttons.h>
+#endif
 #include "net_lobby.h"  // (BuildInfo: the host's version and disc in a refusal)
 
 #include <game/enhance/voice_language.h>
+#if defined(__WIIU__)
+#include <array>
+#include <iterator>
+#include <string>
+#endif
 #include <cstdlib>
 #include <cstring>
 
@@ -46,6 +54,18 @@ int txt_language() {
 const char* txt(Txt id) {
     const int i = static_cast<int>(id);
     if (i < 0 || i >= static_cast<int>(Txt::kCount)) return "";
+#if defined(__WIIU__)
+    // (the few that name a button: its picture in its name's place, ports/wiiu/game/wiiu_buttons.h)
+    static constexpr Txt kNamed[] = {Txt::kSelectClose, Txt::kVendorKeys, Txt::kLobbyPress, Txt::kKeysPad, Txt::kKeysName, Txt::kKeysField, Txt::kCodeSquare, Txt::kChatArchiveOffer, Txt::kChatArchiveOn};
+    static const auto kShown = [] {
+        std::array<std::array<std::string, kLanguages>, std::size(kNamed)> t;
+        for (size_t n = 0; n < std::size(kNamed); ++n)
+            for (int l = 0; l < kLanguages; ++l) t[n][l] = wiiu_buttons::names(kTable[static_cast<int>(kNamed[n])][l]);
+        return t;
+    }();
+    for (size_t n = 0; n < std::size(kNamed); ++n)
+        if (kNamed[n] == id) return kShown[n][txt_language()].c_str();
+#endif
     return kTable[i][txt_language()];
 }
 

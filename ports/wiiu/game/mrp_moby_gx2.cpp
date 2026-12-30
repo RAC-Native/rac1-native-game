@@ -38,6 +38,7 @@
 #include <game/render/render_view.h>
 #include <runtime/gs/gs_emu.h>
 
+#include <coreinit/atomic.h>
 #include <coreinit/cache.h>
 #include <coreinit/memdefaultheap.h>
 #include <gx2/clear.h>
@@ -416,28 +417,30 @@ __attribute__((noinline)) void ctx_q2_fill(const mrpm::CtxQ2* q, const mrpm::Ctx
     }
 }
 
-// ((2026-12-27) RAC1_WIIU_POSE_HERE) the ring the poses' blocks are made in, the game's thread's alone, a scene after another. A scene is drawn by
+// ((2026-12-27) RAC1_WIIU_POSE_HERE) the ring the poses' blocks are made in, by the game's thread and those that share its poses, a scene after another. A scene is drawn by
 // the host frame after its own and read by the GPU up to two frames later; none has more than a fifth of the ring: it comes round to a block
-// four scenes later at the soonest
-constexpr uint32_t kPoseRing = 6u << 20, kPoseScene = kPoseRing / 5;
+// four scenes later at the soonest. (A scene's part 2.4 MB: the second Veldin's first place wants 1.7, and found no room for a third of its
+// mobys in the 1.2 it had)
+constexpr uint32_t kPoseRing = 12u << 20, kPoseScene = kPoseRing / 5;
 uint8_t* g_pose_ring = nullptr;
-uint32_t g_pose_off = 0, g_pose_cur = 0;
+// (in the GPU's steps of 256 bytes: the place the next block goes to in the high half, what this scene has had in the low one)
+volatile uint32_t g_pose_at = 0;
+static_assert(kPoseRing / GX2_UNIFORM_BLOCK_ALIGNMENT <= 0xffffu);
 uint64_t g_pose_full = 0, g_pose_cmp = 0, g_pose_diff = 0;
 uint32_t g_ctx_here = 0;  // (the matrices drawn so, of g_ctx_mat_n)
 uint32_t pose_rows(const mrpm::CtxMesh& M) { return (std::max(M.rows() * kCtxRowBytes, ((M.mats + 1u) & ~1u) * 3u * kCtxRowBytes) + 31u) & ~31u; }  // (bytes, the joints after them)
 uint8_t* pose_room(uint32_t bytes) {  // (null: this scene has had its part)
-    const uint32_t room = (bytes + GX2_UNIFORM_BLOCK_ALIGNMENT - 1u) & ~(GX2_UNIFORM_BLOCK_ALIGNMENT - 1u);
-    const bool round = g_pose_off + room > kPoseRing;
-    const uint32_t skip = round ? kPoseRing - g_pose_off : 0u;  // (what is left before the ring's end: none, when a block ended there)
-    if (g_pose_ring == nullptr || g_pose_cur + skip + room > kPoseScene) {
-        ++g_pose_full;
-        return nullptr;
+    constexpr uint32_t kStep = GX2_UNIFORM_BLOCK_ALIGNMENT, kRing = kPoseRing / kStep, kScene = kPoseScene / kStep;
+    const uint32_t room = (bytes + kStep - 1u) / kStep;
+    while (g_pose_ring != nullptr) {
+        const uint32_t was = g_pose_at, off = was >> 16, had = was & 0xffffu;
+        const bool round = off + room > kRing;
+        const uint32_t skip = round ? kRing - off : 0u, at = round ? 0u : off;  // (what is left before the ring's end: none, when a block ended there)
+        if (had + skip + room > kScene) break;
+        if (OSCompareAndSwapAtomic(&g_pose_at, was, (at + room) << 16 | (had + skip + room))) return g_pose_ring + at * kStep;
     }
-    if (round) g_pose_off = 0;
-    g_pose_cur += skip + room;
-    uint8_t* const p = g_pose_ring + g_pose_off;
-    g_pose_off += room;
-    return p;
+    ++g_pose_full;
+    return nullptr;
 }
 // out of the cache line by line; that they are in memory is waited for once, at the scene's end
 inline void pose_out(const void* p, uint32_t bytes) {
@@ -452,14 +455,14 @@ void words_turn(float* p, uint32_t bytes) {
 // orig: (host) see mrp_moby_backend.inc
 bool mrpm::pose_ready() { return g_pose_ring != nullptr && g_ctx_ok; }
 uint64_t mrpm::pose_without_room() { return g_pose_full; }
-void mrpm::pose_frame() { g_pose_cur = 0; }
+void mrpm::pose_frame() { g_pose_at = g_pose_at & 0xffff0000u; }
 void mrpm::pose_frame_end() {
-    if (g_pose_cur != 0) __asm__ volatile("sync" : : : "memory");
+    if ((g_pose_at & 0xffffu) != 0) __asm__ volatile("sync" : : : "memory");
 }
-const float* mrpm::pose_make(const CtxMesh& mesh, const CtxMat* mats, const CtxQ2* q2s, const uint8_t* order, const MrpMat4* joints, uint32_t count, const float* w, float proj) {
+uint32_t mrpm::pose_bytes(const CtxMesh& mesh) { return pose_rows(mesh) + ((mesh.rests + 1u) & ~1u) * 3u * kCtxRowBytes; }
+float* mrpm::pose_place(const CtxMesh& mesh) { return reinterpret_cast<float*>(pose_room(pose_rows(mesh) + ((mesh.rests + 1u) & ~1u) * 3u * kCtxRowBytes)); }
+void mrpm::pose_fill(const CtxMesh& mesh, const CtxMat* mats, const CtxQ2* q2s, const uint8_t* order, const MrpMat4* joints, uint32_t count, const float* w, float proj, float* p) {
     const uint32_t rows = pose_rows(mesh), bytes = rows + ((mesh.rests + 1u) & ~1u) * 3u * kCtxRowBytes;
-    float* const p = reinterpret_cast<float*>(pose_room(bytes));
-    if (p == nullptr) return nullptr;
     {
         const GpuFloats rules;
         ctx_mats_fill(mats, mesh, joints, count, p, true, order);
@@ -472,7 +475,6 @@ const float* mrpm::pose_make(const CtxMesh& mesh, const CtxMat* mats, const CtxQ
     }
     if (!g_ctx_be) words_turn(p, bytes);
     pose_out(p, bytes);
-    return p;
 }
 const void* mrpm::pose_block(const CtxBlock& c) {
     static_assert(sizeof(CtxBlock) % 32 == 0);
@@ -1810,8 +1812,10 @@ void mrp_moby_gx2_draw(const GX2ColorBuffer* cb, GX2DepthBuffer* db, const gs::V
                           static_cast<uint32_t>(std::clamp(vp.h, 1, win_h - y0)));
         } else if (g_target != nullptr) {
             GX2SetScissor(0, static_cast<uint32_t>(g_target->y0), static_cast<uint32_t>(win_w), static_cast<uint32_t>(g_target->y1 - g_target->y0));
-        } else {
-            GX2SetScissor(0, 0, static_cast<uint32_t>(win_w), static_cast<uint32_t>(win_h));
+        } else {  // (the picture's own frame: narrower than the screen in 4:3, and the guard band lets a triangle past its sides)
+            const int x0 = std::clamp(vp.x, 0, win_w - 1), y0 = std::clamp(win_h - vp.y - vp.h, 0, win_h - 1);
+            GX2SetScissor(static_cast<uint32_t>(x0), static_cast<uint32_t>(y0), static_cast<uint32_t>(std::clamp(vp.w, 1, win_w - x0)),
+                          static_cast<uint32_t>(std::clamp(vp.h, 1, win_h - y0)));
         }
     };
     set_scissor(vp.cut_3d);

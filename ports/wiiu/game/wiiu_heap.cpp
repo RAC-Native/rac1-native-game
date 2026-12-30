@@ -21,6 +21,8 @@
 #include <coreinit/debug.h>
 #include <coreinit/memexpheap.h>
 #include <coreinit/memory.h>
+#include <coreinit/thread.h>
+#include <coreinit/time.h>
 
 #include <malloc.h>
 #include <reent.h>
@@ -38,7 +40,6 @@
 extern "C" {
 void* __real__malloc_r(struct _reent*, std::size_t);
 void __real__free_r(struct _reent*, void*);
-void* __real__realloc_r(struct _reent*, void*, std::size_t);
 void* __real__memalign_r(struct _reent*, std::size_t, std::size_t);
 std::size_t __real__malloc_usable_size_r(struct _reent*, void*);
 struct mallinfo __real__mallinfo_r(struct _reent*);
@@ -87,6 +88,25 @@ void set_len(u32 page, u32 was, u32 pages) {
     }
     g_len[i] = static_cast<std::uint16_t>(0x8000u | pages >> 15);
     g_len[i + 1] = static_cast<std::uint16_t>(pages & 0x7fffu);
+}
+
+// The small blocks in use, by their headers, kept as they come and go: mallinfo finds it by a walk through all the free ones, with the lock
+// held. On Kerwan that is 6 to 9 ms with the interrupts off, on the core that asks and on any that wants a block meanwhile: the sound
+// missed two or three of its 3 ms frames each time, every other second (found 2026-12-30), and the picture was late
+u32 g_small = 0;  // (under the lock)
+inline u32 chunk_of(const void* p) { return static_cast<const u32*>(p)[-1] & ~7u; }
+void* small_malloc(struct _reent* r, size_t n) {
+    __malloc_lock(r);
+    void* const p = __real__malloc_r(r, n);
+    if (p != nullptr) g_small += chunk_of(p);
+    __malloc_unlock(r);
+    return p;
+}
+void small_free(struct _reent* r, void* p) {
+    __malloc_lock(r);
+    g_small -= chunk_of(p);
+    __real__free_r(r, p);
+    __malloc_unlock(r);
 }
 
 // (under the lock)
@@ -301,6 +321,77 @@ void big_free(struct _reent* r, void* p) {
     if (pages == 0) std::fprintf(stderr, "[heap] free(%p): no block starts there\n", p);
 }
 
+// ---- the game's thread's own small blocks -------------------------------------------------------------------------------
+// A step asks for a few hundred small blocks and gives them back before it ends (vectors, the network's queues). Each of the two takes
+// malloc's lock, a spin lock with the interrupts off, and looks through its bins: 0.5 ms a step with two players. A block of 8 KB at most
+// that this thread frees waits in the list of its size instead, and the next one asked for of that size is it. Only this thread touches the
+// lists, so there is no lock; for newlib the block stays in use. (RAC1_WIIU_HEAP_OWN=0: none)
+// wut's malloc wants 64 bytes or more at the start of a line of the caches and asks memalign for them, which takes the lock three times and
+// cuts the block from a larger one: those have lists of their own (a block that starts a line; of its size, or 8 bytes more, as memalign
+// leaves it when what is over makes no block)
+constexpr u32 kOwnTop = 8200;          // the largest kept: newlib's size of it, with the word before it
+constexpr u32 kOwnBytes = 256u << 10;  // the bytes kept at most
+constexpr u32 kLine = 64;
+OSThread* g_own_thread = nullptr;
+const char* volatile g_own_name = nullptr;  // (its name, from when it is made to its own first block)
+void *g_own[kOwnTop / 8 + 1], *g_own_line[kOwnTop / 8 + 2];  // (by size / 8; own_take_line looks one past the last; the next one's address in a block's first word)
+u32 g_own_bytes = 0, g_own_hits = 0, g_own_asked = 0;
+__attribute__((noinline)) bool own_find() {
+    OSThread* const t = OSGetCurrentThread();
+    const char *const name = OSGetThreadName(t), *const want = g_own_name;
+    if (name == nullptr || want == nullptr || std::strcmp(name, want) != 0) return false;
+    g_own_thread = t;
+    g_own_name = nullptr;
+    return true;
+}
+inline bool own_thread() { return g_own_thread != nullptr ? g_own_thread == OSGetCurrentThread() : g_own_name != nullptr && own_find(); }
+inline u32 own_size(size_t n) { return n <= 12 ? 16 : (static_cast<u32>(n) + 11) & ~7u; }  // (newlib's request2size)
+inline void* own_from(void*& list, u32 size) {
+    void* const p = list;
+    if (p != nullptr) {
+        list = *static_cast<void**>(p);
+        g_own_bytes -= size;
+        ++g_own_hits;
+    }
+    return p;
+}
+inline void* own_take(size_t n) {
+    const u32 size = own_size(n);
+    ++g_own_asked;
+    return own_from(g_own[size / 8], size);
+}
+inline void* own_take_line(size_t n) {
+    const u32 size = own_size(n);
+    ++g_own_asked;
+    void* const p = own_from(g_own_line[size / 8], size);
+    return p != nullptr ? p : own_from(g_own_line[size / 8 + 1], size + 8);
+}
+// Too much kept: 16 KB given back, from the lists in turn, so that what nobody asks for any more does not fill them for good
+u32 g_own_hand = 0;
+__attribute__((noinline)) void own_room(struct _reent* r) {
+    constexpr u32 kLists = kOwnTop / 8 + 1;
+    for (u32 i = 0; i < 2 * kLists && g_own_bytes > kOwnBytes - (16u << 10); ++i) {
+        g_own_hand = g_own_hand + 1 < 2 * kLists ? g_own_hand + 1 : 0;
+        void*& list = g_own_hand < kLists ? g_own[g_own_hand] : g_own_line[g_own_hand - kLists];
+        while (list != nullptr && g_own_bytes > kOwnBytes - (16u << 10)) {
+            void* const p = list;
+            list = *static_cast<void**>(p);
+            g_own_bytes -= static_cast<const u32*>(p)[-1] & ~7u;
+            small_free(r, p);
+        }
+    }
+}
+inline bool own_keep(struct _reent* r, void* p) {
+    const u32 size = static_cast<const u32*>(p)[-1] & ~7u;
+    if (size > kOwnTop) return false;
+    if (g_own_bytes + size > kOwnBytes) own_room(r);
+    void*& list = size > kLine && (reinterpret_cast<u32>(p) & (kLine - 1)) == 0 ? g_own_line[size / 8] : g_own[size / 8];
+    *static_cast<void**>(p) = list;
+    list = p;
+    g_own_bytes += size;
+    return true;
+}
+
 const bool g_log = std::getenv("RAC1_WIIU_HEAP_LOG") != nullptr && std::atoi(std::getenv("RAC1_WIIU_HEAP_LOG")) != 0;
 [[maybe_unused]] const bool g_set = [] {  // (the settings are there before the static constructors: wiiu_main.cpp's __wrap___init)
     if (const char* e = std::getenv("RAC1_WIIU_BIG_KB"); e != nullptr && *e != 0) {
@@ -339,12 +430,14 @@ void* __wrap_sbrk(std::ptrdiff_t by) {
 }
 
 void* __wrap__malloc_r(struct _reent* r, size_t n) {
+    if (n <= kOwnTop - 8 && own_thread())
+        if (void* const p = own_take(n)) return p;
     const bool big = n >= g_big_min && !plain(r);
     if (big)
         if (void* p = big_alloc(r, n, 8)) return p;
     if (g_check != 0 && !plain(r)) {
         __malloc_lock(r);
-        void* const q = __real__malloc_r(r, n + kTail);
+        void* const q = small_malloc(r, n + kTail);
         if (q != nullptr) {
             if (g_check == 2) std::memset(q, 0xcd, n);
             tail_put(q, static_cast<u32>(__real__malloc_usable_size_r(r, q)), static_cast<u32>(n));
@@ -352,7 +445,7 @@ void* __wrap__malloc_r(struct _reent* r, size_t n) {
         __malloc_unlock(r);
         return q != nullptr || big ? q : big_alloc(r, n, 8);
     }
-    void* p = __real__malloc_r(r, n);  // (a large one: a chunk between the small blocks, if one is as large)
+    void* p = small_malloc(r, n);  // (a large one: a chunk between the small blocks, if one is as large)
     return p != nullptr || big || plain(r) ? p : big_alloc(r, n, 8);
 }
 
@@ -362,6 +455,7 @@ void __wrap__free_r(struct _reent* r, void* p) {
         big_free(r, p);
         return;
     }
+    if (own_thread() && own_keep(r, p)) return;
     if (g_check != 0 && !plain(r)) {
         __malloc_lock(r);
         const u32 usable = static_cast<u32>(__real__malloc_usable_size_r(r, p));
@@ -369,12 +463,12 @@ void __wrap__free_r(struct _reent* r, void* p) {
             if (tail_look(p, usable, "freed")) std::memset(p, 0xdd, usable);
             else tell_callers_now("freed by");
         }
-        __real__free_r(r, p);
+        small_free(r, p);
         __malloc_unlock(r);
         tell_out(r);
         return;
     }
-    __real__free_r(r, p);
+    small_free(r, p);
 }
 
 // (newlib's own looks at the header before the block, which a large one has not; and it does not clear what comes fresh from the break)
@@ -390,6 +484,8 @@ void* __wrap__calloc_r(struct _reent* r, size_t n, size_t size) {
 
 void* __wrap__memalign_r(struct _reent* r, size_t align, size_t n) {
     if (align <= 8) return __wrap__malloc_r(r, n);
+    if (align == kLine && n >= kLine && n <= kOwnTop - 8 && own_thread())
+        if (void* const p = own_take_line(n)) return p;
     const bool big = n >= g_big_min || (g_big_min != 0xffffffffu && align + n + 64 >= g_big_min);  // (newlib's asks malloc for that much)
     if (big)
         if (void* p = big_alloc(r, n, align)) return p;
@@ -422,14 +518,13 @@ void* __wrap__realloc_r(struct _reent* r, void* p, size_t n) {
         __wrap__free_r(r, p);
         return q;
     }
-    if (!is_big(p)) {
-        if (n < g_big_min)
-            if (void* q = __real__realloc_r(r, p, n); q != nullptr || n == 0) return q;
+    if (!is_big(p)) {  // (kept if it is large enough and half used, else moved: newlib's grows it in place and cuts it, which g_small would not see)
         const size_t have = __real__malloc_usable_size_r(r, p);
-        void* q = __wrap__malloc_r(r, n);
-        if (q == nullptr) return nullptr;
-        std::memcpy(q, p, have < n ? have : n);
-        __real__free_r(r, p);
+        if (n != 0 && n <= have && (have <= kLine || n >= have / 2)) return p;
+        void* q = n != 0 ? __wrap__malloc_r(r, n) : nullptr;
+        if (q == nullptr && n != 0) return nullptr;
+        if (q != nullptr) std::memcpy(q, p, have < n ? have : n);
+        __wrap__free_r(r, p);
         return q;
     }
     if (n > 0x40000000u) {
@@ -458,20 +553,28 @@ void* __wrap__realloc_r(struct _reent* r, void* p, size_t n) {
 }
 
 struct mallinfo __wrap__mallinfo_r(struct _reent* r) {  // (fordblks: the small blocks' part alone; the rest is __wrap_sbrk's)
-    struct mallinfo mi = __real__mallinfo_r(r);
-    mi.uordblks += g_used * kPage;
-    mi.arena += g_used * kPage;
+    struct mallinfo mi {};
+    __malloc_lock(r);
+    heap_start(r);
+    mi.arena = g_brk - g_heap + g_used * kPage;
+    mi.uordblks = g_small + g_used * kPage;
+    mi.fordblks = g_brk - g_heap - g_small;
+    __malloc_unlock(r);
     return mi;
 }
 }  // extern "C"
 
+void wiiu_heap_own(const char* name) {
+    static const bool on = std::getenv("RAC1_WIIU_HEAP_OWN") == nullptr || std::atoi(std::getenv("RAC1_WIIU_HEAP_OWN")) != 0;
+    if (on && g_check == 0) g_own_name = name;
+}
+
 WiiuHeap wiiu_heap() {
     WiiuHeap h{};
-    const struct mallinfo mi = __real__mallinfo_r(_REENT);
     __malloc_lock(_REENT);
     heap_start(_REENT);
-    h.small_used = static_cast<u32>(mi.uordblks);
-    h.small_free = static_cast<u32>(mi.fordblks);
+    h.small_used = g_small;
+    h.small_free = g_brk - g_heap - g_small;
     h.small_end = g_brk;
     h.big_used = g_used * kPage;
     h.big_blocks = g_blocks;
@@ -483,10 +586,21 @@ WiiuHeap wiiu_heap() {
     return h;
 }
 
+void wiiu_heap_verify() {
+    const OSTime t0 = OSGetSystemTime();
+    __malloc_lock(_REENT);
+    const struct mallinfo mi = __real__mallinfo_r(_REENT);
+    const u32 used = g_small, free = g_brk - g_heap - g_small;
+    __malloc_unlock(_REENT);
+    const double ms = static_cast<double>(OSTicksToMicroseconds(OSGetSystemTime() - t0)) / 1000.0;
+    std::printf("[heap] the small blocks: %u bytes in use and %u free by the count, %u and %u by malloc's walk (%u pieces, %.2f ms)\n", used, free, static_cast<u32>(mi.uordblks),
+                static_cast<u32>(mi.fordblks), static_cast<u32>(mi.ordblks), ms);
+}
+
 void wiiu_heap_line(char* out, std::uint32_t size) {
     const WiiuHeap h = wiiu_heap();
-    std::snprintf(out, size, "small blocks %u KB, %u KB free between them; %u large blocks %u KB (%u at most), %u KB free between them, the largest piece %u KB; %u KB between the two",
-                  h.small_used >> 10, h.small_free >> 10, h.big_blocks, h.big_used >> 10, h.big_most >> 10, h.big_free >> 10, h.big_largest >> 10, h.gap >> 10);
+    std::snprintf(out, size, "small blocks %u KB, %u KB free between them; %u large blocks %u KB (%u at most), %u KB free between them, the largest piece %u KB; %u KB between the two; the game's thread: %u small blocks asked for, %u of its own (%u KB kept)",
+                  h.small_used >> 10, h.small_free >> 10, h.big_blocks, h.big_used >> 10, h.big_most >> 10, h.big_free >> 10, h.big_largest >> 10, h.gap >> 10, g_own_asked, g_own_hits, g_own_bytes >> 10);
 }
 
 bool wiiu_heap_leaves(std::uint32_t from, std::uint32_t to) {
@@ -540,9 +654,85 @@ void wiiu_heap_log() {
         }
 }
 
+// (see the header) every block in use by who asked for it: the tails' six return addresses, the most bytes first
+void wiiu_heap_who(const char* where) {
+    if (g_check == 0) return;
+    struct Who {
+        u32 a[6], bytes, n;
+    };
+    constexpr u32 kWho = 8192;
+    static Who* const w = static_cast<Who*>(std::malloc(kWho * (sizeof(Who) + sizeof(u32))));  // (testing alone: made at the first list)
+    if (w == nullptr) return;
+    u32* const top_of = reinterpret_cast<u32*>(w + kWho);
+    std::memset(w, 0, kWho * sizeof(Who));
+    u32 kinds = 0, lost = 0, old_n = 0, old_bytes = 0, small_n = 0, small_bytes = 0, large_n = 0, large_bytes = 0;
+    const auto add = [&](const u32* a, u32 bytes) {
+        u32 h = 2166136261u;
+        for (int i = 0; i < 6; ++i) h = (h ^ a[i]) * 16777619u;
+        h ^= h >> 15;
+        for (u32 k = 0; k < kWho; ++k) {
+            Who& x = w[(h + k) & (kWho - 1)];
+            if (x.n == 0) {
+                if (kinds >= kWho - 64) break;
+                ++kinds;
+                std::memcpy(x.a, a, sizeof x.a);
+            } else if (std::memcmp(x.a, a, sizeof x.a) != 0) {
+                continue;
+            }
+            x.bytes += bytes;
+            ++x.n;
+            return;
+        }
+        lost += bytes;
+    };
+    __malloc_lock(_REENT);
+    const u32 top = reinterpret_cast<u32>(__malloc_av_[2]);
+    for (u32 c = (reinterpret_cast<u32>(__malloc_sbrk_base) + 7) & ~7u; c >= g_heap && c < top;) {
+        const u32 n = reinterpret_cast<const u32*>(c)[1] & ~7u;
+        if (n < 16 || c + n > top) break;
+        if ((reinterpret_cast<const u32*>(c + n)[1] & 1) != 0) {
+            ++small_n, small_bytes += n;
+            const auto* e = reinterpret_cast<const u32*>(c + 8 + n - 4);
+            if ((e[-2] ^ kTailPlace) == c + 8) add(e - 8, n);
+            else ++old_n, old_bytes += n;  // (there before the check, or asked for with an alignment: its chunk starts before it)
+        }
+        c += n;
+    }
+    for (u32 p = g_runs.lo; p < g_heap_end / kPage; ++p) {
+        const u32 n = len_of(p);
+        if (n == 0) continue;
+        ++large_n, large_bytes += n * kPage;
+        const auto* e = reinterpret_cast<const u32*>((p + n) * kPage);
+        if ((e[-2] ^ kTailPlace) / kPage == p) add(e - 8, n * kPage);
+        else ++old_n, old_bytes += n * kPage;
+        p += n - 1;
+    }
+    __malloc_unlock(_REENT);
+    u32 m = 0;
+    for (u32 i = 0; i < kWho; ++i)
+        if (w[i].n != 0) top_of[m++] = i;
+    for (u32 i = 0; i < m && i < 160; ++i) {  // (the first ones in order: few of them)
+        u32 best = i;
+        for (u32 k = i + 1; k < m; ++k)
+            if (w[top_of[k]].bytes > w[top_of[best]].bytes) best = k;
+        const u32 t = top_of[i];
+        top_of[i] = top_of[best];
+        top_of[best] = t;
+    }
+    std::printf("[who] %s: %u small blocks %u KB, %u large %u KB; %u askers, %u KB of blocks with none (%u), %u KB not counted\n", where, small_n, small_bytes >> 10, large_n, large_bytes >> 10, m,
+                old_bytes >> 10, old_n, lost >> 10);
+    for (u32 i = 0; i < m && i < 160; ++i) {
+        const Who& x = w[top_of[i]];
+        std::printf("[who] %s: %u %u %08x %08x %08x %08x %08x %08x\n", where, x.bytes >> 10, x.n, x.a[0], x.a[1], x.a[2], x.a[3], x.a[4], x.a[5]);
+        if (i % 16 == 15) OSSleepTicks(OSMillisecondsToTicks(30));  // (the log's)
+    }
+}
+
 // (see the header) the check begun: the blocks there already have no tail
 void wiiu_heap_check_start(int mode) {
     if (mode == 0 || g_check != 0) return;
+    g_own_thread = nullptr;  // (each block looked at as it goes)
+    g_own_name = nullptr;
     __malloc_lock(_REENT);
     if (heap_start(_REENT)) {
         const u32 top = reinterpret_cast<u32>(__malloc_av_[2]);
@@ -569,6 +759,10 @@ void wiiu_heap_check_start(int mode) {
 void wiiu_heap_check(const char* where) {
     if (g_check == 0) return;
     static u32 looks = 0;
+    // (RAC1_WIIU_HEAP_CHECK_EVERY=<n>: every n-th frame alone; the blocks freed are looked at all the same)
+    static const u32 every = std::getenv("RAC1_WIIU_HEAP_CHECK_EVERY") != nullptr && std::atoi(std::getenv("RAC1_WIIU_HEAP_CHECK_EVERY")) > 1 ? static_cast<u32>(std::atoi(std::getenv("RAC1_WIIU_HEAP_CHECK_EVERY"))) : 1u;
+    static u32 frame = 0;
+    if (frame++ % every != 0) return;
     __malloc_lock(_REENT);
     const u32 top = reinterpret_cast<u32>(__malloc_av_[2]);
     u32 before = 0, blocks = 0, large = 0;

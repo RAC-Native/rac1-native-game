@@ -20,4 +20,8 @@ constexpr uint64_t host_id = 1ull << 60;
 const std::shared_ptr<const gs::TexImage>& options(int size = 128);
 bool font_sheet(const std::vector<uint32_t>& pixels);
 std::vector<uint32_t> render_font(const std::vector<uint32_t>& pixels, int scale);
+#if defined(__WIIU__)
+// (the sheet's button pictures alone, drawn again when the controls change: ports/wiiu/game/wiiu_buttons.h)
+void render_buttons(std::vector<uint32_t>& sheet, int scale);
+#endif
 } // namespace rac1::ui_atlas

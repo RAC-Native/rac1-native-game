@@ -1,6 +1,6 @@
 # The Wii U port: where it stands
 
-28 December 2026. `dev` merged up to bcf027ff (PRs 318 and 311), rac-engine v0.1.33.
+30 December 2026. `dev` merged up to a6a0bcbf (PR 342), rac-engine v0.1.36.
 
 The single player runs on the console at 1080p with the original game's picture; the GamePad shows the TV's. Online play works with a PC,
 with the chat on the GamePad. The update runs on core 2, the drawing on core 1, the display chain's reader, the world's preparation and the sound
@@ -13,34 +13,45 @@ at the television's own refreshes (`RAC1_WIIU_FLIPS=1`). "25 December" is the po
 
 | Level | 25 December | Now | Now, the slowest place |
 | --- | ---: | ---: | ---: |
-| Veldin | 45 | 59.9 | 58.4 |
+| Veldin | 45 | 59.8 | 58.4 |
 | Novalis | 29 | 60.0 | 60.0 |
 | Aridia | 21 | 60.0 | 60.0 |
-| Kerwan | 26 | 59.8 | 58.9 |
+| Kerwan | 26 | 59.9 | 59.4 |
 | Eudora | 27 | 59.9 | 58.8 |
-| Rilgar | 29 | 59.7 | 58.0 |
-| Blarg | 18 | 59.8 | 58.4 |
+| Rilgar | 29 | 59.7 | 57.2 |
+| Blarg | 18 | 59.8 | 58.8 |
 | Umbris | 29 | 60.0 | 60.0 |
-| Batalia | 23 | 59.3 | 56.0 |
-| Gaspar | 17 | 59.9 | 59.6 |
-| Orxon | 27 | 60.0 | 59.6 |
+| Batalia | 23 | 59.9 | 59.5 |
+| Gaspar | 17 | 60.0 | 59.6 |
+| Orxon | 27 | 60.0 | 60.0 |
 | Pokitaru | 29 | 60.0 | 60.0 |
-| Hoven | 28 | 59.8 | 58.8 |
-| Gemlik | 34 | 59.9 | 59.6 |
-| Oltanis | 28 | 59.9 | 59.6 |
-| Quartu | 19 | 60.0 | 60.0 |
-| Kalebo III | 24 | 59.9 | 58.7 |
-| Flotta | 33 | 59.9 | 59.2 |
-| Veldin 2 | 24 | 57.9 | 38.7 |
-| **Mean** | **26** | **59.8** | |
+| Hoven | 28 | 59.9 | 59.1 |
+| Gemlik | 34 | 60.0 | 60.0 |
+| Oltanis | 28 | 60.0 | 60.0 |
+| Quartu | 19 | 59.9 | 58.8 |
+| Kalebo III | 24 | 59.9 | 59.1 |
+| Flotta | 33 | 60.0 | 59.6 |
+| Veldin 2 | 24 | 60.0 | 60.0 |
+| **Mean** | **26** | **59.9** | |
 
-The second Veldin's first place is the one that stands out: many of the level's characters move there at once.
+Of the 266 places none is under 57 any more. The two that were, the second Veldin's first (46) and one of Pokitaru's, are at 60 since 30 December
+(PERFORMANCE.md, The last slow places).
+
+A planet's load took 12 seconds, now 5, from the last picture that moves to the first (PERFORMANCE.md, The loads).
 
 ## What came with `dev`
 
-Everything up to bcf027ff: the title with Multiplayer, the options as a grid, the new font, the pause menu and its Weapons page with
-their 3D models, the new game's version choice, Ratchet's skins, the game speed, the mods (Daino's Arena, its sections streamed in),
+Everything up to a6a0bcbf: the last translated routines and VU0 programs in native C++, the title with Multiplayer, the options as a grid, the new font, the pause menu and its Weapons page with
+their 3D models, the new game's version choice, Ratchet's skins and Clank's, the game speed, the mods (Daino's Arena, its sections streamed in),
 every fix of the game and of the online play.
+
+## The buttons
+
+The game's texts, messages and menus show the pads' own buttons: A, B, X, Y, L, R, ZL, ZR, plus, minus, the sticks and the D-pad, where the PC shows the
+PlayStation's. The pictures are ours (`ports/wiiu/icons`, SVG; `pack.py` makes the strip the build compiles in), and `game/wiiu_buttons.h` says how
+they reach the texts: the font's own characters for the buttons, and the words START, SELECT, R1.. that the disc's texts have for the others. A
+picture follows Options > Controls > Buttons: jump moved to Y, every "jump" shows Y. That page says what each control does, as the pads have
+no Cross and no Triangle, and Help > Controls shows the GamePad. `RAC1_HD_TEXT=0` gives the disc's own font and its PlayStation buttons back.
 
 ## What stays out
 
@@ -68,9 +79,10 @@ Under `#if defined(__WIIU__)` or `RAC1_WIIU_VIEW` (GUARDED.md): the PC compiles 
 
 ## What is left
 
-- **Crowded places.** Where many of a level's characters move at once the game's own step takes about 12 ms: the second Veldin's first
-  place runs at about 39 frames a second. There the processor is what is slow, not the drawing.
-- **Two players online**: in step with a PC, at 29 to 43 frames a second (NETWORK.md).
+- **The thick of an explosion.** A cloud or a blast that fills the screen twenty times over takes the graphics chip up to 22 ms a picture: one or two
+  pictures in it come late (PERFORMANCE.md, The card's own limit).
+- **Two players online**: in step with a PC, at 51 to 57 pictures a second (NETWORK.md, Two players). Both machines take every
+  step together: where the console falls behind, the PC slows down with it.
 - A Classic Controller has no stick clicks: its map leaves L3 and R3 out; to try with a real one.
 - The title's *Load* page runs at about 52 frames a second.
 - Split screen.

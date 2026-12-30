@@ -10,6 +10,7 @@
 // The target's pvars: its flag in the level's flag table +0x30 (-1 none), its turn speed +0x38, the moby it waits for +0x3c
 // (an index, -1 none).
 #include <game/hero/hero.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/shared_swingshot_target.h>
 
 #include <game/math/vecmath.h>
@@ -132,6 +133,7 @@ void cam0_level_hook_install() {
 // +8), and the look height +0xc grows by the level's step (up to 1).
 // orig: L2:0x002fa7c8 L3:0x002eb4c0 L4:0x002f0500 L5:0x00329038 L6:0x00314868 L7:0x00328148 L9:0x003142d8 L10:0x002f4bd0 L11:0x00327b48 L12:0x003149a8 L13:0x00316c00 L14:0x00313298 L15:0x002f6a38 L16:0x002f3b40 L17:0x002ffff0 L18:0x003053d0
 void swingshot_target_look(uint32_t m) {
+    player_parts_need(kPartPad);
     const uint32_t cam = camera_view().active;
     if (camera_at(cam).type != 0 || u2f(0x3d4ccccdu) < abs_f(lwc1(0x0013ca44))) return;
     const uint32_t sp = ee_stack_alloc(0x90);

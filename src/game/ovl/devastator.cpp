@@ -2,6 +2,7 @@
 // spawner (0x002712b8), rocket spawner (0x002afc70), and muzzle/exhaust effects.
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/devastator.h>
 
 #include <game/collision/collision.h>
@@ -309,6 +310,7 @@ void dev_2b1de0(uint32_t p0) {
 // Devastator hand moby update (class 0x9d).
 // orig: 0x002b2100
 void devastator_update(uint32_t m) {
+    player_parts_need(kPartView);
     const uint32_t pv = lwu(m + 0x78);
     dev_2b1af0(m);
 
@@ -530,6 +532,7 @@ void devastator_update(uint32_t m) {
             const bool strafe_lock = (hero_view().leaning == 1 && hero_view().state.as<uint32_t>() != 0x1eu);
             if (strafe_lock || best_dist < 2.0f) {
                 if (strafe_lock) {
+                    player_parts_need(kPartPose);
                     aim_pitch = lwc1(OV(0x0017acf4u));
                     aim_yaw = lwc1(m + 0x48);
                 }

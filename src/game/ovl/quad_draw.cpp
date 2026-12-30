@@ -1,4 +1,5 @@
 // Ported overlay code: the quad drawer (see quad_draw.h).
+#include <rac/math/motion.h>
 #include <bit>
 #include <game/ovl/quad_draw.h>
 
@@ -153,20 +154,10 @@ void lerp_vertex(uint32_t out, uint32_t a, uint32_t b, float t) {
 // unclamped parameter returned (also left in vf8.x).
 // orig: 0x001fd1c8
 float closest_on_segment(uint32_t out, uint32_t a, uint32_t b, uint32_t c) {
-    const Vf p1 = lqc2(a), p2 = lqc2(b), p3 = lqc2(c);
-    Vf d1, d2;
-    for (int i = 0; i < 3; ++i) {
-        d1.v[i] = sub(p2.v[i], p1.v[i]);
-        d2.v[i] = sub(p3.v[i], p1.v[i]);
-    }
-    const float l2 = madd(add(mul(d1.v[1], d1.v[1]), mul(d1.v[0], d1.v[0])), 1.0f, mul(d1.v[2], d1.v[2]));
-    const float dp = madd(add(mul(d1.v[1], d2.v[1]), mul(d1.v[0], d2.v[0])), 1.0f, mul(d1.v[2], d2.v[2]));
-    const float q = div(dp, l2);
-    const float t = add(0.0f, q);
-    const float tc = fp_max1(fp_min1(t, 1.0f), 0.0f);
-    Vf r = p1;
-    for (int i = 0; i < 3; ++i) r.v[i] = madd(mul(d1.v[i], tc), p1.v[i], 1.0f);
-    sqc2(out, r);
+    math::Vec4 result;
+    const auto point = [](uint32_t at) { return std::bit_cast<math::Vec4>(lqc2(at)); };
+    const float t = math::closest_on_segment(result, point(a), point(b), point(c));
+    sqc2(out, std::bit_cast<Vf>(result));
     return t;
 }
 

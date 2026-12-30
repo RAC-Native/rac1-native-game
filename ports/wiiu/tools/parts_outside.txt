@@ -1,0 +1,109 @@
+# Functions that name an address of a player's part and are right not to ask for it (parts_check.py): the name, the parts. One in a moby's
+# update never belongs here.
+
+# The drawing of a frame: after the pass, the contexts whole. The draw callbacks of the mobys are here too: an update only registers them.
+MrpLodSetupScope::~MrpLodSetupScope                      View
+Pass<vu0l::VuT<false> >::billboards                      View
+Pass<vu0l::VuT<false> >::clipped                         View
+Pass<vu0l::VuT<false> >::setup                           View
+Shadows::quads                                           View
+ari_ocean_cells_clip_l2                                  View
+ari_ocean_vu7_setup_l2                                   View
+auto world_hand::run_pass<Pass, world_shrub_cull         View
+auto world_hand::run_pass<Pass, world_tfrag_cull         View
+bool quad_draw_ps<false>                                 View
+bool quad_draw_ps<true>                                  View
+bool sky_hand::run<sky_hand::project                     View
+bool sky_hand::run<sky_hand::sprites                     View
+clip_corners_4                                           View
+clip_widen_apply                                         View
+menu_box_project                                         View
+mrp_fx_particles_patch                                   View
+mrp_fx_particles_widen_needed                            View
+mrp_lod_draw_list_widen                                  View
+mrp_lod_note_projection                                  View
+mrp_lod_world_shadow                                     View
+mrp_title_view_note                                      View
+mrp_world_begin_frame_async                              View
+mrpw::scene_addrs                                        View
+mrpw::sky_host_stream                                    View
+mrpw::stars_run                                          View
+mrpw::static_note_pass                                   View
+mrpw::tfrag_note_pass                                    View
+native_world::read_frame                                 View
+nov_water_vu7_setup_l1                                   View
+on_draw                                                  View
+orig_moby_draw                                           View
+particles_draw_ps                                        View
+particles_draw_vu0                                       View
+patch_cull                                               View
+patch_widen                                              View
+render_view_setup                                        View
+rows_matrix                                              View
+shadows_packets                                          View
+shadows_prepare                                          View
+shadows_vu1_setup                                        View
+sky_projection_take                                      View
+sparkles_draw                                            View
+unsigned int draw_loop<NoFlags>                          View
+unsigned int draw_loop<vu0m::LocalFlags>                 View
+vendor::box_project                                      View
+view_k                                                   View
+view_matrix_live                                         View
+void quad_draw_body<false>                               View
+void quad_draw_body<true>                                View
+widen_real                                               View
+world_tfrag_pass                                         View
+zones_from_camera                                        View
+zones_update                                             View
+
+# The menus, the maps and the pages: no moby is updated while one is up, or they run before the pass.
+advanced_settings_dpad                                   Pad
+cheat_code_input                                         Pad
+end_menu_page23_update_tr                                Pad
+exit_keys                                                Pad
+galactic_map_widget_call                                 Pad
+galmap_planet_update                                     Pad
+graphics_leave_ask                                       Pad
+icon_list_update                                         Pad
+list_input                                               Pad
+map_zoom_scroll                                          Pad
+menu_button_update                                       Pad
+menu_grid_update                                         Pad
+menu_label_update                                        Pad
+menu_pointer::vendor_frame                               Pad
+menu_quick_update                                        Pad
+menu_quit_update                                         Pad
+menu_settings_update                                     Pad
+menu_sound_update                                        Pad
+menu_switches_update                                     Pad
+missions_update                                          Pad
+mp_menu_keys_update                                      Pad
+mp_menu_list_frame                                       Pad
+options_ui::update                                       Pad
+planet_map_update                                        Pad
+quick_rings_menu_update                                  Pad
+special_back                                             Pad
+title_label_update                                       Pad
+
+# The frame around the pass, a level's load, the host.
+cam_write                                                CameraWords
+frame_counters_advance                                   Pad
+gameplay_frame                                           Pad
+gameplay_load                                            Joints Pose View
+loading_screen_setup                                     Joints
+mod_code_pad_after                                       Pad
+mod_code_pad_before                                      Pad
+overlay_init_tables                                      Joints
+rac1_orig_main                                           Cameras Hud
+sim_script                                               Hud
+
+# game/net/players.cpp and its pages: with the whole context in place, or on a player's own copy.
+mp::free_vendor_buy                                      AmmoCounts
+mp::fx_lay                                               Pose
+
+# They ask: through their caller's part of the function, through the function that finds the record for them, or for a part that depends on an index.
+cam0_walk_probe                                          CameraWords
+hero_timers_update                                       Pad
+sub_002359f8                                             Hud
+sub_00235e18                                             Hud

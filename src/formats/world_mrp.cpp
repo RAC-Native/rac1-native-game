@@ -211,6 +211,12 @@ bool write_world(const std::string& path, const World& w0) {
 }
 
 #if defined(__WIIU__)
+}  // namespace rac1::mrpw
+namespace rac::platform {  // (ports/wiiu/game/wiiu_ahead.h)
+bool ahead_whole(const std::string& path, std::vector<std::uint8_t>& out);
+void ahead_let_go(const std::string& path);
+}  // namespace rac::platform
+namespace rac1::mrpw {
 // (the Wii U: the file read whole with fread in 512 KB pieces, not a byte at a time through an istreambuf_iterator, which goes
 // through newlib's and the SD's layers per byte; RAC1_WIIU_WORLD_READ=stream keeps the old read to compare. RAC1_LOAD_PROF=1:
 // the read and the parse timed apart, "[load] world.mrpw")
@@ -224,6 +230,8 @@ bool read_world(const std::string& path, World& w) {
         std::ifstream f(path, std::ios::binary);
         if (!f) return false;
         a.b.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+    } else if (rac::platform::ahead_whole(path, a.b)) {  // (on its way already: ports/wiiu/game/wiiu_ahead.cpp)
+        rac::platform::ahead_let_go(path);
     } else {
         std::FILE* f = std::fopen(path.c_str(), "rb");
         if (f == nullptr) return false;

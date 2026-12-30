@@ -10,6 +10,7 @@
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/region_core.h>  // (region_core_moved: the PAL disc 2.00)
 #include <game/render/skins.h>
+#include "clank_look.h"
 
 #include <runtime/kernel/disc.h>
 #include <runtime/kernel/mods.h>
@@ -22,6 +23,7 @@
 #include <cstdlib>
 #include <cstring>
 #if defined(__WIIU__)
+#include <platform/pinned_thread.h>
 #include <thread>
 #endif
 
@@ -175,6 +177,7 @@ LobbyConfig lobby_config(const char* relay, bool drop_in) {
     const Lobby& l = lobby();
     const bool separate = l.open_free && l.open_independent && !l.room;
     c.hello.capabilities.push_back({kCapabilityScreen, 1, false});  // (the players' screens, mp_screens.h: a peer without it plays on)
+    c.hello.capabilities.push_back({clank_look::capability, 1, false});
     for (const Capability& x : join_check_capabilities(separate)) c.hello.capabilities.push_back(x);
     c.vet = [separate](const Hello& theirs) { return disc_vet(theirs, separate); };
     std::printf("[net] manifest port=%u punching=%d relay=%d", c.host_port, env_on("RAC1_NET_PUNCH", true), *relay != 0);
@@ -234,7 +237,7 @@ GameLobbyHooks hooks() {
 #if defined(__WIIU__)
 // (made once and ended by lobby_end: the Wii U's main returns, so the program's own end would destroy it after the sockets' library is closed)
 static Lobby* g_made = nullptr;
-static std::thread g_aside;
+static PinnedThread g_aside;  // (core 0, as net_play.cpp's keepalive)
 static std::atomic<bool> g_aside_stop{false};
 void lobby_aside(bool on) {
     if (g_aside.joinable()) {
@@ -244,7 +247,7 @@ void lobby_aside(bool on) {
     if (!on || g_made == nullptr || g_made->lobby == nullptr || net_play_active()) return;  // (a game's session: net_play.cpp's keepalive_loop)
     if (const LobbyState st = g_made->lobby->state(); st == LobbyState::kIdle || st == LobbyState::kEnded) return;
     g_aside_stop.store(false);
-    g_aside = std::thread([] {
+    g_aside.start(0, 14, "rac1 lobby keepalive", [] {
         LobbyModel& m = *g_made->lobby;
         const uint64_t from = now_us();
         unsigned passes = 0;

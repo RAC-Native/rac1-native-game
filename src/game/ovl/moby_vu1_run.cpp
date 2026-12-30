@@ -1,6 +1,7 @@
-// The moby pass's VU1 programs on the port (split from the generated moby_vu1.cpp): a started program run to its end on
-// the generated port (moby_vu1_fast, or the exact moby_vu1_step with RAC1_VU_EXACT=1), its XGKICKs to the backend; the self-check
-// (RAC1_VU_SELFCHECK=1) and the registration with the VU1 backend. Hand-written.
+// Run the native moby draw pipeline and forward packet kicks to the backend.
+// RAC1_VU_EXACT selects single steps and RAC1_VU_SELFCHECK compares both paths.
+#include <game/ovl/vu1_parameters.h>
+#include <game/ovl/ovl_common.h>
 #include <game/ovl/moby_vu1.h>
 
 #include <runtime/vu/vu1.h>
@@ -93,6 +94,7 @@ static void moby_vu1(VUState& vu, uint32_t start, const std::function<void(uint3
 
 // orig: (none) the port's registration with the VU1 backend (fnv1a64 of the 0x508 instructions)
 void moby_vu1_register() {
+    draw::parameters.read_moby([](uint32_t address) { return lwu(address); });
     vu1::register_program(0x000, 0x508, 0x1585563a86921802ull, &moby_vu1, "mobys");
 }
 

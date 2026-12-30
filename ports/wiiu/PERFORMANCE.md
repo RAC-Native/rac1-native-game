@@ -1804,5 +1804,126 @@ STATUS.md has the levels' figures. What was worth doing, and what was not:
 - **Models, fonts, icons and the shadows' shader made while the level loads**: the first look at a thing cost 40 to 210 ms.
 - **Vertices of 16 bytes** (`RAC1_NATIVE_GX2_STILL`): a bench of their own promised 4 ms, the game gave 0.5. A bench of one part promises nothing.
 - **`dcbt` on data read out of order** made it slower: 230 cycles a line for 134.
+- **The characters' skinning, their shadows and textures in native C++** (`dev`'s PR 324), in place of the translated programs: 5.0% of the game's core on Kerwan
+  for 4.9, 4.1% on Novalis for 4.3. The same frames a second as before, on every level.
 
 A run's speed is counted at the television's flips (`RAC1_WIIU_FLIPS=1`), with `RAC1_WIIU_TIMING` and `RAC1_WIIU_GPU_TIME` off: they cost milliseconds.
+
+## Two players on one console and in a room: 28 and 29 December
+
+NETWORK.md has the cuts and the figures. What was learnt on the way:
+
+- **Memory far from the core is the cost, not the arithmetic.** A line of 32 bytes read in order from main memory takes about 134 cycles; what belongs to a
+  player is 73 KB. Not moving it at all beat every faster way of moving it. A line that will be written whole is claimed first (`dcbz`), 24 cycles.
+- **Beside the game, not before it.** While the reader's core still copies the drawing chain the game may already step: a check of every update on the nineteen
+  levels (`RAC1_WIIU_CHAIN_LIVE=2`) found nothing changed under the reader on fifteen of them, and on four the first words of the packets' next page alone:
+  the game waits for that one.
+- **Each datagram costs its thread a call of the system's.** A room's were 2.2 to 2.8 ms of every step on the game's thread; with the sockets on threads of
+  their own, on the reader's core, 0.06 to 0.09.
+- **Two steps in one picture cost what one drawn step does not**: a step that is not drawn is 8 ms. So a room catches up slowly (one more step in six
+  pictures), and a cycle has to stay under 16.7 ms with one step in it: that decides whether a room runs at 60.
+- **A core that waits can help.** The two other cores copy the objects' records while the game's thread does what touches none of them; once it needs them it
+  takes the pieces nobody has come to yet (`rac1_wiiu_pieces`).
+- **Small blocks cost a lock.** Those of the game's thread, up to 8 KB, come from lists of its own: 0.1 ms a step less.
+- **The compiler's atomics are not whole on this processor.** A `stwcx.` needs a `dcbst` of the same line right before it, or a write of another core's to
+  that line can be lost ([linuxppc-dev](https://lists.ozlabs.org/pipermail/linuxppc-dev/2025-September/287529.html)). GCC does not put it there:
+  `tools/atomic_stores.py` does, after the link, in each of the program's 2,006 places. It costs nothing that can be measured: 10.9 ms a step on Kerwan with and without.
+- **The characters' joints worked out beside the game** (`RAC1_WIIU_POSE_ASIDE`): the game's thread leaves the ones only the drawing needs to the core that is
+  free first. 11.3 -> 10.9 ms a step with two Ratchets on Kerwan.
+- **The GS's memory written pixel by pixel** (`mrp_chain_memory_settle`) was 14 ms a picture in a room's pause menu, for pixels nothing looked at.
+- **In the emulator `select()` holds the whole core.** The sockets' threads look every millisecond there (`RAC1_WIIU_NET_LOOK`); on the console they wait in the call.
+- **The profile's scale**: with a sample every 0.5 ms, 1% of a core's samples is 0.167 ms a step.
+
+## Found while playing: 29 December
+
+- **A film was read whole**, in one block of up to 37.5 MB (354 for the end titles). After an evening over several planets the free memory, 84 MB, was in
+  pieces and the largest was 34: the film before Kerwan ended the game. Now 256 KB at a time, 8 MB ahead of the picture
+  (`over_engine/rac/ps2/movie_hw.cpp`), and with little memory a film is cut short, never the game. The disc's 84 films give the same pictures and sound as before.
+- **The music crackled.** The game makes a little more sound than the console plays, and what was over was thrown away at once, every six seconds: the
+  rate follows now (`game/wiiu_audio_writer.h`). And the heap's lock keeps the interrupts off: `mallinfo`, called every 120 pictures for a line of the log,
+  walked the whole heap for 6 to 9 ms, and the system's mixer lost two or three of its 3 ms turns. Nothing walks the heap in play any more.
+
+## The loads: 30 December
+
+From the last picture that moves to the first, on the console, in seconds, each planet reached from the one before it (every picture over 0.1 s, added up):
+
+| To | 29 December | Now | | To | 29 December | Now |
+| --- | ---: | ---: | --- | --- | ---: | ---: |
+| Novalis | 11.1 | 4.2 | | Orxon | 10.7 | 4.7 |
+| Aridia | 10.8 | 4.8 | | Pokitaru | 12.7 | 6.1 |
+| Kerwan | 16.7 | 7.2 | | Hoven | 12.5 | 4.7 |
+| Eudora | 11.5 | 3.1 | | Gemlik | 11.8 | 3.9 |
+| Rilgar | 13.3 | 7.4 | | Oltanis | 11.1 | 5.7 |
+| Blarg | 14.8 | 6.3 | | Quartu | 13.6 | 4.9 |
+| Umbris | 9.2 | 5.5 | | Kalebo III | 12.8 | 2.6 |
+| Batalia | 11.8 | 5.9 | | Flotta | 10.0 | 3.7 |
+| Gaspar | 8.4 | 3.6 | | Veldin 2 | 12.7 | 6.2 |
+
+- **The flight is long enough to read the next planet.** While the ship flies a thread of core 0 reads what the landing will ask for, the game's own reads
+  first, and makes ready what can be: the characters, the world's tables, the level's code unpacked (`game/wiiu_ahead.cpp`, `RAC1_WIIU_AHEAD`).
+- **Whole files for a part of them**: Kerwan read all of Blarg's for one character. The disc's data came one byte at a time. The tables of the drawing before
+  this one were still made.
+- What is left is mostly the sounds (2 to 3.5 s), still read as the level is entered.
+
+## The last slow places: 30 December
+
+Two places were under 60, the second Veldin's first (44.7 frames a second) and one of Pokitaru's (55.6).
+
+- **Hand the work out while it is still being found.** The second Veldin's first place draws some 500 objects, 440 of them with joints: 20 to 22 ms of the
+  game's core in a picture, and nothing in the profile over a few percent. Plainer forms of what showed at all (a chain of joints worked out for the
+  joints asked for, one kind of particle): 48.3. The objects made ready and the particles picked by the two other cores: 53.2. The joints handed to them
+  from the drawing's loop as it meets each object, not once it has met them all: 60.0. The game's thread waited 0.76 ms for them, now 0.007.
+- **Where a list ends, ask late.** Past some 500 objects the records go on in a second ring. The notes taken for the other cores asked for the next record's
+  place before the ring had turned, and from there on every note was thrown away: the first try gained nothing in the one place it was made for.
+- **On a shared core, the picture before the sound.** Core 0 reads the display chain, prepares the world and runs the game's sound. The sound had the first
+  turn: 2 ms of a picture, with 50 ms of it in hand, while the picture had none. Now the pieces of the game's own work go first (12), the world a picture
+  waits for (13), the chain's reader and the world's preparation (14), the sound (15). Pokitaru's thirteenth place: 58.0 -> 59.6, the reader done 3 ms sooner.
+- **The reader before everything (9) was far worse**: 43.2 in that place. It stopped a piece of the game's work its core had already taken, and the game's
+  thread waited for the whole reading. While the chain is read its core takes no new piece, and ends the one it has.
+- **Two threads with one number wait for each other.** At the reader's own number the world's preparation, done for 11 ms, had no turn to say so.
+- **The sound on the drawing's core** put Pokitaru at 60 as well, but the second Veldin's first place at 56.4, and two Ratchets on Kerwan at 55.2 where they have 59.6.
+- Each step was compared with the form before it (mode 2 of `RAC1_WIIU_STEP_FAST`, `_DRAW_ASIDE`, `_CULL_ASIDE`, `_POSE_STREAM`): in one tour of the second Veldin
+  304,145 objects, 261,782 poses, 1,199 picks of the particles, 0 different. The game's memory after every step is the same.
+- **A log sent by UDP loses lines.** A figure of 60 for that place was once read from a log with lines missing. `flips.py` now counts the lines against the sum
+  the game tells at its end.
+- **The shared maths has a form of the console's own.** `dev` moved the game's vectors, angles and motions into the engine (PR 336), written for every
+  machine: a number goes through memory to have its exponent looked at, an operand and a result at a time, and that is the dearest thing this processor does.
+  The merge put the second Veldin's first place back from 60.0 to 56.4. `over_engine/rac/math/` has the three headers under that maths again, two numbers at
+  a time and the exponent looked at once, at the end; what is written over them, and what `dev` moves there next, takes them as it is. `mathtest/` runs both
+  forms on the console: 122 routines, 102,400 sets of operands each, no difference. A matrix by a matrix takes 415 cycles for 2,012, a quaternion's product
+  116 for 841, a point by a matrix 139 for 677. The first place: 59.6.
+- **What others will write whole is not cleared first.** The joints' list, 300 KB and more for a crowd, was made zero twice in every step before the other
+  cores filled it: once for the cache, once by the vector's own `resize`. A note's lines were read from memory before they were written, and an object on
+  the stack was zeroed for each character. Without them (`vec_resize_raw`, `src/game/render/vec_room.h`) the draw loop takes 0.5 ms less of a step, and the
+  first place is at 60.0.
+
+## The chain read where it lies: 30 December
+
+Batalia's thirteenth place was on the edge: 59.6, 57.5 and 56.2 in three tours of one build. The graphics chip seemed to spend 8 to 12 ms on the characters
+there. It was waiting: for the drawing (core 1), which waited for the display chain's reader (core 0). The reader began every picture with a copy of the
+chain out of the game's memory, so that the game could write on: with the effects about 376 KB in 1,050 pieces, 1.5 to 2.1 ms before the first tag was read.
+
+- **The PS2 made no copy.** Its DMA read the packets in one buffer while the game filled the other, and the game waits for it by itself wherever it would
+  write over what the chain names. So the chain is read in place (`RAC1_WIIU_CHAIN_PLACE`), and those waits wait for the reader: the packets' buffer taken again,
+  `sceGsSyncPath`, a WAD unpacked, a read from the disc (`mrp_chain_let_go`).
+- **Looked at with a copy all the same** (mode 2: the bytes as they were when the reading began against the memory once it is over): 76,200 readings over
+  the nineteen levels, two Ratchets, changes of planet, the pause menu and the Vendor, not a byte changed.
+- Batalia's tour: 59.59 -> 59.9, its slowest place 56.2 -> 59.5. The reader is done some 2 ms sooner in every picture with effects.
+- What is still copied, the title's picture, goes in runs of what lies together: 200 pieces for 1,050, a quarter of the time less (`RAC1_WIIU_CHAIN_RUNS`).
+- **A pass's time on the chip holds its wait for the commands.** Before a `[gpu-over]` line is believed, look at `chain join` in the `[core0]` line beside it.
+
+## The card's own limit: 30 December
+
+What was left under 60 is near the camera: a cloud or an explosion that fills the screen, on Rilgar 14 to 27 times over. There the graphics chip is what is
+slow. A full screen of anything blended costs it 0.47 ms at the least, whatever the shader does, and as much again for each texture read: fewer pixels are
+the only way.
+
+- **The empty corners of a puff.** A particle is a square, and its texture is round. Each texture's visible texels are held in a polygon of at most 24
+  corners, made at its first use, and that is what is drawn (`mrp_fxq.vert`, `RAC1_WIIU_FX_CUT`): 20% fewer pixels, 11% less time. A pixel in five hundred of the
+  cloud differs by one to three levels of 255, from the rounding of a triangle cut elsewhere.
+- **A drop shadow's darkening is mostly spent where there is none.** It reads the shadows' mask 13 times a pixel, over the whole box of every character that has
+  one: 2.3 ms with one near the camera, and no less with the shadows' faces left out. Now the mask is told by 4 x 4 blocks, those by 8 x 8 ones with what is
+  within four pixels of them, and the 13 reads are for the blocks that have something (`mrp_shadow_coarse.frag`, `RAC1_WIIU_SHADOWS_COARSE`): 0.9 to 1.1 ms, the same
+  picture. In one step, 64 reads for each block of 8 x 8, it had gained almost nothing: reads that far apart miss the texture cache every time.
+- **Clearing the screen after the world, where nothing was drawn,** took from the clear (0.63 ms) and gave to the sky as much. Not kept.
+- Rilgar's tour: 59.57 -> 59.7, its slowest place 56.4 -> 57.2. In the thick of the cloud a picture still takes the chip up to 22 ms, some twenty in a row.

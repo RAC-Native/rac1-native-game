@@ -1,5 +1,5 @@
 // Oracle batch 95 (task 0313): the moby pass's ported VU micro programs in their fast form
-// (tools/codegen/vu2cpp.py --fast: basic blocks, the flags kept where they can be read, the float ops
+// (basic blocks, the flags kept where they can be read, the float ops
 // on four lanes) against the VU interpreter running the uploaded original. Batch 79 proves the
 // exact step-by-step ports after EVERY instruction; the fast ports run many instructions per call,
 // so here the state is compared where it can be seen: after each call of the fast port (a stop at a

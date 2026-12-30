@@ -70,6 +70,22 @@ bool net_play_stepping();
 // this machine's older ones. Nothing is read or drawn of it until net_play_state_ran (a game frame begins)
 bool net_play_state_taken();
 void net_play_state_ran();
+// A step of the room held for another machine's inputs (net_game_frame gave false for `game_frame`): asked for again until they come, `ms` at most.
+// true: here, the step's to run now
+bool net_play_wait_inputs(unsigned long long game_frame, int ms);
+// every machine's inputs for the tick after the one being run are here already, and nothing known holds it
+bool net_play_next_here();
+// how long the room's steps waited for the others' inputs since this was last asked (us)
+uint64_t net_play_waited_take();
+// how late this machine's steps are beside the others', in ticks, as its last one began: 0 or -1 in step with them; at -3 their inputs are only just
+// here in time; from 2 on it is this machine's that they are about to wait for
+int net_play_late();
+// what the host's loop did about it (orig_main.cpp, RAC1_WIIU_ROOM_PACE), and the time the Multiplayer pages took: for the log's line
+struct RoomPace {
+    uint64_t caught_up = 0, let_go = 0;
+};
+extern RoomPace g_room_pace;
+void net_play_page_time(uint64_t us);
 #endif
 // such a change asked by a debug tool (docs/multi-hero-n.md 25): made by the host at a tick where every guest is then given
 // its state again; a guest's is refused. false: no such play, the caller makes it itself. `f` runs on the game's thread

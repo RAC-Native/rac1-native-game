@@ -1,9 +1,12 @@
 // The world exporter's decoding of the level's tfrags / tie classes / shrub classes and the kick traces:
 // each packet's static VU1 image is built with the VIF (runtime/vu vif1_command, as the frame chain unpacks it), then the
-// ported program (src/game/ovl/world_vu1_*.cpp, proved against the uploaded original by) runs once on
-// inputs that name their source (the moby exporter's method, src/setup/kick_trace.cpp): each kicked GS
-// vertex then says which input vertex fed its position, its Q, its UV and which lit colour its RGBA is.
+// native world program traces tagged inputs to identify which input feeds each output.
 #include "world_trace.h"
+
+#include <formats/overlay_tables.h>
+#include <runtime/kernel/disc.h>
+#include <array>
+#include <fstream>
 
 #include <formats/scene_wad.h>
 #include <formats/level_textures.h>
@@ -81,25 +84,60 @@ void vif_into(vu1::Vu1& vu, const std::vector<uint8_t>& vif) {
     }
 }
 
-// The shrub pass's constants (micro 0x000 reads qwords 0..2): the A+D GIF tag, the float tricks' biases (x: 0x4bc00408
-// the output buffers' bias, y: 2^23), the fog's scale / offset, the fog's floor / ceiling. Values as the game uploads
-// them (Veldin; the fog's are irrelevant to the trace).
-void shrub_consts(VUState& st) {
-    put(st, 0, 0, 1);
-    put(st, 0, 1, 0x40000000u);
-    put(st, 0, 2, 0xeeee);
-    putf(st, 0, 3, 5.0f);
-    put(st, 1, 0, 0x4bc00408u);
-    put(st, 1, 1, 0x4b000000u);
-    putf(st, 1, 2, -0.0267886f);
-    put(st, 1, 3, 0x437effffu);
-    putf(st, 2, 0, 53.55f);
-    putf(st, 2, 1, 255.0f);
-    put(st, 2, 2, 0);
-    put(st, 2, 3, 0);
+// Copy the actual tag, bias and fog words. The trace names its inputs by
+// vertex index, so no frame-specific fog adjustment is needed.
+std::array<uint8_t, 3 * 16> shrub_packet;
+std::array<uint8_t, 9 * 16> tie_packet;
+
+void upload(VUState& st, unsigned base, std::span<const uint8_t> bytes) {
+    for (unsigned k = 0; k < bytes.size(); k += 4)
+        put(st, base + k / 16, (k / 4) % 4, level_cache::rd_le32(bytes.data() + k));
 }
 
 }  // namespace
+
+// The trace runs before setup writes the overlay maps. Resolve Veldin's
+// packet addresses through the same region table as the map builder.
+bool read_trace_packets(const std::string& table) {
+    constexpr uint32_t tie = 0x001c2710, shrub = 0x001c2ab0 + 16;
+    int32_t delta = 0;
+    if (!table.empty()) {
+        std::ifstream input(table);
+        bool veldin = false, found = false;
+        std::string line;
+        while (std::getline(input, line)) {
+            if (line.starts_with("overlay ")) veldin = line.starts_with("overlay 0 ");
+            if (!veldin) continue;
+            unsigned lo, hi;
+            char displacement[16];
+            if (std::sscanf(line.c_str(), "data %x %x %15s", &lo, &hi, displacement) != 3 ||
+                lo > tie || hi < shrub + shrub_packet.size() - 1) continue;
+            char* end;
+            const long offset = std::strtol(displacement, &end, 16);
+            if (*end || offset < -long(tie) || offset > 0x01ffffff - long(shrub)) return false;
+            delta = static_cast<int32_t>(offset);
+            found = true;
+            break;
+        }
+        if (!found) return false;
+    }
+    std::vector<std::byte> data;
+    std::vector<overlay_tables::Section> sections;
+    std::string why;
+    if (!disc_read_level_overlay(0, data) ||
+        !overlay_tables::parse_overlay({reinterpret_cast<const uint8_t*>(data.data()), data.size()}, sections, why))
+        return false;
+    auto read = [&](uint32_t address, auto& dest) {
+        address += delta;
+        for (const auto& section : sections) {
+            if (address < section.addr || uint64_t(address - section.addr) + dest.size() > section.bytes.size()) continue;
+            std::memcpy(dest.data(), section.bytes.data() + (address - section.addr), dest.size());
+            return true;
+        }
+        return false;
+    };
+    return read(tie, tie_packet) && read(shrub, shrub_packet);
+}
 
 // ---- shrubs ----
 
@@ -117,7 +155,7 @@ bool trace_shrub_packet(ShrubPacket& p, std::string& note) {
     auto st = std::make_unique<VUState>();
     st->vf[0].f[3] = 1.0f;
     const auto step = &world_shrub_a_fast;
-    shrub_consts(*st);  // (the pass's first CNT, then its MSCAL 0x000; the packets then overwrite qword 2)
+    upload(*st, 0, shrub_packet);  // (the pass's first CNT, then its MSCAL 0x000; the packets then overwrite qword 2)
     run(*st, 0x000, step);
     for (size_t q = 0; q * 16 < p.image.size(); ++q)
         for (int l = 0; l < 4; ++l) put(*st, kBase + static_cast<uint32_t>(q), l, rd<uint32_t>(p.image, q * 16 + 4 * static_cast<size_t>(l)));
@@ -340,19 +378,6 @@ bool decode_shrub_class(const std::vector<uint8_t>& b, ShrubClass& c, std::strin
 
 namespace {
 
-// The tie pass's constants (the chain's 9 qwords from 0x1c2710 to 0x3c6, then MSCAL 0x008): the A+D tag (NLOOP 5), the
-// strips' GIF tag (PRIM 0x7c: STQ, RGBAQ, XYZF2), the output buffers' float biases, the instance blocks' addresses
-// (0xc6 / 0xf2), the alpha-test state packets. Veldin's values (constant: the pass copies them from its data).
-void tie_consts(VUState& st) {
-    static const uint32_t q[9][4] = {
-        {0x00000005, 0x10000000, 0x0000000e, 0x00000000}, {0x00000000, 0x303e4000, 0x00000412, 0x00000000}, {0x4bc002c1, 0x00000000, 0x4bc002c1, 0x00000000},
-        {0x4b00028e, 0x4b0001d6, 0x4b00028e, 0x4b0001d6}, {0x000000c6, 0x000000f2, 0x000000c6, 0x000000f2}, {0x00000000, 0xffffffff, 0x00000000, 0x00000000},
-        {0x00008001, 0x10000000, 0x0000000e, 0x00000000}, {0x0005340b, 0x00000000, 0x00000047, 0x00000000}, {0x0005000e, 0x00000000, 0x00000047, 0x00000000},
-    };
-    for (uint32_t i = 0; i < 9; ++i)
-        for (int l = 0; l < 4; ++l) put(st, 0x3c6 + i, l, q[i][l]);
-}
-
 }  // namespace
 
 bool trace_tie_packet(TiePacket& p, std::string& note) {
@@ -367,7 +392,7 @@ bool trace_tie_packet(TiePacket& p, std::string& note) {
     auto st = std::make_unique<VUState>();
     st->vf[0].f[3] = 1.0f;
     const auto step = &world_tie_a_fast;
-    tie_consts(*st);
+    upload(*st, 0x3c6, tie_packet);
     run(*st, 0x008, step);
     for (size_t q = 0; q * 16 < p.image.size(); ++q)
         for (int l = 0; l < 4; ++l) put(*st, static_cast<uint32_t>(q), l, rd<uint32_t>(p.image, q * 16 + 4 * static_cast<size_t>(l)));

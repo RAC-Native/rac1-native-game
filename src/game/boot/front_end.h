@@ -12,6 +12,9 @@
 #define RAC1_GAME_BOOT_FRONT_END_H
 
 #include <cstdint>
+#if defined(__WIIU__)
+#include <vector>
+#endif
 
 namespace rac1 {
 
@@ -36,6 +39,9 @@ bool boot_in_card_check();
 // A boot picture is in the frame buffer (the memory card's message, the copyright): the host
 // shows the frame buffer.
 bool boot_picture_shown();
+#if defined(__WIIU__)
+const std::vector<uint8_t>* boot_picture_host(int& w, int& h, uint64_t& serial);  // its pixels (R, G, B, A), or null (boot_start.cpp)
+#endif
 // The debug menu's "skip": the title left for `level` (as Load Game does, with the level in
 // 0x15ed84).
 void boot_skip_to(int32_t level);

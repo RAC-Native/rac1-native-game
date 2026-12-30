@@ -8,10 +8,12 @@
 //
 // The camera-volume grid *(0x15ef80) (cam_volume_find, cam0_volume_pass) is read from its host copy with RAC1_LD_GRIDS=native
 // (src/game/level/level_grids.h); the records' EE addresses are returned as before.
+#include <rac/math/motion.h>
 #include <game/hero/hero.h>
 #include <game/collision/collision.h>
 #include <game/enhance/advanced.h>
 #include <game/ovl/kerwan_camera.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/variants_l3.h>
 #include <game/ovl/eudora_mobys.h>
 #include <game/ovl/rilgar_hooks.h>
@@ -406,13 +408,7 @@ float cam0_hero_angle(uint32_t cam, float h) {
 
 // orig: 0x00257e20 — cubic through p1..p2 (Catmull-Rom style weights) at t.
 float cubic_interp(float p0, float p1, float p2, float p3, float t) {
-    float a = p0 - p1;
-    float b = p3 - p2;
-    const float t2 = t * t;
-    const float c = (p2 - p0) * t;
-    b = b - a;
-    a = a - b;
-    return ((b * (t2 * t) + a * t2) + c) + p1;
+    return math::cubic_interp(p0, p1, p2, p3, t);
 }
 
 // The setters the camera modes use on the active follow camera (type id 0 only).
@@ -578,6 +574,7 @@ void cam0_hook_call(uint32_t fn) {
 // toward a pushed object, the hook *(0x167010), the "something interesting nearby" flag
 // +0x230, and the slow-down when the ground keeps changing (0x161d94).
 void cam0_modes(uint32_t cam) {
+    player_parts_need(kPartPad);
     const uint32_t w = work(cam), p = w + 0x220;
     int32_t ladder = 0;
     if (hero_view().word_2284 == 0xd && camera_follow_work_at(p - 0x220).state != 0x14d) {
@@ -1320,6 +1317,7 @@ float cam_radius() {
 // pull-in W+0x200 follows (kept at least 0x161cc8 out). `hit_volume` / `hit_wall` from the
 // probe; returns 1 when the camera had to come in.
 int32_t cam0_apply_probe(uint32_t cam, const Vec4& pos, int32_t hit_volume, int32_t hit_wall) {
+    player_parts_need(kPartPad);
     const uint32_t w = work(cam), off = w + 0x130, col = w + 0x1d0, t = w + 0x40;
     const float before = vec3_length(camera_follow_work_at(off - 0x130).offset.ref());
     vec3_sub(camera_follow_work_at(off - 0x130).offset.ref(), pos, camera_follow_work_at(w).height_point.ref());
@@ -1456,6 +1454,7 @@ int32_t cam0_hit_behind(uint32_t cam, int32_t step, const Vec4& pos) {
 // (count from W+0x210); where a wall is hit, slide around it and shorten the offset (and,
 // while the stick turns the camera, pull in by 0x161cb8). Returns 1 when it slid.
 int32_t cam0_walk_probe(uint32_t cam) {
+    player_parts_need(kPartPad);
     const uint32_t w = work(cam), off = w + 0x130, col = w + 0x1d0, t = w + 0x40;
     int32_t slid = 0;
     alignas(16) Vec4 dir, p, s;
@@ -1507,6 +1506,7 @@ int32_t cam0_walk_probe(uint32_t cam) {
 // the probes run, the pull-in W+0x200 eases back over 0x7d0 frames when free, and a moby
 // standing between the camera and the hero is pushed away (30 such frames reset the camera).
 void cam0_collide(uint32_t cam) {
+    player_parts_need(kPartPad);
     const uint32_t w = work(cam), off = w + 0x130, col = w + 0x1d0;
     int32_t blocked = 0, count = 0, coll_too = 0;
     const float reach = (camera_follow_work_at(off - 0x130).distance - camera_follow_work_at(col - 0x1d0).pull_in) + 1.5f;
@@ -1594,10 +1594,19 @@ void cam0_collide(uint32_t cam) {
             std::memcpy(rec + 0x14, &b, 4);
             std::memcpy(rec + 0x1c, &strength, 4);
             std::memcpy(rec + 0x20, &one, 4);
+#if defined(__WIIU__)
+            // ((2026-12-30) rec laid out as EE memory, moby_hit_record_v: written in place the two bytes landed in the class's half, and a machine that
+            // hosts or joins a PC had another contact there: "coll" out of sync, and whatever the moby hit then does with them)
+            rec[ee_byte_addr(0x19)] = 3;
+            rec[ee_byte_addr(0x18)] = 3;
+            const uint16_t cls = lhu(hero_view().moby + 0xa6);
+            std::memcpy(rec + ee_half_addr(0x1a), &cls, 2);
+#else
             rec[0x19] = 3;
             rec[0x18] = 3;
             const uint16_t cls = lhu(hero_view().moby + 0xa6);
             std::memcpy(rec + 0x1a, &cls, 2);
+#endif
             moby_hit_record_v(coll_hit_moby(), rec);
         }
         camera_follow_work_at(col - 0x1d0).f_21c = camera_follow_work_at(col - 0x1d0).f_21c.as<uint32_t>() + 1;
@@ -1830,6 +1839,7 @@ void cam0_position(uint32_t cam) {
 // Turning the camera by hand for 60 frames also counts toward the per-level statistic at
 // 0x141888 (uses / time) and its level bit 0x14188c.
 void cam0_stick(uint32_t cam, float& a, float& b) {
+    player_parts_need(kPartPad);
     const uint32_t s = work(cam) + 0x1a8;
     if ((camera_follow_work_at(s - 0x1a8).flags & 1) != 0) {
         a = 0.0f;

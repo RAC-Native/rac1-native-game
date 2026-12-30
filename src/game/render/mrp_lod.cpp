@@ -1013,13 +1013,13 @@ void patch_moby_logged(float s) {
     };
     {
         const uint32_t before = lwu(OV(0x0015fff0u));
-        put(OV(0x0015fff0u), 4, before, static_cast<uint32_t>(dist(static_cast<int32_t>(before), 0x7fff)));
+        put(OV(0x0015fff0u), 4, before, static_cast<uint32_t>(dist(static_cast<int32_t>(before), std::clamp(static_cast<int32_t>(before), kMobyReach, 0x7fff))));
     }
     uint32_t m = lwu(OV(0x0015ffd8u));
     for (int guard = 0; guard < 4096 && m != 0 && m < 0x02000000u && lbu(m + 0x20) != 0xff; ++guard, m += 0x100) {
         if (lwu(m + 0x24) == 0) continue;  // (patch_moby's rule: a class not loaded keeps the game's distances)
         const int32_t d = lh(m + 0x32);
-        if (d > 0) put(m + 0x32, 2, static_cast<uint32_t>(lhu(m + 0x32)), static_cast<uint32_t>(dist(d, 0x7fff)) & 0xffffu);
+        if (d > 0) put(m + 0x32, 2, static_cast<uint32_t>(lhu(m + 0x32)), static_cast<uint32_t>(dist(d, std::max(d, kMobyReach))) & 0xffffu);
         const uint32_t b = lbu(m + 0x72);
         put(m + 0x72, 1, b, static_cast<uint32_t>(dist(static_cast<int32_t>(b), 0xff)) & 0xffu);
     }
@@ -1029,10 +1029,11 @@ void patch_moby_logged(float s) {
 void patch_moby_global_logged(float s) {
     g_moby_field_undo.clear();
     const uint32_t before = lwu(OV(0x0015fff0u));
-    uint32_t after = 0x7fff;
+    const int32_t cap = std::clamp(static_cast<int32_t>(before), kMobyReach, 0x7fff);  // (patch_moby's: no farther than the far plane)
+    uint32_t after = static_cast<uint32_t>(cap);
     if (s != 0.0f) {
         const double v = static_cast<double>(static_cast<int32_t>(before)) * static_cast<double>(s);
-        after = v > static_cast<double>(0x7fff) ? 0x7fffu : static_cast<uint32_t>(static_cast<int32_t>(v));
+        after = v > static_cast<double>(cap) ? static_cast<uint32_t>(cap) : static_cast<uint32_t>(static_cast<int32_t>(v));
     }
     if (before == after) return;
     sw(OV(0x0015fff0u), after);

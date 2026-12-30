@@ -6,6 +6,7 @@
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <cmath>
+#include <rac/moby/gap.h>
 
 #include <game/collision/collision.h>
 #include <game/ovl/ammo_pickup.h>
@@ -13,6 +14,7 @@
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
+#include <game/ovl/player_parts.h>
 
 namespace rac1 {
 
@@ -21,14 +23,8 @@ namespace rac1 {
 // scaled by 1/1024 before the subtraction). Negative when they overlap.
 // orig: 0x00250430
 float moby_sphere_gap(uint32_t a, uint32_t b) {
-    const Vec4& p = V(a);
-    const Vec4& q = V(b);
-    const float x = p.x - q.x, y = p.y - q.y, z = p.z - q.z;
-    const float d2 = (x * x + y * y) + 1.0f * (z * z);
-    const float d = std::sqrt(std::fabs(d2));
-    const float k = u2f(0x3a800000u);
-    const float r = k * (p.w + q.w);
-    return k * d - r;
+    using Object = moby::Moby<moby::ObjectFields>;
+    return moby::moby_sphere_gap(Object(a), Object(b));
 }
 
 // The pickup's update (pvars: amount +0, item +8, its timer +0x20 (16 frames from the spawn),
@@ -52,6 +48,7 @@ float moby_sphere_gap(uint32_t a, uint32_t b) {
 //   4: grows to the class's scale (3% a frame), then state 1 with the class's +0x10 at +0x94.
 // orig: 0x002c53c0
 void ammo_pickup_update(uint32_t m) {
+    player_parts_need(kPartAmmoCounts);
     const uint32_t p = lwu(m + 0x78);
     {
         int32_t t = lw(p + 0x20);

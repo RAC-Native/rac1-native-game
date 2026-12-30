@@ -114,11 +114,19 @@ int players_device(int player);
 std::vector<uint8_t> players_net_state(bool include_profiles = true);
 bool players_validate_net_state(const std::vector<uint8_t>& state);
 bool players_set_net_state(const std::vector<uint8_t>& state);
+#if defined(__WIIU__)
+// SessionFix::kRegionRanges as the play has it from the coming frame on: before a newcomer's state is taken and read, and before each
+// tick's inputs. Going off (a machine without it joins), the ranges it brought back leave the contexts, as they are not in that machine's
+// (`playing` false: the play over, from the next player placed)
+void players_region_ranges(bool on, bool playing = true);
+#endif
 // every machine, at the join's tick: player `number` a newcomer's (a slot whose machine left starts over)
 void players_net_rejoin(int number);
 #if defined(__WIIU__)
 // a player of the room without its hero on this level yet: until it has, the drawing's own bytes are the game's too, so none is left out here
 bool players_draw_every_step();
+// the picture's swap (frame_stages.h frame_view_swap) has another player's cameras and view block in place now
+bool players_view_in_place();
 #endif
 // player `player`'s presence this tick (its record's presence bit, docs/multi-hero-n.md 11): absent after it was present,
 // its machine left: its hero is retired at the next play frame, on every machine
@@ -136,6 +144,8 @@ bool players_quick_open();
 // player's own moby its number, and the items each hero's block names (its slots' mobys, moby_2: what it wears or
 // holds) that hero's; 0 for any other (the skins, game/render/skins.h)
 int players_hero_number(uint32_t moby);
+// Drawing only. In special forms the active hero can be a level moby.
+int players_active_hero(uint32_t moby);
 // the player whose hero's record is at `moby` now, inside a hero's frame or the moby pass too, where another player's context may
 // be in place (each exchange swaps moby 0's record with that player's); 0: not a hero
 int players_hero_in_context(uint32_t moby);

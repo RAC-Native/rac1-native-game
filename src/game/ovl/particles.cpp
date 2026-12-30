@@ -498,7 +498,11 @@ uint32_t spawn_particle_40(uint32_t pos, uint32_t vel, uint32_t n, uint32_t colo
 // and size, then along the second for +0x34 frames fading out; the texture turns (+8) every
 // other frame.
 // orig: 0x00269290
+#if defined(__WIIU__)
+static void particle_02_cpp(uint32_t p) {
+#else
 void particle_02_update(uint32_t p) {
+#endif
     const uint32_t q = p + 0x20;
     if ((lw(OV(0x0015f5cc)) & 1) != 0) sb(p + 8, lbu(p + 8) + 1u);
     Vec4 d;
@@ -541,6 +545,85 @@ void particle_02_update(uint32_t p) {
     swc1(p + 0xc, static_cast<float>(static_cast<int32_t>(lh(q + 0x18)) * 1000));
     if (timer_tick_i16(h16(p + 0xa)) != 0) free_particle(p);
 }
+#if defined(__WIIU__)
+namespace {
+// orig: (host) particle_02_update on the record in place ((2026-12-30) the second Veldin's first place has a thousand of them, the sparks of its class
+// 638: 0.8 ms a step). Its numbers are bytes and halfwords, so no sum or product of theirs is a denormal or too large, and a whole number times
+// 1000 rounds as its conversion does: the position alone is tested; false: nothing written, the form above's
+bool particle_02_ps(uint32_t p) {
+    using stepfast::daz;
+    uint32_t* const r = stepfast::wr(p, 0x40);
+    float* const f = reinterpret_cast<float*>(r);
+    const uint32_t head = r[2], n01 = r[12], n2a = r[13], packed_a = r[8], packed_b = r[9];
+    const int32_t left = static_cast<int32_t>(head) >> 16, n0 = static_cast<int16_t>(n01), n1 = static_cast<int32_t>(n01) >> 16, n2 = static_cast<int16_t>(n2a);
+    const int phase = n0 != 0 ? 0 : n1 != 0 ? 1 : 2;
+    const int32_t n = phase == 0 ? n0 : phase == 1 ? n1 : n2;
+    if (n == 0) return false;
+    // (a byte under 2^23's exponent is 2^23 and the byte, a halfword under 3 x 2^22's that and the halfword)
+    constexpr uint32_t kByte = 0x4b000000u, kHalf = 0x4b400000u;
+    constexpr float kMid = 8388608.0f + 127.0f, kOne = 8388608.0f, kZero = 12582912.0f;
+    alignas(8) uint32_t w[12];
+    const float* const v = reinterpret_cast<const float*>(w);
+    const uint32_t first = phase == 2 ? packed_b : packed_a;
+    w[0] = kByte | (first & 0xffu), w[1] = kByte | ((first >> 8) & 0xffu), w[2] = kByte | ((first >> 16) & 0xffu), w[3] = kByte | (first >> 24);
+    w[4] = kHalf + static_cast<uint32_t>(left), w[5] = kHalf + static_cast<uint32_t>(n);
+    w[6] = kHalf + static_cast<uint32_t>(static_cast<int32_t>(n2a) >> 16), w[7] = kHalf + static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(r[14])));
+    if (phase == 1) w[8] = kByte | (packed_b & 0xffu), w[9] = kByte | ((packed_b >> 8) & 0xffu), w[10] = kByte | ((packed_b >> 16) & 0xffu), w[11] = kByte | (packed_b >> 24);
+    __asm__ volatile("" : : "r"(w) : "memory");
+    const float per = u2f(0x38d1b717u);
+    const float k = (v[3] - kOne) * per;
+    float dx = (v[0] - kMid) * k, dy = (v[1] - kMid) * k, dz = (v[2] - kMid) * k;
+    const float t = ppcf::div_near(v[4] - kZero, v[5] - kZero);
+    const float size_a = v[6] - kZero, size_b = v[7] - kZero;
+    float size;
+    uint32_t c0, c1;
+    float at = t;
+    if (phase == 1) {
+        const float kb = (v[11] - kOne) * per;
+        const float bx = (v[8] - kMid) * kb, by = (v[9] - kMid) * kb, bz = (v[10] - kMid) * kb;
+        dx = bx + (dx - bx) * t, dy = by + (dy - by) * t, dz = bz + (dz - bz) * t;
+        size = ((size_a - size_b) * t + size_b) * 1000.0f;
+        c0 = r[11], c1 = r[10];
+    } else {
+        c1 = phase == 0 ? r[10] : r[11];
+        c0 = c1 & 0xffffffu;
+        if (phase == 0) at = 1.0f - t;
+        size = (phase == 0 ? size_a : size_b) * 1000.0f;
+    }
+    const float x = daz(f[4]) + dx, y = daz(f[5]) + dy, z = daz(f[6]) + dz;
+    if (!stepfast::plain((x - x) + (y - y) + (z - z))) return false;
+    f[4] = x, f[5] = y, f[6] = z;
+    r[1] = stepfast::lerp_rgba(c0, c1, at);
+    f[3] = size;
+    const uint32_t turned = (head & 0xff00u) | ((head + (*stepfast::rd(OV(0x0015f5cc)) & 1u)) & 0xffu);
+    if (left > 1) {
+        r[2] = turned | static_cast<uint32_t>(left - 1) << 16;
+        return true;
+    }
+    if (phase == 2) {
+        r[2] = turned;
+        free_particle(p);
+        return true;
+    }
+    r[2] = turned | (phase == 0 ? n01 & 0xffff0000u : n2a << 16);
+    r[12] = phase == 0 ? n01 & 0xffff0000u : n01 & 0xffffu;
+    return true;
+}
+stepfast::Check g_particle_02_check("particle_02_update");
+}  // namespace
+// (the form before; =2: both)
+[[gnu::noinline]] static void particle_02_other(uint32_t p) {
+    if (stepfast::mode() != 2) return particle_02_cpp(p);
+    stepfast::State s;
+    particle_state(s, p);
+    stepfast::compare(g_particle_02_check, s, [&] { particle_02_cpp(p); }, [&] {
+        if (!particle_02_ps(p)) ++g_particle_02_check.other, particle_02_cpp(p);
+    });
+}
+void particle_02_update(uint32_t p) {
+    if (stepfast::mode() != 1 || !particle_02_ps(p)) particle_02_other(p);
+}
+#endif
 
 // Type 0xb (the explosion's spark 0x26a9f0 spawns): flies (+0x20, gravity with flag 4, slowed
 // 20% / 40% with flag 2), splitting once at 85% of its life into 5 smaller ones (up to two

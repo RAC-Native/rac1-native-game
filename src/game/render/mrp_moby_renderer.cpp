@@ -60,14 +60,14 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#if defined(__WIIU__)
+#include <condition_variable>
+#endif
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#if defined(__WIIU__)
-#include <fstream>
-#endif
 #include <map>
 #include <mutex>
 #if defined(__WIIU__)
@@ -80,7 +80,19 @@
 #include <unordered_map>
 #include <vector>
 
+#if defined(__WIIU__)
+namespace rac::platform {
+std::set<std::string> folder_names(const std::string& dir);
+}
+#endif
 namespace rac1 {
+#if defined(__WIIU__)
+// ports/wiiu/game/wiiu_ahead.cpp
+void wiiu_ahead_mobys_done(const std::string& folder);
+bool wiiu_ahead_makes();
+void wiiu_ahead_hurry();
+void wiiu_let_go(std::shared_ptr<void> what);
+#endif
 
 // (mrp_lighting.cpp's, declared here) Lighting: Original - the modern
 // lighting without its sun, the drop shadows drawn -, and the occlusion's mobys' marking taken up again after them (OpenGL)
@@ -88,7 +100,7 @@ extern int g_lighting_original;
 void mrp_lighting_ao_moby_restart();
 #if defined(__WIIU__)
 namespace mp {
-int players_hero_mobys(uint32_t* out);  // (players.cpp's, declared here)
+int players_hero_mobys(uint32_t (&out)[92], uint8_t (&whose)[92]);  // (players.cpp's, declared here)
 }
 #endif
 
@@ -278,6 +290,7 @@ struct Level {
     bool missing = false;  // (the level's assets not there: not looked for again every frame)
 #if defined(__WIIU__)
     std::vector<std::shared_ptr<const texture_mods::Image>> rep;  // (the mods' replacements of `textures`, texture_mods.h; none: nullptr)
+    bool alone = false;  // (being made ahead of its turn: without the import list's classes)
 #endif
     std::vector<mrp::Texture> textures;
     std::vector<int> tex_bucket, tex_layer;
@@ -1202,6 +1215,9 @@ void load_textures(Level& L) {
         }
     }
     if (L.guest != nullptr) guest_textures(L);
+#if defined(__WIIU__)
+    if (!L.alone)
+#endif
     import_classes(L);
     L.tex_bucket.assign(L.textures.size(), -1);
     L.tex_layer.assign(L.textures.size(), 0);
@@ -1230,6 +1246,10 @@ void upload_skins(Level& L) {
         for (size_t k = 0; k < px.size(); ++k) px[k] = t.palette[csm1(t.mips[0][k])];
 #if defined(__WIIU__)
         texture_mods::memory_order(px);
+#endif
+#if defined(__WIIU__)
+        static std::mutex one;  // (a level made ahead beside the one that is drawn)
+        std::scoped_lock lock(one);
 #endif
         auto looks = skins::textures(t.width, t.height, px.data());
         for (size_t slot = 0; slot < looks.size(); ++slot)
@@ -1316,7 +1336,7 @@ void upload_buckets(Level& L, size_t first) {
     // bucket of the replacement's size
 #if defined(__WIIU__)
     auto& rep = L.rep;  // (kept: bucket_texels reads them)
-    rep.assign(L.textures.size(), nullptr);
+    rep.resize(first), rep.resize(L.textures.size());  // (those before `first`: as they were found)
 #else
     std::vector<std::shared_ptr<const texture_mods::Image>> rep(L.textures.size());
 #endif
@@ -1452,57 +1472,160 @@ void free_level(Level& L) {
 #define MRP_WIIU_ONCE(s) (void)0
 #endif
 
-// (the Wii U: a folder's class files, the single ones and its pack's: a card made by ports/wiiu/tools/wiiu_setup.py has the pack alone)
-struct ClassFile {
-    std::filesystem::path p;
-    const std::filesystem::path& path() const { return p; }
-};
-std::vector<ClassFile> class_files(const std::string& dir) {
-    std::set<std::string> names;
-    std::error_code ec;
-    for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) names.insert(it->path().filename().string());
-    std::ifstream in(dir + "/files.pack.txt");
-    std::string line;
-    if (in && std::getline(in, line) && line == "rac1-native files pack 1")
-        while (std::getline(in, line)) names.insert(line.substr(0, line.find_first_of(" \t")));
-    std::vector<ClassFile> v;
-    for (const std::string& n : names) v.push_back({dir + "/" + n});
-    return v;
+// orig: (host) the level's assets read into `L`, an empty one: the class files, the armor, the textures, the lists the draws find them by. Nothing but `L`
+// is written: on the main thread, or on the one that makes them ahead (`ahead`: false when it is told to stop; without the classes of the lists that
+// may change until the level is there, load_level's to add)
+bool read_level(Level& L, int id, const std::atomic<bool>* ahead) {
+    L.id = id;
+    const std::string dir = asset_root() + "/" + mrpw::level_dir_name(id), ad = asset_root() + "/armor";
+    // (a folder's class files, the single ones and its pack's: a card made by ports/wiiu/tools/wiiu_setup.py has the pack alone)
+    const std::set<std::string> names = ::rac::platform::folder_names(dir);
+    if (names.empty()) {
+        std::fprintf(stderr, "[mrp] no MRP moby assets for level %d (%s): run setup.sh\n", id, dir.c_str());
+        L.missing = true;
+        return true;
+    }
+    const double t0 = now_ms();
+    for (const std::string& n : names) {
+        if (ahead != nullptr && ahead->load()) return false;
+        if (!n.ends_with(".mrpm")) continue;
+        auto c = std::make_unique<mrp::MobyClass>();
+        if (mrp::read_class(dir + "/" + n, *c)) L.files[c->o_class] = std::move(c);
+    }
+    for (const std::string& n : ::rac::platform::folder_names(ad)) {
+        if (!n.ends_with(".mrpm")) continue;
+        auto c = std::make_unique<mrp::MobyClass>();
+        if (mrp::read_class(ad + "/" + n, *c) && !c->packets.empty()) {
+            L.armor.push_back(std::move(c));
+            L.armor_k.push_back(std::atoi(n.c_str()));  // <k>_<s>.mrpm
+            L.armor_s.push_back(n.find('_') != std::string::npos ? std::atoi(n.c_str() + n.find('_') + 1) : 0);
+        }
+    }
+    if (ahead == nullptr) {
+        L.guest_key = g_mrp_guest_class.load();
+        if (L.guest_key >= 0 && L.guest_key / 10000 != id) {  // (the free hoverboard's class, from its own level's assets)
+            auto c = std::make_unique<mrp::MobyClass>();
+            const std::string path = asset_root() + "/" + mrpw::level_dir_name(L.guest_key / 10000) + "/" + std::to_string(L.guest_key % 10000) + ".mrpm";
+            if (mrp::read_class(path, *c) && !c->packets.empty()) L.guest = std::move(c);
+            else std::fprintf(stderr, "[mrp] no guest class %s\n", path.c_str());
+        }
+    }
+    MRP_WIIU_ONCE("classes read");
+    const double t_cls = now_ms();
+    if (ahead != nullptr && ahead->load()) return false;
+    L.alone = ahead != nullptr;
+    load_textures(L);
+    MRP_WIIU_ONCE("textures read");
+    if (load_prof_on())
+        std::printf("[load] mrp mobys: %zu classes read %.0f ms, textures %.0f ms%s\n", L.files.size(), t_cls - t0, now_ms() - t_cls, ahead != nullptr ? " (ahead)" : "");
+    L.gl_loaded = true;  // (no GL here: the GX2 backend makes its buffers and textures from the level's data)
+    L.loaded = true;
+    std::printf("[mrp] level %d: %zu moby classes, %zu armor classes, %zu textures in %zu arrays (%.0f ms%s)\n", id, L.files.size(), L.armor.size(), L.textures.size(),
+                L.buckets.size(), now_ms() - t0, ahead != nullptr ? ", ahead of its turn" : "");
+    return true;
 }
+
+// ((2026-12-30) wiiu_ahead.cpp) the assets of the level the game is on its way to, made on the thread that has read their files, and the flight's own (Ratchet's
+// ship: 1.1 s before each flight), which stay from one flight to the next
+struct MadeAhead {
+    std::mutex m;
+    std::condition_variable over;
+    int making = -1;                       // the one being made; -1: none
+    std::unique_ptr<Level> level, flight;  // (a level's names itself: Level::id)
+} g_made;
+
+// orig: (host) `id`'s assets made ahead of its turn, waited for if they are being made; none: null
+std::unique_ptr<Level> take_made(int id) {
+    std::unique_lock lock(g_made.m);
+    if (g_made.making == id) {
+        wiiu_ahead_hurry();
+        while (g_made.making == id) g_made.over.wait(lock);
+    }
+    if (id == mrpw::kFlightLevel) return std::move(g_made.flight);
+    return g_made.level != nullptr && g_made.level->id == id ? std::move(g_made.level) : nullptr;
+}
+
+// orig: (host) the level drawn so far put by: the flight's assets for the next one, everything else let go on another thread (its blocks are tens of
+// thousands)
+void put_by_level() {
+    // ((2026-12-27) a scene taken in over the change still names the classes of the level that goes, MrpMobyShort::cg and MrpMoby::mats_of: no
+    // count of theirs may be found again by the new one. The flight to a level drew one frame from freed classes)
+    const uint64_t emptied = g_level.emptied + 1;
+    ++g_class_drops;
+    auto old = std::make_shared<Level>(std::move(g_level));
+    g_level = Level{};
+    g_level.emptied = emptied;
+    if (old->id == mrpw::kFlightLevel && old->loaded && old->guest == nullptr && old->imports.empty() && old->imports_orphaned == 0 && wiiu_ahead_makes()) {
+        auto k = std::make_unique<Level>();
+        k->id = old->id, k->loaded = k->gl_loaded = k->alone = true;
+        k->rep = std::move(old->rep), k->textures = std::move(old->textures), k->tex_bucket = std::move(old->tex_bucket), k->tex_layer = std::move(old->tex_layer);
+        k->buckets = std::move(old->buckets), k->skin_tex = std::move(old->skin_tex), k->files = std::move(old->files);
+        k->armor = std::move(old->armor), k->armor_k = std::move(old->armor_k), k->armor_s = std::move(old->armor_s);
+        k->level_textures = old->level_textures, k->armor_base = old->armor_base;
+        std::scoped_lock lock(g_made.m);
+        if (g_made.flight == nullptr) g_made.flight = std::move(k);
+    }
+    if (old->id >= 0) wiiu_let_go(std::move(old));
+}
+
 #endif
 void load_level(int id) {
+#if defined(__WIIU__)
+    const double t0 = now_ms();
+    std::unique_ptr<Level> made = take_made(id);
+    put_by_level();
+    Level& L = g_level;
+    if (made == nullptr) {
+        read_level(L, id, nullptr);
+    } else {
+        const uint64_t emptied = L.emptied;
+        L = std::move(*made);
+        L.emptied = emptied;
+        // (what it was made without: the free hoverboard's class, and the import list's)
+        L.alone = false;
+        L.guest_key = g_mrp_guest_class.load();
+        if (L.guest_key >= 0 && L.guest_key / 10000 != id) {
+            wiiu_let_go(std::make_shared<Level>(std::move(L)));
+            L = Level{};
+            L.emptied = emptied;
+            read_level(L, id, nullptr);
+        } else if (mrp_moby_imports_count() > 0) {
+            import_incremental(L);
+        } else {
+            L.imports_gen = g_imports_gen.load();
+        }
+        std::printf("[mrp] level %d: its moby classes were made ahead (%.0f ms here)\n", id, now_ms() - t0);
+    }
+    {  // (one made for a level the game did not go to)
+        std::unique_ptr<Level> other;
+        {
+            std::scoped_lock lock(g_made.m);
+            if (id != mrpw::kFlightLevel) other = std::move(g_made.level);
+        }
+        if (other != nullptr) wiiu_let_go(std::shared_ptr<Level>(std::move(other)));
+    }
+    ++g_level_loads;
+    wiiu_ahead_mobys_done(asset_root() + "/" + mrpw::level_dir_name(id));
+    if (load_prof_on()) std::printf("[load] %s: %u MB in use\n", "the mobys' level assets", host_mem_mb());
+#else
     free_level(g_level);
     Level& L = g_level;
     L.id = id;
     const std::string dir = asset_root() + "/" + mrpw::level_dir_name(id);
-#if defined(__WIIU__)
-    std::error_code ec;  // (no exceptions: the Wii U's file system answers some calls with errors)
-    if (!std::filesystem::is_directory(dir, ec)) {
-#else
     if (!std::filesystem::is_directory(dir)) {
-#endif
         std::fprintf(stderr, "[mrp] no MRP moby assets for level %d (%s): run setup.sh\n", id, dir.c_str());
         L.missing = true;
         return;
     }
     const double t0 = now_ms();
-#if defined(__WIIU__)
-    for (const ClassFile& de : class_files(dir)) {
-#else
     for (const auto& de : std::filesystem::directory_iterator(dir)) {
-#endif
         if (de.path().extension() != ".mrpm") continue;
         auto c = std::make_unique<mrp::MobyClass>();
         if (mrp::read_class(de.path().string(), *c)) L.files[c->o_class] = std::move(c);
     }
     const std::string ad = asset_root() + "/armor";
-#if defined(__WIIU__)
-    if (std::filesystem::is_directory(ad, ec))
-        for (const ClassFile& de : class_files(ad)) {
-#else
     if (std::filesystem::is_directory(ad))
         for (const auto& de : std::filesystem::directory_iterator(ad)) {
-#endif
             if (de.path().extension() != ".mrpm") continue;
             auto c = std::make_unique<mrp::MobyClass>();
             if (mrp::read_class(de.path().string(), *c) && !c->packets.empty()) {
@@ -1519,50 +1642,6 @@ void load_level(int id) {
         if (mrp::read_class(path, *c) && !c->packets.empty()) L.guest = std::move(c);
         else std::fprintf(stderr, "[mrp] no guest class %s\n", path.c_str());
     }
-#if defined(__WIIU__)
-    MRP_WIIU_ONCE("classes read");
-#if defined(__WIIU__)  // (RAC1_LOAD_PROF: the load's parts)
-    const double t_cls = now_ms();
-#endif
-    load_textures(L);
-    MRP_WIIU_ONCE("textures read");
-#if defined(__WIIU__)
-    if (std::getenv("RAC1_LOAD_PROF") != nullptr)
-        std::printf("[load] mrp mobys: %zu classes read %.0f ms, textures %.0f ms\n", L.files.size(), t_cls - t0, now_ms() - t_cls);
-#endif
-    ++g_level_loads;
-    if (vk::is_active()) {
-        L.vk_loaded = true;
-    } else {
-#if defined(__WIIU__)
-        L.gl_loaded = true;  // (the Wii U: no GL; the GX2 backend makes its buffers and textures from the level's data)
-#else
-        glGenVertexArrays(1, &L.vao);
-        glGenBuffers(1, &L.vbo);
-        rac1::prof::gl_track_n(rac1::prof::kGlBuffer, 1, &L.vbo, "MRP mobys: meshes");
-        glGenBuffers(1, &L.ibo);
-        rac1::prof::gl_track_n(rac1::prof::kGlBuffer, 1, &L.ibo, "MRP mobys: meshes");
-        glBindVertexArray(L.vao);
-        glBindBuffer(GL_ARRAY_BUFFER, L.vbo);
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, L.ibo);
-        const GLsizei S = sizeof(GpuVertex);
-        glVertexAttribIPointer(0, 4, GL_SHORT, S, reinterpret_cast<void*>(offsetof(GpuVertex, pos)));
-        glVertexAttribIPointer(1, 4, GL_UNSIGNED_BYTE, S, reinterpret_cast<void*>(offsetof(GpuVertex, joint)));
-        glVertexAttribIPointer(2, 4, GL_UNSIGNED_BYTE, S, reinterpret_cast<void*>(offsetof(GpuVertex, weight)));
-        glVertexAttribIPointer(3, 4, GL_UNSIGNED_BYTE, S, reinterpret_cast<void*>(offsetof(GpuVertex, rgba)));
-        glVertexAttribIPointer(4, 2, GL_SHORT, S, reinterpret_cast<void*>(offsetof(GpuVertex, uv)));
-        glVertexAttribIPointer(5, 4, GL_SHORT, S, reinterpret_cast<void*>(offsetof(GpuVertex, q2pos)));
-        glVertexAttribIPointer(6, 4, GL_UNSIGNED_BYTE, S, reinterpret_cast<void*>(offsetof(GpuVertex, q2joint)));
-        glVertexAttribIPointer(7, 4, GL_UNSIGNED_BYTE, S, reinterpret_cast<void*>(offsetof(GpuVertex, q2weight)));
-        for (GLuint a = 0; a < 8; ++a) glEnableVertexAttribArray(a);
-        draw_ids_reserve(0);  // (the draw's index: g_draw_ids)
-        glVertexAttribIPointer(8, 1, GL_UNSIGNED_INT, sizeof(uint32_t), nullptr);
-        glVertexAttribDivisor(8, 1);
-        glEnableVertexAttribArray(8);
-        glBindVertexArray(0);
-        L.gl_loaded = true;
-#endif
-#else
     load_textures(L);
     if (vk::is_active()) {
         L.vk_loaded = true;
@@ -1591,13 +1670,10 @@ void load_level(int id) {
         glEnableVertexAttribArray(8);
         glBindVertexArray(0);
         L.gl_loaded = true;
-#endif
     }
     L.loaded = true;
     std::printf("[mrp] level %d: %zu moby classes, %zu armor classes, %zu textures in %zu arrays (%.0f ms)\n", id, L.files.size(), L.armor.size(), L.textures.size(),
                 L.buckets.size(), now_ms() - t0);
-#if defined(__WIIU__)
-    if (load_prof_on()) std::printf("[load] %s: %u MB in use\n", "the mobys' level assets", host_mem_mb());
 #endif
 }
 
@@ -1833,6 +1909,35 @@ bool classes_table_changed(uint32_t n) {
 #endif
 }  // namespace
 
+#if defined(__WIIU__)
+// orig: (host) see mrp_moby_renderer.h
+void mrp_moby_level_ahead(int id, const std::atomic<bool>& stop) {
+    if (g_moby_renderer != MobyRenderer::kMrp || stop.load()) return;
+    std::unique_ptr<Level> before;
+    {
+        std::scoped_lock lock(g_made.m);
+        if (id == mrpw::kFlightLevel ? g_made.flight != nullptr || g_level.id == id : g_made.level != nullptr && g_made.level->id == id) return;
+        if (id != mrpw::kFlightLevel) before = std::move(g_made.level);
+        g_made.making = id;
+    }
+    before.reset();
+    auto made = std::make_unique<Level>();
+    bool ok = false;
+    try {
+        ok = read_level(*made, id, &stop) && made->loaded;
+    } catch (const std::exception& e) {  // (no memory: it is made at its turn, once the level before is gone)
+        std::fprintf(stderr, "[mrp] level %d not made ahead: %s\n", id, e.what());
+    }
+    if (!ok) made.reset();
+    {
+        std::scoped_lock lock(g_made.m);
+        g_made.making = -1;
+        if (ok) (id == mrpw::kFlightLevel ? g_made.flight : g_made.level) = std::move(made);
+    }
+    g_made.over.notify_all();
+}
+
+#endif
 // orig: (host) see mrp_moby_renderer.h
 void mrp_moby_import(int level, uint32_t cls) {
     std::lock_guard<std::mutex> lock(g_imports_mu);
@@ -3149,11 +3254,23 @@ inline float block_alpha(const mrpm::CtxBlock& c, bool& added) {
 // orig: (host) see mrp_moby_backend.inc. On the game's thread, while the main one may be building the frame before: the level's classes and
 // meshes change only between two updates
 void mrp_moby_draw_make(MrpFrame& f, const MrpMoby& m) {
-    if (!g_pose.blocks) return;
+    if (mrp_moby_draw_open(f, m)) mrp_moby_draw_fill(f, m, f.shorts.back());
+}
+bool mrp_moby_draw_open(MrpFrame& f, const MrpMoby& m) {
+    if (!g_pose.blocks) return false;
     vec_room_zeroed(f.shorts, 1);
     MrpMobyShort& s = f.shorts.emplace_back();
     s.moby = m.moby;
     s.class_id = m.class_id;
+    if (!f.short_cam && !m.rt && !m.other_view && m.direct && m.part_count != 0) {
+        // (the tangents the drawing will find: the pass runs with them widened, mrp_lod_moby_widen_real)
+        lean_clip(glm::dmat4(world_view_proj(mrp_lod_moby_tangents())), view_inverse(f), f.short_clip);
+        f.short_drops = g_class_drops;
+        f.short_cam = true;
+    }
+    return true;
+}
+void mrp_moby_draw_fill(const MrpFrame& f, const MrpMoby& m, MrpMobyShort& s) {
     if (m.rt || m.other_view || !m.direct || m.part_count == 0) return;
     const MrpPart& part = f.parts[m.part_first];
     if (part.has_gs_state && !part.gs_resolved) return;
@@ -3171,12 +3288,6 @@ void mrp_moby_draw_make(MrpFrame& f, const MrpMoby& m) {
     int lod = 0;
     while (lod < 2 && !(cg.ctx_mesh[lod] >= 0 && cg.ctx_steps[lod].packets == nparts && cg.ctx_steps[lod].first_packet == m.first_packet)) ++lod;
     if (lod == 2) return;
-    if (!f.short_cam) {
-        // (the tangents the drawing will find: the pass runs with them widened, mrp_lod_moby_widen_real)
-        lean_clip(glm::dmat4(world_view_proj(mrp_lod_moby_tangents())), view_inverse(f), f.short_clip);
-        f.short_drops = g_class_drops;
-        f.short_cam = true;
-    }
     const float* const R = &part.model_to_view.r[0].x;
     const auto* const light = reinterpret_cast<const float*>(&f.records[m.record_first + 0x40]);
     alignas(32) float clip[16];
@@ -3218,22 +3329,31 @@ void mrp_moby_draw_make(MrpFrame& f, const MrpMoby& m) {
 bool mrp_moby_view_ok(const MrpFrame& f) { return view_inverse(f).ok; }
 
 // orig: (host) see mrp_moby_backend.inc
-bool mrp_moby_pose_make(MrpFrame& f, MrpMoby& m, const MrpMat4* joints, uint32_t count) {
+bool mrp_moby_pose_place(MrpFrame& f, MrpMoby& m, MrpPosePlace& to) {
     const size_t mi = static_cast<size_t>(&m - f.mobys.data());
-    if (!g_pose.on || mi >= f.shorts.size() || f.shorts[mi].cg == nullptr) return false;
+    if (!g_pose.blocks || mi >= f.shorts.size() || f.shorts[mi].cg == nullptr) return false;
     MrpMobyShort& s = f.shorts[mi];
     const Level& L = g_level;
     const ClassGpu& cg = *static_cast<const ClassGpu*>(s.cg);
     const mrpm::CtxMesh& M = L.ctx_meshes[static_cast<size_t>(cg.ctx_mesh[s.lod])];
-    const MrpVec4* const r = f.parts[m.part_first].model_to_view.r;
-    const float w[4] = {r[0].w, r[1].w, r[2].w, r[3].w};
-    const float* const p = mrpm::pose_make(M, L.ctx_mats.data() + M.first_mat, L.ctx_q2s.data() + M.first_q2, L.ctx_order.data() + M.first_order, joints, count, w, f.proj[1].x);
+    float* const p = mrpm::pose_place(M);
     if (p == nullptr) return false;
+    const MrpVec4* const r = f.parts[m.part_first].model_to_view.r;
+    to = {&M, L.ctx_mats.data() + M.first_mat, L.ctx_q2s.data() + M.first_q2, L.ctx_order.data() + M.first_order, {r[0].w, r[1].w, r[2].w, r[3].w}, f.proj[1].x, p};
     s.mats = m.mats = p;
     m.mats_of = cg.asset.get();
     m.mats_gen = L.emptied;
     m.mats_mesh = cg.ctx_mesh[s.lod];
     m.mats_lod = s.lod;
+    return true;
+}
+void mrp_moby_pose_fill(const MrpPosePlace& at, const MrpMat4* joints, uint32_t count) {
+    mrpm::pose_fill(*at.mesh, at.mats, at.q2s, at.order, joints, count, at.w, at.proj, at.out);
+}
+bool mrp_moby_pose_make(MrpFrame& f, MrpMoby& m, const MrpMat4* joints, uint32_t count) {
+    MrpPosePlace at;
+    if (!g_pose.on || !mrp_moby_pose_place(f, m, at)) return false;
+    mrp_moby_pose_fill(at, joints, count);
     return true;
 }
 
@@ -3521,18 +3641,25 @@ void build_take(bool keep) {
     T.sub.resize(n);
     T.skin.resize(n);
     bool skins_on = false;  // (a player wears one: else the mobys are not asked whose hero they are)
-    int worn[5] = {-1, -1, -1, -1, -1};
+    int worn[5] = {-1, -1, -1, -1, -1}, worn_clank[5] = {-1, -1, -1, -1, -1};
     if (skins::on())
-        for (int p = 1; p <= 4; ++p) skins_on = (worn[p] = skins::worn_slot(p)) >= 0 || skins_on;
+        for (int p = 1; p <= 4; ++p) {
+            worn[p] = skins::worn_slot(p, skins::Character::Ratchet);
+            worn_clank[p] = skins::worn_slot(p, skins::Character::Clank);
+            skins_on = skins_on || worn[p] >= 0 || worn_clank[p] >= 0;
+        }
     // ((2026-12-27) the heroes' mobys looked up once: skins::hero_of and worn_slot, a lock each, were 0.35 ms of Kerwan's frame for its 375 mobys)
-    uint32_t heroes[24];
-    const int n_heroes = skins_on ? mp::players_hero_mobys(heroes) : 0;
-    const auto skin_of = [&](uint32_t moby, int class_id, int menu_hero) {
+    uint32_t heroes[92];
+    uint8_t whose[92];
+    const int n_heroes = skins_on ? mp::players_hero_mobys(heroes, whose) : 0;
+    const auto skin_of = [&](uint32_t moby, int class_id, const MrpMoby& m) {
         if (!skins_on) return -1;
-        if (menu_hero != 0) return skins::worn_slot(menu_hero);
-        if (n_heroes < 0 || class_id == 0) return skins::worn_slot(skins::hero_of(moby, class_id));
+        // (a Clank captured without an owner, on a pad, keeps the original)
+        if (skins::clank_class(class_id)) return m.skin_owner == 0 ? -1 : worn_clank[m.skin_owner];
+        if (m.skin_owner != 0) return worn[m.skin_owner];
+        if (class_id == 0) return skins::worn_slot(skins::hero_of(moby, class_id), skins::Character::Ratchet);
         for (int i = 0; i < n_heroes; ++i)
-            if (heroes[i] == moby) return worn[1];
+            if (heroes[i] == moby) return worn[whose[i]];
         return -1;
     };
     T.shorts = T.lean && n != 0 && f.shorts.size() == n && f.short_cam && f.short_drops == g_class_drops;
@@ -3547,7 +3674,7 @@ void build_take(bool keep) {
             const MrpMobyShort& s = f.shorts[mi];
             g_frame_classes[mi] = const_cast<ClassGpu*>(static_cast<const ClassGpu*>(s.cg));
             g_part_pre_first[mi] = slots;
-            T.skin[mi] = skin_of(s.moby, s.class_id, 0);
+            T.skin[mi] = skin_of(s.moby, s.class_id, f.mobys[mi]);
             continue;
         }
         const MrpMoby& m = f.mobys[mi];
@@ -3561,7 +3688,7 @@ void build_take(bool keep) {
         g_part_pre_first[mi] = slots;
         if (g_frame_classes[mi] != nullptr && m.class_id != g_env_hide_class) slots += std::min(m.part_count, m.packet_count);
         T.sub[mi] = {static_cast<float>(lbu(m.moby + 0x90)), static_cast<float>(lbu(m.moby + 0x91)), static_cast<float>(lbu(m.moby + 0x92))};
-        T.skin[mi] = skin_of(m.moby, m.class_id, m.menu_hero);
+        T.skin[mi] = skin_of(m.moby, m.class_id, m);
         if (m.part_count > 0) {  // (its first part's DIRECT read now, as a shadow frame's is at its capture)
             MrpPart& p0 = f.parts[m.part_first];
             if (!p0.gs_resolved && p0.has_gs_state) {
@@ -3809,11 +3936,14 @@ void build_frame() {
 #endif
         const MrpMoby& m = f.mobys[mi];
         const bool own_view = F.title_menu && m.other_view && !m.rt;
-        // (a hero wearing a skin: skins.h; the Ratchet of the menus' panels, as the hero of the menu's player; a cutscene's, as this machine's)
 #if defined(__WIIU__)
+        // (a hero or a Clank wearing a skin: build_take's)
         const int skin_slot = g_take.skin[mi];
 #else
-        const int skin_slot = !skins::on() ? -1 : skins::worn_slot(m.menu_hero != 0 ? m.menu_hero : skins::hero_of(m.moby, m.class_id));
+        // A Clank captured without an owner (e.g. on a pad) keeps the original.
+        const bool clank = skins::clank_class(m.class_id);
+        const int owner = clank || m.skin_owner ? m.skin_owner : skins::on() ? skins::hero_of(m.moby, m.class_id) : 0;
+        const int skin_slot = owner == 0 ? -1 : skins::worn_slot(owner, clank ? skins::Character::Clank : skins::Character::Ratchet);
 #endif
         CachedMoby* cm = nullptr;
         size_t cm_used = 0;  // (the moby's cached parts kept as they are, each one's room reused: no allocations frame after frame)

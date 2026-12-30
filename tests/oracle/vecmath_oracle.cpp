@@ -7,6 +7,8 @@
 
 #include <game/math/vecmath.h>
 
+#include <game/ovl/ovl_reloc.h>
+#include <cstdlib>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -35,7 +37,13 @@ void fill_random_words(uint32_t addr, int n) {
 int g_failures = 0;
 void check(const char* name, uint32_t orig, int iters, Ret ret, const std::function<Args()>& gen,
            const std::function<uint64_t(const Args&)>& port, uint32_t ignore_word = 0) {
-    if (!check_fn(name, orig, iters, ret, gen, port, Scope::TestArea, ignore_word)) ++g_failures;
+    const uint32_t at = g_oracle_level == 0 ? orig : ovl_code_lookup(orig);
+    if (!at) {
+        std::printf("%s: no equivalent on level %d\n", name, g_oracle_level);
+        ++g_failures;
+        return;
+    }
+    if (!check_fn(name, at, iters, ret, gen, port, Scope::TestArea, ignore_word)) ++g_failures;
 }
 
 Vec4& V(uint32_t a) { return oracle::ee_ref<Vec4>(a); }
@@ -50,9 +58,9 @@ Args vec_args(int n_vec_words, float lo, float hi, std::vector<uint32_t> ptrs, s
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
     rac1::ps2fpu::enter_ee_rounding();  // the EE's float rounding (toward zero), as the runtime runs
-    if (!setup_veldin()) return SKIP_CODE;
+    if (!setup_level(argc == 2 ? std::atoi(argv[1]) : 0)) return SKIP_CODE;
     const int N = 300;
 
     check("frame_scale_f", 0x001fef10, N, Ret::Float, [] { return Args{{}, {rnd(-1000, 1000)}}; },

@@ -21,7 +21,15 @@
 #include <game/ovl/vu0_macro.h>
 #endif
 #if defined(__WIIU__)
+#include <game/ovl/particle_marks.h>
 #include <game/ovl/step_fast.h>
+#include <game/render/mrp_chain.h>
+#include <ports/wiiu/game/wiiu_three.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #endif
 
 namespace rac1 {
@@ -282,8 +290,18 @@ void particles_draw() {
     // phase 2: the flags cleared, the buckets far to near into a list of indices
     const uint32_t pool = lwu(OV(0x0016016c));
     const int32_t last = lw(OV(0x00160174));
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    for (uint32_t k = SPR + 0x3800; k != t2; k += 4) {
+#else
     for (uint32_t k = SPR + 0x3800; k != t2; k += 4)
+#endif
+#if defined(__WIIU__)
+        if (static_cast<uint32_t>((last - lhu(k)) << 6) + pool < g_particle_marks.end) continue;  // (not this drawing's to change: particle_marks.h)
+#endif
         sb(static_cast<uint32_t>((last - lhu(k)) << 6) + pool + 1, lhu(k + 2));
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    }
+#endif
     uint32_t list = SPR;
     for (uint32_t b = SPR + 0x37fe;;) {  // (bucket 0 is read but not drawn)
         const uint32_t head = lhu(b);
@@ -357,6 +375,9 @@ void particles_draw() {
         t5n = (static_cast<uint32_t>(lhu(t6)) << 6) + base;
         for (int i = 0; i < 3; ++i) vf1.v[i] = vsub(vf1.v[i], cam.v[i]);
         auto mark = [p, v0] {
+#if defined(__WIIU__)
+            if (p < g_particle_marks.end) return;
+#endif
             if (v0 != (v0 | 0x20)) sb(p + 1, v0 | 0x20);
         };
         // the fade by the depth range: min((far - z) >> 4, z - near, 0x1000)
@@ -571,6 +592,136 @@ struct DrawK {
     __asm__ volatile("mtctr %2\n0:\n\tlfd 0,8(%1)\n\tlfdu 13,16(%1)\n\tstfd 0,8(%0)\n\tstfdu 13,16(%0)\n\tbdnz 0b" : "+b"(o), "+b"(i) : "r"(n) : "ctr", "fr0", "fr13", "memory");
 }
 
+// orig: (host) the view as the cull and the packets read it; `odd`: a NaN once a value with exponent 255 was read
+void view_k(DrawK& k, float& odd) {
+    const auto take = [&odd](float v) {
+        const float r = ppcf::daz(v);
+        odd += r - r;
+        return r;
+    };
+    const Vf cam = std::bit_cast<Vf>(camera_view().position.value());
+    const Vf k25 = ldv(OV(0x001607e0)), k26 = ldv(OV(0x0016caf0)), k27 = ldv(OV(0x0016cc20)), scr = ldv(OV(0x0016cc00));
+    for (uint32_t i = 0; i < 3; ++i) {
+        const Vf r = ldv(OV(0x00166c80) + 16 * i);
+        k.cam[i] = take(cam.v[i]);
+        for (uint32_t j = 0; j < 3; ++j) k.rot[i][j] = take(r.v[j]);
+    }
+    for (uint32_t i = 0; i < 4; ++i) {
+        const Vf r = ldv(OV(0x00166d40) + 16 * i);
+        k.k25[i] = take(k25.v[i]);
+        for (uint32_t j = 0; j < 4; ++j) k.proj[i][j] = i < 3 ? take(r.v[j]) * 1024.0f : take(r.v[j]);
+    }
+    for (uint32_t i = 0; i < 2; ++i) k.k26[i] = take(k26.v[i]), k.k27[i] = take(k27.v[i]), k.scr[i] = take(scr.v[i]) * 0.9375f;
+}
+// orig: (host) the records [from, to) culled, in the pool's order: (records still to come, bucket) of the drawn, (the same, flags) of those no longer,
+// at most `most` of them
+struct Culled {
+    uint32_t *drawn, *hidden;
+    uint32_t nd = 0, nh = 0, most;
+    float odd = 0.0f;
+};
+[[gnu::noinline]] void cull(const DrawK& k, const uint32_t* rec, int32_t last, int32_t s3, uint32_t from, uint32_t to, Culled& out) {
+    using ppcf::daz;
+    const float cx = k.cam[0], cy = k.cam[1], cz = k.cam[2];
+    const float r00 = k.rot[0][0], r01 = k.rot[0][1], r02 = k.rot[0][2], r10 = k.rot[1][0], r11 = k.rot[1][1], r12 = k.rot[1][2];
+    const float r20 = k.rot[2][0], r21 = k.rot[2][1], r22 = k.rot[2][2];
+    const float k25x = k.k25[0], k26x = k.k26[0], k26y = k.k26[1], k27x = k.k27[0], k27y = k.k27[1];
+    uint32_t *const drawn = out.drawn, *const hidden = out.hidden;
+    uint32_t nd = 0, nh = 0;
+    float odd = 0.0f;
+    const uint32_t* r = rec + 16 * from;
+    const bool ahead = stepfast::asks(8);
+    const int32_t stop = last - static_cast<int32_t>(to);
+    for (int32_t t9 = last - static_cast<int32_t>(from); t9 > stop; --t9, r += 16) {
+        if (ahead) stepfast::ahead(r + 0x100 / 4);
+        const uint32_t w = r[0];
+        if ((w & 0x8000u) != 0) continue;  // (free)
+        const float* const f = reinterpret_cast<const float*>(r);
+        const uint32_t a9 = (r[2] >> 8) & 0xffu;
+        const int32_t far = min32(static_cast<int32_t>((a9 & 0xf0u) << 13), s3), near = static_cast<int32_t>((a9 & 0xfu) << 10);
+        int32_t z12;
+        bool in;
+        if ((w & 0x200u) == 0) {
+            const float x = daz(f[4]) - cx, y = daz(f[5]) - cy, z = daz(f[6]) - cz;
+            const float sx = k25x * daz(f[3]);
+            const float vx = (r00 * x + r10 * y) + r20 * z, vy = (r01 * x + r11 * y) + r21 * z, vz = (r02 * x + r12 * y) + r22 * z;
+            const float ax = k26x * vz - (__builtin_fabsf(vx) - k27x * sx), ay = k26y * vz - (__builtin_fabsf(vy) - k27y * sx);
+            odd += ax - ax;
+            z12 = to12(vz);
+            in = z12 > near && z12 < far && !minus(ax) && !minus(ay) && ((w & 0x100u) == 0 || static_cast<int64_t>(z12) - to12(sx) >= 0x100);
+        } else {
+            if ((w & 0x100u) != 0) odd += f[7] - f[7];  // (the width, below)
+            z12 = streak_depth(k, f, odd);
+            in = z12 > near && z12 < far;
+        }
+        if (in) drawn[nd++] = static_cast<uint32_t>(t9) | static_cast<uint32_t>(min32(z12 >> 10, 0x3ff)) << 16;
+        else if ((w & 0x2000u) != 0 && nh < out.most) hidden[nh++] = static_cast<uint32_t>(t9) | ((w >> 8) & 0x5fu) << 16;
+    }
+    out.nd = nd, out.nh = nh, out.odd = odd;
+}
+
+// ---- the cull beside the game ((2026-12-30) RAC1_WIIU_CULL_ASIDE, default 1) ---------------------------------------------------------------
+// Each record is a line of the memory the game's thread waits for: 0.5 ms of a drawn step with the second Veldin's sparks, more than a thousand of
+// them. The cull reads the records and the view alone, and both are already what the particles' draw will find when the mobys' begins: the other
+// cores take it then, 128 records at a time. Taken at the draw if the view, the pool and the particles are still those it was made for (none
+// given or taken back since: g_particle_turns), made there otherwise. =0: always made there; =2 (testing): there too, and compared
+constexpr uint32_t kCullPiece = 128;
+struct CullAhead {
+    DrawK k;
+    float odd = 0.0f;
+    const uint32_t* rec = nullptr;
+    uint32_t pool = 0, turns = 0;
+    int32_t last = 0, s3 = 0;
+    double rules = 0.0;  // the game's thread's float rules
+    uint32_t pieces = 0, done = 0;  // (0: none begun)
+    uint32_t begun = 0, taken = 0, compared = 0, differ = 0;
+    struct alignas(32) Piece {
+        uint32_t drawn[kCullPiece], hidden[kCullPiece];
+        uint32_t nd, nh;
+        float odd;
+    } piece[2048 / kCullPiece];
+} g_cull;
+int cull_aside() {
+    static const int m = std::getenv("RAC1_WIIU_CULL_ASIDE") == nullptr ? 1 : std::atoi(std::getenv("RAC1_WIIU_CULL_ASIDE"));
+    return m;
+}
+void cull_piece(void*, int which, int) {
+    double was;
+    __asm__ volatile("mffs %0" : "=f"(was) : : "memory");
+    __asm__ volatile("mtfsf 0xff, %0" : : "f"(g_cull.rules) : "memory");
+    CullAhead::Piece& p = g_cull.piece[which];
+    Culled c{p.drawn, p.hidden, 0, 0, kCullPiece};
+    const uint32_t from = static_cast<uint32_t>(which) * kCullPiece;
+    cull(g_cull.k, g_cull.rec, g_cull.last, g_cull.s3, from, std::min(from + kCullPiece, static_cast<uint32_t>(g_cull.last) + 1u), c);
+    p.nd = c.nd, p.nh = c.nh, p.odd = c.odd;
+    __asm__ volatile("mtfsf 0xff, %0" : : "f"(was) : "memory");
+    __atomic_fetch_add(&g_cull.done, 1u, __ATOMIC_RELEASE);
+}
+// orig: (host) the cull begun beside the game is over: waited for, when it is still under way
+void cull_wait() {
+    if (g_cull.pieces != 0 && __atomic_load_n(&g_cull.done, __ATOMIC_ACQUIRE) != g_cull.pieces) rac1_wiiu_aside_wait();
+}
+// orig: (host) ... and is it this draw's? Its lists put together then, as one cull's
+bool cull_taken(const DrawK& k, uint32_t pool, int32_t last, int32_t s3, Culled& out) {
+    CullAhead& a = g_cull;
+    if (a.pieces == 0) return false;
+    cull_wait();
+    const uint32_t pieces = a.pieces;
+    a.pieces = 0;
+    if (a.pool != pool || a.last != last || a.s3 != s3 || a.turns != g_particle_turns || std::memcmp(&a.k, &k, sizeof k) != 0) return false;
+    for (uint32_t i = 0; i < pieces; ++i) {
+        const CullAhead::Piece& p = a.piece[i];
+        std::memcpy(out.drawn + out.nd, p.drawn, p.nd * 4);
+        out.nd += p.nd;
+        const uint32_t nh = std::min(p.nh, out.most - out.nh);
+        std::memcpy(out.hidden + out.nh, p.hidden, nh * 4);
+        out.nh += nh;
+        out.odd += p.odd;
+    }
+    ++a.taken;
+    return true;
+}
+
 bool particles_draw_ps() {
     using ppcf::daz;
     const uint32_t pool = lwu(OV(0x0016016c));
@@ -584,62 +735,21 @@ bool particles_draw_ps() {
     if ((reinterpret_cast<uintptr_t>(spr) & 31u) != 0) return false;
     DrawK k;
     float odd = 0.0f;  // (a NaN once a value with exponent 255 was read)
-    const auto take = [&odd](float v) {
-        const float r = daz(v);
-        odd += r - r;
-        return r;
-    };
-    {
-        const Vf cam = std::bit_cast<Vf>(camera_view().position.value());
-        const Vf k25 = ldv(OV(0x001607e0)), k26 = ldv(OV(0x0016caf0)), k27 = ldv(OV(0x0016cc20)), scr = ldv(OV(0x0016cc00));
-        for (uint32_t i = 0; i < 3; ++i) {
-            const Vf r = ldv(OV(0x00166c80) + 16 * i);
-            k.cam[i] = take(cam.v[i]);
-            for (uint32_t j = 0; j < 3; ++j) k.rot[i][j] = take(r.v[j]);
-        }
-        for (uint32_t i = 0; i < 4; ++i) {
-            const Vf r = ldv(OV(0x00166d40) + 16 * i);
-            k.k25[i] = take(k25.v[i]);
-            for (uint32_t j = 0; j < 4; ++j) k.proj[i][j] = i < 3 ? take(r.v[j]) * 1024.0f : take(r.v[j]);
-        }
-        for (uint32_t i = 0; i < 2; ++i) k.k26[i] = take(k26.v[i]), k.k27[i] = take(k27.v[i]), k.scr[i] = take(scr.v[i]) * 0.9375f;
-    }
+    view_k(k, odd);
     // phase 1: the records culled, in the pool's order: (records still to come, bucket) of the drawn, (the same, flags) of those no longer
     alignas(32) uint32_t drawn[2048], hidden[512];
-    uint32_t nd = 0, nh = 0;
-    {
-        const float cx = k.cam[0], cy = k.cam[1], cz = k.cam[2];
-        const float r00 = k.rot[0][0], r01 = k.rot[0][1], r02 = k.rot[0][2], r10 = k.rot[1][0], r11 = k.rot[1][1], r12 = k.rot[1][2];
-        const float r20 = k.rot[2][0], r21 = k.rot[2][1], r22 = k.rot[2][2];
-        const float k25x = k.k25[0], k26x = k.k26[0], k26y = k.k26[1], k27x = k.k27[0], k27y = k.k27[1];
-        const uint32_t* r = rec;
-        const bool ahead = stepfast::asks(8);
-        for (int32_t t9 = last; t9 >= 0; --t9, r += 16) {
-            if (ahead) stepfast::ahead(r + 0x100 / 4);
-            const uint32_t w = r[0];
-            if ((w & 0x8000u) != 0) continue;  // (free)
-            const float* const f = reinterpret_cast<const float*>(r);
-            const uint32_t a9 = (r[2] >> 8) & 0xffu;
-            const int32_t far = min32(static_cast<int32_t>((a9 & 0xf0u) << 13), s3), near = static_cast<int32_t>((a9 & 0xfu) << 10);
-            int32_t z12;
-            bool in;
-            if ((w & 0x200u) == 0) {
-                const float x = daz(f[4]) - cx, y = daz(f[5]) - cy, z = daz(f[6]) - cz;
-                const float sx = k25x * daz(f[3]);
-                const float vx = (r00 * x + r10 * y) + r20 * z, vy = (r01 * x + r11 * y) + r21 * z, vz = (r02 * x + r12 * y) + r22 * z;
-                const float ax = k26x * vz - (__builtin_fabsf(vx) - k27x * sx), ay = k26y * vz - (__builtin_fabsf(vy) - k27y * sx);
-                odd += ax - ax;
-                z12 = to12(vz);
-                in = z12 > near && z12 < far && !minus(ax) && !minus(ay) && ((w & 0x100u) == 0 || static_cast<int64_t>(z12) - to12(sx) >= 0x100);
-            } else {
-                if ((w & 0x100u) != 0) odd += f[7] - f[7];  // (the width, below)
-                z12 = streak_depth(k, f, odd);
-                in = z12 > near && z12 < far;
-            }
-            if (in) drawn[nd++] = static_cast<uint32_t>(t9) | static_cast<uint32_t>(min32(z12 >> 10, 0x3ff)) << 16;
-            else if ((w & 0x2000u) != 0 && nh < 512) hidden[nh++] = static_cast<uint32_t>(t9) | ((w >> 8) & 0x5fu) << 16;
-        }
+    Culled c{drawn, hidden, 0, 0, 512};
+    if (!cull_taken(k, pool, last, s3, c)) {
+        cull(k, rec, last, s3, 0, count, c);
+    } else if (cull_aside() == 2) {
+        alignas(32) static uint32_t d[2048], h[512];
+        Culled again{d, h, 0, 0, 512};
+        cull(k, rec, last, s3, 0, count, again);
+        ++g_cull.compared;
+        if (again.nd != c.nd || again.nh != c.nh || std::memcmp(d, drawn, c.nd * 4) != 0 || std::memcmp(h, hidden, c.nh * 4) != 0) ++g_cull.differ;
     }
+    const uint32_t nd = c.nd, nh = c.nh;
+    odd += c.odd;
     if (__builtin_isunordered(odd, odd)) return false;
     mrp_particles_note_begin();
     // the scratchpad as the original has it here: the last block of 32 records of each parity, the buckets, the lists
@@ -656,9 +766,11 @@ bool particles_draw_ps() {
         }
     }
     // phase 2: the flags cleared, the buckets far to near into a list of indices
+    const uint32_t* const marked = rec + (g_particle_marks.end > pool ? (g_particle_marks.end - pool) / 4 : 0);  // (the first record whose mark is this drawing's to change)
     for (uint32_t i = 0; i < nh; ++i) {
         spr[0x3800 / 4 + i] = hidden[i];
-        reinterpret_cast<uint8_t*>(rec + 16 * (static_cast<uint32_t>(last) - (hidden[i] & 0xffffu)))[1 ^ 3] = static_cast<uint8_t>(hidden[i] >> 16);
+        uint32_t* const r = rec + 16 * (static_cast<uint32_t>(last) - (hidden[i] & 0xffffu));
+        if (r >= marked) reinterpret_cast<uint8_t*>(r)[1 ^ 3] = static_cast<uint8_t>(hidden[i] >> 16);
     }
     uint16_t* const list = reinterpret_cast<uint16_t*>(spr);
     uint32_t n = 0;
@@ -734,7 +846,7 @@ bool particles_draw_ps() {
         const float x = daz(f[4]) - cx, y = daz(f[5]) - cy, z = daz(f[6]) - cz;
         float* const of = reinterpret_cast<float*>(o);
         of[0] = x, of[1] = y, of[2] = z;
-        if ((w & 0x2000u) == 0) reinterpret_cast<uint8_t*>(r)[1 ^ 3] = static_cast<uint8_t>((w >> 8) | 0x20u);
+        if ((w & 0x2000u) == 0 && r >= marked) reinterpret_cast<uint8_t*>(r)[1 ^ 3] = static_cast<uint8_t>((w >> 8) | 0x20u);
         // the fade by the depth range: min((far - z) >> 4, z - near, 0x1000)
         const auto fade = [s3, r2](int32_t z12) {
             const uint32_t a9 = (r2 >> 8) & 0xffu;
@@ -835,6 +947,36 @@ bool particles_draw_ps() {
 }
 stepfast::Check g_draw_check("particles_draw");
 }  // namespace
+
+// orig: (host) see particles_draw.h
+void particles_cull_ahead() {
+    CullAhead& a = g_cull;
+    rac1_wiiu_aside_wait();
+    a.pieces = 0;
+    if (cull_aside() == 0 || stepfast::mode() == 0) return;
+    const int32_t last = lw(OV(0x00160174));
+    const uint32_t pool = lwu(OV(0x0016016c)), count = static_cast<uint32_t>(last) + 1u;
+    if (count - 1u >= 2048u || count < 2 * kCullPiece || (pool & 0x3fu) != 0 || !ee_is_valid_addr(pool, count << 6)) return;  // (few: sooner done than shared out)
+    float odd = 0.0f;
+    view_k(a.k, odd);
+    a.rec = static_cast<const uint32_t*>(ee_ram_ptr_range(pool, count << 6, false));
+    a.pool = pool, a.last = last, a.s3 = lw(OV(0x0016017c)), a.turns = g_particle_turns;
+    __asm__ volatile("mffs %0" : "=f"(a.rules) : : "memory");
+    a.done = 0;
+    a.pieces = (count + kCullPiece - 1u) / kCullPiece;
+    // (the first core left alone while the frame's chain is read there, as for the poses: mrp_scene.cpp)
+    // The first pieces of a stream: the poses of the pass that begins now come after them (mrp_scene.cpp)
+    rac1_wiiu_stream(mrp_chain_reading() ? 2 : 3);
+    rac1_wiiu_give(cull_piece, nullptr, 0, static_cast<int>(a.pieces));
+    if (++a.begun % 600 != 0) return;
+    static const bool log = cull_aside() == 2 || (std::getenv("RAC1_WIIU_TIMING") != nullptr && std::atoi(std::getenv("RAC1_WIIU_TIMING")) != 0);
+    if (log) std::printf("[particles] the cull beside the game: %u begun, %u taken; %u compared, %u differ\n", a.begun, a.taken, a.compared, a.differ);
+}
+void particles_cull_end() {
+    if (g_cull.begun == 0) return;
+    rac1_wiiu_aside_wait();  // (the stream closed, whatever came after the cull in it)
+    g_cull.pieces = 0;
+}
 
 // orig: 0x00267c98
 void particles_draw() {

@@ -29,6 +29,11 @@ namespace rac1 {
 // (testing; "none" or empty: none) over the Cut Content row; false while every enhancement is off
 bool cut_content_on(const char* item);
 
+#if defined(__WIIU__)
+// orig: (none) — enhancement: what level `level`'s restored content reads from another level's data, read on the caller's thread before it is
+// needed (Kerwan's citizens: 19 MB of the grind boots seller's level, 1.3 s on the console, at the first frame of the level's setup)
+void cut_content_ahead(int level);
+#endif
 // orig: (none) — enhancement: the update registered at L3:0x2dc310 (classes 915 / 916 / 917): the restored citizen
 // (cut_content_fred_update_l3) with the item on, or a citizen already kept by it; else the faithful fred_update_l3
 void cut_content_fred_dispatch_l3(uint32_t m);

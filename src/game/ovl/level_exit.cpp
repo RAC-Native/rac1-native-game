@@ -37,6 +37,9 @@
 #include <game/camera/cameras.h>
 
 namespace rac1 {
+#if defined(__WIIU__)
+bool wiiu_ahead_waits();  // ports/wiiu/game/wiiu_ahead.cpp
+#endif
 
 // ---- the next level's load ------------------------------------------------------------------
 
@@ -103,6 +106,10 @@ int32_t level_load_step() {
     constexpr uint32_t TOC = 0x00137b80;
     switch (static_cast<uint32_t>(step)) {
     case 0: {
+#if defined(__WIIU__)
+        // (the level's data, 13-19 MB, still on its way from the card: the flight or the card goes on, as the original's did while its reads were going)
+        if (wiiu_ahead_waits()) return 0;
+#endif
         const uint32_t gn = lwu(lw(0x0015ed80) != 0 ? TOC + 0x297c : TOC + 0x2974);
         const uint32_t gp = 0x01ff8000u - ((gn * 0x800 + 0xfff) & 0xfffff000u);
         const uint32_t ar = gp - ((lwu(TOC + armor * 8 + 0x12cc) * 0x800 + 0xfff) & 0xfffff000u);

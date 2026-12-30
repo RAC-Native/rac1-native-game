@@ -2,6 +2,10 @@
 // read from the disc
 // into the menu's buffer and swapped in as the text table), the scrolling text lists, the
 // skill / map pictures, the weapons / gadgets help lists.
+#if defined(__WIIU__)
+#include <game/enhance/controls.h>
+#include <ui/atlas.h>
+#endif
 #include <host/menu_pointer.h>  // (enhancement: the mouse in the menus)
 #include <game/hero/inventory.h>
 #include <game/enhance/corrected_texts.h>
@@ -247,6 +251,9 @@ int32_t two_pictures_update(uint32_t w) {
 // The two pictures side by side (256 x 256 each), once both are read.
 // orig: 0x0027e3d8
 int32_t two_pictures_draw(uint32_t w) {
+#if defined(__WIIU__)
+    if (ui_atlas::enabled()) return controls_help_draw(w);  // (enhancement: the disc's picture is the PS2's pad)
+#endif
     if (lw(w + 0x44) < 4) return 0;
     texture_block_begin(0);
     glyph_sprite(0, 0, 0x100, 0x100, 0, 0, 0x100, 0x100, 0x80808080ull, image_upload(lwu(w + 0x48)));

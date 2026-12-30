@@ -217,7 +217,11 @@ void visibomb_ball_update(uint32_t m) {
     {
         const float a0 = abs_f(fpu_div(lwc1(pv + 0x18), 3.0f));
         const float roll0 = lwc1(m + 0x40);
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+        const uint32_t fin0 = player_hero_addr(lwu(pv + 0x24)) + 0x10;
+#else
         const uint32_t fin0 = lwu(pv + 0x24) + 0x10;
+#endif
         float qang0 = fpu_add(fpu_mul(lwc1(pv + 0x1c), 0.5f), a0);
         const float dr0 = fpu_mul(fpu_sub(lwc1(pv + 0x18), roll0), u2f(0x3f8ccccdu));
         qang0 = fpu_mul(-fpu_add(qang0, dr0), u2f(0x3f333333u));
@@ -226,7 +230,11 @@ void visibomb_ball_update(uint32_t m) {
     {
         const float a1 = abs_f(fpu_div(lwc1(pv + 0x18), 3.0f));
         const float roll1 = lwc1(m + 0x40);
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+        const uint32_t fin1 = player_hero_addr(lwu(pv + 0x28)) + 0x10;
+#else
         const uint32_t fin1 = lwu(pv + 0x28) + 0x10;
+#endif
         float qang1 = fpu_add(fpu_mul(lwc1(pv + 0x1c), 0.5f), a1);
         const float dr1 = fpu_mul(fpu_sub(lwc1(pv + 0x18), roll1), u2f(0x3f8ccccdu));
         qang1 = fpu_mul(-fpu_sub(qang1, dr1), u2f(0x3f333333u));

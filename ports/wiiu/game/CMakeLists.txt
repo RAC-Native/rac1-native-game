@@ -5,16 +5,14 @@
 #   cmake --build build-wiiu -j 3
 #
 # The engine (engine/, rac-engine) is added below with RAC1's description, as the PC build adds it.
-# It needs a PC build first (RAC1_PC_BUILD, default build/): the generated sources (assets/generated/src, made by
-# ./setup.sh from the player's disc), the dependencies CMake downloaded there, the Vulkan shaders' and the version's
-# generated files. Nothing of the game is in the .rpx's sources: the generated code is compiled in, as on the PC.
+# It needs a PC build first (RAC1_PC_BUILD, default build/): the dependencies CMake downloaded there, the Vulkan shaders' and the
+# version's generated files. Nothing of the game is in the .rpx's sources, and none of its code is made from the player's disc.
 cmake_minimum_required(VERSION 3.20)
 project(rac1_wiiu C CXX ASM)
 
 set(ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../../..)
 get_filename_component(ROOT ${ROOT} ABSOLUTE)
 set(RAC1_PC_BUILD ${ROOT}/build CACHE PATH "The PC build (its downloaded dependencies and generated files)")
-set(RAC1_GENERATED_SRC ${ROOT}/assets/generated/src CACHE PATH "The generated sources (./setup.sh)")
 set(DEPS ${RAC1_PC_BUILD}/_deps)
 
 # A target's sources as a project CMakeLists lists them (add_library(<name> STATIC ...))
@@ -40,15 +38,22 @@ rac1_sources_of(${ROOT}/CMakeLists.txt rac1_formats FORMATS_SRC)
 rac1_sources_of(${ROOT}/CMakeLists.txt rac1_setup SETUP_SRC)
 rac1_sources_of(${ROOT}/src/game/CMakeLists.txt rac1_game GAME_SRC)
 list(FILTER GAME_SRC EXCLUDE REGEX "/moby_draw_hand\\.cpp$")  # (main's faster moby draw loop: the Wii U has its own, moby_draw.cpp's fast loop)
-include(${RAC1_GENERATED_SRC}/generated_sources.cmake)  # RAC1_GENERATED_SOURCES
-set(GEN_SRC "")
-foreach(f IN LISTS RAC1_GENERATED_SOURCES)
-    list(APPEND GEN_SRC ${RAC1_GENERATED_SRC}/${f})
+# The VU1's programs (the world's tfrag / tie / shrub, the mobys'): VU1 draws, and without graphics its programs never run (they run from
+# the frame's display chain, never from the game's update). Left out, they also keep the code under the 32 MB a PowerPC bl reaches (see the
+# link options below); wiiu_stubs.cpp registers none.
+list(FILTER GAME_SRC EXCLUDE REGEX "/world_vu1_(tfrag|tie|shrub)\\.cpp$|/moby_vu1\\.cpp$")
+# The console's own form of a few files of the game (ports/wiiu/over/, by their paths under src/): the same results as the shared ones, from
+# before those moved onto the engine's templates, by paired singles. Each takes the place of the game's file of that name
+set(RAC1_WIIU_OVER ${ROOT}/ports/wiiu/over)
+file(GLOB_RECURSE _rac1_over RELATIVE ${RAC1_WIIU_OVER} CONFIGURE_DEPENDS ${RAC1_WIIU_OVER}/*.cpp)
+foreach(f IN LISTS _rac1_over)
+    list(FIND GAME_SRC ${ROOT}/src/${f} _at)
+    if(_at EQUAL -1)
+        message(FATAL_ERROR "ports/wiiu/over/${f}: the game's own list has no src/${f}")
+    endif()
+    list(REMOVE_AT GAME_SRC ${_at})
+    list(INSERT GAME_SRC ${_at} ${RAC1_WIIU_OVER}/${f})
 endforeach()
-# The VU1's translated programs (the world's tfrag / tie / shrub, the mobys'): VU1 draws, and without graphics its
-# programs never run (they run from the frame's display chain, never from the game's update). Left out, they also keep
-# the code under the 32 MB a PowerPC bl reaches (see the link options below); wiiu_stubs.cpp registers none.
-list(FILTER GEN_SRC EXCLUDE REGEX "/world_vu1_(tfrag|tie|shrub)_[ab](_fast)?\\.cpp$|/moby_vu1(_fast)?\\.cpp$")
 file(GLOB SND989_SRC ${ROOT}/third_party/989snd/game/sound/989snd/*.cpp ${ROOT}/third_party/989snd/game/sound/common/*.cpp)
 
 set(HOST_SRC
@@ -81,6 +86,7 @@ set(HOST_SRC
     wiiu_desktop_stubs.cpp
     wiiu_gl_none.cpp
     wiiu_net_probe.cpp
+    wiiu_net_thread.cpp
     wiiu_main.cpp
     wiiu_pmc.cpp
     wiiu_sampler.cpp
@@ -90,16 +96,22 @@ set(HOST_SRC
     wiiu_gfx.cpp
     wiiu_mem.cpp
     wiiu_heap.cpp
+    wiiu_three.cpp
     wiiu_stacks.cpp
     wiiu_exit_guard.cpp
     wiiu_pad_chat.cpp
     wiiu_stuck.cpp
+    wiiu_slow.cpp
     wiiu_fx_direct.cpp
     wiiu_gs_uploads.cpp
     wiiu_flips.cpp
     wiiu_log.cpp
     wiiu_fonts.cpp
+    wiiu_buttons.cpp
     wiiu_tour.cpp
+    wiiu_ahead.cpp
+    wiiu_join_pages.cpp
+    wiiu_unpack.cpp
     wiiu_world_light.cpp
     whb_gfx.c
     gs_draw_gx2.cpp
@@ -136,14 +148,14 @@ target_include_directories(imgui INTERFACE ${DEPS}/imgui-src ${DEPS}/imgui-src/b
 target_compile_definitions(imgui INTERFACE IMGUI_IMPL_OPENGL_LOADER_GLAD=1 IMGUI_IMPL_VULKAN_USE_VOLK=1)
 set(RAC_GAME_ID 1)
 set(RAC_GAME_NAME rac1)
-set(RAC_GAME_ENGINE_VERSION 0.1.33)  # (the engine release engine/ is pinned to: the same as the project's CMakeLists.txt)
+set(RAC_GAME_ENGINE_VERSION 0.1.36)  # (the engine release engine/ is pinned to: the same as the project's CMakeLists.txt)
 set(RAC_GAME_APP_NAME rac1-native)
 set(RAC_GAME_ENV_PREFIX RAC1_)
 set(RAC_GAME_NAMESPACE rac1)
 set(RAC_GAME_ENGINE_API 0)
 set(RAC_GAME_TRACE_ID 0)
 set(RAC_GAME_REQUIRED_OPTIONS -frounding-math -ffp-contract=off -fno-strict-aliasing)
-set(RAC_GAME_MODULES pad platform io audio profiler jobs vk verify ps2 content edit skin fur control input ui look water mods progress ps2_card crash safe_start games formats borrow net world scene gx2)  # (the PC's, with the multiplayer)
+set(RAC_GAME_MODULES math anim collision moby logic pad platform io audio profiler jobs vk verify ps2 content edit skin fur control input ui look water mods progress ps2_card crash safe_start games formats borrow net world scene gx2)  # (the PC's, with the multiplayer)
 set(RAC_KNOB_GX2_GPU_DEVICE 1)     # (rac/gx2/gpu_gx2_device.h: the engine's world drawn on GX2, wiiu_native_world.h)
 set(RAC_GAME_PROFILER_ZONES ${ROOT}/src/rac_game/profiler_zones.def)
 set(RAC_KNOB_COROUTINE 1)
@@ -178,11 +190,37 @@ set(RAC_KNOB_SIF_FULL 0)
 # (OpenGOAL's 989snd as the PC builds it, made before the engine: its ps2 group iop links the target)
 add_subdirectory(${ROOT}/third_party/989snd 989snd)
 target_include_directories(opengoal_989snd PRIVATE ${ROOT}/src)  # (util.cpp's platform/per_thread.h on the Wii U)
+# (the headers of over_engine/, rac/math/: the console's forms of the engine's maths, found before the engine's own by it and by the game)
+include_directories(BEFORE ${ROOT}/ports/wiiu/over_engine)
 set(RAC_ENGINE_DIR "" CACHE PATH "a rac-engine checkout to build instead of the submodule engine/ (local engine work only)")
 if(RAC_ENGINE_DIR)
     add_subdirectory(${RAC_ENGINE_DIR} engine)
 else()
     add_subdirectory(${ROOT}/engine engine)
+endif()
+# The engine's sources the console compiles in another form, ports/wiiu/over_engine/<path under the engine's src>: rac/ps2/movie_hw.cpp, the
+# movies' file read as it plays, rac/platform/platform_wiiu.cpp, files read ahead of their need, and the world renderer and its device taking what
+# another thread made, wiiu_world_ready.h (their heads say why). The engine's own file is left out of the target. (Its headers there, rac/math/,
+# are found by the include path above)
+function(rac1_wiiu_over_engine target path)
+    get_target_property(_sources ${target} SOURCES)
+    get_filename_component(_name ${path} NAME)
+    string(REPLACE "." "\\." _name ${_name})
+    set(_kept ${_sources})
+    list(FILTER _kept EXCLUDE REGEX "(^|/)${_name}$")
+    list(LENGTH _sources _before)
+    list(LENGTH _kept _after)
+    math(EXPR _out "${_before} - ${_after}")
+    if(NOT _out EQUAL 1)
+        message(FATAL_ERROR "rac1 Wii U: ${path} is ${_out} times among ${target}'s sources, not once")
+    endif()
+    set_property(TARGET ${target} PROPERTY SOURCES ${_kept} ${ROOT}/ports/wiiu/over_engine/${path})
+endfunction()
+rac1_wiiu_over_engine(rac_ps2 rac/ps2/movie_hw.cpp)
+rac1_wiiu_over_engine(rac_platform rac/platform/platform_wiiu.cpp)
+if(RAC_KNOB_GX2_GPU_DEVICE)
+    rac1_wiiu_over_engine(rac_scene rac/scene/world_renderer.cpp)
+    rac1_wiiu_over_engine(rac_gx2 rac/gx2/gpu_gx2_device.cpp)
 endif()
 
 target_link_libraries(opengoal_989snd PRIVATE rac::platform)  # (rac/platform/per_thread.h, header only)
@@ -225,11 +263,11 @@ add_custom_target(rac1_sim_id
     COMMAND ${CMAKE_COMMAND} "-DDIRS=${ROOT}/src$<SEMICOLON>${rac-engine_SOURCE_DIR}/src"
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/generated/rac1_sim_id.h -DCOMPAT=${ROOT}/cmake/sim_compat.txt -P ${ROOT}/cmake/sim_id.cmake
     BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/generated/rac1_sim_id.h VERBATIM)
-add_executable(rac1_wiiu ${HOST_SRC} ${RUNTIME_SRC} ${FORMATS_SRC} ${SETUP_SRC} ${GAME_SRC} ${GEN_SRC} ${DEVTOOLS_SRC} ${NET_SRC})
+add_executable(rac1_wiiu ${HOST_SRC} ${RUNTIME_SRC} ${FORMATS_SRC} ${SETUP_SRC} ${GAME_SRC} ${DEVTOOLS_SRC} ${NET_SRC})
 add_dependencies(rac1_wiiu rac1_sim_id)
 list(FILTER RUNTIME_SRC EXCLUDE REGEX "^$")
 target_include_directories(rac1_wiiu PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/compat
+    ${CMAKE_CURRENT_SOURCE_DIR}/compat ${RAC1_WIIU_OVER}
     ${ROOT} ${ROOT}/src ${ROOT}/third_party/989snd ${ROOT}/third_party/glad/include ${ROOT}/third_party/stb_vorbis
     ${RAC1_PC_BUILD}/generated_vk ${RAC1_PC_BUILD}/version
     ${CMAKE_CURRENT_BINARY_DIR}/generated
@@ -245,9 +283,13 @@ endfunction()
 rac1_wiiu_bytes(${ROOT}/fonts/Oozla-Regular.ttf ".." FACE_BYTES)
 configure_file(${ROOT}/fonts/face.h.in ${CMAKE_CURRENT_BINARY_DIR}/generated/face.h @ONLY)
 unset(FACE_BYTES)
-rac1_wiiu_bytes(${ROOT}/icons/playstation.abgr "........" BUTTON_BYTES)
+# (the pads' own buttons in the place of the PC's PlayStation strip: wiiu_buttons.h)
+rac1_wiiu_bytes(${ROOT}/ports/wiiu/icons/buttons.abgr "........" BUTTON_BYTES)
 configure_file(${ROOT}/icons/playstation_data.h.in ${CMAKE_CURRENT_BINARY_DIR}/generated/playstation_data.h @ONLY)
 unset(BUTTON_BYTES)
+rac1_wiiu_bytes(${ROOT}/ports/wiiu/icons/gamepad.abgr "........" GAMEPAD_BYTES)
+configure_file(${ROOT}/ports/wiiu/icons/gamepad_data.h.in ${CMAKE_CURRENT_BINARY_DIR}/generated/gamepad_data.h @ONLY)
+unset(GAMEPAD_BYTES)
 rac1_wiiu_bytes(${ROOT}/icons/options.alpha "........" MASK_BYTES)
 configure_file(${ROOT}/icons/options_data.h.in ${CMAKE_CURRENT_BINARY_DIR}/generated/options_data.h @ONLY)
 unset(MASK_BYTES)
@@ -269,13 +311,15 @@ set_property(SOURCE ${ROOT}/src/host/orig_main.cpp APPEND PROPERTY COMPILE_DEFIN
 # (the engine's world, RAC1_NATIVE_WORLD=draw: the world renderer's hooks alone - its level read, the frame counted -, the PC's other
 # hooks off; the draw is wiiu_native_world.cpp's)
 set_property(SOURCE ${ROOT}/src/game/render/mrp_world_renderer.cpp APPEND PROPERTY COMPILE_DEFINITIONS RAC1_HAS_NATIVE_WORLD)
-set_source_files_properties(${GEN_SRC} PROPERTIES COMPILE_OPTIONS "-g0")
 # (wiiu_usb.cpp: the USB storage through Aroma's Mocha)
 target_include_directories(rac1_wiiu PRIVATE /opt/devkitpro/wums/include)
 target_link_directories(rac1_wiiu PRIVATE /opt/devkitpro/wums/lib)
-target_link_libraries(rac1_wiiu PRIVATE stdc++fs mocha opengoal_989snd rac::pad rac::platform rac::io rac::audio rac::profiler rac::jobs rac::vk rac::verify rac::ps2 rac::content rac::edit rac::skin rac::fur rac::control rac::input rac::ui rac::look rac::water rac::mods rac::progress rac::ps2_card rac::crash rac::safe_start rac::borrow rac::net rac::world rac::scene rac::gx2)
+target_link_libraries(rac1_wiiu PRIVATE stdc++fs mocha opengoal_989snd rac::pad rac::platform rac::io rac::audio rac::profiler rac::jobs rac::vk rac::verify rac::ps2 rac::content rac::edit rac::skin rac::fur rac::control rac::input rac::ui rac::look rac::water rac::mods rac::progress rac::ps2_card rac::crash rac::safe_start rac::borrow rac::net rac::world rac::math rac::anim rac::collision rac::moby rac::logic rac::scene rac::gx2)
 target_link_options(rac1_wiiu PRIVATE -Wl,--wrap=abort -Wl,--wrap=__cxa_throw)  # (wiiu_main.cpp: the stack on the log first)
 target_link_options(rac1_wiiu PRIVATE -Wl,--wrap=__init)  # (wiiu_main.cpp: run.cfg's settings before the static constructors)
+target_link_options(rac1_wiiu PRIVATE -Wl,--wrap=_ZN4rac112disc_read_eeEjjj)  # (wiiu_unpack.cpp: the disc's sectors into the EE's memory by the word)
+target_link_options(rac1_wiiu PRIVATE -Wl,--wrap=_ZN3rac8platform16coroutine_createEj)  # (wiiu_stacks.cpp: the game's own frames' stack, not the engine's 64 MB)
+target_link_options(rac1_wiiu PRIVATE -Wl,--wrap=recvfrom -Wl,--wrap=sendto -Wl,--wrap=close)  # (wiiu_net_thread.cpp: the UDP sockets on their own threads)
 # (wiiu_world_light.cpp: the ties' and shrubs' lighting by paired singles, the transliterations its __real_ ones)
 target_link_options(rac1_wiiu PRIVATE -Wl,--wrap=_ZN4rac118world_tie_lightingEj -Wl,--wrap=_ZN4rac120world_shrub_lightingEj)
 # (wiiu_heap.cpp: malloc's memory in two parts, the large blocks away from the small ones, around the EE's memory when that has a fixed place)
@@ -336,6 +380,11 @@ set(_rac1_mod_tab "// Generated by ports/wiiu/game/CMakeLists.txt: the mods' plu
 file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/mod_plugins_wiiu.cpp CONTENT "${_rac1_mod_tab}")
 target_sources(rac1_wiiu PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/mod_plugins_wiiu.cpp)
 
+# The atomic stores with the dcbst this processor wants before them (tools/atomic_stores.py), in GCC's code and in the libraries', before the .rpx is made
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
+set(_rac1_atomic_stores ${CMAKE_CURRENT_LIST_DIR}/../tools/atomic_stores.py)
+set_property(TARGET rac1_wiiu APPEND PROPERTY LINK_DEPENDS ${_rac1_atomic_stores})
+add_custom_command(TARGET rac1_wiiu POST_BUILD COMMAND ${Python3_EXECUTABLE} ${_rac1_atomic_stores} $<TARGET_FILE:rac1_wiiu> VERBATIM)
 wut_create_rpx(rac1_wiiu)
 
 # The picture's shaders (ports/wiiu/shaders): GLSL compiled on the PC into .gsh files with CafeGLSL's compiler
@@ -375,7 +424,8 @@ if(RAC1_WIIU_GLSLC)
         mrp_sky_host_fast_noat_notex_ut mrp_moby_fast_ut mrp_moby_fast_noat_ut
         mrp_world_s mrp_world_s_noat mrp_tfrag_vs1_s mrp_tfrag_vs1_s_noat mrp_moby_fast_nb mrp_moby_fast_noat_nb mrp_moby_ctx_noat mrp_moby_ctx_mip
         mrp_moby_ctx_mip_noat mrp_moby_ctx_mod
-        mrp_fx_c mrp_fx_t mrp_fx_cf mrp_fx_tf mrp_fx_ca mrp_fx_ta mrp_fx_cfa mrp_fx_tfa
+        mrp_fx_c mrp_fx_t mrp_fx_cf mrp_fx_tf mrp_fx_ca mrp_fx_ta mrp_fx_cfa mrp_fx_tfa mrp_fxq_t mrp_fxq_ta
+        mrp_shadow_coarse mrp_shadow_dark_c
         mrp_2d_fast mrp_2d_fast_at mrp_2d_fast_tex mrp_2d_fast_tex_at mrp_2d_fast_cell mrp_2d_fast_cell_at)  # (the lean ones - their vertex shaders output vLodP - left out: the world came out untextured on the console, 2026-10-28; lean_vert.patch in rac1-scratch/gpuperf)
     set(RAC1_WIIU_VARIANT_mrp_world_noat mrp_world mrp_world RAC1_NO_ALPHA_TEST)
     set(RAC1_WIIU_VARIANT_mrp_world_lean mrp_world mrp_world RAC1_LEAN)
@@ -438,6 +488,12 @@ if(RAC1_WIIU_GLSLC)
     set(RAC1_WIIU_VARIANT_mrp_fx_ta mrp_fx mrp_fx RAC1_FX_TEX,RAC1_FX_AT)
     set(RAC1_WIIU_VARIANT_mrp_fx_cfa mrp_fx mrp_fx RAC1_FX_FOG,RAC1_FX_AT)
     set(RAC1_WIIU_VARIANT_mrp_fx_tfa mrp_fx mrp_fx RAC1_FX_TEX,RAC1_FX_FOG,RAC1_FX_AT)
+    # (2026-12-30, the GPU's pixels, RAC1_WIIU_FX_CUT: the particles' quads without their texture's empty corners - mrp_fxq.vert, the same pixels)
+    set(RAC1_WIIU_VARIANT_mrp_fxq_t mrp_fxq mrp_fx RAC1_FX_TEX)
+    set(RAC1_WIIU_VARIANT_mrp_fxq_ta mrp_fxq mrp_fx RAC1_FX_TEX,RAC1_FX_AT)
+    # (2026-12-30, the GPU's pixels, RAC1_WIIU_SHADOWS_COARSE: the drop shadows' mask by blocks, and the darkening that reads it first)
+    set(RAC1_WIIU_VARIANT_mrp_shadow_coarse mrp_shadow_dark mrp_shadow_coarse RAC1_COARSE)
+    set(RAC1_WIIU_VARIANT_mrp_shadow_dark_c mrp_shadow_dark mrp_shadow_dark RAC1_COARSE)
     # (2026-12-26, the GPU's time in the menus, RAC1_WIIU_2D_FAST: the 2D's runs that are a colour or one texture's texels - mrp_2d_fast.frag)
     set(RAC1_WIIU_VARIANT_mrp_2d_fast mrp_2d_fast mrp_2d_fast RAC1_2D_COLOUR)
     set(RAC1_WIIU_VARIANT_mrp_2d_fast_at mrp_2d_fast mrp_2d_fast RAC1_2D_AT)

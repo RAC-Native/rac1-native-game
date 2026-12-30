@@ -19,6 +19,9 @@
 #ifndef RAC1_GAME_RENDER_MRP_MOBY_RENDERER_H
 #define RAC1_GAME_RENDER_MRP_MOBY_RENDERER_H
 
+#if defined(__WIIU__)
+#include <atomic>
+#endif
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -52,6 +55,10 @@ extern int g_mrp_moby_fog;
 // read at the next frame (the level's moby assets loaded again with them).
 // orig: (host) class `cls` of level `level` added to the import list
 void mrp_moby_import(int level, uint32_t cls);
+#if defined(__WIIU__)
+// orig: (host) level `id`'s moby assets made ahead of its turn, on this thread, for the frame that asks for them; `stop`: given up
+void mrp_moby_level_ahead(int id, const std::atomic<bool>& stop);
+#endif
 // orig: (host) the import list emptied
 void mrp_moby_imports_clear();
 // orig: (host) class `cls` of level `level` taken off the import list (a session's class unloaded: its file and textures

@@ -3,6 +3,7 @@
 #include <game/collision/collision.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/ovl/player_parts.h>
 #include <game/camera/cameras.h>
 
 namespace rac1 {
@@ -114,6 +115,7 @@ int32_t sparkle_add(const Vec4& pos, uint32_t kind, float size) {
 // `curve` with `f2` (-1: by kind, 0xd and 0x1f..0x27 a quarter turn, curve 2).
 // orig: 0x001edf60
 void cam_effect_add(uint32_t kind, uint32_t a, const Vec4* at, uint32_t b, int32_t curve, float f0, float f1, float f2) {
+    player_parts_need(kPartCameraWords);
     if (lw(OV(0x0015f5c4)) == 2) return;
     const int32_t n = camera_view().effect_count;
     if (!(n < 3)) return;

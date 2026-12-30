@@ -7,6 +7,7 @@
 #include <game/ovl/hero_l1.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/vendor_tr.h>
 #include <game/port_stubs.h>
 
@@ -30,6 +31,7 @@ uint32_t item_pressed(uint32_t mask, int32_t back) { return pad_button_history(m
 // mode's +0x1636 countdown and the camera offsets of the movement modes 1 / 2.
 // orig: L1:0x0023c710 L2:0x0022a988
 void hero_timers_update_l1() {
+    player_parts_need(kPartPad);
     if (hero_view().byte_20ad == 0) hero_tilt_update();
     hero_view().state_frames = hero_view().state_frames.as<uint32_t>() + 1;
     hero_view().word_19c = hero_view().word_19c.as<uint32_t>() + 1;

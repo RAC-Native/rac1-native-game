@@ -80,7 +80,7 @@ private:
                     const float* const f = reinterpret_cast<const float*>(q);
                     const float x = daz(f[0]), y = daz(f[1]), z = daz(f[2]), w = daz(f[3]);
                     int32_t d = static_cast<int16_t>(q[0x30 / 4] >> 16);
-                    if (d > 0 && !plain_lod) d = lod_read(at, d, 0x7fff);
+                    if (d > 0 && !plain_lod) d = lod_read(at, d, lod_reach(d));
                     const float dx = x - cx, dy = y - cy, dz = z - cz;
                     const float reach = static_cast<float>(static_cast<int32_t>(static_cast<uint32_t>(min32(d, far_cap)) << 10)) - w;
                     float vz = az * dx, vx = ax * dx, vy = ay * dx;

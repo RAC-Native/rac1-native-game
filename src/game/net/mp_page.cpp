@@ -1,5 +1,8 @@
 // src/game/net/mp_page.cpp - see mp_page.h.
 #include "mp_page.h"
+#if defined(__WIIU__)
+#include <ports/wiiu/game/wiiu_buttons.h>
+#endif
 #include <game/ovl/level_change.h>  // (testing: level_exit_busy, RAC1_MP_PAGE_SCRIPT leave-in-load)
 #include <game/save/save_system.h>
 #include "mp_painter.h"
@@ -1096,9 +1099,17 @@ void duel_say(Overlay& o, int me) {
     auto seconds = [](uint32_t ticks) { return std::to_string((ticks + 59) / 60); };
     if (d.asked(me)) {
         over_say(o, 56, title + "  " + seconds(d.invite.remaining), kOverChosen);
+#if defined(__WIIU__)
+        over_say(o, 76, wiiu_buttons::names(online::local_text("Select + X  Fight   /   Select + O  Decline", "Select + X  Combattre   /   Select + O  Refuser",
+#else
         over_say(o, 76, online::local_text("Select + X  Fight   /   Select + O  Decline", "Select + X  Combattre   /   Select + O  Refuser",
+#endif
             "Select + X  Kampf   /   Select + O  Ablehnen", "Select + X  Luchar   /   Select + O  Rechazar",
+#if defined(__WIIU__)
+            "Select + X  Combatti   /   Select + O  Rifiuta")));
+#else
             "Select + X  Combatti   /   Select + O  Rifiuta"));
+#endif
         return;
     }
     if (!d.fights(me)) return;
@@ -1574,7 +1585,30 @@ static bool escape_network(const uint8_t packet[6]) {
     return true;
 }
 
+#if defined(__WIIU__)
+// (2026-12-29) In a room, with no page, message or menu on and no button of theirs held, the lobby, the chat and what is written over the
+// game are looked at on one step of four (half a millisecond a step on the console, most of it waiting for the drawing's and the network's
+// locks): 50 ms later at most, a held step's turns counted too. The pad is read, and the room's own rules run, at every step as before.
+// RAC1_WIIU_ROOM_CUTS bit 32
+static bool quiet_step(unsigned long long game_frame, const uint8_t packet[6], int32_t game_mode) {
+    static const bool on = std::getenv("RAC1_WIIU_ROOM_CUTS") == nullptr || (std::atoi(std::getenv("RAC1_WIIU_ROOM_CUTS")) & 32) != 0;
+    static int row = 0;
+    const bool quiet = on && row < 3 && game_frame % 4 != 0 && game_mode == 0 && net_play_stepping() && (packet[0] & 0x0d) == 0x0d &&  // (Select, R3, Start)
+                       !g_open && !g_room_pause && !g_vendor_open && !g_over_any.load(std::memory_order_relaxed) && !room_menu_on() &&
+                       !save_system::choosing_slot() && hd_quiet(packet);
+    row = quiet ? row + 1 : 0;
+    return quiet;
+}
+#endif
 void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mode) {
+#if defined(__WIIU__)
+    const bool quiet = quiet_step(game_frame, packet, game_mode);
+    if (quiet) g_lobby_pumped = true;  // (not this step)
+#else
+#if defined(__WIIU__)
+    constexpr bool quiet = false;
+#endif
+#endif
     // (the lobby pumped here when nothing else does: a headless run has no debug menu to call lobby_frame each host frame;
     // not with the scripted lobby, RAC1_NET_AUTO, which drives the same lobby its own way)
     static const bool auto_lobby = std::getenv("RAC1_NET_AUTO") != nullptr;
@@ -1585,7 +1619,11 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
     if (escape_network(packet)) return;
     scripted_destination();
     const bool choosing = save_system::choosing_slot();
+#if defined(__WIIU__)
+    if (!quiet) hd_frame(game_frame, packet, game_mode);
+#else
     hd_frame(game_frame, packet, game_mode);
+#endif
     {  // (this machine's own pad's Cross, before the network's records: a shared pause menu's choice is this machine's then)
         g_page_frame = game_frame;
         const bool cross = (packet[1] & 0x40) == 0;  // (active low)
@@ -1830,8 +1868,16 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
         }
         last = ls;
     }
+#if defined(__WIIU__)
+    if (!quiet) chat_step(game_frame);
+    if (quiet) {  // (nothing said over the game a step before, no page open: only the Cross that closed one is still kept from the hero)
+        if ((packet[1] & 0x40) != 0) g_room_eat = false;
+        if (g_room_eat) packet[1] |= 0x40;
+    } else {  // what is said over the game, and the room's pages with this frame's buttons
+#else
     chat_step(game_frame);
     {  // what is said over the game, and the room's pages with this frame's buttons
+#endif
         const NetPlayStatus ps = net_play_status();
         banners_step(*lobby().lobby);
         {  // (out of sync, and the host's state given again: said, as everyone may see things jump)
@@ -1851,9 +1897,17 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
             over_say(o, 56, online::local_text("Hoverboard race", "Course d'hoverboard", "Hoverboard-Rennen",
                 "Carrera de hoverboard", "Gara di hoverboard") + std::string("  ") +
                 std::to_string((race::round.invite.remaining + 59) / 60), kOverChosen);
+#if defined(__WIIU__)
+            over_say(o, 76, wiiu_buttons::names(online::local_text("Select + X  Race   /   Select + O  Skip",
+#else
             over_say(o, 76, online::local_text("Select + X  Race   /   Select + O  Skip",
+#endif
                 "Select + X  Courir   /   Select + O  Passer", "Select + X  Start   /   Select + O  Auslassen",
+#if defined(__WIIU__)
+                "Select + X  Competir   /   Select + O  Pasar", "Select + X  Partecipa   /   Select + O  Salta")));
+#else
                 "Select + X  Competir   /   Select + O  Pasar", "Select + X  Partecipa   /   Select + O  Salta"));
+#endif
         } else if (race::waiting_at_finish(ps.my_player) && !choosing && !page && !room_menu_on()) {
             over_say(o, 56, online::local_text("Waiting for the other racers", "En attente des autres pilotes",
                 "Warten auf die anderen Fahrer", "Esperando a los pilotos", "In attesa degli altri piloti") +
@@ -1864,9 +1918,17 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
             const std::string mod = level_slots_name_of_key(ps.destination_mod);
             const std::string destination = menu_ascii(!mod.empty() ? mod.c_str() : txt_level(ps.destination));
             over_say(o, 56, destination + "  " + std::to_string(ps.accepted) + "/" + std::to_string(ps.voters), kOverChosen);
+#if defined(__WIIU__)
+            over_say(o, 76, wiiu_buttons::names(online::local_text("Select + X  Travel   /   Select + O  Stay",
+#else
             over_say(o, 76, online::local_text("Select + X  Travel   /   Select + O  Stay",
+#endif
                 "Select + X  Partir   /   Select + O  Rester", "Select + X  Reisen   /   Select + O  Bleiben",
+#if defined(__WIIU__)
+                "Select + X  Viajar   /   Select + O  Quedarse", "Select + X  Parti   /   Select + O  Resta")));
+#else
                 "Select + X  Viajar   /   Select + O  Quedarse", "Select + X  Parti   /   Select + O  Resta"));
+#endif
         }
         if ((packet[1] & 0x40) != 0) g_room_eat = false;
         if (g_room_eat) packet[1] |= 0x40;

@@ -34,7 +34,10 @@
 #include "wiiu_heap.h"
 #include "wiiu_stacks.h"
 #include "wiiu_exit_guard.h"
+#include "wiiu_slow.h"
 #include "wiiu_stuck.h"
+#include "wiiu_net_thread.h"
+#include "wiiu_three.h"
 #include "wiiu_log.h"
 namespace rac1::mp { void lobby_end(); }  // (net_lobby.h)
 
@@ -44,6 +47,7 @@ namespace rac1::mp { void lobby_end(); }  // (net_lobby.h)
 int rac1_orig_main(int argc, char** argv);
 void wiiu_net_probe();  // wiiu_net_probe.cpp (RAC1_WIIU_UDP_PROBE)
 void wiiu_usb_setup();  // (wiiu_usb.cpp)
+unsigned rac1_wiiu_atomic_stores();  // (wiiu_stubs.cpp)
 void wiiu_sampler_start();  // wiiu_sampler.cpp
 void wiiu_sampler_stop();
 bool wiiu_gfx_wanted();  // wiiu_gfx.cpp: the picture (RAC1_WIIU_GFX=1)
@@ -71,8 +75,8 @@ static void log_backtrace(const char* why) {
         WHBLogPrintf("rac1-wiiu:   #%d %08x", i, static_cast<unsigned>(lr));
         fp = reinterpret_cast<uintptr_t*>(fp[0]);
     }
-    if (wiiu_exit_told()) {  // (on the way out the log is closed: a line of the end's own file)
-        char s[400];
+    {  // (for crash.txt; and on the way out, the log closed, a line of the end's own file)
+        char s[480];
         int n = std::snprintf(s, sizeof s, "%s in the thread %s; log_backtrace at %p; from", why, OSGetThreadName(OSGetCurrentThread()) != nullptr ? OSGetThreadName(OSGetCurrentThread()) : "?",
                               reinterpret_cast<void*>(&log_backtrace));
         fp = static_cast<uintptr_t*>(__builtin_frame_address(0));
@@ -80,7 +84,8 @@ static void log_backtrace(const char* why) {
             n += std::snprintf(s + n, sizeof s - static_cast<size_t>(n), " %08x", static_cast<unsigned>(fp[1]));
             fp = reinterpret_cast<uintptr_t*>(fp[0]);
         }
-        wiiu_exit_step(s);
+        wiiu_fall_line(s);
+        if (wiiu_exit_told()) wiiu_exit_note("%s", s);
     }
 }
 // After a failure we can catch (an exception, an abort of our own code; a page fault, a jump to no code or an instruction that is none,
@@ -141,11 +146,13 @@ static bool proc_running() { return wiiu_proc_running(); }
         OSReport("rac1-wiiu: %s: this thread stops here\n", why);
         WHBLogPrintf("rac1-wiiu: %s: this thread stops here", why);
         wiiu_exit_note("%s: this thread stops here", why);
+        wiiu_fall_tell(why);
         for (;;) OSSuspendThread(OSGetCurrentThread());
     }
     OSReport("rac1-wiiu: %s: back to the menu\n", why);
     wiiu_exit_note("%s: back to the menu", why);
     std::fflush(stdout);
+    if (!wiiu_exit_told()) wiiu_fall_tell(why);  // (a fault on the way out is told in exit.txt: the game was over)
     wiiu_log_sync();
     static bool once = false;
     if (!once && g_proc_up) {
@@ -544,6 +551,9 @@ static int host_main(int settings, int from_args, int argc) {
     std::snprintf(msg, sizeof msg, "%d settings from run.cfg, %d from the arguments (%d of them); the game's output goes to the system console", settings,
                   from_args, argc);
     say(msg);
+    if (const unsigned stores = rac1_wiiu_atomic_stores(); stores != 0) std::snprintf(msg, sizeof msg, "%u atomic stores with a dcbst before each (tools/atomic_stores.py)", stores);
+    else std::snprintf(msg, sizeof msg, "tools/atomic_stores.py has not run on this build: its atomic operations are not safe between the cores");
+    say(msg);
 
     // the game's output: the system console and the UDP log, or with RAC1_WIIU_LOG_FILE=1 run.log / run.err.log
     wiiu_log_start();
@@ -572,6 +582,7 @@ static int host_main(int settings, int from_args, int argc) {
         ProcUIRegisterCallback(PROCUI_CALLBACK_RELEASE, &on_proc_release, nullptr, 100);
         ProcUIRegisterCallback(PROCUI_CALLBACK_ACQUIRE, &on_proc_acquire, nullptr, 100);
         wiiu_stuck_start();
+        wiiu_slow_start();
     }
     wiiu_sampler_start();  // (RAC1_WIIU_SAMPLE)
     try {
@@ -585,10 +596,13 @@ static int host_main(int settings, int from_args, int argc) {
     }
     wiiu_sampler_stop();
     rac1::game_thread::stop();  // ((2026-10-28) the game thread ended before the way back: no job left running, its OS thread joined)
+    rac1_wiiu_in_three_end();
+    wiiu_slow_stop();
     watchdog_stop();
     wiiu_exit_guard_start();
     last_step("the game ended");
     rac1::mp::lobby_end();  // (the network's sockets and threads ended while the sockets' library is open)
+    rac1_wiiu_net_end();
     last_step("the network ended");
     const unsigned ms = static_cast<unsigned>(OSTicksToMilliseconds(OSGetTime() - t0));
     std::printf("[wiiu] the game's main returned %d after %u ms\n", rc, ms);

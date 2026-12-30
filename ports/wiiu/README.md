@@ -5,8 +5,9 @@ merged into `main`. **[STATUS.md](STATUS.md)** says how fast it runs, what is in
 
 ## Build
 
-It takes devkitPro with the `wiiu-dev` packages, CafeGLSL's compiler for the shaders, and a PC build of the same tree made first: the
-generated sources come from the player's own disc (`./setup.sh`), and nothing of the game is in this repository.
+It takes devkitPro with the `wiiu-dev` packages, CafeGLSL's compiler for the shaders, and a PC build of the same tree made first
+(`./setup.sh`): its downloaded dependencies, and the game's data made from the player's own disc. No source of this build is generated from
+the disc, and nothing of the game is in this repository.
 
 ```bash
 python3 tools/setup.py --wiiu                  # the .rpx, and the card's tree in build-wiiu/sd (--sd <folder>: an empty one)
@@ -43,6 +44,8 @@ cmake --build build-wiiu -j 2
 - `hello/` is a smoke test: it logs, writes `rac1-native/hello.txt` and goes back to the Wii U Menu by itself.
 - Minus held for a second ends the game. If the end hangs, `rac1-native/exit.txt` says where, and the console restarts by itself after 25 s
   (`RAC1_WIIU_EXIT_RESTART=0`: it does not).
+- A game that falls goes back to the Wii U Menu and leaves `rac1-native/crash.txt`: why, where from, the build, the log's last lines, without the network's
+  addresses. It is what to send with a report. The one before it is `crash-before.txt`.
 - Aroma beta-27 or newer, with the wiiload plugin. The SD card matters: a slow or failing one makes every launch stall.
 
 ## The other documents

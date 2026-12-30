@@ -24,6 +24,7 @@
 #include <game/enhance/ee_text.h>  // (the menus' strings as the PS2's bytes)
 
 #include <game/enhance/advanced.h>
+#include <game/enhance/voice_language.h>  // (pages_language)
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
@@ -70,7 +71,6 @@ static_assert((MAX_ENTRIES + 1) * 0xc <= 0x60 && 0x60 + (MAX_ENTRIES + 1) * 4 <=
 constexpr OvConst<0x001b4950u> OPTIONS_PAGE{};  // (the pause menu's; the boot module holds a copy: the main menu's windows)
 constexpr OvConst<0x001b4af8u> OPTIONS_LIST{};
 constexpr OvConst<0x001b86c8u> ROOT_PAGE{};     // the main menu's root page (the boot module's)
-constexpr uint32_t LANGUAGE = 0x0015ed88u;
 constexpr uint32_t PICTURE_SECTOR = 0xadf00000u;  // (advanced.cpp's: our pictures; 0 the "PC+" placeholder)
 
 // The texts: ids 0x7900.. (free: below the quick rings' 0x7a00)
@@ -1050,7 +1050,7 @@ void mp_menu_save_choice(uint32_t w) {
 uint32_t mp_menu_text(int32_t id) {
     if (id < TEXT_FIRST || id >= TEXT_FIRST + I_COUNT) return 0;
     const char* const* t = TEXTS[0];
-    switch (lwu(LANGUAGE)) {
+    switch (pages_language()) {
         case 2: t = TEXTS[1]; break;
         case 3: t = TEXTS[2]; break;
         case 4: t = TEXTS[3]; break;

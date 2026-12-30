@@ -148,8 +148,11 @@ bool mobys_ctx_on();
 // made them from the scene's joints, 64 bytes each the other core had written: two lines read from memory a matrix, ~325 cycles, 6,000 to
 // 10,000 matrices a frame where a level is full of mobys. After the block's rows (CtxMesh::rows) come the joints no matrix of its own has
 // (CtxMesh::rests), so that all those its vertices use can be had back. `order`: Level::ctx_order's from CtxMesh::first_order on; `w`, `proj`: as
-// the draw's (CtxBlock::w, FrameView::proj). Null: no room
-const float* pose_make(const CtxMesh& mesh, const CtxMat* mats, const CtxQ2* q2s, const uint8_t* order, const MrpMat4* joints, uint32_t count, const float* w, float proj);
+// the draw's (CtxBlock::w, FrameView::proj). First the place, by the game's thread (null: no room), then what goes there, by any (a `sync` on its
+// core before the GPU reads it)
+float* pose_place(const CtxMesh& mesh);
+uint32_t pose_bytes(const CtxMesh& mesh);  // (what pose_fill writes there)
+void pose_fill(const CtxMesh& mesh, const CtxMat* mats, const CtxQ2* q2s, const uint8_t* order, const MrpMat4* joints, uint32_t count, const float* w, float proj, float* p);
 void pose_joint(const float* block, const CtxMesh& mesh, uint32_t k, MrpMat4& out);  // the k-th joint of its order, back
 const void* pose_block(const CtxBlock& c);               // ... a context there, as the GPU reads it; null: no room
 void pose_block_clip(const void* block, const float* clip);  // ... another clip matrix in it, before the GPU is given it (the main thread)
@@ -290,8 +293,24 @@ MrpFrame& mrp_scene_take(bool keep);
 // ((2026-12-27) RAC1_WIIU_POSE_HERE, mrp_moby_renderer.cpp) a moby's matrices made from the pose just seen (mrpm::pose_make), when this update makes
 // them: true, MrpMoby::mats and the rest set
 bool mrp_moby_pose_make(MrpFrame& f, MrpMoby& m, const MrpMat4* joints, uint32_t count);
+// ((2026-12-29) RAC1_WIIU_POSE_ASIDE, mrp_scene.cpp) ... in two halves: the place taken and the moby's own marks set, by the game's thread (whoever has the
+// time for the rest: not RAC1_WIIU_POSE_HERE's word), then the matrices made there, by any
+struct MrpPosePlace {
+    const mrpm::CtxMesh* mesh = nullptr;
+    const mrpm::CtxMat* mats = nullptr;
+    const mrpm::CtxQ2* q2s = nullptr;
+    const uint8_t* order = nullptr;
+    float w[4] = {}, proj = 0.0f;
+    float* out = nullptr;
+};
+bool mrp_moby_pose_place(MrpFrame& f, MrpMoby& m, MrpPosePlace& to);
+void mrp_moby_pose_fill(const MrpPosePlace& at, const MrpMat4* joints, uint32_t count);
 // ... the moby the draw loop just wrote, the last of the scene: its MrpMobyShort, when this update makes them
 void mrp_moby_draw_make(MrpFrame& f, const MrpMoby& m);
+// ((2026-12-30) RAC1_WIIU_DRAW_ASIDE, mrp_scene.cpp) ... in two halves: its place in the list, by the draw loop (false: this update makes none), then what is
+// in it, by any core, while the scene's lists stand still
+bool mrp_moby_draw_open(MrpFrame& f, const MrpMoby& m);
+void mrp_moby_draw_fill(const MrpFrame& f, const MrpMoby& m, MrpMobyShort& s);
 // ... the view of the scene, its first moby just seen, has an inverse
 bool mrp_moby_view_ok(const MrpFrame& f);
 // ... its joints put back in the scene's list, when they are not there

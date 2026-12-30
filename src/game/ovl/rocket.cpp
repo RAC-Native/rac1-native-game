@@ -4,7 +4,6 @@
 #include <game/hero/inventory.h>
 #include <game/ovl/rocket.h>
 
-#include <bit>
 #include <game/collision/collision.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/devastator.h>
@@ -29,37 +28,18 @@ struct EeStackFrame {
     operator uint32_t() const { return addr; }
 };
 
-
-// orig: (helper) VU0 operand/result clamp: denormals -> signed zero, Inf/NaN -> +-FLT_MAX
-inline float vuc(float f) {
-    uint32_t u = std::bit_cast<uint32_t>(f);
-    const uint32_t e = u & 0x7f800000u;
-    if (e == 0) u &= 0x80000000u;
-    else if (e == 0x7f800000u) u = (u & 0x80000000u) | 0x7f7fffffu;
-    return std::bit_cast<float>(u);
-}
-
 // orig: (helper) host-Mat4 form of 0x001ffe20
 void mat4_add_vu(Mat4& d, const Mat4& a, const Mat4& b) {
-    const Mat4 A = a, B = b;
-    for (int i = 0; i < 4; ++i) {
-        d.r[i] = Vec4{vuc(vuc(A.r[i].x) + vuc(B.r[i].x)),
-                      vuc(vuc(A.r[i].y) + vuc(B.r[i].y)),
-                      vuc(vuc(A.r[i].z) + vuc(B.r[i].z)),
-                      vuc(vuc(A.r[i].w) + vuc(B.r[i].w))};
-    }
+    math::Mat4 result;  // EE matrices may overlap by fewer than four rows.
+    math::mat4_add(result, as_math(a), as_math(b));
+    as_math(d) = result;
 }
 
 // orig: (helper) host-Mat4 form of 0x001ffd48
 void mat4_scale_vu(Mat4& d, const Mat4& a, float s) {
-    const Mat4 A = a;
-    const float sv = vuc(s);
-    for (int i = 0; i < 4; ++i) {
-        d.r[i] = Vec4{vuc(vuc(A.r[i].x) * sv),
-                      vuc(vuc(A.r[i].y) * sv),
-                      vuc(vuc(A.r[i].z) * sv),
-                      vuc(vuc(A.r[i].w) * sv)};
-    }
+    math::Mat4 result;
+    math::mat4_scale(result, as_math(a), s);
+    as_math(d) = result;
 }
 
 }  // namespace

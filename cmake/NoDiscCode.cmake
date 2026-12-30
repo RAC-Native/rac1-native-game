@@ -1,0 +1,41 @@
+# Check the actual target inputs. A stale setup directory may exist, but
+# nothing under it should ever be compiled, included or linked. Generated
+# shader headers and UI assets come from tracked sources in the build tree.
+function(rac1_check_sources dir)
+    get_property(targets DIRECTORY "${dir}" PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(target IN LISTS targets)
+        if(NOT target MATCHES "^rac1([-_]|$)")
+            continue()
+        endif()
+        foreach(property SOURCES INTERFACE_SOURCES INCLUDE_DIRECTORIES INTERFACE_INCLUDE_DIRECTORIES LINK_LIBRARIES INTERFACE_LINK_LIBRARIES)
+            get_target_property(inputs "${target}" "${property}")
+            foreach(input IN LISTS inputs)
+                string(REPLACE "\\" "/" path "${input}")
+                if(path MATCHES "(^|[/<>:])assets/generated(/|$)" OR path MATCHES "generated_sources[.]cmake")
+                    message(FATAL_ERROR "${target}: disc-generated build input: ${input}")
+                endif()
+                if(property MATCHES "SOURCES$" AND path MATCHES "[.](cc|cpp|cxx|c|mm)$")
+                    get_source_file_property(generated "${input}" DIRECTORY "${dir}" GENERATED)
+                    # The shader bundles hold what the renderer's and the engine's
+                    # sources compile to: SPIR-V for Vulkan, DXIL's table for
+                    # DirectX 12 (Windows). No disc file is an input.
+                    if(target STREQUAL "rac1_runtime" AND (path STREQUAL "${RAC1_VK_SHADERS_CPP}"
+                       OR path STREQUAL "${CMAKE_BINARY_DIR}/generated_d3d12/d3d12_shader_table.cpp"))
+                        continue()
+                    endif()
+                    if(generated)
+                        message(FATAL_ERROR "${target}: generated program source: ${input}")
+                    endif()
+                endif()
+            endforeach()
+        endforeach()
+    endforeach()
+    get_property(children DIRECTORY "${dir}" PROPERTY SUBDIRECTORIES)
+    foreach(child IN LISTS children)
+        set(root "${CMAKE_CURRENT_SOURCE_DIR}/src")
+        cmake_path(IS_PREFIX root "${child}" NORMALIZE local)
+        if(local)
+            rac1_check_sources("${child}")
+        endif()
+    endforeach()
+endfunction()

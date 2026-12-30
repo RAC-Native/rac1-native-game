@@ -95,6 +95,10 @@ bool fx_particles_chunk(const VUState& st, const FxParticleView* V, FxChunk& c) 
     return vf[25].f[0] == V->k && vf[26].f[0] == V->off[0] && vf[26].f[1] == V->off[1] && vf[26].f[2] == V->off[2];
 }
 
+FxCorners g_fx_corners;
+int mrp_fx_direct_mode();     // (src/game/render/mrp_fx.h: RAC1_WIIU_FX_PARTICLES)
+bool mrp_world_gx2_fx_cut();  // (mrp_world_gx2.h)
+
 void fx_particles_write(const VUState& st, const FxParticleView& V, const FxChunk& c, FxV* out, uint32_t first, std::vector<FxRun>& runs) {
     const auto& vf = st.vf;
     const float m03 = V.m[3], m13 = V.m[7], m23 = V.m[11], m33 = V.m[15];
@@ -107,6 +111,18 @@ void fx_particles_write(const VUState& st, const FxParticleView& V, const FxChun
     const float* f = floats(st, c.from);
     const uint32_t* w = words(st, c.from);
     const uint32_t* const end = w + 4 * c.count;
+    {  // (FxCorners: written when they change, that is once)
+        FxCorners& k = g_fx_corners;
+        if (k.s[0] != s0 || k.s[1] != s1 || k.s[2] != s2 || k.s[3] != s3 || k.t[0] != t0 || k.t[1] != t1 || k.t[2] != t2 || k.t[3] != t3 || !k.square) {
+            k = FxCorners{{s0, s1, s2, s3}, {t0, t1, t2, t3}, false};
+            k.square = q0 == 1.0f && q1 == 1.0f && q2 == 1.0f && q3 == 1.0f && __builtin_fabsf(s3 - (s1 + (s2 - s0))) < 1e-5f && __builtin_fabsf(t3 - (t1 + (t2 - t0))) < 1e-5f;
+        }
+    }
+    // (the marks: a turned square of the screen's or the world's, none of whose corners `away` moved. Both ways compared, RAC1_WIIU_FX_PARTICLES=2,
+    // the runs keep their packets' PRIM)
+    const bool marks = mrp_fx_direct_mode() == 1 && mrp_world_gx2_fx_cut();
+    const bool square = marks && g_fx_corners.square;
+    const uint32_t whole = marks ? c.prim_quad & ~kFxPrimIip : c.prim_quad, cut = square ? c.prim_quad | kFxPrimIip : whole;
     // (a corner's S, T, Q times its clip w: the GS interpolates them straight across the screen)
     auto away = [](float x) { return x > 1e-9f ? x : 1e-9f; };
     uint32_t at = first;
@@ -136,7 +152,7 @@ void fx_particles_write(const VUState& st, const FxParticleView& V, const FxChun
             put(out[1], px + b0, py + b1, pz + b2, s1, t1, q1, rgba);
             put(out[2], px - b0, py - b1, pz - b2, s2, t2, q2, rgba);
             put(out[3], px - a0, py - a1, pz - a2, s3, t3, q3, rgba);
-            run(kFxvQuads, c.prim_quad, w[12] | static_cast<uint64_t>(w[13]) << 32, static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(w[10] & 0xffffu))), 4,
+            run(kFxvQuads, cut, w[12] | static_cast<uint64_t>(w[13]) << 32, static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(w[10] & 0xffffu))), 4,
                 w[7] & 0xffu);
             out += 4;
             w += 16;
@@ -152,7 +168,8 @@ void fx_particles_write(const VUState& st, const FxParticleView& V, const FxChun
             put(out[1], px - oy, py + ox, pz, s1 * w1, t1 * w1, q1 * w1, rgba);
             put(out[2], px + oy, py - ox, pz, s2 * w2, t2 * w2, q2 * w2, rgba);
             put(out[3], px - ox, py - oy, pz, s3 * w3, t3 * w3, q3 * w3, rgba);
-            run(kFxvQuads, c.prim_quad, w[12] | static_cast<uint64_t>(w[13]) << 32, static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(w[10] & 0xffffu))), 4,
+            const bool front = cw - __builtin_fabsf(wa) > 1e-9f && cw - __builtin_fabsf(wb) > 1e-9f;
+            run(kFxvQuads, front ? cut : whole, w[12] | static_cast<uint64_t>(w[13]) << 32, static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(w[10] & 0xffffu))), 4,
                 w[7] & 0xffu);
             out += 4;
             w += 16;
@@ -170,7 +187,7 @@ void fx_particles_write(const VUState& st, const FxParticleView& V, const FxChun
             put(out[1], px - vx, py - vy, pz - vz, s1 * w1, t1 * w1, q1 * w1, near);
             put(out[2], gx + ux, gy + uy, gz + uz, s2 * w2, t2 * w2, q2 * w2, far);
             put(out[3], gx - ux, gy - uy, gz - uz, s3 * w3, t3 * w3, q3 * w3, far);
-            run(kFxvQuads, c.prim_streak, w[20] | static_cast<uint64_t>(w[21]) << 32, static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(w[22] & 0xffffu))), 4,
+            run(kFxvQuads, marks ? c.prim_streak & ~kFxPrimIip : c.prim_streak, w[20] | static_cast<uint64_t>(w[21]) << 32, static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(w[22] & 0xffffu))), 4,
                 std::max(w[15] & 0xffu, w[19] & 0xffu));
             out += 4;
             w += 24;

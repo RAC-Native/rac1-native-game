@@ -13,6 +13,7 @@
 
 #include <game/enhance/advanced.h>
 #include <game/enhance/options_ui.hpp>
+#include <game/enhance/voice_language.h>  // (pages_language)
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
@@ -46,7 +47,6 @@ constexpr OvConst<0x001b5a60u> CAMERA_PAGE{};
 constexpr OvConst<0x001b5ae8u> CAMERA_TITLE{};
 constexpr OvConst<0x001b5ba0u> CAMERA_SETTINGS{};
 constexpr OvConst<0x001b6678u> TALL_PAGE{};  // its slot 3 box: the Graphics page's settings box
-constexpr uint32_t LANGUAGE = 0x0015ed88u;   // the game's language
 constexpr OvConst<0x001b9cf0u> MENU_STATE{};  // the menu's state
 
 constexpr int VISIBLE = 10;  // the rows the box shows at once
@@ -89,7 +89,7 @@ bool g_built = false;
 // orig: (none) — enhancement: the text language now (0x15ed88: 0 English, 2 French (in English for now, as the other pages), 3
 // German, 4 Spanish, 5 Italian)
 rac::mods::Lang lang() {
-    const int code = static_cast<int>(lwu(LANGUAGE));
+    const int code = static_cast<int>(pages_language());
     return rac::mods::lang_of_game(code == 2 ? 0 : code);
 }
 // orig: (none) — enhancement: the engine's UTF-8 texts in the game's font. Its codes 0x80..0xa7 (movie_subtitles_to_game's table):

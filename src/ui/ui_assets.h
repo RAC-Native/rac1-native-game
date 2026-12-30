@@ -10,19 +10,31 @@
 #define STB_TRUETYPE_IMPLEMENTATION
 #include <imstb_truetype.h>
 #include "oozla_layout.h"
+#if defined(__WIIU__)
+#include <ports/wiiu/game/wiiu_buttons.h>
+#endif
 
 namespace ui_assets {
 #include "face.h"
 #include "playstation_data.h"
 
+#if defined(__WIIU__)
+// (the strip is the Wii U pads' buttons, ports/wiiu/icons: wiiu_buttons.h has their order)
+constexpr int StickR = rac1::wiiu_buttons::kPictures - 1;
+#else
 enum Button { Cross, Circle, Triangle, Square, L1, R1, L2, R2, StickL, StickR };
+#endif
 struct Icon { int width; const uint32_t* pixels; };
 constexpr int density = 8;
 constexpr auto icons = [] {
     std::array<Icon, StickR + 1> result{};
     auto data = buttons;
     for (int i = 0; i <= StickR; ++i) {
+#if defined(__WIIU__)
+        const int width = rac1::wiiu_buttons::width(i);
+#else
         const int width = i >= L1 && i <= R2 ? 24 : 16;
+#endif
         result[i] = {width, data};
         data += width * 16 * density * density;
     }

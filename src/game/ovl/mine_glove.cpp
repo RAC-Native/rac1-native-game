@@ -9,10 +9,14 @@
 #include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/enhance/advanced.h>
+#if defined(__WIIU__)
+#include <game/enhance/held_thing.h>
+#endif
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/weapons.h>
 #include <game/port_stubs.h>
 #include <game/camera/cameras.h>
@@ -153,6 +157,7 @@ void mine_throw_start(const Vec4& from, uint32_t mine, uint32_t vel) {
 // throws it (stats 0x141708, the list 0x1b07b0), 6 drops it.
 // orig: 0x002c1ad0
 void mine_glove_update(uint32_t m) {
+    player_parts_need(kPartView);
     if (m == 0) return;
     const uint32_t pv = lwu(m + 0x78);
     {
@@ -176,6 +181,9 @@ void mine_glove_update(uint32_t m) {
     Vec4 off;
     mat4_transform(off, hand_off, w);
     vec3_add(V(pv + 0x40), p0, off);
+#if defined(__WIIU__)
+    if (lwu(pv + 0x50) != 0 && held_thing_lost(m, lwu(pv + 0x50), 0x4a, 0x30)) sw(pv + 0x50, 0);  // (enhancement: held_thing.h)
+#endif
     if (lwu(pv + 0x50) != 0) {
         sw(lwu(pv + 0x50) + 0x98, 1);
         const uint32_t b = lwu(pv + 0x50);

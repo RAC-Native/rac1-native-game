@@ -18,8 +18,14 @@
 #include <game/enhance/options_ui.hpp>
 #include <game/enhance/ee_text.h>  // (the menus' strings as the PS2's bytes)
 #include <game/enhance/controls.h>
+#if defined(__WIIU__)
+#include <ports/wiiu/game/wiiu_buttons.h>
+#include <game/ovl/pause_menu.h>
+#include <ui/atlas.h>
+#endif
 
 #include <game/enhance/advanced.h>
+#include <game/enhance/voice_language.h>  // (pages_language)
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
@@ -239,7 +245,7 @@ int& device_shown() {
 
 // orig: (none) — enhancement: the language's texts
 const char* const* texts() {
-    switch (lwu(0x0015ed88)) {
+    switch (pages_language()) {
         case 2: return TEXTS[4];
         case 3: return TEXTS[1];
         case 4: return TEXTS[2];
@@ -262,8 +268,56 @@ std::string fill(const char* fmt, const std::string& a, const std::string& b = "
     return out;
 }
 
+#if defined(__WIIU__)
+// The Wii U: its pads have no Cross and no Triangle. A row says what the control does and its value is the pads' own button, a picture
+// (ports/wiiu/game/wiiu_buttons.h). The original's L2, R2 and R3 do what L1, R1 and Select do; the Style page's other controls give the
+// shoulder buttons another use, as its own line says
+enum : int32_t { A_AIM = -2, A_FIRE = -3 };
+int32_t control_action(int c) {
+    static constexpr int32_t kActions[CONTROL_ROWS] = {A_CROSS, A_CIRCLE, A_SQUARE, A_TRIANGLE, A_L1, A_R1, A_L1, A_R1, A_L3, A_SELECT, A_START, A_SELECT, T_DPAD, A_LSTICK, A_RSTICK, T_NEXT, T_PREV, T_CHAT};
+    if (c >= 4 && c <= 7) {
+        const int aiming = options_ui::setting(2);
+        const bool deadlocked = aiming == 3 && options_ui::setting(20) != 0;
+        if (aiming == 3) return c == 4 ? A_CROSS : c == 5 ? A_FIRE : c == 6 ? (deadlocked ? A_R1 : A_L1) : deadlocked ? A_TRIANGLE : A_R1;
+        if (aiming != 0 && c >= 6) return c == 6 ? A_AIM : A_FIRE;
+    }
+    return kActions[c];
+}
+std::string action_text(int32_t a) {
+    static constexpr const char* kOwn[2][5] = {{"Aim", "Zielen", "Apuntar", "Mira", "Viser"}, {"Fire", "Feuern", "Disparar", "Spara", "Tirer"}};  // (TEXTS' languages)
+    const char* const* const t = texts();
+    static constexpr const char* kShort[2][5] = {{"Use the item", "Benutzen", "Usar lo equipado", "Usa l'oggetto", "Utiliser"},  // (these two are too long for a row)
+                                                 {"First-person view", "Ego-Ansicht", "Primera persona", "Prima persona", "Vue subjective"}};
+    const auto language = (t - TEXTS[0]) / T_COUNT;
+    std::string s = a == A_CIRCLE ? kShort[0][language] : a == A_L1 ? kShort[1][language] : a >= 0 ? t[a] : kOwn[a == A_FIRE][language];
+    if (!s.empty() && s.back() == '.') s.pop_back();
+    return s;
+}
+std::string control_does(int c) {
+    const int32_t a = control_action(c);
+    const std::string s = action_text(a);
+    int same = 1;  // (a second button for it: numbered; Select's map before R3's)
+    const auto turn = [](int i) { return i == 9 ? CONTROL_ROWS : i; };
+    for (int i = 0; i < CONTROL_ROWS; ++i) same += turn(i) < turn(c) && control_action(i) == a;
+    return same > 1 ? s + " " + std::to_string(same) : s;
+}
+constexpr uint8_t kGlyphs[15] = {wiiu_buttons::kCross, wiiu_buttons::kCircle, wiiu_buttons::kSquare, wiiu_buttons::kTriangle, wiiu_buttons::kL1, wiiu_buttons::kR1,
+                                 wiiu_buttons::kL2, wiiu_buttons::kR2, wiiu_buttons::kL3, wiiu_buttons::kR3, wiiu_buttons::kStart, wiiu_buttons::kSelect,
+                                 wiiu_buttons::kDirections, wiiu_buttons::kLeft, wiiu_buttons::kRight};
+// a control's value: its picture when one button of the pads does it, else its buttons' names
+std::string control_value(int c, const std::string& label) {
+    if (!ui_atlas::enabled() || c >= 15 || label.find(", ") != std::string::npos) return label;
+    if (label == "-" && !wiiu_buttons::assigned(kGlyphs[c])) return label;  // (nothing does it; the button minus is called "-" too)
+    if (c >= C_FIRST_GROUP && label != "D-pad" && label != "Left Stick" && label != "Right Stick") return label;
+    if (c < C_FIRST_GROUP && label.rfind("D-pad ", 0) == 0) return label;  // (which way: said)
+    return std::string(1, static_cast<char>(kGlyphs[c]));
+}
+#endif
 // orig: (none) — enhancement: a PS2 control's name (the glyph first when the font has one)
 std::string control_name(int c, bool glyph) {
+#if defined(__WIIU__)
+    if (ui_atlas::enabled()) return control_does(c);
+#endif
     const ControlRow& r = CONTROL_DEF[c];
     std::string s = r.name >= 0 ? texts()[r.name] : r.fixed;
     if (glyph && r.glyph != 0) s = std::string(1, r.glyph) + " " + s;
@@ -309,7 +363,11 @@ std::string row_value(int row) {
         return b;
     }
     if (row == cs_.waiting_row) return "...";
+#if defined(__WIIU__)
+    return control_value(row - R_FIRST_CONTROL, cs_.host->row_value(row - R_FIRST_CONTROL, device_shown()));
+#else
     return cs_.host->row_value(row - R_FIRST_CONTROL, device_shown());
+#endif
 }
 
 // orig: (none) — enhancement: the selected row's help, or what is happening on it
@@ -347,9 +405,15 @@ std::string help_text(int row) {
         default: break;
     }
     const int c = row - R_FIRST_CONTROL;
+#if defined(__WIIU__)
+    const std::string confirm = control_value(0, cs_.host != nullptr ? cs_.host->row_value(0, device_shown()) : "-");
+    std::string s;
+    if (CONTROL_DEF[c].action >= 0 && (c > C_LAST_GROUP || !ui_atlas::enabled())) s = std::string(t[CONTROL_DEF[c].action]) + " ";  // (else the row's name says it)
+#else
     const std::string confirm = cs_.host != nullptr ? cs_.host->row_value(0, device_shown()) : "-";  // (what presses Cross now)
     std::string s;
     if (CONTROL_DEF[c].action >= 0) s = std::string(t[CONTROL_DEF[c].action]) + " ";
+#endif
     const bool pad = device_shown() == 0;
     if (c >= C_FIRST_GROUP && c <= C_LAST_GROUP) return s + fill(t[pad ? H_GROUP_PAD : H_GROUP_KEY], confirm);
     return s + fill(t[pad ? H_BUTTON : H_KEY], confirm);
@@ -446,7 +510,11 @@ void rebind_poll() {
         cs_.msg = t[M_CANCELLED];
         return;
     }
+#if defined(__WIIU__)
+    cs_.msg = fill(t[M_DONE], control_name(c, true), control_value(c, cs_.host->row_value(c, device_shown())));
+#else
     cs_.msg = fill(t[M_DONE], control_name(c, true), cs_.host->row_value(c, device_shown()));
+#endif
     if (!swapped.empty()) {
         std::string names;
         for (const int s : swapped) names += (names.empty() ? "" : ", ") + control_name(s, true);
@@ -593,7 +661,11 @@ static int control_row(int section, int i) {
 }
 std::string binding(int section, int i, int field) {
     int r = control_row(section, i);
+#if defined(__WIIU__)
+    if (field == 0 && r >= R_FIRST_CONTROL + 4 && r <= R_FIRST_CONTROL + 7 && !ui_atlas::enabled())
+#else
     if (field == 0 && r >= R_FIRST_CONTROL + 4 && r <= R_FIRST_CONTROL + 7)
+#endif
         return control_name(r - R_FIRST_CONTROL, true).substr(0, 1);
     return field == 0 ? row_name(r) : field == 1 ? row_value(r) : help_text(r);
 }
@@ -606,4 +678,61 @@ bool poll() {
     return cs_.waiting_row >= 0;
 }
 } // namespace options_ui
+#if defined(__WIIU__)
+// orig: (none) — enhancement (controls.h)
+int32_t controls_gamepad_draw(uint32_t w, int32_t width, int32_t top) {
+    // (its 768 x 400 on the game's pixels: 512 across a 4:3 screen, 0x13e504 lines down it)
+    const int32_t height = width * 400 * lw(0x0013e504) / (768 * 384), x = (lw(w + 0x20) - width) / 2;
+    if (top < 0) top = (lw(w + 0x24) - height) / 2;
+    gs_flat_rect(x, top, x + width, top + height, ui_atlas::ink(0x80808080u, ui_atlas::first(wiiu_buttons::kGamePad, 0, 0)), 0);
+    return height;
+}
+
+// orig: (none) — enhancement (controls.h)
+int32_t controls_help_draw(uint32_t w) {
+    struct Line {
+        std::string keys;
+        int32_t action;
+    };
+    // (left: the stick, the four buttons, the stick pressed; right: the stick, the shoulders and the triggers, +, - and the stick pressed)
+    static constexpr int8_t kSides[2][8] = {{13, 0, 1, 2, 3, 8, -1, -1}, {14, 4, 6, 5, 7, 10, 11, 9}};
+    std::vector<Line> side[2];
+    for (int k = 0; k < 2; ++k)
+        for (const int c : kSides[k]) {
+            if (c < 0) continue;
+            const int32_t a = control_action(c);
+            if (side[k].empty() || side[k].back().action != a) side[k].push_back({"", a});  // (two buttons for one thing: one line)
+            side[k].back().keys += static_cast<char>(kGlyphs[c]);
+        }
+    const int32_t wide = lw(w + 0x20), high = lw(w + 0x24), top = 8 + controls_gamepad_draw(w, wide * 38 / 100, 6) + 6;
+    const int32_t step = std::min<int32_t>(23, (high - top - 6) / static_cast<int32_t>(std::max(side[0].size(), side[1].size())));
+    const uint32_t at = ee_stack_alloc(0x100);
+    texture_block_begin(0);
+    for (int k = 0; k < 2; ++k) {
+        const int32_t x = k == 0 ? 16 : wide * 52 / 100, end = k == 0 ? wide * 52 / 100 - 8 : wide - 14;
+        int32_t keys = 0;
+        for (const Line& l : side[k]) {
+            ee_put_text(at, l.keys, 0x100);
+            keys = std::max(keys, text_width_small(at, -1));
+        }
+        int32_t y = top;
+        for (const Line& l : side[k]) {
+            const auto print = [&](const std::string& s, int32_t left, int32_t room) {
+                ee_put_text(at, s, 0x100);
+                const int32_t natural = text_width_small(at, -1);
+                const float scale = natural > room ? static_cast<float>(room) / static_cast<float>(natural) : 1.0f, down = 8.0f * (1.0f - scale);
+                for (const uint32_t shadow : {1u, 0u})
+                    text_draw_f(shadow != 0 ? 0x80000000u : 0x80ffa888u, at, -1, effect_tex0(1), OV(0x001c3150), static_cast<float>(left) + static_cast<float>(shadow),
+                                static_cast<float>(y) + static_cast<float>(shadow) + down, scale);
+            };
+            print(l.keys, x, keys + 1);
+            print(action_text(l.action), x + keys + 6, end - (x + keys + 6));
+            y += step;
+        }
+    }
+    texture_block_end();
+    ee_stack_free(0x100);
+    return 2;  // (a unit a pixel of the box)
+}
+#endif
 }  // namespace rac1

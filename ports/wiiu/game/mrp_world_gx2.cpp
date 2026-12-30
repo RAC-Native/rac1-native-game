@@ -1377,6 +1377,14 @@ FxPair g_fxs[8];
 bool g_fxs_ok = false;               // all of them, and their fetch shaders ([0] of GpuV's vertices, [1] of FxV's)
 GX2FetchShader g_fxs_fetch[2]{};
 void* g_fxs_prog[2] = {};
+// ((2026-12-30) RAC1_WIIU_FX_CUT, 1 by default; 0: the whole quads) a particle's quad drawn as the polygon that holds its texture's texels of
+// some alpha (fx_poly_make), and nothing of the empty corners round them: a layer of smoke costs the GPU what it covers (0.55 ms the whole
+// 1080p screen, whatever its pixels do), and near the camera an explosion is ten layers and more. mrp_fxq.vert: the polygon's points are
+// the vertices, the quads the instances - three corners of each, read from the four FxV in their place
+FxPair g_fxq[2];  // ([1] with the alpha test)
+bool g_fxq_ok = false;
+GX2FetchShader g_fxq_fetch{};
+void* g_fxq_prog = nullptr;
 struct alignas(16) FxTermsBlock {
     float rgb[4], alpha[4], at[4], fog[4];
 };
@@ -1390,6 +1398,108 @@ void fxs_free() {
         mem_free(g_fxs_prog[k]);
     }
     g_fxs_ok = false;
+    for (FxPair& p : g_fxq) {
+        if (p.ok) WHBGfxFreeShaderGroup(&p.sh);
+        p = FxPair{};
+    }
+    g_fxq_fetch = GX2FetchShader{};
+    mem_free(g_fxq_prog);
+    g_fxq_ok = false;
+}
+// orig: (host) the pairs that draw the quads cut (g_fxq), once the effects' own are up: their pixel shaders are the same
+void fxq_load() {
+    static const bool on = std::getenv("RAC1_WIIU_FX_CUT") == nullptr || std::atoi(std::getenv("RAC1_WIIU_FX_CUT")) != 0;
+    if (!on || !g_fxs_ok) return;
+    static const char* const kFile[2] = {"shaders/mrp_fxq_t.gsh", "shaders/mrp_fxq_ta.gsh"};
+    const char* why = nullptr;
+    for (int at = 0; at < 2 && why == nullptr; ++at) {
+        FxPair& p = g_fxq[at];
+        std::vector<uint8_t> gsh;
+        if (std::FILE* f = std::fopen(kFile[at], "rb")) {
+            std::fseek(f, 0, SEEK_END);
+            gsh.resize(static_cast<size_t>(std::ftell(f)));
+            std::fseek(f, 0, SEEK_SET);
+            if (std::fread(gsh.data(), 1, gsh.size(), f) != gsh.size()) gsh.clear();
+            std::fclose(f);
+        }
+        if (gsh.empty() || !WHBGfxLoadGFDShaderGroup(&p.sh, 0, gsh.data())) {
+            p.sh = WHBGfxShaderGroup{};
+            why = "not loaded";
+            break;
+        }
+        p.ok = true;
+        const GX2VertexShader* vs = p.sh.vertexShader;
+        const GX2PixelShader* ps = p.sh.pixelShader;
+        if (vs == nullptr || ps == nullptr || vs->mode != g_tsh.vertexShader->mode || ps->mode != vs->mode) {
+            why = "another uniform mode";
+            break;
+        }
+        bool frame = false, tex = false;
+        for (uint32_t i = 0; i < vs->uniformBlockCount; ++i)
+            frame = frame || (std::strcmp(vs->uniformBlocks[i].name, "TfragFrame") == 0 && vs->uniformBlocks[i].offset == g_tframe_loc.loc);
+        for (uint32_t i = 0; i < ps->samplerVarCount; ++i)
+            tex = tex || (std::strcmp(ps->samplerVars[i].name, "uTex") == 0 && ps->samplerVars[i].location == g_ttex_loc);
+        for (uint32_t i = 0; i < ps->uniformBlockCount; ++i)
+            if (std::strcmp(ps->uniformBlocks[i].name, "FxTerms") == 0) {
+                p.terms = ps->uniformBlocks[i].offset;
+                p.has_terms = true;
+            }
+        if (!frame || !tex || !p.has_terms) {
+            why = "its blocks or its texture not where they are looked for";
+            break;
+        }
+        gx2_ps_early_z(ps, kFile[at]);
+    }
+    if (why == nullptr) {
+        const GX2VertexShader* vs = g_fxq[0].sh.vertexShader;
+        struct A {
+            const char* name;
+            uint32_t buffer, offset;
+            GX2AttribFormat format;
+            uint32_t mask;
+        };
+        const uint32_t xyz1 = GX2_SEL_MASK(GX2_SQ_SEL_X, GX2_SQ_SEL_Y, GX2_SQ_SEL_Z, GX2_SQ_SEL_1), xy01 = GX2_SEL_MASK(GX2_SQ_SEL_X, GX2_SQ_SEL_Y, GX2_SQ_SEL_0, GX2_SQ_SEL_1),
+                       xyzw = GX2_SEL_MASK(GX2_SQ_SEL_X, GX2_SQ_SEL_Y, GX2_SQ_SEL_Z, GX2_SQ_SEL_W);
+        constexpr uint32_t V = sizeof(FxV);
+        const A attrs[] = {
+            {"aAt", 1, 0, GX2_ATTRIB_FORMAT_FLOAT_32_32, xy01},
+            {"aP0", 0, offsetof(FxV, wp), GX2_ATTRIB_FORMAT_FLOAT_32_32_32, xyz1},
+            {"aP1", 0, V + offsetof(FxV, wp), GX2_ATTRIB_FORMAT_FLOAT_32_32_32, xyz1},
+            {"aP2", 0, 2 * V + offsetof(FxV, wp), GX2_ATTRIB_FORMAT_FLOAT_32_32_32, xyz1},
+            {"aT0", 0, offsetof(FxV, stq), GX2_ATTRIB_FORMAT_FLOAT_32_32_32, xyz1},
+            {"aT1", 0, V + offsetof(FxV, stq), GX2_ATTRIB_FORMAT_FLOAT_32_32_32, xyz1},
+            {"aT2", 0, 2 * V + offsetof(FxV, stq), GX2_ATTRIB_FORMAT_FLOAT_32_32_32, xyz1},
+            {"aRgba", 0, offsetof(FxV, rgba), GX2_ATTRIB_FORMAT_UINT_8_8_8_8, xyzw},
+        };
+        GX2AttribStream streams[8]{};
+        uint32_t n = 0;
+        for (const A& a : attrs) {
+            const GX2AttribVar* var = nullptr;
+            for (uint32_t i = 0; i < vs->attribVarCount; ++i)
+                if (std::strcmp(vs->attribVars[i].name, a.name) == 0) var = &vs->attribVars[i];
+            if (var == nullptr) continue;
+            GX2AttribStream& st = streams[n++];
+            st.location = var->location;
+            st.buffer = a.buffer;
+            st.offset = a.offset;
+            st.format = a.format;
+            st.type = a.buffer == 0 ? GX2_ATTRIB_INDEX_PER_INSTANCE : GX2_ATTRIB_INDEX_PER_VERTEX;
+            st.aluDivisor = a.buffer == 0 ? 1 : 0;
+            st.mask = a.mask;
+            st.endianSwap = a.format == GX2_ATTRIB_FORMAT_UINT_8_8_8_8 ? GX2_ENDIAN_SWAP_NONE : GX2_ENDIAN_SWAP_8_IN_32;
+        }
+        const uint32_t size = GX2CalcFetchShaderSizeEx(n, GX2_FETCH_SHADER_TESSELLATION_NONE, GX2_TESSELLATION_MODE_DISCRETE);
+        g_fxq_prog = n == 8 ? mem_alloc(size, GX2_SHADER_PROGRAM_ALIGNMENT) : nullptr;
+        if (g_fxq_prog == nullptr) {
+            why = "no fetch shader";
+        } else {
+            GX2InitFetchShaderEx(&g_fxq_fetch, static_cast<uint8_t*>(g_fxq_prog), n, streams, GX2_FETCH_SHADER_TESSELLATION_NONE, GX2_TESSELLATION_MODE_DISCRETE);
+            GX2Invalidate(GX2_INVALIDATE_MODE_CPU_SHADER, g_fxq_prog, size);
+        }
+    }
+    g_fxq_ok = why == nullptr;
+    if (g_fxq_ok) std::printf("[wiiu] gx2 perf: the particles' quads drawn without their textures' empty corners\n");
+    else std::printf("[wiiu] gx2 perf: the particles' quads drawn whole: %s\n", why);
 }
 // orig: (host) the pairs loaded, each where the tfrags' own has its frame block and its texture (bound once for both)
 void fxs_load() {
@@ -1463,6 +1573,7 @@ void fxs_load() {
         return;
     }
     g_fxs_ok = true;
+    fxq_load();
     std::printf("[wiiu] gx2 perf: the effects' own shaders up (terms at %u, frame at %u, texture at %u)\n", g_fxs[7].terms, g_tframe_loc.loc, g_ttex_loc);
 }
 // the pair of batch `b` without the alpha test's bit, or -1: a state these do not take (the tfrags' pair then). A primitive of one colour
@@ -2710,7 +2821,10 @@ void mrp_world_gx2_draw(const GX2ColorBuffer* cb, GX2DepthBuffer* db, const gs::
         GX2SetViewport(static_cast<float>(vp.x), static_cast<float>(win_h - vp.y - vp.h), static_cast<float>(vp.w), static_cast<float>(vp.h), 0.0f, 1.0f);
         // (testing, Gx2Perf::pixels_off: 8 x 8 pixels at the frame's centre - the draws' GPU time without their pixels')
         if (g_gx2_perf.pixels_off) GX2SetScissor(static_cast<uint32_t>(win_w / 2), static_cast<uint32_t>(win_h / 2), 8, 8);
-        else GX2SetScissor(0, 0, static_cast<uint32_t>(win_w), static_cast<uint32_t>(win_h));
+        else {  // (the picture's own frame: as the mobys')
+            const int x0 = std::clamp(vp.x, 0, win_w - 1), y0 = std::clamp(win_h - vp.y - vp.h, 0, win_h - 1);
+            GX2SetScissor(static_cast<uint32_t>(x0), static_cast<uint32_t>(y0), static_cast<uint32_t>(std::clamp(vp.w, 1, win_w - x0)), static_cast<uint32_t>(std::clamp(vp.h, 1, win_h - y0)));
+        }
         GX2SetRasterizerClipControlEx(TRUE, mode == 1 ? FALSE : TRUE, FALSE);  // (the VU projection: the GL backend's depth clamp)
     };
     call_state();
@@ -3748,9 +3862,18 @@ void sky_draw_impl(const GX2ColorBuffer* cb, GX2DepthBuffer* db, const gs::Viewp
 }  // namespace
 
 namespace {
+// a texture's polygon on a particle's quad (u from its corner 0 toward 1, v toward 2), convex, its points in order
+constexpr uint32_t kFxPolyMax = 24;
+struct FxPoly {
+    void* p = nullptr;    // the points for the GPU (mem_alloc), null: the whole quad
+    uint32_t n = 0;
+    float part = 1.0f;    // of the quad, what it covers
+};
 struct FxTexture {
     GX2Texture t{};
     uint32_t top = 255;  // its texels' greatest alpha
+    FxPoly poly;
+    bool poly_made = false;  // (or tried)
 };
 struct FxTextures {
     uint64_t loads = ~0ull;
@@ -3759,8 +3882,110 @@ struct FxTextures {
 } g_fxtex;
 
 void fx_tex_free() {
-    for (auto& [id, t] : g_fxtex.map) tex_free_one(t.t);
+    for (auto& [id, t] : g_fxtex.map) {
+        tex_free_one(t.t);
+        mem_free(t.poly.p);
+    }
     g_fxtex = FxTextures{};
+}
+
+// orig: (host) ((2026-12-30) RAC1_WIIU_FX_CUT, g_fxq) the polygon of a texture: of 16 directions, how far its texels with some alpha go, each
+// with what the bilinear filter makes of it (half a texel round it, and over the other side's edge where the texture repeats), and the
+// quad inside them all. Outside of it every pixel's alpha is 0. Not made where it would leave little out, or nothing of the texture shows
+void fx_poly_make(const gs::TexImage& ti, FxPoly& out) {
+    out = FxPoly{};
+    const FxCorners& k = g_fx_corners;
+    const int w = ti.w, h = ti.h;
+    const double ax = k.s[1] - k.s[0], ay = k.t[1] - k.t[0], bx = k.s[2] - k.s[0], by = k.t[2] - k.t[0], det = ax * by - ay * bx;
+    if (!g_fxq_ok || !k.square || w < 4 || h < 4 || std::fabs(det) < 1e-6) return;
+    for (int c = 0; c < 4; ++c)  // (the texture once, or a part of it: then what the filter reads past an edge is the other edge at most)
+        if (k.s[c] < 0.0f || k.s[c] > 1.0f || k.t[c] < 0.0f || k.t[c] > 1.0f) return;
+    constexpr int kDirs = 16;
+    double nx[kDirs], ny[kDirs], far[kDirs];
+    for (int d = 0; d < kDirs; ++d) {
+        nx[d] = std::cos(d * 3.14159265358979 / 8.0);
+        ny[d] = std::sin(d * 3.14159265358979 / 8.0);
+        far[d] = -1e9;
+    }
+    auto texel = [&](int x, int y) {
+        for (int d = 0; d < kDirs; ++d) {
+            const double px = (nx[d] > 0.0 ? x + 1.5 : x - 0.5) / w, py = (ny[d] > 0.0 ? y + 1.5 : y - 0.5) / h;
+            far[d] = std::max(far[d], nx[d] * px + ny[d] * py);
+        }
+    };
+    bool any = false;
+    for (int y = 0; y < h; ++y) {
+        const uint32_t* row = ti.px.data() + static_cast<size_t>(y) * w;
+        int a = 0, b = w - 1;
+        while (a < w && (row[a] >> 24) == 0) ++a;
+        if (a == w) continue;
+        while ((row[b] >> 24) == 0) --b;
+        any = true;
+        for (int dy = -1; dy <= 1; ++dy) {
+            if ((dy < 0 && y != h - 1) || (dy > 0 && y != 0)) continue;
+            texel(a, y + dy * h);
+            texel(b, y + dy * h);
+            if (b == w - 1) texel(-1, y + dy * h);
+            if (a == 0) texel(w, y + dy * h);
+        }
+    }
+    if (!any) return;
+    // the quad in the texture's S and T, cut by each direction in turn
+    struct P { double s, t; };
+    std::vector<P> poly = {{k.s[0], k.t[0]}, {k.s[1], k.t[1]}, {k.s[3], k.t[3]}, {k.s[2], k.t[2]}}, next;
+    for (int d = 0; d < kDirs; ++d) {
+        next.clear();
+        for (size_t i = 0; i < poly.size(); ++i) {
+            const P &p = poly[i], &q = poly[(i + 1) % poly.size()];
+            const double dp = nx[d] * p.s + ny[d] * p.t - far[d], dq = nx[d] * q.s + ny[d] * q.t - far[d];
+            if (dp <= 0.0) next.push_back(p);
+            if ((dp < 0.0 && dq > 0.0) || (dp > 0.0 && dq < 0.0)) {
+                const double u = dp / (dp - dq);
+                next.push_back({p.s + (q.s - p.s) * u, p.t + (q.t - p.t) * u});
+            }
+        }
+        poly.swap(next);
+    }
+    double twice = 0.0;
+    for (size_t i = 0; i < poly.size(); ++i) {
+        const P &p = poly[i], &q = poly[(i + 1) % poly.size()];
+        twice += p.s * q.t - q.s * p.t;
+    }
+    const double part = std::fabs(twice) * 0.5 / std::fabs(det);
+    if (poly.size() < 3 || poly.size() > kFxPolyMax || part > 0.97) return;
+    out.p = mem_alloc(kFxPolyMax * 8u, 64);
+    if (out.p == nullptr) return;
+    auto* o = static_cast<float*>(out.p);
+    for (const P& p : poly) {  // (S and T back to the quad's own two sides)
+        const double s = p.s - k.s[0], t = p.t - k.t[0];
+        *o++ = static_cast<float>(std::clamp((s * by - t * bx) / det, 0.0, 1.0));
+        *o++ = static_cast<float>(std::clamp((t * ax - s * ay) / det, 0.0, 1.0));
+    }
+    out.n = static_cast<uint32_t>(poly.size());
+    out.part = static_cast<float>(part);
+    GX2Invalidate(GX2_INVALIDATE_MODE_CPU_ATTRIBUTE_BUFFER, out.p, kFxPolyMax * 8u);
+}
+// orig: (host) a texture's polygon, made the first time it is asked for (its texture up: fx_texture); null: the whole quad
+const FxPoly* fx_poly_of(const gs::TexImage* ti) {
+    const auto it = ti != nullptr ? g_fxtex.map.find(ti->id) : g_fxtex.map.end();
+    if (it == g_fxtex.map.end()) return nullptr;
+    FxTexture& e = it->second;
+    if (!e.poly_made && static_cast<size_t>(ti->w) * static_cast<size_t>(ti->h) <= ti->px.size()) fx_poly_make(*ti, e.poly);
+    e.poly_made = true;
+    return e.poly.p != nullptr ? &e.poly : nullptr;
+}
+
+}  // namespace
+bool mrp_world_gx2_fx_cut() { return g_fxq_ok; }
+namespace {
+// orig: (host) ((2026-12-30) RAC1_WIIU_FX_CUT) whether a pixel of no texel's alpha leaves the picture as it is in batch `b`: quads the reader
+// marked (kFxPrimIip), the texture's alpha times the colour's (MODULATE, TCC), a blend by the source's alpha over what is there
+// (C As, D Cd), and no Z written for it (none at all, or the alpha test's to give)
+bool fx_empty_is_nothing(const MrpFxWiiuBatch& b) {
+    if (b.direct != kFxvQuads || (b.dflags & 3u) != 3u || (b.word & 0xeu) != 8u || (b.prim & (1ull << 6)) == 0) return false;
+    if (((b.alpha >> 4) & 3u) != 0u || ((b.alpha >> 6) & 3u) != 1u) return false;
+    const uint32_t atst = (b.dflags >> 4) & 7u, aref = (b.dflags >> 8) & 0xffu;
+    return !b.zwrite || (b.ate && b.pass2 != 2u && (atst == 6u || (atst == 5u && aref != 0u)));
 }
 
 const GX2Texture* fx_texture(const mrpwb::LevelView& L, const gs::TexImage* ti, uint32_t& top) {
@@ -3825,7 +4050,7 @@ void fx_stats(const MrpFxWiiuView& fv, const float vp[16]) {
     static const bool on = std::getenv("RAC1_WIIU_FX_STATS") != nullptr && std::atoi(std::getenv("RAC1_WIIU_FX_STATS")) != 0;
     if (!on) return;
     struct Sum {
-        double own = 0, old = 0, twice = 0, may = 0, quads = 0, may_quads = 0, batches = 0, may_batches = 0, once = 0;
+        double own = 0, old = 0, twice = 0, may = 0, quads = 0, may_quads = 0, batches = 0, may_batches = 0, once = 0, cut = 0, left = 0, whole = 0;
     };
     static Sum sum, most;
     static int n = 0;
@@ -3879,6 +4104,12 @@ void fx_stats(const MrpFxWiiuView& fv, const float vp[16]) {
         const double times = b.pass2 != 0 && b.zwrite && !once ? 2.0 : 1.0;
         f.once += once ? area : 0.0;
         (fxs_of(b) >= 0 ? f.own : f.old) += times * area;
+        if (b.direct == kFxvQuads) {  // (RAC1_WIIU_FX_CUT)
+            const FxPoly* const poly = fx_empty_is_nothing(b) ? fx_poly_of(b.tex.get()) : nullptr;
+            const bool cut = poly != nullptr;
+            (cut ? f.cut : f.whole) += times * area;
+            f.left += cut ? times * area * poly->part : 0.0;
+        }
         if (b.pass2 != 0 && b.zwrite) {
             f.twice += area;
             f.may += may;
@@ -3887,16 +4118,18 @@ void fx_stats(const MrpFxWiiuView& fv, const float vp[16]) {
         }
     }
     auto each = [](Sum& a, const Sum& b, bool add) {
-        double Sum::*const all[] = {&Sum::own, &Sum::old, &Sum::twice, &Sum::may, &Sum::quads, &Sum::may_quads, &Sum::batches, &Sum::may_batches, &Sum::once};
+        double Sum::*const all[] = {&Sum::own, &Sum::old, &Sum::twice, &Sum::may, &Sum::quads, &Sum::may_quads, &Sum::batches, &Sum::may_batches, &Sum::once,
+                                       &Sum::cut, &Sum::left, &Sum::whole};
         for (const auto m : all) a.*m = add ? a.*m + b.*m : std::max(a.*m, b.*m);
     };
     each(sum, f, true);
     each(most, f, false);
     if (++n < 30) return;
     std::printf("[fx-stats] 30 pictures, layers of the screen (mean / most): own shaders %.2f / %.2f, the tfrags' %.2f / %.2f; with a depth of their own %.2f / %.2f, of them able to pass "
-                "the test %.2f / %.2f, in batches where none can (drawn once) %.2f / %.2f; quads %.0f / %.0f, able %.0f / %.0f; batches %.1f, able %.1f\n",
+                "the test %.2f / %.2f, in batches where none can (drawn once) %.2f / %.2f; quads %.0f / %.0f, able %.0f / %.0f; batches %.1f, able %.1f; particles whole %.2f / %.2f, "
+                "cut from %.2f / %.2f to %.2f / %.2f\n",
                 sum.own / n, most.own, sum.old / n, most.old, sum.twice / n, most.twice, sum.may / n, most.may, sum.once / n, most.once, sum.quads / n, most.quads, sum.may_quads / n, most.may_quads,
-                sum.batches / n, sum.may_batches / n);
+                sum.batches / n, sum.may_batches / n, sum.whole / n, most.whole, sum.cut / n, most.cut, sum.left / n, most.left);
     sum = most = Sum{};
     n = 0;
 }
@@ -4046,8 +4279,9 @@ void mrp_world_gx2_draw_fx(const GX2ColorBuffer* cb, GX2DepthBuffer* db, const g
             const void* cur_terms = nullptr;
             uint32_t terms_word = 0, terms_flags = 0, terms_fog = 0, terms_at = 0;
             bool terms_bound = false;
+            bool cut = false;  // ((2026-12-30) this batch's quads without their texture's empty corners: g_fxq)
             auto use_fxs = [&](const MrpFxWiiuBatch& b, int k) {
-                const FxPair& fp = g_fxs[k];
+                const FxPair& fp = cut ? g_fxq[(k & 4) != 0 ? 1 : 0] : g_fxs[k];
                 if (fp.sh.vertexShader != cur_vs) {
                     GX2SetVertexShader(fp.sh.vertexShader);
                     cur_vs = fp.sh.vertexShader;
@@ -4081,8 +4315,11 @@ void mrp_world_gx2_draw_fx(const GX2ColorBuffer* cb, GX2DepthBuffer* db, const g
             uint32_t cur_sampler = ~0u;
             const int shade = g_render_shade;
             // the batch's primitives in their order, as the state now set draws them
-            auto draw_batch = [&fv](const MrpFxWiiuBatch& b) {
-                if (b.direct == kFxvIndexed) {
+            const FxPoly* poly = nullptr;
+            auto draw_batch = [&](const MrpFxWiiuBatch& b) {
+                if (cut) {
+                    GX2DrawEx(GX2_PRIMITIVE_MODE_TRIANGLE_FAN, poly->n, 0, b.count / 4);
+                } else if (b.direct == kFxvIndexed) {
                     GX2DrawIndexedEx(GX2_PRIMITIVE_MODE_TRIANGLES, b.count, GX2_INDEX_TYPE_U16, fv.index + b.first, b.base, 1);
                 } else if (b.direct == kFxvQuads) {
                     for (uint32_t at = 0; at < b.count; at += 4 * kFxvQuadsMax)
@@ -4100,12 +4337,20 @@ void mrp_world_gx2_draw_fx(const GX2ColorBuffer* cb, GX2DepthBuffer* db, const g
                 const int kind = b.direct != 0 ? 1 : 0;
                 static const bool split_env = std::getenv("RAC1_WIIU_FX_SPLIT") == nullptr || std::atoi(std::getenv("RAC1_WIIU_FX_SPLIT")) != 0;
                 const int own = shade == 0 && (b.pass2 == 0 || split_env) ? fxs_of(b) : -1;  // (the effects' own pair for it, -1: the tfrags')
-                const GX2FetchShader* const fetch = own >= 0 ? &g_fxs_fetch[kind] : kind == 1 ? &g_fxv_fetch : &g_tfetch[0];
+                uint32_t top = 255;
+                const GX2Texture* t = fx_texture(L, b.tex.get(), top);
+                poly = own == 1 && g_fxq_ok && fx_empty_is_nothing(b) ? fx_poly_of(b.tex.get()) : nullptr;
+                cut = poly != nullptr;
+                const GX2FetchShader* const fetch = cut ? &g_fxq_fetch : own >= 0 ? &g_fxs_fetch[kind] : kind == 1 ? &g_fxv_fetch : &g_tfetch[0];
                 if (fetch != cur_fetch) {
                     GX2SetFetchShader(fetch);
                     cur_fetch = fetch;
                 }
-                if (kind != cur_kind) {
+                if (cut) {
+                    GX2SetAttribBuffer(0, b.count * static_cast<uint32_t>(sizeof(FxV)), 4 * sizeof(FxV), static_cast<const FxV*>(fv.direct) + b.first);
+                    GX2SetAttribBuffer(1, poly->n * 8u, 8, poly->p);
+                    cur_kind = -1;
+                } else if (kind != cur_kind) {
                     if (kind == 1) GX2SetAttribBuffer(0, static_cast<uint32_t>(fv.ndirect * sizeof(FxV)), sizeof(FxV), fv.direct);
                     else GX2SetAttribBuffer(0, vbytes, sizeof(mrpwb::GpuV), g_fxcache.vb);
                     cur_kind = kind;
@@ -4115,8 +4360,6 @@ void mrp_world_gx2_draw_fx(const GX2ColorBuffer* cb, GX2DepthBuffer* db, const g
                 const bool ztest = db != nullptr && b.ztest;
                 const bool zwrite = ztest && b.zwrite;
                 const GX2CompareFunction zf = b.ztst == 0 ? GX2_COMPARE_FUNC_NEVER : b.ztst == 2 ? GX2_COMPARE_FUNC_LEQUAL : GX2_COMPARE_FUNC_LESS;
-                uint32_t top = 255;
-                const GX2Texture* t = fx_texture(L, b.tex.get(), top);
                 const bool no_pass = b.pass2 != 0 && fx_none_passes(b, top);
                 if (g_ttex_ok && t != cur_tex) {
                     GX2SetPixelTexture(t, g_ttex_loc);
@@ -4232,12 +4475,18 @@ struct ShadowMask {
     void* mem = nullptr;
     uint32_t w = 0, h = 0;
 };
-ShadowMask g_smask[2];
+ShadowMask g_smask[2], g_squarters[2], g_sblocks[2];
 bool g_sh_tried = false, g_sh_ok = false;
 WHBGfxShaderGroup g_shvol{}, g_shdark{};
 BlockLoc g_shvol_loc;
 uint32_t g_shdark_tex = 0;
 GX2Sampler g_shdark_sampler{};
+// ((2026-12-30) RAC1_WIIU_SHADOWS_COARSE, 1 by default: the mask by blocks, mrp_shadow_coarse.frag, and the darkening that reads it first;
+// 0, or without their files: every pixel of the rectangles with its 13 taps)
+WHBGfxShaderGroup g_shcoarse{}, g_shdark_c{};
+uint32_t g_shcoarse_tex = 0, g_shdark_c_tex = 0, g_shdark_c_blocks = 0;
+GX2Sampler g_shlinear{};
+bool g_shc_on = false;
 struct ShadowStats {
     uint64_t calls = 0, drawn = 0, casters = 0, prisms = 0, tris = 0, inside = 0, pixels = 0, rects = 0;
     double cpu_ms = 0.0;
@@ -4285,19 +4534,37 @@ bool shadow_shaders() {
         if (ok) gx2_ps_early_z(g_shvol.pixelShader, "mrp_shadow_vol");
     }
     GX2InitSampler(&g_shdark_sampler, GX2_TEX_CLAMP_MODE_CLAMP, GX2_TEX_XY_FILTER_MODE_POINT);
+    if (ok && (std::getenv("RAC1_WIIU_SHADOWS_COARSE") == nullptr || std::atoi(std::getenv("RAC1_WIIU_SHADOWS_COARSE")) != 0)) {
+        const auto place = [](const WHBGfxShaderGroup& g, const char* name, uint32_t& at) {
+            for (uint32_t i = 0; i < g.pixelShader->samplerVarCount; ++i)
+                if (std::strcmp(g.pixelShader->samplerVars[i].name, name) == 0) {
+                    at = g.pixelShader->samplerVars[i].location;
+                    return true;
+                }
+            return false;
+        };
+        const auto fetch = [](WHBGfxShaderGroup& g) {
+            return WHBGfxInitShaderAttribute(&g, "a_pos", 0, 0, GX2_ATTRIB_FORMAT_FLOAT_32_32_32_32) &&
+                   WHBGfxInitShaderAttribute(&g, "a_par", 0, 16, GX2_ATTRIB_FORMAT_FLOAT_32_32_32_32) && WHBGfxInitFetchShader(&g);
+        };
+        g_shc_on = load("shaders/mrp_shadow_coarse.gsh", g_shcoarse) && load("shaders/mrp_shadow_dark_c.gsh", g_shdark_c) && place(g_shcoarse, "u_mask", g_shcoarse_tex) &&
+                   place(g_shdark_c, "u_mask", g_shdark_c_tex) && place(g_shdark_c, "u_coarse", g_shdark_c_blocks) && fetch(g_shcoarse) && fetch(g_shdark_c);
+        GX2InitSampler(&g_shlinear, GX2_TEX_CLAMP_MODE_CLAMP, GX2_TEX_XY_FILTER_MODE_LINEAR);
+    }
     g_sh_ok = ok && g_ring != nullptr && g_gring != nullptr;
     // (not there - the SD's shaders/ without the new files -: the game's own shadow code again, its faces drawn by draw_fx)
     if (!g_sh_ok) g_drop_shadows_gpu = 0;
     std::printf("[wiiu] mrp_world_gx2: the drop shadows on the GPU (shaders/mrp_shadow_vol.gsh, mrp_shadow_dark.gsh): %s\n",
-                g_sh_ok ? "ready" : "not loaded (the game's drop shadows instead)");
+                !g_sh_ok ? "not loaded (the game's drop shadows instead)" : g_shc_on ? "ready, the darkening near them alone (mrp_shadow_coarse.gsh)" : "ready");
     return g_sh_ok;
 }
 
-// the mask for a 3D buffer of w x h (two kept: the TV's and the GamePad's sizes); nullptr: no memory
-ShadowMask* shadow_mask(uint32_t w, uint32_t h) {
-    for (ShadowMask& m : g_smask)
+// the mask for a 3D buffer of w x h (two kept: the TV's and the GamePad's sizes); nullptr: no memory. `kept`: g_smask, or those of the
+// masks by 4 x 4 blocks (g_squarters) and 8 x 8 ones
+ShadowMask* shadow_mask(uint32_t w, uint32_t h, ShadowMask (&kept)[2] = g_smask) {
+    for (ShadowMask& m : kept)
         if (m.mem != nullptr && m.w == w && m.h == h) return &m;
-    ShadowMask* m = g_smask[0].mem == nullptr ? &g_smask[0] : g_smask[1].mem == nullptr ? &g_smask[1] : &g_smask[0];
+    ShadowMask* m = kept[0].mem == nullptr ? &kept[0] : kept[1].mem == nullptr ? &kept[1] : &kept[0];
     if (m->mem != nullptr) {
         GX2DrawDone();
         MEMFreeToDefaultHeap(m->mem);
@@ -4556,7 +4823,7 @@ bool mrp_world_gx2_draw_shadows(const GX2ColorBuffer* cb, GX2DepthBuffer* db, co
     // (the counters' step: 1.25 / 255 - one count whether the colour buffer rounds or truncates the blend's result (the first build's
     // 1 / 255 with a reverse subtract lost its counts: 0.99998 truncated; 2026-10-30, the console's picture), 255 faces before saturating)
     constexpr float kStep = 1.25f / 255.0f;
-    constexpr uint32_t kQuads = 8, kDark = 4u * 32u;
+    constexpr uint32_t kQuads = 8, kDark = 3u * 4u * 32u;  // (the darkening's quad, the two of the blocks)
     const uint32_t points = shadow_points_most(*f, shadow_ring(ring));
     const bool fast = fast_mode != 0 && debug != 3 && points != 0 && kQuads + 2 * points <= 0xffffu;
     ShadowPrisms pr;
@@ -4589,6 +4856,9 @@ bool mrp_world_gx2_draw_shadows(const GX2ColorBuffer* cb, GX2DepthBuffer* db, co
     const float vx = static_cast<float>(vp.x), vy = static_cast<float>(win_h - vp.y - vp.h), vw = static_cast<float>(vp.w), vh = static_cast<float>(vp.h);
     const float rad = soft > 0.0f ? std::max(1.0f, soft * static_cast<float>(win_h) / 1080.0f) : 0.0f;  // (the taps' radius, pixels)
     const float grow_clear = 2.0f * rad + 2.0f, grow_dark = rad + 1.0f;
+    // ((2026-12-30) RAC1_WIIU_SHADOWS_COARSE) the mask by blocks first; they read up to 12 pixels past the darkening's rectangles
+    const bool coarse = g_shc_on && debug == 0 && rad <= 3.0f && (win_w & 7) == 0 && (win_h & 7) == 0;
+    const float grow_wide = coarse ? std::max(grow_clear, grow_dark + 13.0f) : grow_clear;
     struct Rect {
         float x0, y0, x1, y1;  // (the shadows', not grown)
     };
@@ -4650,6 +4920,8 @@ bool mrp_world_gx2_draw_shadows(const GX2ColorBuffer* cb, GX2DepthBuffer* db, co
     if (rects.empty()) return false;
     ShadowMask* mask = shadow_mask(cb->surface.width, cb->surface.height);
     if (mask == nullptr) return false;
+    ShadowMask* const quarters = coarse ? shadow_mask(cb->surface.width / 4, cb->surface.height / 4, g_squarters) : nullptr;
+    ShadowMask* const blocks = quarters != nullptr ? shadow_mask(cb->surface.width / 8, cb->surface.height / 8, g_sblocks) : nullptr;
     // a rectangle grown by `grow` as a scissor (x, y, w, h in pixels, top-left origin)
     auto scissor = [&](const Rect& r, float grow) {
         const int x0 = std::max(0, static_cast<int>(std::floor(r.x0 - grow))), y0 = std::max(0, static_cast<int>(std::floor(r.y0 - grow)));
@@ -4704,6 +4976,12 @@ bool mrp_world_gx2_draw_shadows(const GX2ColorBuffer* cb, GX2DepthBuffer* db, co
             o[5] = pv;
             o[6] = debug == 1 ? 0.6f : debug == 4 ? -1.0f : dark;
             o[7] = 255.0f;  // (the counts' difference x 255: whole counts)
+            for (int q = 1; q < 3; ++q) {  // (the blocks' quads: the same corners, the step a texel of what they read)
+                float* const c = o + 4 * 8 * q;
+                std::memcpy(c, o, 8 * sizeof(float));
+                c[4] = (q == 1 ? 1.0f : 4.0f) / static_cast<float>(win_w);
+                c[5] = (q == 1 ? 1.0f : 4.0f) / static_cast<float>(win_h);
+            }
         }
     }
     GX2Invalidate(GX2_INVALIDATE_MODE_CPU_ATTRIBUTE_BUFFER, fast ? dq : vb, nverts * 16u + kDark);
@@ -4739,7 +5017,7 @@ bool mrp_world_gx2_draw_shadows(const GX2ColorBuffer* cb, GX2DepthBuffer* db, co
     GX2SetVertexUniformBlock(g_shvol_loc.loc, g_shvol_loc.size, ident_blk);
     GX2SetColorControl(GX2_LOGIC_OP_COPY, 0, FALSE, TRUE);
     for (const Rect& r : rects) {
-        scissor(r, grow_clear);
+        scissor(r, grow_wide);
         GX2DrawEx(GX2_PRIMITIVE_MODE_TRIANGLE_STRIP, 4, 0, 1);
     }
     GX2SetBlendControl(GX2_RENDER_TARGET_0, GX2_BLEND_MODE_ONE, GX2_BLEND_MODE_ONE, GX2_BLEND_COMBINE_MODE_ADD, FALSE, GX2_BLEND_MODE_ONE, GX2_BLEND_MODE_ONE,
@@ -4786,17 +5064,55 @@ bool mrp_world_gx2_draw_shadows(const GX2ColorBuffer* cb, GX2DepthBuffer* db, co
     }
     // 2. the darkening: the mask's pixels out of the colour cache, the texture cache emptied over them
     GX2Invalidate(static_cast<GX2InvalidateMode>(GX2_INVALIDATE_MODE_COLOR_BUFFER | GX2_INVALIDATE_MODE_TEXTURE), mask->cb.surface.image, mask->cb.surface.imageSize);
+    if (blocks != nullptr) {  // (the mask by blocks: those the darkening's rectangles touch)
+        GX2SetDepthBuffer(db);
+        GX2SetDepthOnlyControl(FALSE, FALSE, GX2_COMPARE_FUNC_ALWAYS);
+        GX2SetRasterizerClipControlEx(TRUE, FALSE, FALSE);
+        GX2SetColorControl(GX2_LOGIC_OP_COPY, 0, FALSE, TRUE);
+        set_mask(GX2_CHANNEL_MASK_RG);
+        GX2SetShaderMode(g_shcoarse.vertexShader->mode);
+        GX2SetFetchShader(&g_shcoarse.fetchShader);
+        GX2SetVertexShader(g_shcoarse.vertexShader);
+        GX2SetPixelShader(g_shcoarse.pixelShader);
+        GX2SetPixelSampler(&g_shlinear, g_shcoarse_tex);
+        GX2SetAttribBuffer(0, kDark, 32u, dq);
+        for (int step = 0; step < 2; ++step) {
+            ShadowMask* const to = step == 0 ? quarters : blocks;
+            GX2SetColorBuffer(&to->cb, GX2_RENDER_TARGET_0);
+            GX2SetViewport(0.0f, 0.0f, static_cast<float>(to->w), static_cast<float>(to->h), 0.0f, 1.0f);
+            GX2SetPixelTexture(step == 0 ? &mask->tex : &quarters->tex, g_shcoarse_tex);
+            for (const Rect& r : rects) {
+                int x0 = std::max(0, static_cast<int>(std::floor(r.x0 - grow_dark))) / 8, y0 = std::max(0, static_cast<int>(std::floor(r.y0 - grow_dark))) / 8;
+                int x1 = (std::min(win_w, static_cast<int>(std::ceil(r.x1 + grow_dark))) + 7) / 8, y1 = (std::min(win_h, static_cast<int>(std::ceil(r.y1 + grow_dark))) + 7) / 8;
+                if (step == 0) {  // (the 4 x 4 blocks of them, and one more on each side)
+                    x0 = std::max(0, 2 * x0 - 1);
+                    y0 = std::max(0, 2 * y0 - 1);
+                    x1 = std::min(static_cast<int>(to->w), 2 * x1 + 1);
+                    y1 = std::min(static_cast<int>(to->h), 2 * y1 + 1);
+                }
+                GX2SetScissor(static_cast<uint32_t>(x0), static_cast<uint32_t>(y0), static_cast<uint32_t>(std::max(1, x1 - x0)), static_cast<uint32_t>(std::max(1, y1 - y0)));
+                GX2DrawEx(GX2_PRIMITIVE_MODE_TRIANGLE_STRIP, 4, 4 * (step + 1), 1);
+            }
+            GX2Invalidate(static_cast<GX2InvalidateMode>(GX2_INVALIDATE_MODE_COLOR_BUFFER | GX2_INVALIDATE_MODE_TEXTURE), to->cb.surface.image, to->cb.surface.imageSize);
+        }
+    }
+    const WHBGfxShaderGroup& shdark = blocks != nullptr ? g_shdark_c : g_shdark;
+    const uint32_t shdark_tex = blocks != nullptr ? g_shdark_c_tex : g_shdark_tex;
     GX2SetColorBuffer(cb, GX2_RENDER_TARGET_0);
     GX2SetDepthBuffer(db);
     GX2SetDepthOnlyControl(FALSE, FALSE, GX2_COMPARE_FUNC_ALWAYS);
     GX2SetRasterizerClipControlEx(TRUE, FALSE, FALSE);
     full_viewport();
-    GX2SetShaderMode(g_shdark.vertexShader->mode);
-    GX2SetFetchShader(&g_shdark.fetchShader);
-    GX2SetVertexShader(g_shdark.vertexShader);
-    GX2SetPixelShader(g_shdark.pixelShader);
-    GX2SetPixelTexture(&mask->tex, g_shdark_tex);
-    GX2SetPixelSampler(&g_shdark_sampler, g_shdark_tex);
+    GX2SetShaderMode(shdark.vertexShader->mode);
+    GX2SetFetchShader(&shdark.fetchShader);
+    GX2SetVertexShader(shdark.vertexShader);
+    GX2SetPixelShader(shdark.pixelShader);
+    GX2SetPixelTexture(&mask->tex, shdark_tex);
+    GX2SetPixelSampler(&g_shdark_sampler, shdark_tex);
+    if (blocks != nullptr) {
+        GX2SetPixelTexture(&blocks->tex, g_shdark_c_blocks);
+        GX2SetPixelSampler(&g_shdark_sampler, g_shdark_c_blocks);
+    }
     GX2SetAttribBuffer(0, 4u * 32u, 32u, dq);
     GX2SetBlendControl(GX2_RENDER_TARGET_0, GX2_BLEND_MODE_ZERO, GX2_BLEND_MODE_SRC_COLOR, GX2_BLEND_COMBINE_MODE_ADD, FALSE, GX2_BLEND_MODE_ZERO, GX2_BLEND_MODE_ONE,
                        GX2_BLEND_COMBINE_MODE_ADD);

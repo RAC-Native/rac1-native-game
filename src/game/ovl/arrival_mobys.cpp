@@ -19,7 +19,11 @@ namespace rac1 {
 namespace {
 constexpr OvConst<0x0016c860u> SC{};  // the scene
 constexpr uint32_t G = 0x0013e030;   // the ship sequence
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+constexpr PlayerHero P{};   // the hero
+#else
 constexpr uint32_t P = 0x0013f350;   // the hero
+#endif
 }  // namespace
 
 // Six exhaust particles of the ship `ship`: at the ship's nozzle offsets 0x1bdc60[variant * 0x60
@@ -417,7 +421,11 @@ namespace {
 // (kShape, the shape form: the three reads of `pos` / `rot` through the read API, lvd::shape_copy_row where lq_sq reads)
 template <bool kShape>
 void hero_place_body(uint32_t pos, uint32_t rot, int32_t state, int32_t cam) {
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    const uint32_t S1 = P + 0x80;
+#else
     constexpr uint32_t S1 = P + 0x80;
+#endif
     const auto copy = [](uint32_t dst, uint32_t src) {
         if constexpr (kShape) lvd::shape_copy_row(dst, src);
         else lq_sq(dst, src);

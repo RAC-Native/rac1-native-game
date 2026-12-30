@@ -270,19 +270,32 @@ the machine's, 2026-11-02: read and ignored now.)
 
 ### Skins
 
-Which look each player's Ratchet wears. The page is in Options on the title screen (one row for each of the four local players) and in the
-pause menu (yours, with Ratchet beside it wearing the choice at once).
+Choose **Ratchet** and **Clank** separately. On the title screen, Options > Skins lists
+both characters for each of the four local players. In pause you see your own two
+rows. Highlight a character to preview it and press left or right to change looks.
 
-| Value | What it does |
+| Choice | Result |
 |---|---|
-| Automatic (default) | Alone: the original Ratchet. With other players: player 1 wears the original and each of the others a skin nobody else has, while there are enough |
-| Original | The original Ratchet, always |
-| Pseudo-Rivet, Toasty, Faded | A skin by Anya-Thoughtmane, alone and with other players |
-| a mod's skin | The skins of the mods that are on ([Mods](mods.md)) follow in the same list |
+| Automatic (Ratchet only) | The original in single player. Multiplayer offers the original to player 1 and assigns distinct skins while enough are available. |
+| Original | The game's own look. Clank starts here for every player and never gets a random skin. |
+| Pseudo-Rivet, Toasty, Faded | Ratchet skins by Anya-Thoughtmane |
+| Installed skins | Enabled mods can add skins for either character. Each row lists only that character's skins. |
 
-Online the others see your choice too, also when it changes during the session. A machine that does not have a skin (a mod's) shows
-the original Ratchet in its place. A skin changes only what is drawn: never the game's memory, the saves or the session's sync.
-The skins need the modern renderer (the default). The armours have textures of their own, which these skins do not change.
+The modern renderer draws skins with either graphics preset. Choosing a skin
+leaves the Graphics setting alone. The faithful debug renderer, recorded movies
+and surfaces with different textures (including armour) keep their original
+appearance. See [Clank models and packs](clank-skins.md) for the hashes.
+A missing skin falls back to the original. Choices affect drawing only.
+
+Online, players with the same skin see your choice, including changes in pause.
+An older peer still sees Ratchet as before and Clank in his original colours.
+Only the skin ID and file stamp travel. See [online skins](clank-skins.md#online).
+
+The local file `skins.txt` keeps `player1 <id>` through `player4 <id>` for Ratchet.
+The optional `clank1 <id>` through `clank4 <id>` entries are independent. Older
+builds ignore them and may discard them when saving their own changes. For testing,
+`RAC1_SKIN_P1` and `RAC1_CLANK_SKIN_P1` override the choices for player 1 until
+a menu change or restart. The other three players use suffixes 2 through 4.
 
 ### Controls
 

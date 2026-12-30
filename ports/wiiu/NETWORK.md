@@ -1,7 +1,7 @@
 # Online play on the Wii U
 
-The state on 28/12/2026: from the game's own Multiplayer pages a Wii U joins a PC's game (the online list, a code, an address, a waiting room) or
-hosts one at home by its address, and both stay in step. With two players it ran at 29 to 43 pictures a second in the tests, loading included.
+The state on 30/12/2026: from the game's own Multiplayer pages a Wii U joins a PC's game (the online list, a code, an address, a waiting room) or
+hosts one at home by its address, and both stay in step. With a PC the console shows 51 to 57 pictures a second (see Two players).
 
 ## What is built in
 
@@ -13,6 +13,9 @@ hosts one at home by its address, and both stay in step. With two players it ran
   - UDP is IPv4 only: wut has no IPv6, and lobby.cpp opens an IPv4 socket when the dual-stack one is refused.
   - UDP's buffers are the largest the console takes (32 KB), not its 4 KB default. A guest gets the host's state in about 3 s; with
     the default it took 50 s.
+  - A PC up to 0.9.2 also sends its own copy of the level's pictures, 15 MB of 17.6: 28 s on the console's Wi-Fi, and the PC gives a newcomer up after
+    32. The copy comes from the disc alone, so the console makes the same one from its own before it joins (`game/wiiu_join_pages.cpp`,
+    `RAC1_WIIU_JOIN_PAGES`), and only what differs is sent: it is in after 6 to 7 s. RAC1's dev leaves that copy out by itself.
   - random_bytes takes BLAKE2b over the timer's jitter, because wut has no system random source.
 - **The online list** goes over HTTPS with devkitPro's wiiu-curl and wiiu-mbedtls, linked when they are installed
   (`dkp-pacman -S wiiu-curl wiiu-mbedtls`). The console's own NSSL cannot reach the list's server. The certificates are read from
@@ -22,7 +25,7 @@ hosts one at home by its address, and both stay in step. With two players it ran
 ## The pages
 
 - The Multiplayer pages (`src/game/net/mp_page.cpp`, `mp_hd.inc`) are painted by `game/mrp_2d_gx2.cpp` over the finished picture: the PC's
-  window code calls `mp::page_present`, here `game/wiiu_gfx.cpp` does. They show the PS2's button names: Cross is B, Circle A, Square Y, Triangle X.
+  window code calls `mp::page_present`, here `game/wiiu_gfx.cpp` does. Their buttons are the pads' own pictures (STATUS.md, The buttons).
 - There is no Local entry (one view is drawn) and the Host page offers no code and no public game (next section).
 - The game's own questions of the title ("New game": overwrite?, Original or Modern) are drawn by the game: the page leaves the screen to them.
 - While a level loads the game's thread is busy for up to nine seconds: `mp::lobby_aside` keeps the room's connection alive.
@@ -81,10 +84,19 @@ What they gave:
 - 21/12: the console reads the online list, sees a PC's game and joins it through the relay, 0 desyncs.
 - 27/12, after the merge with dev: the console joins a PC's game on Kerwan, 1,200 game steps with both players moving, 0 desyncs. A first
   try had two, both when a voice line started, because the two machines spoke different languages. Engine v0.1.31 puts that right, when both
-  have it: with a 0.9.x PC both need the same voice language.
+  have it. A 0.9.x PC must keep its own voice in the language of its texts ("same", the default): 0.9.2 keeps the line of its voice's language in the
+  game's memory, and with another one the two machines differ while somebody speaks (found on 28/12: a Japanese or Italian voice with English texts).
+  They come back in step by themselves.
 - 28/12, on the console with a 0.9.2 PC, everything by the pad: joined from the list (Novalis, 1,800 steps), by code (Kerwan, 1,800), through the
   PC's waiting room (Kerwan, 2,400); hosted from the title with a saved game (Kerwan, 1,800); left as guest and as host.
   Every game step matched in all of them, with dev's PRs 318 and 311 and engine v0.1.33 on the console's side alone.
+- 29/12, on the console: a guest's own pause menu opened and closed 20 times on Kerwan, the PC's game stopped for one to two seconds 60 times meanwhile.
+  8,400 game steps, every one matched, and a clean end.
+- 30/12, on the console with a 0.9.2 PC on Kerwan: joined and hosted, every step matched. A long one with a PC of RAC1's dev, Kerwan and then Kalebo III,
+  weapons and all: 42,837 steps, some twelve minutes, every one matched. The first room of three, two PCs and the console on Kerwan: 17,600 steps,
+  every one matched on all three, 49 pictures a second.
+- Two causes of a console that went out of step now and then and came back by itself, both the port's own: the room for a character's joints was smaller
+  than the largest character, and the camera's touch of a crate was written with its bytes the wrong way round. Both are gone.
 
 ## Playing with a PC
 
@@ -102,8 +114,89 @@ opened before, what it writes in the hero's block stayed in the host's hero, one
 Whoever joins gets the host's memory, where a level's tables may lie at other addresses. The native world follows them in place, about 13 ms
 (`follow` in `src/native/world_adapter_wiiu.inc`), instead of reading the level again.
 
+A guest whose host closes the game, or is not heard for five seconds, goes on alone from where it is; a host keeps its game open when a guest leaves or
+is lost. In the emulator, with a 0.9.2 PC on Kerwan (29/12): the console and the PC each leaving as a guest and closing as a host, and the PC's game killed.
+Each time the console played on, and its game ended cleanly afterwards.
+
+## Two players: what it costs, and how it was cut
+
+The simulation runs one player at a time: what belongs to a player (some 73 KB of the game's memory) lies where the game looks for
+it only while that player's own code runs, and changes hands about a hundred times a step. On 28/12 that was 12 of the 34 ms of a step on Kerwan. Now:
+
+- **What is not looked at stays where it is.** The pose, the cameras, the HUD, the weapons, the pad, the view, the joints and the ammunition's counts
+  follow the player only when something reads them (`src/game/ovl/player_parts.h`, `RAC1_MP_PARTS`; `trap` and `tools/bridge/player_parts.txt` find a
+  reader that does not ask, `ports/wiiu/tools/parts_check.py` one in the console's own executable). The hero's block is read in its owner's copy.
+- **Three cores for the big exchanges** (`rac1_wiiu_in_three`, `RAC1_WIIU_THREE=0`: one). `RAC1_WIIU_ROOM_CUTS` has the smaller ones, a bit each: 1 the
+  whole exchanges in three, 2 the objects' copies beside the game, 4 a drawing call made once, 8 the network's fingerprint beside the game, 16 what a
+  question marks, 32 the pages looked at one step in four while nothing is on them, and the four of the next line.
+- **Around a drawing.** Whatever a drawing changes is put back after it, so that every machine goes on from the same bytes. The objects' records, up to
+  330 KB, are copied before it and compared after it in pieces of 8 KB, each taken by the core that is free first (64); the shown player's cameras are lent
+  to the drawing, not exchanged twice (128); of the collisions' posed joints only those written over are kept, not all 16 KB (256); the particles' marks
+  are left alone (512).
+- **The sockets on threads of their own** (`game/wiiu_net_thread.cpp`, `RAC1_WIIU_NET_THREAD=0`: as before). Each datagram read or sent cost the game's
+  thread a call of the system's; now 0.1 ms a step where it was 2.5.
+- **A room's pace.** Behind the others by more than a step, the console makes up one step every six pictures, not all of them at once
+  (`RAC1_WIIU_ROOM_PACE=<behind>:<every>`, 1:6; 0: as before).
+- **The pause menu of a room** writes the GS's memory once, as it opens: 14 ms a picture less.
+
+What a room's pictures lacked until then (objects, the ground, the sky, now and then everything) had four causes: the camera of the wrong player where the
+console joins, a picture made from a step that was never drawn, terrain picked with zones of a step before, and no sky in a picture made again from the
+same step, which happens where the console waits for the others for more than a tenth of a second.
+
+Pictures a second on the console, two Ratchets on one machine, the second walking (1,500 frames a level, no PC):
+
+| Level | With the first three cuts | With all of them |
+|---|---|---|
+| Veldin | 59.8 | 59.7 |
+| Novalis | 46.8 | 60.0 |
+| Aridia | 51.1 | 59.6 |
+| Kerwan | 42.6 | 59.9 |
+| Eudora | 59.1 | 60.0 |
+| Rilgar | 51.1 | 60.0 |
+| Blarg | 55.6 | 60.0 |
+| Batalia | 45.5 | 58.7 |
+| Gaspar | 50.5 | 59.4 |
+| Orxon | 55.8 | 60.0 |
+| Pokitaru | 57.0 | 60.0 |
+| Hoven | 58.4 | 58.7 |
+| Gemlik | 58.0 | 59.6 |
+| Oltanis | 59.1 | 59.3 |
+| Quartu | 55.0 | 60.0 |
+| Kalebo III | 50.2 | 59.3 |
+| Flotta | 51.4 | 60.0 |
+| Veldin, the second time | 57.5 | 59.4 |
+
+(Umbris is not in the table: the second Ratchet does not enter there in this test.)
+
+With a 0.9.2 PC on Kerwan, from step 1,200 on, no step out of step:
+
+| The console | With the first five cuts | With all of them | Its slowest ten seconds |
+|---|---|---|---|
+| joins the PC's game | 42.4 | 56.4 | 52.6 |
+| hosts the game | 36.0 | 51.1 | 40.5 |
+
+(Hosting, the console's Wi-Fi answered in 15 ms on average and in 102 at worst. The build before this one, on a better one, 10 and 63 ms: 55.2.)
+
+Every cut was compared with the build before it, in the emulator: 420 steps on each level (900 on Hoven), two Ratchets, the whole of the game's memory
+after every step, and on Kerwan with ten weapons and more. What differs is only what the level's load left behind and nobody writes.
+
+Twelve thousand frames with ten weapons in both Ratchets' hands (30/12): 60.0 pictures a second on Kerwan, 59.9 on Batalia. All the nineteen levels
+were played that way for 4,200 frames each, without a fall. Three Ratchets on the one console, all of them playing: 43 on Kerwan. Four: 39.
+
+**Falls that are the game's own**, on a PC as here, found in these tests: a glove's bomb that comes back when its player holds something else, a PAL disc's
+weapons in the second player's hands, and the first picture of a Shared room. They are in `dev` since PR 343, and in the console's build here. The first two are rules
+of the room (`session_fix.h`) and need every machine in it to know them: with a 0.9.2 PC they can still happen.
+
 ## Open
 
-- **Speed with two players.** Half of a core goes into exchanging the two players' data, about 155 times a game step.
+- **Core 2 slowed down, once.** On 29/12, a guest's pause menu open and the PC's game stopped, each step took half a second and more from one moment to
+  the next, and the console had to be switched off by hand. The threads of core 2, the game's among them, had their core back only every 16.09 ms after
+  any wait; the two other cores were as ever. The cause is not known. It has not come back on the console: the same match with the PC stopped 60 times,
+  the GamePad switched off and on in play, eleven minutes with the game's thread put to sleep and woken a million times. Since then the wait for the
+  others does not sleep, the network's own threads stay off that core, and `game/wiiu_slow.cpp` watches it: should it happen again, the game tries to
+  put it right and writes what it saw in `slow.txt`, next to the game on the SD card.
+- **A PC that waits.** A step is taken by both machines together, so where the console falls behind the PC slows down with it.
+- **Pauses.** Beside that the console waited for the network for 4 to 41 seconds in all of a test of about five minutes; its Wi-Fi is the suspect. To try with
+  a LAN adapter.
 - **Split screen, and the TV plus the GamePad.** A first form ran at 5 fps on 21/12; it is kept aside, not in this branch.
 - **One controller per player.** The Pro Controller, the Classic Controllers and Bloopair pads: KPAD/WPAD to rac::pad's Chooser.

@@ -23,6 +23,16 @@ extern MobyPoseObserver g_moby_pose_observer;
 // (the skinning then runs). Set by the MRP scene state.
 using MobySkipNext = uint32_t (*)(uint32_t rec);
 extern MobySkipNext g_moby_skip_next;
+#if defined(__WIIU__)
+// orig: (host) ((2026-12-29) RAC1_WIIU_POSE_ASIDE) the poses of all the ring's records from `rec` on, and what the observer above makes of each, begun on
+// the other cores beside the game; false: not done, moby_skin_all's own way. Set by the MRP scene state. moby_poses_wait: they are done - the
+// game's thread, before the drawing of a frame is over and before the ring is written again. g_moby_poses_awaited: within render_frame, which waits
+// at its end - elsewhere none are begun
+using MobyPosesAside = bool (*)(uint32_t rec, uint32_t work);
+extern MobyPosesAside g_moby_poses_aside;
+extern bool g_moby_poses_awaited;
+void moby_poses_wait();
+#endif
 
 // The ring's records from `rec` (to the one whose first word is 0): each one's joints posed
 // (0x250fe0), then skinned (0x1ee858).

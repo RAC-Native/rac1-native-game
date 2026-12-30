@@ -7,10 +7,14 @@
 #include <game/hero/inventory.h>
 #include <game/collision/collision.h>
 #include <game/enhance/advanced.h>
+#if defined(__WIIU__)
+#include <game/enhance/held_thing.h>
+#endif
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
+#include <game/ovl/player_parts.h>
 #include <game/port_stubs.h>
 #include <game/camera/cameras.h>
 
@@ -191,6 +195,7 @@ void bomb_throw_start(uint32_t from, uint32_t bomb, uint32_t vel) {
 // 0x1416d0 ..), 6 drops it.
 // orig: 0x002c26c8
 void bomb_glove_update(uint32_t m) {
+    player_parts_need(kPartView);
     if (m == 0) return;
     Vec4 hand_off{};
     hand_off.y = u2f(0xbdb851ecu);
@@ -214,6 +219,9 @@ void bomb_glove_update(uint32_t m) {
     Vec4 off;
     mat4_transform(off, hand_off, w);
     vec3_add(V(pv + 0x40), p0, off);
+#if defined(__WIIU__)
+    if (lwu(pv + 0x50) != 0 && held_thing_lost(m, lwu(pv + 0x50), 0x79, 0x50)) sw(pv + 0x50, 0);  // (enhancement: held_thing.h)
+#endif
     if (lwu(pv + 0x50) != 0) {
         sw(lwu(pv + 0x50) + 0x98, 1);
         const uint32_t b = lwu(pv + 0x50);

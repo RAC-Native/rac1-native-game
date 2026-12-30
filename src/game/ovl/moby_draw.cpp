@@ -17,6 +17,9 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/enhance/packet_rings.h>
 #include <game/ovl/ovl_common.h>
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+#include <game/render/render_view.h>
+#endif
 #if defined(__WIIU__)
 #include <game/ovl/moby_pass.h>
 #include <game/ovl/step_fast.h>
@@ -130,6 +133,9 @@ void part_end(uint32_t mscal) {
 
 #include "moby_draw_fast.inc"
 
+// orig: (host) the farthest a moby is drawn at a longer draw distance: the renderer's far plane, or the game's own distance when that is
+// more (mrp_lod.cpp kMobyReach: a moby the game keeps far away on purpose, Pokitaru's class 1161, stays out)
+constexpr int32_t lod_reach(int32_t d) { return d > static_cast<int32_t>(kRenderFar) ? d : static_cast<int32_t>(kRenderFar); }
 // orig: (host) see moby_draw.h g_moby_lod_read_scale: `d` as patch_moby makes it
 int32_t lod_read(uint32_t m, int32_t d, int32_t cap) {
     const float s = g_moby_lod_read_scale;
@@ -330,7 +336,7 @@ uint32_t moby_draw_loop_tr(uint32_t a0_in, uint32_t a1_in, int32_t a2_in, uint32
 L_255d18:
 #if defined(__WIIU__)
     if (quick && scan.on) s8 = scan.next(s8 + 0x100) - 0x100;  // (host: past the mobys not drawn)
-    v0 = sx(static_cast<uint32_t>(lh(s8 + 0x132) > 0 ? lod_read(s8 + 0x100, lh(s8 + 0x132), 0x7fff) : lh(s8 + 0x132)));  // (the next moby's)
+    v0 = sx(static_cast<uint32_t>(lh(s8 + 0x132) > 0 ? lod_read(s8 + 0x100, lh(s8 + 0x132), lod_reach(lh(s8 + 0x132))) : lh(s8 + 0x132)));  // (the next moby's)
 #else
     v0 = sx(static_cast<uint32_t>(lh(s8 + 0x132)));
 #endif
@@ -986,7 +992,7 @@ L_256840: {
     t6 = lhu(s8 + 0x34);
     a3 = (t1 << 1) + SPR;
 #if defined(__WIIU__)
-    at = sx(static_cast<uint32_t>(lh(s8 + 0x32) > 0 ? lod_read(s8, lh(s8 + 0x32), 0x7fff) : lh(s8 + 0x32)));
+    at = sx(static_cast<uint32_t>(lh(s8 + 0x32) > 0 ? lod_read(s8, lh(s8 + 0x32), lod_reach(lh(s8 + 0x32))) : lh(s8 + 0x32)));
 #else
     at = sx(static_cast<uint32_t>(lh(s8 + 0x32)));
 #endif
@@ -1124,7 +1130,7 @@ L_256a78:
     goto L_255d18;
 L_256a90:  // its shadow not seen: the moby drawn now
 #if defined(__WIIU__)
-    at = sx(static_cast<uint32_t>(lh(s8 + 0x32) > 0 ? lod_read(s8, lh(s8 + 0x32), 0x7fff) : lh(s8 + 0x32)));
+    at = sx(static_cast<uint32_t>(lh(s8 + 0x32) > 0 ? lod_read(s8, lh(s8 + 0x32), lod_reach(lh(s8 + 0x32))) : lh(s8 + 0x32)));
 #else
     at = sx(static_cast<uint32_t>(lh(s8 + 0x32)));
 #endif

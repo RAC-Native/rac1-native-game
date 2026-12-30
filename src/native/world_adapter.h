@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <vector>
 
 namespace rac1::native_world {
@@ -72,6 +73,15 @@ struct GameTarget {
 void begin_gx2(bool new_level);
 // orig: (host) after update(): the engine has this frame's level and will draw it, so the game's scene of it need not be built
 bool loaded_gx2();
+// orig: (host) after update(): it has read this frame's level, and the frame's draw_gx2() will load and draw it (a level's first frame)
+bool to_load_gx2();
+// orig: (host) before a level's load: its worlds are the engine's to draw, as far as can be told before one is read
+bool draws_gx2();
+// orig: (host) on the thread that has read a level's files, the level before still played: what its world has from them alone, made (meshes, texels, the GPU's
+// buffers). Null: not made, its first frame does all of it. `world` and `textures` stay where they are until give_ahead()
+std::shared_ptr<void> ahead(const mrpw::World& world, const std::vector<mrp::Texture> (&textures)[3], int level);
+// orig: (host) `world`'s level is loaded: the next update() of it takes what ahead() made; null: nothing was
+void give_ahead(std::shared_ptr<void> made);
 // orig: (host) what the view sees worked out; `seen`: of each kind (terrain, ties, shrubs), the places of what is drawn, for the game's marks
 bool prepare_gx2(const float view_proj[16], uint32_t fog_colour, std::vector<uint32_t> (*seen)[3]);
 // orig: (host) the world into the game's drawing `t`. False: not drawn, the game's to draw (its sky too, if t.sky was not called)

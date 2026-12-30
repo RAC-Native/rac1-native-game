@@ -49,6 +49,16 @@ struct FxRun {
     uint8_t amax = 0;  // the greatest alpha of its colours
 };
 
+// The texture's S and T at the particles' four corners, the program's constants, as the writer last met them; `square`: Q is 1 and the four are a
+// parallelogram's. ((2026-12-30) mrp_world_gx2.cpp, RAC1_WIIU_FX_CUT: a quad that is one too, its points and its S T Q, is drawn without its
+// texture's empty corners. Those the writer marks, by IIP in their runs' PRIM: their four corners have one colour, IIP says nothing of them)
+struct FxCorners {
+    float s[4] = {}, t[4] = {};
+    bool square = false;
+};
+extern FxCorners g_fx_corners;
+constexpr uint32_t kFxPrimIip = 8u;
+
 // what the chunk's packets leave in the GS and the GIF
 struct FxEnd {
     uint32_t prim = 0;

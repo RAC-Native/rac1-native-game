@@ -202,6 +202,9 @@ const SkyStream* sky_host_stars();
 // drops them (no stream made this host frame)
 bool sky_host_pending();
 void sky_host_forget();
+// orig: (host) ((2026-12-29) the next picture is made of the same step again - a room that waits for the others' inputs, a held game -: the last
+// picture's ops, if it had some, are this one's too. They were gone with it, and the sky was black in every such picture)
+void sky_host_again();
 // orig: (host) the frame's ops noted after the pass ran (the PC's check, mrp_world_renderer.cpp sky_host_check: the pass's game state
 // left as it is) - false: no host variant
 bool sky_host_ops_after_pass();

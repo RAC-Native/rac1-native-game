@@ -1,10 +1,15 @@
-// The overlay oracle's unit batches (1-58, 60, 62, 64): synthetic cases on the boot ELF + the
+// The overlay oracle's unit batches (1-58, 60, 62, 64, 546): synthetic cases on the boot ELF + the
 // Veldin overlay.
 
 #include "ovl_oracle.h"
 
 #include <game/camera/cameras_state.h>
+#include <game/ovl/dev_271450.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/ovl/pause_menu.h>
+#include <game/ovl/rocket.h>
+#include <game/ovl/particle_types_tr.h>
+#include <game/ovl/shared_fx_tr.h>
 #include <runtime/kernel/disc.h>
 
 #include <optional>
@@ -169,6 +174,11 @@ void batches_unit() {
     check("rand_range_f", 0x00257be8, N, Ret::Float, [] { seed_rand(); return Args{{}, {rf(-50, 50), rf(-50, 50)}}; },
           [](A a) { return rf32(rand_range_f(a.f[0], a.f[1])); });
     check("rand_angle", 0x00257cb0, N, Ret::Float, [] { seed_rand(); return Args{}; }, [](A) { return rf32(rand_angle()); });
+    check("moby_coll_flag8", 0x00259830, N * 5, Ret::Int32, [] {
+        w32(M + 0x94, coin() ? T : 0);
+        w32(T + 8, coin() ? 0 : (coin() ? 0x80000000u : R()));
+        return Args{{M}, {}};
+    }, [](A a) { return ri32(moby_coll_flag8(a.i[0])); });
     check("sub_00259888", 0x00259888, N, Ret::None, [] { wrand(T, 4); return Args{{M, R(), R(), T}, {rf(-9, 9)}}; },
           [](A a) { sub_00259888(a.f[0], a.i[0], (int32_t)a.i[1], (int32_t)a.i[2], a.i[3]); return uint64_t{0}; });
     check("sub_0025a420", 0x0025a420, N * 2, Ret::Int32, [] {
@@ -2482,7 +2492,7 @@ void batches_unit() {
         return Args{{R(), M}, {}};
     }, [](A a) { moby_anim_step(a.i[1]); return uint64_t{0}; });
 
-    check("moby_chain_matrices", 0x00253fa0, N * 8, Ret::None, [] {
+    const auto chain_case = [] {
         constexpr uint32_t BIND = 0x01e80000, FA = 0x01e84000, FB = 0x01e86000, LAY = 0x01e88000, OVR = 0x01e8c000;
         constexpr uint32_t S = 0x70000000u;
         const int n = ri(1, 24);
@@ -2533,7 +2543,15 @@ void batches_unit() {
         }
         const int k = ri(1, 4); for (int i = 0; i < k; ++i) w32(IDS + 4 * u(i), u(ri(0, 5)));
         return Args{{M, u(k), IDS, DSTM}, {}};
-    }, [](A a) { moby_chain_matrices(a.i[0], static_cast<int32_t>(a.i[1]), a.i[2], a.i[3]); return uint64_t{0}; });
+    };
+    check("moby_chain_matrices", 0x00253fa0, N * 8, Ret::None, chain_case, [](A a) {
+        moby_chain_matrices(a.i[0], static_cast<int32_t>(a.i[1]), a.i[2], a.i[3]);
+        return uint64_t{0};
+    });
+    check("moby_joint_positions_local", 0x00253e48, N * 8, Ret::None, chain_case, [](A a) {
+        moby_joint_positions_local(a.i[0], static_cast<int32_t>(a.i[1]), a.i[2], a.i[3]);
+        return uint64_t{0};
+    });
 
     check("moby_pose_encode", 0x002092c8, N * 8, Ret::None, [] {
         constexpr uint32_t BIND = 0x01e80000, FA = 0x01e84000, FB = 0x01e86000, LAY = 0x01e88000, OVR = 0x01e8c000;
@@ -2880,6 +2898,15 @@ void batches_unit() {
         const int k = ri(1, 4); for (int i = 0; i < k; ++i) w32(IDS + 4 * u(i), u(ri(0, 5)));
         wfrand(M + 0xc0, 16, -1, 1); wfrand(M + 0x10, 4, -50, 50); wf(M + 0x2c, rf(100, 2000));
     };
+    check("moby_joint_positions", 0x0024f850, N * 8, Ret::None, [chainenv] {
+        constexpr uint32_t ids = 0x01e8e800;
+        chainenv(6);
+        const int n = ri(1, 4);
+        for (int i = 0; i < n; ++i) w32(ids + 4 * u(i), u(ri(0, 5)));
+        wrand(OUT, 16);
+        return Args{{M, u(n), ids, OUT}, {}};
+    }, [](A a) { moby_joint_positions(a.i[0], static_cast<int32_t>(a.i[1]), a.i[2], a.i[3]); return uint64_t{0}; });
+
     check("moby_chain_point", 0x0024f7c8, N * 8, Ret::None, [chainenv] {
         chainenv(6);
         wrand(OUT, 4); return Args{{M, u(ri(0, 5)), OUT}, {}};
@@ -6566,6 +6593,72 @@ void batches_unit() {
         }
         wfrand(M, 4, -10, 10); return Args{{M}, {}};
     }, [](A a) { camera_fog(a.i[0]); return uint64_t{0}; });
+
+    // Batch 546 uses the same helpers as 60. Run it explicitly so the
+    // random sequence for subsequent batches stays unchanged.
+    if (g_only_batch == 546) {
+        g_batch = 546;
+        g_ignored_words = vcross_lanes();
+        check("cubic_interp", 0x00257e20, N, Ret::Float, [] {
+            return Args{{}, {rf(-10, 10), rf(-10, 10), rf(-10, 10), rf(-10, 10), rf(0, 1)}};
+        }, [](A a) { return rf32(cubic_interp(a.f[0], a.f[1], a.f[2], a.f[3], a.f[4])); });
+        check("angle_seek_rate", 0x00258110, N * 2, Ret::Float, [] {
+            wf(M, rf(-1, 1));
+            return Args{{M}, {rf(-3, 3), rf(-3, 3), rf(0, 1), rf(0, 1), coin() ? 0.0f : rf(0, 1)}};
+        }, [](A a) { return rf32(angle_seek_rate(a.i[0], a.f[0], a.f[1], a.f[2], a.f[3], a.f[4])); });
+        check("local_offset_coord", 0x0025c230, N, Ret::Float, [unitrows] {
+            unitrows(M);
+            wfrand(M + 0x40, 8, -20, 20);
+            return Args{{M + 0x40, M, M + 0x50, u(ri(0, 3))}, {}};
+        }, [](A a) { return rf32(local_offset_coord(VV(a.i[0]), MM(a.i[1]), VV(a.i[2]), static_cast<int32_t>(a.i[3]))); });
+        check("vec_damp_along", 0x0025c2b0, N, Ret::None, [qrand] {
+            wfrand(M, 4, -10, 10);
+            qrand(M + 0x10);
+            return Args{{OUT, M, M + 0x10}, {rf(-2, 2)}};
+        }, [](A a) { vec_damp_along(VV(a.i[0]), VV(a.i[1]), VV(a.i[2]), a.f[0]); return uint64_t{0}; });
+        check("quat_axis_angle", 0x0025d1d0, N, Ret::None, [qrand] {
+            qrand(M);
+            return Args{{OUT, M}, {rf(-3, 3)}};
+        }, [](A a) { quat_axis_angle(VV(a.i[0]), VV(a.i[1]), a.f[0]); return uint64_t{0}; });
+        g_ignored_words.clear();
+        // These helpers also run on temporary vectors held by the caller.
+        auto operands = [] {
+            wfrand(M, 4, -10, 10);
+            wfrand(M2, 4, -10, 10);
+            const uint32_t dst[] = {OUT, M, M2};
+            return Args{{dst[ri(0, 2)], M, M2}, {rf(-2, 2)}};
+        };
+        check("clip_outcode", 0x001ff1b0, N * 3, Ret::Int32, [] { wfrand(M, 4, -10, 10); return Args{{M}, {}}; },
+              [](A a) { return ri32(clip_outcode(VV(a.i[0]))); });
+        check("vec3_lerp", 0x001ff2d8, N * 3, Ret::None, operands,
+              [](A a) { vec3_lerp(VV(a.i[0]), VV(a.i[1]), VV(a.i[2]), a.f[0]); return uint64_t{0}; });
+        check("vec4_scale", 0x001ff330, N * 3, Ret::None, operands,
+              [](A a) { vec4_scale(VV(a.i[0]), VV(a.i[1]), a.f[0]); return uint64_t{0}; });
+        check("vec4_mul", 0x001ff360, N * 3, Ret::None, operands,
+              [](A a) { vec4_mul(VV(a.i[0]), VV(a.i[1]), VV(a.i[2])); return uint64_t{0}; });
+
+        // The Devastator also uses the matrix operations on host values.
+        // Include both sources as destinations, and the in-place xyz forms.
+        check("rocket_1ffe20", 0x001ffe20, N * 3, Ret::None, [] {
+            wfrand(M, 16, -100, 100);
+            wfrand(M2, 16, -100, 100);
+            const uint32_t dst[] = {OUT, M, M2};
+            return Args{{dst[ri(0, 2)], M, M2}, {}};
+        }, [](A a) { rocket_1ffe20(a.i[0], a.i[1], a.i[2]); return uint64_t{0}; });
+        check("rocket_1ffd48", 0x001ffd48, N * 3, Ret::None, [] {
+            wfrand(M, 16, -100, 100);
+            return Args{{coin() ? OUT : M, M}, {rf(-2, 2)}};
+        }, [](A a) { rocket_1ffd48(a.i[0], a.i[1], a.f[0]); return uint64_t{0}; });
+        check("rocket_1ff2c0", 0x001ff2c0, N * 3, Ret::None, [] {
+            wfrand(M, 4, -100, 100);
+            wfrand(M2, 4, -100, 100);
+            return Args{{0, M, coin() ? M2 : M}, {}};
+        }, [](A a) { rocket_1ff2c0(a.i[0], a.i[1], a.i[2]); return uint64_t{0}; });
+        check("dev_271450_1ff318", 0x001ff318, N * 3, Ret::None, [] {
+            wfrand(M, 4, -100, 100);
+            return Args{{0, M}, {rf(-2, 2)}};
+        }, [](A a) { dev_271450_1ff318(a.i[0], a.i[1], a.f[0]); return uint64_t{0}; });
+    }
 
     // ======== batch 62: the overlay's start-up tables (0x23d028)
     g_batch = 62;

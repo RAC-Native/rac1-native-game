@@ -326,6 +326,20 @@ void batch_65() {
         // (stage 5, task C2c) crate_settle reaches segment_collide: A2's collision scratch
         // ranges left out of this check (see batch 43's checks of it)
         const CollisionScratchIgnored spr_ignored;
+        // A slot whose saved death count exceeds the current one must retire the crate.
+        // Keep a different value at the old, incorrect address so this catches that lookup.
+        check("crate_settle_slot", 0x002cfcb8, 1, Ret::None, [level, crates] {
+            level();
+            const uint32_t m = crates.at(0), pv = ee_read<uint32_t>(m + 0x78);
+            constexpr uint32_t slot = 2;
+            w16(m + 0xa6, 501);
+            w8(m + 0x21, 0xff);
+            w8(m + 0xb0, slot);
+            w32(pv + 0xf8, 2);
+            w32(0x0014ee90 + 4 * slot, 1);
+            w32(0x0015ee90 + 4 * slot, 3);
+            return Args{{m}, {}};
+        }, [](A a) { crate_settle(a.i[0]); return uint64_t{0}; });
         check("crate_settle", 0x002cfcb8, 60, Ret::None, [level, crates] {
             level();
             const uint32_t m = crates[static_cast<size_t>(ri(0, static_cast<int>(crates.size()) - 1))];
@@ -767,8 +781,12 @@ void batch_65() {
     check("angle_wrap_mod", 0x0025e310, 200, Ret::Float, [] { return Args{{}, {rf(-20, 20)}}; }, [](A a) { return rf32(angle_wrap_mod(a.f[0])); });
     {
         level1();
-        const uint32_t m = mobys_with(OVF(0x002d4610))[0], tab = ee_read<uint32_t>(ee_read<uint32_t>(m + 0x24) + 0x2c);
-        std::printf("class 749 hooks: +4 0x%x, +0xc 0x%x, +0x10 0x%x, +0x14 0x%x\n", ee_read<uint32_t>(tab + 4), ee_read<uint32_t>(tab + 0xc), ee_read<uint32_t>(tab + 0x10), ee_read<uint32_t>(tab + 0x14));
+        // A filtered crate run may load a level without class 749.
+        const auto hooks = mobys_with(OVF(0x002d4610));
+        if (!hooks.empty()) {
+            const uint32_t m = hooks.front(), tab = ee_read<uint32_t>(ee_read<uint32_t>(m + 0x24) + 0x2c);
+            std::printf("class 749 hooks: +4 0x%x, +0xc 0x%x, +0x10 0x%x, +0x14 0x%x\n", ee_read<uint32_t>(tab + 4), ee_read<uint32_t>(tab + 0xc), ee_read<uint32_t>(tab + 0x10), ee_read<uint32_t>(tab + 0x14));
+        }
     }
     check("class_hook_4", 0x002da218, 40, Ret::Int32, [level1, e749] { level1(); wf(OUT, 1.5f); wf(OUT + 4, -2.25f); wf(OUT + 8, 0.5f); return Args{{e749(), OUT}, {}}; },
           [](A a) { return r32(static_cast<uint32_t>(class_hook_4(a.i[0], a.i[1]))); });  // (the class-749 hook +4 is ported: task 0330)

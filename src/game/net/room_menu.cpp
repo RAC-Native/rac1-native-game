@@ -312,7 +312,9 @@ bool room_menu_frame() {
 #endif
     gs::memory_join();
 #if defined(__WIIU__)
-    mrp_chain_memory_settle();
+    // (as it opens alone, for the copy start() takes: from then on that memory is the menu's, and the uploads still to write stay so as in play - a
+    // frame's written pixel by pixel here and at its end were 14 ms of the menu's every picture)
+    if (!g.open) mrp_chain_memory_settle();
 #endif
     Has has;
     if (g.vendor()) has = has_now(g.player);
@@ -387,10 +389,12 @@ void room_menu_frame_end() {
     g.in = false;
     // Leave the latest world textures in place between frames, including
     // on a forced close or a repair while the player is still in the menu.
-    gs::memory_join();
-#if defined(__WIIU__)
-    mrp_chain_memory_settle();  // (its chain read where it lies: over before the world's bytes come back)
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    gs::memory_join();  // (its chain read where it lies: over before the world's bytes come back)
 #else
+    gs::memory_join();
+#endif
+#if !defined(__WIIU__)
     gs::local_memory().exchange_bytes(g.video);
 #endif
 #if defined(__WIIU__)

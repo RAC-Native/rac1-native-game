@@ -1,5 +1,8 @@
 // src/game/net/mp_game_chat.cpp - see mp_game_chat.h.
 #include "mp_game_chat.h"
+#if defined(__WIIU__)
+#include <ports/wiiu/game/wiiu_buttons.h>
+#endif
 
 #include "mp_texts.h"
 
@@ -193,7 +196,11 @@ void menu(HdPainter& paint, const GameChatPicture& p) {
     paint.rect(b, 0x781a1212);
     paint.label({b.x + 10, b.y + 5, b.w * .6f, 18}, p.say.about, Ink::kSystem, .85f, false);
     if (!p.say.code.empty()) {
+#if defined(__WIIU__)
+        const std::string code = wiiu_buttons::names(p.say.keyboard ? "C  " : "Square  ") + txt(Txt::kHdCopy) + "  " + p.say.code;
+#else
         const std::string code = std::string(p.say.keyboard ? "C  " : "Square  ") + txt(Txt::kHdCopy) + "  " + p.say.code;
+#endif
         paint.label({b.x + b.w * .6f, b.y + 5, b.w * .4f - 10, 18}, code, Ink::kFocus, .8f);
     }
     const auto row = [&](const std::vector<ChatItem>& items, float y, float tall, const ChatTile* t) {
@@ -210,7 +217,11 @@ void menu(HdPainter& paint, const GameChatPicture& p) {
     else if (!v.available) paint.label({b.x + 10, b.y + 70, b.w - 20, 18}, txt(p.say.host_lacks ? Txt::kScreenHostLacks : Txt::kScreenNone), Ink::kMuted, .8f);
     if (const Txt help = help_text(v.focus.act); help != Txt::kCount) paint.label({b.x + 10, b.y + 100, b.w - 20, 17}, txt(help), Ink::kText, .75f, false);
     const std::string keys = p.say.keyboard ? std::string("Enter  ") + txt(Txt::kHdSelect) + "     Tab  " + txt(Txt::kHdChat) + "     Esc  " + txt(Txt::kBack)
+#if defined(__WIIU__)
+                                            : wiiu_buttons::names("X  ") + txt(Txt::kHdSelect) + wiiu_buttons::names("     Select  ") + txt(Txt::kHdChat) + wiiu_buttons::names("     Triangle  ") + txt(Txt::kBack);
+#else
                                             : std::string("X  ") + txt(Txt::kHdSelect) + "     Select  " + txt(Txt::kHdChat) + "     Triangle  " + txt(Txt::kBack);
+#endif
     paint.label({b.x + 10, b.y + 120, b.w - 20, 17}, keys, Ink::kSystem, .75f, false);
 }
 }  // namespace
@@ -232,10 +243,18 @@ void game_chat_draw(HdPainter& paint, const GameChatPicture& p) {
         const bool low = w != nullptr && w->y + w->h / 2 > 224;
         const Box b{v.canvas.w / 2 - 185, low ? 20.f : 384.f, 370, 44};
         paint.rect(b, 0x781a1212);
+#if defined(__WIIU__)
+        paint.label({b.x + 9, b.y + 3, 352, 19}, std::string(txt(Txt::kScreenMove)) + "       " + (p.say.keyboard ? "PgUp / PgDn  " : wiiu_buttons::names("L1 / R1  ")) + txt(Txt::kScreenSize),
+#else
         paint.label({b.x + 9, b.y + 3, 352, 19}, std::string(txt(Txt::kScreenMove)) + "       " + (p.say.keyboard ? "PgUp / PgDn  " : "L1 / R1  ") + txt(Txt::kScreenSize),
+#endif
                     Ink::kSystem, .8f);
         paint.label({b.x + 9, b.y + 22, 352, 19},
+#if defined(__WIIU__)
+                    wiiu_buttons::names(p.say.keyboard ? "Space  " : "Square  ") + txt(Txt::kScreenCorner) + "       " + wiiu_buttons::names(p.say.keyboard ? "Enter  " : "X  ") + txt(Txt::kHdOK),
+#else
                     std::string(p.say.keyboard ? "Space  " : "Square  ") + txt(Txt::kScreenCorner) + "       " + (p.say.keyboard ? "Enter  " : "X  ") + txt(Txt::kHdOK),
+#endif
                     Ink::kSystem, .8f);
     }
     // this machine's screen is on others': always said on it, small

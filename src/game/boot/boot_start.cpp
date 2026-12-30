@@ -5,6 +5,12 @@
 #include <game/boot/boot_start.h>
 
 #include <game/boot/level_read.h>
+#if defined(__WIIU__)
+#include <atomic>
+#include <vector>
+
+#include <game/boot/front_end.h>
+#endif
 #include <game/lib/libgraph.h>
 #include <game/lib/libmc.h>
 #include <game/lib/snd989.h>
@@ -136,6 +142,21 @@ int32_t boot_card_check() {
     return ret;
 }
 
+#if defined(__WIIU__)
+// (the Wii U draws without the GS's memory, where the transfers below go: the last picture's pixels, for its screen)
+namespace {
+std::vector<uint8_t> g_picture;
+int g_picture_rows = 0;
+std::atomic<uint64_t> g_picture_serial{0};
+}  // namespace
+const std::vector<uint8_t>* boot_picture_host(int& w, int& h, uint64_t& serial) {
+    serial = g_picture_serial.load(std::memory_order_acquire) | 1ull << 63;  // (never a movie's)
+    if (serial == 1ull << 63 || !boot_picture_shown()) return nullptr;
+    w = 512;
+    h = g_picture_rows;
+    return &g_picture;
+}
+#endif
 // A full-screen picture (512 x 416 PSMCT32, 448 PAL) at `src` sent into the frame buffer
 // *(0x15ee84) by IMAGE transfers of 0x80 lines, in the frame's packets *(0x160f00), then a
 // TEXFLUSH.
@@ -145,6 +166,19 @@ void boot_picture(uint32_t src) {
     int32_t rows = lw(0x0015ed80) != 0 ? 0x1c0 : 0x1a0;
     int32_t dbp = static_cast<int32_t>(lwu(0x0015ee84)) >> 8;
     uint32_t data = src;
+#if defined(__WIIU__)
+    g_picture.resize(static_cast<size_t>(rows) * 512 * 4);
+    g_picture_rows = rows;
+    for (uint32_t i = 0; i < static_cast<uint32_t>(rows) * 512; ++i) {
+        const uint32_t p = lwu(src + i * 4);
+        uint8_t* const to = &g_picture[i * 4];
+        to[0] = static_cast<uint8_t>(p);
+        to[1] = static_cast<uint8_t>(p >> 8);
+        to[2] = static_cast<uint8_t>(p >> 16);
+        to[3] = 255;
+    }
+    g_picture_serial.fetch_add(1, std::memory_order_release);
+#endif
     uint32_t v1 = 0;
     do {
         const int32_t left = rows - 0x80;

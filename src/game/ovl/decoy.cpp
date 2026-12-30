@@ -10,6 +10,7 @@
 #include <game/ovl/ovl.h>
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/weapons.h>
 #include <game/camera/cameras.h>
 
@@ -200,6 +201,7 @@ void decoy_2d1f30(uint32_t p0, uint32_t p1, uint32_t p2, float pf12, float pf13,
 
 // orig: 0x002d2158
 void decoy_2d2158(uint32_t p0, uint32_t p1, uint32_t p2) {
+    player_parts_need(kPartView);
     const uint32_t buf = ee_stack_alloc(0x20);
     const uint32_t from = buf;
     const uint32_t target = buf + 0x10;

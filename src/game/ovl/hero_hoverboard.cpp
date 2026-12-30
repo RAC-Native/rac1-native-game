@@ -1,5 +1,6 @@
 // Hoverboard race controller (states 0x6b..0x6f, Zoomerator item 0x24, Rilgar L5 & Kalebo III L16)
 // and Kalebo III's slide/board state 0x3e.
+#include <game/ovl/player_parts.h>
 #include <game/ovl/race_hooks.h>
 #include <game/camera/cameras.h>
 #include <game/hero/hero.h>
@@ -26,7 +27,11 @@ namespace rac1 {
 
 namespace {
 
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+constexpr PlayerHero P{};
+#else
 constexpr uint32_t P = g::PLAYER;
+#endif
 
 template <uint32_t A>
 inline uint32_t hb_addr() {
@@ -764,6 +769,7 @@ void kalebo_3e_velocity() {
 }  // namespace
 
 void hero_hoverboard_moby_sync() {
+    player_parts_need(kPartPose);
     if (static_cast<uint32_t>(hero_view().substate - 0x15) >= 2u) return;
     const uint32_t m = hero_view().board_moby;
     if (m == 0) return;
@@ -861,6 +867,7 @@ void hero_state_3e_set(int32_t mode) {
 // Kalebo state 0x3e state_update.
 // orig: L16:0x00216204
 void hero_state_3e_update() {
+    player_parts_need(kPartPose);
     Vec4 dir;
     vec3_set_length(dir, hero_view().vel.ref(), 1.0f);
     const float dot_n = vec3_dot(hero_view().up.ref(), dir);
@@ -1015,6 +1022,7 @@ void hero_state_3e_update() {
 // Hoverboard states 0x6b..0x6f in hero_set_state.
 // orig: L5:0x0024dbb8..0x0024e0c8 / L16:0x0021f0c4..0x0021f5d4
 void hero_hoverboard_set_state(uint32_t state, int32_t mode) {
+    player_parts_need(kPartHud);
     switch (state) {
         case 0x6b: {
             hero_view().substate = 0x16;
@@ -1153,6 +1161,7 @@ void hero_hoverboard_set_state(uint32_t state, int32_t mode) {
 // Hoverboard states 0x6b..0x6f in hero_state_update.
 // orig: L5:0x00246744..0x002475bc / L16:0x00216a54..0x002178cc
 void hero_hoverboard_state_update(uint32_t state) {
+    player_parts_need(kPartPose);
     switch (state) {
         case 0x6b:
         case 0x6c: {

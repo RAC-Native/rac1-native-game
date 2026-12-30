@@ -34,6 +34,11 @@ std::vector<PoolLevel> g_levels;
 std::map<std::pair<int, uint32_t>, size_t> g_by_key;
 const std::byte* g_blocks = nullptr;  // classes.bin, mapped
 size_t g_blocks_size = 0;
+#if defined(__WIIU__)
+// (the console maps no file: map_file reads it whole, 43 MB that stayed until the program ended, for the 2.4 MB of blocks a session copies out
+// of it at its load: a block is read from the file when it is asked for, pool_block)
+std::FILE* g_blocks_file = nullptr;
+#endif
 bool g_tried = false;
 
 uint64_t fnv(const uint8_t* p, size_t n) {
@@ -559,6 +564,9 @@ bool pool_build(std::string* why) {
 // orig: (host) see pool.h
 bool pool_open(bool build) {
     if (g_blocks != nullptr) return true;
+#if defined(__WIIU__)
+    if (g_blocks_file != nullptr) return true;
+#endif
     if (g_tried && !build) return false;
     g_tried = true;
     if (!stamp_ok()) {
@@ -570,7 +578,13 @@ bool pool_open(bool build) {
             return false;
         }
     }
+#if defined(__WIIU__)
+    std::error_code ec;
+    g_blocks_size = static_cast<size_t>(fs::file_size(dir() / "classes.bin", ec));
+    if (!read_index() || ec || (g_blocks_file = platform::open_file(dir() / "classes.bin", "rb")) == nullptr) {
+#else
     if (!read_index() || !platform::map_file(dir() / "classes.bin", &g_blocks, &g_blocks_size)) {
+#endif
         std::fprintf(stderr, "[pool] %s could not be read\n", dir().string().c_str());
         g_blocks = nullptr;
         return false;
@@ -590,6 +604,15 @@ const PoolClass* pool_find(int level, uint32_t id) {
 
 // orig: (host) see pool.h
 const uint8_t* pool_block(const PoolClass& c) {
+#if defined(__WIIU__)
+    static std::vector<uint8_t> block;  // (the last one asked for: its callers copy it at once)
+    block.clear();
+    if (c.block_size == 0 || g_blocks_file == nullptr || static_cast<size_t>(c.block_off) + c.block_size > g_blocks_size) return nullptr;
+    block.shrink_to_fit();
+    block.resize(c.block_size);
+    if (platform::read_at(g_blocks_file, c.block_off, block.data(), block.size()) != static_cast<std::int64_t>(block.size())) return nullptr;
+    return block.data();
+#endif
     if (c.block_size == 0 || g_blocks == nullptr || static_cast<size_t>(c.block_off) + c.block_size > g_blocks_size) return nullptr;
     return reinterpret_cast<const uint8_t*>(g_blocks) + c.block_off;
 }

@@ -24,6 +24,7 @@
 #include <game/ovl/credits_tr.h>
 #if defined(__WIIU__)
 #include <game/ovl/game_skips.h>
+#include <game/ovl/moby_skin.h>
 #include <game/ovl/step_fast.h>
 #endif
 #include <game/ovl/screen_flash.h>
@@ -69,6 +70,9 @@
 #include <game/ovl/sparkles_draw.h>
 #include <game/ovl/quad_draw.h>
 #include <game/ovl/screen_effects.h>
+#if defined(__WIIU__)
+#include <game/ovl/drawn_view.h>
+#endif
 #include <game/ovl/vendor_tr.h>
 #include <host/level_slots.h>
 #include <game/enhance/vendor_buy_all.h>
@@ -381,6 +385,11 @@ void zones_update() {
     } else if (m == 2) {
         zones_from_camera();
     }
+#if defined(__WIIU__)
+    for (uint32_t i = 0; i < 0x80; ++i) g_drawn_view.zones[i] = static_cast<uint8_t>(lbu(OV(0x00173d00u) + i));
+    g_drawn_view.zones_on = true;
+    g_drawn_view.fog_on = false;
+#endif
 }
 
 // orig: (host) a world pass (tfrag / tie / shrub: 0x294240 / 0x295c80 / 0x286e60) run for what it decides (the visibility lists, the lighting
@@ -813,6 +822,16 @@ void render_frame() {
     // (mode2_draw, ship_sequence_draw), the arrival's, the screens' and the Vendor's call render_frame directly, and the two
     // heroes' isolation of the drawing has to cover them too, docs/multi-hero.md 46)
     const FrameStageScope stage_scope(FrameStage::Render);
+#if defined(__WIIU__)
+    struct PosesDone {  // (host: the mobys' poses, made by the other cores from the moby pass on, moby_skin.h: before the stage above ends)
+        PosesDone() { g_moby_poses_awaited = true; }
+        ~PosesDone() {
+            moby_poses_wait();
+            particles_cull_end();
+            g_moby_poses_awaited = false;
+        }
+    } const poses_done;
+#endif
     RAC1_PROF_ZONE(kGameRender);  // (host: the profiler's sub-stages of the game code, nothing of the game's)
     auto flags = [] { return lwu(OV(0x0015f3f4)); };
     constexpr OvConst<0x00169ff0u> EN{};  // the render enables (render_enables_init)
@@ -894,6 +913,7 @@ void render_frame() {
             // ((2026-10-29) no shadow run on the Wii U: the real pass below is run with the LOD slider and the widened frustum itself
             // (mrp_lod_moby_widen_real) - the shadow run drew the same mobys a second time, ~6.5 ms a host frame on Veldin's game thread)
             RAC1_PROF_ZONE(kGameMobyPass);
+            if (!g_skip_effects) particles_cull_ahead();  // (host: beside this pass)
             // (the Wii U's widescreen, render_view.h: the real pass's frustum widened - no shadow run -, unless the mobys are kept 4:3)
             mrp_lod_moby_widen_real(moby_pass, g_view_draw_widen_mobys ? g_view_draw_widen : 1.0f);
 #else

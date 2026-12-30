@@ -73,8 +73,13 @@ int32_t visibomb_spawn_v(uint32_t hand, const Vec4& pos, float yaw, float pitch)
     sw(pv + 0x14, static_cast<uint32_t>(visibomb_2eb930(ball)));
     hero_set_state(0x1du, 1);
 
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+    mem_fill32(player_hero_addr(lwu(pv + 0x24)), 0u, 0x40);  // (its two fins' nodes, in the hero's block)
+    mem_fill32(player_hero_addr(lwu(pv + 0x28)), 0u, 0x40);
+#else
     mem_fill32(lwu(pv + 0x24), 0u, 0x40);
     mem_fill32(lwu(pv + 0x28), 0u, 0x40);
+#endif
     sub_0024f590(ball, 0u, lwu(pv + 0x24));
     sub_0024f590(ball, 1u, lwu(pv + 0x28));
 

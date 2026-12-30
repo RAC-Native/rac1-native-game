@@ -176,6 +176,12 @@ void mrp_chain_join();
 // orig: (host) ((2026-11-09) the Wii U: the chain's capture - its copy out of EE memory - made by the worker itself, RAC1_WIIU_CHAIN_CAPTURE_W)
 // the copy waited for: nothing may write EE memory (the game's update) before it; at once when there is none pending
 void mrp_chain_wait_captured();
+#if defined(__WIIU__)
+// orig: (host) the worker has a chain it is not done with
+bool mrp_chain_reading();
+// orig: (host) ... asked without its lock, many times a frame: true or false a moment late
+bool mrp_chain_busy();
+#endif
 #endif
 #if defined(__WIIU__)
 // orig: (host) ((2026-12-26) RAC1_WIIU_SKY_LATER) `fn` run once by the next mrp_chain_start's job before anything else - on the worker, ahead of
@@ -189,6 +195,13 @@ void mrp_chain_before_copy(void (*fn)());
 int mrp_chain_live_mode();
 // orig: (host) the game starts to write the packet buffer at `start`: the copy under way of a chain in it waited for
 void mrp_chain_buffer_taken(uint32_t start);
+// orig: (host) ((2026-12-30) RAC1_WIIU_CHAIN_PLACE, default 1) whether a plain frame's chain is read where it lies too (MrpChainInput::still), the
+// game's next update beside the reading: as the PS2's DMA read it, the packets in the one buffer while the EE filled the other. 0: copied
+// first, as before; 2 (testing): copied as well, and the copy looked at against the memory once the reading is over
+int mrp_chain_place_mode();
+// orig: (host) what the last frame's chain names may be written over from here on (the game waits for its DMA, takes its first packet buffer
+// again, unpacks or reads from the disc into its memory): a copy under way, or a reading where it lies, waited for. At once with neither
+void mrp_chain_let_go();
 // orig: (host) testing (RAC1_WIIU_CHAIN_LIVE=2): the first update that follows a chain's start (armed there) at its first wait for the copy,
 // or at its end when it makes none: the bytes the copy took against the memory as it is then - what a copy made beside the update could
 // have found changed -, told by place

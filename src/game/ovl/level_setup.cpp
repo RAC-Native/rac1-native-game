@@ -10,14 +10,21 @@
 #include <game/enhance/pool.h>
 #include <game/enhance/session.h>
 #include <game/ovl/ovl_reloc.h>
+#include <game/ovl/player_parts.h>
 #include <game/lib/libgraph.h>
 #include <game/math/vecmath.h>
 #include <game/port_stubs.h>
 #include <game/sound/sound_slots.h>
+#if defined(__WIIU__)
+#include <game/render/mrp_chain.h>
+#endif
 
 #include <cstdlib>
 
 namespace rac1 {
+#if defined(__WIIU__)
+int32_t wiiu_unpacked(uint32_t src, uint32_t dst);  // ports/wiiu/game/wiiu_unpack.cpp
+#endif
 
 // The level memory map: the core header buffer and the area base at 0x2f4000 (0x173e04 /
 // 0x173e00), then *(0x1611cc) bytes twice (0x173e08, 0x173e0c), 0x64000 (0x173e10) and 0x30000
@@ -572,9 +579,15 @@ void sub_00241788(uint32_t, int32_t) {}
 // orig: 0x0024d8d0
 int32_t wad_decompress(uint32_t src, uint32_t dst) {
     const SprScope spr_scope(SprScopeId::WadDecompress);  // (RAC1_BRIDGE_GUARD=spr: the scratchpad's data flow, src/game/bridge/guard.h)
+#if defined(__WIIU__)
+    mrp_chain_let_go();  // orig: (host) what it writes over may be what the last frame's chain names, still being read
+#endif
     if ((lhu(src) ^ 0x4157u) != (lbu(src + 2) ^ 0x44u)) std::abort();  // teq: trap
     uint32_t size = static_cast<uint32_t>(lbu(src + 3)) | static_cast<uint32_t>(lbu(src + 4)) << 8 | static_cast<uint32_t>(lbu(src + 5)) << 16 |
                     static_cast<uint32_t>(lbu(src + 6)) << 24;
+#if defined(__WIIU__)
+    if (const int32_t n = wiiu_unpacked(src, dst); n >= 0) return n;  // (the level's core, unpacked during its flight: ports/wiiu/game/wiiu_unpack.cpp)
+#endif
     uint32_t madr = src + 0x10, half = 0;
 #if defined(__WIIU__)
 #if defined(RAC1_EE_WORDS_BE)
@@ -842,6 +855,7 @@ void level_slot_set(uint32_t v, int32_t i) {
 // 0x13cad0 / 0x13cace cleared.
 // orig: 0x00266d48
 void sub_00266d48() {
+    player_parts_need(kPartPad);
     sw(0x0013cad0, 0);
     sh(0x0013cace, 0);
 }

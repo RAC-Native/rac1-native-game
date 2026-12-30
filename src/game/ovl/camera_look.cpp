@@ -12,6 +12,7 @@
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/ovl/ovl_common.h>
+#include <game/ovl/player_parts.h>
 #include <game/port_stubs.h>
 #include <game/camera/cameras.h>
 
@@ -61,6 +62,7 @@ void turn_to_facing(float speed) {
 bool look_from(int32_t type) { return type == 0 || type == 10 || type == 0xe || type == 2; }
 // orig: (helper) repeated in 0x002e9f38 — the stick (+a / +b, or the pad's buttons by bit) as -1 .. 1
 float stick(uint32_t a, uint32_t b, uint32_t plus, uint32_t minus) {
+    player_parts_need(kPartPad);
     float f = -lwc1(PAD + a);
     if (f == 0.0f) f = -lwc1(PAD + b);
     if (f == 0.0f) f = int_to_float(static_cast<int32_t>((lw(PAD + 0x1a0) >> plus) & 1));

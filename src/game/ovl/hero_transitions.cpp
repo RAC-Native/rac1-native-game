@@ -1,5 +1,6 @@
 // Ported overlay code: the hero's per-frame input -> state transitions (0x229b70).
 #include <game/hero/inventory.h>
+#include <game/ovl/player_parts.h>
 #include <game/ovl/race_hooks.h>
 #include <host/mod_code.h>
 #include <game/enhance/advanced.h>
@@ -19,7 +20,11 @@
 namespace rac1 {
 
 namespace {
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+constexpr PlayerHero P{};
+#else
 constexpr uint32_t P = g::PLAYER;
+#endif
 constexpr uint32_t PAD = 0x0013c940;
 
 uint32_t buttons() { return lwu(PAD + 0x1a0); }
@@ -51,6 +56,7 @@ void set(uint32_t state) { hero_set_state(state, 1); }
 // board 0x2f and starting to run 2.
 // orig: 0x00229b70 (state 0, block 0x229fdc)
 void stand_input(uint32_t hm0) {
+    player_parts_need(kPartPose);
     if ((buttons() & 5) != 0) {
         set(1);
         return;
@@ -314,6 +320,7 @@ void run_jump() {
 // still running: the gait.
 // orig: 0x00229b70 (states 2, 0x2f, 0x73, 0x7e, block 0x22b434)
 void run_input(uint32_t hm0) {
+    player_parts_need(kPartPad);
     if (hero_view().half_3bc != 0 && (u2f(0x3f666666u) < lwc1(hm0 + 0x54) || lbu(hm0 + 0x52) != 0xff)) hero_view().half_3bc = 0;
     if (hero_view().byte_12ea != 0 && hero_view().half_30c.as<int16_t>() == 0) {
         set(0x79);
@@ -761,6 +768,7 @@ void low_crouch_input() {
 // faster → run 2, else standing.
 // orig: 0x00229b70 (state 8, block 0x22e460)
 void slam_land_input() {
+    player_parts_need(kPartPad);
     if (hero_view().word_1b4 != 0 && hero_view().state_frames < frame_scale_i(9)) {
         if (st_in(hero_view().prev_state.as<uint32_t>(), {7, 9, 0xe, 0x11})) set(0x11);
         return;
@@ -1057,6 +1065,7 @@ void walk_to_input() {
 // riding off 2, the ready animation 0x5b, and back to standing after 30 frames with +0x1d4.
 // orig: 0x00229b70 (state 0x3f, block 0x22bfcc)
 void board_ready_input() {
+    player_parts_need(kPartPad);
     const float r = hero_view().speed * 27.0f;
     hero_view().anim_speed = r;
     if (r < 0.5f) hero_view().anim_speed = 0.5f;
@@ -2527,6 +2536,7 @@ bool transitions(uint32_t state, uint32_t hm0) {
 // hero moby's animation resets the timers +0x1a0 / +0x1a4.
 // orig: 0x00229b70
 void hero_input_update() {
+    player_parts_need(kPartPad);
     if (on_l1_family()) return hero_input_update_l1();
     const uint32_t hm = hero_view().moby;
     const uint32_t mode0 = hero_view().substate.as<uint32_t>();

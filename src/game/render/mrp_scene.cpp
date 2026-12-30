@@ -9,8 +9,15 @@
 #include <game/render/mrp_scene.h>
 #if defined(__WIIU__)
 #include <game/render/vec_room.h>
+#if defined(__WIIU__)
+#include <game/render/mrp_chain.h>
+#endif
 #endif
 #include <game/camera/cameras.h>
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+#include <game/enhance/advanced.h>
+#include <game/ovl/moby_joints.h>
+#endif
 #include <game/render/mrp_pose_memo.h>
 #include <game/render/skins.h>
 
@@ -37,6 +44,17 @@
 #include <map>
 #include <optional>
 #include <string>
+#if defined(__WIIU__)
+#include <runtime/ee/game_thread.h>
+#include <runtime/vu/vu0.h>
+extern "C" {  // ports/wiiu/game/wiiu_three.h
+void rac1_wiiu_pieces_on(void (*piece)(void* with, int which, int core), void* with, int pieces, int sides);
+void rac1_wiiu_aside_wait();
+void rac1_wiiu_stream(int sides);
+void rac1_wiiu_give(void (*piece)(void* with, int which, int core), void* with, int which, int count);
+void rac1_wiiu_given_all();
+}
+#endif
 
 namespace rac1 {
 
@@ -250,6 +268,11 @@ bool view_is(const MrpFrame& f) {
     for (int i = 0; i < 16; ++i) apart |= now[i] ^ was[i];
     return apart == 0;
 }
+bool job_note(MrpFrame& f, const MrpMoby& m, uint32_t mi);
+extern bool g_noting, g_notes_ok, g_stream;
+void notes_begin(MrpFrame& f);
+void stream_room(MrpFrame& f, size_t bytes, size_t parts);
+uint32_t ru(const MrpFrame& f, const MrpMoby& m, uint32_t off);
 void on_draw(uint32_t moby, uint32_t chain_begin, uint32_t chain_end, uint32_t ring, uint32_t spr_rec, uint32_t qwords, uint32_t far_lod, uint32_t deferred,
              const MobyDrawPart* parts, uint32_t nparts) {
 #else
@@ -276,9 +299,17 @@ void on_draw(uint32_t moby, uint32_t chain_begin, uint32_t chain_end, uint32_t r
     // (host, RAC1_PERF_COPIES) made in its place in the frame's list: a moby record is ~650 bytes, built aside and copied in it was a
     // good part of the observer's time (=0: built aside and copied, as before)
     static const bool in_place = std::getenv("RAC1_PERF_COPIES") == nullptr || std::atoi(std::getenv("RAC1_PERF_COPIES")) != 0;
-    std::optional<MrpMoby> aside;
 #if defined(__WIIU__)
-    if (in_place) moby_room(f.mobys);
+    static std::optional<MrpMoby> aside;  // (one for all: on the stack its ~600 bytes were made zero for each moby)
+#else
+    std::optional<MrpMoby> aside;
+#endif
+#if defined(__WIIU__)
+    if (in_place) {
+        if (!g_noting) notes_begin(f);
+        if (g_stream) stream_room(f, qwords * 16u, nparts);
+        moby_room(f.mobys);
+    }
     MrpMoby& m = in_place ? f.mobys.emplace_back() : aside.emplace();
     const uint32_t mi = static_cast<uint32_t>(f.mobys.size()) - (in_place ? 1u : 0u);  // (its index in the frame's list)
 #else
@@ -319,9 +350,14 @@ void on_draw(uint32_t moby, uint32_t chain_begin, uint32_t chain_end, uint32_t r
     m.light_set_b = lbu(moby + 0x39);
     m.light_blend = lbu(moby + 0x3a);
     m.alpha_base = lbu(moby + 0x23);
+    if (!rt && skins::clank_class(m.class_id)) {
+        int owner = skins::hero_of(moby, m.class_id);
+        if (!owner && m.class_id == 419 && lw(OV(0x0015f5c4)) == 2) owner = skins::menu_hero();
+        m.skin_owner = static_cast<uint8_t>(owner);
+    }
     if (rt) {
         m.rt = true;
-        if (m.class_id == 0) m.menu_hero = static_cast<uint8_t>(skins::menu_hero());
+        if (m.class_id == 0 || skins::clank_class(m.class_id)) m.skin_owner = static_cast<uint8_t>(skins::menu_hero());
         for (uint32_t i = 0; i < 6; ++i) m.rt_proj[i] = vec4_at(OV(0x0016ca40) + 16 * i);
         m.rt_w = view_w;
         m.rt_h = view_h;
@@ -371,7 +407,10 @@ void on_draw(uint32_t moby, uint32_t chain_begin, uint32_t chain_end, uint32_t r
     // ((2026-12-27) its record read now, while it and the moby are in the cache: decode_all went back to each of them at the frame's end)
     decode_record(f, m, lean);
     for (uint32_t i = 0; i < 3; ++i) m.sub_now[i] = lbu(moby + 0x90 + i);
-    mrp_moby_draw_make(f, m);
+    if (!(lean && in_place && job_note(f, m, mi))) {
+        g_notes_ok = false;  // (a pass with one that is not noted: shared out as before, or not at all)
+        mrp_moby_draw_make(f, m);
+    }
     if (m.direct) {
         ++f.chain_run_mobys;
         if (chain_end > chain_begin) {
@@ -458,6 +497,439 @@ uint32_t skip_next(uint32_t rec) {
     return rec + 16 * m.record_qwords;
 #endif
 }
+#if defined(__WIIU__)
+// ---- the poses beside the game ((2026-12-29) RAC1_WIIU_POSE_ASIDE) ----------------------------
+// A pass's poses were 1.4 ms of a step where a level is full of mobys (Kerwan), on the one thread the two other cores wait for in a room. A record is
+// read by its own pose alone and nothing of the game reads what comes of it, so the cores share them out: each takes the next few that nobody has,
+// works in a room of its own (moby_joints_pose_aside) and leaves the matrices where the drawing reads them. The game's thread goes on with the
+// frame's drawing meanwhile, and takes its part once it waits for them (moby_poses_wait). It sets the scene's marks first, in the scene's order, and
+// poses two kinds itself as before, on the scratchpad: Ratchet's records (111 joints), for the turn of his legs (advanced_pose_hook), and those with
+// a drop shadow, whose shapes are taken from the joints as soon as the pass is over (mrp_shadows.cpp). The scratchpad's joints are not the ones the
+// original leaves there: nothing reads them after the pass (moby_pose_pairs.h).
+// =0: every pose one after another, here; =2 (testing): that too, and the others' joints compared with it bit by bit
+// ((2026-12-30) RAC1_WIIU_DRAW_ASIDE) What the drawing reads of a moby besides its matrices - its MrpMobyShort, its contexts, its matrices' place - was
+// made by the draw loop and by the walk that shares the poses out: 1.7 ms of a step at the second Veldin's first place (344 mobys), each moby's
+// lines of the cache asked for three times by the game's thread. Now the draw loop notes the moby, and who poses it makes all of it first.
+// =0: as before; =2 (testing): made again by the game's thread once all are done, and compared
+// ((2026-12-30) RAC1_WIIU_POSE_STREAM) ... and they begin while the draw loop still goes. Begun once it was over, the two other cores - idle for
+// most of the second half of a step - had 4,700 joints to do in the time the game's thread takes for the particles and the glows: it did a part of
+// them itself, then waited: 2.2 ms of a step at the same place. Now the notes are given in groups as they come (rac1_wiiu_give), and what is left at
+// the end is the last few. The scene's lists stand still meanwhile: when one has no room left for the next moby the loop waits for what is given
+// (stream_room), and goes on with more. Not for a pass whose last one was small, which is shared out at its end, or not at all, as before.
+// =0: never; =2 (testing): each matrix made again by the game's thread, and compared
+struct PoseJob {
+    uint32_t rec = 0, moby = 0;            // the record, and its moby's place in the scene
+    uint32_t joints = MrpMoby::kNoJoints;  // its joints' place in the scene's, when somebody wants them
+    uint16_t count = 0;
+    bool own = false;     // the game's thread's
+    bool failed = false;  // (one moby_joints_pose_aside leaves)
+    bool make = false;    // its MrpMobyShort and its place are still to be made
+    bool keep = false;    // (its joints wanted, whatever its place)
+    MrpPosePlace place;   // its matrices', when it has them
+};
+std::vector<PoseJob> g_jobs;
+std::vector<uint32_t> g_job_pieces;  // each piece's first job, and the last one's end
+bool g_jobs_out = false;
+double g_jobs_fpscr = 0.0;          // the game's thread's float rules, the others' while they pose
+std::vector<MrpMat4> g_jobs_check;  // (=2) the jobs' joints, made here
+bool g_noting = false;              // g_jobs are the notes of a pass under way
+bool g_notes_ok = false;            // ... every moby of it so far, one record after another
+uint32_t g_notes_next = 0, g_notes_joints = 0;
+// (the joints of a noted moby that finds no place for its matrices: few, and nobody knows them before)
+constexpr uint32_t kSpareJoints = 256;
+uint32_t g_spare_first = 0, g_spare_used = 0, g_jobs_failed = 0;
+bool g_spare = false;
+constexpr uint32_t kStreamFrom = 1200;  // (the last pass's joints from which this one's are given as they come)
+bool g_stream = false;                  // this pass's are
+uint32_t g_group_joints = 0;            // ... those noted and not given yet
+uint32_t g_keep_next = 0;               // ... the next joints somebody wants (the drop shadows): room for them in the scene's list
+std::vector<uint32_t> g_jobs_own;       // ... the game's thread's
+struct {
+    uint32_t joints = 0, keep = 0;
+    size_t mobys = 0, bytes = 0, parts = 0;
+} g_last_pass;
+struct {
+    uint32_t passes = 0, jobs = 0, joints = 0, own = 0, left = 0, compared = 0, differ = 0, second = 0, noted = 0, made = 0, made_differ = 0;
+    uint32_t streams = 0, grown = 0, undone = 0, again = 0, again_differ = 0;
+    double begun = 0.0, wait = 0.0;
+} g_jobs_log;
+int aside_mode() {
+    static const int m = std::getenv("RAC1_WIIU_POSE_ASIDE") == nullptr ? 1 : std::atoi(std::getenv("RAC1_WIIU_POSE_ASIDE"));
+    return m;
+}
+bool aside_logs() {
+    static const bool on = aside_mode() == 2 || (std::getenv("RAC1_WIIU_TIMING") != nullptr && std::atoi(std::getenv("RAC1_WIIU_TIMING")) != 0);
+    return on;
+}
+class FloatRules {  // `fpscr`'s on this thread while it lives
+public:
+    explicit FloatRules(double fpscr) {
+        __asm__ volatile("mffs %0" : "=f"(was_) : : "memory");
+        __asm__ volatile("mtfsf 0xff, %0" : : "f"(fpscr) : "memory");
+    }
+    ~FloatRules() { __asm__ volatile("mtfsf 0xff, %0" : : "f"(was_) : "memory"); }
+    FloatRules(const FloatRules&) = delete;
+    FloatRules& operator=(const FloatRules&) = delete;
+
+private:
+    double was_ = 0.0;
+};
+void pose_to_scene(const PoseJob& j, const void* joints) {
+    if (j.place.out != nullptr) mrp_moby_pose_fill(j.place, static_cast<const MrpMat4*>(joints), j.count);
+    if (j.joints != MrpMoby::kNoJoints) std::memcpy(static_cast<void*>(&g_frame.joints[j.joints]), joints, j.count * sizeof(MrpMat4));
+}
+int draw_aside_mode() {
+    static const int m = std::getenv("RAC1_WIIU_DRAW_ASIDE") == nullptr ? 1 : std::atoi(std::getenv("RAC1_WIIU_DRAW_ASIDE"));
+    return m;
+}
+bool aside_can() {
+    return aside_mode() != 0 && g_moby_poses_awaited && !g_prof && game_thread::on_game_thread() && moby_joints_aside_ok() && !g_moby_pass_shadow_run && !g_moby_pose_memo.fill &&
+           g_moby_mrp_skip && (g_moby_mrp_skip_parts & 1) != 0 && !g_moby_mrp_skip_verify && g_moby_pose_observer == on_pose && g_moby_skip_next == skip_next;
+}
+int stream_mode() {
+    static const int m = std::getenv("RAC1_WIIU_POSE_STREAM") == nullptr ? 1 : std::atoi(std::getenv("RAC1_WIIU_POSE_STREAM"));
+    return m;
+}
+void poses_piece(void*, int which, int core);
+// (not on the first core while the frame's chain is read there: a picture waits for that reading, and the second core for both.
+// RAC1_WIIU_POSE_CORES: 1 the first alone, 2 the second alone, 3 both; 0, the default: as said)
+int pose_sides() {
+    static const int cores = std::getenv("RAC1_WIIU_POSE_CORES") != nullptr ? std::atoi(std::getenv("RAC1_WIIU_POSE_CORES")) & 3 : 0;
+    return cores != 0 ? cores : mrp_chain_reading() ? 2 : 3;
+}
+// orig: (host) the pass that begins: its poses given as it goes, if the last one's were many
+void stream_begin(MrpFrame& f) {
+    const auto& L = g_last_pass;
+    g_stream = stream_mode() != 0 && L.joints >= kStreamFrom && aside_mode() == 1 && !mrpm::pose_checking();
+    if (!g_stream) return;
+    f.mobys.reserve(f.mobys.size() + L.mobys + L.mobys / 4 + 16);
+    f.shorts.reserve(f.mobys.capacity());
+    f.records.reserve(f.records.size() + L.bytes + L.bytes / 4 + 4096);
+    f.parts.reserve(f.parts.size() + L.parts + L.parts / 4 + 64);
+    g_jobs.reserve(f.mobys.capacity());
+    g_jobs_own.clear();
+    g_job_pieces.reserve(512);
+    g_job_pieces.assign(1, 0u);
+    g_group_joints = 0;
+    g_spare = false;
+    g_spare_first = static_cast<uint32_t>(f.joints.size());
+    g_spare_used = g_jobs_failed = 0;
+    g_keep_next = g_spare_first + kSpareJoints;
+    vec_resize_raw(f.joints, g_keep_next + L.keep + L.keep / 4 + 256);  // (each written by who poses it)
+    __asm__ volatile("mffs %0" : "=f"(g_jobs_fpscr) : : "memory");
+    g_jobs_out = true;
+    if (aside_logs()) g_jobs_log.begun = now_ms();
+    ++g_jobs_log.streams;
+    const int sides = pose_sides();
+    g_jobs_log.second += sides == 2 ? 1u : 0u;
+    rac1_wiiu_stream(sides);
+}
+// orig: (host) ... the draw loop is about to write one more moby: the lists where they are, or nobody reading them
+void stream_room(MrpFrame& f, size_t bytes, size_t parts) {
+    if (f.mobys.size() < f.mobys.capacity() && f.shorts.size() < f.shorts.capacity() && f.records.capacity() - f.records.size() >= bytes &&
+        f.parts.capacity() - f.parts.size() >= parts && g_jobs.size() < g_jobs.capacity())
+        return;
+    rac1_wiiu_aside_wait();
+    ++g_jobs_log.grown;
+    f.mobys.reserve(f.mobys.size() * 3 / 2 + 16);
+    f.shorts.reserve(f.mobys.capacity());
+    f.records.reserve(f.records.size() * 3 / 2 + bytes);
+    f.parts.reserve(f.parts.size() * 3 / 2 + parts);
+    g_jobs.reserve(f.mobys.capacity());
+}
+// orig: (host) ... the joints somebody wants of a moby: their place in the scene's list
+uint32_t stream_joints(MrpFrame& f, uint32_t count) {
+    if (g_keep_next + count > f.joints.size()) {
+        rac1_wiiu_aside_wait();
+        ++g_jobs_log.grown;
+        f.joints.resize(f.joints.size() * 3 / 2 + count);
+    }
+    const uint32_t at = g_keep_next;
+    g_keep_next += count;
+    return at;
+}
+// orig: (host) ... the mobys noted since the last ones given
+void stream_give() {
+    const uint32_t from = g_job_pieces.back(), to = static_cast<uint32_t>(g_jobs.size());
+    if (from == to) return;
+    if (g_job_pieces.size() == g_job_pieces.capacity()) rac1_wiiu_aside_wait();
+    g_job_pieces.push_back(to);
+    g_group_joints = 0;
+    rac1_wiiu_stream(pose_sides());  // (the first core joins in once the chain is read)
+    rac1_wiiu_give(poses_piece, nullptr, static_cast<int>(g_job_pieces.size()) - 2, 1);
+}
+// orig: (host) a pass begins: its first moby is about to be written
+void notes_begin(MrpFrame& f) {
+    if (g_jobs_out) return;
+    g_jobs.clear();
+    g_noting = true;
+    g_notes_joints = 0;
+    g_notes_ok = draw_aside_mode() != 0 && aside_can();
+    if (g_notes_ok) stream_begin(f);
+}
+// orig: (host) the moby the draw loop just wrote, the scene's last, left to who poses it; false: it is to be made here
+bool job_note(MrpFrame& f, const MrpMoby& m, uint32_t mi) {
+    if (!g_noting || !g_notes_ok) return false;
+    if (!g_jobs.empty() && m.ring != moby_ring_next(g_notes_next)) return false;  // (asked now: the second ring begins with this record, if it does)
+    const int32_t n = m.record_qwords < 2 ? -1 : static_cast<int16_t>(ru(f, m, 0x10) & 0xffffu);
+    if (n < 0 || n > 0xff || !mrp_moby_draw_open(f, m)) return false;
+    g_notes_next = m.ring + 16 * m.record_qwords;
+    vec_room_zeroed(g_jobs, 1);
+    PoseJob& j = g_jobs.emplace_back();
+    j.rec = m.ring;
+    j.moby = mi;
+    j.count = static_cast<uint16_t>(n == 0 ? 1 : n);  // (0: one identity matrix, 0x250fe0)
+    j.own = n == 111 || m.deferred;
+    j.keep = m.deferred || (m.flags & 0xc00u) != 0;
+    j.make = true;
+    g_notes_joints += j.count;
+    if (!g_stream) return true;
+    if (j.own) {
+        g_jobs_own.push_back(static_cast<uint32_t>(g_jobs.size() - 1));
+    } else if (j.keep) {  // (with the marks the drop shadows look for)
+        j.joints = stream_joints(f, j.count);
+        f.mobys[mi].joint_first = j.joints;
+        f.mobys[mi].joint_count = j.count;
+    }
+    g_group_joints += j.own ? 0u : j.count + 8u;
+    if (g_group_joints >= 192) stream_give();
+    return true;
+}
+// ... a pass that is not shared out after all: its noted mobys' made here
+void notes_here(MrpFrame& f) {
+    if (g_stream) {  // (... though some are posed: as if they were not)
+        rac1_wiiu_aside_wait();
+        g_jobs_out = g_stream = false;
+        g_last_pass.joints = 0;  // (nor the next pass's, then)
+        ++g_jobs_log.undone;
+        for (PoseJob& j : g_jobs) {
+            MrpMoby& m = f.mobys[j.moby];
+            MrpMobyShort& s = f.shorts[j.moby];
+            m.joint_first = MrpMoby::kNoJoints;
+            m.joint_count = 0;
+            m.mats = nullptr;
+            s = MrpMobyShort{};
+            s.moby = m.moby;
+            s.class_id = m.class_id;
+        }
+        f.joints.resize(g_spare_first);
+    }
+    for (PoseJob& j : g_jobs)
+        if (j.make) mrp_moby_draw_fill(f, f.mobys[j.moby], f.shorts[j.moby]);
+    g_jobs.clear();
+}
+// ... one of them, by the core that poses it
+void job_make(PoseJob& j) {
+    MrpFrame& f = g_frame;
+    MrpMoby& m = f.mobys[j.moby];
+    MrpMobyShort& s = f.shorts[j.moby];
+    mrp_moby_draw_fill(f, m, s);
+    if (!mrp_moby_pose_place(f, m, j.place) && j.joints == MrpMoby::kNoJoints) {
+        const uint32_t at = __atomic_fetch_add(&g_spare_used, static_cast<uint32_t>(j.count), __ATOMIC_RELAXED);
+        if (at + j.count <= kSpareJoints) j.joints = g_spare_first + at;
+    }
+    m.joint_first = s.joint_first = j.joints;
+    m.joint_count = s.joint_count = j.count;
+}
+void poses_piece(void*, int which, int core) {
+    const FloatRules rules(g_jobs_fpscr);
+    for (uint32_t i = g_job_pieces[static_cast<size_t>(which)]; i != g_job_pieces[static_cast<size_t>(which) + 1]; ++i) {
+        PoseJob& j = g_jobs[i];
+        if (j.own) continue;
+        if (j.make) job_make(j);
+        const void* const p = j.place.out != nullptr || j.joints != MrpMoby::kNoJoints ? moby_joints_pose_aside(j.rec, core) : nullptr;
+        if (p != nullptr) {
+            pose_to_scene(j, p);
+        } else {
+            j.failed = true;
+            __atomic_fetch_add(&g_jobs_failed, 1u, __ATOMIC_RELAXED);
+        }
+    }
+    __asm__ volatile("sync" : : : "memory");  // (the matrices are out of this core's cache: mrpm::pose_fill)
+}
+// orig: (host) the end of a pass whose poses were given as it went: the last of them, and the game's thread's own
+void stream_end(MrpFrame& f, uint32_t rec, uint32_t work) {
+    stream_give();
+    rac1_wiiu_given_all();
+    if (lw(OV(0x0015f5c4)) != 0) advanced_pose_hook(rec);  // (outside play it only drops the turn, at any record)
+    for (const uint32_t i : g_jobs_own) {
+        PoseJob& j = g_jobs[i];
+        MrpMoby& m = f.mobys[j.moby];
+        MrpMobyShort& s = f.shorts[j.moby];
+        mrp_moby_draw_fill(f, m, s);
+        if (!mrp_moby_pose_place(f, m, j.place) || j.keep) j.joints = stream_joints(f, j.count);
+        m.joint_first = s.joint_first = j.joints;
+        s.joint_count = j.count;
+        moby_joints_pose(j.rec, work);
+        g_next_pose = j.moby;  // (where the hook's search begins: one not posed yet, mrp_scene_pose_slot)
+        advanced_pose_hook(j.rec);
+        m.joint_count = j.count;
+        pose_to_scene(j, ee_ram_ptr_read(SPR));
+        ++g_jobs_log.own;
+    }
+}
+bool poses_aside(uint32_t rec, uint32_t work) {
+    const int mode = aside_mode();
+    MrpFrame& f = g_frame;
+    const bool noting = g_noting;
+    g_noting = false;
+    if (!aside_can()) {
+        if (noting) notes_here(f);
+        return false;
+    }
+    size_t at = g_next_pose;
+    uint32_t joints = 0;
+    // (the draw loop's notes: each moby of the pass, one record after another, from this one to the ring's end)
+    const bool noted = noting && g_notes_ok && g_jobs.front().rec == rec && g_jobs.front().moby == at && at + g_jobs.size() == f.mobys.size() &&
+                       lw(moby_ring_next(g_notes_next)) == 0;
+    if (noted) {
+        at += g_jobs.size();
+        joints = g_notes_joints;
+        const MrpMoby& first = f.mobys[g_jobs.front().moby];
+        g_last_pass = {joints, g_stream ? g_keep_next - g_spare_first : joints / 4, g_jobs.size(), f.records.size() - first.record_first, f.parts.size() - first.part_first};
+        if (g_stream) {
+            stream_end(f, rec, work);
+            g_jobs_log.jobs += static_cast<uint32_t>(g_jobs.size());
+            g_jobs_log.joints += joints;
+            ++g_jobs_log.noted;
+            g_next_pose = at;
+            g_last_pose = at - 1;
+            return true;
+        }
+        if (joints < 400) {
+            notes_here(f);
+            return false;
+        }
+    } else {
+        if (noting) notes_here(f);
+        moby_poses_wait();
+        g_jobs.clear();
+    }
+    // the ring's records beside the scene's mobys, both in the draw loop's order (skip_next's walk); any other order: as before
+    for (uint32_t r = rec; !noted && lw(r) != 0; ++at) {
+        if (at >= f.mobys.size()) return false;
+        const MrpMoby& m = f.mobys[at];
+        const int32_t n = lh(r + 0x10);
+        if (m.ring != r || m.joint_count != 0 || m.record_qwords == 0 || n < 0 || n > 0xff) return false;
+        PoseJob& j = g_jobs.emplace_back();
+        j.rec = r;
+        j.moby = static_cast<uint32_t>(at);
+        j.count = static_cast<uint16_t>(n == 0 ? 1 : n);  // (0: one identity matrix, 0x250fe0)
+        j.own = n == 111 || m.deferred;
+        joints += j.count;
+        r = moby_ring_next(r + 16 * m.record_qwords);
+    }
+    if (joints < 400) return false;  // (sooner done than shared out)
+    if (lw(OV(0x0015f5c4)) != 0) advanced_pose_hook(rec);  // (outside play it only drops the turn, at any record)
+    size_t end = f.joints.size();
+    for (PoseJob& j : g_jobs) {  // (on_pose's marks)
+        if (j.make && !j.own) {  // (who poses it sets them; its joints' room alone is found here, for the shadows' with the marks they look for)
+            if (!j.keep && mode != 2 && !mrpm::pose_checking()) continue;
+            j.joints = static_cast<uint32_t>(end);
+            end += j.count;
+            f.mobys[j.moby].joint_first = j.joints;
+            f.mobys[j.moby].joint_count = j.count;
+            continue;
+        }
+        MrpMoby& m = f.mobys[j.moby];
+        if (j.make) mrp_moby_draw_fill(f, m, f.shorts[j.moby]);
+        if (!mrp_moby_pose_place(f, m, j.place) || m.deferred || (m.flags & 0xc00u) != 0 || mode == 2 || mrpm::pose_checking()) {
+            j.joints = static_cast<uint32_t>(end);
+            end += j.count;
+        }
+        m.joint_first = j.joints;
+        if (!j.own) m.joint_count = j.count;  // (the hook looks for one not posed yet: mrp_scene_pose_slot)
+        if (j.moby < f.shorts.size()) {
+            f.shorts[j.moby].joint_first = j.joints;
+            f.shorts[j.moby].joint_count = j.count;
+        }
+    }
+    g_spare = noted;
+    g_spare_first = static_cast<uint32_t>(end);
+    g_spare_used = g_jobs_failed = 0;
+    if (noted) end += kSpareJoints;
+    vec_resize_raw(f.joints, end);  // (each written by who poses it)
+    g_job_pieces.assign(1, 0u);
+    uint32_t in_piece = 0;
+    for (size_t i = 0; i < g_jobs.size(); ++i) {
+        in_piece += g_jobs[i].own ? 0u : g_jobs[i].count + (g_jobs[i].make ? 8u : 0u);  // (what else is made of it: as long as so many joints)
+        if (in_piece < 192 && i + 1 != g_jobs.size()) continue;
+        g_job_pieces.push_back(static_cast<uint32_t>(i + 1));
+        in_piece = 0;
+    }
+    __asm__ volatile("mffs %0" : "=f"(g_jobs_fpscr) : : "memory");
+    g_jobs_out = true;
+    if (aside_logs()) g_jobs_log.begun = now_ms();
+    const int sides = pose_sides();
+    g_jobs_log.second += sides == 2 ? 1u : 0u;
+    rac1_wiiu_pieces_on(poses_piece, nullptr, static_cast<int>(g_job_pieces.size()) - 1, sides);
+    g_jobs_check.clear();
+    for (PoseJob& j : g_jobs) {
+        if (!j.own && mode != 2) continue;
+        moby_joints_pose(j.rec, work);
+        const auto* const here = static_cast<const MrpMat4*>(ee_ram_ptr_read(SPR));
+        if (j.own) {
+            g_next_pose = j.moby;  // (where the hook's search begins)
+            advanced_pose_hook(j.rec);
+            f.mobys[j.moby].joint_count = j.count;
+            pose_to_scene(j, here);
+            ++g_jobs_log.own;
+        }
+        if (mode == 2) g_jobs_check.insert(g_jobs_check.end(), here, here + j.count);
+    }
+    g_jobs_log.jobs += static_cast<uint32_t>(g_jobs.size());
+    g_jobs_log.joints += joints;
+    g_jobs_log.noted += noted ? 1u : 0u;
+    g_next_pose = at;
+    g_last_pose = at - 1;
+    return true;
+}
+// (testing, RAC1_WIIU_DRAW_ASIDE=2) the noted mobys' made again here, and what the drawing reads of them compared
+void notes_check(MrpFrame& f, uint32_t& n, uint32_t& differ) {
+    for (const PoseJob& j : g_jobs) {
+        if (!j.make || j.own) continue;
+        const MrpMobyShort& s = f.shorts[j.moby];
+        MrpMobyShort t;
+        t.moby = s.moby;
+        t.class_id = s.class_id;
+        mrp_moby_draw_fill(f, f.mobys[j.moby], t);
+        const auto same_block = [](const void* a, const void* b) { return a == nullptr || b == nullptr ? a == b : std::memcmp(a, b, sizeof(mrpm::CtxBlock)) == 0; };
+        const bool same = t.cg == s.cg && (t.cg == nullptr || (same_block(t.block, s.block) && same_block(t.block_sub, s.block_sub) && t.test == s.test && t.alpha == s.alpha &&
+                                                                std::memcmp(t.a, s.a, sizeof t.a) == 0 && t.past == s.past && t.lod == s.lod && t.state == s.state && t.part == s.part));
+        ++n;
+        if (same) continue;
+        if (++differ <= 8) std::printf("[mrp] a noted moby's DIFFERS: %08x class %d, class known %d %d, blocks %p %p, lod %u %u, state %u %u\n", s.moby, s.class_id, s.cg != nullptr, t.cg != nullptr, s.block, t.block, s.lod, t.lod, s.state, t.state);
+    }
+}
+// (testing, RAC1_WIIU_POSE_STREAM=2) each pose given while the loop went, made again now that it is over
+void stream_check(uint32_t& n, uint32_t& differ) {
+    static float* const room = static_cast<float*>(std::aligned_alloc(256, 256 * 1024));
+    for (const PoseJob& j : g_jobs) {
+        if (j.own || j.failed || j.place.out == nullptr) continue;
+        const uint32_t bytes = mrpm::pose_bytes(*j.place.mesh);
+        const void* const p = bytes <= 256 * 1024 ? moby_joints_pose_aside(j.rec, 0) : nullptr;
+        if (p == nullptr) continue;
+        MrpPosePlace at = j.place;
+        at.out = room;
+        mrp_moby_pose_fill(at, static_cast<const MrpMat4*>(p), j.count);
+        ++n;
+        if (std::memcmp(room, j.place.out, bytes) == 0 && (j.joints == MrpMoby::kNoJoints || std::memcmp(&g_frame.joints[j.joints], p, j.count * sizeof(MrpMat4)) == 0)) continue;
+        if (++differ <= 8) std::printf("[mrp] a pose given early DIFFERS: record %08x, moby %08x, %u joints\n", j.rec, g_frame.mobys[j.moby].moby, j.count);
+    }
+}
+// a record moby_joints_pose_aside leaves: posed here after all, the scratchpad and the VU0's registers put back after it
+void pose_left(const PoseJob& j) {
+    alignas(32) static uint8_t kept[SPR_SIZE];
+    void* const spr = ee_ram_ptr(SPR);
+    const auto regs_kept = vu0::global().st;
+    std::memcpy(kept, spr, sizeof kept);
+    moby_joints_pose(j.rec, lwu(OV(0x0015f5fc)));
+    pose_to_scene(j, spr);
+    std::memcpy(spr, kept, sizeof kept);
+    vu0::global().st = regs_kept;
+    ++g_jobs_log.left;
+}
+#endif
 
 // ---- chain decoding ------------------------------------------------------------------------
 
@@ -977,10 +1449,58 @@ void mrp_scene_install() {
     g_moby_draw_observer = on_draw;
     g_moby_pose_observer = on_pose;
     g_moby_skip_next = skip_next;
+#if defined(__WIIU__)
+    g_moby_poses_aside = poses_aside;
+#endif
     mrp_pose_memo_install();  // (the second pass's pose memo: mrp_pose_memo.h)
 }
 
 #if defined(__WIIU__)
+// orig: (host) see moby_skin.h
+void moby_poses_wait() {
+    if (!g_jobs_out) return;
+    const double from = aside_logs() ? now_ms() : 0.0;
+    rac1_wiiu_aside_wait();
+    g_jobs_out = false;
+    if (g_spare) g_frame.joints.resize(g_spare_first + std::min(g_spare_used, kSpareJoints));
+    const bool stream = g_stream;
+    g_spare = g_stream = false;
+    if (stream) g_frame.joints.resize(g_keep_next);
+    if (g_jobs_failed != 0)
+        for (PoseJob& j : g_jobs) {
+            if (!j.failed) continue;
+            if (j.place.out == nullptr && j.joints == MrpMoby::kNoJoints) {  // (no room for them there: here)
+                MrpFrame& f = g_frame;
+                j.joints = static_cast<uint32_t>(f.joints.size());
+                f.joints.resize(f.joints.size() + j.count);
+                f.mobys[j.moby].joint_first = f.shorts[j.moby].joint_first = j.joints;
+            }
+            pose_left(j);
+        }
+    if (!aside_logs()) return;
+    auto& L = g_jobs_log;
+    if (draw_aside_mode() == 2) notes_check(g_frame, L.made, L.made_differ);
+    if (stream && stream_mode() == 2) stream_check(L.again, L.again_differ);
+    L.wait += now_ms() - from;
+    size_t k = 0;
+    for (const PoseJob& j : g_jobs) {
+        if (k + j.count > g_jobs_check.size()) break;  // (none, but for =2)
+        ++L.compared;
+        L.differ += std::memcmp(&g_jobs_check[k], &g_frame.joints[j.joints], j.count * sizeof(MrpMat4)) != 0 ? 1u : 0u;
+        k += j.count;
+    }
+    if (++L.passes < 600) return;
+    std::printf("[mrp] the poses beside the game, %u passes: %.1f mobys and %.0f joints each, %.2f of them its own; %u left for it; %u passes without the first core; waited for %.3f ms a pass", L.passes, L.jobs / 600.0, L.joints / 600.0,
+                L.own / 600.0, L.left, L.second, L.wait / 600.0);
+    if (L.noted != 0) std::printf("; %u passes noted by the draw loop, what is drawn of their mobys made there too", L.noted);
+    if (L.made != 0) std::printf(" (%u made again, %u differ)", L.made, L.made_differ);
+    if (L.streams != 0) std::printf("; %u given while the loop went (%u waits for more room, %u taken back)", L.streams, L.grown, L.undone);
+    if (L.again != 0) std::printf(" (%u posed again, %u differ)", L.again, L.again_differ);
+    if (L.compared != 0) std::printf("; %u compared, %u differ", L.compared, L.differ);
+    std::printf("\n");
+    L = {};
+}
+
 namespace {
 // ((2026-12-26) RAC1_WIIU_MOBY_PREP_LATE) the scene the renderer took (mrp_scene_take), whose parts it makes beside the game's next update;
 // until that update begins (mrp_scene_begin_frame) it is still the frame's: g_taken_real mrp_scene()'s, g_taken_draw mrp_scene_draw()'s
@@ -1445,7 +1965,9 @@ void mrp_scene_lod_drop_report() {
 
 void mrp_scene_begin_frame() {
 #if defined(__WIIU__)
+    moby_poses_wait();  // (none out: a step's drawing waits for its own)
     g_taken_real = g_taken_draw = false;
+    g_noting = false;
     mrpm::pose_frame();
 #endif
     g_shadow_valid = false;
@@ -1469,6 +1991,11 @@ void mrp_scene_begin_frame() {
 
 void mrp_scene_end_frame() {
     const double t0 = g_prof ? now_ms() : 0.0;
+#if defined(__WIIU__)
+    moby_poses_wait();  // (a pass run without render_frame, which waits at its end)
+    if (g_noting) notes_here(g_frame);  // (... or whose poses were never asked for)
+    g_noting = false;
+#endif
     MrpFrame& f = g_frame;
     ++g_frame_no;
     g_ram_end = ee_game_ram_end();  // (a session's RAM while its memory is on: its classes' packets above 64 MB)

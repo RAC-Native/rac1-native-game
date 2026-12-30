@@ -4,6 +4,9 @@
 #include <native/effect_reader.h>
 #include <native/sky_reader.h>
 
+#if defined(__WIIU__)
+#include <game/ovl/drawn_view.h>
+#endif
 #include <game/ovl/ovl_common.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/render/mrp_lod.h>
@@ -33,9 +36,12 @@
 #include <platform/pinned_thread.h>
 #include <rac/gx2/gpu_gx2_device.h>
 #include <rac/platform/platform.h>
+#include <ports/wiiu/game/wiiu_world_ready.h>
 
 #include <atomic>
 #include <bit>
+#else
+#include <rac/scene/shaders.h>
 #endif
 
 #include <algorithm>
@@ -76,121 +82,7 @@ namespace evk = ::rac::vk;
 #endif
 using namespace ::rac::scene;
 
-#if !defined(__WIIU__)
-// the engine's shaders (src/rac/scene/shaders), compiled by CMakeLists.txt
-const uint32_t kSpvWorldVert[] = {
-#include <native_world/world.vert.inc>
-};
-const uint32_t kSpvWorldFrag[] = {
-#include <native_world/world.frag.inc>
-};
-const uint32_t kSpvCutoutFrag[] = {
-#include <native_world/world_cutout.frag.inc>
-};
-const uint32_t kSpvFringeFrag[] = {
-#include <native_world/world_fringe.frag.inc>
-};
-const uint32_t kSpvTerrainVert[] = {
-#include <native_world/terrain.vert.inc>
-};
-const uint32_t kSpvStandInVert[] = {
-#include <native_world/stand_in.vert.inc>
-};
-
-const uint32_t kSpvObjectVert[] = {
-#include <native_world/object.vert.inc>
-};
-const uint32_t kSpvShadowVert[] = {
-#include <native_world/shadow.vert.inc>
-};
-const uint32_t kSpvShadowCoverVert[] = {
-#include <native_world/shadow_cover.vert.inc>
-};
-const uint32_t kSpvShadowFrag[] = {
-#include <native_world/shadow.frag.inc>
-};
-const uint32_t kSpvSkyVert[] = {
-#include <native_world/sky.vert.inc>
-};
-const uint32_t kSpvSkySpriteVert[] = {
-#include <native_world/sky_sprite.vert.inc>
-};
-const uint32_t kSpvSkyFrag[] = {
-#include <native_world/sky.frag.inc>
-};
-const uint32_t kSpvEffectVert[] = {
-#include <native_world/effect.vert.inc>
-};
-const uint32_t kSpvEffectFrag[] = {
-#include <native_world/effect.frag.inc>
-};
-const uint32_t kSpvSurfaceVert[] = {
-#include <native_world/surface.vert.inc>
-};
-const uint32_t kSpvSurfaceFrag[] = {
-#include <native_world/surface.frag.inc>
-};
-const uint32_t kSpvUiVert[] = {
-#include <native_world/ui.vert.inc>
-};
-const uint32_t kSpvUiFrag[] = {
-#include <native_world/ui.frag.inc>
-};
-const uint32_t kSpvSkySpriteFrag[] = {
-#include <native_world/sky_sprite.frag.inc>
-};
-const uint32_t kSpvLitWorldVert[] = {
-#include <native_world/lit_world.vert.inc>
-};
-const uint32_t kSpvLitTerrainVert[] = {
-#include <native_world/lit_terrain.vert.inc>
-};
-const uint32_t kSpvLitStandInVert[] = {
-#include <native_world/lit_stand_in.vert.inc>
-};
-const uint32_t kSpvLitWorldFrag[] = {
-#include <native_world/lit_world.frag.inc>
-};
-const uint32_t kSpvLitWorldCutoutFrag[] = {
-#include <native_world/lit_cutout.frag.inc>
-};
-const uint32_t kSpvLitWorldFringeFrag[] = {
-#include <native_world/lit_fringe.frag.inc>
-};
-const uint32_t kSpvLitObjectVert[] = {
-#include <native_world/lit_object.vert.inc>
-};
-const uint32_t kSpvLitObjectFrag[] = {
-#include <native_world/lit_object.frag.inc>
-};
-const uint32_t kSpvLitObjectCutoutFrag[] = {
-#include <native_world/lit_object_cutout.frag.inc>
-};
-const uint32_t kSpvLitObjectFringeFrag[] = {
-#include <native_world/lit_object_fringe.frag.inc>
-};
-const uint32_t kSpvCastTerrainVert[] = {
-#include <native_world/cast_terrain.vert.inc>
-};
-const uint32_t kSpvCastFrag[] = {
-#include <native_world/cast.frag.inc>
-};
-const uint32_t kSpvCastCutoutFrag[] = {
-#include <native_world/cast_cutout.frag.inc>
-};
-const uint32_t kSpvCutWorldVert[] = {
-#include <native_world/cut_world.vert.inc>
-};
-const uint32_t kSpvCutTerrainVert[] = {
-#include <native_world/cut_terrain.vert.inc>
-};
-const uint32_t kSpvCutStandInVert[] = {
-#include <native_world/cut_stand_in.vert.inc>
-};
-const uint32_t kSpvCutObjectVert[] = {
-#include <native_world/cut_object.vert.inc>
-};
-#endif
+#if defined(__WIIU__)
 constexpr gpu::ShaderId kObjectVert = 1 + kWorldShaders;
 constexpr gpu::ShaderId kShadowFirst = kObjectVert + 1;
 constexpr gpu::ShaderId kSkyFirst = kShadowFirst + kShadowShaders;
@@ -200,6 +92,11 @@ constexpr gpu::ShaderId kUiFirst = kSurfaceFirst + kSurfaceShaders;
 constexpr gpu::ShaderId kLitFirst = kUiFirst + kUiShaders;
 constexpr gpu::ShaderId kCastFirst = kLitFirst + kLitShaders;
 constexpr gpu::ShaderId kCutFirst = kCastFirst + kCastShaders;
+#else  // (all of them the engine's: rac/scene/shaders.h)
+constexpr SceneShaders kIds = scene_shader_ids(1);
+constexpr gpu::ShaderId kObjectVert = kIds.object, kShadowFirst = kIds.shadow, kSkyFirst = kIds.sky, kEffectFirst = kIds.effect, kSurfaceFirst = kIds.surface;
+constexpr gpu::ShaderId kUiFirst = kIds.ui, kLitFirst = kIds.lit, kCastFirst = kIds.cast, kCutFirst = kIds.cut;
+#endif
 #if defined(__WIIU__)
 constexpr gpu::ShaderId kStillVert = kCutFirst + kCutShaders;  // (world.vert, STILL: rac/scene/world_still.h)
 #endif
@@ -263,7 +160,9 @@ uint32_t levels_of(const mrpw::TexturePrim& p) {
 
 // (an alpha of 0x78 at full vertex opacity is over the alpha test's 0x60 whatever the sampling mixes)
 bool opaque(const mrp::Texture& t) {
-    return std::all_of(t.mips[0].begin(), t.mips[0].end(), [&](uint8_t c) { return pal_word(t.palette[csm1(c)]) >> 24 >= 0x78; });
+    bool over[256];
+    for (uint32_t c = 0; c < 256; ++c) over[c] = pal_word(t.palette[csm1(c)]) >> 24 >= 0x78;
+    return std::all_of(t.mips[0].begin(), t.mips[0].end(), [&](uint8_t c) { return over[c]; });
 }
 bool whole(const mrp::Texture& t) { return t.width != 0 && t.height != 0 && !t.mips.empty() && t.mips[0].size() >= static_cast<size_t>(t.width) * t.height; }
 
@@ -281,6 +180,12 @@ struct Builder {
     std::vector<Range> ranges;
     std::vector<Mesh> meshes;
     std::map<std::tuple<int, int, bool>, std::vector<uint32_t>> part;  // a mesh part's triangles by array, clamp, opaque
+    bool made = false;           // the meshes are made already (the Wii U's Ahead), all but the far shrubs' pictures:
+    std::vector<Mesh> of_tie, of_shrub, of_chunk;  // by class; the terrain's by its index in the game's table
+
+    Mesh tie_mesh(const mrpw::World& w, size_t i) { return made ? (i < of_tie.size() ? of_tie[i] : Mesh{}) : i < w.ties.size() ? tie(w.ties[i]) : Mesh{}; }
+    Mesh shrub_mesh(const mrpw::World& w, size_t i) { return made ? (i < of_shrub.size() ? of_shrub[i] : Mesh{}) : i < w.shrubs.size() ? shrub(w.shrubs[i]) : Mesh{}; }
+    Mesh chunk_mesh(const mrpw::TfragEntry* e, size_t i) { return e == nullptr ? Mesh{} : made ? (i < of_chunk.size() ? of_chunk[i] : Mesh{}) : chunk(*e); }
 
     const std::vector<mrp::Texture>& table(const std::vector<mrp::Texture> (&all)[3], int kind) const { return kind < 3 ? all[kind] : pictures; }
     void note_levels(int kind, const std::vector<mrpw::TexturePrim>& prims) {
@@ -298,20 +203,27 @@ struct Builder {
         for (const auto& c : w.ties) note_levels(1, {c.textures.begin(), c.textures.end()});
         for (const auto& c : w.shrubs)
             for (const auto& q : c.packets) note_levels(2, q.textures);
-        std::map<std::pair<uint32_t, uint32_t>, int> by_size;
-        for (int k = 0; k < 4; ++k) {
-            const std::vector<mrp::Texture>& from = table(all, k);
-            tex[k].assign(from.size(), Tex{});
-            for (size_t i = 0; i < from.size(); ++i) {
-                const mrp::Texture& t = from[i];
-                if (!whole(t)) continue;
-                const auto [it, fresh] = by_size.insert({{t.width, t.height}, static_cast<int>(arrays.size())});
-                if (fresh) arrays.push_back({t.width, t.height, {}, {}, nullptr});
-                TexArray& a = arrays[static_cast<size_t>(it->second)];
-                tex[k][i] = {it->second, static_cast<uint32_t>(a.textures.size()), opaque(t)};
-                a.textures.push_back({k, i});
-            }
+        Sizes by_size;
+        for (int k = 0; k < 4; ++k) find_table(k, table(all, k), by_size);
+    }
+    using Sizes = std::map<std::pair<uint32_t, uint32_t>, int>;  // each size's array
+    void find_table(int k, const std::vector<mrp::Texture>& from, Sizes& by_size) {
+        tex[k].assign(from.size(), Tex{});
+        for (size_t i = 0; i < from.size(); ++i) {
+            const mrp::Texture& t = from[i];
+            if (!whole(t)) continue;
+            const auto [it, fresh] = by_size.insert({{t.width, t.height}, static_cast<int>(arrays.size())});
+            if (fresh) arrays.push_back({t.width, t.height, {}, {}, nullptr});
+            TexArray& a = arrays[static_cast<size_t>(it->second)];
+            tex[k][i] = {it->second, static_cast<uint32_t>(a.textures.size()), opaque(t)};
+            a.textures.push_back({k, i});
         }
+    }
+    // the pictures' alone, in arrays of their own: the others' are made
+    void find_pictures() {
+        levels[3].assign(pictures.size(), kMips), most[3].assign(pictures.size(), 0);
+        Sizes by_size;
+        find_table(3, pictures, by_size);
     }
     Tex texture(int kind, int32_t index) const {
         return index >= 0 && static_cast<size_t>(index) < tex[kind].size() ? tex[kind][static_cast<size_t>(index)] : Tex{};
@@ -684,8 +596,9 @@ uint32_t mips_of(uint32_t w, uint32_t h) {
     while (mips < kMips && (w >> mips) != 0 && (h >> mips) != 0) ++mips;
     return mips;
 }
-void read_texels(Capture& c, const std::vector<mrp::Texture> (&all)[3]) {
-    for (const TexArray& a : c.mesh.arrays) {
+void read_texels(Capture& c, const std::vector<mrp::Texture> (&all)[3]) {  // (of the arrays that have none yet)
+    for (size_t n = c.texels.size(); n < c.mesh.arrays.size(); ++n) {
+        const TexArray& a = c.mesh.arrays[n];
         c.mips.push_back(mips_of(a.w, a.h));
         std::vector<uint32_t>& out = c.texels.emplace_back();
         for (const auto& [kind, index] : a.textures) {
@@ -778,7 +691,7 @@ void read_ties(Capture& c, const mrpw::World& w) {
         k.instance_count = rh(rec + 0x26);
         k.max_distance = rf(OV(0x00160fe0u));
         k.mesh = static_cast<uint32_t>(c.mesh.meshes.size());
-        c.mesh.meshes.push_back(i < w.ties.size() ? c.mesh.tie(w.ties[i]) : Mesh{});
+        c.mesh.meshes.push_back(c.mesh.tie_mesh(w, i));
         for (uint32_t j = 0; j < 3; ++j) k.lod[j] = rf(rec + 0x10 + 4 * j);
         for (uint32_t j = 0; j < 8; ++j) k.box.corner[j] = {rf(rec + 0xa0 + 16 * j) * kUnit, rf(rec + 0xa4 + 16 * j) * kUnit, rf(rec + 0xa8 + 16 * j) * kUnit};
         uint32_t at = ru(rec + 0x28);
@@ -814,7 +727,7 @@ void read_shrubs(Capture& c, const mrpw::World& w) {
         k.max_distance = rf(OV(0x001604a4u));
         k.has_far = ru(rec + 0x1c) != 0;
         k.mesh = static_cast<uint32_t>(c.mesh.meshes.size());
-        c.mesh.meshes.push_back(i < w.shrubs.size() ? c.mesh.shrub(w.shrubs[i]) : Mesh{});
+        c.mesh.meshes.push_back(c.mesh.shrub_mesh(w, i));
         const uint32_t far = ru(rec + 0x1c);
         const float wide = rf(far + 4), high = rf(far + 8), up = rf(far + 12);
         if (k.has_far && i < c.picture.size() && high != 0.0f)
@@ -864,7 +777,7 @@ void read_terrain(Capture& c, const mrpw::World& w) {
         uint32_t colours = 0;
         if (entry[i] != nullptr)
             for (const auto& l : entry[i]->lods) colours = std::max(colours, static_cast<uint32_t>(l.colour_count));
-        c.mesh.meshes.push_back(entry[i] != nullptr ? c.mesh.chunk(*entry[i]) : Mesh{});
+        c.mesh.meshes.push_back(c.mesh.chunk_mesh(entry[i], i));
         in.colours = add_colours(c, data + rh(at + 0x1e), colours);
         c.instances.push_back(in);
         c.placements.push_back({});
@@ -917,11 +830,12 @@ bool is_active() { return true; }
 }  // namespace wiiu_vk
 // (the Wii U) the GX2 device with the world's renderer alone: its shaders the .gsh files of tools/gx2/gx2_shaders.py (rac-engine),
 // beside the game's (shaders/ on the card; RAC1_NATIVE_GX2_SHADERS names another folder). The rest is the game's to draw
+bool g_gpu_still = false;  // the device has the shader of what morphs nowhere (RAC1_NATIVE_GX2_STILL=0: everything drawn from the whole vertices)
 bool start_gpu() {
-    static bool still = false;  // the device has the shader of what morphs nowhere (RAC1_NATIVE_GX2_STILL=0: everything drawn from the whole vertices)
+    bool& still = g_gpu_still;
     const auto renderer = [] {
         g_gpu.renderer = std::make_unique<WorldRenderer>(*g_gpu.device, 1, kSlots);
-        if (still) g_gpu.renderer->set_still(kStillVert);
+        if (g_gpu_still) g_gpu.renderer->set_still(kStillVert);
     };
     if (g_gpu.renderer != nullptr) return true;
     if (g_gpu.failed) return false;
@@ -989,48 +903,10 @@ bool start_gpu() {
 bool start_gpu() {
     if (g_gpu.renderer != nullptr) return true;
     if (g_gpu.failed) return false;
-    const gpu::ShaderBlob blobs[] = {
-        {1 + kWorldVert, gpu::ShaderStage::Vertex, kSpvWorldVert, sizeof kSpvWorldVert},
-        {1 + kWorldFrag, gpu::ShaderStage::Fragment, kSpvWorldFrag, sizeof kSpvWorldFrag},
-        {1 + kWorldCutoutFrag, gpu::ShaderStage::Fragment, kSpvCutoutFrag, sizeof kSpvCutoutFrag},
-        {1 + kWorldFringeFrag, gpu::ShaderStage::Fragment, kSpvFringeFrag, sizeof kSpvFringeFrag},
-        {1 + kTerrainVert, gpu::ShaderStage::Vertex, kSpvTerrainVert, sizeof kSpvTerrainVert},
-        {1 + kStandInVert, gpu::ShaderStage::Vertex, kSpvStandInVert, sizeof kSpvStandInVert},
-        {kObjectVert, gpu::ShaderStage::Vertex, kSpvObjectVert, sizeof kSpvObjectVert},
-        {kShadowFirst + kShadowVert, gpu::ShaderStage::Vertex, kSpvShadowVert, sizeof kSpvShadowVert},
-        {kShadowFirst + kShadowCoverVert, gpu::ShaderStage::Vertex, kSpvShadowCoverVert, sizeof kSpvShadowCoverVert},
-        {kShadowFirst + kShadowFrag, gpu::ShaderStage::Fragment, kSpvShadowFrag, sizeof kSpvShadowFrag},
-        {kSkyFirst + kSkyVert, gpu::ShaderStage::Vertex, kSpvSkyVert, sizeof kSpvSkyVert},
-        {kSkyFirst + kSkySpriteVert, gpu::ShaderStage::Vertex, kSpvSkySpriteVert, sizeof kSpvSkySpriteVert},
-        {kSkyFirst + kSkyFrag, gpu::ShaderStage::Fragment, kSpvSkyFrag, sizeof kSpvSkyFrag},
-        {kSkyFirst + kSkySpriteFrag, gpu::ShaderStage::Fragment, kSpvSkySpriteFrag, sizeof kSpvSkySpriteFrag},
-        {kEffectFirst + kEffectVert, gpu::ShaderStage::Vertex, kSpvEffectVert, sizeof kSpvEffectVert},
-        {kEffectFirst + kEffectFrag, gpu::ShaderStage::Fragment, kSpvEffectFrag, sizeof kSpvEffectFrag},
-        {kSurfaceFirst + kSurfaceVert, gpu::ShaderStage::Vertex, kSpvSurfaceVert, sizeof kSpvSurfaceVert},
-        {kSurfaceFirst + kSurfaceFrag, gpu::ShaderStage::Fragment, kSpvSurfaceFrag, sizeof kSpvSurfaceFrag},
-        {kUiFirst + kUiVert, gpu::ShaderStage::Vertex, kSpvUiVert, sizeof kSpvUiVert},
-        {kUiFirst + kUiFrag, gpu::ShaderStage::Fragment, kSpvUiFrag, sizeof kSpvUiFrag},
-        {kLitFirst + kLitWorldVert, gpu::ShaderStage::Vertex, kSpvLitWorldVert, sizeof kSpvLitWorldVert},
-        {kLitFirst + kLitTerrainVert, gpu::ShaderStage::Vertex, kSpvLitTerrainVert, sizeof kSpvLitTerrainVert},
-        {kLitFirst + kLitStandInVert, gpu::ShaderStage::Vertex, kSpvLitStandInVert, sizeof kSpvLitStandInVert},
-        {kLitFirst + kLitWorldFrag, gpu::ShaderStage::Fragment, kSpvLitWorldFrag, sizeof kSpvLitWorldFrag},
-        {kLitFirst + kLitWorldCutoutFrag, gpu::ShaderStage::Fragment, kSpvLitWorldCutoutFrag, sizeof kSpvLitWorldCutoutFrag},
-        {kLitFirst + kLitWorldFringeFrag, gpu::ShaderStage::Fragment, kSpvLitWorldFringeFrag, sizeof kSpvLitWorldFringeFrag},
-        {kLitFirst + kLitObjectVert, gpu::ShaderStage::Vertex, kSpvLitObjectVert, sizeof kSpvLitObjectVert},
-        {kLitFirst + kLitObjectFrag, gpu::ShaderStage::Fragment, kSpvLitObjectFrag, sizeof kSpvLitObjectFrag},
-        {kLitFirst + kLitObjectCutoutFrag, gpu::ShaderStage::Fragment, kSpvLitObjectCutoutFrag, sizeof kSpvLitObjectCutoutFrag},
-        {kLitFirst + kLitObjectFringeFrag, gpu::ShaderStage::Fragment, kSpvLitObjectFringeFrag, sizeof kSpvLitObjectFringeFrag},
-        {kCutFirst + kCutWorldVert, gpu::ShaderStage::Vertex, kSpvCutWorldVert, sizeof kSpvCutWorldVert},
-        {kCutFirst + kCutTerrainVert, gpu::ShaderStage::Vertex, kSpvCutTerrainVert, sizeof kSpvCutTerrainVert},
-        {kCutFirst + kCutStandInVert, gpu::ShaderStage::Vertex, kSpvCutStandInVert, sizeof kSpvCutStandInVert},
-        {kCutFirst + kCutObjectVert, gpu::ShaderStage::Vertex, kSpvCutObjectVert, sizeof kSpvCutObjectVert},
-        {kCastFirst + kCastTerrainVert, gpu::ShaderStage::Vertex, kSpvCastTerrainVert, sizeof kSpvCastTerrainVert},
-        {kCastFirst + kCastFrag, gpu::ShaderStage::Fragment, kSpvCastFrag, sizeof kSpvCastFrag},
-        {kCastFirst + kCastCutoutFrag, gpu::ShaderStage::Fragment, kSpvCastCutoutFrag, sizeof kSpvCastCutoutFrag},
-    };
+    const std::vector<gpu::ShaderBlob> blobs = scene_shaders(kIds.world);
     gpu::ShaderTable table;
-    table.blobs = blobs;
-    table.count = std::size(blobs);
+    table.blobs = blobs.data();
+    table.count = static_cast<uint32_t>(blobs.size());
     std::string error = "no device";
     static std::mutex queue;  // (the device wants one; the window's renderer submits from this same thread)
     g_gpu.device = evk::create_gpu_device(evk::gpu_context_from_rac_vk(&queue));
@@ -1896,11 +1772,19 @@ namespace {
 void read_frame(Capture& c) {
     c.zones.assign(256, 0);
     for (uint32_t i = 0; i < 128; ++i) c.zones[i] = static_cast<uint8_t>(rb(OV(0x00173d00u) + i));
+#if defined(__WIIU__)  // (the drawing's own: in a game of several players the memory's are put back after it, drawn_view.h)
+    const bool drawn = drawn_view_used();
+    if (drawn && g_drawn_view.zones_on) std::memcpy(c.zones.data(), g_drawn_view.zones, sizeof g_drawn_view.zones);
+#endif
     c.zones[255] = 0xff;
     const uint32_t w = OV(0x001c3ff0u);  // (mrp_world_static.cpp instance_rows; its table is a sine turned over)
     c.wind = {static_cast<float>(ru(OV(0x0015f3f8u)) & 511), rf(w), rf(w + 16), rf(w + 8), rf(w + 12), -rf(w + 4), rf(w + 28), std::sqrt(std::max(0.0f, rf(w + 20)))};
     c.near_z = rf(OV(0x0016cae0u)) * kUnit;
     for (uint32_t i = 0; i < 4; ++i) c.fog[i] = rf(OV(0x0016cc60u) + 4 * i) / 255.0f;
+#if defined(__WIIU__)
+    if (drawn && g_drawn_view.fog_on)
+        for (uint32_t i = 0; i < 4; ++i) c.fog[i] = std::bit_cast<float>(g_drawn_view.fog[i]) / 255.0f;
+#endif
 }
 
 // `n` bytes of the game's memory at `a`; null: not all of them in it
@@ -2314,11 +2198,17 @@ void capture(const mrpw::World& world, const std::vector<mrp::Texture> (&texture
     c.frame = g_frame;
     c.level = level;
     g_outside = 0;
+#if defined(__WIIU__)
+    const bool made = ahead_begin(c, world, textures);
+#else
+    constexpr bool made = false;
+#endif
     read_pictures(c);
 #if defined(__WIIU__)  // (RAC1_NATIVE_GX2_FAR=0: without the far shrubs' pictures, which the port's own drawing has not)
     if (const char* e = std::getenv("RAC1_NATIVE_GX2_FAR"); e != nullptr && std::atoi(e) == 0) std::fill(c.picture.begin(), c.picture.end(), -1);
 #endif
-    c.mesh.find_textures(textures, world);
+    if (made) c.mesh.find_pictures();
+    else c.mesh.find_textures(textures, world);
     read_texels(c, textures);
     read_ties(c, world);
     if (g_outside == 0) read_shrubs(c, world);

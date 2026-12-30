@@ -8,7 +8,11 @@
 namespace rac1 {
 
 namespace {
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+constexpr PlayerHero P{};
+#else
 constexpr uint32_t P = g::PLAYER;
+#endif
 }  // namespace
 
 // Enter the special movement mode `mode` (Veldin's 0x210a08), without the mode 2 setup (+0x1630 = 200):

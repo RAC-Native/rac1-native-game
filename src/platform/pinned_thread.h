@@ -75,7 +75,9 @@ private:
         std::function<void()> fn;
     };
     static int entry(int, const char** argv) {
-        reinterpret_cast<State*>(argv)->fn();
+        State* const st = reinterpret_cast<State*>(argv);
+        st->fn();
+        st->fn = nullptr;  // (what it held let go as it ends, not when it is joined: the world prefetch's level, kept until the next one)
         return 0;
     }
     void free_state() {

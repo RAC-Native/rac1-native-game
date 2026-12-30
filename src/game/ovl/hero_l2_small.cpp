@@ -13,7 +13,11 @@
 namespace rac1 {
 
 namespace {
+#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+constexpr PlayerHero P{};
+#else
 constexpr uint32_t P = g::PLAYER;
+#endif
 
 // the hero's feet within 1 of the height h (0.25 above them) and below it, coming down
 // orig: (helper) the hazard tests of hero_surface_update (L2 blocks 0x21b864 / 0x21b8fc / 0x21b9cc)

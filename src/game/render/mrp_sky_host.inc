@@ -45,6 +45,7 @@ struct HostOp {
 };
 struct HostOps {
     bool fresh = false;
+    bool taken = false;  // (the last picture's: made again for the next one of the same step, sky_host_again)
     int level = -1;
     uint32_t asset = 0;
     std::vector<HostOp> ops;
@@ -316,6 +317,7 @@ bool ops_run(HostOps& o, bool st) {
     const uint32_t asset = lwu(OV(0x0016051cu));
     if (asset == 0 || asset == g_model_bad || ee_ram_ptr_read(asset) == nullptr) return false;
     o.ops.clear();
+    o.taken = false;
     o.level = level;
     o.asset = asset;
     if (st) {  // 0x28b680 (but its chain tag)
@@ -711,7 +713,8 @@ bool sky_host_frame() {
 
 // orig: (host) see mrp_world_wiiu.inc
 bool sky_host_pending() { return g_ops.fresh; }
-void sky_host_forget() { g_ops.fresh = false; }
+void sky_host_forget() { g_ops.fresh = g_ops.taken = false; }
+void sky_host_again() { g_ops.fresh = g_ops.fresh || g_ops.taken; }
 
 // orig: (host) see mrp_world_wiiu.inc
 const SkyHostModel* sky_host_model() { return g_model_ok ? &g_model : nullptr; }
@@ -739,6 +742,7 @@ bool sky_host_stream(SkyStream& s, float widen) {
     s.stars_tag = ~0u;
     if (!g_ops.fresh) return false;
     g_ops.fresh = false;
+    g_ops.taken = true;
     const uint32_t asset = lwu(OV(0x0016051cu));
     if (asset != g_ops.asset || lw(0x0015ed84u) != g_ops.level) return false;
     if (!g_model_ok || g_model.level != g_ops.level || g_model.asset != asset) {

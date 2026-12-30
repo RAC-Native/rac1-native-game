@@ -1,4 +1,5 @@
 // Ported overlay code 0x00260000..0x002affff.
+#include <rac/math/motion.h>
 #include <game/ovl/moby_fields.h>
 #include <game/enhance/session_fix.h>
 #include <game/ovl/frame_stages.h>
@@ -15,13 +16,19 @@
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/ovl/ovl_common.h>
+#include <game/ovl/player_parts.h>
+#include <game/ovl/shared_mobys.h>
 #include <game/sound/sound_slots.h>
 #include <game/camera/cameras.h>
 #if defined(__WIIU__)
+#include <game/ovl/particle_marks.h>
 #include <game/render/mrp_chain.h>
 #endif
 
 namespace rac1 {
+#if defined(__WIIU__)
+ParticleMarks g_particle_marks;
+#endif
 
 // orig: 0x002603d0 — third word of the moby's pvars (flag 0x20 at +0x34).
 uint32_t moby_pvar_word2(uint32_t moby) {
@@ -66,6 +73,7 @@ void music_pause_timer(int32_t t) {
 // orig: 0x00266e80 — sample of a 30-entry float ring in the pad block,
 // `back` frames ago (clamped to the number of valid samples at pad+0x190).
 float pad_stick_history(int32_t back) {
+    player_parts_need(kPartPad);
     int32_t n = lw(g::PAD + 0x190);
     if (!(n < back)) n = back;
     const int32_t idx = (static_cast<int32_t>(lh(g::PAD + 0x18e)) - n + 0x1e) % 0x1e;
@@ -101,7 +109,7 @@ void sub_002a07f8() {
     const uint32_t b = lwu(OV(0x00173e08));
     const uint32_t v = a + lwu(OV(0x001611cc)) - lwu(OV(0x0015f578));
 #if defined(__WIIU__)
-    mrp_chain_buffer_taken(a);  // (as sub_002a0858's: a fade or a level's load takes the first buffer again in the middle of an update)
+    mrp_chain_let_go();  // (as sub_002a0858's: a fade or a level's load takes the first buffer again in the middle of an update)
 #endif
     sw(OV(0x001611b8), a);
     sw(OV(0x001611bc), b);
@@ -141,9 +149,7 @@ void sub_002a0858() {
 
 // orig: 0x00262c50 — d = r * (cos a cos b, sin a cos b, sin b); d.w untouched.
 void vec_from_spherical_v(Vec4& d, float r, float a, float b) {
-    d.x = (cos_vu(a) * r) * cos_vu(b);
-    d.y = (sin_vu(a) * r) * cos_vu(b);
-    d.z = sin_vu(b) * r;
+    math::Motion<1>::vec_from_spherical(as_math(d), r, a, b);
 }
 // orig: 0x00262c50 (EE-address form)
 void vec_from_spherical(uint32_t dst, float r, float a, float b) { vec_from_spherical_v(V(dst), r, a, b); }
@@ -285,6 +291,7 @@ uint32_t spawn_projectile_100(uint32_t owner, uint32_t pos, uint32_t target, flo
 // orig: 0x00266d60 — most recent of the last `back` frames (ring at pad+0x1e0) where a button
 // in `mask` was held: returns those bits and stores how many frames ago in *ago.
 uint32_t pad_button_history(uint32_t mask, int32_t back, int32_t* ago) {
+    player_parts_need(kPartPad);
     int32_t n = lw(g::PAD + 0x190);
     if (!(n < back)) n = back;
     const int32_t end = n + 1;
@@ -367,7 +374,13 @@ void sub_002a0ba8(uint32_t reg, uint64_t d) {
 // 64-byte particles: index *(0x160170) (bitmap 0x1b1880), advance the next-free index,
 // update the high-water mark *(0x160174) and the count *(0x160178), clear the first 32 bytes
 // and store `kind` in byte 0. Returns the particle (base *(0x16016c)) or 0 when full.
+#if defined(__WIIU__)
+uint32_t g_particle_turns = 0;  // (host: particles_draw.h)
+#endif
 uint32_t alloc_particle(uint32_t kind) {
+#if defined(__WIIU__)
+    ++g_particle_turns;
+#endif
     const uint32_t NEXT = OV(0x00160170), HIGH = OV(0x00160174), COUNT = OV(0x00160178), BASE = OV(0x0016016c);
     constexpr OvConst<0x001b1880u> BITS{};
     int32_t t8 = lw(NEXT);
@@ -401,6 +414,9 @@ uint32_t alloc_particle(uint32_t kind) {
     sw(HIGH, static_cast<uint32_t>(hi > idx ? hi : idx));
     sw(COUNT, lwu(COUNT) + 1u);
     const uint32_t p = (static_cast<uint32_t>(idx) << 6) + lwu(BASE);
+#if defined(__WIIU__)
+    if (__builtin_expect(g_particle_marks.end != 0, false)) g_particle_marks.about(p, lbu(p + 1));
+#endif
     for (uint32_t i = 0; i < 0x20; i += 8) sd(p + i, 0);
     sb(p, kind);
     return p;
@@ -411,10 +427,16 @@ uint32_t alloc_particle(uint32_t kind) {
 // the next-free index *(0x160170) at most p's; p's byte 1 marks it free (0x80).
 // orig: 0x00267a08
 void free_particle(uint32_t p) {
+#if defined(__WIIU__)
+    ++g_particle_turns;
+#endif
     const uint32_t NEXT = OV(0x00160170), HIGH = OV(0x00160174), COUNT = OV(0x00160178), BASE = OV(0x0016016c);
     constexpr OvConst<0x001b1880u> BITS{};
     const int32_t idx = static_cast<int32_t>((p - lwu(BASE)) >> 6);
     const uint32_t mask = 0xffu ^ (1u << (idx & 7));
+#if defined(__WIIU__)
+    if (__builtin_expect(g_particle_marks.end != 0, false)) g_particle_marks.about(p, lbu(p + 1));
+#endif
     sw(COUNT, lwu(COUNT) - 1u);
     if ((lbu(p + 1) & 0x40u) != 0) sb(BITS + 0x100 + (static_cast<uint32_t>(idx) >> 3), lbu(BITS + 0x100 + (static_cast<uint32_t>(idx) >> 3)) & mask);
     sb(BITS + (static_cast<uint32_t>(idx) >> 3), lbu(BITS + (static_cast<uint32_t>(idx) >> 3)) & mask);
@@ -1292,14 +1314,7 @@ void place_moby_5f3(uint32_t unused, uint32_t pos) { place_moby_5f3_v(unused, V(
 // orig: 0x00262840 — if obj's spawn list is live (+0x13c), retire its +0x138 child mobies
 // (+0x120[i]) and mark the list dead.
 void retire_children(uint32_t obj) {
-    if (lw(obj + 0x13c) == 0) return;
-    for (int32_t i = 0; i < static_cast<int32_t>(lw(obj + 0x138)); ++i) {
-        const uint32_t slot = obj + 0x120 + 4 * static_cast<uint32_t>(i);
-        if (lw(slot) == 0) continue;
-        moby_retire(lw(slot));
-        sw(slot, 0);
-    }
-    sw(obj + 0x13c, 0);
+    SharedMobys::retire_children(obj, moby_retire);
 }
 
 namespace {

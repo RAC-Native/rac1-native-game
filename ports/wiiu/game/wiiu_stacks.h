@@ -13,3 +13,5 @@ void wiiu_stack_watch(const char* name, void* low, std::uint32_t bytes) __attrib
 void wiiu_stack_unwatch(const void* low) __attribute__((weak));
 // The deepest each of them has been, on the log
 void wiiu_stacks_log();
+// The game's own frames' stack (the coroutine's) looked at: a line on the log once when they went past its end
+void wiiu_game_stack_check();
