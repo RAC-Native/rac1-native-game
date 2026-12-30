@@ -7724,7 +7724,6 @@ int main(int argc, char** argv) {
                     if (v == 1 && kind == 1) continue;  // (drawn)
                     g_split_menu_view = v;
                     if (kind == 2) {
-                        const auto t0 = std::chrono::steady_clock::now();
                         render_view_projection_undo();
                         mrp_shadows_begin_frame(g_split_shadows_on);
                         mrp_scene_begin_frame();

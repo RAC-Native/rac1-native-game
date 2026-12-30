@@ -4915,12 +4915,13 @@ void sound_queries_hook(bool begin) {
 // stop is the session's), with this machine's own player marked: what it hears (snd_own_next) is from its own camera
 int sound_listeners_hook(SoundListener* out, int max) {
     const bool net = g.net_me != 0;
-    if (g.on != 1 || lw(OV(0x0015f5c4)) != 0) return 0;
-#if !defined(__WIIU__)
-    if (!net && players_local_count() < 2) return 0;
-#endif
+#if defined(__WIIU__)
     // On Wii U all local heroes listen even on one TV view. Each listener
     // consumes random numbers and runs collision queries in sound_frame.
+    if (g.on != 1 || lw(OV(0x0015f5c4)) != 0) return 0;
+#else
+    if (g.on != 1 || lw(OV(0x0015f5c4)) != 0 || (!net && players_local_count() < 2)) return 0;
+#endif
     static const size_t view = range_of(kCamView);
     int n = 0;
     out[n] = SoundListener{};
