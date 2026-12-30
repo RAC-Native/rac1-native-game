@@ -33,6 +33,7 @@
 #include <rac/moby/set_anim.h>
 #include <rac/moby/anim_record.h>
 #include <rac/moby/colour.h>
+#include <rac/moby/properties.h>
 #include <rac/moby/palette.h>
 #include <bit>
 #include <runtime/kernel/bootstrap.h>
@@ -140,7 +141,10 @@ uint32_t moby_pvar_word0(uint32_t moby) {
 }
 
 // orig: 0x0025d1b8
-void moby_copy_hero_color(uint32_t moby) { sd(moby + 0x38, ld(hero_view().moby + 0x38)); }
+void moby_copy_hero_color(uint32_t address) {
+    using Object = moby::Moby<MobyLayout>;
+    moby::moby_copy_hero_color(Object(address), Object(hero_view().moby));
+}
 
 // orig: 0x0025e3b8 — moby pointer inside [*(gp-0x6c28), *(gp-0x6c20)] and class 500..540.
 int32_t moby_in_range_class_500(uint32_t moby) {

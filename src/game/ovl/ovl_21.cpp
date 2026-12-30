@@ -13,12 +13,14 @@
 #include <game/ovl/ovl_common.h>
 #include <game/camera/cameras.h>
 
+#include <rac/moby/layout.h>
+#include <rac/moby/properties.h>
+
 namespace rac1 {
 
 // orig: 0x00211360
-int32_t moby_is_class_0x47(uint32_t moby) {
-    if (moby == 0) return 0;
-    return lh(moby + 0xa6) == 0x47 ? 1 : 0;
+int32_t moby_is_class_0x47(uint32_t address) {
+    return moby::moby_is_class_0x47(moby::Moby<moby::Rac1>(address));
 }
 
 // orig: 0x00211870 — true when v lies in (limit - window, limit) with
