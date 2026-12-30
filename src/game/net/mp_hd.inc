@@ -536,21 +536,13 @@ void HdMenu::pad(int &buttons, int press) {
             }
             if (press & Back) buttons = Back;
             if (dy || dx) {
-#if defined(__WIIU__)
-                focus = 0;  // (no Local on the console: Online, then Settings)
-#else
                 focus = dy + dx > 0 ? 0 : 1;
-#endif
                 if (focus != row) buttons = focus > row ? Down : Up;
             }
             if (press & Cross) prefs = true, focus = 0;
         } else if (screen == Screen::Main) {
             focus = row;
-#if defined(__WIIU__)
-            if (dy + dx != 0) focus = 2, buttons = 0;
-#else
             if ((row == 1 && dy + dx > 0) || (row == 0 && dy + dx < 0)) focus = 2, buttons = 0;
-#endif
         }
         if (screen == Screen::Main && target == 2) {
             prefs = true;
@@ -690,11 +682,7 @@ void tiles(Txt title, std::initializer_list<std::pair<Txt, Txt>> entries, int se
         if (selected == i) paint.highlight({60, y + 7, 392, 69});
         paint.hit({53, y, 406, 83}, i + 1);
         auto ink = i == selected ? Ink::kFocus : Ink::kSystem;
-#if defined(__WIIU__)
-        const int icons[][3] = {{100, 6, 0}, {102, 103, 6}, {102, 107, 0}};
-#else
         const int icons[][3] = {{100, 0, 6}, {102, 103, 6}, {102, 107, 0}};
-#endif
         paint.icon({83, y + 22, 40, 40}, icons[first][i], ink);
         paint.label({145, y + 12, 293, 33}, txt(name), ink, 1.22f, false);
         if (help != Txt::kCount) paint.text({145, y + 44, 293, 24}, txt(help));
@@ -719,8 +707,14 @@ void settings(int row) {
 void split_tiles(bool layouts, int row) {
     heading(txt(layouts ? Txt::kHdLayout : Txt::kPlayers));
     Txt names[] = {Txt::kHdSide, Txt::kHdStack, Txt::kHdGrid};
+#if defined(__WIIU__)
+    const int choices = layouts ? 2 : 1;
+    for (int i = 0; i < choices; ++i) {
+        float x = 183 + (i - 0.5f * (choices - 1)) * 153.f;
+#else
     for (int i = 0; i < 3; ++i) {
         float x = 30 + i * 153.f;
+#endif
         paint.panel({x, 116, 146, 209});
         if (row == i) paint.highlight({x + 7, 123, 132, 195});
         paint.hit({x, 116, 146, 209}, i + 1);
@@ -1224,12 +1218,8 @@ void HdMenu::draw() {
         if (prefs)
             settings(focus);
         else
-#if defined(__WIIU__)
-            tiles(Txt::kTitle, {{Txt::kHdOnline, Txt::kHdOnlineBlurb}, {Txt::kSettings, Txt::kHdPrefsBlurb}}, focus == 2 ? 1 : 0, 0);
-#else
             tiles(Txt::kTitle, {{Txt::kHdOnline, Txt::kHdOnlineBlurb}, {Txt::kHdLocal, Txt::kHdLocalBlurb}, {Txt::kSettings, Txt::kHdPrefsBlurb}},
                   focus, 0);
-#endif
         if (!prefs && server_status != Txt::kCount) paint.label({372, 30, 104, 23}, txt(server_status), Ink::kSystem, .78f);
         break;
     case Screen::Online:

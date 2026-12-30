@@ -892,7 +892,6 @@ const bool g_menu_hooks_set = [] {
         if (net_play_chat_archive_offered()) chat_archive_set(hd_archive());  // (the Lobby page: the players come in, then Start)
     };
     h.title_join = [] { g_open = true; };  // (G2: Join: this page, on the title)
-#if !defined(__WIIU__)  // (the console draws one view: no split screen, no Local in the menu)
     h.local_setup = [](int32_t players, int32_t layout) {  // (G3: Local, from the first frame in play)
         if (g_host_on_play) host_on_play(false);
         players_local_end();
@@ -900,7 +899,6 @@ const bool g_menu_hooks_set = [] {
         players_local_chosen();
         g_local_layout = layout;
     };
-#endif
     h.title_single = [] {  // (Single player: what an earlier choice left, dropped)
         if (g_host_on_play) host_on_play(false);
         g_local_players = 0;
