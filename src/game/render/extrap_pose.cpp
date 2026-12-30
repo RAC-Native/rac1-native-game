@@ -45,11 +45,13 @@ namespace {
 constexpr uint32_t limit = 16u << 20, per_pose = 64u << 10;
 struct Saved : Clock {
     float recorded = -1;
+    bool encoded = false, overrides_only = false;
+    uint32_t moby = 0;
     uint32_t start = 0, extra = 0;
     uint16_t flags = 0;
 };
-std::vector<uint8_t> bytes;
-std::vector<Saved> jobs;
+std::vector<uint8_t> bytes, history;
+std::vector<Saved> jobs, previous;
 bool readable(uint32_t a, uint32_t n) {
     return a && a < ee_ram_size() && n <= ee_ram_size() - a;
 }
@@ -60,6 +62,76 @@ template <class T> T get(uint32_t p) {
 }
 template <class T> void put(uint32_t p, T v) {
     std::memcpy(bytes.data() + p, &v, sizeof v);
+}
+
+// Channels and layers are already evaluated overrides, independent of
+// the base key clock. Advance only matching targets in consecutive jobs.
+// Rebuild parent to child in pose_joints so a turn never pulls a limb
+// away from its parent. The fourth scale/move words contain IDs or flags.
+struct Edit {
+    uint32_t at;
+    float original;
+};
+std::vector<Edit> edits;
+template <class T> T prior(uint32_t p) {
+    T v;
+    std::memcpy(&v, history.data() + p, sizeof v);
+    return v;
+}
+void change(uint32_t at, float value) {
+    const auto old = get<float>(at);
+    if (value == old || !std::isfinite(value)) return;
+    edits.push_back({at, old});
+    put(at, value);
+}
+void overrides(uint32_t job, uint32_t old, float fraction) {
+    auto weight = [&](uint32_t a, uint32_t b) {
+        const float w = get<float>(a), v = prior<float>(b);
+        if (std::abs(w - v) < .5f) change(a, std::clamp(w + fraction * (w - v), 0.f, 1.f));
+    };
+    auto joint = [&](uint32_t a, uint32_t b) {
+        if (!std::memcmp(&bytes[a], &history[b], 48)) return;
+        auto q = [](const uint8_t* p) {
+            glm::vec4 v;
+            std::memcpy(&v, p, sizeof v);
+            return v;
+        };
+        auto u = q(&bytes[a]), v = q(&history[b]);
+        if (u != v && std::abs(glm::dot(u, u) - 1) < .01f && std::abs(glm::dot(v, v) - 1) < .01f) {
+            if (glm::dot(u, v) < 0) v = -v;
+            if (glm::dot(u, v) > .92f) {
+                const auto next = glm::normalize(u + fraction * (u - v));
+                for (int k = 0; k < 4; ++k) change(a + k * 4, next[k]);
+            }
+        }
+        for (auto off : {16, 20, 24, 32, 36, 40}) {
+            const float x = get<float>(a + off), y = prior<float>(b + off);
+            const float value = x + fraction * (x - y);
+            if (off < 32 ? std::abs(x - y) < .2f && value > 0 : std::abs(x - y) < 128)
+                change(a + off, value);
+        }
+    };
+    uint32_t a = get<uint32_t>(job + 8), b = prior<uint32_t>(old + 8);
+    while (a && b) {
+        const auto n = get<uint16_t>(a + 2);
+        if (n != prior<uint16_t>(b + 2)) break;
+        weight(a + 8, b + 8);
+        auto p = get<uint32_t>(a + 16), q = prior<uint32_t>(b + 16);
+        for (unsigned j = 0; j < n; ++j, p += 48, q += 48)
+            if (get<uint32_t>(p + 44) == prior<uint32_t>(q + 44)) joint(p, q);
+        a = get<uint32_t>(a + 28);
+        b = prior<uint32_t>(b + 28);
+    }
+    a = get<uint32_t>(job + 12);
+    b = prior<uint32_t>(old + 12);
+    while (a && b) {
+        if (get<uint32_t>(a + 4) == prior<uint32_t>(b + 4) && get<uint8_t>(a + 3) == prior<uint8_t>(b + 3)) {
+            if (get<uint8_t>(a + 3)) weight(a + 12, b + 12);
+            joint(a + 16, b + 16);
+        }
+        a = get<uint32_t>(a + 8);
+        b = prior<uint32_t>(b + 8);
+    }
 }
 
 // All links are rebased, including links inside the variable-size lists.
@@ -106,8 +178,10 @@ struct Builder {
     }
 };
 
-bool capture(Saved& s, const MrpFrame& f, const MrpMoby& m) {
+bool capture(Saved& s, const MrpFrame& f, const MrpMoby& m, const char*& reason) {
+    reason = m.animated ? "invalid-job" : "rigid";
     const auto a = m.moby;
+    s.moby = a;
     if (!m.animated || m.record_first > f.records.size() || f.records.size() - m.record_first < 64 || m.record_qwords < 4 || !readable(a, 256) ||
         m.joint_count > anim::kMaxJoints || s.start > limit - 80)
         return false;
@@ -123,8 +197,13 @@ bool capture(Saved& s, const MrpFrame& f, const MrpMoby& m) {
     s.speed = s.hero ? float(hero_view().anim_speed) : lwc1(a + 0x58);
     s.rate = s.hero ? float(hero_view().anim_rate) : lwc1(a + 0x5c);
     if (const auto* actor = recorded_actor(a)) s.recorded = actor->advance;
+    s.overrides_only = !(s.rate > 0 && s.rate <= 1) || !std::isfinite(s.speed) || !s.speed;
+    if (!s.encoded && s.recorded < 0 && s.overrides_only && !get<uint32_t>(job + 8) && !get<uint32_t>(job + 12)) {
+        reason = !s.speed ? "zero-speed" : "invalid-rate";
+        return false;
+    }
+    reason = "key-mismatch";
     if (s.pos != lwc1(a + 0x54) || !(s.pos >= 0 && s.pos <= 1) ||
-        (s.recorded < 0 && (!(s.rate > 0 && s.rate <= 1) || !std::isfinite(s.speed) || !s.speed)) ||
         get<uint32_t>(job + 32) != lwu(a + 0x68) + 16 || get<uint32_t>(job + 48) != lwu(a + 0x6c) + 16)
         return false;
     if (s.hero && s.blend && hero_view().scripted_rate_row.as<int32_t>() >= 0) {
@@ -134,9 +213,11 @@ bool capture(Saved& s, const MrpFrame& f, const MrpMoby& m) {
         s.scripted = lwc1(OV(0x0017bdf0) + row * 100 + k * 4);
         if (!std::isfinite(s.scripted)) return false;
     }
+    reason = "invalid-copy";
     Builder b{job};
     if (!b.link(job + 24, count * 16) || !b.link(job + 28, count * 64) || !b.key(job + 32, count) || !b.key(job + 48, count) || !b.lists(job)) return false;
-    if (s.recorded >= 0) return true;
+    if (s.encoded || s.recorded >= 0 || s.overrides_only) return true;
+    reason = "no-neighbour";
     // At most one boundary. Longer or ambiguous advances hold.
     const auto cls = m.class_ptr;
     if (clip == 255 || !readable(cls, 0x4c + clip * 4)) return false;
@@ -174,18 +255,21 @@ static double copy_us = 0;
 static size_t peak = 0, frames = 0;
 void reset() {
     if (g_extrap_check) {
-        peak = std::max(peak, bytes.size() + jobs.size() * sizeof(Saved));
+        peak = std::max(peak, bytes.size() + history.size() + (jobs.size() + previous.size()) * sizeof(Saved));
         if (++frames % 200 == 0) std::printf("[extrap-copy] peak=%zu bytes mean=%.3f us\n", peak, copy_us / frames);
     }
+    bytes.swap(history);
+    jobs.swap(previous);
     bytes.resize(16);
     jobs.clear();
 }
-uint32_t take(const MrpFrame& f, const MrpMoby& m) {
+uint32_t take(const MrpFrame& f, const MrpMoby& m, bool encoded, const char*& reason) {
     Saved s;
+    s.encoded = encoded;
     s.start = static_cast<uint32_t>(bytes.size());
     using Timer = std::chrono::steady_clock;
     const auto start = g_extrap_check ? Timer::now() : Timer::time_point{};
-    const bool ok = capture(s, f, m);
+    const bool ok = capture(s, f, m, reason);
     if (g_extrap_check) copy_us += std::chrono::duration<double, std::micro>(Timer::now() - start).count();
     if (!ok) {
         bytes.resize(s.start);
@@ -204,23 +288,49 @@ uint32_t take(const MrpFrame& f, const MrpMoby& m) {
     jobs.push_back(s);
     return static_cast<uint32_t>(jobs.size());
 }
-const char* carry(uint32_t index, float fraction, MrpMat4* out) {
+const char* carry(uint32_t index, uint32_t last, bool stopped, float fraction, MrpMat4* out) {
     if (!index || fraction <= 0 || !ps2fpu::thread_chops()) return "held";
     const auto& s = jobs[index - 1];
-    float pos;
-    bool crossing = false;
-    if (s.recorded >= 0) {
-        if (s.recorded == 0) return "record-hold";
-        pos = s.pos + fraction * s.recorded;
-    } else if (!s.advance(fraction, pos, crossing)) return "clock-hold";
     const auto job = s.start;
-    // Only the private job header changes. Restore it for every k and for
-    // the whole-step test so the order of samples cannot affect the pose.
+    const auto* prev = last && last <= previous.size() ? &previous[last - 1] : nullptr;
+    if (prev && (s.moby != prev->moby || get<uint16_t>(job + 16) != prior<uint16_t>(prev->start + 16))) prev = nullptr;
+    stopped |= s.overrides_only;
+    float pos = s.pos;
+    bool crossing = false;
+    const auto end = bytes.size();
+    if (s.encoded) {
+        if (!prev || !prev->encoded) return "encoded-new";
+        // moby_pose_encode writes a single key. Use its previous local
+        // rotations as key two with a negative weight, on the short arc.
+        // Never extrapolate a large turn on equipping a different item.
+        const auto src = prior<uint32_t>(prev->start + 32);
+        const auto size = prior<uint16_t>(prev->start + 36) * 16u;
+        if (end + size > limit) return "encoded-limit";
+        for (unsigned j = 0; j < get<uint16_t>(job + 16); ++j) {
+            double dot = 0;
+            for (int k = 0; k < 8; k += 2)
+                dot += double(get<int16_t>(get<uint32_t>(job + 32) + j * 8 + k)) * prior<int16_t>(src + j * 8 + k);
+            if (std::abs(dot) < .92 * 32768 * 32768) return "encoded-turn";
+        }
+        bytes.insert(bytes.end(), history.begin() + src, history.begin() + src + size);
+        pos = -fraction;
+    } else if (s.recorded >= 0) {
+        if (s.recorded == 0) return "record-hold";
+        pos += fraction * s.recorded;
+    } else if (!stopped && !s.advance(fraction, pos, crossing)) return "clock-hold";
+    edits.clear();
+    if (prev && s.recorded < 0 && !s.encoded) overrides(job, prev->start, fraction);
+    if (stopped && !s.encoded && s.recorded < 0 && edits.empty()) return "stationary-clock";
+    // Each sample starts from the same private header and override lists.
     std::array<uint8_t, 64> original;
     auto* p = bytes.data() + job;
     std::memcpy(original.data(), p, 64);
     put(job + 4, pos);
-    if (crossing) {
+    if (s.encoded) {
+        put<uint16_t>(job + 18, 0);
+        put<uint32_t>(job + 48, static_cast<uint32_t>(end));
+        std::memcpy(p + 52, history.data() + prev->start + 36, 12);
+    } else if (crossing) {
         put(job + 18, s.flags);
         std::memcpy(p + (s.reverse ? 48 : 32), original.data() + (s.reverse ? 32 : 48), 16);
         std::memcpy(p + (s.reverse ? 32 : 48), bytes.data() + s.extra, 16);
@@ -230,9 +340,13 @@ const char* carry(uint32_t index, float fraction, MrpMat4* out) {
     const int n = snapshot_anim::pose_joints(job, result);
     snapshot_anim::base = nullptr;
     std::memcpy(p, original.data(), 64);
+    bytes.resize(end);
+    for (const auto& edit : edits) put(edit.at, edit.original);
     static_assert(sizeof(MrpMat4) == sizeof(math::Mat4));
     for (int j = 0; j < n; ++j)
         out[j] = std::bit_cast<MrpMat4>(result[j]);
+    if (s.encoded) return "encoded";
+    if (!edits.empty()) return "overrides";
     if (s.recorded >= 0) return "record";
     return crossing ? "boundary" : s.table ? "script" : s.blend ? "blend" : "key";
 }

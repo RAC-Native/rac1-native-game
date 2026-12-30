@@ -2106,6 +2106,7 @@ struct Frame {
     struct MobyXf {
         uint64_t clock = 0; // frames, clips and phase, including a stopped script
         uint32_t uid = 0, owner = 0, pose = 0;
+        const char* hold = "disabled";
         uint32_t clip() const { return (clock >> 24) & 255; }
         int tip = -1;
         bool known = false, pending = false, custom = false;
@@ -2711,7 +2712,7 @@ void build_frame() {
                     const auto key = lwu(m.moby + 0x68);
                     x.custom = m.animated && key == lwu(m.moby + 0x6c) &&
                                (key == OV(0x0017c480) || key == OV(0x0017c680) || key == OV(0x0017c880) || key == OV(0x0017c980));
-                    if (g_carry_pose && !x.custom) x.pose = extrap_pose::take(f, m);
+                    if (g_carry_pose) x.pose = extrap_pose::take(f, m, x.custom, x.hold);
                 }
                 x.W = glm::mat4(W);
                 x.joint_first = m.joint_first;
@@ -3926,6 +3927,38 @@ glm::mat4 joint_mat(const MrpMat4&);
 #include "extrap_check.inc"
 
 #include "extrap_attachments.inc"
+// A nearly static key can give a larger rounding change in the VU
+// operations at a partial time than over the entire step (e.g. 607).
+// For sub-milliradian changes, distribute the predicted endpoint's
+// rounding evenly. Larger turns always use the local joint solver.
+void refine_small_motion(const Frame::MobyXf& x, uint32_t previous, float fraction, MrpMat4* out) {
+    const auto* start = g_mh_cur.joints.data() + x.joint_first;
+    auto tiny = [&](const MrpMat4* pose) {
+        for (unsigned j = 0; j < x.joint_count; ++j) {
+            const auto d = joint_mat(pose[j]) - joint_mat(start[j]);
+            for (int c = 0; c < 4; ++c) {
+                const auto v = glm::vec3(d[c]);
+                if (glm::dot(v, v) > (c == 3 ? .01f : 1e-6f)) return false;
+            }
+        }
+        return true;
+    };
+    if (!tiny(out)) return;
+    static thread_local std::vector<MrpMat4> target;
+    target.assign(start, start + x.joint_count);
+    extrap_pose::carry(x.pose, previous, false, 1, target.data());
+    if (!tiny(target.data())) return;
+    for (unsigned j = 0; j < x.joint_count; ++j)
+        for (int k = 0; k < 4; ++k) {
+            const auto& a = start[j].r[k];
+            const auto& b = target[j].r[k];
+            auto& v = out[j].r[k];
+            v.x = std::lerp(a.x, b.x, fraction);
+            v.y = std::lerp(a.y, b.y, fraction);
+            v.z = std::lerp(a.z, b.z, fraction);
+        }
+}
+
 Motion carry_frame(const Frame& F, uint64_t frame, double ahead, std::vector<MrpMat4>& posed, std::unordered_map<uint32_t, const char*>* reasons = nullptr) {
     Motion delta;
     if (g_mh_cur.ok && g_mh_prev.ok && g_mh_cur.frame == frame && g_mh_prev.frame < frame && frame - g_mh_prev.frame <= 4) {
@@ -3941,11 +3974,14 @@ Motion carry_frame(const Frame& F, uint64_t frame, double ahead, std::vector<Mrp
             } else if (!render_view_extrap_affine(glm::dmat4(it->second.W), wc, gap, ahead, 8.0, 90.0, we)) continue;
             if (std::fabs(glm::determinant(wc)) < 1e-18) continue;
             delta[x.moby] = we * glm::inverse(wc);
+            if (reasons) (*reasons)[x.moby] = gap == 1 ? x.hold : "gap";
             if (g_carry_pose && gap == 1 && ahead > 0 && x.pose && x.joint_first + x.joint_count <= posed.size()) {
                 // Some scripts leave speed and rate set while the clock is
                 // stopped. Wait for a real advance before moving those joints.
                 const bool stopped = x.clock == it->second.clock;
-                const char* why = stopped ? "stationary-clock" : extrap_pose::carry(x.pose, float(ahead), posed.data() + x.joint_first);
+                const char* why = extrap_pose::carry(x.pose, it->second.pose, stopped, float(ahead), posed.data() + x.joint_first);
+                if (ahead < 1 && !std::strcmp(why, "key"))
+                    refine_small_motion(x, it->second.pose, float(ahead), posed.data() + x.joint_first);
                 if (reasons) (*reasons)[x.moby] = why;
             }
         }
@@ -3970,7 +4006,6 @@ void check_frame(const Frame& f, uint64_t frame) {
         const auto w = it == delta.end() ? x.W : glm::mat4(it->second * glm::dmat4(x.W));
         const char* reason = check::held ? "camera-hold" : it == delta.end() ? "new/jump" : "body-motion/pose-held";
         if (reasons.count(x.moby)) reason = reasons.at(x.moby);
-        if (x.custom) reason = "encoded/held";
         if (!check::held && x.owner && !x.pending && it != delta.end())
             reason = !g_carry_pose ? "independent" : x.tip < 0 ? "owner-body" : x.known ? "slot-joint" : "inferred-joint";
         check::predicted[mx_key(x)] = {w, x.joint_first, x.joint_count, x.clip(), x.pending ? 0u : x.owner, reason};
