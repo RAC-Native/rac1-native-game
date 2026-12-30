@@ -1733,7 +1733,7 @@ void wiiu_gfx_frame() {
     const bool tm = tm_on();
     rac1::ctl::g_on.store(tm, std::memory_order_relaxed);  // ((2026-10-30) the cores' timeline: rac1_wiiu_cycle)
     if (debug_menu_wanted()) rac1::prof::request();  // (the game's stages recorded for the menu's game page: the next host frame)
-    if (tm) {  // (the host frame: from the last one's start to this one's)
+    if (tm && rac1::g_wiiu_view.first) {  // (the host frame: from the last one's start to this one's)
         const auto now = std::chrono::steady_clock::now();
         if (g_tm_last.time_since_epoch().count() != 0) {
             const double frame_ms = std::chrono::duration<double, std::milli>(now - g_tm_last).count();
@@ -1942,6 +1942,7 @@ void wiiu_gfx_frame() {
     // ((2026-12-27) the multiplayer's pages, notices and chat go over the finished picture, as in the PC's window (mp_page.h's page_present); the GamePad's
     // screen is a copy of it. What a menu opened next keeps under it, and what a fade goes over, is the game's picture alone: taken before them)
     if (!rac1::g_wiiu_view.last) {
+        gpu_mark(kGmSwap);  // close this ring slot, without a display flip
         if (g_m2d_ready) rac1::mrp_2d_gx2_prebuild_drop();
         GX2Flush();
         if (overlap) {

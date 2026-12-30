@@ -5980,10 +5980,13 @@ int main(int argc, char** argv) {
                 }
                 if (pass + 1 < passes) {
                     const int next = slots[pass + 1] + 1;
+                    static const bool measure = std::getenv("RAC1_WIIU_TIMING") && std::atoi(std::getenv("RAC1_WIIU_TIMING"));
+                    double draw_ms = 0;
                     auto extra = [&] {
                         if (menu_pair && (!g_split_menu_kind_hook || g_split_menu_kind_hook(next) != 2)) return;
                         rac1::mrp_world_wiiu_wait_ee();
                         mrp_chain_wait_captured();
+                        const auto t0 = std::chrono::steady_clock::now();
                         render_view_projection_undo();
                         mrp_shadows_begin_frame(g_split_shadows_on);
                         mrp_scene_begin_frame();
@@ -5996,6 +5999,7 @@ int main(int argc, char** argv) {
                             rac1::g_split_view_hook(next, true);
                         }
                         mrp_scene_end_frame();
+                        if (measure) draw_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
                     };
                     // Consume this view's native lists before preparing the
                     // next. Core 2 can build its packets alongside the draw.
@@ -6003,6 +6007,19 @@ int main(int argc, char** argv) {
                     wiiu_gfx_frame();
                     if (wiiu_gt_on && pair) rac1::game_thread::finish();
                     else extra();
+                    if (measure && pair) {
+                        static unsigned pictures = 0;
+                        static uint64_t start = 0;
+                        static double total = 0;
+                        if (!pictures) start = game_frame;
+                        total += draw_ms;
+                        if (++pictures == 120) {
+                            std::printf("[split] 120 pairs on steps %llu..%llu, extra render %.2f ms/pair, layout %d\n",
+                                        static_cast<unsigned long long>(start), static_cast<unsigned long long>(game_frame), total / pictures, rac1::g_split_layout);
+                            pictures = 0;
+                            total = 0;
+                        }
+                    }
                     continue;
                 }
                 if (room_menu) {  // (its chain read, its mobys taken: the world's bytes back for the update beside its drawing)
@@ -7707,6 +7724,7 @@ int main(int argc, char** argv) {
                     if (v == 1 && kind == 1) continue;  // (drawn)
                     g_split_menu_view = v;
                     if (kind == 2) {
+                        const auto t0 = std::chrono::steady_clock::now();
                         render_view_projection_undo();
                         mrp_shadows_begin_frame(g_split_shadows_on);
                         mrp_scene_begin_frame();
