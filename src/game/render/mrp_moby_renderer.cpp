@@ -23,6 +23,7 @@
 #include <game/render/frame_extrap.inc>
 #include <game/render/texture_mods.h>
 #include <game/render/skins.h>
+#include <game/render/clank_eyes.h>
 #include <game/render/fur.h>
 #include <runtime/level/host_layout.h>
 #include <runtime/gs/gs_draw.h>
@@ -2625,6 +2626,16 @@ void build_frame() {
         // the sub-mesh colour (0x255870 over the chain, the record's +0xbc alpha: mrp_scene_asset)
         float sub[4] = {static_cast<float>(lbu(m.moby + 0x90)), static_cast<float>(lbu(m.moby + 0x91)), static_cast<float>(lbu(m.moby + 0x92)),
                         static_cast<float>(f.records[m.record_first + 0xbc])};
+        bool use_sub = (m.flags & 0x10) != 0;
+        // The pause preview has the same eye packet but no pulse or tint flag.
+        const bool preview = m.rt && m.class_id == 601 && !use_sub;
+        if (clank && skin_slot >= 0 && (use_sub || preview)) {
+            if (const auto eyes = skins::eye_colour(skin_slot)) {
+                const auto rgb = skins::clank_eyes(*eyes, sub[0], sub[1], sub[2], preview);
+                std::copy(rgb.begin(), rgb.end(), sub);
+                use_sub = true;
+            }
+        }
         const uint32_t nparts = std::min(m.part_count, m.packet_count);
         static const uint32_t trace_moby = std::getenv("RAC1_MRP_TRACE_MOBY") != nullptr ? static_cast<uint32_t>(std::strtoul(std::getenv("RAC1_MRP_TRACE_MOBY"), nullptr, 0)) : 0;  // (testing)
         if (trace_moby == 1 && m.part_count > 0 && f.parts[m.part_first].has_gs_state) {  // (testing: every moby's own GS registers)
@@ -2674,7 +2685,7 @@ void build_frame() {
             }
             std::memcpy(P.clip, pre.clip, sizeof P.clip);
             std::memcpy(P.light, pre.light, sizeof P.light);
-            const bool tint = (m.flags & 0x10) != 0 && pg.tint_part;
+            const bool tint = use_sub && pg.tint_part;
             std::memcpy(P.sub, sub, sizeof sub);
             P.info[0] = static_cast<int32_t>(m.joint_first);
             P.info[1] = static_cast<int32_t>(m.joint_count);
