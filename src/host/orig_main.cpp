@@ -164,6 +164,7 @@
 #include <game/render/render_view.h>
 #include <glm/gtc/type_ptr.hpp>
 #include <game/render/frame_extrap.inc>
+#include <host/extrap_controller.h>
 #include <game/render/shader_manager.h>
 #include <game/render/sky_render.h>
 #include <game/render/title_scene_host.h>
@@ -723,22 +724,7 @@ static double host_refresh_hz(GLFWwindow* w) {
 // fraction was from the time it was shown at
 struct ExtrapStats {
     using clk = std::chrono::steady_clock;
-    struct Est {  // (a rolling mean and mean deviation; `hi` the mean plus 1.5 deviations)
-        double mean = 0.0, dev = 0.0;
-        bool any = false;
-        void add(double v) {
-            if (!any) {
-                mean = v;
-                dev = v * 0.25;
-                any = true;
-                return;
-            }
-            dev += 0.1 * (std::fabs(v - mean) - dev);
-            mean += 0.1 * (v - mean);
-        }
-        double hi() const { return mean + 1.5 * dev; }
-    };
-    Est cpu_step, cpu_carried, cpu_prepare, gpu_step, gpu_carried;
+    rac1::display::Cost cpu_step, cpu_carried, cpu_prepare, gpu_step, gpu_carried;
     bool step_bad = false;  // (the last step's verdict for the choice of k: it waited for the GPU, was late, or left a picture out)
     uint64_t steps = 0, pictures = 0, carried = 0, held = 0, skipped_budget = 0, skipped_late = 0;
     uint64_t held_why[5] = {};
@@ -5817,74 +5803,14 @@ int main(int argc, char** argv) {
             X.sum_cpu_step += step_cpu_ms;
             ++X.n_cpu_step;
             const auto step_ns = std::chrono::nanoseconds(1000000000LL / 60);
-            const double T = 1000.0 / 60.0;
-            // k, the pictures this step: a divisor of extrap_k (an even grid of the display's refreshes), chosen by what the steps did.
-            // The GPU's time per picture is no guide on an integrated GPU (its clock falls when it idles: a picture measured at k = 1
-            // costs twice the one at k = 2), so the GPU's side is judged by its symptom, the frames waited for (the fence: the GPU two
-            // pictures behind), and the main thread's by its measured costs. A step is bad when it waited more than 4 ms for the GPU,
-            // its picture was more than 3 ms late for its slot, or a carried picture was left out for the budget. 10 bad steps in 60:
-            // k one down. Up: a trial of one second at the next k, kept when it had at most 6 bad steps, else undone and the next
-            // trial twice as far away (2 s, then up to 20 s)
             static const bool adapt = std::getenv("RAC1_EXTRAP_ADAPT") == nullptr || std::atoi(std::getenv("RAC1_EXTRAP_ADAPT")) != 0;
-            struct KControl {
-                int k = 0, trial = 0, trial_steps = 0, trial_bad = 0, window_steps = 0, window_bad = 0, since = 0, backoff = 120;
-            };
-            static KControl C;
-            auto next_up = [&](int kk) {
-                int u = kk + 1;
-                while (u <= extrap_k && extrap_k % u != 0) ++u;
-                return u;
-            };
-            auto next_down = [&](int kk) {
-                int d = kk - 1;
-                while (d > 1 && extrap_k % d != 0) --d;
-                return std::max(d, 1);
-            };
-            auto main_fits = [&](int kk) {  // (the main thread's measured costs; a carried picture not measured yet: as dear as the step's)
-                const double cc = X.cpu_carried.any ? X.cpu_carried.hi() : X.cpu_step.hi();
-                return X.cpu_step.hi() + X.cpu_prepare.hi() + (kk - 1) * cc <= 0.8 * T;
-            };
-            if (C.k < 1 || C.k > extrap_k || extrap_k % C.k != 0) {
-                C = KControl{};
-                C.k = 2 <= extrap_k && extrap_k % 2 == 0 ? 2 : 1;  // (a start at 2 a step, or 1; up by trials)
-            }
-            {  // the step before's verdict
-                const bool bad = X.step_bad;
-                X.step_bad = false;
-                ++C.since;
-                if (C.trial != 0) {
-                    ++C.trial_steps;
-                    C.trial_bad += bad ? 1 : 0;
-                    if (C.trial_steps >= 60 || C.trial_bad > 6) {
-                        if (C.trial_bad <= 6) {
-                            C.k = C.trial;
-                            C.backoff = 120;
-                        } else {
-                            C.backoff = std::min(C.backoff * 2, 1200);
-                        }
-                        C.trial = 0;
-                        C.since = 0;
-                        C.window_steps = C.window_bad = 0;
-                    }
-                } else {
-                    ++C.window_steps;
-                    C.window_bad += bad ? 1 : 0;
-                    if (C.window_bad >= 10 || (C.k > 1 && !main_fits(C.k))) {
-                        C.k = next_down(C.k);
-                        C.since = 0;
-                        C.backoff = std::min(C.backoff * 2, 1200);
-                        C.window_steps = C.window_bad = 0;
-                    } else if (C.window_steps >= 60) {
-                        C.window_steps = C.window_bad = 0;
-                    }
-                    const int up = next_up(C.k);
-                    if (up <= extrap_k && C.since >= C.backoff && main_fits(up)) {
-                        C.trial = up;
-                        C.trial_steps = C.trial_bad = 0;
-                    }
-                }
-            }
-            const int k = adapt ? (C.trial != 0 ? C.trial : C.k) : extrap_k;
+            static rac1::display::Controller controller;
+            X.cpu_carried.tick();
+            const int k = adapt ? controller.choose(extrap_k, X.step_bad) : extrap_k;
+#ifdef RAC1_DEVTOOLS
+            static const char* hitch = std::getenv("RAC1_TEST_EXTRAP_HITCH");
+            if (hitch) std::printf("[trial] %llu k=%d hi=%.3f\n", (unsigned long long)X.steps, k, X.cpu_carried.hi());
+#endif
             double step_fence = 0.0;
             ++X.k_count[std::clamp(k, 1, 8)];
             clk::time_point slot;
@@ -5923,6 +5849,7 @@ int main(int argc, char** argv) {
                 }
                 if (paced && adapt && t_start + std::chrono::duration<double, std::milli>(est) > due + step_ns / (4 * k)) {  // (it would be shown a slot late)
                     ++X.skipped_late;
+                    budget_cut = true;
                     continue;
                 }
                 why = render_view_extrap_begin(step, static_cast<double>(j) / k);
@@ -5933,6 +5860,14 @@ int main(int argc, char** argv) {
                 if (rac1::vk::is_active()) X.kind_of[rac1::vk::frame_number() & 15] = 2;
                 draw(pend);
                 render_view_extrap_end();
+#ifdef RAC1_DEVTOOLS
+                static bool injected = false;
+                if (hitch && !injected && X.carried == std::strtoull(hitch, nullptr, 10)) {
+                    injected = true;
+                    std::printf("[hitch] %llu\n", (unsigned long long)X.steps);
+                    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+                }
+#endif
                 const double cpu_ms = std::chrono::duration<double, std::milli>(clk::now() - t_start).count();
                 X.cpu_carried.add(cpu_ms);
                 X.sum_cpu_carried += cpu_ms;
