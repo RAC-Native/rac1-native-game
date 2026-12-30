@@ -3,6 +3,7 @@
 // light registration, and the generic explosion effect 0x25e450 (debris, smoke and spark particles,
 // shards, a camera shake and a sound, from the 18 arguments of the weapons' blasts).
 #include <game/collision/collision.h>
+#include <rac/moby/hit_record.h>
 #include <game/math/vecmath.h>
 #include <game/enhance/fixes102.h>
 #include <game/ovl/ovl_reloc.h>
@@ -39,11 +40,7 @@ void moby_list_remove(uint32_t m, uint32_t list) {
 // +0x1c a float, +0x20 cleared.
 // orig: 0x00259858
 void hit_rec_init(uint32_t rec, uint32_t owner, uint32_t flags, float f) {
-    sw(rec + 0x10, owner);
-    sw(rec + 0x14, flags);
-    swc1(rec + 0x1c, f);
-    sw(rec + 0x20, 0);
-    vec_clear(V(rec));
+    moby::hit_rec_init({rec}, owner, flags, f);
 }
 
 // A type 8 particle (a glow: colour `color`, +0x30 / +0x34 the colours, size from `size` over
