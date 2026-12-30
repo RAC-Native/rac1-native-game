@@ -567,6 +567,10 @@ endif()
 #      formats only, no game), with the host unit tests (RAC1_UNIT_TESTS) ----
 #   ./build/tests/save_system_test [--tmp <folder>] [--card <a copy of the card folder's game directory>]
 if(RAC1_UNIT_TESTS)
+    add_executable(extrap_clock_test tests/unit/extrap_clock_test.cpp)
+    target_include_directories(extrap_clock_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    target_link_libraries(extrap_clock_test PRIVATE rac::ps2)
+    add_test(NAME extrap_clock_test COMMAND extrap_clock_test)
     add_executable(libmc_test tests/unit/libmc_test.cpp src/game/lib/libmc.cpp)
     target_include_directories(libmc_test PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src)
     target_link_libraries(libmc_test PRIVATE rac::ps2 rac::verify rac::platform)

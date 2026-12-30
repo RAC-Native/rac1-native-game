@@ -77,6 +77,8 @@ glm::mat4 render_view_matrix() {
 }
 
 bool g_frame_extrap = false;
+bool g_extrap_check = false;
+glm::mat4 extrap_camera_world() { return glm::inverse(g_ex.on ? g_ex.view : g_ex.cur.view); }
 // orig: (host) see render_view.h
 void render_view_extrap_step(uint64_t frame) { g_ex.step = frame; }
 uint64_t render_view_extrap_step_frame() { return g_ex.step; }

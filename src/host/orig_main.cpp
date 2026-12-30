@@ -5692,8 +5692,15 @@ int main(int argc, char** argv) {
                     if (e == q) break;
                     if (f == shown) {
                         char fn[64];
+                        double fraction = 0;
+                        if (render_view_extrap_active(nullptr, &fraction)) {
+                            std::snprintf(fn, sizeof fn, "shot_%lu_plus_%03d.ppm", f, static_cast<int>(fraction * 1000));
+                            save_ppm(fn, w, h);
+                            break;
+                        }
                         std::snprintf(fn, sizeof fn, "shot_%lu.ppm", f);
                         save_ppm(fn, w, h);
+                        if (g_draw_from_snapshot) break;  // the game can already be in the next step
                         std::printf("[orig] %s: game mode %d step %d scene frame %d music slot +0xc %d dialog state %d\n", fn, lw(OV(0x0015f5c4)), lw(0x0013e050), lw(OV(0x0016c894)),
                                     lh(0x001516d0 + 0x34 + 0xc), lh(0x001516d0 + 0x5a));
                     }
@@ -5734,7 +5741,9 @@ int main(int argc, char** argv) {
 #ifdef RAC1_DEVTOOLS
             if (!headless && x_env < 0) on = g_debug_tools && dt::dev_settings().extrapolate;
 #endif
-            g_frame_extrap = on;
+            static const char* check = std::getenv("RAC1_EXTRAP_CHECK");
+            g_extrap_check = check && std::atoi(check) != 0;
+            g_frame_extrap = on || g_extrap_check;
         }
         // The frame extrapolation (prototype; render_view.h, RAC1_EXTRAP, the debug menu's Display tab): with the cap above 60, a host
         // frame that draws its pipelined frame beside the game thread presents it at its slot, then draws it again extrap_k - 1 times,
@@ -6351,6 +6360,7 @@ int main(int argc, char** argv) {
             g_extrap.report(true);
             sample_prof_stop();
             mrp_scene_report();
+            if (g_extrap_check) extrap_check_report();
             mrp_moby_report();
             mrp_shadows_report();
             mrp_world_report();
