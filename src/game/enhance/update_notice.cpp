@@ -9,7 +9,7 @@
 //    - Update Check (On / Off)
 //    - Update Channel (Stable / Development)
 //    - Check Now (button: checks GitHub on the fly and either opens the Update Available notice or shows
-//      "Up to date" / "Offline")
+//      "Up to date", or why the check failed)
 //    Opening the main menu on the title screen (after pressing Start) triggers the automatic background
 //    update check once per run when Update Check is On.
 //
@@ -96,8 +96,9 @@ static_assert(0x300 + I_U_COUNT * U_STRING_SIZE <= 0x1000, "the Updates page's t
 enum : int32_t {
     T_TITLE, T_UPDATE, T_OK, T_SKIP, T_RELEASE, T_COMMITS, T_COMMIT, T_DO_UPDATE, T_HOW_LATER, T_SKIP_RELEASE, T_SKIP_COMMITS,
     T_U_TITLE, T_U_CHECK, T_U_ON, T_U_OFF, T_U_CHANNEL, T_U_STABLE, T_U_DEV, T_U_CHECK_NOW,
-    T_U_CHECKING, T_U_UP_TO_DATE, T_U_OFFLINE,
-    T_U_HELP_CHECK, T_U_HELP_CHANNEL, T_U_HELP_NOW_IDLE, T_U_HELP_NOW_CHECKING, T_U_HELP_NOW_LATEST, T_U_HELP_NOW_OFFLINE,
+    T_U_CHECKING, T_U_UP_TO_DATE, T_U_OFFLINE, T_U_FAILED,
+    T_U_HELP_CHECK, T_U_HELP_CHANNEL, T_U_HELP_NOW_IDLE, T_U_HELP_NOW_CHECKING, T_U_HELP_NOW_LATEST,
+    T_U_HELP_NOW_OFFLINE, T_U_HELP_NOW_LIMIT, T_U_HELP_NOW_UNKNOWN, T_U_HELP_NOW_CERTIFICATE, T_U_HELP_NOW_ERROR, T_U_HELP_NOW_PYTHON,  // (check_status 3..8)
     T_COUNT
 };
 constexpr const char* TEXTS[4][T_COUNT] = {
@@ -106,55 +107,75 @@ constexpr const char* TEXTS[4][T_COUNT] = {
      "Downloads and builds the update, then restarts the game.", "To update later: {s} --update",
      "Not shown again for version {v}.", "Not shown again until dev has newer commits.",
      "Updates", "Update Check", "On", "Off", "Update Channel", "Stable", "Development", "Check Now",
-     "...", "Up to date", "Offline",
+     "...", "Up to date", "Offline", "Failed",
      "Check for a newer version when opening the main menu.",
      "Stable checks numbered releases. Development checks the latest commits on the dev branch (before they reach main).",
      "Check GitHub now for a newer version ({i} installed).",
      "Checking GitHub for updates...",
      "You have the latest version ({i}).",
-     "Could not reach GitHub to check for updates."},
+     "Could not reach GitHub to check for updates.",
+     "GitHub allows only a few checks an hour. Try again later.",
+     "GitHub does not know the installed version ({i}).",
+     "The secure connection to GitHub was refused. Check the PC's date, the antivirus or the proxy.",
+     "The check failed. The game's log says why.",
+     "The check needs Python, which did not start. Run the setup again."},
     {"Update verf\xa7gbar", "Jetzt aktualisieren", "Sp\x87ter", "\xa3" "berspringen",
      "Version {v} ist da (installiert: {i}).", "{n} neue Commits auf dev (installiert: {i}).", "1 neuer Commit auf dev (installiert: {i}).",
      "L\x87" "dt das Update herunter, baut es und startet das Spiel neu.", "Sp\x87ter aktualisieren: {s} --update",
      "F\xa7r Version {v} nicht mehr angezeigt.", "Erst bei neueren Commits auf dev wieder angezeigt.",
      "Updates", "Update-Suche", "An", "Aus", "Update-Kanal", "Stabil", "Entwicklung", "Jetzt pr\xa7" "fen",
-     "...", "Aktuell", "Offline",
+     "...", "Aktuell", "Offline", "Fehler",
      "Beim \x9b" "ffnen des Hauptmen\xa7s nach einer neueren Version suchen.",
      "Stabil pr\xa7" "ft Releases. Entwicklung pr\xa7" "ft die neuesten Commits auf dem Branch dev.",
      "Jetzt auf GitHub nach einer neueren Version suchen ({i} installiert).",
      "Suche auf GitHub nach Updates...",
      "Die neueste Version ist installiert ({i}).",
-     "GitHub konnte nicht erreicht werden."},
+     "GitHub konnte nicht erreicht werden.",
+     "GitHub erlaubt nur wenige Anfragen pro Stunde. Bitte sp\x87ter noch einmal versuchen.",
+     "GitHub kennt die installierte Version nicht ({i}).",
+     "Die sichere Verbindung zu GitHub wurde abgelehnt. Datum des PCs, Virenschutz oder Proxy pr\xa7" "fen.",
+     "Die Suche ist fehlgeschlagen. Der Grund steht im Protokoll des Spiels.",
+     "Python wird gebraucht, ist aber nicht gestartet. Bitte das Setup noch einmal ausf\xa7hren."},
     {"Actualizaci\x9cn disponible", "Actualizar ahora", "Ahora no", "Omitir versi\x9cn",
      "Ya est\x84 la versi\x9cn {v} (tienes la {i}).", "{n} commits nuevos en dev (tienes {i}).", "1 commit nuevo en dev (tienes {i}).",
      "Descarga y compila la actualizaci\x9cn y reinicia el juego.", "Para actualizar despu\x8cs: {s} --update",
      "No se mostrar\x84 m\x84s para la versi\x9cn {v}.", "No se mostrar\x84 hasta que haya commits nuevos en dev.",
      "Actualizaciones", "Buscar versiones", "S\x94", "No", "Canal", "Estable", "Desarrollo", "Comprobar ahora",
-     "...", "Al d\x94" "a", "Sin red",
+     "...", "Al d\x94" "a", "Sin red", "Error",
      "Buscar una versi\x9cn nueva al abrir el men\xa4 principal.",
      "Estable busca versiones publicadas. Desarrollo busca los \xa4ltimos commits de la rama dev.",
      "Buscar ahora una versi\x9cn m\x84s reciente en GitHub ({i} instalada).",
      "Buscando actualizaciones en GitHub...",
      "Tienes la \xa4ltima versi\x9cn ({i}).",
-     "No se pudo conectar con GitHub."},
+     "No se pudo conectar con GitHub.",
+     "GitHub solo permite unas pocas consultas por hora. Prueba m\x84s tarde.",
+     "GitHub no conoce la versi\x9cn instalada ({i}).",
+     "La conexi\x9cn segura con GitHub fue rechazada. Revisa la fecha del PC, el antivirus o el proxy.",
+     "La b\xa4squeda ha fallado. El registro del juego dice por qu\x8c.",
+     "Hace falta Python, que no se ha iniciado. Ejecuta el setup otra vez."},
     {"Aggiornamento disponibile", "Aggiorna ora", "Non ora", "Salta versione",
      "\x89 uscita la versione {v} (hai la {i}).", "{n} nuovi commit su dev (hai {i}).", "1 nuovo commit su dev (hai {i}).",
      "Scarica e compila l'aggiornamento, poi riavvia il gioco.", "Per aggiornare dopo: {s} --update",
      "Non sar\x85 pi\xa5 mostrato per la versione {v}.", "Non sar\x85 pi\xa5 mostrato finch\x8c non ci sono nuovi commit su dev.",
      "Aggiornamenti", "Cerca aggiornamenti", "S\x95", "No", "Canale", "Stabile", "Sviluppo", "Controlla ora",
-     "...", "Aggiornato", "Offline",
+     "...", "Aggiornato", "Offline", "Errore",
      "Controlla se c'\x8d una nuova versione all'apertura del menu principale.",
      "Stabile controlla le release. Sviluppo controlla gli ultimi commit del branch dev.",
      "Controlla subito su GitHub se c'\x8d una nuova versione ({i} installata).",
      "Controllo aggiornamenti su GitHub in corso...",
      "Hai gi\x85 l'ultima versione ({i}).",
-     "Impossibile contattare GitHub per controllare gli aggiornamenti."},
+     "Impossibile contattare GitHub per controllare gli aggiornamenti.",
+     "GitHub permette solo pochi controlli all'ora. Riprova pi\xa5 tardi.",
+     "GitHub non conosce la versione installata ({i}).",
+     "La connessione sicura a GitHub \x8d stata rifiutata. Controlla la data del PC, l'antivirus o il proxy.",
+     "Il controllo non \x8d riuscito. Il motivo \x8d nel log del gioco.",
+     "Serve Python, che non si \x8d avviato. Esegui di nuovo il setup."},
 };
 
 struct State {
     bool offered = false, shown = false, update_now = false;
     bool auto_check_done = false, auto_check_pending = false, manual_check_pending = false;
-    int check_status = 0;  // 0 idle, 1 checking, 2 up to date, 3 offline
+    int check_status = 0;  // 0 idle, 1 checking, 2 up to date, 3 offline, 4..8 failed (T_U_HELP_NOW_*'s order)
     std::string installed_ver;
     UpdateOffer offer;
 } st_;
@@ -375,7 +396,7 @@ bool update_notice_take_manual_check() {
     return true;
 }
 
-// orig: (none) — enhancement: sets the Check Now row's status (0 idle, 1 checking, 2 up to date, 3 offline) and installed version
+// orig: (none) — enhancement: sets the Check Now row's status (State::check_status) and installed version
 void update_notice_set_status(int status, const std::string& installed) {
     st_.check_status = status;
     if (!installed.empty()) st_.installed_ver = installed;
@@ -452,14 +473,14 @@ uint32_t update_notice_text(int32_t id) {
             case I_U_CHECK_VAL:
                 if (st_.check_status == 1) s = t[T_U_CHECKING];
                 else if (st_.check_status == 2) s = t[T_U_UP_TO_DATE];
-                else if (st_.check_status == 3) s = t[T_U_OFFLINE];
+                else if (st_.check_status >= 3) s = t[st_.check_status == 3 ? T_U_OFFLINE : T_U_FAILED];
                 break;
             case I_U_HELP_CHECK: s = t[T_U_HELP_CHECK]; break;
             case I_U_HELP_CHANNEL: s = t[T_U_HELP_CHANNEL]; break;
             case I_U_HELP_NOW:
                 if (st_.check_status == 1) s = t[T_U_HELP_NOW_CHECKING];
                 else if (st_.check_status == 2) s = fill(t[T_U_HELP_NOW_LATEST]);
-                else if (st_.check_status == 3) s = t[T_U_HELP_NOW_OFFLINE];
+                else if (st_.check_status >= 3) s = fill(t[T_U_HELP_NOW_OFFLINE + st_.check_status - 3]);
                 else s = fill(t[T_U_HELP_NOW_IDLE]);
                 break;
             default: break;

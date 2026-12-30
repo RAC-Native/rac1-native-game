@@ -2,14 +2,17 @@
 """rac1-native's update check (docs/settings.md, "Update check"): run by the game in the background at start,
 never by the player. Python's standard library only.
 
-One anonymous HTTPS request to the GitHub API, for this repository only, and nothing else: no identifier,
-no telemetry, nothing about the machine or the player is sent (the request carries a generic User-Agent,
-which GitHub requires, and nothing more).
+Anonymous HTTPS requests to the GitHub API (one, at most three), for this repository only, and nothing else:
+no identifier, no telemetry, nothing about the machine or the player is sent (a request carries a generic
+User-Agent, which GitHub requires, and nothing more).
 
   Stable channel:      GET /repos/<repo>/releases/latest: its tag compared with the installed version.
   Development channel: GET /repos/<repo>/compare/<installed commit>...dev: the commits on the dev branch
                        (where the work goes first; merged into main from time to time) the installed build
-                       does not have (GitHub issue #141: main alone missed them).
+                       does not have (GitHub issue #141: main alone missed them). Asked for its second page,
+                       one commit long: the first carries every changed file, over 1 MB. With new commits,
+                       GET /repos/<repo>/commits/dev too, for dev's own commit. An installed commit that
+                       GitHub does not know (never pushed, or gone) is asked again as its version's tag.
 
 The result is written to --out as "key value" lines, which the game reads (src/host/update_check.cpp):
 
@@ -21,23 +24,33 @@ The result is written to --out as "key value" lines, which the game reads (src/h
   id <tag or commit>         what is newer: the release's tag / dev's commit (what "Skip Version" keeps)
   version <x.y.z>            (stable) the release's version
   commits <n>                (development) the commits on dev not in the installed build
+  compared <tag>             (development) the version's tag compared, when GitHub does not know the commit
   notes <text>               (stable) the release notes in short: one line, plain ASCII
 
 A result for the same channel and installed build younger than --max-age seconds is kept as it is,
-without asking GitHub again. On any failure (no network, an error, GitHub's rate limit) nothing is
-written and the exit code is 1: the game shows nothing. Exit code 0: --out holds a valid result.
+without asking GitHub again. Exit code 0: --out holds a valid result. On a failure --out is left alone, the
+reason is printed and written to "<--out>.error" (one line, for the game's log), and the exit code says what
+the Updates page shows (issue #325: all of them used to be "Offline"):
+
+  10  no answer from GitHub (no network, a timeout)
+  11  GitHub's limit for anonymous requests (60 an hour for one address)
+  12  GitHub knows neither the installed commit nor its version
+  13  the secure connection was refused (a certificate: an antivirus or a proxy, or a wrong clock)
+  14  anything else (another HTTP error, an answer that is not GitHub's, a result that cannot be written)
 
 Testing by hand:
   python3 tools/update_check.py --out /tmp/u.txt --installed 0.0.9 --force     (an older version: a release found)
-  python3 tools/update_check.py --out /tmp/u.txt --api https://127.0.0.1:9 --force  (unreachable: exit 1, nothing written)
+  python3 tools/update_check.py --out /tmp/u.txt --api https://127.0.0.1:9 --force  (unreachable: exit 10)
 """
 
 import argparse
+import http.client
 import json
 import re
 import sys
 import time
 import unicodedata
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -45,7 +58,16 @@ REPO = "RAC-Native/rac1-native-game"
 DEV_BRANCH = "dev"  # the development channel's branch (tools/setup.py's too)
 API = "https://api.github.com"
 TIMEOUT = 10  # seconds, the connection and each read
+NO_ANSWER, RATE_LIMIT, UNKNOWN_VERSION, CERTIFICATE, OTHER = 10, 11, 12, 13, 14  # exit codes (src/host/update_check.cpp's)
 NOTES_MAX = 120  # characters of the release notes kept (the menu's help box scrolls slowly)
+
+
+class CheckError(Exception):
+    """A check that failed: the exit code and the reason, for the log."""
+
+    def __init__(self, code, reason):
+        super().__init__(reason)
+        self.code = code
 
 
 def version_tuple(v):
@@ -88,12 +110,89 @@ def notes_short(name, body):
     return text
 
 
+def http_failure(e):
+    """The CheckError for GitHub's HTTP error `e`."""
+    try:
+        message = str(json.loads(e.read(4096)).get("message", ""))
+    except (OSError, ValueError, AttributeError, http.client.HTTPException):
+        message = ""
+    if e.code == 429 or (e.code == 403 and (e.headers.get("X-RateLimit-Remaining") == "0" or "rate limit" in message.lower())):
+        when = ""
+        try:
+            when = f", again in {max(1, round((int(e.headers['X-RateLimit-Reset']) - time.time()) / 60))} min"
+        except (KeyError, TypeError, ValueError):
+            pass
+        return CheckError(RATE_LIMIT, f"GitHub's limit for anonymous requests was reached (HTTP {e.code}{when})")
+    return CheckError(OTHER, f"GitHub answered HTTP {e.code} {e.reason}" + (f": {message}" if message else ""))
+
+
 def get_json(api, path):
+    """GitHub's answer; None when it does not know what `path` names (404); CheckError on any other failure."""
     req = urllib.request.Request(api + path, headers={"Accept": "application/vnd.github+json",
                                                      "User-Agent": "rac1-native-update-check",
                                                      "X-GitHub-Api-Version": "2022-11-28"})
-    with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
-        return json.load(r)
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+            answer = json.load(r)
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise http_failure(e) from e
+    except (OSError, http.client.HTTPException) as e:  # (URLError and the timeouts are OSErrors)
+        cause = getattr(e, "reason", None) or e
+        if type(cause).__name__ == "SSLCertVerificationError":  # (by name: a Python without ssl still says why)
+            raise CheckError(CERTIFICATE, f"GitHub's certificate was refused: {cause}") from e
+        raise CheckError(NO_ANSWER, f"no answer from {api}: {type(cause).__name__}: {cause}") from e
+    except ValueError as e:
+        raise CheckError(OTHER, f"the answer is not GitHub's: {e}") from e
+    if not isinstance(answer, dict):
+        raise CheckError(OTHER, "the answer is not GitHub's: not an object")
+    return answer
+
+
+def check_stable(args, installed):
+    """The result's lines for the Stable channel."""
+    rel = get_json(args.api, f"/repos/{REPO}/releases/latest")
+    if rel is None:
+        raise CheckError(OTHER, f"GitHub has no release of {REPO} (HTTP 404)")
+    tag = str(rel.get("tag_name", ""))
+    latest = version_tuple(tag)
+    if latest is None:
+        raise CheckError(OTHER, f"the latest release's tag is not a version: {tag!r}")
+    # switching from Development (main or dev, ahead of the release tag) to Stable also offers the latest release
+    on_dev_main = (args.branch in ("main", DEV_BRANCH) and bool(args.describe) and
+                   args.describe != tag and args.describe != f"{tag}-dirty")
+    newer = latest > version_tuple(installed) or on_dev_main
+    return [f"newer {int(newer)}", f"id {plain_ascii(tag)}", "version " + ".".join(map(str, latest)),
+            "notes " + notes_short(str(rel.get("name") or ""), str(rel.get("body") or ""))]
+
+
+def check_development(args, installed):
+    """The result's lines for the Development channel."""
+    bases = [installed] if re.fullmatch(r"[0-9a-f]{7,40}|v\d+(?:\.\d+)*", installed) else []
+    if version_tuple(args.installed) is not None:
+        tag = "v" + args.installed.strip().lstrip("v")
+        if tag not in bases:
+            bases.append(tag)
+    for base in bases:
+        # (page 2: the files changed are only on the first; ahead_by counts every commit on any page)
+        cmp = get_json(args.api, f"/repos/{REPO}/compare/{base}...{DEV_BRANCH}?per_page=1&page=2")
+        if cmp is not None:
+            break
+    else:
+        raise CheckError(UNKNOWN_VERSION, f"GitHub does not know {' or '.join(bases) or repr(installed)}, or has no branch {DEV_BRANCH}")
+    if not isinstance(cmp.get("ahead_by"), int):
+        raise CheckError(OTHER, "the answer is not GitHub's: no ahead_by in the comparison")
+    ahead = cmp["ahead_by"]  # (dev's commits the installed build lacks)
+    head = installed
+    if ahead > 0:
+        head = str((get_json(args.api, f"/repos/{REPO}/commits/{DEV_BRANCH}") or {}).get("sha", ""))
+        if not re.fullmatch(r"[0-9a-f]{40}", head):
+            raise CheckError(OTHER, f"GitHub did not say which commit {DEV_BRANCH} is at")
+    lines = [f"newer {int(ahead > 0)}", f"id {head}", f"commits {ahead}"]
+    if base != installed:
+        lines.append(f"compared {base}")
+    return lines
 
 
 def read_result(path):
@@ -107,11 +206,15 @@ def read_result(path):
     return out
 
 
+def error_file(out):
+    return out.with_name(out.name + ".error")
+
+
 def main():
     ap = argparse.ArgumentParser(description="rac1-native's update check (run by the game).")
     ap.add_argument("--out", required=True, help="the result's file")
     ap.add_argument("--channel", choices=("stable", "development"), default="stable")
-    ap.add_argument("--installed", default="", help="stable: the installed version (x.y.z)")
+    ap.add_argument("--installed", default="", help="the installed version (x.y.z); development: compared when GitHub does not know --commit")
     ap.add_argument("--describe", default="", help="stable: git describe of the installed build (detects switching from main to stable)")
     ap.add_argument("--branch", default="", help="stable: git branch of the installed build (main or dev: ahead of the release)")
     ap.add_argument("--commit", default="", help="development: the installed commit or v<version> tag")
@@ -121,9 +224,6 @@ def main():
     args = ap.parse_args()
     out = Path(args.out)
     installed = args.commit if args.channel == "development" else args.installed
-    if not installed or (args.channel == "stable" and version_tuple(installed) is None):
-        return 1
-
     old = read_result(out)
     now = int(time.time())
     try:
@@ -137,37 +237,31 @@ def main():
     lines = [f"checked {now}", f"channel {args.channel}", f"installed {installed}", f"describe {args.describe}", "status ok"]
     try:
         if args.channel == "stable":
-            rel = get_json(args.api, f"/repos/{REPO}/releases/latest")
-            tag = str(rel.get("tag_name", ""))
-            latest = version_tuple(tag)
-            if latest is None:
-                return 1
-            # switching from Development (main or dev, ahead of the release tag) to Stable also offers the latest release
-            on_dev_main = (args.branch in ("main", DEV_BRANCH) and bool(args.describe) and
-                           args.describe != tag and args.describe != f"{tag}-dirty")
-            newer = latest > version_tuple(installed) or on_dev_main
-            lines += [f"newer {int(newer)}", f"id {plain_ascii(tag)}", "version " + ".".join(map(str, latest)),
-                      "notes " + notes_short(str(rel.get("name") or ""), str(rel.get("body") or ""))]
+            if version_tuple(installed) is None:
+                raise CheckError(UNKNOWN_VERSION, f"the installed version is not one: {installed!r}")
+            lines += check_stable(args, installed)
         else:
-            if not (re.fullmatch(r"[0-9a-f]{7,40}", installed) or re.fullmatch(r"v\d+(?:\.\d+)*", installed)):
-                return 1
-            cmp = get_json(args.api, f"/repos/{REPO}/compare/{installed}...{DEV_BRANCH}")
-            ahead = int(cmp.get("ahead_by", 0))  # (dev's commits the installed build lacks)
-            commits = cmp.get("commits") or []
-            head = str(commits[-1].get("sha", "")) if commits else installed
-            if len(commits) < ahead:  # (the compare lists dev's first 250 new commits only: its tip asked for itself)
-                head = str(get_json(args.api, f"/repos/{REPO}/commits/{DEV_BRANCH}").get("sha", "")) or head
-            lines += [f"newer {int(ahead > 0)}", f"id {head[:40]}", f"commits {ahead}"]
-    except Exception:  # (no network, an HTTP error, the rate limit, an unexpected answer: silent)
-        return 1
-
-    try:
-        out.parent.mkdir(parents=True, exist_ok=True)
-        tmp = out.with_suffix(out.suffix + ".tmp")
-        tmp.write_text("\n".join(lines) + "\n", encoding="ascii")
-        tmp.replace(out)
-    except OSError:
-        return 1
+            lines += check_development(args, installed)
+        try:
+            out.parent.mkdir(parents=True, exist_ok=True)
+            tmp = out.with_suffix(out.suffix + ".tmp")
+            tmp.write_text("\n".join(lines) + "\n", encoding="ascii")
+            tmp.replace(out)
+            error_file(out).unlink(missing_ok=True)
+        except OSError as e:
+            raise CheckError(OTHER, f"the result cannot be written: {e}") from e
+    except Exception as e:
+        if isinstance(e, CheckError):
+            code, reason = e.code, str(e)
+        else:
+            code, reason = OTHER, f"{type(e).__name__}: {e}"
+        reason = re.sub(r"\s+", " ", reason)[:400].encode("ascii", "backslashreplace").decode("ascii")
+        print(f"update check: {reason}")
+        try:
+            error_file(out).write_text(reason + "\n", encoding="ascii")
+        except OSError:
+            pass
+        return code
     return 0
 
 
