@@ -719,9 +719,8 @@ static double host_refresh_hz(GLFWwindow* w) {
 // the pictures a step chosen (k), the carried pictures left out (budget: they would have made the next step late; late: past their
 // slot), the steps held and why; the intervals between presents (in the display's refreshes: even pacing at 240 Hz and k = 4 is all
 // 1s), the step's picture late for its slot and the carried ones for theirs; the main thread's costs (the step's picture, a
-// carried one, the prepare, the wait for the game thread) and the GPU's (a step's picture, a carried one); with the present
-// feedback (Vulkan's present_wait, a window) the intervals as the display showed them and how far each carried picture's
-// fraction was from the time it was shown at
+// carried one, the prepare, the wait for the game thread) and the GPU's. A present wait reports completion at poll time,
+// not a compositor timestamp. Several completions can be observed together, including replaced pictures.
 struct ExtrapStats {
     using clk = std::chrono::steady_clock;
     rac1::display::Cost cpu_step, cpu_carried, cpu_prepare, gpu_step, gpu_carried;
@@ -729,49 +728,24 @@ struct ExtrapStats {
     uint64_t steps = 0, pictures = 0, carried = 0, held = 0, skipped_budget = 0, skipped_late = 0;
     uint64_t held_why[5] = {};
     uint64_t k_count[9] = {};
-    std::vector<double> intervals, step_late, carried_late, display_intervals, fraction_err;
+    std::vector<double> intervals, step_late, carried_late;
+    size_t completions = 0;
     double sum_cpu_step = 0, sum_cpu_carried = 0, sum_prepare = 0, sum_join = 0, sum_gpu_step = 0, sum_gpu_carried = 0, sum_fence = 0;
     uint64_t n_cpu_step = 0, n_cpu_carried = 0, n_prepare = 0, n_join = 0, n_gpu_step = 0, n_gpu_carried = 0;
     uint64_t at_steps = 0, at_pictures = 0;
     clk::time_point t0 = clk::now(), last_present{};
     bool have_last = false;
     double refresh_ms = 1000.0 / 240.0;
-    // (present feedback) each present's kind (-1 a step's, else its fraction) and its step's slot, until its shown time comes
-    struct Rec {
-        double fraction;
-    };
-    std::vector<Rec> recs;
-    clk::time_point last_shown{}, last_step_shown{};
-    bool have_shown = false, have_step_shown = false;
     // vk frame number -> 1 a step's picture, 2 a carried one (the GPU times come two frames later)
     uint8_t kind_of[16] = {};
     // orig: (host) a present done now: its interval
-    void presented(bool step_picture, double fraction, bool feedback) {
+    void presented() {
         const auto now = clk::now();
         if (have_last) intervals.push_back(std::chrono::duration<double, std::milli>(now - last_present).count());
         last_present = now;
         have_last = true;
-        if (feedback) recs.push_back({step_picture ? -1.0 : fraction});
     }
     void gap() { have_last = false; }  // (a host frame not extrapolated in between: its interval not one of ours)
-    // orig: (host) the present feedback's shown times, paired with the presents in order
-    void shown(const std::vector<clk::time_point>& times) {
-        size_t n = std::min(times.size(), recs.size());
-        for (size_t i = 0; i < n; ++i) {
-            const auto t = times[i];
-            if (have_shown) display_intervals.push_back(std::chrono::duration<double, std::milli>(t - last_shown).count());
-            last_shown = t;
-            have_shown = true;
-            if (recs[i].fraction < 0.0) {
-                last_step_shown = t;
-                have_step_shown = true;
-            } else if (have_step_shown) {
-                fraction_err.push_back(std::chrono::duration<double, std::milli>(t - last_step_shown).count() / (1000.0 / 60.0) - recs[i].fraction);
-            }
-        }
-        recs.erase(recs.begin(), recs.begin() + static_cast<std::ptrdiff_t>(n));
-        if (recs.size() > 256) recs.clear();
-    }
     static std::string dist(std::vector<double>& v, double unit, bool hist) {
         if (v.empty()) return "none";
         std::sort(v.begin(), v.end());
@@ -809,9 +783,9 @@ struct ExtrapStats {
                     "fence waits %.1f ms a second\n",
                     avg(sum_cpu_step, n_cpu_step), avg(sum_cpu_carried, n_cpu_carried), avg(sum_prepare, n_prepare), avg(sum_join, n_join),
                     avg(sum_gpu_step, n_gpu_step), avg(sum_gpu_carried, n_gpu_carried), sum_fence / s);
-        if (!display_intervals.empty() || !fraction_err.empty())
-            std::printf("[extrap]   shown (present feedback, ms): %s; carried pictures' fraction minus their shown time (steps): %s\n",
-                        dist(display_intervals, refresh_ms, true).c_str(), dist(fraction_err, 1.0, false).c_str());
+        if (completions)
+            std::printf("[extrap]   %zu present completions observed by polling (display timestamps unavailable from present wait)\n", completions);
+        completions = 0;
         sum_cpu_step = sum_cpu_carried = sum_prepare = sum_join = sum_gpu_step = sum_gpu_carried = sum_fence = 0;
         n_cpu_step = n_cpu_carried = n_prepare = n_join = n_gpu_step = n_gpu_carried = 0;
         carried = skipped_budget = skipped_late = held = 0;
@@ -5828,7 +5802,7 @@ int main(int argc, char** argv) {
             }
             step_fence += rac1::vk::is_active() ? rac1::vk::last_fence_wait_ms() : 0.0;
             extrap_gpu_note();
-            X.presented(true, 0.0, fb);
+            X.presented();
             ++X.steps;
             ++X.pictures;
             rac1::prof::frame_picture();
@@ -5877,7 +5851,6 @@ int main(int argc, char** argv) {
                     if (paced && clk::now() < due) {
                         if (due - clk::now() > std::chrono::microseconds(1000)) std::this_thread::sleep_until(due - std::chrono::microseconds(500));
                         while (clk::now() < due) {
-                            if (fb) rac1::vk::poll_presents();
                             std::this_thread::yield();
                         }
                     }
@@ -5889,7 +5862,7 @@ int main(int argc, char** argv) {
                 }
                 step_fence += rac1::vk::is_active() ? rac1::vk::last_fence_wait_ms() : 0.0;
                 extrap_gpu_note();
-                X.presented(false, static_cast<double>(j) / k, fb);
+                X.presented();
                 ++X.pictures;
                 rac1::prof::frame_picture();
                 ++X.carried;
@@ -5908,10 +5881,10 @@ int main(int argc, char** argv) {
             g_draw_from_snapshot = false;
             if (fb) {
                 rac1::vk::poll_presents();
-                static std::vector<clk::time_point> shown;
-                shown.clear();
-                rac1::vk::take_present_times(shown);
-                X.shown(shown);
+                static std::vector<clk::time_point> observed;
+                observed.clear();
+                rac1::vk::take_present_times(observed);
+                X.completions += observed.size();
             }
             X.report(false);
         };
