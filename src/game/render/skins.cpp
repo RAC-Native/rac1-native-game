@@ -259,6 +259,11 @@ bool clank_class(int class_id) {
     }
 }
 
+std::optional<uint32_t> eye_colour(int slot) {
+    if (slot < 0 || slot >= count()) return std::nullopt;
+    return g_catalog->skins()[static_cast<size_t>(slot)].eyes;
+}
+
 int hero_of(uint32_t moby, int class_id) {
     if (class_id == 87 || class_id == 419) return mp::players_active_hero(moby);
     if (class_id == 10 || class_id == 834 || class_id == 1365) return mp::players_pad_player();
