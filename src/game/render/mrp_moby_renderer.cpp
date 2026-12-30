@@ -3929,7 +3929,7 @@ glm::mat4 joint_mat(const MrpMat4&);
 #include "extrap_attachments.inc"
 // A nearly static key can give a larger rounding change in the VU
 // operations at a partial time than over the entire step (e.g. 607).
-// For sub-milliradian changes, distribute the predicted endpoint's
+// For tiny axis changes, distribute the predicted endpoint's
 // rounding evenly. Larger turns always use the local joint solver.
 void refine_small_motion(const Frame::MobyXf& x, uint32_t previous, float fraction, MrpMat4* out) {
     const auto* start = g_mh_cur.joints.data() + x.joint_first;
@@ -3938,7 +3938,7 @@ void refine_small_motion(const Frame::MobyXf& x, uint32_t previous, float fracti
             const auto d = joint_mat(pose[j]) - joint_mat(start[j]);
             for (int c = 0; c < 4; ++c) {
                 const auto v = glm::vec3(d[c]);
-                if (glm::dot(v, v) > (c == 3 ? .01f : 1e-6f)) return false;
+                if (glm::dot(v, v) > (c == 3 ? 64.f : 1.6e-5f)) return false;
             }
         }
         return true;
@@ -3946,7 +3946,8 @@ void refine_small_motion(const Frame::MobyXf& x, uint32_t previous, float fracti
     if (!tiny(out)) return;
     static thread_local std::vector<MrpMat4> target;
     target.assign(start, start + x.joint_count);
-    extrap_pose::carry(x.pose, previous, false, 1, target.data());
+    const auto* path = extrap_pose::carry(x.pose, previous, false, 1, target.data());
+    if (!std::strcmp(path, "clock-hold")) return;
     if (!tiny(target.data())) return;
     for (unsigned j = 0; j < x.joint_count; ++j)
         for (int k = 0; k < 4; ++k) {
@@ -3980,7 +3981,7 @@ Motion carry_frame(const Frame& F, uint64_t frame, double ahead, std::vector<Mrp
                 // stopped. Wait for a real advance before moving those joints.
                 const bool stopped = x.clock == it->second.clock;
                 const char* why = extrap_pose::carry(x.pose, it->second.pose, stopped, float(ahead), posed.data() + x.joint_first);
-                if (ahead < 1 && !std::strcmp(why, "key"))
+                if (ahead < 1 && (!std::strcmp(why, "key") || !std::strcmp(why, "blend") || !std::strcmp(why, "boundary")))
                     refine_small_motion(x, it->second.pose, float(ahead), posed.data() + x.joint_first);
                 if (reasons) (*reasons)[x.moby] = why;
             }

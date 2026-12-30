@@ -5711,15 +5711,16 @@ int main(int argc, char** argv) {
         // 1 / (60 extrap_k) s apart: extrap_k pictures a step, no latency added (the newest step's state, moved on in time). The
         // game's frames, their state and their order are unchanged (the drawing reads only the frame's snapshot, as the first
         // picture's). Only there: the pipelined frames of play; menus, fades, movies, loads, the debug menu open: 60 as before
+        int picture_hz = 60;
         int extrap_k = 1;  // (the most pictures a step: the cap's; extrap_pictures chooses how many it draws)
         if (overlap && g_frame_extrap && pend.frame != 0 && pend.split_last == 0) {
             int cap = env_fps_cap >= 0 ? env_fps_cap : 60;
             if (!headless) cap = env_fps_cap >= 0 ? env_fps_cap : rac1::graphics_display().fps_cap;
             static const int k_env = std::getenv("RAC1_EXTRAP") != nullptr ? std::atoi(std::getenv("RAC1_EXTRAP")) : 0;
-            if (k_env >= 2) extrap_k = k_env;  // (testing: the pictures a step)
-            else if (cap > 60) extrap_k = cap / 60;
-            else if (cap == 0 && !headless) extrap_k = static_cast<int>(host_refresh_hz(window) / 60.0 + 0.5);  // (Unlimited: the display's refresh)
-            extrap_k = std::clamp(extrap_k, 1, 8);
+            if (k_env >= 2) picture_hz = 60 * std::min(k_env, 8);
+            else if (cap > 60) picture_hz = std::min(cap, 480);
+            else if (cap == 0 && !headless) picture_hz = std::clamp(int(std::lround(host_refresh_hz(window))), 60, 480);
+            extrap_k = (picture_hz + 59) / 60;
 #ifdef RAC1_DEVTOOLS
             if (!headless && dt::dev_settings().speed != 1.0f) extrap_k = 1;
 #endif
@@ -5762,7 +5763,7 @@ int main(int argc, char** argv) {
             }
         };
         // The step's picture (drawn) presented at its slot, then the carried pictures. Each one is drawn for a slot of an even grid,
-        // S + j / k of a step (S the step's slot; k = extrap_k or a divisor of it: at 240 Hz 4, 2 or 1 a step, every 1, 2 or 4
+        // S + j / k of a step (S the step's slot, k this step’s picture count. At 240 Hz 4, 2 or 1 a step, every 1, 2 or 4
         // refreshes), its fraction j / k: the time it will be shown at, not the time it is drawn at. The step always wins: k is the
         // most the measured costs fit in a step - the main thread's (the step's picture, k - 1 carried ones, the prepare) and the
         // GPU's - and a carried picture that would end past its slot is left out, as is the rest when the next step's prepare and
@@ -5772,7 +5773,7 @@ int main(int argc, char** argv) {
             ExtrapStats& X = g_extrap;
             const bool paced = !headless || env_fps_cap > 0 || realtime_test;
             const bool fb = rac1::vk::is_active() && rac1::vk::present_feedback_supported();
-            X.refresh_ms = 1000.0 / (headless ? 60.0 * extrap_k : host_refresh_hz(window));
+            X.refresh_ms = 1000.0 / (headless ? picture_hz : host_refresh_hz(window));
             X.cpu_step.add(step_cpu_ms);
             X.sum_cpu_step += step_cpu_ms;
             ++X.n_cpu_step;
@@ -5780,7 +5781,9 @@ int main(int argc, char** argv) {
             static const bool adapt = std::getenv("RAC1_EXTRAP_ADAPT") == nullptr || std::atoi(std::getenv("RAC1_EXTRAP_ADAPT")) != 0;
             static rac1::display::Controller controller;
             X.cpu_carried.tick();
-            const int k = adapt ? controller.choose(extrap_k, X.step_bad) : extrap_k;
+            static rac1::display::Cadence cadence;
+            const int budget = adapt ? controller.choose(extrap_k, X.step_bad) : extrap_k;
+            const int k = std::min(budget, cadence.pictures(picture_hz));
 #ifdef RAC1_DEVTOOLS
             static const char* hitch = std::getenv("RAC1_TEST_EXTRAP_HITCH");
             if (hitch) std::printf("[trial] %llu k=%d hi=%.3f\n", (unsigned long long)X.steps, k, X.cpu_carried.hi());
@@ -5795,6 +5798,10 @@ int main(int argc, char** argv) {
             }
             const double late_ms = std::max(0.0, std::chrono::duration<double, std::milli>(clk::now() - slot).count());
             X.step_late.push_back(late_ms);
+            if (paced && adapt && pacer.have && controller.rephase(late_ms)) {
+                slot = pacer.next = clk::now();
+                ++pacer.resync;
+            }
             if (rac1::vk::is_active()) X.kind_of[rac1::vk::frame_number() & 15] = 1;
             {
                 RAC1_PROF_ZONE(kPresent);

@@ -47,6 +47,8 @@ struct Saved : Clock {
     float recorded = -1;
     bool encoded = false, overrides_only = false;
     uint32_t moby = 0;
+    bool other_hero = false;
+    uint8_t first = 0, second = 0, clip = 0;
     uint32_t start = 0, extra = 0;
     uint16_t flags = 0;
 };
@@ -192,6 +194,10 @@ bool capture(Saved& s, const MrpFrame& f, const MrpMoby& m, const char*& reason)
     if (!count || count != m.joint_count) return false;
     const uint32_t first = lbu(a + 0x50), second = lbu(a + 0x51), clip = lbu(a + 0x53);
     s.hero = a == hero_view().moby;
+    s.other_hero = !s.hero && m.class_id == 0;
+    s.first = first;
+    s.second = second;
+    s.clip = clip;
     s.blend = lbu(a + 0x52) != clip;
     s.pos = get<float>(job + 4);
     s.speed = s.hero ? float(hero_view().anim_speed) : lwc1(a + 0x58);
@@ -317,6 +323,22 @@ const char* carry(uint32_t index, uint32_t last, bool stopped, float fraction, M
     } else if (s.recorded >= 0) {
         if (s.recorded == 0) return "record-hold";
         pos += fraction * s.recorded;
+    } else if (!stopped && s.other_hero) {
+        // A second player has a separate hero block. His moby speed
+        // does not drive the keys. Use the observed phase of this clip
+        // without swapping player contexts or reading network state.
+        if (!prev || prev->clip != s.clip) return "clip-change";
+        const bool same = s.first == prev->first && s.second == prev->second;
+        if (!same && s.first != prev->second) return "redirect";
+        const float delta = s.pos - prev->pos + (same ? 0.f : 1.f);
+        if (std::abs(delta) > 1) return "redirect";
+        pos += delta * fraction;
+        if (pos < 0) return "reverse";
+        if (pos >= 1) {
+            if (!s.extra || s.reverse) return "no-neighbour";
+            crossing = true;
+            pos -= 1;
+        }
     } else if (!stopped && !s.advance(fraction, pos, crossing)) return "clock-hold";
     edits.clear();
     if (prev && s.recorded < 0 && !s.encoded) overrides(job, prev->start, fraction);

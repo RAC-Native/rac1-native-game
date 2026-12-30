@@ -121,7 +121,7 @@ void note_recording() {
     vu0_unit_matrix(rot);
     vu0_rot_matrix_x(rot, rot, scalar(fr + 16));
     vu0_rot_matrix_y(rot, rot, scalar(fr + 20));
-    vu0_rot_matrix_z(rot, rot, scalar(fr + 24) + yaw);
+    vu0_rot_matrix_z(rot, rot, arrival ? angle_add(scalar(fr + 24), yaw) : scalar(fr + 24));
     auto axis = [&](int i) { return glm::dvec4(rot.r[i].x, rot.r[i].y, rot.r[i].z, 0); };
     r.world = glm::dmat4(axis(0), axis(1), axis(2), glm::dvec4(basis * xyz(fr) + offset, 1));
     r.tangent = scalar(fr - 4) > 0 ? scalar(fr + 28) / scalar(fr - 4) : 1;
