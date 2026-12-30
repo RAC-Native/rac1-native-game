@@ -246,6 +246,22 @@ s16 Clamp16f(float v) {
 }
 }  // namespace
 
+void Synth::TickState(int samples) {
+  // A voice that stops on the last sample stays until the next sample.
+  // Keep the order of the per-sample frees when recording a net trace.
+  if (mNetFreed) {
+    for (int i = 0; i < samples; ++i) {
+      mVoices.remove_if([&](auto& v) {
+        if (v->RunState(1)) return false;
+        mNetFreed->push_back(static_cast<u32>(static_cast<u8>(v->Slot())));
+        return true;
+      });
+    }
+    return;
+  }
+  mVoices.remove_if([samples](auto& v) { return !v->RunState(samples); });
+}
+
 s16Output Synth::Tick(s16* multi, int channels, float* hp, float* hpMulti) {
   s32 dryL = 0;
   s32 dryR = 0;
