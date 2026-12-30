@@ -16,7 +16,7 @@ static constexpr std::array<std::array<s16, 2>, 5> adpcm_coefs = {{
     {122, -60},
 }};
 
-void Voice::DecodeSamples() {
+void Voice::DecodeSamples(bool silent) {
   if (mSample == nullptr) {
     while (mDecodeBuf.Size() < 16) {
       for (int i = 0; i < 4; i++)
@@ -27,7 +27,7 @@ void Voice::DecodeSamples() {
 
   while (mDecodeBuf.Size() < 16) {
     // Skip decoding for stopped voices.
-    if (mADSR.GetPhase() == ADSR::Phase::Stopped) {
+    if (silent || mADSR.GetPhase() == ADSR::Phase::Stopped) {
       for (int i = 0; i < 4; i++)
         mDecodeBuf.Push(0);
     } else {
@@ -136,6 +136,25 @@ void Voice::KeyOn() {
 void Voice::KeyOff() {
   mADSR.Release();
   // fmt::print("Key Off\n");
+}
+
+// Only the mirror needs decoded PCM, interpolation, volume ramps and reverb.
+// The game's copy still follows every block header, loop, pitch and envelope.
+bool Voice::RunState(int samples) {
+  const u32 step = std::min<u32>(mPitch, 0x3fff);
+  for (int i = 0; i < samples; ++i) {
+    if (Dead()) return false;
+    if (mNoise) {
+      StepNoise();
+    } else {
+      DecodeSamples(true);
+      mCounter += step;
+      for (u32 j = mCounter >> 12; j; --j) mDecodeBuf.Pop();
+      mCounter &= 0xfff;
+    }
+    mADSR.Run();
+  }
+  return true;
 }
 
 s16Output Voice::Run(float* hp) {

@@ -188,6 +188,7 @@ bool graphics_d3d12_chosen();   // (src/game/enhance/graphics.cpp)
 #include <runtime/vk/vk_shaders.h>
 #include <rac/crash/vulkan.h>
 #include <runtime/iop/snd989_iop.h>
+#include <game/sound/989snd/unheard.h>
 #include <game/enhance/voice_language.h>
 #include <runtime/iop/snd989_stream.h>
 #include <runtime/iop/stash_iop.h>
@@ -367,22 +368,32 @@ constexpr double kStallMs = 50.0;
 // the game's thread, with no audio device: each vsync replayed on it (snd989_mirror_next) and, at the vsyncs listed, n frames
 // rendered by the mirror alone first (a stall of the game's thread, as the audio thread plays through a load). Each change of
 // the live streams (group:sector) of the game's IOP or of the mirror is printed ([mirror-test]); RAC1_MIRROR_DUMP=file: the
-// mirror's output (48 kHz stereo s16, the alone frames included); the mirror's report at the end. (Both IOPs run on this one
+// mirror's output (48 kHz, the selected channels and mix, the alone frames included); the mirror's report at the end. (Both IOPs run on this one
 // thread here and so share its snd::Rand: the SFX of random pitch / volume differ between them, RAC1_IOP_VERIFY counts those
 // vsyncs as different; the streams, the music, do not.)
 bool g_mirror_test = false;
 FILE* g_mirror_dump = nullptr;
 std::map<uint64_t, int> g_mirror_stalls;
 void mirror_test_vsync(const int16_t* movie, int movie_frames, float gl, float gr, const int16_t* pcm) {
-    int16_t out[800 * 2];
+    int16_t out[800 * 2], multi[800 * 8];
+    float stereo_f[800 * 2], multi_f[800 * 8];
+    const int channels = g_audio_dump_ch;
+    int16_t* speakers = channels > 2 ? multi : nullptr;
+    const bool hp = g_snd989_hp.load(std::memory_order_relaxed);
+    float* f = hp ? stereo_f : nullptr;
+    float* fm = hp && speakers ? multi_f : nullptr;
+    const auto dump = [&] {
+        if (!g_mirror_dump) return;
+        if (hp) std::fwrite(fm ? fm : f, sizeof(float), 800 * channels, g_mirror_dump);
+        else std::fwrite(speakers ? speakers : out, sizeof(int16_t), 800 * channels, g_mirror_dump);
+    };
     if (const auto it = g_mirror_stalls.find(g_vsyncs); it != g_mirror_stalls.end())
         for (int i = 0; i < it->second; ++i) {
-            snd989_mirror_alone(out);
-            if (g_mirror_dump != nullptr) std::fwrite(out, sizeof(out), 1, g_mirror_dump);
+            snd989_mirror_alone(out, speakers, channels, f, fm);
+            dump();
         }
     snd989_mirror_vsync(movie, movie_frames, gl, gr, pcm);
-    while (snd989_mirror_next(out))
-        if (g_mirror_dump != nullptr) std::fwrite(out, sizeof(out), 1, g_mirror_dump);
+    while (snd989_mirror_next(out, speakers, channels, f, fm)) dump();
     static std::string last_g, last_m;
     std::string g = snd989_streams_describe(false), m = snd989_streams_describe(true);
     if (g != last_g || m != last_m) {
@@ -429,7 +440,13 @@ void vsync_passed() {
     static float fpcm[800 * 2], fmulti[800 * 8];
     float* const fp = hp ? fpcm : nullptr;
     float* const fmp = hp && mp != nullptr ? fmulti : nullptr;
+    static const bool state_only = [] {
+        const char* e = std::getenv("RAC1_IOP_STATE_ONLY");
+        return (!e || std::atoi(e) != 0) && !std::getenv("RAC1_IOP_VERIFY");
+    }();
+    if (state_only && snd989_mirror_enabled() && !g_audio_dump) snd::unheard_output = pcm;
     snd989_iop_render(pcm, 800, mp, multi_ch, fp, fmp);
+    snd::unheard_output = nullptr;
     float movie_gl = 1.0f, movie_gr = 1.0f;
     snd989_movie_gain(movie_gl, movie_gr);  // (the IRX's volumes of the movie's voices, not unity)
 #ifdef RAC1_DEVTOOLS

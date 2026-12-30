@@ -874,6 +874,38 @@ terrain.
   and 2.72-2.74 / 2.72-2.75, Kerwan 3.06 / 3.07 and 3.30 / 3.29, Eudora 3.58 / 3.57 and 3.89 / 3.94. Left off, for a GPU where the
   sky's fill rate costs.
 
+### The game's unheard IOP mix
+
+When the mirror drives the device, the game still needs the sound handlers, the voices' block
+positions, end flags and envelopes. At the 200-sample intervals between handler ticks the game
+can advance each voice without producing PCM. A voice that stops at the last sample is removed
+at the next tick as before. The mirror still mixes normally. The exemption applies to one buffer
+on the calling thread, even when the headless test runs the mirror on that same thread.
+`RAC1_IOP_STATE_ONLY=0` restores the full mix. The full mix also runs for game audio dumps,
+IOP verification and playback without the mirror.
+
+Radeon 890M, Original, Vulkan, 1920×1080, three adjacent off/on pairs per row, deterministic
+movement, 600 complete steps per run, uncapped. Median of run medians in ms. The slowest 1%
+is the median of each run's mean of its six slowest steps.
+
+| Scene | Pictures per step | Game thread | Step period | Slowest 1% |
+|---|---:|---:|---:|---:|
+| Rilgar | 1 | 1.274 → 1.167 | 1.572 → 1.466 | 2.697 → 2.565 |
+| Kerwan | 1 | 1.472 → 1.359 | 1.875 → 1.752 | 2.661 → 2.591 |
+| Veldin | 1 | 1.456 → 1.399 | 1.979 → 1.960 | 3.075 → 3.011 |
+| Rilgar | 2 | 1.858 → 1.754 | 2.306 → 2.261 | 3.997 → 4.126 |
+| Kerwan | 2 | 2.095 → 1.997 | 2.733 → 2.656 | 3.944 → 3.737 |
+
+Rilgar with one picture and Kerwan with two cleared the runs' spread for the whole step.
+No clear change to the slowest 1% or to the cost of the carried picture alone. The CPU draw
+stages together on Kerwan with two pictures went from 0.355 to 0.382 ms. OpenGL periods at
+1080p were 1.981 → 1.864 on Kerwan and 1.599 → 1.587 on Rilgar, both within the spread.
+
+In the headless mirror test on Kerwan and Rilgar the two paths gave identical bytes at 48 kHz
+in stereo and 5.1, both integer and high precision. For each comparison, run without an audio
+device with `RAC1_IOP_MIRROR_TEST=1`, set `RAC1_MIRROR_DUMP` to a separate file for each run,
+and compare the files. A game-side `RAC1_AUDIO_DUMP` would force the full mix.
+
 ## Smaller ones, found reading the code
 
 Found in November 2026 by reading the code against these pages, not from a profile. Each is exact - the same pictures and the
@@ -990,6 +1022,22 @@ the runs of one table were taken together, the tables hours apart.
 
 Looked at and left, or tried and taken out again:
 
+- **Wii U ideas tried on the Radeon 890M** (Original, Vulkan, Release, uncapped, headless, single view).
+  Three alternating pairs per case, a turn and movement, 600 complete steps per run. Each number below is
+  the median of the runs' median periods in ms. None of the following beat the spread of the runs.
+  - A direct table for moby descriptor sets in place of the ordered map, retaining all buffer handles and offsets
+    in the key. With two pictures per step at 1080p, Kerwan took 2.67 → 2.73 and Novalis 3.49 → 3.53.
+    The carried draw took 0.32 → 0.32 and 0.74 → 0.76. The frame rings and transient descriptor pools turn
+    over between pictures. A recorded secondary command buffer would need stable bindings as well as a way
+    to update the moving view and part clips. Replaying a buffer from the preceding slot was not tested.
+  - Stereo voices in blocks on the mirror, leaving the game mixer alone. Kerwan took 1.86 → 1.83
+    and Rilgar 1.60 → 1.55 at 1080p.
+  - A shorter moby fragment program for textured batches with no effective alpha test, keeping the mip,
+    modulation and fog arithmetic. Novalis at 5120×1440 took 4.76 → 4.70 and Kerwan at 2560×1440
+    took 2.27 → 2.26. The moby GPU times were 0.59 → 0.59 and 0.28 → 0.27.
+  - Generating the next vertical cell crossing only when a downward segment reached it. Veldin II took
+    1.87 → 1.89 and Kerwan 1.83 → 1.86 at 1080p. The game thread on Veldin II took 1.44 either way.
+    The shared water routine already keeps the VU0 registers locally in `nov_water_grid_light_l1`.
 - **The chain reader's skip lookup** (`mrp_chain.cpp` `skip_of`): for a tag outside every range it walks back over the ranges
   before it. An early out by the ranges' largest end gave the same answer 654 million times of 654 million, and no time: the
   chain worker and the capture within the noise at 4:3 and at 16:9, five runs each. Taken out. Its `marks()` only for the
