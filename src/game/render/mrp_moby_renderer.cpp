@@ -893,6 +893,7 @@ void upload_buckets(Level& L, size_t first) {
     std::vector<uint32_t> px;
     // the mods' replacements (texture_mods.h), by the texture's level 0 as uploaded below; a replaced texture goes in the
     // bucket of the replacement's size
+    size_t pack_budget = 128u << 20;
     std::vector<std::shared_ptr<const texture_mods::Image>> rep(L.textures.size());
     if (texture_mods::on())
         for (size_t i = first; i < L.textures.size(); ++i) {
@@ -906,6 +907,7 @@ void upload_buckets(Level& L, size_t first) {
     for (size_t i = first; i < L.textures.size(); ++i) {
         const mrp::Texture& t = L.textures[i];
         if (t.width == 0 || t.height == 0 || t.mips.empty() || t.mips[0].size() < static_cast<size_t>(t.width) * t.height) continue;
+        texture_mods::match_pack(t, rep[i], pack_budget);
         const uint32_t tw = rep[i] != nullptr ? rep[i]->w : t.width, th = rep[i] != nullptr ? rep[i]->h : t.height;
         auto [it, fresh] = by_size.insert({{tw, th}, static_cast<int>(L.buckets.size())});
         if (fresh) {

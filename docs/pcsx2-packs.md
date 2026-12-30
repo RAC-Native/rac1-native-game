@@ -1,6 +1,24 @@
-# PCSX2 pack feasibility in RAC1
+# PCSX2 texture packs in RAC1
 
-Source map and observations at 484870d9. No change to loading or rendering.
+## Playing with a PCSX2 pack
+
+Keep the pack's original names. For example, put the folder at
+`mods/textures/SCUS-97199/replacements/` or drop `SCUS-97199.zip` in `mods/`.
+Use the serial on your own pack. The game recognizes its supported regions separately.
+A named folder above `textures` lets you install several packs for one serial.
+Upper and lower case both work. No setup or conversion is required.
+
+Open **Options > Mods** from the title, switch on the PCSX2 row and restart. New packs start off.
+For each key the first enabled pack in folder order with a readable file wins. Broken or unmatched
+entries leave the original in place when no other entry matches. PNG and DDS work. Keep the
+game's HD fonts and icons selected to use them. Different disc regions, mip choices and animated
+palettes can leave some surfaces unchanged. Large packs use smaller mip levels to limit memory.
+See the [engine report](../engine/docs/pcsx2-packs.md) for limits and diagnostic results.
+
+## Original investigation
+
+
+Source map and observations at 484870d9. These observations predate the integration.
 
 ## From the disc to the renderer
 

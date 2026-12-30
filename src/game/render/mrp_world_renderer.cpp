@@ -404,6 +404,7 @@ void load_textures(Level& L, Prefetched* pf = nullptr) {
     std::map<std::pair<uint32_t, uint32_t>, int> by_size;
     // the mods' replacements (texture_mods.h), by the texture's level 0 as uploaded below; a replaced texture goes in the
     // bucket of the replacement's size
+    size_t pack_budget = 160u << 20;
     std::vector<std::shared_ptr<const texture_mods::Image>> rep[3];
     for (int k = 0; k < 3; ++k) {
         int dir_level = L.id;
@@ -434,6 +435,7 @@ void load_textures(Level& L, Prefetched* pf = nullptr) {
                 for (size_t q = 0; q < px.size(); ++q) px[q] = t.palette[csm1(t.mips[0][q])];
                 rep[k][i] = texture_mods::find(t.width, t.height, px.data(), names[k]);
             }
+            texture_mods::match_pack(t, rep[k][i], pack_budget);
             const texture_mods::Image* r = rep[k][i].get();
             const uint32_t tw = r != nullptr ? r->w : t.width, th = r != nullptr ? r->h : t.height;
             auto [it, fresh] = by_size.insert({{tw, th}, static_cast<int>(L.buckets.size())});
@@ -1980,12 +1982,17 @@ const TexRef* sky_texture(Level& L, const SceneFrame& S, uint64_t tex0) {
     }
     std::vector<std::vector<uint32_t>> lv;
     uint32_t bw = w, bh = h;
-    if (texture_mods::on()) {  // (a mod's replacement, texture_mods.h: its level 0)
-        if (const auto rep = texture_mods::find(w, h, px.data(), "sky")) {
-            px = rep->mips[0];
-            bw = rep->w;
-            bh = rep->h;
-        }
+    auto rep = texture_mods::find(w, h, px.data(), "sky");
+    if (rac::packs::enabled() && (!rep || rep->generated) && psm == 0x13 && csm == 0 && ee_ram_ptr_read(pal + 1023)) {
+        std::array<uint32_t, 256> palette;
+        std::memcpy(palette.data(), clut, 1024);
+        rac::packs::Bytes rows(pix, pix + bytes);
+        if (auto pack = rac::packs::find(w, h, palette, {&rows, 1})) rep = std::move(pack);
+    }
+    if (rep) {
+        px = rep->mips[0];
+        bw = rep->w;
+        bh = rep->h;
     }
     lv.push_back(std::move(px));
     r.bucket = add_bucket(L, bw, bh, std::move(lv));

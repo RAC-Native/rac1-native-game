@@ -272,7 +272,9 @@ bool mods_settings_dpad(uint32_t w, uint32_t e, uint32_t pressed) {
 // orig: (none) — enhancement (mods_menu.h)
 void mods_notice_draw() {
     if (!mods_on()) return;  // (a vanilla run: never)
-    const std::string s = game_text(rac::mods::notice(mods_active().size(), lang()));
+    size_t count = 0;
+    for (const auto& m : mods_list()) if (m.active) ++count;
+    const std::string s = game_text(rac::mods::notice(count, lang()));
     ee_put_text(NOTICE, s, 0x40);
     // the small font (effect texture 1, its table 0x1c3150), as the menus' buttons draw it (the GS's alpha blend and test), its
     // shadow first; at the frame's bottom left (0x13e504: the frame's height)
