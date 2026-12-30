@@ -117,6 +117,9 @@
 #include <game/enhance/movie_subtitles.h>
 #include <host/dualsense.h>
 #include <host/host_input.h>
+#if defined(__WIIU__)
+rac1::host_input::HostState rac1_wiiu_second_pad();
+#endif
 #include <host/quick_rings.h>
 #include <host/sound_listeners.h>
 #include <formats/save_r1s.h>
@@ -1481,6 +1484,9 @@ void read_packet(Player& p) {
             break;
         }
         case Source::kPad: {
+#if defined(__WIIU__)
+            host_input::HostState st = rac1_wiiu_second_pad();
+#else
             int j = p.chosen ? p.pad_now : p.joystick;  // (the split screen's: the chooser's, devices_step)
             if (j < 0 && !p.chosen) {  // the n-th gamepad present (player 2: the second)
                 int n = 0;
@@ -1497,6 +1503,7 @@ void read_packet(Player& p) {
                 for (int b = 0; b < 15; ++b) st.pad_buttons[static_cast<size_t>(b)] = s.buttons[b] == GLFW_PRESS;
                 for (int a = 0; a < 6; ++a) st.pad_axes[static_cast<size_t>(a)] = s.axes[a];
             }
+#endif
             sim_pad(p.number, st);
             // (its buttons as that player's Controls page says, docs/multi-hero-n.md 20 step 3)
             host_input::to_packet(host_input::compute(host_input::player_bindings(p.number), st), p.packet);
@@ -6478,7 +6485,11 @@ void players_frame(unsigned long long game_frame) {
                 // RAC1_MULTIHERO_P<n>: where player n's pad comes from (idle, mirror, pad[:<joystick>])
                 const std::string var = "RAC1_MULTIHERO_P" + std::to_string(p.number);
                 const char* v = std::getenv(var.c_str());
+#if defined(__WIIU__)
+                const std::string src = v ? v : (rac1::g_split_views == 2 ? "pad" : "idle");
+#else
                 const std::string src = v != nullptr ? v : "idle";
+#endif
                 p.source = Source::kIdle;
                 if (src == "mirror") p.source = Source::kMirror;
                 else if (src == "walk") p.source = Source::kWalk;
@@ -6757,7 +6768,11 @@ void players_local(int players, int layout) {
     g_split_hud = true;
     g.view = 1;
     g.hud_player = 1;
+#if defined(__WIIU__)
+    const std::vector<int> dealt(players, 1);  // Automatic, assigned by wiiu_input.cpp
+#else
     const std::vector<int> dealt = devices_deal(players, g_lead_chosen, pads_present());
+#endif
     g_lead_chosen = 0;
     g_lead = dealt[0];
     if (g_lead >= 3) choice_sync(1, g_lead);  // (a keyboard lead keeps player 1's own choice: its pads are the rest)
