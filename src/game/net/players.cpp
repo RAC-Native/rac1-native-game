@@ -7658,6 +7658,12 @@ void players_region_ranges(bool on, bool playing) {
     for (Player& p : g.ex)
         for (size_t i = 0; i < kCount; ++i)
             if (g.at[i] == 0 && !shared_part(kList[i].part)) p.ctx[i].clear();  // (as players_set_net_state leaves them on a machine without it)
+    // (which class is loaded, and in which of the two buffers, is one for all again: the buffers it speaks of are too. With each player's
+    // own kept, one player's class was looked for in the other's buffers, where another one is)
+    const size_t bi = range_of(kItemBuffers);
+    if (g.at[range_of(kItemLoaded)] == 0 && g.at[bi] != 0)
+        for (Player& p : g.ex)
+            if (p.ctx[bi].size() == kList[bi].size) copy_in(g.at[bi], p.ctx[bi], kList[bi].size);
 }
 
 void players_net_rejoin(int number) {
