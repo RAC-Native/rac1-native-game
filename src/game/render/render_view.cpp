@@ -1,6 +1,7 @@
 // The host renderer's view (see render_view.h). Host code: the PS2 draws with the VU from the
 // matrices of 0x1f6e48; the host builds the equivalent GL view from the same data.
 #include <game/camera/cameras.h>
+#include <game/lib/libvu0.h>
 #include <game/hero/hero.h>
 #include <game/render/render_view.h>
 #include <game/render/frame_extrap.inc>
@@ -57,7 +58,81 @@ void render_view_snapshot() {
 // orig: (host) the GL view from the matrices of 0x001f6e48
 namespace {
 // the frame extrapolation's state (render_view.h): the views of the last two pipelined steps, the view in force while a begin
+// cutscene_update and the two recorded phases of ship_sequence_update.
+// Snapshot only the decoded block. The following block may still be in
+// flight. Its first pose is the second key of the last pair, but its
+// camera is unknown, so hold the camera for that interval.
+struct RecordedView {
+    bool active = false, next = false;
+    glm::dmat4 world{1};
+    float tangent = 0;
+    std::vector<RecordedActor> actors;
+} recording;
+
+void note_recording() {
+    auto& r = recording;
+    r.active = r.next = false;
+    r.actors.clear();
+    const auto mode = ee_read<uint32_t>(OV(0x0015f5c4));
+    constexpr uint32_t ship = 0x0013e030;
+    const auto phase = ee_read<uint32_t>(ship + 0x20);
+    const bool arrival = mode == 6 && (phase == 0 || phase == 8);
+    if (mode != 2 && !arrival) return;
+    auto word = [](uint32_t a) { return ee_read<uint32_t>(a); };
+    auto scalar = [](uint32_t a) { return ee_read<float>(a); };
+    auto xyz = [&](uint32_t a) { return glm::vec3(scalar(a), scalar(a + 4), scalar(a + 8)); };
+    auto valid = [](uint32_t a, uint32_t n) { return a && a < ee_ram_size() && n <= ee_ram_size() - a; };
+    const auto sc = OV(0x0016c860);
+    const auto index = word(sc + 0x38);
+    const unsigned block = word(0x0015ed80) ? 80 : 96;
+    const auto count = ee_read<uint16_t>(sc + 0x44);
+    if (index >= block || count > 18 || !valid(word(sc + 0x54), block * 32)) return;
+    glm::mat3 basis(1);
+    glm::vec3 offset(0);
+    float yaw = 0;
+    if (arrival) {
+        const auto m = word(ship);
+        if (!valid(m, 256)) return;
+        basis = glm::mat3(xyz(m + 0xc0), xyz(m + 0xd0), xyz(m + 0xe0));
+        offset = xyz(m + 0x10);
+        yaw = scalar(m + 0x48);
+    }
+    const auto fr = word(sc + 0x54) + (index + 1) * 32;
+    r.active = true;
+    const bool end = word(sc + 0x34) + 1 >= ee_read<uint16_t>(sc + 0x40);
+    r.next = !end && index + 1 < block;
+    // The odd record's flag selects the full second key a step early.
+    // The following even record starts at exactly that same key.
+    const float target = index % 2 || (r.next && ee_read<uint8_t>(fr + 12)) ? 1.f : .5f;
+    for (unsigned i = 0; i < count; ++i) {
+        const auto a = word(sc + 0x178 + i * 4);
+        if (!valid(a, 256) || ee_read<uint8_t>(a + 0x50) != index / 2 || ee_read<uint8_t>(a + 0x51) != index / 2 + 1) continue;
+        const auto pos = word(a + 0x78);
+        if (!valid(pos, (index / 2 + 2) * 16)) continue;
+        const auto pair = pos + index / 2 * 16;
+        const auto advance = end ? 0.f : target - scalar(a + 0x54);
+        const auto delta = basis * (xyz(pair + 16) - xyz(pair)) * advance;
+        if (glm::length(delta) <= 8) r.actors.push_back({a, advance, delta});
+    }
+    if (!r.next) return;
+    // render_view_setup and view_matrix_live turn the record's rotation
+    // into the GL camera's right, up and backward world axes.
+    Mat4 rot;
+    vu0_unit_matrix(rot);
+    vu0_rot_matrix_x(rot, rot, scalar(fr + 16));
+    vu0_rot_matrix_y(rot, rot, scalar(fr + 20));
+    vu0_rot_matrix_z(rot, rot, scalar(fr + 24) + yaw);
+    auto axis = [&](int i) { return glm::dvec4(rot.r[i].x, rot.r[i].y, rot.r[i].z, 0); };
+    r.world = glm::dmat4(axis(0), axis(1), axis(2), glm::dvec4(basis * xyz(fr) + offset, 1));
+    r.tangent = scalar(fr - 4) > 0 ? scalar(fr + 28) / scalar(fr - 4) : 1;
+    if (!arrival && ee_read<uint8_t>(0x0015edb0)) {
+        r.world[3] += r.world[2] * double(scalar(OV(0x0015f5a0)));
+    }
+}
+
 struct ExtrapView {
+    float zoom = 1;
+    glm::vec3 eye{0};
     uint64_t step = 0;  // (the frame being prepared)
     struct Step {
         bool ok = false;
@@ -82,7 +157,13 @@ glm::mat4 extrap_camera_world() { return glm::inverse(g_ex.on ? g_ex.view : g_ex
 // orig: (host) see render_view.h
 void render_view_extrap_step(uint64_t frame) { g_ex.step = frame; }
 uint64_t render_view_extrap_step_frame() { return g_ex.step; }
+const RecordedActor* recorded_actor(uint32_t moby) {
+    for (const auto& a : recording.actors)
+        if (a.moby == moby) return &a;
+    return nullptr;
+}
 void render_view_extrap_note() {
+    note_recording();
     if (g_ex.cur.ok && g_ex.cur.frame == g_ex.step) {  // (the same step again: its view replaced)
         g_ex.cur.view = g_vs.view;
         return;
@@ -152,6 +233,26 @@ int render_view_extrap_begin(uint64_t frame, double fraction) {
         const glm::dmat3 d = rb * glm::transpose(ra);
         turn = glm::degrees(std::acos(std::clamp((d[0][0] + d[1][1] + d[2][2] - 1.0) * 0.5, -1.0, 1.0))) / g;
     };
+    g_ex.zoom = 1;
+    if (recording.active && g_view_from_game && !g_view_debug) {
+        glm::dmat4 ce = cc;
+        if (recording.next) {
+            double move, turn;
+            motion(cc, recording.world, 1, move, turn);
+            // Do not pan across an edit. Interpolate from this record
+            // only, so the first frame after a cut has no old velocity.
+            if (move > 1.) return kExtrapMove;
+            if (turn > 15.) return kExtrapTurn;
+            if (!render_view_extrap_affine(recording.world, cc, 1, -fraction, 1., 15., ce)) return kExtrapMove;
+            if (recording.tangent > 0) g_ex.zoom += float(fraction) * (recording.tangent - 1);
+        }
+        g_ex.eye = glm::vec3(ce[3]);
+        g_ex.view = glm::mat4(glm::inverse(ce));
+        g_ex.frame = frame;
+        g_ex.fraction = fraction;
+        g_ex.on = true;
+        return kExtrapOk;
+    }
     double move = 0.0, turn = 0.0;
     motion(cp, cc, gap, move, turn);
     if (move > 12.0) return kExtrapMove;
@@ -164,6 +265,7 @@ int render_view_extrap_begin(uint64_t frame, double fraction) {
     }
     glm::dmat4 ce;
     if (!render_view_extrap_affine(cp, cc, gap, fraction, 1e9, 180.0, ce)) return kExtrapMove;
+    g_ex.eye = glm::vec3(ce[3]);
     g_ex.view = glm::mat4(glm::inverse(ce));
     g_ex.frame = frame;
     g_ex.fraction = fraction;
@@ -215,13 +317,13 @@ glm::mat4 view_matrix_live() {
 
 // orig: (host) the projection scales of 0x001f7980's fov tangents
 float render_proj_x(float aspect, float fov) {
-    const float t = g_draw_from_snapshot ? g_vs.tx : ee_read<float>(OV(0x0016caf0));
+    const float t = g_draw_from_snapshot ? g_vs.tx * (g_ex.on ? g_ex.zoom : 1) : ee_read<float>(OV(0x0016caf0));
     if (g_view_from_game && !g_view_debug && t > 0.0f) return 1.0f / t;  // widened in the game's own (render_view_projection)
     return 1.0f / (aspect * std::tan(fov * 0.5f));
 }
 // orig: (host) the projection scales of 0x001f7980's fov tangents
 float render_proj_y(float fov) {
-    const float t = g_draw_from_snapshot ? g_vs.ty : ee_read<float>(OV(0x0016caf4));
+    const float t = g_draw_from_snapshot ? g_vs.ty * (g_ex.on ? g_ex.zoom : 1) : ee_read<float>(OV(0x0016caf4));
     if (g_view_from_game && !g_view_debug && t > 0.0f) return 1.0f / t;
     return 1.0f / std::tan(fov * 0.5f);
 }
@@ -504,6 +606,6 @@ glm::vec3 camera_live() {
 }
 }  // namespace
 // orig: (host) see render_view.h
-glm::vec3 render_camera_position() { return g_draw_from_snapshot ? g_vs.cam : camera_live(); }
+glm::vec3 render_camera_position() { return g_draw_from_snapshot ? (g_ex.on ? g_ex.eye : g_vs.cam) : camera_live(); }
 
 }  // namespace rac1

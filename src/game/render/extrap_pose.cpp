@@ -14,6 +14,8 @@
 #include <array>
 #include <bit>
 #include <cmath>
+#include <cstdio>
+#include <chrono>
 #include <cstring>
 #include <vector>
 
@@ -42,6 +44,7 @@ namespace rac1::extrap_pose {
 namespace {
 constexpr uint32_t limit = 16u << 20, per_pose = 64u << 10;
 struct Saved : Clock {
+    float recorded = -1;
     uint32_t start = 0, extra = 0;
     uint16_t flags = 0;
 };
@@ -119,7 +122,9 @@ bool capture(Saved& s, const MrpFrame& f, const MrpMoby& m) {
     s.pos = get<float>(job + 4);
     s.speed = s.hero ? float(hero_view().anim_speed) : lwc1(a + 0x58);
     s.rate = s.hero ? float(hero_view().anim_rate) : lwc1(a + 0x5c);
-    if (s.pos != lwc1(a + 0x54) || !(s.pos >= 0 && s.pos <= 1) || !(s.rate > 0 && s.rate <= 1) || !std::isfinite(s.speed) || !s.speed ||
+    if (const auto* actor = recorded_actor(a)) s.recorded = actor->advance;
+    if (s.pos != lwc1(a + 0x54) || !(s.pos >= 0 && s.pos <= 1) ||
+        (s.recorded < 0 && (!(s.rate > 0 && s.rate <= 1) || !std::isfinite(s.speed) || !s.speed)) ||
         get<uint32_t>(job + 32) != lwu(a + 0x68) + 16 || get<uint32_t>(job + 48) != lwu(a + 0x6c) + 16)
         return false;
     if (s.hero && s.blend && hero_view().scripted_rate_row.as<int32_t>() >= 0) {
@@ -131,6 +136,7 @@ bool capture(Saved& s, const MrpFrame& f, const MrpMoby& m) {
     }
     Builder b{job};
     if (!b.link(job + 24, count * 16) || !b.link(job + 28, count * 64) || !b.key(job + 32, count) || !b.key(job + 48, count) || !b.lists(job)) return false;
+    if (s.recorded >= 0) return true;
     // At most one boundary. Longer or ambiguous advances hold.
     const auto cls = m.class_ptr;
     if (clip == 255 || !readable(cls, 0x4c + clip * 4)) return false;
@@ -164,14 +170,24 @@ bool capture(Saved& s, const MrpFrame& f, const MrpMoby& m) {
 }
 } // namespace
 
+static double copy_us = 0;
+static size_t peak = 0, frames = 0;
 void reset() {
+    if (g_extrap_check) {
+        peak = std::max(peak, bytes.size() + jobs.size() * sizeof(Saved));
+        if (++frames % 200 == 0) std::printf("[extrap-copy] peak=%zu bytes mean=%.3f us\n", peak, copy_us / frames);
+    }
     bytes.resize(16);
     jobs.clear();
 }
 uint32_t take(const MrpFrame& f, const MrpMoby& m) {
     Saved s;
     s.start = static_cast<uint32_t>(bytes.size());
-    if (!capture(s, f, m)) {
+    using Timer = std::chrono::steady_clock;
+    const auto start = g_extrap_check ? Timer::now() : Timer::time_point{};
+    const bool ok = capture(s, f, m);
+    if (g_extrap_check) copy_us += std::chrono::duration<double, std::micro>(Timer::now() - start).count();
+    if (!ok) {
         bytes.resize(s.start);
         return 0;
     }
@@ -192,8 +208,11 @@ const char* carry(uint32_t index, float fraction, MrpMat4* out) {
     if (!index || fraction <= 0 || !ps2fpu::thread_chops()) return "held";
     const auto& s = jobs[index - 1];
     float pos;
-    bool crossing;
-    if (!s.advance(fraction, pos, crossing)) return "clock-hold";
+    bool crossing = false;
+    if (s.recorded >= 0) {
+        if (s.recorded == 0) return "record-hold";
+        pos = s.pos + fraction * s.recorded;
+    } else if (!s.advance(fraction, pos, crossing)) return "clock-hold";
     const auto job = s.start;
     // Only the private job header changes. Restore it for every k and for
     // the whole-step test so the order of samples cannot affect the pose.
@@ -214,6 +233,7 @@ const char* carry(uint32_t index, float fraction, MrpMat4* out) {
     static_assert(sizeof(MrpMat4) == sizeof(math::Mat4));
     for (int j = 0; j < n; ++j)
         out[j] = std::bit_cast<MrpMat4>(result[j]);
+    if (s.recorded >= 0) return "record";
     return crossing ? "boundary" : s.table ? "script" : s.blend ? "blend" : "key";
 }
 } // namespace rac1::extrap_pose

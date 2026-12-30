@@ -22,6 +22,12 @@ extern bool g_frame_extrap;
 extern bool g_extrap_check;
 void extrap_check_report();
 glm::mat4 extrap_camera_world();
+struct RecordedActor {
+    uint32_t moby;
+    float advance;
+    glm::vec3 delta;
+};
+const RecordedActor* recorded_actor(uint32_t moby);
 
 // ---- the view (render_view.cpp) ----
 // orig: (host) the frame `frame` being prepared (every prepare, before its view snapshot and moby lists): the step the next

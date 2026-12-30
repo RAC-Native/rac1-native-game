@@ -3935,7 +3935,10 @@ Motion carry_frame(const Frame& F, uint64_t frame, double ahead, std::vector<Mrp
             if (it == g_mh_prev.w.end()) continue;
             glm::dmat4 we;
             const glm::dmat4 wc(x.W);
-            if (!render_view_extrap_affine(glm::dmat4(it->second.W), wc, gap, ahead, 8.0, 90.0, we)) continue;
+            if (const auto* actor = recorded_actor(x.moby)) {
+                we = wc;
+                we[3] += glm::dvec4(actor->delta, 0) * ahead * wc[3].w;
+            } else if (!render_view_extrap_affine(glm::dmat4(it->second.W), wc, gap, ahead, 8.0, 90.0, we)) continue;
             if (std::fabs(glm::determinant(wc)) < 1e-18) continue;
             delta[x.moby] = we * glm::inverse(wc);
             if (g_carry_pose && gap == 1 && ahead > 0 && x.pose && x.joint_first + x.joint_count <= posed.size()) {
@@ -4050,7 +4053,21 @@ void mrp_moby_extrap_apply() {
     } else {
         // each moby's motion over the steps before: its first part's world matrix carried forward, the change applied to its parts
         // (a moby new this step, one that jumped - more than 8 units or 90 degrees a step: a teleport, a respawn, a slot reused - stays)
-        const auto delta = carry_frame(F, frame, ahead, F.joints_all);
+        std::unordered_map<uint32_t, const char*> reasons;
+        const auto delta = carry_frame(F, frame, ahead, F.joints_all, g_extrap_check ? &reasons : nullptr);
+        if (g_extrap_check && g_mh_cur.ok && F.joints_all.size() == g_mh_cur.joints.size()) {
+            auto& pic = check::pictures.emplace_back(check::Picture{frame, int(std::lround(1000 * ahead)), extrap_camera_world(), {}});
+            for (const auto& x : F.xf) {
+                const auto it = delta.find(x.moby);
+                const auto w = it == delta.end() ? x.W : glm::mat4(it->second * glm::dmat4(x.W));
+                const char* why = it == delta.end() ? "new/jump" : x.custom ? "custom" : "body";
+                if (reasons.count(x.moby)) why = reasons.at(x.moby);
+                float pose = 0;
+                if (x.joint_count)
+                    pose = check::travel(g_mh_cur.joints.data() + x.joint_first, F.joints_all.data() + x.joint_first, x.joint_count);
+                pic.objects[mx_key(x)] = {pose, check::distance(x.W, w), why};
+            }
+        }
         if (g_carry_pose)
             for (const auto& x : F.xf) {
                 if (auto it = delta.find(x.moby); it != delta.end()) g_shadow_shift[x.moby] = glm::vec3(origin(it->second * glm::dmat4(x.W)) - origin(x.W));

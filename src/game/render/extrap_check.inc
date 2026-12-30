@@ -48,8 +48,70 @@ float angle(const glm::mat4& a, const glm::mat4& b) {
     return float(glm::degrees(2 * std::asin(std::min(std::sqrt(sum / 8), 1.0))));
 }
 std::map<std::pair<int, std::string>, uint64_t> coverage;
+// Distances in the pictures actually drawn. Keep one step of scalars,
+// including zero motion, until the matching identity is seen again.
+struct Between {
+    float pose, body;
+    const char* reason;
+};
+struct Picture {
+    uint64_t step;
+    int thousandths;
+    glm::mat4 eye;
+    std::unordered_map<uint64_t, Between> objects;
+};
+std::vector<Picture> pictures;
+struct Parts {
+    std::vector<float> values;
+    std::map<std::string, unsigned> reasons;
+    unsigned zero = 0, one = 0;
+};
+std::map<std::tuple<int, int, std::string>, Parts> parts;
+float travel(const MrpMat4* a, const MrpMat4* b, unsigned count) {
+    double sum = 0;
+    for (unsigned j = 0; j < count; ++j) {
+        const auto d = joint_mat(a[j]) - joint_mat(b[j]);
+        for (int c = 0; c < 4; ++c) sum += glm::length(glm::vec3(d[c]));
+    }
+    return float(sum / count);
+}
+glm::mat4 start_eye{1};
+void compare_pictures(const Frame& f, uint64_t step, const glm::mat4& actual) {
+    for (const auto& pic : pictures) {
+        if (pic.step + 1 != step || !g_mh_prev.ok || g_mh_prev.frame != pic.step) continue;
+        auto record = [&](int id, const char* what, float moved, float all, const char* why) {
+            if (!(all > .0001f) || !std::isfinite(moved / all)) return;
+            auto& p = parts[{id, pic.thousandths, what}];
+            float r = moved / all;
+            p.values.push_back(r);
+            ++samples;
+            ++p.reasons[why];
+            static const bool detail = std::getenv("RAC1_EXTRAP_CHECK") && std::atoi(std::getenv("RAC1_EXTRAP_CHECK")) > 1;
+            if (detail) std::printf("[extrap-sample] %llu %d %s %d %.6g %.6g %s\n", static_cast<unsigned long long>(pic.step),
+                                    id, what, pic.thousandths, r, all, why);
+            p.zero += r < .01f;
+            p.one += std::abs(r - 1) < .01f;
+        };
+        record(-1, "camera", distance(start_eye, pic.eye), distance(start_eye, actual), "view");
+        record(-1, "turn", angle(start_eye, pic.eye), angle(start_eye, actual), "view");
+        for (const auto& x : f.xf) {
+            const auto key = mx_key(x);
+            const auto it = pic.objects.find(key);
+            const auto old = g_mh_prev.w.find(key);
+            if (it == pic.objects.end() || old == g_mh_prev.w.end()) continue;
+            const auto& b = it->second;
+            const auto& a = old->second;
+            record(x.class_id, "position", b.body, distance(a.W, x.W), b.reason);
+            if (a.joint_count && a.joint_count == x.joint_count)
+                record(x.class_id, "pose", b.pose, travel(g_mh_prev.joints.data() + a.joint_first, f.joints_all.data() + x.joint_first, a.joint_count), b.reason);
+        }
+    }
+    pictures.clear();
+    start_eye = actual;
+}
 void report();
 void measure(const Frame& f, uint64_t step, const glm::mat4& actual) {
+    compare_pictures(f, step, actual);
     if (target != step) return;
     if (samples >= 16000000) report(); // long interactive checks: report in bounded windows
     auto& cam = table[{-1, "camera"}];
@@ -100,6 +162,17 @@ void report() {
         std::printf("[extrap-check] class=%d %s n=%zu median=%.7g p90=%.7g p99=%.7g worst=%.7g step=%llu moby=%08x joint=%d reason=%s\n", key.first,
                     key.second.c_str(), v.size(), q(50), q(90), q(99), s.worst, static_cast<unsigned long long>(s.frame), s.moby, s.joint, s.cause);
     }
+    for (auto& [key, p] : parts) {
+        auto [id, fraction, what] = key;
+        auto& v = p.values;
+        std::sort(v.begin(), v.end());
+        auto q = [&](size_t pc) { return v[(v.size() - 1) * pc / 100]; };
+        std::printf("[extrap-part] class=%d %s fraction=%.3f n=%zu median=%.4f p10=%.4f p90=%.4f zero=%u one=%u", id, what.c_str(),
+                    fraction / 1000., v.size(), q(50), q(10), q(90), p.zero, p.one);
+        for (const auto& [why, count] : p.reasons) std::printf(" %s=%u", why.c_str(), count);
+        std::printf("\n");
+    }
+    parts.clear();
     samples = 0;
     table.clear();
     coverage.clear();
