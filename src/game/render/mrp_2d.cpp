@@ -870,7 +870,9 @@ GLuint gl_sampler(bool lin, bool wrap_s, bool wrap_t) {
 std::shared_ptr<const texture_mods::Image> mod_texture(const TexImage* img) {
     if ((img->id >> 60) == 1 || !texture_mods::on() || img->w <= 0 || img->h <= 0 || img->w > 1024 || img->h > 1024) return nullptr;
     const auto w = static_cast<uint32_t>(img->w), h = static_cast<uint32_t>(img->h);
-    return texture_mods::prefilter_2d(texture_mods::find(w, h, img->px.data(), w <= 256 && h <= 256 ? "2d" : nullptr), w, h, g_rt_s);
+    auto native = texture_mods::find(w, h, img->px.data(), w <= 256 && h <= 256 ? "2d" : nullptr);
+    if (native && native->generated && !img->replacement.empty()) return nullptr;
+    return texture_mods::prefilter_2d(std::move(native), w, h, g_rt_s);
 }
 
 // orig: (host) the image's texture: made at its first use, from the pool when one of its size is free (filled again in place)
@@ -886,7 +888,7 @@ GLuint gl_texture(const TexRef& r) {
     // (a mod's replacement, texture_mods.h: its level 0, at its own size)
     const std::shared_ptr<const texture_mods::Image> rep = mod_texture(img);
     const int tw = rep != nullptr ? static_cast<int>(rep->w) : img->w, th = rep != nullptr ? static_cast<int>(rep->h) : img->h;
-    const uint32_t* texels = rep != nullptr ? rep->mips[0].data() : img->px.data();
+    const uint32_t* texels = rep != nullptr ? rep->mips[0].data() : img->display().data();
     e.w = tw;
     e.h = th;
     const auto pool = g_gl_pool.find({tw, th});
@@ -1395,7 +1397,7 @@ VkImageView vk_texture(const TexRef& r) {
     // (a mod's replacement, texture_mods.h: its level 0, at its own size)
     const std::shared_ptr<const texture_mods::Image> rep = mod_texture(img);
     const int tw = rep != nullptr ? static_cast<int>(rep->w) : img->w, th = rep != nullptr ? static_cast<int>(rep->h) : img->h;
-    const std::vector<uint32_t>& texels = rep != nullptr ? rep->mips[0] : img->px;
+    const std::vector<uint32_t>& texels = rep != nullptr ? rep->mips[0] : img->display();
     e.w = tw;
     e.h = th;
     const auto pool = g_vk_pool.find({tw, th});

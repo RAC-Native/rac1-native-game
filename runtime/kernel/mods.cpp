@@ -1,5 +1,6 @@
 // See mods.h.
 #include "mods.h"
+#include <rac/mods/pack_choice.h>
 #include "mods_borrow.h"
 
 #include <io/asset_paths.h>
@@ -64,7 +65,7 @@ void prefs_write() {
         if (m.error.empty())  // (one whose mod.json cannot be read is off for now, not by the player's choice)
             all[m.folder] = !m.enabled ? rac::mods::Choice::kOff : m.code ? rac::mods::Choice::kOnCode : rac::mods::Choice::kOn;
     const std::string text = rac::mods::choices_text(
-        all, "rac1-native: the mods on and off (main menu > Options > Mods); a mod not listed is on, unless it contains code");
+        all, "rac1-native: the mods on and off (main menu > Options > Mods); unlisted packs and code mods are off");
     const std::filesystem::path path = prefs_path();
     std::error_code ec;
     if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path(), ec);
@@ -105,7 +106,7 @@ rac::content::ContentFs& content() {
     });
     fs->set_policy("disc", rac::content::Policy::kSameSize, "disc file");
     for (const ModInfo& m : g_mods)
-        if (m.active) fs->add_mount({m.folder, m.dir, m.priority});
+        if (m.active && m.texture_pack.empty()) fs->add_mount({m.folder, m.dir, m.priority});
     return *fs;
 }
 }  // namespace
@@ -240,9 +241,20 @@ void mods_start(bool headless) {
     g_read_prefs = !headless || std::getenv("RAC1_MODS_FILE") != nullptr;
     const std::filesystem::path root = mods_dir();
     std::error_code ec;
-    if (!std::filesystem::is_directory(root, ec)) return;
     const rac::mods::Choices prefs = g_read_prefs ? prefs_read() : rac::mods::Choices{};
     for (const auto& e : std::filesystem::directory_iterator(root, ec)) {
+        if (!rac::packs::discover(e.path(), {}).empty()) {
+            for (auto& pack : rac::packs::discover(e.path(), "rac1")) {
+                ModInfo row;
+                row.name = std::move(pack.name);
+                row.folder = std::move(pack.id);
+                row.texture_pack = std::move(pack.source);
+                auto choice = prefs.find(row.folder);
+                row.active = row.enabled = choice != prefs.end() && choice->second == rac::mods::Choice::kOn;
+                g_mods.push_back(std::move(row));
+            }
+            continue;
+        }
         if (!e.is_directory(ec)) continue;
         ModInfo m;
         m.folder = e.path().filename().string();
@@ -269,10 +281,15 @@ void mods_start(bool headless) {
         }
         g_mods.push_back(std::move(m));
     }
+    rac::mods::add_pack_choice(g_mods, prefs, "rac1");
     std::sort(g_mods.begin(), g_mods.end(), [](const ModInfo& a, const ModInfo& b) {
         if (a.priority != b.priority) return a.priority > b.priority;
         return a.folder < b.folder;
     });
+    std::vector<rac::packs::Pack> packs;
+    for (const auto& m : g_mods)
+        if (m.active && !m.texture_pack.empty()) packs.push_back({m.folder, m.name, m.texture_pack});
+    rac::packs::start(packs);
     // what they borrow from the player's other games: before the rest, which is only for the mods that stay on
     if (std::any_of(g_mods.begin(), g_mods.end(), [](const ModInfo& m) { return m.active && m.borrows; })) {
         const std::filesystem::path data = platform::data_dir();
@@ -345,7 +362,7 @@ const std::vector<ModInfo>& mods_list() { return g_mods; }
 std::vector<const ModInfo*> mods_active() {
     std::vector<const ModInfo*> out;
     for (const ModInfo& m : g_mods)
-        if (m.active) out.push_back(&m);
+        if (m.active && m.texture_pack.empty()) out.push_back(&m);
     return out;
 }
 
@@ -386,7 +403,7 @@ std::vector<BorrowedTexture> mods_borrowed_textures() {
     if (std::none_of(g_mods.begin(), g_mods.end(), [](const ModInfo& m) { return m.active && !m.borrowed.empty(); })) return out;
     std::set<uint64_t> taken;
     for (const ModInfo& m : g_mods) {
-        if (!m.active) continue;
+        if (!m.active || !m.texture_pack.empty()) continue;
         for (const auto& [rel, path] : files_under(m.dir / "textures")) {
             const std::string stem = path.stem().string();
             if (stem.size() == 16 && stem.find_first_not_of("0123456789abcdefABCDEF") == std::string::npos) taken.insert(std::strtoull(stem.c_str(), nullptr, 16));
