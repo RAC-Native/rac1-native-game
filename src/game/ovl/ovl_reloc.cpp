@@ -317,6 +317,18 @@ uint32_t ovl_xlate_data(uint32_t a) {
     return l;
 }
 
+// orig: (host) the level's copy of an engine object of `size` bytes at Veldin's `a`, 0 when its words do not move as one: each word of
+// it that the level's code names moves as its first does. (ovl_xlate_data of its last byte does not say it: on another region's disc
+// what no code names has no translation far from a name, and the region table takes a few constants for addresses, 0x160012 among them)
+uint32_t ovl_xlate_object(uint32_t a, uint32_t size) {
+    if (g_identity) return a;
+    const uint32_t at = ovl_xlate_data(a);
+    if (at == 0) return 0;
+    for (auto it = g_data.lower_bound(a); it != g_data.end() && it->first < a + size; ++it)
+        if ((it->first & 3u) == 0 && it->second - it->first != at - a) return 0;
+    return at;
+}
+
 // orig: (host) see ovl_reloc.h
 uint32_t ovl_data_to_veldin(uint32_t a) {
     if (g_identity) return a;

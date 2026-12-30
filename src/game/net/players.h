@@ -114,6 +114,10 @@ int players_device(int player);
 std::vector<uint8_t> players_net_state(bool include_profiles = true);
 bool players_validate_net_state(const std::vector<uint8_t>& state);
 bool players_set_net_state(const std::vector<uint8_t>& state);
+// SessionFix::kRegionRanges as the play has it from the coming frame on: before a newcomer's state is taken and read, and before each
+// tick's inputs. Going off (a machine without it joins), the ranges it brought back leave the contexts, as they are not in that machine's
+// (`playing` false: the play over, from the next player placed)
+void players_region_ranges(bool on, bool playing = true);
 // every machine, at the join's tick: player `number` a newcomer's (a slot whose machine left starts over)
 void players_net_rejoin(int number);
 // player `player`'s presence this tick (its record's presence bit, docs/multi-hero-n.md 11): absent after it was present,
