@@ -77,6 +77,7 @@ struct SceneInst {
     float rows[4][4] = {};
     float morph[4] = {};
     uint32_t colour_first = 0, fog = 0, alpha = 0x80;
+    bool host_opaque = false;  // emit_host_meshes checked every colour of this placement
     bool resident = false;  // colour_first is the instance's slot in the resident colours (mrp_world_static.h), not in SceneFrame::colours
 };
 // A GS register the chain's DIRECT A+D packets set, before packet `before`.

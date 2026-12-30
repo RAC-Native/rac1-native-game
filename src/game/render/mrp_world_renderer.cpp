@@ -2508,7 +2508,7 @@ size_t g_tie_slot_opq_size = 0;
 // 2^23 + byte, the result's low byte - is at least that of three colours of alpha A: the operations are monotonic for weights >= 0,
 // and the low byte is too while the bits above it do not change (checked with three colours of alpha 0xff)
 bool tie_vert_opaque(const SceneInst& si) {
-    if (!si.resident) return false;
+    if (!si.resident) return si.host_opaque;
     // (remade when the mirror's colours changed: its count of instances changed, not of its updates - one a frame, which remade the
     // table of every tie's lowest alpha every frame; RAC1_PERF_OPAQUE_KEEP=0: as before)
     static const bool keep = std::getenv("RAC1_PERF_OPAQUE_KEEP") == nullptr || std::atoi(std::getenv("RAC1_PERF_OPAQUE_KEEP")) != 0;
