@@ -69,6 +69,9 @@ What changed in each release. Releases are source only: you build the game with 
   yellow or green.
 
 ### Graphics
+- **Two skins have new names, chosen by Anya-Thoughtmane**: Toasty is now Kiln and Faded is now Solder. They look the same, and a skin you
+  picked stays picked. Between this version and 0.9.x, online, a player who picked one of
+  the two is seen as the original Ratchet.
 - **Less delay between the pad and the screen with V-Sync on**, above all on a 60 Hz display: the game waits for the display before it reads
   the pad, and keeps one picture waiting to be shown (`RAC1_FRAME_QUEUE=0`: as before).
 - **The Trespasser's message shows the left stick again**: the new sharp letters had the two sticks' pictures the wrong way round.
