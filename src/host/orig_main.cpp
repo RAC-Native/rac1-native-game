@@ -4860,6 +4860,25 @@ int main(int argc, char** argv) {
 #endif
                 // (the nearest whole number of game frames, the rest carried (-0.5 .. 0.5): host frames of 1/60 s give one
                 // game frame each even when their measured length jitters around it - the floor gave 0 then 2, a frame shown twice)
+#if defined(__WIIU__)
+                // A local pair has one deadline per two game ticks. Keep the
+                // fractional debt across pictures. When late, run another
+                // pair before drawing, using the existing last-step path.
+                const bool paired_ticks = rac1::g_split_views == 2 && rac1::g_split_par_ok && !exiting &&
+                                          !boot_active() && !ee_thread_suspended() && lw(OV(0x0015f5c4)) == 0 &&
+                                          rac1::mp::players_placed(2) && speed > 0.05;
+                if (paired_ticks) {
+                    if (game_time < 2.0) {
+                        ++g_step_waits;
+                        std::this_thread::sleep_for(std::chrono::duration<double>((2.0 - game_time) / (60.0 * speed)));
+                        const auto wake = std::chrono::steady_clock::now();
+                        game_time += std::chrono::duration<double>(wake - last).count() * 60.0 * speed;
+                        last = wake;
+                    }
+                    steps = game_time >= 4.0 ? 4 : 2;
+                    game_time = std::min(game_time, 8.0);
+                } else
+#endif
                 steps = static_cast<int>(std::floor(game_time + 0.5));
                 game_time -= steps;
 #if defined(__WIIU__)
@@ -4870,7 +4889,7 @@ int main(int argc, char** argv) {
                 // Unset: 2 (2026-12-20: Kerwan's busy street 100 ms windows -> 50, the average 40.5 -> 37.8 ms); 0: 8, the time kept,
                 // as before)
                 static const int max_steps = std::getenv("RAC1_MAX_STEPS") != nullptr ? std::max(0, std::atoi(std::getenv("RAC1_MAX_STEPS"))) : 2;
-                if (max_steps > 0 && steps >= max_steps) {
+                if (!paired_ticks && max_steps > 0 && steps >= max_steps) {
                     steps = max_steps;
                     game_time = std::min(game_time, 0.0);
                 }
