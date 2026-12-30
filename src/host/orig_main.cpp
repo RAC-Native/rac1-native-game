@@ -5585,9 +5585,23 @@ int main(int argc, char** argv) {
                                !boot_active() && !exiting && !ee_thread_suspended();
             const bool pair = local && lw(OV(0x0015f5c4)) == 0 && g_mode_at_update != 3 && !vendor_picture_frame() &&
                               rac1::mp::players_placed(2);
-            const int passes = pair ? 2 : 1;
+            // A pause begins on a gameplay chain. Keep the last complete TV
+            // picture until the menu has its own chain. A player with no menu
+            // sees the same frozen background, refreshed once per composite.
+            const bool menu_pair = local && lw(OV(0x0015f5c4)) == 3;
+            if (menu_pair && g_mode_at_update != 3) continue;
+            int slots[4] = {0, 1, 2, 3};
+            int passes = pair ? 2 : 1;
+            if (menu_pair) {
+                passes = 0;
+                // The in-memory menu must precede any swapped-in menu layer.
+                for (int kind : {1, 2})
+                    for (int v = 1; v <= rac1::g_split_views; ++v)
+                        if ((g_split_menu_kind_hook ? g_split_menu_kind_hook(v) : 1) == kind) slots[passes++] = v - 1;
+            }
             for (int pass = 0; pass < passes; ++pass) {
-                rac1::g_wiiu_view = {pass, passes, rac1::g_split_layout, pass == 0, pass + 1 == passes};
+                const int slot = slots[pass];
+                rac1::g_wiiu_view = {slot, menu_pair ? rac1::g_split_views : passes, rac1::g_split_layout, pass == 0, pass + 1 == passes};
 #endif
             if (walk) {  // (the Wii U's picture: the frame's chain read by the MRP's chain reader, its 2D drawn by the port)
                 // the frame's chain read by the MRP's reader (mrp_chain.h: the 2D, the uploads into the GS's local memory - game state -,
@@ -5937,12 +5951,18 @@ int main(int argc, char** argv) {
                 if (pass) {
                     mrp_chain_wait_captured();
                     rac1::mrp_world_wiiu_wait_ee();
-                    rac1::g_split_view_hook(pass + 1, false);
-                    rac1::g_split_view_hook(0, false);
-                    split_memory.restore();
+                    if (menu_pair) {
+                        if (g_split_menu_kind_hook && g_split_menu_kind_hook(slot + 1) == 2) g_split_menu_layer_hook(slot + 1, false);
+                    } else {
+                        rac1::g_split_view_hook(slot + 1, false);
+                        rac1::g_split_view_hook(0, false);
+                        split_memory.restore();
+                    }
                 }
                 if (pass + 1 < passes) {
+                    const int next = slots[pass + 1] + 1;
                     auto extra = [&] {
+                        if (menu_pair && (!g_split_menu_kind_hook || g_split_menu_kind_hook(next) != 2)) return;
                         rac1::mrp_world_wiiu_wait_ee();
                         mrp_chain_wait_captured();
                         render_view_projection_undo();
@@ -5951,15 +5971,18 @@ int main(int argc, char** argv) {
                         rac1::g_world_pass_ranges.clear();
                         g_moby_upload_chain_first = g_moby_upload_chain_last = 0;
                         rac1::mrpw::scene_begin_update();
-                        split_memory.save();
-                        rac1::g_split_view_hook(pass + 2, true);
+                        if (menu_pair) g_split_menu_layer_hook(next, true);
+                        else {
+                            split_memory.save();
+                            rac1::g_split_view_hook(next, true);
+                        }
                         mrp_scene_end_frame();
                     };
                     // Consume this view's native lists before preparing the
                     // next. Core 2 can build its packets alongside the draw.
-                    if (wiiu_gt_on) rac1::game_thread::run_async(extra, false);
+                    if (wiiu_gt_on && pair) rac1::game_thread::run_async(extra, false);
                     wiiu_gfx_frame();
-                    if (wiiu_gt_on) rac1::game_thread::finish();
+                    if (wiiu_gt_on && pair) rac1::game_thread::finish();
                     else extra();
                     continue;
                 }

@@ -1457,7 +1457,7 @@ void draw_frame(const GX2ColorBuffer* cb, GX2DepthBuffer* db, bool targets) {
     const bool tv = cb != WHBGfxGetDRCColourBuffer();
     g_drawn_cb = cb;
     g_drawn_db = db;
-    if (g_2d.back == kBackMenu || (g_2d.back == kBackFade && g_kept_under)) kept_draw(cb, db);  // (the frame the menu opened on; the one a fade goes over)
+    if ((g_2d.back == kBackMenu && rac1::g_wiiu_view.first) || (g_2d.back == kBackFade && g_kept_under)) kept_draw(cb, db);  // (the frame the menu opened on; the one a fade goes over)
     // (over a kept picture the 3D goes straight onto the TV's frame: the smaller one, put over all of it, would hide the picture)
     const bool over_picture = g_2d.back == kBackMenu || g_2d.back == kBackVendor || g_2d.back == kBackFade;
     Scaled3d* s3 = tv && rac1::g_wiiu_view.count == 1 && !over_picture && (g_mobys_ready || g_world_ready) ? s3_get(g_menu_3d_scale, cb, db) : nullptr;
@@ -1928,7 +1928,7 @@ void wiiu_gfx_frame() {
     WHBGfxBeginRenderTV();
     const int back = g_2d.have ? g_2d.back : kBackNone;
     // (the pause menu's first frame; the Vendor's when no Scene frame was kept for it: the frame before's picture, before it is cleared)
-    if (!g_kept_under && back != g_back_before && (back == kBackMenu || (back == kBackVendor && !g_kept.valid))) kept_take(WHBGfxGetTVColourBuffer());
+    if (rac1::g_wiiu_view.first && !g_kept_under && back != g_back_before && (back == kBackMenu || (back == kBackVendor && !g_kept.valid))) kept_take(WHBGfxGetTVColourBuffer());
     if (back != kBackFade && rac1::g_wiiu_view.first) WHBGfxClearColor(0.0f, 0.0f, 0.0f, 1.0f);  // (a fade's packets go over the picture shown: draw_frame clears the depth)
     gpu_mark(kGmClear);
     g_tm_draw = tm;
@@ -1959,7 +1959,13 @@ void wiiu_gfx_frame() {
     if (g_m2d_ready) rac1::mrp_2d_gx2_prebuild_drop();
     if (over) {
         const GX2Surface& s = WHBGfxGetTVColourBuffer()->surface;
-        const rac1::gs::Viewport v = frame_viewport(WHBGfxGetTVColourBuffer());
+        auto v = frame_viewport(WHBGfxGetTVColourBuffer());
+        // The multiplayer overlay owns the whole TV and places its own labels.
+        if (rac1::g_wiiu_view.count > 1) {
+            v.x = v.y = 0;
+            v.w = static_cast<int>(s.width);
+            v.h = static_cast<int>(s.height);
+        }
         rac1::mp::page_present(static_cast<int>(s.width), static_cast<int>(s.height), v.x, v.y, v.w, v.h);
     }
     t = std::chrono::steady_clock::now();
