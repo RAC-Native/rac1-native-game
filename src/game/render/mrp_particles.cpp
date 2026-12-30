@@ -1,5 +1,6 @@
 // The MRP's ambient particles (see mrp_particles.h; docs/particles.md). Host code, an enhancement: nothing here is the game's.
 #include <game/render/mrp_particles.h>
+#include <game/render/frame_extrap.inc>
 
 #include <game/collision/collision.h>
 #include <game/ovl/ovl_common.h>
@@ -1199,7 +1200,9 @@ bool make_draws(std::vector<Draw>& out, const int vp[4], uint64_t game_frame) {
         g_fr.cam = cam;
         g_fr.game_frame = game_frame;
     }
-    const float t = static_cast<float>(std::fmod(static_cast<double>(game_frame) / 60.0, kTimePeriod));
+    double ahead = 0;
+    if (!render_view_extrap_active(nullptr, &ahead)) ahead = 0;
+    const float t = static_cast<float>(std::fmod((static_cast<double>(game_frame) + ahead) / 60.0, kTimePeriod));
     float light[3], sun[3];
     mrp_lighting_zone_light(light, sun);
     // the zone's brightness: the sum of its two lights (the game's colours, about 0.5 a light in daylight)
