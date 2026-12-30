@@ -23,6 +23,7 @@ class Voice {
   // s16 output are the same with or without it
   s16Output Run(float* hp = nullptr);
 
+  bool RunState(int samples);
   void KeyOn();
 
   void KeyOff();
@@ -145,7 +146,7 @@ class Voice {
   s16 mPan{0};
   s16 mLastSample{0};
 
-  void DecodeSamples();
+  void DecodeSamples(bool silent = false);
   void UpdateBlockHeader();
   s16 StepNoise();
 

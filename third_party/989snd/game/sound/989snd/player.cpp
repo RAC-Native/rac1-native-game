@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: ISC
 #include <cstdio>
 #include "player.h"
+#include "unheard.h"
+#include <algorithm>
 
 #include <fstream>
 
@@ -23,6 +25,7 @@ void Player::Tick(s16Output* stream, int samples, s16* multi, int channels, floa
   std::scoped_lock lock(mTickLock);
   int& htick = mHTick;  // rac1: the player's own (two players: the game's IOP and the host's mirror)
   int& stick = mSTick;
+  const bool unheard = stream == unheard_output && !multi && !hp && !hpMulti;
   for (int i = 0; i < samples; i++) {
     // The handlers expect to tick at 240hz
     // 48000/240 = 200
@@ -42,6 +45,18 @@ void Player::Tick(s16Output* stream, int samples, s16* multi, int channels, floa
       }
 
       htick = 0;
+    }
+
+    if (unheard) {
+      // Advance up to the next handler tick. The host can still add movie audio.
+      const int n = std::min(samples - i, 200 - htick);
+      mSynth.TickState(n);
+      std::fill_n(stream, n, s16Output{});
+      stream += n;
+      htick += n;
+      stick = (stick + n - 1) % 48000 + 1;
+      i += n - 1;
+      continue;
     }
 
     if (stick == 48000) {

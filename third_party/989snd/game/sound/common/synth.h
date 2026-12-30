@@ -28,6 +28,7 @@ class Synth {
     mVolume.Snap();
   }
 
+  void TickState(int samples);
   // rac1: `multi` (host): also the voices placed on `channels` speakers (6: 5.1, 8: 7.1, the WAVE order FL FR FC LFE
   // then 5.1's SL SR / 7.1's BL BR SL SR), one frame of s16; the stereo result unchanged
   s16Output Tick(s16* multi = nullptr, int channels = 2, float* hp = nullptr, float* hpMulti = nullptr);
