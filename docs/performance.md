@@ -774,6 +774,27 @@ Surface Detail, Water and Grass at High on Veldin, Novalis, Rilgar and Pokitaru,
   Radeon 890M (radeonsi and RADV), a few pixels of foliage over a wall came out differently from one run to the next (Veldin
   at 16:9 and 32:9, frame 600: two or three pictures in ten runs; AMD_DEBUG=nohyperz made it stable), the late test gives
   the picture of `RAC1_PERF_OPAQUE=0` every run. Only the second pass is left out now.
+- **A level mod's host meshes** (`RAC1_PERF_HOST_OPAQUE=0` restores the old path). The host supplies the 64
+  colours of each placement directly. It checks their alpha as it fills them, including the fallback RGBA beyond
+  the palette. These ties use the near shape with morph weights 256 and 0, so a fat vertex keeps the same alpha
+  byte. The usual texture, test and blend checks still decide whether the second pass can be skipped.
+  On Daino's Arena the fraction of commands in that pass fell from 100% to 1%. With Original graphics on the
+  Radeon 890M (RADV, Release based on `30cabef4`), three alternating off/on pairs per size, the medians in ms
+  over 600 frames of play were as follows. The last column averages each run's six slowest frames before taking
+  the median across runs.
+
+  | Size | GPU | Frame | Slowest 1% |
+  | --- | --- | --- | --- |
+  | 1920×1080 | 0.796 → 0.611 | 1.019 → 0.830 | 1.800 → 1.535 |
+  | 2560×1440 | 1.223 → 0.972 | 1.231 → 1.093 | 2.009 → 2.077 |
+  | 5120×1440 | 2.401 → 1.858 | 2.417 → 1.875 | 2.895 → 2.371 |
+
+  The frame medians cleared the run spread at all three sizes. Only the widest size did so for the slowest 1%.
+  At 2560×1440 the main thread spent more time waiting for the game (0.76 ms), with less time in present
+  and less active drawing work (0.134 → 0.099 ms). The screenshots at frames 1865, 2120 and 2365 agreed
+  byte for byte at each size, and also on OpenGL at 1920×1080. OpenGL's `RAC1_PERF_OPAQUE=2` found zero
+  failing pixels over 41,278 runs. To repeat, use `RAC1_SIM_INPUT=shipskip`, enter the Arena at frame 60
+  from level 0 and use `RAC1_SIM_EXTRA=1800+600:rx=0.52;1940+38:ly=-1;1945+4:x` with 2409 frames.
 - **The chain reader's GS memory** (`RAC1_PERF_GS_MEM`, `gs_memory.cpp`, `mrp_chain.cpp`): in-page tables for the 16, 8 and 4-bit
   addresses (as the 32-bit one had), the address made once in the 8 / 4 / 16-bit stores, an indexed texture's CLUT decoded once per
   texture instead of per texel, the last 16 images of a texture key kept (an effect's or the HUD's textures taking turns at one
