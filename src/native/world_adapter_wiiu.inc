@@ -845,6 +845,12 @@ void update(const mrpw::World& world, const std::vector<mrp::Texture> (&textures
         if (!l.cap.ready) return;
     } else {
         read_frame(l.cap);
+        // The extra view takes fresh camera zones and fog above, then builds
+        // its own visible list. Level tables, colours and movement are shared.
+        if (g_wiiu_view.count > 1 && !g_wiiu_view.first) {
+            l.frame = g_frame;
+            return;
+        }
         if (quick == w.quick) {
             w.other_for = 0;
             read_classes(l.cap, w);

@@ -1,4 +1,7 @@
 // orig: (host) The MRP world renderer (see mrp_world_renderer.h).
+#if defined(__WIIU__)
+#include <ports/wiiu/game/wiiu_split.h>
+#endif
 #include <game/render/mrp_world_renderer.h>
 #include <game/render/frame_extrap.inc>
 #include <game/render/texture_mods.h>
@@ -7805,8 +7808,8 @@ bool g_wiiu_sky_at_prepare = false;  // (see mrp_world_renderer.h)
 
 namespace {
 double g_ms_head = 0.0;  // (the preparation's first half's time, added to the second's)
-uint64_t g_regs_last[0x80] = {};  // (mrp_world_wiiu_chain_joined)
-bool g_regs_last_ok = false;
+uint64_t g_regs_last[4][0x80] = {};  // (mrp_world_wiiu_chain_joined)
+bool g_regs_last_ok[4] = {};
 bool regs_last_on() {
     static const bool on = std::getenv("RAC1_WIIU_REGS_LAST") == nullptr || std::atoi(std::getenv("RAC1_WIIU_REGS_LAST")) != 0;
     return on;
@@ -7986,7 +7989,7 @@ void mrp_world_wiiu_sky_capture(bool walk) {
     if (sky_host_pending()) {  // ((2026-10-28) the host sky, mrp_sky_host.inc: the pass not run - its stream made here, run as a capture's)
         const int id = world_level_id();
         const double t0 = now_ms();
-        if (sky_host_stream(g_sky_stream, g_view_draw_widen > 1.0f ? g_view_draw_widen : 1.0f)) {
+        if (sky_host_stream(g_sky_stream, std::max(1.0f, g_wiiu_view.widen(g_view_draw_widen)))) {
             if (sky_later_on()) {
                 sky_later_start(0, 0, id != g_sky_vu_level);
                 g_sky_cap_fresh = true;
@@ -8106,8 +8109,8 @@ bool wiiu_prepare_reads(bool sky_fresh) {
         // reader here cost 5-17 ms a host frame on Veldin, and these registers hardly change from a frame to the next)
         const uint64_t* regs = nullptr;
         if (mrp_chain_used()) {
-            if (g_regs_last_ok && regs_last_on()) {
-                regs = g_regs_last;
+            if (g_regs_last_ok[g_wiiu_view.slot] && regs_last_on()) {
+                regs = g_regs_last[g_wiiu_view.slot];
             } else {
                 mrp_chain_join();
                 if (mrp_chain_frame().regs_at_ok) regs = mrp_chain_frame().regs_at;
@@ -9017,8 +9020,8 @@ void mrp_world_wiiu_urgent(bool on) {
 // orig: (host) see mrp_world_renderer.h
 void mrp_world_wiiu_chain_joined() {
     const MrpChainFrame& f = mrp_chain_frame();
-    g_regs_last_ok = f.regs_at_ok;
-    if (f.regs_at_ok) std::memcpy(g_regs_last, f.regs_at, sizeof g_regs_last);
+    g_regs_last_ok[g_wiiu_view.slot] = f.regs_at_ok;
+    if (f.regs_at_ok) std::memcpy(g_regs_last[g_wiiu_view.slot], f.regs_at, sizeof g_regs_last[0]);
     tfrag_kick_worker_if_needed();
 }
 

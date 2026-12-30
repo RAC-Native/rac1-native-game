@@ -5245,6 +5245,10 @@ bool split_view_hook(int v, bool begin) {
         sub_00201040();
         packet_call_151b60();
         packet_call_display();
+#if defined(__WIIU__)
+        // Direct memory: the host keeps the image, including the packet flip.
+        render_frame();
+#else
         const bool journal = !ee_frame_journal_on() && !ee_journal_active();
         if (journal) ee_frame_journal_start();
         else ++g_split_unjournaled;
@@ -5268,6 +5272,7 @@ bool split_view_hook(int v, bool begin) {
                 ++g_split_unjournaled;
             }
         }
+#endif
         view_swap_one(true);
         return true;
     }

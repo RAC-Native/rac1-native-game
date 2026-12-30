@@ -5,6 +5,7 @@
 #include <native/sky_reader.h>
 
 #if defined(__WIIU__)
+#include <ports/wiiu/game/wiiu_split.h>
 #include <game/ovl/drawn_view.h>
 #endif
 #include <game/ovl/ovl_common.h>

@@ -83,7 +83,19 @@
 #include <profiler/host_profiler.h>
 #include <game/camera/cameras.h>
 
+#if defined(__WIIU__)
+#include <game/net/players.h>
+#endif
 namespace rac1 {
+#if defined(__WIIU__)
+// This is the game's thread, possibly drawing beside the previous view.
+// Use the layout here, never the main thread's prepared viewport.
+static float view_cull_width() {
+    if (g_split_views == 2 && g_split_layout == 1 && g_view_draw_widen > 1.0f &&
+        lw(OV(0x0015f5c4)) == 0 && mp::players_placed(2)) return 8.0f / 3.0f;
+    return g_view_draw_widen;
+}
+#endif
 
 uint8_t g_host_pad_packet[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
 MovieHeroesHook g_movie_heroes_hook = nullptr;  // (frame_stages.h: free mode's movie, the other players play on; null alone)
@@ -598,7 +610,7 @@ void world_pass(void (*pass)(), int kind) {
     // ((2026-10-28) the widescreen, render_view.h g_view_draw_widen: the host's culling widened as the drawing is - the ties' / shrubs'
     // by their snapshot's widening, the tfrags' snapshot widened after it is taken -, the game's memory untouched)
     const float wy = render_view_cull_widen_y();
-    const float ww = (g_view_draw_widen > 1.0f ? g_view_draw_widen : 1.0f) * wy;
+    const float ww = std::max(1.0f, view_cull_width()) * wy;
     const float ls = mrp_lod_scale(g_mrp_lod);
     if (kind == 1 || kind == 2) mrpw::static_note_pass(kind, mrp_world_ready(), ls, ww, wy);
     if (kind == 0) {
@@ -623,7 +635,7 @@ void world_pass(void (*pass)(), int kind) {
     } else {
 #if defined(__WIIU__)
         // (the Wii U's widescreen, render_view.h g_view_draw_widen: the sky's clusters culled in the widened view, mrp_lod.h)
-        if (kind < 0) mrp_lod_sky_widen_real(pass, g_view_draw_widen);
+        if (kind < 0) mrp_lod_sky_widen_real(pass, view_cull_width());
         else pass();
 #else
         pass();
@@ -915,7 +927,7 @@ void render_frame() {
             RAC1_PROF_ZONE(kGameMobyPass);
             if (!g_skip_effects) particles_cull_ahead();  // (host: beside this pass)
             // (the Wii U's widescreen, render_view.h: the real pass's frustum widened - no shadow run -, unless the mobys are kept 4:3)
-            mrp_lod_moby_widen_real(moby_pass, g_view_draw_widen_mobys ? g_view_draw_widen : 1.0f);
+            mrp_lod_moby_widen_real(moby_pass, g_view_draw_widen_mobys ? view_cull_width() : 1.0f);
 #else
             // (host: the MRP's LOD slider / widened view runs the pass again as a shadow, the memory put back: after the real
             // pass, whose poses the shadow then finds in the pose memo - RAC1_PERF_POSE_ORDER=0: before it, every pose of its own)
