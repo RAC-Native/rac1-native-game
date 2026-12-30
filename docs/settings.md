@@ -278,7 +278,7 @@ rows. Highlight a character to preview it and press left or right to change look
 |---|---|
 | Automatic (Ratchet only) | The original in single player. Multiplayer offers the original to player 1 and assigns distinct skins while enough are available. |
 | Original | The game's own look. Clank starts here for every player and never gets a random skin. |
-| Pseudo-Rivet, Toasty, Faded | Ratchet skins by Anya-Thoughtmane |
+| Pseudo-Rivet, Kiln, Solder | Ratchet skins by Anya-Thoughtmane |
 | Installed skins | Enabled mods can add skins for either character. Each row lists only that character's skins. |
 
 The modern renderer draws skins with either graphics preset. Choosing a skin
