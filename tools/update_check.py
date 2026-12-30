@@ -11,7 +11,7 @@ User-Agent, which GitHub requires, and nothing more).
                        (where the work goes first; merged into main from time to time) the installed build
                        does not have (GitHub issue #141: main alone missed them). Asked for its second page,
                        one commit long: the first carries every changed file, over 1 MB. With new commits,
-                       GET /repos/<repo>/commits/dev too, for dev's own commit. An installed commit that
+                       GET /repos/<repo>/branches/dev too, for dev's own commit. An installed commit that
                        GitHub does not know (never pushed, or gone) is asked again as its version's tag.
 
 The result is written to --out as "key value" lines, which the game reads (src/host/update_check.cpp):
@@ -186,7 +186,8 @@ def check_development(args, installed):
     ahead = cmp["ahead_by"]  # (dev's commits the installed build lacks)
     head = installed
     if ahead > 0:
-        head = str((get_json(args.api, f"/repos/{REPO}/commits/{DEV_BRANCH}") or {}).get("sha", ""))
+        tip = (get_json(args.api, f"/repos/{REPO}/branches/{DEV_BRANCH}") or {}).get("commit")
+        head = str(tip.get("sha", "")) if isinstance(tip, dict) else ""
         if not re.fullmatch(r"[0-9a-f]{40}", head):
             raise CheckError(OTHER, f"GitHub did not say which commit {DEV_BRANCH} is at")
     lines = [f"newer {int(ahead > 0)}", f"id {head}", f"commits {ahead}"]

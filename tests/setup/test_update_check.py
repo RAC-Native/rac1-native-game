@@ -49,7 +49,7 @@ class UpdateCheck(unittest.TestCase):
 
     def compare(self, base, ahead):
         self.server.answers[f"{REPO}/compare/{base}...dev"] = (200, {}, {"ahead_by": ahead, "commits": []})
-        self.server.answers[f"{REPO}/commits/dev"] = (200, {}, {"sha": NEW})
+        self.server.answers[f"{REPO}/branches/dev"] = (200, {}, {"commit": {"sha": NEW}})
 
     def check(self, *args, channel="development", commit=OLD, installed="0.9.2"):
         r = subprocess.run([sys.executable, str(ROOT / "tools/update_check.py"), "--out", str(self.out), "--channel", channel,
