@@ -154,6 +154,7 @@ struct Tpl {
 
 struct Level {
     int id = -1;
+    size_t sky_pack_remaining = SIZE_MAX;
     bool loaded = false, tried = false;
     std::unique_ptr<World> world;
     std::unique_ptr<WorldIndex> idx;
@@ -404,7 +405,7 @@ void load_textures(Level& L, Prefetched* pf = nullptr) {
     std::map<std::pair<uint32_t, uint32_t>, int> by_size;
     // the mods' replacements (texture_mods.h), by the texture's level 0 as uploaded below; a replaced texture goes in the
     // bucket of the replacement's size
-    size_t pack_budget = 160u << 20;
+    rac::packs::Batch pack_budget("world", L.id, 160u << 20, 50);
     std::vector<std::shared_ptr<const texture_mods::Image>> rep[3];
     for (int k = 0; k < 3; ++k) {
         int dir_level = L.id;
@@ -424,6 +425,10 @@ void load_textures(Level& L, Prefetched* pf = nullptr) {
                 }
             if (L.tex[1].size() > 1024) std::fprintf(stderr, "[mrpw] level %d: %zu tie textures with the session's: past 1024 they are not found\n", L.id, L.tex[1].size());
         }
+        if (pack_budget)
+            for (const auto& t : L.tex[k]) pack_budget.add(t);
+    }
+    for (int k = 0; k < 3; ++k) {
         L.ref[k].assign(L.tex[k].size(), TexRef{});
         rep[k].assign(L.tex[k].size(), nullptr);
         for (size_t i = 0; i < L.tex[k].size(); ++i) {
@@ -1987,7 +1992,7 @@ const TexRef* sky_texture(Level& L, const SceneFrame& S, uint64_t tex0) {
         std::array<uint32_t, 256> palette;
         std::memcpy(palette.data(), clut, 1024);
         rac::packs::Bytes rows(pix, pix + bytes);
-        if (auto pack = rac::packs::find(w, h, palette, {&rows, 1})) rep = std::move(pack);
+        if (auto pack = rac::packs::sky(w, h, palette, rows, L.sky_pack_remaining)) rep = std::move(pack);
     }
     if (rep) {
         px = rep->mips[0];

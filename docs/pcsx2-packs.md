@@ -2,13 +2,18 @@
 
 ## Playing with a PCSX2 pack
 
-Keep the pack's original names. For example, put the folder at
+In the launcher, open the game's **Settings > Textures**. Choose the folder named
+after the disc, its `replacements` directory or the ZIP. It stays in place and starts
+enabled. **Options > Mods** shares that switch. Removing a launcher selection leaves
+its files alone. No pack is included. Missing images use the game's own textures.
+
+Manual installation is also supported. Keep the pack's original names. For example, put the folder at
 `mods/textures/SCUS-97199/replacements/` or drop `SCUS-97199.zip` in `mods/`.
 Use the serial on your own pack. The game recognizes its supported regions separately.
 A named folder above `textures` lets you install several packs for one serial.
 Upper and lower case both work. No setup or conversion is required.
 
-Open **Options > Mods** from the title, switch on the PCSX2 row and restart. New packs start off.
+Open **Options > Mods** from the title, switch on the PCSX2 row and restart. Manually installed packs start off.
 For each key the first enabled pack in folder order with a readable file wins. Broken or unmatched
 entries leave the original in place when no other entry matches. PNG and DDS work. Keep the
 game's HD fonts and icons selected to use them. Different disc regions, mip choices and animated

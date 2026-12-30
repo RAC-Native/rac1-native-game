@@ -30,9 +30,9 @@ using Image = rac::packs::Image;
 
 // Explicit native overrides and skins stay ahead of pack artwork, generated detail follows it.
 template<class Texture>
-void match_pack(const Texture& t, std::shared_ptr<const Image>& current, size_t& budget) {
+void match_pack(const Texture& t, std::shared_ptr<const Image>& current, rac::packs::Batch& batch) {
     if (!rac::packs::enabled() || (current && !current->generated)) return;
-    if (auto img = rac::packs::fit(rac::packs::lookup(t), budget)) current = std::move(img);
+    if (auto img = batch.get(t)) current = std::move(img);
 }
 
 // Only level zero is consumed by the 2D upload. Full-size 3D mips stay in the shared cache.

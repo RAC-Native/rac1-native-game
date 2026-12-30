@@ -1,6 +1,6 @@
 // See mods.h.
 #include "mods.h"
-#include <rac/texture_packs/packs.h>
+#include <rac/mods/pack_choice.h>
 #include "mods_borrow.h"
 
 #include <io/asset_paths.h>
@@ -241,7 +241,6 @@ void mods_start(bool headless) {
     g_read_prefs = !headless || std::getenv("RAC1_MODS_FILE") != nullptr;
     const std::filesystem::path root = mods_dir();
     std::error_code ec;
-    if (!std::filesystem::is_directory(root, ec)) return;
     const rac::mods::Choices prefs = g_read_prefs ? prefs_read() : rac::mods::Choices{};
     for (const auto& e : std::filesystem::directory_iterator(root, ec)) {
         if (!rac::packs::discover(e.path(), {}).empty()) {
@@ -282,6 +281,7 @@ void mods_start(bool headless) {
         }
         g_mods.push_back(std::move(m));
     }
+    rac::mods::add_pack_choice(g_mods, prefs, "rac1");
     std::sort(g_mods.begin(), g_mods.end(), [](const ModInfo& a, const ModInfo& b) {
         if (a.priority != b.priority) return a.priority > b.priority;
         return a.folder < b.folder;

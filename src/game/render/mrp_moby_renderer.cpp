@@ -893,7 +893,9 @@ void upload_buckets(Level& L, size_t first) {
     std::vector<uint32_t> px;
     // the mods' replacements (texture_mods.h), by the texture's level 0 as uploaded below; a replaced texture goes in the
     // bucket of the replacement's size
-    size_t pack_budget = 128u << 20;
+    rac::packs::Batch pack_budget("models", L.id, 128u << 20, 40);
+    if (pack_budget)
+        for (size_t i = first; i < L.textures.size(); ++i) pack_budget.add(L.textures[i]);
     std::vector<std::shared_ptr<const texture_mods::Image>> rep(L.textures.size());
     if (texture_mods::on())
         for (size_t i = first; i < L.textures.size(); ++i) {
