@@ -929,10 +929,14 @@ void fixes_at(uint32_t tick) {
     fixes_say(tick, g_session_fixes);
     if (!duel::known()) duel::close();
 }
+// the rules of tick `tick`, those given for it counted before fixes_at takes them
+uint32_t fixes_of(uint32_t tick) { return g_fixes_at.set && g_fixes_at.tick <= tick ? g_fixes_at.mask : g_session_fixes; }
 // the same rules at a join, before the newcomer's state is taken and before the tick's inputs are read: a duel that they no
-// longer allow ends here, as a machine that does not know duels cannot read a state with one in it
+// longer allow ends here, as a machine that does not know duels cannot read a state with one in it; and what of the players'
+// contexts such a machine does not have leaves them (players_region_ranges)
 void fixes_end_duel(uint32_t tick) {
     if (g_fixes_at.set && g_fixes_at.tick <= tick && (g_fixes_at.mask >> static_cast<int>(SessionFix::kDuel) & 1u) == 0) duel::close();
+    if (g.driver == NetDriver::kHeroes) players_region_ranges(session_fix_in(SessionFix::kRegionRanges, fixes_of(tick)));
 }
 // Co-op over the network (Daino, 18/12): each player's pause menu and Vendor are its own and the world goes on, as in a free
 // room; what they change reaches every machine as a room's events do, the session's host numbering them (lead) and its
@@ -2518,6 +2522,7 @@ void enter_playing() {
         for (uint8_t slot : g.lockstep->local_slots())
             if (hero_of_slot(slot) <= kMaxHeroes) mine.push_back(hero_of_slot(slot));
         players_net_split(mine);
+        players_region_ranges(session_fix_in(SessionFix::kRegionRanges, fixes_of(g.lockstep->tick())));  // (the state is read by it)
         // (a newcomer, drop-in: the extra players as the host had them at the join's tick, docs/multi-hero-n.md 14)
         const bool snapshot = !g.heroes_state.empty();
         if (snapshot) {
@@ -3453,7 +3458,10 @@ void net_play_stop() {
     g_session_fixes = 0;
     std::lock_guard<std::mutex> lock(g.mutex);
     discard_transfer();
-    if (g.driver == NetDriver::kHeroes && g.phase != Phase::kOff) players_save_part();  // (what the guest takes home)
+    if (g.driver == NetDriver::kHeroes && g.phase != Phase::kOff) {
+        players_save_part();                 // (what the guest takes home)
+        players_region_ranges(true, false);  // (outside a session every fix is on)
+    }
     reset_locked();
 }
 

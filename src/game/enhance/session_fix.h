@@ -42,6 +42,9 @@ enum class SessionFix : uint8_t {
     kPlayerBodies, // (26/12, Daino: the players' Ratchets do not walk through each other: players.cpp player_bodies())
     kHeldThing,    // (30/12: a glove lets go of a bomb, a mine or an agent that is not its own any more, instead of writing a
                    // throw's speed into the moby that took its slot: held_thing.h. It made every machine of a session fall)
+    kRegionRanges, // (30/12: on another region's disc, PAL, which item class is loaded and in which buffer was one for all the
+                   // players, and the Suck Cannon's cone: a weapon drawn from the buffer that the other player's next weapon was
+                   // loaded into made the game fall: players.cpp translate(), players_region_ranges())
     kCount
 };
 struct SessionFixInfo {
@@ -58,6 +61,7 @@ inline constexpr SessionFixInfo kSessionFixes[] = {
     {"own-vendor", "89ff9d9b263e3795"},     // 0.9.0
     {"player-bodies", "89ff9d9b263e3795"},  // 0.9.0
     {"held-thing", "89ff9d9b263e3795"},     // 0.9.0
+    {"region-ranges", "89ff9d9b263e3795"},  // 0.9.0
 };
 static_assert(sizeof kSessionFixes / sizeof kSessionFixes[0] == static_cast<int>(SessionFix::kCount));
 
@@ -76,11 +80,12 @@ inline bool session_fixes_forced() {
 // member has, at the start and at each join's tick; a member without one, 0.9.0, turns it off from its join on). 0 outside
 extern uint32_t g_session_fixes;
 inline constexpr uint32_t kSessionFixesAll = (1u << static_cast<int>(SessionFix::kCount)) - 1u;
-inline bool session_fix(SessionFix f) {
+inline bool session_fix_in(SessionFix f, uint32_t agreed) {  // (with `agreed` as the fixes agreed: a join's, before its tick begins)
     if (!g_net_session || session_fixes_forced()) return true;
-    if ((g_session_fixes >> static_cast<int>(f) & 1u) != 0) return true;
+    if ((agreed >> static_cast<int>(f) & 1u) != 0) return true;
     const SessionFixInfo& i = kSessionFixes[static_cast<int>(f)];
     return g_sim_base == nullptr || std::strcmp(g_sim_base, i.since) != 0;
 }
+inline bool session_fix(SessionFix f) { return session_fix_in(f, g_session_fixes); }
 
 }  // namespace rac1
