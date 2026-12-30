@@ -14,6 +14,7 @@
 // the start of a pack. The world's and the mobys' textures are dumped at the level's load, the 2D's as they are drawn.
 #pragma once
 
+#include <rac/texture_packs/packs.h>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -25,12 +26,14 @@ namespace rac1::texture_mods {
 void enable_details(bool enabled);
 
 // A replacement: RGBA with the GS's alpha, its mip chain down to 1 x 1 (each level a box filter of the one above)
-struct Image {
-    uint32_t w = 0, h = 0;
-    std::vector<std::vector<uint32_t>> mips;
-    bool generated = false;  // a local detail layer, eligible for 2D filtering
-    bool opaque = true;  // every texel's alpha at 0x80
-};
+using Image = rac::packs::Image;
+
+// Explicit native overrides and skins stay ahead of pack artwork, generated detail follows it.
+template<class Texture>
+void match_pack(const Texture& t, std::shared_ptr<const Image>& current, rac::packs::Batch& batch) {
+    if (!rac::packs::enabled() || (current && !current->generated)) return;
+    if (auto img = batch.get(t)) current = std::move(img);
+}
 
 // Only level zero is consumed by the 2D upload. Full-size 3D mips stay in the shared cache.
 std::shared_ptr<const Image> prefilter_2d(std::shared_ptr<const Image> src, uint32_t w, uint32_t h, uint32_t scale);

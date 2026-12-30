@@ -16,6 +16,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -25,6 +26,8 @@ enum class Character { Ratchet, Clank };
 // Slots in the shared GPU catalog. Only Ratchet participates in automatic assignment.
 const std::vector<int>& slots(Character character);
 bool clank_class(int class_id);
+// Peak RGB of a worn Clank skin, if the author chose one.
+std::optional<uint32_t> eye_colour(int slot);
 
 // A skin's texture made for the GPU: RGBA with the GS's alpha (0..0x80), its mips down to 1 x 1 (as texture_mods' Image)
 struct Texture {

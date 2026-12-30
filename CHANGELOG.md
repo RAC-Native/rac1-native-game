@@ -126,6 +126,9 @@ What changed in each release. Releases are source only: you build the game with 
   an MSYS2 shell or Git Bash.
 - Windows: **double-clicking `build\rac1-native.exe`** starts the game: before, a window flashed and closed, as the game looked for its
   files in the wrong folder. When the game cannot start, a message says why.
+- **Updates > Check Now says why it failed**, there and in the log, instead of "Offline" for everything: no network, GitHub's limit of
+  requests, a version GitHub does not know, a refused certificate, or no Python (#325). A build whose commit GitHub does not know is
+  compared by its version, and the check downloads far less.
 - Linux: the game's folder can be on an exFAT or FAT32 drive.
 - A mod whose `mod.json` had a mistake is on again once it is corrected.
 

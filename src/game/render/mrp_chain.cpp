@@ -1,4 +1,5 @@
 // See mrp_chain.h.
+#include <rac/texture_packs/gs.h>
 #include <game/render/mrp_chain.h>
 
 #include <game/render/mrp_fx.h>
@@ -671,6 +672,7 @@ void Reader::vertex_kick(const Vertex& vin, bool draw) {
                 s.tex0 = level_tex0(lo);
             }
             p.tex = mem.texture_at_kick(s.tex0, s.texa);
+            rac::packs::draw(p);
         }
         if (!field(prim, 3, 1))  // flat: the last vertex's colour
             for (Vertex& w : p.v) { w.r = p.v.back().r; w.g = p.v.back().g; w.b = p.v.back().b; w.a = p.v.back().a; }

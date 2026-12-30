@@ -56,6 +56,7 @@
 #include <cmath>
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
+#include <rac/texture_packs/gl_memory.h>
 
 #include <bitset>
 #include <chrono>
@@ -3663,6 +3664,7 @@ int main(int argc, char** argv) {
         else host_apply_swap_interval(env_vsync >= 0 ? env_vsync != 0 : rac1::graphics_display().vsync, env_vsync >= 0 ? "start (RAC1_VSYNC)" : "start");
         if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress))) return rac1::start_failed("GL load failed", quiet_start);
         if (!ShaderManager::get().init()) return rac1::start_failed("shaders failed", quiet_start);
+        rac::packs::use_gl_memory();
         rac1::gl_draws_init();  // (the driver in the log; the multi-draws' single-draw path, issue #113)
         if (const GLubyte* gl_name = glGetString(GL_RENDERER); gl_name != nullptr) {
             rac1::graphics_set_gpu_running(reinterpret_cast<const char*>(gl_name), false);

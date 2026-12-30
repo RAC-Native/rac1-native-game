@@ -220,7 +220,7 @@ uint32_t texture_for(const Gs& gs, uint64_t tex0, uint64_t texa, const TexImage*
     if (e.id == 0) glGenTextures(1, &e.id);
     rac1::prof::gl_track_n(rac1::prof::kGlTexture, 1, &e.id, "GS replica: textures");
     glBindTexture(GL_TEXTURE_2D, e.id);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, tw, th, 0, GL_RGBA, GL_UNSIGNED_BYTE, img != nullptr ? img->px.data() : px.data());
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, tw, th, 0, GL_RGBA, GL_UNSIGNED_BYTE, img != nullptr ? img->display().data() : px.data());
     e.gen = ver;
     return e.id;
 }
@@ -415,7 +415,7 @@ VkImageView vk_texture_for(const Gs& gs, uint64_t tex0, uint64_t texa, const Tex
         vk::create_image(static_cast<uint32_t>(tw), static_cast<uint32_t>(th), VK_FORMAT_R8G8B8A8_UNORM,
                          VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT, e.img);
     }
-    const uint32_t* data = img != nullptr ? img->px.data() : px.data();
+    const uint32_t* data = img != nullptr ? img->display().data() : px.data();
     vk::upload_image_2d(e.img, data, static_cast<size_t>(tw) * th * 4, 0, 0, tw, th);
     e.gen = ver;
     return e.img.view;

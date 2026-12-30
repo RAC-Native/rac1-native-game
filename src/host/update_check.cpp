@@ -1,8 +1,8 @@
 // See update_check.h. The check itself is tools/update_check.py (Python's standard library: the game gains
 // no HTTP or TLS library), run with platform::run_quiet in a thread of its own so that start-up never
 // waits for the network. The helper writes its answer to <config dir>/update_check.txt and keeps it for
-// a few hours (a start within them asks GitHub nothing); any failure (no network, an error, the rate
-// limit, no Python) leaves nothing to show, and nothing is shown.
+// a few hours (a start within them asks GitHub nothing). A failure offers nothing: the Updates page says what
+// kind it is (the helper's exit code) and the log gives the reason (update_check.txt.error) (issue #325).
 #include <host/update_check.h>
 
 #include <game/enhance/advanced.h>
@@ -43,6 +43,7 @@ struct Check {
     bool development = false;
     bool manual = false;
     std::string installed;        // (stable) the version, (development) the commit or v<version>
+    std::string python;           // the program the helper is run with
     std::string installed_short;  // for display in the Updates page
 };
 std::shared_ptr<Check> g_check;
@@ -78,10 +79,55 @@ fs::path repo_root() {
 // orig: (none) — host: the helper's path (tools/update_check.py)
 fs::path helper_path() { return repo_root() / "tools/update_check.py"; }
 
+// orig: (none) — host: a path as run_quiet takes it, in UTF-8 (on Windows string() is in the system's code page)
+std::string utf8(const fs::path& p) {
+    const std::u8string s = p.u8string();
+    return std::string(s.begin(), s.end());
+}
+
+// orig: (none) — host: the file with the reason of the helper's failure, beside its result
+fs::path error_path(const fs::path& result) {
+    fs::path p = result;
+    p += ".error";
+    return p;
+}
+
+// orig: (none) — host: a check that failed: its kind for the Updates page (update_notice_set_status), its reason in the log
+int failed(const Check& c) {
+    const char* kind = nullptr;
+    int status = 7;
+    switch (c.exit_code) {  // (tools/update_check.py's exit codes)
+        case 10: status = 3; kind = "no answer from GitHub"; break;
+        case 11: status = 4; kind = "GitHub's limit of requests"; break;
+        case 12: status = 5; kind = "a version GitHub does not know"; break;
+        case 13: status = 6; kind = "the secure connection was refused"; break;
+        case 14: kind = "an error"; break;
+        case -1:    // (not started)
+        case 127:   // (not found, where the spawn itself cannot tell)
+        case 9009:  // (Windows: the Microsoft Store's stand-in for a Python that is not installed)
+            status = 8;
+            kind = "Python did not start";
+            break;
+        default: kind = "Python stopped with an error"; break;
+    }
+    std::string reason;
+    if (FILE* f = platform::open_file(error_path(c.result), "r"); f != nullptr) {
+        char buf[512];
+        if (std::fgets(buf, sizeof buf, f) != nullptr) reason = buf;
+        std::fclose(f);
+        while (!reason.empty() && (reason.back() == '\n' || reason.back() == '\r')) reason.pop_back();
+    }
+    std::printf("[update] the check failed: %s (code %d)%s%s\n", kind, c.exit_code, reason.empty() ? "" : ": ", reason.c_str());
+    if (reason.empty()) std::printf("[update] it was run as: %s %s\n", c.python.c_str(), utf8(helper_path()).c_str());
+    return status;
+}
+
 // orig: (none) — host: the Python to run it with: the build's own (the setup's, on Windows), else the platform's
 std::string python() {
     std::error_code ec;
-    if (const char* p = RAC1_BUILD_PYTHON; *p != 0 && fs::exists(p, ec)) return p;
+    // (CMake wrote it in UTF-8)
+    const std::string p = RAC1_BUILD_PYTHON;
+    if (!p.empty() && fs::exists(fs::path(std::u8string(p.begin(), p.end())), ec)) return p;
     return platform::python_program();
 }
 
@@ -150,11 +196,16 @@ void start_check(const AdvancedUpdatePrefs& prefs, bool force, bool manual) {
     c->installed_short = installed_display(c->development);
     const fs::path dir = platform::config_dir();
     c->result = (dir.empty() ? fs::path(".") : dir) / "update_check.txt";
-    std::vector<std::string> args = {python(), helper_path().string(), "--out", c->result.string(), "--channel",
+    c->python = python();
+    std::error_code ec;
+    fs::remove(error_path(c->result), ec);  // (an earlier check's)
+    std::vector<std::string> args = {c->python, utf8(helper_path()), "--out", utf8(c->result), "--channel",
                                      c->development ? "development" : "stable"};
     if (c->development) {
         args.push_back("--commit");
         args.push_back(c->installed);
+        args.push_back("--installed");  // (its tag is compared when GitHub does not know the commit)
+        args.push_back(RAC1_VERSION);
     } else {
         args.push_back("--installed");
         args.push_back(c->installed);
@@ -236,17 +287,19 @@ void poll() {
     if (g_handled || g_check == nullptr || !g_check->done.load(std::memory_order_acquire)) return;
     g_handled = true;
     const Check& c = *g_check;
-    if (c.exit_code != 0) {  // (no network, an error, the rate limit, no Python: nothing shown)
-        update_notice_set_status(3, c.installed_short);
-        std::printf("[update] no answer (offline, or GitHub did not answer): nothing to show\n");
+    if (c.exit_code != 0) {
+        update_notice_set_status(failed(c), c.installed_short);
         return;
     }
     auto r = read_result(c.result);
     const char* channel = c.development ? "development" : "stable";
     if (r["status"] != "ok" || r["channel"] != channel || r["installed"] != c.installed) {
-        update_notice_set_status(3, c.installed_short);
+        update_notice_set_status(7, c.installed_short);
+        std::printf("[update] the check failed: its result cannot be read (%s)\n", utf8(c.result).c_str());
         return;
     }
+    if (!r["compared"].empty())
+        std::printf("[update] GitHub does not know commit %s: %s compared instead\n", c.installed.c_str(), r["compared"].c_str());
     if (r["newer"] != "1") {
         update_notice_set_status(2, c.installed_short);
         std::printf("[update] this build is the latest%s\n", c.development ? " on the dev branch" : " release");
