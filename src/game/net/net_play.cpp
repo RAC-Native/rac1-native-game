@@ -64,6 +64,7 @@
 #include <rac/net/progress.h>
 #include <rac/net/state_sync.h>
 #include <game/hero/hero.h>
+#include <game/render/mrp_scene.h>
 #include <game/render/mrp_world_scene.h>
 #include <game/render/render_view.h>  // (render_view_projection_undo)
 #include <game/net/progress_map.h>
@@ -1348,6 +1349,7 @@ void discard_transfer() {
             }
             tx.journal.swap(state_source(false));
             mrpw::scene_begin_update();
+            mrp_scene_begin_frame();  // (as in guest_apply)
         }
         if (!tx.prior_card.empty() && !mc_net_mount(tx.prior_card)) fail("cannot restore the previous virtual card");
         if (!tx.prior_players.empty() && !players_set_net_state(tx.prior_players)) fail("cannot restore the previous players");
@@ -3030,6 +3032,9 @@ void guest_apply() {
     tx.journal.swap(src);
     tx.journal_live = true;
     mrpw::scene_begin_update();
+    // the mobys noted by the last step too: a picture drawn before the next one read their classes in the memory that has just
+    // changed, and an item class held here in one of its two buffers may never have been unpacked there on the host's machine
+    mrp_scene_begin_frame();
     g.pages_moved = m.count;
     if (state_hash() != m.hash) return tx.barrier.cancel("post-import state mismatch");
     if (!mc_net_mount(m.card)) return tx.barrier.cancel("invalid virtual card");

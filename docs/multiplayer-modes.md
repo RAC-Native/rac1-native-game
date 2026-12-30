@@ -1482,3 +1482,18 @@ that the level's code names moves as its first does. A range that was whole stay
 contexts travel in the players' state and are in the session's hash, so it is a rule of the session, off with a 0.9.x player: when one
 joins a play that had it, the two ranges leave every player's context at the join's tick, before the state is taken
 (`players_region_ranges`).
+
+## 21. The first pictures after the host's state (2026-12-30)
+
+`guest_apply` puts the host's memory on this machine between two steps, when it enters and at every repair of a desync, and the window can
+draw again before the next step runs: once or twice on one PC, more with a network between the two. The world's notes of the last step
+were dropped there already (`mrpw::scene_begin_update`), the mobys' were not. Those pictures drew this machine's last mobys and read
+their classes in the host's memory.
+
+Most classes stand at the same address on both machines. A held item's does not: it is in one of the two item buffers, whichever this
+machine loaded last, and on the host nothing may have been unpacked into that one yet. On Blarg with the SCES-50916 disc the host's
+unused buffer held the load's leftovers. The first word of the "class" was read as 0x1e241e1e and the game stopped at "Pointer
+resolution out of bounds: 0x1e241e1e" (`class_of`, mrp_moby_renderer.cpp). 0.9.2 has it too.
+
+The mobys' notes are now dropped with the world's (`mrp_scene_begin_frame`), in `guest_apply` and where a refused state is taken back.
+It is drawing only: no rule of the session, and a machine that has it plays with one that has not.

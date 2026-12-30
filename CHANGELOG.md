@@ -46,6 +46,8 @@ What changed in each release. Releases are source only: you build the game with 
 - **Two or more players with a European disc**: the weapon in one player's hand could be drawn from what the other had just loaded, and
   changing weapons could make the game close for everybody. Each player has their own, as with the American disc, when every player has
   this version.
+- **Entering a friend's room in Shared** with a weapon in hand could make your game close at the first picture of their world, and so could
+  being put back in step with the others later on. No longer.
 - **Players of different languages** no longer fall out of step when somebody speaks: each hears the lines in their own voice language, and the
   scene goes by the host's.
 - **Online the game never stops, in Co-op and in Shared**: not for the pause menu, the map, the Vendor or Quick Select, and not when you
