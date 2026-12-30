@@ -370,7 +370,13 @@ public:
                     saved.reset();
                 }
 #if RAC1_WIIU_VIEW
-                if (in.regs_tag != 0 && !in_sub && !drop && !frame.regs_at_ok && addr == (in.regs_tag & 0x01fffff0u)) {  // (the registers before this tag)
+#if defined(__WIIU__)
+                // A local player's private chain lives above 32 MB.
+                constexpr uint32_t regs_mask = 0x03fffff0u;
+#else
+                constexpr uint32_t regs_mask = 0x01fffff0u;
+#endif
+                if (in.regs_tag != 0 && !in_sub && !drop && !frame.regs_at_ok && addr == (in.regs_tag & regs_mask)) {  // (the registers before this tag)
                     std::memcpy(frame.regs_at, regs, sizeof regs);
                     frame.regs_at_ok = true;
                 }

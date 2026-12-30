@@ -642,11 +642,22 @@ bool prepare(Live& l, WiiuLevel& w, const float view_proj[16], uint32_t fog_colo
     cull_world(l.made, l.view, l.list);
     if (knobs().near_first) g_gpu.renderer->near_first(l.view, l.list);
     g_gpu.renderer->prepare(l.view, l.list, w.seen);
-    if (seen != nullptr)
-        for (const Group& g : l.list.groups) {
-            std::vector<uint32_t>& out = (*seen)[kind_of(l.cap.classes[g.cls].kind)];
-            for (uint32_t i = g.first; i < g.first + g.count; ++i) out.push_back(w.things[l.list.items[i].instance].own);
+    if (seen != nullptr && g_wiiu_view.first) {
+        // Relighting writes back to the game. Keep its visibility identical
+        // to the unsplit camera, even for portrait or ultrawide halves.
+        const DrawList* lighting = &l.list;
+        if (g_wiiu_view.count > 1) {
+            static DrawList full;
+            View camera = l.view;
+            camera.tan_x *= g_view_draw_widen / g_wiiu_view.widen(g_view_draw_widen);
+            cull_world(l.made, camera, full);
+            lighting = &full;
         }
+        for (const Group& g : lighting->groups) {
+            std::vector<uint32_t>& out = (*seen)[kind_of(l.cap.classes[g.cls].kind)];
+            for (uint32_t i = g.first; i < g.first + g.count; ++i) out.push_back(w.things[lighting->items[i].instance].own);
+        }
+    }
     w.prepared = g_frame;
     w.ms_prepare += ms_since(start);
     return true;

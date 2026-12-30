@@ -7949,9 +7949,9 @@ struct VisPending {
     bool kind[3] = {};
     std::vector<uint32_t> idx[3];
 };
-VisPending g_vis_pending;
+VisPending g_vis_pending[4];
 void vis_pending_apply() {
-    VisPending& v = g_vis_pending;
+    VisPending& v = g_vis_pending[g_wiiu_view.slot];
     if (!v.on) return;
     v.on = false;
     relight_visible_clear();
@@ -8228,7 +8228,7 @@ void mrp_world_wiiu_prepare(bool active) {
     mrp_world_wiiu_join();  // (the frame before's second half, if it was not drawn)
     mrp_world_wiiu_join();  // (handed to the worker by the first call, waited for by this one)
     mrp_world_wiiu_tfrag_join();
-    vis_pending_apply();    // (the worker's last culling's marks: the game thread is joined)
+    if (g_wiiu_view.first) vis_pending_apply();    // (the worker's last culling's marks: the game thread is joined)
     if (g_pages.misses != 0) {  // (a run read outside the pages - zeros there -: noted again, eight times at most)
         if (g_pages_renotes < 8) std::printf("[mrpw] the worker's culling read %u times outside its EE pages: noted again\n", g_pages.misses);
         g_pages.misses = 0;
@@ -8281,13 +8281,15 @@ void mrp_world_wiiu_prepare(bool active) {
     static_frame_build(g_slevel, g_rcols, g_sframe, false);
     // ((2026-10-28) the instances drawn, for the skipped passes' relighting: overlay_entry.cpp world_relight relights those alone, as the
     // passes' lists; the tfrags' below)
-    relight_visible_clear();
-    for (int k = 0; k < 2; ++k)
-        if (g_sframe.on[k]) relight_visible_mark(1 + k, ~0u);
-    for (const StaticInst& in : g_sframe.insts) {
-        const uint32_t sf = g_rcols.shrub_first();
-        if (in.slot < sf) relight_visible_mark(1, in.slot / kTieColours);
-        else relight_visible_mark(2, (in.slot - sf) / kShrubColours);
+    if (g_wiiu_view.first) {
+        relight_visible_clear();
+        for (int k = 0; k < 2; ++k)
+            if (g_sframe.on[k]) relight_visible_mark(1 + k, ~0u);
+        for (const StaticInst& in : g_sframe.insts) {
+            const uint32_t sf = g_rcols.shrub_first();
+            if (in.slot < sf) relight_visible_mark(1, in.slot / kTieColours);
+            else relight_visible_mark(2, (in.slot - sf) / kShrubColours);
+        }
     }
     part(2);
     // the tfrags (MRP_LITE.md phase 4): the host's decisions (tfrag_decide) from the snapshot tfrag_note_pass took before the real tfrag
@@ -8298,8 +8300,10 @@ void mrp_world_wiiu_prepare(bool active) {
     if (tfrag) {
         tfrag_colours_update(g_tcols, g_tlevel);
         tfrag_decide(g_tlevel, ts, false, g_tdecide);
-        relight_visible_mark(0, ~0u);  // ((2026-10-28) the relighting's, as above)
-        for (const auto& [k, code] : g_tdecide) relight_visible_mark(0, k);
+        if (g_wiiu_view.first) {
+            relight_visible_mark(0, ~0u);
+            for (const auto& [k, code] : g_tdecide) relight_visible_mark(0, k);
+        }
     }
     part(3);
     const SceneAddrs ad = scene_addrs();
@@ -8389,7 +8393,7 @@ bool wiiu_prep_head() {
         g_part_ms[k] += t - tp;
         tp = t;
     };
-    VisPending& v = g_vis_pending;
+    VisPending& v = g_vis_pending[g_wiiu_view.slot];
     for (int k = 0; k < 3; ++k) {
         v.kind[k] = false;
         v.idx[k].clear();

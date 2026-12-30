@@ -20,5 +20,8 @@ struct WiiuView {
     }
 };
 inline WiiuView g_wiiu_view;
+// Game thread only. It can build view two while GX2 still reads view one.
+inline bool g_wiiu_extra_draw = false;
+void wiiu_split_vu0(bool begin);  // mrp_lod.cpp
 }
 void wiiu_gfx_frame();

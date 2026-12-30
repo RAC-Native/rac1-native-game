@@ -118,6 +118,7 @@
 #include <host/dualsense.h>
 #include <host/host_input.h>
 #if defined(__WIIU__)
+#include <ports/wiiu/game/wiiu_split.h>
 rac1::host_input::HostState rac1_wiiu_second_pad();
 #endif
 #include <host/quick_rings.h>
@@ -4914,7 +4915,12 @@ void sound_queries_hook(bool begin) {
 // stop is the session's), with this machine's own player marked: what it hears (snd_own_next) is from its own camera
 int sound_listeners_hook(SoundListener* out, int max) {
     const bool net = g.net_me != 0;
-    if (g.on != 1 || lw(OV(0x0015f5c4)) != 0 || (!net && players_local_count() < 2)) return 0;
+    if (g.on != 1 || lw(OV(0x0015f5c4)) != 0) return 0;
+#if !defined(__WIIU__)
+    if (!net && players_local_count() < 2) return 0;
+#endif
+    // On Wii U all local heroes listen even on one TV view. Each listener
+    // consumes random numbers and runs collision queries in sound_frame.
     static const size_t view = range_of(kCamView);
     int n = 0;
     out[n] = SoundListener{};
@@ -5246,8 +5252,10 @@ bool split_view_hook(int v, bool begin) {
         packet_call_151b60();
         packet_call_display();
 #if defined(__WIIU__)
-        // Direct memory: the host keeps the image, including the packet flip.
+        // The host keeps the draw state, including the packet flip.
+        g_wiiu_extra_draw = true;
         render_frame();
+        g_wiiu_extra_draw = false;
 #else
         const bool journal = !ee_frame_journal_on() && !ee_journal_active();
         if (journal) ee_frame_journal_start();
@@ -6439,6 +6447,12 @@ void players_frame(unsigned long long game_frame) {
         }
         // (the players: RAC1_MULTIHERO=<n>, 2..4; the network makes player 2 alone for now)
         const char* e = std::getenv("RAC1_MULTIHERO");
+#if defined(__WIIU__)
+        if (!e) {
+            const char* split = std::getenv("RAC1_MULTIHERO_SPLIT");
+            if (split && std::atoi(split) == 2) e = split;
+        }
+#endif
         const int count = e != nullptr ? std::atoi(e) : 0;
         players_up_to(count >= 2 && count <= kMaxPlayers ? count : 2);
         auto number = [](const char* v) {

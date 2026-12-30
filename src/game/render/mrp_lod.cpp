@@ -1,6 +1,8 @@
 // orig: (host) The MRP's level of detail slider (see mrp_lod.h).
 #if defined(__WIIU__)
 #include <game/ovl/moby_draw.h>
+#include <optional>
+#include <ports/wiiu/game/wiiu_split.h>
 #endif
 #include <game/render/mrp_lod.h>
 #include <game/render/mrp_fx.h>
@@ -480,6 +482,20 @@ struct Vu0Save {
 };
 
 }  // namespace
+
+#if defined(__WIIU__)
+// The skinning loop writes all four lanes of its inverse rotation into
+// the packet ring. The w lanes come from the previous VU0 state. Keep
+// that state across the extra view just as for a shadow pass.
+void wiiu_split_vu0(bool begin) {
+    static std::optional<Vu0Save> saved;
+    if (begin) saved.emplace(true);
+    else {
+        saved->restore();
+        saved.reset();
+    }
+}
+#endif
 
 // The shadow chain of the pass being run (kept until the real pass has run: its end, the self-test's comparison).
 struct Pending {

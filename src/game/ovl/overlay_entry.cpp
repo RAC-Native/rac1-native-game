@@ -85,6 +85,7 @@
 
 #if defined(__WIIU__)
 #include <game/net/players.h>
+#include <ports/wiiu/game/wiiu_split.h>
 #endif
 namespace rac1 {
 #if defined(__WIIU__)
@@ -564,6 +565,10 @@ uint32_t relight_flagged(void (*light)(uint32_t), uint32_t table, int32_t count,
 }
 // kind 0 tfrag, 1 tie, 2 shrub: its flagged entries relit (see g_world_relight)
 void world_relight(int kind) {
+#if defined(__WIIU__)
+    // Shared level colours advance once, from the primary view's visibility.
+    if (g_wiiu_extra_draw) return;
+#endif
     if (!g_world_relight) return;
     const auto t0 = std::chrono::steady_clock::now();
     uint32_t n = 0;
