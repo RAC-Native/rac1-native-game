@@ -1849,21 +1849,24 @@ From the last picture that moves to the first, on the console, in seconds, each 
 
 | To | 29 December | Now | | To | 29 December | Now |
 | --- | ---: | ---: | --- | --- | ---: | ---: |
-| Novalis | 11.1 | 4.2 | | Orxon | 10.7 | 4.7 |
-| Aridia | 10.8 | 4.8 | | Pokitaru | 12.7 | 6.1 |
-| Kerwan | 16.7 | 7.2 | | Hoven | 12.5 | 4.7 |
-| Eudora | 11.5 | 3.1 | | Gemlik | 11.8 | 3.9 |
-| Rilgar | 13.3 | 7.4 | | Oltanis | 11.1 | 5.7 |
-| Blarg | 14.8 | 6.3 | | Quartu | 13.6 | 4.9 |
-| Umbris | 9.2 | 5.5 | | Kalebo III | 12.8 | 2.6 |
-| Batalia | 11.8 | 5.9 | | Flotta | 10.0 | 3.7 |
-| Gaspar | 8.4 | 3.6 | | Veldin 2 | 12.7 | 6.2 |
+| Novalis | 11.1 | 2.3 | | Orxon | 10.7 | 2.3 |
+| Aridia | 10.8 | 2.6 | | Pokitaru | 12.7 | 2.4 |
+| Kerwan | 16.7 | 3.2 | | Hoven | 12.5 | 2.5 |
+| Eudora | 11.5 | 2.5 | | Gemlik | 11.8 | 2.8 |
+| Rilgar | 13.3 | 3.0 | | Oltanis | 11.1 | 2.6 |
+| Blarg | 14.8 | 2.8 | | Quartu | 13.6 | 2.7 |
+| Umbris | 9.2 | 3.2 | | Kalebo III | 12.8 | 3.9 |
+| Batalia | 11.8 | 2.3 | | Flotta | 10.0 | 2.1 |
+| Gaspar | 8.4 | 2.4 | | Veldin 2 | 12.7 | 2.6 |
 
 - **The flight is long enough to read the next planet.** While the ship flies a thread of core 0 reads what the landing will ask for, the game's own reads
   first, and makes ready what can be: the characters, the world's tables, the level's code unpacked (`game/wiiu_ahead.cpp`, `RAC1_WIIU_AHEAD`).
 - **Whole files for a part of them**: Kerwan read all of Blarg's for one character. The disc's data came one byte at a time. The tables of the drawing before
   this one were still made.
-- What is left is mostly the sounds (2 to 3.5 s), still read as the level is entered.
+- **The sounds too are read during the flight** (bit 4 of `RAC1_WIIU_AHEAD`, on since the night of 30 December): they were the 2 to 3.5 s left. Off until then
+  because a thread reading files had hung the console in 3 runs of 7, before the correction of the atomic stores. Since then 12 runs of six arrivals each, all
+  clean, with at least 137 MB free while they are read (they are left for the arrival under 96). The table above is these runs' mean.
+  Kalebo III is slow only from Quartu, as in the table: there is no room to make its world ready while Quartu is still in memory. From elsewhere, 2.7.
 
 ## The last slow places: 30 December
 

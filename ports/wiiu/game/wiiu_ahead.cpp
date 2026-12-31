@@ -8,7 +8,7 @@
 // of the files alone is made here too, once they are read: the level's core unpacked (wiiu_unpack.cpp), its characters' classes and textures and the
 // flight's (mrp_moby_renderer.cpp); the main thread takes them when their turn comes.
 //
-// RAC1_WIIU_AHEAD, bits (default 123: all but 4; 0: every file read when it is asked for, as before): 1 the level's data (levels/levelNN/data.wad), 16 its
+// RAC1_WIIU_AHEAD, bits (default 127: all; 0: every file read when it is asked for, as before): 1 the level's data (levels/levelNN/data.wad), 16 its
 // world (generated/mrp/world/levelN/world.mrpw), 2 its characters (generated/mrp/moby/levelN/files.pack; the armours' and the flight's packs, once), 8 what
 // its restored content reads from another level (cut_content.cpp), 4 its sound banks and voices (levels/levelNN/hdr.pack), last, once there is room for
 // them; 32 its characters made, 64 its core unpacked.
@@ -40,7 +40,7 @@
 namespace rac1 {
 namespace {
 int parts() {
-    static const int v = std::getenv("RAC1_WIIU_AHEAD") != nullptr ? std::atoi(std::getenv("RAC1_WIIU_AHEAD")) : 123;
+    static const int v = std::getenv("RAC1_WIIU_AHEAD") != nullptr ? std::atoi(std::getenv("RAC1_WIIU_AHEAD")) : 127;
     return v;
 }
 // (as the renderers name them)

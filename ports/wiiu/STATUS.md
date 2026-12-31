@@ -37,7 +37,7 @@ at the television's own refreshes (`RAC1_WIIU_FLIPS=1`). "25 December" is the po
 Of the 266 places none is under 57 any more. The two that were, the second Veldin's first (46) and one of Pokitaru's, are at 60 since 30 December
 (PERFORMANCE.md, The last slow places).
 
-A planet's load took 12 seconds, now 5, from the last picture that moves to the first (PERFORMANCE.md, The loads).
+A planet's load took 12 seconds, now under 3, from the last picture that moves to the first (PERFORMANCE.md, The loads).
 
 ## What came with `dev`
 
