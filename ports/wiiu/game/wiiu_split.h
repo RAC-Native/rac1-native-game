@@ -7,10 +7,14 @@ struct WiiuView {
     int slot = 0, count = 1, layout = 0;
     bool first = true, last = true;
 
+    static float stacked_width(float base) {
+        return base > 1.0f ? 8.0f / 3.0f : base;
+    }
+
     float widen(float base) const {
         if (count != 2 || layout == 2) return base;
         // Hold the vertical field of view. A portrait half is narrower than 4:3.
-        return layout == 0 ? 2.0f / 3.0f : 8.0f / 3.0f;
+        return layout == 0 ? 2.0f / 3.0f : stacked_width(base);
     }
 
     void rect(int& x, int& y, int& w, int& h) const {

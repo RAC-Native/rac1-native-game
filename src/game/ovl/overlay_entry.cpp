@@ -92,8 +92,8 @@ namespace rac1 {
 // This is the game's thread, possibly drawing beside the previous view.
 // Use the layout here, never the main thread's prepared viewport.
 static float view_cull_width() {
-    if (g_split_views == 2 && g_split_layout == 1 && g_view_draw_widen > 1.0f &&
-        lw(OV(0x0015f5c4)) == 0 && mp::players_placed(2)) return 8.0f / 3.0f;
+    if (g_split_views == 2 && g_split_layout == 1 &&
+        lw(OV(0x0015f5c4)) == 0 && mp::players_placed(2)) return WiiuView::stacked_width(g_view_draw_widen);
     return g_view_draw_widen;
 }
 #endif

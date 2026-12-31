@@ -1313,7 +1313,7 @@ rac1::gs::Viewport frame_viewport(const GX2ColorBuffer* cb) {
             const int w43 = vp.w;
             vp.w = std::min(static_cast<int>(static_cast<float>(w43) * wd + 0.5f), static_cast<int>(static_cast<float>(w) * vps + 0.5f));
             vp.xscale = vp.xscale_3d = static_cast<float>(w43) / static_cast<float>(vp.w);
-        } else if (rac1::g_view_mode == 0) {
+        } else if (rac1::g_view_mode == 0 && rac1::g_wiiu_view.count == 1) {
             vp.w = static_cast<int>(static_cast<float>(w) * vps + 0.5f);
         }
     }
