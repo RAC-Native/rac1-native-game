@@ -20,6 +20,9 @@
 #include <game/ovl/quad_draw.h>
 
 #include <game/ovl/variants_l16.h>
+#if defined(__WIIU__)
+#include <ports/wiiu/game/wiiu_split.h>
+#endif
 
 #include <cstdint>
 
@@ -37,9 +40,14 @@ void kal_cb_2c9cd0_l16(uint32_t m) {
     const int32_t segs = float_to_int(len);
     const float scroll = fpu_add(lwc1(pv + 0x70), lwc1(pv + 0x6c));
     const float step = fpu_div(2.0f, len);  // (a quad's length in the box's frame)
-    swc1(pv + 0x70, scroll);
-    if (1.0f < scroll) swc1(pv + 0x70, fpu_sub(scroll, 1.0f));
-    else if (scroll < 0.0f) swc1(pv + 0x70, fpu_add(scroll, 1.0f));
+#if defined(__WIIU__)
+    if (!g_wiiu_extra_draw)
+#endif
+    {
+        swc1(pv + 0x70, scroll);
+        if (1.0f < scroll) swc1(pv + 0x70, fpu_sub(scroll, 1.0f));
+        else if (scroll < 0.0f) swc1(pv + 0x70, fpu_add(scroll, 1.0f));
+    }
     const int32_t period = frame_scale_i(0x78);
     const int32_t phase = ee_rem(lw(L16_ADDR(0x0015f5cc)), period);
     const float turn = fpu_mul(fpu_div(int_to_float(phase), int_to_float(period)), u2f(0x40c90fd0u));  // (x 6.28318)
