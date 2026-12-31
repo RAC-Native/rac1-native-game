@@ -1,0 +1,9 @@
+{
+  "name": "Cobalt",
+  "character": "clank",
+  "game": "rac1",
+  "textures": {
+    "74fb09cd39135adc": "Cobalt.png",
+    "368f0441571e098a": "Cobalt.png"
+  }
+}

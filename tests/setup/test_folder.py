@@ -25,14 +25,14 @@ class Toolchain(unittest.TestCase):
         top = Path(tempfile.mkdtemp(prefix="rac-folder-"))
         self.addCleanup(shutil.rmtree, top, ignore_errors=True)
         text = (ROOT / "tools/windows/toolchain.ps1").read_text(encoding="utf-8")
-        first = "if (-not (Test-Path $Bash)) {"  # (what comes after the check: the download)
+        first = "\nif (-not (Test-Path $Bash)) {\n"  # (what comes after the check, at a line's start: the download)
         self.assertIn(first, text)
         for name, bad in (("R&C (test)", "&"), ("a^b", "^"), ("a;b", ";"), ("a[b]", "["), ("a(b)", "("), ("a,b", ","), ("a=b", "="),
                           ("Jeux (été)", "letters"), ("a (b), c=d", None), ("O'Neil!%", None), ("GOOD OLD GAMES", None)):
             script = top / name / "tools/windows/toolchain.ps1"
             script.parent.mkdir(parents=True)
-            script.write_text(text.replace(first, "exit 0\n" + first, 1), encoding="utf-8")
-            r = subprocess.run([PWSH, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)], capture_output=True, text=True)
+            script.write_text(text.replace(first, "\nexit 0" + first, 1), encoding="utf-8")
+            r = subprocess.run([PWSH, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)], capture_output=True, text=True, errors="replace")
             self.assertEqual(r.returncode, 1 if bad else 0, name + r.stdout + r.stderr)
             self.assertIn(bad or "", r.stdout)
             self.assertFalse((top / name / ".toolchain").exists())

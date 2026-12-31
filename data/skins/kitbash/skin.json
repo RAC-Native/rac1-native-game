@@ -1,0 +1,9 @@
+{
+  "name": "Kitbash",
+  "character": "clank",
+  "game": "rac1",
+  "textures": {
+    "74fb09cd39135adc": "kitbash.png",
+    "368f0441571e098a": "kitbash.png"
+  }
+}
