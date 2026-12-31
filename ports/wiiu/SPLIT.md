@@ -1,14 +1,17 @@
 # Two local players on the TV
 
-Choose Local, two players, then Side by side or Top and bottom. The first
-Pro Controller drives player 1. Player 2 uses the GamePad or a second Pro
-Controller when connected. Classic controllers also occupy controller slots.
-Single player still merges all pads. The GamePad keeps the TV mirror and
+Choose Local, two players, then Side by side or Top and bottom. Connect
+the desired controllers before play. Pro and Classic controllers take seats
+in channel order at the start. The GamePad takes the next free seat, so it
+drives player 1 when alone. Each controller keeps its seat until Local ends,
+even when disconnected. A returning Pro or Classic is recognised by Bluetooth
+address. Single player merges all pads. The GamePad keeps the TV mirror and
 its own debug menu.
 
 For a direct start use `RAC1_MULTIHERO_SPLIT=2` and
 `RAC1_MULTIHERO_SPLIT_LAYOUT=0` (960 × 1080 each) or `1` (1920 × 540
-each, the default). Use `RAC1_MULTIHERO_P2=walk` for a scripted second pad.
+each, the default). With widescreen off, each stacked view centres a 720 × 540
+picture in its half. Use `RAC1_MULTIHERO_P2=walk` for a scripted second pad.
 The Local page starts a synced game. The test setting uses the existing
 multihero test rules.
 

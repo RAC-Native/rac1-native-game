@@ -10,6 +10,12 @@ empty file is right. Many more switches of one drawing or one step are said wher
 | `RAC1_WIIU_MOBY_CTX` | 1 | The mobys' meshes a second time, with one matrix a vertex |
 | `RAC1_WIIU_3D_SCALE` | 1.0 | The 3D's resolution, a part of the television's (the debug menu changes it too) |
 | `RAC1_WIIU_GAMEPAD` | 1 | The GamePad's picture: 1 the television's copied, 2 drawn again every other frame, 0 every frame |
+| `RAC1_MULTIHERO_SPLIT` | off | Set to 2 for a direct start with two TV views. Multiplayer > Local needs no settings (SPLIT.md) |
+| `RAC1_MULTIHERO_SPLIT_LAYOUT` | 1 | 1 stacks the two views, 0 puts them side by side |
+| `RAC1_WIIU_WIDE` | 1 | 0 selects 4:3. Stacked views then use 720 × 540 each, centred |
+| `RAC1_MULTIHERO_P2` | pad in split | The second input. Use `walk`, `idle` or `mirror` for tests |
+| `RAC1_MULTIHERO_SPLIT_HUD` | 1 | Give each player their own HUD in direct split tests |
+| `RAC1_STEPS` | 1 | In fixed-step tests set to 2 to draw once per pair of game steps. Realtime Local gameplay pairs steps automatically |
 | `RAC1_WIIU_PAD_CHAT` | 1 | Online, the chat and its button on the GamePad (NETWORK.md) |
 | `RAC1_WIIU_MENU` | 1 | The debug menu on the GamePad (R3) |
 | `RAC1_WIIU_THREE`, `RAC1_WIIU_ROOM_CUTS`, `RAC1_WIIU_NET_THREAD`, `RAC1_WIIU_ROOM_PACE` | on | What makes a game for two light (NETWORK.md, Two players) |
