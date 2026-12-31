@@ -33,6 +33,13 @@ public:
         keep(OV(0x0017dc40), 0x900);          // HUD elements
         keep(OV(0x00199e80), 0x1800);         // texture placements and groups
         keep(OV(0x001ac200), 0x600);          // moby pass
+        // The original sky pass (Aridia, Blarg and Fleet) culls sprites
+        // into their +1 bytes and allocates TEX0s in the asset itself.
+        const uint32_t sky = lwu(OV(0x0016051c));
+        if (sky && lh(sky + 8) > 0) {
+            keep(lwu(sky + 0x1c), lhu(sky + 8) * 0x20);
+            if (lh(sky + 0xc) > 0) keep(lwu(sky + 0x10), lhu(sky + 0xc) * 0x10);
+        }
         // The overlay's remaining data includes level-specific draw buffers
         // (Novalis water, strip vertices, nanotech). Its end moves per level.
         const uint32_t first = OV(0x001c4050), last = OV(0x001ea880) + 0x120;

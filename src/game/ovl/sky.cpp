@@ -1,6 +1,9 @@
 // Hand-ported level sky renderer and per-planet sky variants (Veldin overlay 0x23d968 + 0x288ec0..0x28bae0).
 // Replaces generated sky_ee.cpp; the 5 VU0 leaf routines live in sky_hand.cpp / sky_fast.cpp.
 #include <game/ovl/sky_ee.h>
+#if defined(__WIIU__)
+#include <ports/wiiu/game/wiiu_split.h>
+#endif
 
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
@@ -302,6 +305,11 @@ void ovl_288ec0_tr(uint32_t a0, uint32_t a1) {
 
 // orig: 0x00289108 — per-frame update of standard sky sprites (type 0 satellites and type 1 stars)
 void ovl_289108_tr() {
+#if defined(__WIIU__)
+    // Both the host sky and the original pass call this before projecting
+    // the sprites. The second camera sees the first pass's tick.
+    if (g_wiiu_extra_draw) return;
+#endif
     const uint32_t sky0 = lwu(OV(kSkyPtrAddr));
     if (lh(sky0 + 0x8) <= 0) return;
 
@@ -370,6 +378,9 @@ TrRet ovl_2895a0_tr(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, 
         }
     }
 
+#if defined(__WIIU__)
+    if (!g_wiiu_extra_draw)
+#endif
     if (lh(lwu(OV(kSkyPtrAddr)) + 0x8) > 0) {
         for (int32_t i = 0; i < lh(lwu(OV(kSkyPtrAddr)) + 0x8); ++i) {
             const uint32_t s = lwu(lwu(OV(kSkyPtrAddr)) + 0x1c) + static_cast<uint32_t>(i << 5);
@@ -466,6 +477,9 @@ TrRet ovl_289cb8_tr(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, 
         }
     }
 
+#if defined(__WIIU__)
+    if (!g_wiiu_extra_draw)
+#endif
     if (lh(lwu(OV(kSkyPtrAddr)) + 0x8) > 0) {
         for (int32_t i = 0; i < lh(lwu(OV(kSkyPtrAddr)) + 0x8); ++i) {
             const uint32_t s = lwu(lwu(OV(kSkyPtrAddr)) + 0x1c) + static_cast<uint32_t>(i << 5);
@@ -632,6 +646,9 @@ TrRet ovl_28ac88_tr(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, 
         }
     }
 
+#if defined(__WIIU__)
+    if (!g_wiiu_extra_draw)
+#endif
     if (lh(lwu(OV(kSkyPtrAddr)) + 0x8) > 0) {
         for (int32_t i = 0; i < lh(lwu(OV(kSkyPtrAddr)) + 0x8); ++i) {
             const uint32_t s = lwu(lwu(OV(kSkyPtrAddr)) + 0x1c) + static_cast<uint32_t>(i << 5);
