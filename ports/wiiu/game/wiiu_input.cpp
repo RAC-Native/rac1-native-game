@@ -4,6 +4,7 @@
 // pad's: the bottom one (Nintendo's B) is GLFW's A (the DualShock's cross), the right one (A) GLFW's B (circle), the left
 // (Y) X (square), the top (X) Y (triangle). And ProcUI each frame: the HOME menu, the closing of the application.
 #include "wiiu_on_main.h"
+#include "wiiu_seats.h"
 #include "host/host_input.h"
 #include <game/ovl/frame_stages.h>
 
@@ -145,7 +146,7 @@ bool rac1_wiiu_vpad(VPADStatus* out, bool menu) {
     return g_last_ok;
 }
 
-// the pads' state this frame (the GamePad's and every KPAD controller's with a Pro / Classic layout, merged)
+// Merge all controllers in solo. Local reserves seats in connection order.
 hi::HostState rac1_wiiu_pad_state() {
     hi::HostState st;
     // (a read with no new sample - KPAD samples less often than VPAD, and a late host frame reads them once for each of the game
@@ -166,15 +167,21 @@ hi::HostState rac1_wiiu_pad_state() {
         }
     }
     const bool split = rac1::g_split_views >= 2;
+    static rac1::WiiuSeats seats;
+    auto gamepad = [&](hi::HostState& pad) {
+        merge(pad, kVpad, v.hold, v.leftStick.x, v.leftStick.y, v.rightStick.x, v.rightStick.y,
+              (v.hold & VPAD_BUTTON_ZL) != 0, (v.hold & VPAD_BUTTON_ZR) != 0);
+    };
     if (split) g_second = {};
-    if (v_ok)
-        merge(split ? g_second : st, kVpad, v.hold, v.leftStick.x, v.leftStick.y, v.rightStick.x, v.rightStick.y, (v.hold & VPAD_BUTTON_ZL) != 0, (v.hold & VPAD_BUTTON_ZR) != 0);
+    else {
+        if (seats.players[0]) seats = {};
+        if (v_ok) gamepad(st);
+    }
     if (!g_kpad) {
         KPADInit();
         WPADEnableURCC(TRUE);  // (the Pro Controller)
         g_kpad = true;
     }
-    int controllers = 0;
     for (int c = 0; c < 4; ++c) {
         static KPADStatus last[4] = {};
         static bool last_ok[4] = {};
@@ -189,16 +196,24 @@ hi::HostState rac1_wiiu_pad_state() {
         if (!last_ok[c]) continue;
         const KPADStatus& k = last[c];
         if (k.extensionType != WPAD_EXT_PRO_CONTROLLER && k.extensionType != WPAD_EXT_CLASSIC && k.extensionType != WPAD_EXT_MPLUS_CLASSIC) continue;
-        // The second Pro takes the GamePad's place. Alone, merge all as before.
-        if (split && ++controllers > 2) continue;
-        if (controllers == 2) g_second = {};
-        auto& pad = controllers == 2 ? g_second : st;
+        int seat = 1;
+        if (split) {
+            WPADAddress address{};
+            WPADGetAddress(static_cast<WPADChan>(c), &address);
+            seat = seats.seat(rac1::WiiuSeats::controller(address.btDeviceAddress, c));
+            if (!seat) continue;
+        }
+        auto& pad = seat == 2 ? g_second : st;
         if (k.extensionType == WPAD_EXT_PRO_CONTROLLER)
             merge(pad, kPro, k.pro.hold, k.pro.leftStick.x, k.pro.leftStick.y, k.pro.rightStick.x, k.pro.rightStick.y, (k.pro.hold & WPAD_PRO_TRIGGER_ZL) != 0,
                   (k.pro.hold & WPAD_PRO_TRIGGER_ZR) != 0);
         else if (k.extensionType == WPAD_EXT_CLASSIC || k.extensionType == WPAD_EXT_MPLUS_CLASSIC)
             merge(pad, kClassic, k.classic.hold, k.classic.leftStick.x, k.classic.leftStick.y, k.classic.rightStick.x, k.classic.rightStick.y,
                   (k.classic.hold & WPAD_CLASSIC_BUTTON_ZL) != 0, (k.classic.hold & WPAD_CLASSIC_BUTTON_ZR) != 0);
+    }
+    if (split && v_ok) {
+        const int seat = seats.seat(rac1::WiiuSeats::gamepad);
+        if (seat) gamepad(seat == 2 ? g_second : st);
     }
     return st;
 }
