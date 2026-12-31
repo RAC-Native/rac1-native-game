@@ -5602,7 +5602,10 @@ int main(int argc, char** argv) {
             static rac1::WiiuSplitMemory split_memory;
             const bool local = walk && rac1::g_split_views == 2 && rac1::g_split_view_hook && rac1::g_split_par_ok &&
                                !boot_active() && !exiting && !ee_thread_suspended();
-            const bool pair = local && lw(OV(0x0015f5c4)) == 0 && g_mode_at_update != 3 && !vendor_picture_frame() &&
+            // A scene can return to mode 0 with its owner's context still in
+            // place. Its last chain is shared. Starting another view here
+            // would restore the owner's item slots over player 1's on return.
+            const bool pair = local && lw(OV(0x0015f5c4)) == 0 && g_mode_at_update == 0 && !vendor_picture_frame() &&
                               rac1::mp::players_placed(2);
             // A pause begins on a gameplay chain. Keep the last complete TV
             // picture until the menu has its own chain. A player with no menu
