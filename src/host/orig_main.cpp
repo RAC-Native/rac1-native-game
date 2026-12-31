@@ -3446,9 +3446,33 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "rac1-native: level %d has no host assets yet\n", level);
         return 1;
     }
+    // A single editor destination, after the normal environment gate. Keep the usual
+    // mod choices and plugin checks. A level id must resolve to an active level below.
+    std::string editor_level;
+    if (argc >= 2 && std::strcmp(argv[1], "--play-edit") == 0) {
+        std::error_code ec;
+        if (argc != 4 || !std::filesystem::is_directory(argv[2], ec) || !*argv[3]) {
+            std::fprintf(stderr, "Usage: rac1-native --play-edit <mods folder> <level 0..18 or level id>\n");
+            return 1;
+        }
+        rac1::platform::set_environment("RAC1_MODS_DIR", argv[2]);
+        level_asked = true;
+        editor_level = argv[3];
+        for (int i = 0; i < 19; ++i) {
+            if (editor_level == std::to_string(i)) {
+                level = i;
+                editor_level.clear();
+                break;
+            }
+        }
+    }
     // the mods (mods.h): looked for before the disc's first read, their disc files in front of the disc's; none in a headless run
     // unless RAC1_MODS=1 (the tests and the reference checks are vanilla)
     rac1::mods_start(std::getenv("RAC1_HEADLESS") != nullptr);
+    if (!editor_level.empty() && !rac1::mods_level_by_id(editor_level)) {
+        std::fprintf(stderr, "The edited level '%s' is missing, disabled or needs setup.\n", editor_level.c_str());
+        return 1;
+    }
     std::string disc_why;
     const bool have_disc = disc_ready(disc_why);
     if (!have_disc || !std::filesystem::exists(disc_boot_elf_path()) || !disc_has_level(level)) {
@@ -4054,7 +4078,11 @@ int main(int argc, char** argv) {
     std::vector<std::pair<int, uint64_t>> goto_chain;
     constexpr int kGotoLevelId = 0x1000;  // (a chain entry kGotoLevelId + i: the level id goto_ids[i])
     std::vector<std::string> goto_ids;
-    if (const char* g = std::getenv("RAC1_GOTO")) {
+    if (!editor_level.empty()) {
+        goto_ids.push_back(editor_level);
+        goto_level = kGotoLevelId;
+        goto_frame = 60;
+    } else if (const char* g = std::getenv("RAC1_GOTO")) {
         for (const char* q = g; *q != 0;) {
             int l = -1;
             unsigned long long f = 60;
