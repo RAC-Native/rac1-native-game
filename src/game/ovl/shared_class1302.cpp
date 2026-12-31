@@ -10,6 +10,9 @@
 // growth +0x20 (0 .. 1), the size +0x24 (0: hidden), the colour pulse's phase +0x28.
 #include <game/hero/hero.h>
 #include <game/ovl/shared_class1302.h>
+#if defined(__WIIU__)
+#include <ports/wiiu/game/wiiu_split.h>
+#endif
 
 #include <game/math/vecmath.h>
 #include <game/ovl/checkpoint.h>
@@ -126,6 +129,10 @@ void facing(uint32_t matrix, uint32_t angles) {
 
 // a value that grows by 0.01 a frame (`wrap`: back by 1 past 1, else to 0)
 float grow(uint32_t a, bool wrap) {
+#if defined(__WIIU__)
+    // Both cameras draw the sign with the same scroll and ring phase.
+    if (g_wiiu_extra_draw) return lwc1(a);
+#endif
     const float v = fpu_add(lwc1(a), u2f(0x3c23d70au));
     swc1(a, v);
     if (1.0f < v) {
