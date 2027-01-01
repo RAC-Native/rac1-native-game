@@ -1139,6 +1139,10 @@ of the game's levels (every one composes; only the four above were run).
 
 ### Testing a level mod
 
+The editor uses `rac1-native --play-edit <mods folder> <level.id or 0..18>` with private assets, preferences and saves.
+The game still checks which mods are enabled and whether their plugins are current. The option takes one destination
+and leaves the normal testing gate in place. A direct command uses your own settings unless you isolate them too.
+
 `RAC1_MODS=1 RAC1_GOTO=<level.id>@60` (headless: also `RAC1_HEADLESS=1`) starts on Veldin and goes to the level at
 frame 60. `RAC1_LEVEL_TRACE=1` prints the records' swaps, the `.pc` items and where the landing leaves Ratchet (`the landing's
 end`, in the ship's frame); `RAC1_LEVEL_SAVE_IMAGE=<frame>:<prefix>`
