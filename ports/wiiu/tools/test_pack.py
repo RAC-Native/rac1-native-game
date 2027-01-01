@@ -54,7 +54,9 @@ class PackTests(unittest.TestCase):
             for x in range(16):
                 im.paste((0, 0, 0, y*16+x), (x*4, y*4, x*4+4, y*4+4))
         data = pack.tiled(im, False)
-        self.assertEqual(list(data[:128:16]), [0, 1, 16, 17, 2, 3, 18, 19])
+        self.assertEqual(list(data[:128:16]), [0, 16, 1, 17, 2, 18, 3, 19])
+        self.assertEqual(list(data[128:192:16]), [4, 20, 5, 21])
+        self.assertEqual(list(pack.TILE_ORDER[True][:12]), [0, 1, 8, 9, 2, 3, 10, 11, 4, 5, 12, 13])
         self.assertEqual(data[1024], 8)
 
     def test_no_padding_layers(self):

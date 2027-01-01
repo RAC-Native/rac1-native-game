@@ -193,7 +193,7 @@ def fit(images):
 
 
 def tiled(im, bc1):
-    """GX2 1D thin, non-displayable microtiles in Morton order, no byte swap."""
+    """GX2 1D thin colour microtiles, no byte swap."""
     w, h = im.size
     if w < 4 or h < 4:
         # A partial BC block still uses its upper left texels. Repeat the
@@ -206,11 +206,14 @@ def tiled(im, bc1):
     padded = np.zeros(((b+7)&~7, (a+7)&~7), dtype=blocks.dtype)
     padded[:b, :a] = blocks.reshape(b, a)
     tiles = padded.reshape(-1, 8, padded.shape[1]//8, 8).transpose(0, 2, 1, 3)
-    return tiles.reshape(-1, 64)[:, MORTON].tobytes()
+    return tiles.reshape(-1, 64)[:, TILE_ORDER[bc1]].tobytes()
 
 
-MORTON = np.argsort([sum(((i >> j) & 1) << k for k, j in enumerate((0, 3, 1, 4, 2, 5)))
-                     for i in range(64)])
+# Each pair of rows fills 16 consecutive blocks. For 64-bit BC1 the
+# adjacent pair in X comes first, for 128-bit BC3 the pair in Y does.
+_rows = np.arange(64).reshape(4, 2, 4, 2)
+TILE_ORDER = {True: _rows.transpose(0, 2, 1, 3).ravel(),
+              False: _rows.transpose(0, 2, 3, 1).ravel()}
 
 
 def encode(path, group, w, h, bc1):
