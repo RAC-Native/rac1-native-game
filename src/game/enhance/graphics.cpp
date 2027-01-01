@@ -186,7 +186,7 @@ constexpr int SPEEDS[] = {120, 110, 100, 90, 80, 70, 60, 50};  // (Game Speed, p
 constexpr int SPEED_DEFAULT = 2;
 constexpr int FOVS[] = {75, 80, 85, 90, 95, 100, 105, 110, 115, 120, 130, 140, 150};
 constexpr int LODS[] = {0, 25, 50, 75, 100};  // Original, Low, Medium, High, Maximum: the LOD slider (mrp_lod.h)
-constexpr int CAPS[] = {30, 60, 120, 144, 240, 0};
+constexpr int CAPS[] = {30, 60, 120, 144, 165, 240, 360, 480, 0};  // (0: the monitor's own rate)
 // the HUD's widths (render_view.h g_hud_aspect): 4:3 (0, the original), 16:9, 21:9 (64:27, an ultrawide 2560 x 1080's), 32:9, the
 // view's whole width (Fit Screen: any value wider than a view)
 constexpr float HUD_ASPECTS[] = {0.0f, 16.0f / 9.0f, 64.0f / 27.0f, 32.0f / 9.0f, 1.0e6f};
@@ -205,7 +205,7 @@ enum : int32_t {
     T_DISPLAY, T_MONITOR, T_WINDOW_SIZE, T_SCALE, T_ASPECT, T_FIT, T_LOD, T_FOV, T_VSYNC, T_CAP, T_LIGHTING, T_DYN_SHADOWS, T_SEC_LIGHTS, T_SHADOW_DIST, T_AO, T_MIPS, T_SHADOW_STR, T_SUN_RAYS, T_AO_STR, T_HUD, T_RENDERER, T_SURFACE, T_PARTICLES, T_GRASS, T_WREFL, T_PRESET,
     H_DISPLAY, H_MONITOR, H_WINDOW_SIZE, H_SCALE, H_ASPECT, H_FIT, H_LOD, H_FOV, H_VSYNC, H_CAP, H_LIGHTING, H_DYN_SHADOWS, H_SEC_LIGHTS, H_SHADOW_DIST, H_AO, H_MIPS, H_SHADOW_STR, H_SUN_RAYS, H_AO_STR, H_HUD, H_RENDERER, H_SURFACE, H_PARTICLES, H_GRASS, H_WREFL, H_GFX, H_PRESET,
     T_WINDOW, T_FULLSCREEN, T_43, T_169, T_FILL, T_BARS, T_STRETCH, T_219, T_329, T_HUD_FIT,
-    T_ORIGINAL, T_LOW, T_MEDIUM, T_HIGH, T_MAXIMUM, T_OFF, T_ON, T_UNLIMITED, T_SEC_GAME, T_SEC_ALL, T_FULL, T_ENHANCED, T_CUSTOM,
+    T_ORIGINAL, T_LOW, T_MEDIUM, T_HIGH, T_MAXIMUM, T_OFF, T_ON, T_CAP_MONITOR, T_SEC_GAME, T_SEC_ALL, T_FULL, T_ENHANCED, T_CUSTOM,
     T_MODE_ORIGINAL, T_MODE_MODERN, H_MODE_ORIGINAL, H_MODE_MODERN,
     T_NG_CURRENT, T_NG_ORIGINAL, T_NG_LOW, T_NG_MEDIUM, T_NG_HIGH, H_NG_CURRENT, H_NG_ORIGINAL, H_NG_LOW, H_NG_MEDIUM, H_NG_HIGH,
     T_GPU, H_GPU,
@@ -220,7 +220,7 @@ constexpr const char* TEXTS[5][T_COUNT] = {
      "In a window or on the whole screen.", "Which screen the window is put on.", "The window's size (in window mode).", "The 3D's resolution, times the screen's. The HUD stays sharp.",
      "4:3 as the original, 16:9, or the view widened to fill the screen.", "When the picture's shape is not the screen's: black bars, or stretched.",
      "How far objects keep their detail and stay drawn.", "x1.00 is the original's view.", "Waits for the screen's refresh: no tearing.",
-     "The most frames a second. The game makes 60: more shows nothing new.",
+     "Above 60: smoother motion, the game still runs at 60. Split screen and Game Speed: always 60.",
      "Real sun shadows: the shadow maps' size. Original: the PS2's light, the effects kept.",
      "Shadows of explosions, weapons and lamps. Full: objects shade the lamps' light too. Costs more.",
      "Explosions' and weapons' light; All: lamps too.",
@@ -239,7 +239,7 @@ constexpr const char* TEXTS[5][T_COUNT] = {
      "Original: the PS2's picture. Enhanced: our lighting, water and effects below.",
      "Sets every row below at once. Changing one of them shows Custom.",
      "Window", "Fullscreen", "4:3 Original", "16:9", "Fill Screen", "Black Bars", "Stretch", "21:9", "32:9", "Fit Screen",
-     "Original", "Low", "Medium", "High", "Maximum", "Off", "On", "Unlimited", "Game's", "All", "Full", "Enhanced", "Custom",
+     "Original", "Low", "Medium", "High", "Maximum", "Off", "On", "Monitor's", "Game's", "All", "Full", "Enhanced", "Custom",
      "Original", "Modern",
      "As on the PS2: the original controls, cutscenes and Vendor. Changed in the pause menu.",
      "Quick select pause, modern aiming, RAC 3 movement, Buy All Ammo, cutscenes skipped.",
@@ -255,7 +255,7 @@ constexpr const char* TEXTS[5][T_COUNT] = {
      "Im Fenster oder im Vollbild.", "Auf welchem Bildschirm das Fenster liegt.", "Die Gr\x9fsse des Fensters (im Fenstermodus).", "Die Aufl\x9fsung der 3D-Grafik, mal die des Bildschirms. Das HUD bleibt scharf.",
      "4:3 wie im Original, 16:9 oder auf den Bildschirm erweitert.", "Wenn das Bildformat nicht passt: schwarze Balken oder gestreckt.",
      "Wie weit Objekte ihre Details behalten und gezeichnet werden.", "x1.00 ist die Sicht des Originals.", "Wartet auf den Bildaufbau: kein Tearing.",
-     "H\x9f" "chstens so viele Bilder pro Sekunde. Das Spiel macht 60: mehr zeigt nichts Neues.",
+     "Mehr als 60: fl\xa7ssigere Bewegungen, das Spiel l\x87uft mit 60. Geteilter Bildschirm, Spieltempo: 60.",
      "Echte Sonnenschatten: Gr\x9fsse der Schattenkarten. Original: Licht der PS2, mit Effekten.",
      "Schatten von Explosionen, Waffen, Lampen. Voll: auch Objekte im Lampenlicht. Aufwendiger.",
      "Licht von Explosionen und Waffen; Alle: auch Lampen.",
@@ -274,7 +274,7 @@ constexpr const char* TEXTS[5][T_COUNT] = {
      "Original: das Bild der PS2. Verbessert: unsere Beleuchtung, Wasser und Effekte.",
      "Setzt alle Zeilen darunter auf einmal. Eine \x83nderung zeigt Eigene.",
      "Fenster", "Vollbild", "4:3 Original", "16:9", "F\xa7llen", "Balken", "Strecken", "21:9", "32:9", "Ganze Breite",
-     "Original", "Niedrig", "Mittel", "Hoch", "Maximum", "Aus", "An", "Unbegrenzt", "Des Spiels", "Alle", "Voll", "Verbessert", "Eigene",
+     "Original", "Niedrig", "Mittel", "Hoch", "Maximum", "Aus", "An", "Bildschirm", "Des Spiels", "Alle", "Voll", "Verbessert", "Eigene",
      "Original", "Modern",
      "Wie auf der PS2: Original-Steuerung, -Szenen und -Handler. Im Pausemen\xa7 \x87nderbar.",
      "Schnellwahl-Pause, modernes Zielen, RAC-3-Bewegung, alle Munition, Szenen \xa7" "bersprungen.",
@@ -290,7 +290,7 @@ constexpr const char* TEXTS[5][T_COUNT] = {
      "En una ventana o a pantalla completa.", "En qu\x8c pantalla se abre la ventana.", "El tamano de la ventana (en modo ventana).", "La resoluci\x9cn del 3D, por la de la pantalla. El HUD sigue n\x94tido.",
      "4:3 como el original, 16:9 o la vista ampliada a la pantalla.", "Si el formato no es el de la pantalla: bandas negras o estirado.",
      "Hasta donde los objetos conservan su detalle y se dibujan.", "x1.00 es la vista del original.", "Espera al refresco de la pantalla: sin cortes.",
-     "Los cuadros por segundo como m\x84ximo. El juego hace 60: m\x84s no muestra nada nuevo.",
+     "M\x84s de 60: movimiento m\x84s fluido, el juego sigue a 60. Pantalla dividida y Velocidad: siempre 60.",
      "Sombras reales del sol: tamano de los mapas. Original: la luz de PS2, con los efectos.",
      "Sombras de explosiones, armas y l\x84mparas. Completo: tambi\x8cn los objetos ante las l\x84mparas. M\x84s pesado.",
      "Luz de explosiones y armas; Todas: tambi\x8cn l\x84mparas.",
@@ -309,7 +309,7 @@ constexpr const char* TEXTS[5][T_COUNT] = {
      "Original: la imagen de PS2. Mejorado: nuestra iluminaci\x9cn, agua y efectos.",
      "Ajusta todas las filas de abajo a la vez. Cambiar una muestra Personal.",
      "Ventana", "Completa", "4:3 Original", "16:9", "Llenar", "Bandas", "Estirar", "21:9", "32:9", "Todo el ancho",
-     "Original", "Bajo", "Medio", "Alto", "M\x84ximo", "No", "S\x94", "Sin l\x94mite", "Del juego", "Todas", "Completo", "Mejorado", "Personal",
+     "Original", "Bajo", "Medio", "Alto", "M\x84ximo", "No", "S\x94", "Del monitor", "Del juego", "Todas", "Completo", "Mejorado", "Personal",
      "Original", "Moderno",
      "Como en PS2: controles, escenas y Vendedor originales. Cambia en el men\xa4 de pausa.",
      "Pausa en selecci\x9cn, apuntado moderno, movimiento RAC 3, toda la munici\x9cn, saltar escenas.",
@@ -325,7 +325,7 @@ constexpr const char* TEXTS[5][T_COUNT] = {
      "In una finestra o a schermo intero.", "Su quale schermo va la finestra.", "La dimensione della finestra (in modalit\x85 finestra).", "La risoluzione del 3D, per quella dello schermo. L'HUD resta nitido.",
      "4:3 come l'originale, 16:9 o la visuale allargata allo schermo.", "Se il formato non \x8d quello dello schermo: bande nere o stirato.",
      "Fin dove gli oggetti tengono il dettaglio e restano disegnati.", "x1.00 \x8d la visuale dell'originale.", "Attende il refresh dello schermo: niente tearing.",
-     "I fotogrammi al secondo al massimo. Il gioco ne fa 60: di pi\xa5 non mostra nulla di nuovo.",
+     "Oltre 60: movimenti pi\xa5 fluidi, il gioco resta a 60. Schermo diviso, Velocit\x85 di gioco: sempre 60.",
      "Ombre reali del sole: dimensione delle mappe. Originale: la luce PS2, effetti inclusi.",
      "Ombre di esplosioni, armi e lampade. Pieno: anche gli oggetti davanti alle lampade. Pi\xa5 pesante.",
      "Luce di esplosioni e armi; Tutte: anche le lampade.",
@@ -344,7 +344,7 @@ constexpr const char* TEXTS[5][T_COUNT] = {
      "Originale: l'immagine della PS2. Migliorata: la nostra illuminazione, acqua, effetti.",
      "Imposta tutte le righe sotto in una volta. Cambiarne una mostra Personale.",
      "Finestra", "Intero", "4:3 Originale", "16:9", "Riempi", "Bande nere", "Stira", "21:9", "32:9", "Tutta la larghezza",
-     "Originale", "Basso", "Medio", "Alto", "Massimo", "No", "S\x95", "Illimitato", "Del gioco", "Tutte", "Pieno", "Migliorata", "Personale",
+     "Originale", "Basso", "Medio", "Alto", "Massimo", "No", "S\x95", "Del monitor", "Del gioco", "Tutte", "Pieno", "Migliorata", "Personale",
      "Originale", "Moderno",
      "Come su PS2: controlli, filmati e Venditore originali. Si cambia nel menu di pausa.",
      "Pausa nella scelta rapida, mira moderna, movimento RAC 3, tutte le munizioni, salta filmati.",
@@ -366,7 +366,7 @@ constexpr const char* TEXTS[5][T_COUNT] = {
      "D\x8ctermine \x85 quelle distance les objets restent d\x8ctaill\x8cs et visibles.",
      "La valeur x1.00 correspond au jeu original.",
      "Synchronise l'affichage avec le moniteur pour \x8cviter les d\x8c" "chirures.",
-     "Limite le nombre d'images affich\x8c" "es par seconde. Le jeu tourne \x85 60 images par seconde.",
+     "Plus de 60 : mouvements plus fluides, le jeu reste \x85 60. \x88" "cran partag\x8c, Vitesse du jeu : toujours 60.",
      "Choisis la qualit\x8c des ombres du soleil ou l'\x8c" "clairage original.",
      "Ajoute les ombres des armes, des explosions et des lampes. Complet : les objets aussi devant les lampes.",
      "Les armes et les explosions \x8c" "clairent le d\x8c" "cor. Toutes ajoute les lampes.",
@@ -385,7 +385,7 @@ constexpr const char* TEXTS[5][T_COUNT] = {
      "Affiche l'image originale ou active les effets de la version PC.",
      "Applique un ensemble de r\x8cglages. Une modification active le profil personnalis\x8c.",
      "Fen\x8etre", "Plein \x8c" "cran", "4:3 Original", "16:9", "Remplir", "Bandes noires", "\x88tirer", "21:9", "32:9", "Tout l'\x8c" "cran",
-     "Original", "Faible", "Moyen", "\x88lev\x8c", "Maximum", "Non", "Oui", "Illimit\x8c", "Jeu", "Toutes", "Complet", "Am\x8clior\x8c", "Personnel",
+     "Original", "Faible", "Moyen", "\x88lev\x8c", "Maximum", "Non", "Oui", "Du moniteur", "Jeu", "Toutes", "Complet", "Am\x8clior\x8c", "Personnel",
      "Original", "Moderne", "Commandes et sc\x8dnes originales de la PS2.", "Vis\x8c" "e moderne et pause pendant la s\x8clection rapide.",
      "Actuel", "Original", "Faible", "Moyen", "\x88lev\x8c",
      "Conserve les r\x8cglages actuels.", "Image originale de la PS2.", "Effets de qualit\x8c faible.", "Effets de qualit\x8c moyenne.", "Effets de qualit\x8c \x8clev\x8c" "e.",
@@ -1306,7 +1306,7 @@ std::string value_text(Setting s) {
         case S_FOV: std::snprintf(b, sizeof b, "x%d.%02d", FOVS[v] / 100, FOVS[v] % 100); return b;
         case S_VSYNC: return t[v != 0 ? T_ON : T_OFF];
         case S_CAP:
-            if (CAPS[v] == 0) return t[T_UNLIMITED];
+            if (CAPS[v] == 0) return t[T_CAP_MONITOR];
             std::snprintf(b, sizeof b, "%d", CAPS[v]);
             return b;
         default: return "";

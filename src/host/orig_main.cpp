@@ -165,6 +165,7 @@
 #include <game/render/render_view.h>
 #include <glm/gtc/type_ptr.hpp>
 #include <game/render/frame_extrap.inc>
+#include <host/extrap_controller.h>
 #include <game/render/shader_manager.h>
 #include <game/render/sky_render.h>
 #include <game/render/title_scene_host.h>
@@ -732,78 +733,69 @@ static double host_refresh_hz(GLFWwindow* w) {
     return v != nullptr && v->refreshRate > 0 ? static_cast<double>(v->refreshRate) : 60.0;
 }
 
+// orig: (none) — enhancement: the refresh of the monitor the window is on, for the pictures above 60. Wayland does not say where a window is:
+// the fastest monitor's then (one that turns out slower is found by the steps that wait, extrap_controller.h)
+static double window_refresh_hz(GLFWwindow* w) {
+    if (glfwGetWindowMonitor(w) != nullptr) return host_refresh_hz(w);
+    int n = 0;
+    GLFWmonitor** all = glfwGetMonitors(&n);
+    const bool placed = glfwGetPlatform() != GLFW_PLATFORM_WAYLAND;
+    int wx = 0, wy = 0, ww = 0, wh = 0;
+    if (placed) {
+        glfwGetWindowPos(w, &wx, &wy);
+        glfwGetWindowSize(w, &ww, &wh);
+    }
+    long best = 0;
+    double hz = 0.0;
+    for (int i = 0; i < n; ++i) {
+        const GLFWvidmode* v = glfwGetVideoMode(all[i]);
+        if (v == nullptr || v->refreshRate <= 0) continue;
+        if (!placed) {
+            hz = std::max(hz, static_cast<double>(v->refreshRate));
+            continue;
+        }
+        int mx = 0, my = 0;
+        glfwGetMonitorPos(all[i], &mx, &my);
+        const long shared = static_cast<long>(std::max(0, std::min(wx + ww, mx + v->width) - std::max(wx, mx))) * std::max(0, std::min(wy + wh, my + v->height) - std::max(wy, my));
+        if (shared > best) {
+            best = shared;
+            hz = v->refreshRate;
+        }
+    }
+    return hz > 0.0 ? hz : host_refresh_hz(w);
+}
+
 // The frame extrapolation's measures (the host loop's extrap_pictures), "[extrap]" every 10 s and at the end: the steps and pictures,
 // the pictures a step chosen (k), the carried pictures left out (budget: they would have made the next step late; late: past their
 // slot), the steps held and why; the intervals between presents (in the display's refreshes: even pacing at 240 Hz and k = 4 is all
 // 1s), the step's picture late for its slot and the carried ones for theirs; the main thread's costs (the step's picture, a
-// carried one, the prepare, the wait for the game thread) and the GPU's (a step's picture, a carried one); with the present
-// feedback (Vulkan's present_wait, a window) the intervals as the display showed them and how far each carried picture's
-// fraction was from the time it was shown at
+// carried one, the prepare, the wait for the game thread) and the GPU's. A present wait reports completion at poll time,
+// not a compositor timestamp. Several completions can be observed together, including replaced pictures.
 struct ExtrapStats {
     using clk = std::chrono::steady_clock;
-    struct Est {  // (a rolling mean and mean deviation; `hi` the mean plus 1.5 deviations)
-        double mean = 0.0, dev = 0.0;
-        bool any = false;
-        void add(double v) {
-            if (!any) {
-                mean = v;
-                dev = v * 0.25;
-                any = true;
-                return;
-            }
-            dev += 0.1 * (std::fabs(v - mean) - dev);
-            mean += 0.1 * (v - mean);
-        }
-        double hi() const { return mean + 1.5 * dev; }
-    };
-    Est cpu_step, cpu_carried, cpu_prepare, gpu_step, gpu_carried;
+    rac1::display::Cost cpu_step, cpu_carried, cpu_prepare, gpu_step, gpu_carried;
     bool step_bad = false;  // (the last step's verdict for the choice of k: it waited for the GPU, was late, or left a picture out)
     uint64_t steps = 0, pictures = 0, carried = 0, held = 0, skipped_budget = 0, skipped_late = 0;
     uint64_t held_why[5] = {};
-    uint64_t k_count[9] = {};
-    std::vector<double> intervals, step_late, carried_late, display_intervals, fraction_err;
+    uint64_t k_count[rac1::display::MOST_PICTURES + 1] = {};
+    std::vector<double> intervals, step_late, carried_late;
+    size_t completions = 0;
     double sum_cpu_step = 0, sum_cpu_carried = 0, sum_prepare = 0, sum_join = 0, sum_gpu_step = 0, sum_gpu_carried = 0, sum_fence = 0;
     uint64_t n_cpu_step = 0, n_cpu_carried = 0, n_prepare = 0, n_join = 0, n_gpu_step = 0, n_gpu_carried = 0;
     uint64_t at_steps = 0, at_pictures = 0;
     clk::time_point t0 = clk::now(), last_present{};
     bool have_last = false;
     double refresh_ms = 1000.0 / 240.0;
-    // (present feedback) each present's kind (-1 a step's, else its fraction) and its step's slot, until its shown time comes
-    struct Rec {
-        double fraction;
-    };
-    std::vector<Rec> recs;
-    clk::time_point last_shown{}, last_step_shown{};
-    bool have_shown = false, have_step_shown = false;
     // vk frame number -> 1 a step's picture, 2 a carried one (the GPU times come two frames later)
     uint8_t kind_of[16] = {};
     // orig: (host) a present done now: its interval
-    void presented(bool step_picture, double fraction, bool feedback) {
+    void presented() {
         const auto now = clk::now();
         if (have_last) intervals.push_back(std::chrono::duration<double, std::milli>(now - last_present).count());
         last_present = now;
         have_last = true;
-        if (feedback) recs.push_back({step_picture ? -1.0 : fraction});
     }
     void gap() { have_last = false; }  // (a host frame not extrapolated in between: its interval not one of ours)
-    // orig: (host) the present feedback's shown times, paired with the presents in order
-    void shown(const std::vector<clk::time_point>& times) {
-        size_t n = std::min(times.size(), recs.size());
-        for (size_t i = 0; i < n; ++i) {
-            const auto t = times[i];
-            if (have_shown) display_intervals.push_back(std::chrono::duration<double, std::milli>(t - last_shown).count());
-            last_shown = t;
-            have_shown = true;
-            if (recs[i].fraction < 0.0) {
-                last_step_shown = t;
-                have_step_shown = true;
-            } else if (have_step_shown) {
-                fraction_err.push_back(std::chrono::duration<double, std::milli>(t - last_step_shown).count() / (1000.0 / 60.0) - recs[i].fraction);
-            }
-        }
-        recs.erase(recs.begin(), recs.begin() + static_cast<std::ptrdiff_t>(n));
-        if (recs.size() > 256) recs.clear();
-    }
     static std::string dist(std::vector<double>& v, double unit, bool hist) {
         if (v.empty()) return "none";
         std::sort(v.begin(), v.end());
@@ -828,7 +820,7 @@ struct ExtrapStats {
         auto avg = [](double sum, uint64_t n) { return n > 0 ? sum / static_cast<double>(n) : 0.0; };
         std::printf("[extrap] %.1f s: %.1f pictures a second, %.1f steps shown a second (the game's speed: [pace], RAC1_REALTIME); k", s, static_cast<double>(pictures - at_pictures) / s,
                     static_cast<double>(steps - at_steps) / s);
-        for (int k = 1; k <= 8; ++k)
+        for (int k = 1; k <= rac1::display::MOST_PICTURES; ++k)
             if (k_count[k] != 0) std::printf(" %d:%llu", k, static_cast<unsigned long long>(k_count[k]));
         std::printf("; carried %llu, left out %llu for the budget and %llu late; steps held %llu (no history %llu, a gap %llu, the camera moved %llu, turned %llu)\n",
                     static_cast<unsigned long long>(carried), static_cast<unsigned long long>(skipped_budget), static_cast<unsigned long long>(skipped_late),
@@ -841,9 +833,9 @@ struct ExtrapStats {
                     "fence waits %.1f ms a second\n",
                     avg(sum_cpu_step, n_cpu_step), avg(sum_cpu_carried, n_cpu_carried), avg(sum_prepare, n_prepare), avg(sum_join, n_join),
                     avg(sum_gpu_step, n_gpu_step), avg(sum_gpu_carried, n_gpu_carried), sum_fence / s);
-        if (!display_intervals.empty() || !fraction_err.empty())
-            std::printf("[extrap]   shown (present feedback, ms): %s; carried pictures' fraction minus their shown time (steps): %s\n",
-                        dist(display_intervals, refresh_ms, true).c_str(), dist(fraction_err, 1.0, false).c_str());
+        if (completions)
+            std::printf("[extrap]   %zu present completions observed by polling (display timestamps unavailable from present wait)\n", completions);
+        completions = 0;
         sum_cpu_step = sum_cpu_carried = sum_prepare = sum_join = sum_gpu_step = sum_gpu_carried = sum_fence = 0;
         n_cpu_step = n_cpu_carried = n_prepare = n_join = n_gpu_step = n_gpu_carried = 0;
         carried = skipped_budget = skipped_late = held = 0;
@@ -4133,16 +4125,25 @@ int main(int argc, char** argv) {
                     static_cast<unsigned long long>(frame), static_cast<unsigned long long>(run_host_frames), secs, static_cast<double>(frame) / secs,
                     static_cast<double>(run_host_frames) / secs);
     };
+    double picture_display_hz = 60.0;  // (the window's monitor's refresh, for the pictures above 60)
+    std::chrono::nanoseconds extrap_held{0};  // (from the last step's slot to its last picture shown)
+    double first_ahead = 0.0;  // (the picture being drawn first in its step, carried to the moment it is shown at; `draw` takes it)
+    int first_why = 0;
+    bool extrap_shown = false;         // (the last host frame had pictures above 60: its presents have slots of their own)
     double display_hz = 0.0, frame_period_ms = 0.0;  // (the display's refresh, looked at now and then; the host frames' slots, 0: none)
     while (running && !glfwWindowShouldClose(window)) {
         ++run_host_frames;
         rac1::prof::frame_mark();  // (the debug menu's profiler: the frame before ends, this one starts)
         if (!headless) {  // V-Sync on: the display waited for before the events and the pad (input_wait.h). Not with the frame extrapolation: its presents have slots of their own
-            if (run_host_frames % 60 == 1) display_hz = host_refresh_hz(window);
+            if (run_host_frames % 60 == 1) {
+                display_hz = host_refresh_hz(window);
+                picture_display_hz = window_refresh_hz(window);
+            }
             const bool vsync = env_vsync >= 0 ? env_vsync != 0 : rac1::graphics_display().vsync;
             int win_w = 0, win_h = 0;
             glfwGetFramebufferSize(window, &win_w, &win_h);
-            presents.input_wait.before_input(vsync && !g_frame_extrap, display_hz, frame_period_ms, win_w, win_h);
+            presents.input_wait.before_input(vsync && !extrap_shown, display_hz, frame_period_ms, win_w, win_h);
+            extrap_shown = false;
         }
         int prof_events = rac1::prof::begin(rac1::prof::kEvents);
         glfwPollEvents();
@@ -4216,7 +4217,9 @@ int main(int argc, char** argv) {
             host_input_poll(window, cursor_free, g_remap.active());
             rac1::host_window_frame(window);  // (GLFW's fullscreen made it topmost again: an ordinary window, host_window.h)
         }
-        const auto now0 = std::chrono::steady_clock::now();
+        // (with pictures above 60 the turn starts when its step's last picture was shown, a time that changes from step to step: the
+        // game's clock is the step's own slot)
+        const auto now0 = std::chrono::steady_clock::now() - std::exchange(extrap_held, std::chrono::nanoseconds(0));
         const double dt_s = std::chrono::duration<double>(now0 - last).count();
         last = now0;
         // the game frames of this host frame: one in headless runs (deterministic tests); else
@@ -5417,6 +5420,13 @@ int main(int argc, char** argv) {
                         RAC1_PROF_ZONE(kMobyLists);
                         if (mrp_moby_active()) mrp_moby_prepare(&fd.gv);  // (the modern lighting: the mobys cast too)
                     }
+                    if (first_ahead > 0.0) {  // (the step's first picture shown after the step: the scene, just built, carried there)
+                        first_why = render_view_extrap_begin(fd.frame, first_ahead);
+                        if (first_why == kExtrapOk) {
+                            mrp_world_extrap_apply();
+                            mrp_moby_extrap_apply();
+                        }
+                    }
                     mrp_waves_frame(fd.frame);  // (Reactive Water: nothing unless asked)
                     mrp_lighting_shadow_pass();
                     {
@@ -5711,8 +5721,15 @@ int main(int argc, char** argv) {
                     if (e == q) break;
                     if (f == shown) {
                         char fn[64];
+                        double fraction = 0;
+                        if (render_view_extrap_active(nullptr, &fraction)) {
+                            std::snprintf(fn, sizeof fn, "shot_%lu_plus_%03d.ppm", f, static_cast<int>(fraction * 1000));
+                            save_ppm(fn, w, h);
+                            break;
+                        }
                         std::snprintf(fn, sizeof fn, "shot_%lu.ppm", f);
                         save_ppm(fn, w, h);
+                        if (g_draw_from_snapshot) break;  // the game can already be in the next step
                         std::printf("[orig] %s: game mode %d step %d scene frame %d music slot +0xc %d dialog state %d\n", fn, lw(OV(0x0015f5c4)), lw(0x0013e050), lw(OV(0x0016c894)),
                                     lh(0x001516d0 + 0x34 + 0xc), lh(0x001516d0 + 0x5a));
                     }
@@ -5746,34 +5763,35 @@ int main(int argc, char** argv) {
                 continue;
             }
         }
-        {  // the frame extrapolation asked for (RAC1_EXTRAP=1, or =k pictures a step for testing; in a window the debug menu's Display tab,
-           // with the debug tools only: a prototype)
+        int picture_hz = 60;
+        {  // the pictures a second asked for: the Frame Rate Cap's in a window (a headless run only with RAC1_EXTRAP=1, or =k pictures a step;
+           // 0: never more than 60). A split screen and another game speed keep one picture a step
             static const int x_env = std::getenv("RAC1_EXTRAP") != nullptr ? std::atoi(std::getenv("RAC1_EXTRAP")) : -1;
-            bool on = x_env > 0;
+            bool can = x_env > 0 || (x_env < 0 && !headless);
+            can = can && rac1::g_split_views < 2 && game_speed == 1.0;
 #ifdef RAC1_DEVTOOLS
-            if (!headless && x_env < 0) on = g_debug_tools && dt::dev_settings().extrapolate;
+            if (!headless && dt::dev_settings().speed != 1.0f) can = false;
 #endif
-            g_frame_extrap = on;
+            if (can) {
+                const int cap = env_fps_cap >= 0 ? env_fps_cap : headless ? 60 : rac1::graphics_display().fps_cap;
+                const bool vsync = !headless && (env_vsync >= 0 ? env_vsync != 0 : rac1::graphics_display().vsync);
+                if (x_env >= 2) picture_hz = 60 * std::min(x_env, rac1::display::MOST_PICTURES);
+                else picture_hz = rac1::display::picture_rate(cap, headless ? 60.0 : picture_display_hz, vsync);
+            }
+            static const char* check = std::getenv("RAC1_EXTRAP_CHECK");
+            g_extrap_check = check && std::atoi(check) != 0;
+            g_frame_extrap = picture_hz > 60 || g_extrap_check;
         }
-        // The frame extrapolation (prototype; render_view.h, RAC1_EXTRAP, the debug menu's Display tab): with the cap above 60, a host
-        // frame that draws its pipelined frame beside the game thread presents it at its slot, then draws it again extrap_k - 1 times,
+        // The frame extrapolation (render_view.h; the Frame Rate Cap above 60, RAC1_EXTRAP): a host
+        // frame that draws its pipelined frame beside the game thread presents it at its slot, then draws it again up to extrap_k - 1 times,
         // its camera and its mobys' places carried forward along the two steps before it by 1 / extrap_k of a step each, presented
         // 1 / (60 extrap_k) s apart: extrap_k pictures a step, no latency added (the newest step's state, moved on in time). The
         // game's frames, their state and their order are unchanged (the drawing reads only the frame's snapshot, as the first
         // picture's). Only there: the pipelined frames of play; menus, fades, movies, loads, the debug menu open: 60 as before
         int extrap_k = 1;  // (the most pictures a step: the cap's; extrap_pictures chooses how many it draws)
         if (overlap && g_frame_extrap && pend.frame != 0 && pend.split_last == 0) {
-            int cap = env_fps_cap >= 0 ? env_fps_cap : 60;
-            if (!headless) cap = env_fps_cap >= 0 ? env_fps_cap : rac1::graphics_display().fps_cap;
-            static const int k_env = std::getenv("RAC1_EXTRAP") != nullptr ? std::atoi(std::getenv("RAC1_EXTRAP")) : 0;
-            if (k_env >= 2) extrap_k = k_env;  // (testing: the pictures a step)
-            else if (cap > 60) extrap_k = cap / 60;
-            else if (cap == 0 && !headless) extrap_k = static_cast<int>(host_refresh_hz(window) / 60.0 + 0.5);  // (Unlimited: the display's refresh)
-            extrap_k = std::clamp(extrap_k, 1, 8);
-#ifdef RAC1_DEVTOOLS
-            if (!headless && dt::dev_settings().speed != 1.0f) extrap_k = 1;
-#endif
-            if (game_speed != 1.0) extrap_k = 1;
+            extrap_k = (picture_hz + 59) / 60;
+            extrap_shown = extrap_k > 1;
         }
         {  // (Vulkan: the frames' GPU times and, in a window, the present feedback while extrapolating; FIFO when asked)
             static bool timing = false;
@@ -5812,99 +5830,54 @@ int main(int argc, char** argv) {
             }
         };
         // The step's picture (drawn) presented at its slot, then the carried pictures. Each one is drawn for a slot of an even grid,
-        // S + j / k of a step (S the step's slot; k = extrap_k or a divisor of it: at 240 Hz 4, 2 or 1 a step, every 1, 2 or 4
-        // refreshes), its fraction j / k: the time it will be shown at, not the time it is drawn at. The step always wins: k is the
+        // the same distance apart at any rate (extrap_controller.h StepPlan: at 240 Hz 4, 2 or 1 a step; at 144 two or three), its
+        // fraction of the step the time it will be shown at, not the time it is drawn at. The step always wins: the pictures are the
         // most the measured costs fit in a step - the main thread's (the step's picture, k - 1 carried ones, the prepare) and the
         // GPU's - and a carried picture that would end past its slot is left out, as is the rest when the next step's prepare and
         // picture would not fit after it. At worst one picture a step, as without
-        auto extrap_pictures = [&](uint64_t step, double step_cpu_ms) {
+        static const bool extrap_adapt = std::getenv("RAC1_EXTRAP_ADAPT") == nullptr || std::atoi(std::getenv("RAC1_EXTRAP_ADAPT")) != 0;
+        static rac1::display::Controller controller;
+        auto extrap_plan = [&] {  // (before the step's first picture is drawn: where in the step it is shown)
+            static rac1::display::Cadence cadence;
+            return cadence.step(picture_hz, extrap_adapt ? controller.choose(picture_hz, g_extrap.step_bad) : 60);
+        };
+        auto extrap_pictures = [&](uint64_t step, double step_cpu_ms, const rac1::display::StepPlan& plan) {
             using clk = std::chrono::steady_clock;
             ExtrapStats& X = g_extrap;
             const bool paced = !headless || env_fps_cap > 0 || realtime_test;
             const bool fb = rac1::vk::is_active() && rac1::vk::present_feedback_supported();
-            X.refresh_ms = 1000.0 / (headless ? 60.0 * extrap_k : host_refresh_hz(window));
+            X.refresh_ms = 1000.0 / (headless ? picture_hz : picture_display_hz);
             X.cpu_step.add(step_cpu_ms);
             X.sum_cpu_step += step_cpu_ms;
             ++X.n_cpu_step;
             const auto step_ns = std::chrono::nanoseconds(1000000000LL / 60);
-            const double T = 1000.0 / 60.0;
-            // k, the pictures this step: a divisor of extrap_k (an even grid of the display's refreshes), chosen by what the steps did.
-            // The GPU's time per picture is no guide on an integrated GPU (its clock falls when it idles: a picture measured at k = 1
-            // costs twice the one at k = 2), so the GPU's side is judged by its symptom, the frames waited for (the fence: the GPU two
-            // pictures behind), and the main thread's by its measured costs. A step is bad when it waited more than 4 ms for the GPU,
-            // its picture was more than 3 ms late for its slot, or a carried picture was left out for the budget. 10 bad steps in 60:
-            // k one down. Up: a trial of one second at the next k, kept when it had at most 6 bad steps, else undone and the next
-            // trial twice as far away (2 s, then up to 20 s)
-            static const bool adapt = std::getenv("RAC1_EXTRAP_ADAPT") == nullptr || std::atoi(std::getenv("RAC1_EXTRAP_ADAPT")) != 0;
-            struct KControl {
-                int k = 0, trial = 0, trial_steps = 0, trial_bad = 0, window_steps = 0, window_bad = 0, since = 0, backoff = 120;
+            auto wait_until = [](clk::time_point due) {  // (a sleep's wake-up can be late: the last half millisecond on the CPU)
+                if (due - clk::now() > std::chrono::microseconds(1000)) std::this_thread::sleep_until(due - std::chrono::microseconds(500));
+                while (clk::now() < due) std::this_thread::yield();
             };
-            static KControl C;
-            auto next_up = [&](int kk) {
-                int u = kk + 1;
-                while (u <= extrap_k && extrap_k % u != 0) ++u;
-                return u;
-            };
-            auto next_down = [&](int kk) {
-                int d = kk - 1;
-                while (d > 1 && extrap_k % d != 0) --d;
-                return std::max(d, 1);
-            };
-            auto main_fits = [&](int kk) {  // (the main thread's measured costs; a carried picture not measured yet: as dear as the step's)
-                const double cc = X.cpu_carried.any ? X.cpu_carried.hi() : X.cpu_step.hi();
-                return X.cpu_step.hi() + X.cpu_prepare.hi() + (kk - 1) * cc <= 0.8 * T;
-            };
-            if (C.k < 1 || C.k > extrap_k || extrap_k % C.k != 0) {
-                C = KControl{};
-                C.k = 2 <= extrap_k && extrap_k % 2 == 0 ? 2 : 1;  // (a start at 2 a step, or 1; up by trials)
-            }
-            {  // the step before's verdict
-                const bool bad = X.step_bad;
-                X.step_bad = false;
-                ++C.since;
-                if (C.trial != 0) {
-                    ++C.trial_steps;
-                    C.trial_bad += bad ? 1 : 0;
-                    if (C.trial_steps >= 60 || C.trial_bad > 6) {
-                        if (C.trial_bad <= 6) {
-                            C.k = C.trial;
-                            C.backoff = 120;
-                        } else {
-                            C.backoff = std::min(C.backoff * 2, 1200);
-                        }
-                        C.trial = 0;
-                        C.since = 0;
-                        C.window_steps = C.window_bad = 0;
-                    }
-                } else {
-                    ++C.window_steps;
-                    C.window_bad += bad ? 1 : 0;
-                    if (C.window_bad >= 10 || (C.k > 1 && !main_fits(C.k))) {
-                        C.k = next_down(C.k);
-                        C.since = 0;
-                        C.backoff = std::min(C.backoff * 2, 1200);
-                        C.window_steps = C.window_bad = 0;
-                    } else if (C.window_steps >= 60) {
-                        C.window_steps = C.window_bad = 0;
-                    }
-                    const int up = next_up(C.k);
-                    if (up <= extrap_k && C.since >= C.backoff && main_fits(up)) {
-                        C.trial = up;
-                        C.trial_steps = C.trial_bad = 0;
-                    }
-                }
-            }
-            const int k = adapt ? (C.trial != 0 ? C.trial : C.k) : extrap_k;
+            const bool adapt = extrap_adapt;
+            X.cpu_carried.tick();
+            const int k = plan.count;
+            auto into = [&](int ticks) { return step_ns * ticks / plan.hz; };  // (a picture's time in the step)
+#ifdef RAC1_DEVTOOLS
+            static const char* hitch = std::getenv("RAC1_TEST_EXTRAP_HITCH");
+            if (hitch) std::printf("[trial] %llu k=%d hi=%.3f\n", (unsigned long long)X.steps, k, X.cpu_carried.hi());
+#endif
             double step_fence = 0.0;
-            ++X.k_count[std::clamp(k, 1, 8)];
+            ++X.k_count[std::clamp(k, 1, rac1::display::MOST_PICTURES)];
             clk::time_point slot;
             {
                 RAC1_PROF_ZONE(kPacing);
                 if (paced) pacer.wait(60.0);
                 slot = paced && pacer.have ? pacer.next : clk::now();  // (the step's slot; late: now, the slots restarted)
+                if (paced && plan.first > 0) wait_until(slot + into(plan.first));
             }
-            const double late_ms = std::max(0.0, std::chrono::duration<double, std::milli>(clk::now() - slot).count());
+            const double late_ms = std::max(0.0, std::chrono::duration<double, std::milli>(clk::now() - slot - into(plan.first)).count());
             X.step_late.push_back(late_ms);
+            if (paced && adapt && pacer.have && controller.rephase(late_ms)) {
+                slot = pacer.next = clk::now() - into(plan.first);
+                ++pacer.resync;
+            }
             if (rac1::vk::is_active()) X.kind_of[rac1::vk::frame_number() & 15] = 1;
             {
                 RAC1_PROF_ZONE(kPresent);
@@ -5912,18 +5885,19 @@ int main(int argc, char** argv) {
             }
             step_fence += rac1::vk::is_active() ? rac1::vk::last_fence_wait_ms() : 0.0;
             extrap_gpu_note();
-            X.presented(true, 0.0, fb);
+            X.presented();
             ++X.steps;
             ++X.pictures;
             rac1::prof::frame_picture();
             g_draw_from_snapshot = true;
             rac1::ee_copy_use(true);
-            const auto step_end = slot + step_ns;
+            const auto step_end = slot + step_ns + into(plan.next_first());  // (the next step's first picture)
+            if (paced) extrap_held = into(plan.first);
             const double reserve_ms = X.cpu_prepare.hi() + X.cpu_step.hi() + 1.0;  // (the next step's prepare and picture, before its slot)
-            int why = kExtrapOk;
-            bool moved = false, budget_cut = false;
-            for (int j = 1; j < k; ++j) {
-                const auto due = slot + step_ns * j / k;
+            int why = first_why;
+            bool moved = plan.first > 0 && why == kExtrapOk, budget_cut = false;
+            for (int j = 1; j < k && why == kExtrapOk; ++j) {
+                const auto due = slot + into(plan.at(j));
                 const auto t_start = clk::now();
                 const double est = X.cpu_carried.any ? X.cpu_carried.hi() : 0.0;
                 if (paced && adapt && t_start + std::chrono::duration<double, std::milli>(est + reserve_ms) > step_end) {
@@ -5931,11 +5905,12 @@ int main(int argc, char** argv) {
                     budget_cut = true;
                     break;
                 }
-                if (paced && adapt && t_start + std::chrono::duration<double, std::milli>(est) > due + step_ns / (4 * k)) {  // (it would be shown a slot late)
+                if (paced && adapt && t_start + std::chrono::duration<double, std::milli>(est) > due + into(plan.spacing) / 4) {  // (it would be shown a slot late)
                     ++X.skipped_late;
+                    budget_cut = true;
                     continue;
                 }
-                why = render_view_extrap_begin(step, static_cast<double>(j) / k);
+                why = render_view_extrap_begin(step, plan.fraction(j));
                 if (why != kExtrapOk) break;  // (a cut, a first step: the picture held)
                 mrp_world_extrap_apply();
                 mrp_moby_extrap_apply();
@@ -5943,18 +5918,23 @@ int main(int argc, char** argv) {
                 if (rac1::vk::is_active()) X.kind_of[rac1::vk::frame_number() & 15] = 2;
                 draw(pend);
                 render_view_extrap_end();
+#ifdef RAC1_DEVTOOLS
+                static bool injected = false;
+                if (hitch && !injected && X.carried == std::strtoull(hitch, nullptr, 10)) {
+                    injected = true;
+                    std::printf("[hitch] %llu\n", (unsigned long long)X.steps);
+                    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+                }
+#endif
                 const double cpu_ms = std::chrono::duration<double, std::milli>(clk::now() - t_start).count();
                 X.cpu_carried.add(cpu_ms);
                 X.sum_cpu_carried += cpu_ms;
                 ++X.n_cpu_carried;
                 {
                     RAC1_PROF_ZONE(kPacing);
-                    if (paced && clk::now() < due) {
-                        if (due - clk::now() > std::chrono::microseconds(1000)) std::this_thread::sleep_until(due - std::chrono::microseconds(500));
-                        while (clk::now() < due) {
-                            if (fb) rac1::vk::poll_presents();
-                            std::this_thread::yield();
-                        }
+                    if (paced) {
+                        wait_until(due);
+                        extrap_held = into(plan.at(j));
                     }
                 }
                 X.carried_late.push_back(std::max(0.0, std::chrono::duration<double, std::milli>(clk::now() - due).count()));
@@ -5964,7 +5944,7 @@ int main(int argc, char** argv) {
                 }
                 step_fence += rac1::vk::is_active() ? rac1::vk::last_fence_wait_ms() : 0.0;
                 extrap_gpu_note();
-                X.presented(false, static_cast<double>(j) / k, fb);
+                X.presented();
                 ++X.pictures;
                 rac1::prof::frame_picture();
                 ++X.carried;
@@ -5983,10 +5963,10 @@ int main(int argc, char** argv) {
             g_draw_from_snapshot = false;
             if (fb) {
                 rac1::vk::poll_presents();
-                static std::vector<clk::time_point> shown;
-                shown.clear();
-                rac1::vk::take_present_times(shown);
-                X.shown(shown);
+                static std::vector<clk::time_point> observed;
+                observed.clear();
+                rac1::vk::take_present_times(observed);
+                X.completions += observed.size();
             }
             X.report(false);
         };
@@ -6075,12 +6055,20 @@ int main(int argc, char** argv) {
             g_draw_from_snapshot = true;
             rac1::ee_copy_use(true);
             const auto draw_t0 = std::chrono::steady_clock::now();
+            rac1::display::StepPlan plan;
+            first_why = kExtrapOk;
+            if (extrap_k > 1) {
+                plan = extrap_plan();
+                first_ahead = plan.fraction(0);
+            }
             draw_pend();
+            if (first_ahead > 0.0) render_view_extrap_end();
+            first_ahead = 0.0;
             const double draw_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - draw_t0).count();
             rac1::ee_copy_use(false);
             g_draw_from_snapshot = false;
             if (extrap_k > 1) {  // the frame extrapolation: this picture shown now, then more carried forward until the next step's
-                extrap_pictures(pend.frame, draw_ms);
+                extrap_pictures(pend.frame, draw_ms, plan);
                 presented = false;  // (every picture of this frame presented)
             }
             {
@@ -6370,6 +6358,7 @@ int main(int argc, char** argv) {
             g_extrap.report(true);
             sample_prof_stop();
             mrp_scene_report();
+            if (g_extrap_check) extrap_check_report();
             mrp_moby_report();
             mrp_shadows_report();
             mrp_world_report();
