@@ -15,7 +15,8 @@ level WAD. Each column includes a chain down to 1x1, rounding to whole BC blocks
 Full through 2x are tight MiB, 2x caps each axis at twice the disc dimension.
 The last column includes GX2 8x8-block microtiles. Start at longest side 512,
 halve the most expensive remaining chain until it fits. No match is evicted.
-BC1 for opaque native surfaces, BC3 for cutouts and all GS surfaces (even a
+BC1 for opaque native surfaces (including flat 128 planes with DXT5 ringing
+within 126–130 that reach 128), BC3 for cutouts and all GS surfaces (even a
 solid model needs constant alpha 128 for fades, BC1 supplies 255). Count a name
 once per shader convention, with a separate sky array. Count names across tables
 only once in the names column. This measures exact full-chain or base PCSX2
@@ -24,25 +25,25 @@ model and world names logged by the PC on Kerwan matched here, plus two skies.
 
 Level | names | full | 512 | 256 | 128 | 2x | tiled MiB
 ---|---:|---:|---:|---:|---:|---:|---:
-0 | 308 | 81.72 | 62.47 | 24.15 | 6.51 | 20.44 | 63.89
-1 | 344 | 91.49 | 81.74 | 30.55 | 8.07 | 22.88 | 63.77
-2 | 307 | 107.18 | 89.68 | 28.05 | 7.52 | 26.80 | 63.81
-3 | 312 | 83.70 | 73.20 | 24.07 | 6.73 | 20.93 | 63.92
-4 | 291 | 74.74 | 62.24 | 24.61 | 6.64 | 18.69 | 63.70
-5 | 269 | 64.72 | 53.22 | 22.34 | 6.18 | 16.18 | 54.56
-6 | 246 | 69.24 | 62.24 | 22.74 | 6.17 | 17.31 | 63.58
-7 | 231 | 72.24 | 58.74 | 19.36 | 5.27 | 18.06 | 59.88
-8 | 319 | 90.72 | 78.91 | 27.27 | 7.42 | 22.69 | 63.79
-9 | 231 | 69.28 | 56.78 | 19.66 | 5.38 | 17.33 | 57.96
-10 | 283 | 75.47 | 65.72 | 24.03 | 6.42 | 18.87 | 63.88
-11 | 296 | 80.07 | 68.32 | 24.13 | 6.65 | 20.02 | 63.79
-12 | 348 | 83.22 | 69.16 | 26.95 | 7.78 | 20.81 | 63.87
-13 | 305 | 96.26 | 84.26 | 26.51 | 6.95 | 24.07 | 63.77
-14 | 272 | 69.55 | 60.05 | 22.42 | 6.08 | 17.39 | 61.37
-15 | 318 | 84.49 | 75.99 | 28.36 | 7.58 | 21.13 | 63.89
-16 | 303 | 86.18 | 75.43 | 25.74 | 7.01 | 21.55 | 63.98
-17 | 266 | 79.15 | 67.15 | 22.90 | 6.15 | 19.79 | 63.99
-18 | 357 | 102.09 | 84.72 | 32.00 | 8.63 | 25.53 | 63.86
+0 | 308 | 66.09 | 46.84 | 18.03 | 4.89 | 16.53 | 47.91
+1 | 344 | 69.66 | 59.91 | 23.10 | 6.15 | 17.42 | 61.28
+2 | 307 | 85.31 | 68.31 | 22.06 | 5.93 | 21.33 | 63.85
+3 | 312 | 65.19 | 54.69 | 19.19 | 5.44 | 16.30 | 55.89
+4 | 291 | 61.14 | 48.64 | 19.02 | 5.17 | 15.29 | 49.79
+5 | 269 | 54.49 | 42.99 | 17.49 | 4.89 | 13.63 | 44.05
+6 | 246 | 57.77 | 50.77 | 18.52 | 5.05 | 14.45 | 51.86
+7 | 231 | 61.09 | 47.59 | 16.09 | 4.43 | 15.28 | 48.55
+8 | 319 | 73.45 | 61.64 | 21.50 | 5.84 | 18.37 | 62.93
+9 | 231 | 57.67 | 45.17 | 15.92 | 4.32 | 14.42 | 46.11
+10 | 283 | 62.03 | 52.28 | 19.59 | 5.23 | 15.51 | 53.43
+11 | 296 | 63.07 | 51.32 | 18.76 | 5.21 | 15.77 | 52.48
+12 | 348 | 65.00 | 50.93 | 20.11 | 5.84 | 16.25 | 52.22
+13 | 305 | 74.88 | 62.88 | 20.51 | 5.41 | 18.73 | 63.81
+14 | 272 | 55.63 | 46.13 | 17.26 | 4.69 | 13.91 | 47.15
+15 | 318 | 65.62 | 57.12 | 21.62 | 5.84 | 16.41 | 58.39
+16 | 303 | 69.61 | 58.86 | 20.79 | 5.72 | 17.41 | 60.13
+17 | 266 | 64.28 | 53.78 | 18.78 | 5.06 | 16.07 | 54.88
+18 | 357 | 84.56 | 67.19 | 25.22 | 6.82 | 21.15 | 63.93
 
 ## Converting your own pack
 
@@ -73,7 +74,7 @@ the packs directory exists. A change takes effect on the next launch, like
 the other mods. The choice defaults to off and lives in config/texture_pack.txt.
 RAC1_WIIU_PACK=1 or 0 overrides it for one launch.
 
-Each TP01 file starts with the disc serial, level number and bounded counts.
+Each TP02 file starts with the disc serial, level number and bounded counts.
 All metadata words are big endian. Array descriptors carry the renderer group,
 dimensions, format, depth and payload length. The slot table maps (table,
 index) to an array slice and checks the original dimensions. Sky entries use

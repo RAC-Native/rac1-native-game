@@ -103,7 +103,10 @@ def info(path):
         with Image.open(path) as im:
             w, h = im.size
             if max(w, h) <= 8192 and not (w & (w-1) or h & (h-1)):
-                return w, h, im.convert('RGBA').getchannel('A').getextrema()[0] >= 128
+                lo, hi = im.convert('RGBA').getchannel('A').getextrema()
+                # DXT5 ringing around a flat GS 0x80 alpha plane. Only the native
+                # opaque pass discards alpha. Never flatten a cutout or a fade.
+                return w, h, lo >= 128 or (lo >= 126 and 128 <= hi <= 130), lo, hi
     except (OSError, ValueError, NotImplementedError):
         pass
     print('skip unreadable or unsupported', path)
@@ -168,7 +171,7 @@ def plan(images, cap):
     sizes = {}
     for key, slots in images.items():
         group, path = key
-        w, h, opaque = info(path)
+        w, h, opaque, _, _ = info(path)
         a, b = (2*slots[0][2], 2*slots[0][3]) if cap == '2x' else (cap, cap)
         x, y = next((x, y) for x, y in chain(w, h) if x <= a and y <= b)
         sizes[key] = x, y, opaque and group == 2
@@ -237,8 +240,9 @@ def write_level(folder, serial, level, images, sizes, total):
         arrays.extend(struct.pack('>6I', group, w, h, int(bc1), len(keys_in_array), cost(w, h, bc1, True)*len(keys_in_array)))
         for layer, key in enumerate(keys_in_array):
             for kind, slot, ow, oh in images[key]:
-                index.extend(struct.pack('>6I', kind, slot, ow, oh, n, layer))
-    header = struct.pack('>4s12s4I', b'TP01', serial.encode(), level, len(groups), len(index)//24, total)
+                lo, hi = info(key[1])[-2:]
+                index.extend(struct.pack('>5IHBB', kind, slot, ow, oh, n, layer, lo, hi))
+    header = struct.pack('>4s12s4I', b'TP02', serial.encode(), level, len(groups), len(index)//24, total)
     target = folder / f'level{level}.tp'
     receipt = target.with_suffix('.sha256')
     stamp.update(header + arrays + index)

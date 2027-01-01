@@ -593,6 +593,14 @@ PrimInfo prim_info(const mrp::TexturePrim& t, uint32_t mem_prim, bool& from_memo
     if (mxl + 1 > nm) ++g_st.mxl_over_mips;
     // the levels the GS may sample: at most TEX1's MXL + 1 (a texture without mips (MXL 0) has no
     // level 1 in the asset either: the bytes after its image are another texture's - Clank's head on Novalis)
+#if defined(__WIIU__)
+    // The full-detail sampler may use the replacement's own chain. GS mode
+    // still clamps to TEX1. Shared skin draws clamp to their own GX2 view.
+    if (const auto& b = g_level.buckets[pi.bucket]; b.packed) {
+        pi.word |= (b.levels - 1) << 22;
+        return pi;
+    }
+#endif
     pi.word |= (std::min(std::min(nm, mxl + 1), 4u) - 1) << 22;
     return pi;
 }

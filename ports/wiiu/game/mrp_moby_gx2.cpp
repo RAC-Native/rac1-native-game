@@ -839,10 +839,9 @@ void tex_sync(const mrpm::LevelView& L) {
         if (auto image = mrpm::packed(bi)) {
             t = image->bind();
             g_tex.owners.resize(L.buckets);
+            g_tex.least[bi] = image->least;
+            g_tex.most[bi] = image->most;
             g_tex.owners[bi] = std::move(image);
-            // Do not elide the alpha pass on an unexamined compressed layer.
-            g_tex.least[bi].assign(bk.layers, 0);
-            g_tex.most[bi].assign(bk.layers, 255);
             continue;
         }
         if (bk.layers == 0 || bk.levels == 0 || !tex_make(t, bk.w, bk.h, bk.layers, bk.levels, GX2_TILE_MODE_DEFAULT)) {

@@ -38,7 +38,9 @@ struct Descriptor {
     unsigned group, w, h, bc1, layers, bytes;
 };
 struct Slot {
-    unsigned kind, id, w, h, array, layer;
+    unsigned kind, id, w, h, array;
+    uint16_t layer;
+    uint8_t lo, hi;
 };
 static_assert(sizeof(Header) == 32 && sizeof(Descriptor) == 24 && sizeof(Slot) == 24);
 
@@ -74,7 +76,7 @@ bool layout(const Descriptor& d, GX2Texture& t) {
 
 const char* parse(FILE* f, int id, Index& index) {
     Header h;
-    if (!read(f, &h, sizeof h) || std::memcmp(h.magic, "TP01", 4) || h.level != unsigned(id) ||
+    if (!read(f, &h, sizeof h) || std::memcmp(h.magic, "TP02", 4) || h.level != unsigned(id) ||
         !h.arrays || h.arrays > 256 || !h.slots || h.slots > 4096 || h.bytes > (64u << 20))
         return "invalid or empty header";
     char serial[12]{};
@@ -91,6 +93,10 @@ const char* parse(FILE* f, int id, Index& index) {
         auto a = std::make_shared<Array>();
         if (d.bytes > left || !layout(d, a->tex)) return "invalid GX2 layout";
         left -= d.bytes;
+        if (d.group == 3) {
+            a->least.resize(d.layers);
+            a->most.resize(d.layers, 255);
+        }
         arrays.push_back(std::move(a));
     }
     if (left) return "invalid total";
@@ -98,6 +104,10 @@ const char* parse(FILE* f, int id, Index& index) {
         Slot r;
         if (!read(f, &r, sizeof r) || r.array >= arrays.size() || r.layer >= desc[r.array].layers ||
             std::max(2u, r.kind) != desc[r.array].group) return "invalid slot";
+        if (r.kind == 3) {
+            arrays[r.array]->least[r.layer] = r.lo;
+            arrays[r.array]->most[r.layer] = r.hi;
+        }
         index.slots[{r.kind, r.id}] = {arrays[r.array], r.layer, r.w, r.h};
     }
     for (const auto& a : arrays) {
@@ -105,11 +115,12 @@ const char* parse(FILE* f, int id, Index& index) {
         const unsigned bytes = s.imageSize + s.mipmapSize;
         s.image = memalign(s.alignment, bytes);
         if (!s.image) return "out of memory";
-        live += bytes;
         if (!read(f, s.image, bytes)) return "short payload";
         if (s.mipmapSize) s.mipmaps = static_cast<char*>(s.image) + s.imageSize;
         DCFlushRange(s.image, bytes);
     }
+    for (const auto& a : arrays) a->resident = true;
+    live += h.bytes;
     return nullptr;
 }
 } // namespace
@@ -118,7 +129,7 @@ Array::~Array() {
     auto& s = tex.surface;
     if (s.image) {
         std::free(s.image);
-        if (!(live -= s.imageSize + s.mipmapSize)) std::printf("[pack] released all arrays\n");
+        if (resident && !(live -= s.imageSize + s.mipmapSize)) std::printf("[pack] released all arrays\n");
     }
 }
 

@@ -2,6 +2,7 @@
 #include <gx2/texture.h>
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 namespace rac1::pack {
 bool enabled();
@@ -12,6 +13,8 @@ bool installed();
 // Shared between a level's CPU buckets and the GPU until the last draw retires.
 struct Array {
     GX2Texture tex{};
+    std::vector<uint8_t> least, most;  // GS alpha bounds for the model depth pass
+    bool resident = false;
     ~Array();
     GX2Texture bind() const;
 };
