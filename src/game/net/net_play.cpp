@@ -22,6 +22,7 @@
 #include <cstring>
 #include <deque>
 #include <map>
+#include <set>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -59,6 +60,7 @@
 #include <rac/net/consent.h>
 #include <bit>
 #include <rac/net/lockstep.h>
+#include <rac/net/pad_late.h>
 #include <rac/net/pad_record.h>
 #include <rac/net/presence.h>
 #include <rac/net/progress.h>
@@ -239,6 +241,18 @@ void pace(LockstepConfig& c) {
     if (off != nullptr && off[0] == '0') return;
     c.send_at_once = true;
     c.max_lead = 6;
+}
+
+// A host that goes on without a guest that is late (the engine's online.md 9.35, multi-hero-n.md 29): RAC1_NET_GO_ON=<ms>, how long it
+// waits for that guest's pad first. 0, the default: everybody waits, as before. Only the host decides: a guest needs nothing but the
+// capability, and plays the ticks it missed (net_play_behind)
+rac::net::PadLateRecords g_late;
+void go_on(LockstepConfig& c) {
+    static const char* const v = std::getenv("RAC1_NET_GO_ON");
+    const long ms = v != nullptr ? std::atol(v) : 0;
+    if (ms <= 0) return;
+    c.wait_us = static_cast<uint64_t>(ms) * 1000;
+    c.late = &g_late;
 }
 
 void make_record(uint8_t* r, bool heroes) {
@@ -807,15 +821,102 @@ bool sent(bool ok, uint8_t to, uint32_t type, size_t bytes) {
                           to, type, bytes, g.room, static_cast<long long>(g.last_tick));
     return ok;
 }
-bool clank_peer(Session& session, uint8_t member) {
+bool peer_has(Session& session, uint8_t member, const char* capability) {  // (agreed with that member at the handshake)
     const auto address = session.address_of(member);
     auto& endpoint = session.endpoint();
     for (const auto peer : endpoint.peers()) {
         if (endpoint.address(peer) != address) continue;
         const auto* agreed = endpoint.negotiation(peer);
-        return agreed && agreed->version_of(clank_look::capability) == 1;
+        return agreed && agreed->version_of(capability) == 1;
     }
     return false;
+}
+bool clank_peer(Session& session, uint8_t member) { return peer_has(session, member, clank_look::capability); }
+
+bool lead();
+void drop_peer(uint8_t member, const char* why);
+std::set<uint8_t> g_slow;  // (a room's host: the members that fell too far behind once: waited for from then on, or they would enter and fall again)
+// with RAC1_NET_GO_ON given, 0 too, on any machine: every 600 ticks how long they took and the stops among them, to compare the two ways
+void stops_note(uint32_t tick) {
+    static const bool on = std::getenv("RAC1_NET_GO_ON") != nullptr;
+    static uint32_t last = ~0u, ticks = 0, stops = 0;
+    static uint64_t at = 0, from = 0, longest = 0, stopped = 0;
+    if (!on || tick == last) return;
+    const uint64_t t = now_us();
+    if (ticks != 0 && tick == last + 1) {
+        const uint64_t gap = t - at;
+        longest = std::max(longest, gap);
+        if (gap > 80'000) ++stops, stopped += gap;
+    } else ticks = 0;
+    if (ticks == 0) from = t, longest = stopped = 0, stops = 0;
+    if (ticks == 600) {
+        std::printf("[net] tick %u: the last 600 at %.1f a second, %u stops over 80 ms (%.2f s in all, the longest %.0f ms)\n", tick,
+                    600e6 / static_cast<double>(t - from), stops, static_cast<double>(stopped) / 1e6, static_cast<double>(longest) / 1e3);
+        std::fflush(stdout);
+        ticks = 0, from = t, longest = stopped = 0, stops = 0;
+    }
+    ++ticks, last = tick, at = t;
+}
+// Each tick, before it. The host: whom it may go on without, and not while the level loads nor in the second after it (each machine
+// takes its own time there). A guest: when it is behind, in the log
+void go_on_step(Lockstep& ls) {
+    stops_note(ls.tick());
+    if (!lead()) {
+        static uint64_t from = 0;
+        static uint32_t most = 0;
+        const uint32_t b = ls.behind();
+        if (b != 0 && from == 0) from = now_us(), most = 0;
+        most = std::max(most, b);
+        if (b == 0 && from != 0) {
+            std::printf("[net] tick %u: the host went on without this machine, in step again after %.0f ms (%u ticks behind at most)\n", ls.tick(),
+                        static_cast<double>(now_us() - from) / 1e3, most);
+            std::fflush(stdout);
+            from = 0;
+        }
+        return;
+    }
+    static uint64_t loads = 0;
+    if (const uint64_t l = lvd::registry_loads(); l != loads || lw(OV(0x0015f5c4)) == 6) loads = l, ls.wait_for_all(ls.tick() + 60);
+    uint8_t gone = 0;
+    while (ls.poll_left_behind(gone)) {  // (a room's: it stays in the session, and enters the room again)
+        g_slow.insert(gone);
+        // the stream let it go by itself and has no generation for it any more (tagged): what tells it so carries the one it had
+        if (const auto had = links.active.find(gone); had != links.active.end()) {
+            Bytes body;
+            Writer(body).u64(had->second);
+            sent(g.session->send(gone, Channel::kReliable, kMsgClosing, body.data(), body.size()), gone, kMsgClosing, body.size());
+        }
+        drop_peer(gone, "too far behind");
+    }
+    if (ls.tick() % 30 == 0)
+        for (const auto& [m, generation] : links.active) ls.may_go_on_without(m, !g_slow.contains(m) && peer_has(*g.session, m, kCapabilityCatchUp));
+    static uint64_t times = 0, told = 0;
+    const auto& s = ls.stats();
+    if (s.gone_on < times) times = 0;  // (another play)
+    if (s.gone_on != times && now_us() - told >= 5'000'000) {
+        times = s.gone_on, told = now_us();
+        std::printf("[net] tick %u: gone on without a guest that was late (%llu times so far, %llu records made for it)\n", ls.tick(),
+                    static_cast<unsigned long long>(s.gone_on), static_cast<unsigned long long>(s.stood_in));
+        std::fflush(stdout);
+    }
+}
+// testing: RAC1_NET_TEST_SILENCE=<tick>:<ms>[:<every>]: nothing read from the network nor sent for so long, as a Wi-Fi that stops; again <every> ticks later
+bool test_silent(uint64_t t) {
+    static const char* const e = std::getenv("RAC1_NET_TEST_SILENCE");
+    if (e == nullptr || g.last_tick < 0) return false;
+    static long long at = 0, ms = 1000, every = 0;
+    static const bool read = [] { return std::sscanf(e, "%lld:%lld:%lld", &at, &ms, &every) > 0; }();
+    static uint64_t until = 0;
+    if (!read) return false;
+    if (until != 0) {
+        if (t < until) return true;
+        until = 0;
+    }
+    if (at < 0 || g.last_tick < at) return false;
+    std::printf("[net] tick %lld: silent for %lld ms (RAC1_NET_TEST_SILENCE)\n", static_cast<long long>(g.last_tick), ms);
+    until = t + static_cast<uint64_t>(ms) * 1000;
+    at = every > 0 ? at + every : -1;
+    return true;
 }
 
 // Probe and offer precede allocation. A link is scoped to the current
@@ -1872,6 +1973,7 @@ void on_event(SessionEvent e) {
             }
             break;
         case SessionEvent::Kind::kMemberJoined:
+            g_slow.erase(e.member);
             g.clank.dirty = true;
             g_fix_offers.erase(e.member);  // (a new machine: only what it offers itself counts)
             g_level_mods.erase(e.member);
@@ -2071,6 +2173,7 @@ void pump_locked() {
         return;
     }
     if (!g.lockstep || g.phase == Phase::kOff || g.phase == Phase::kEnded) return;
+    if (test_silent(now_us())) return;
     if (g.chat) g.chat->update(now_us());
     screens_update_locked();
     chat_archive_update_locked(now_us());
@@ -3278,6 +3381,7 @@ void keepalive_loop() {
             continue;
         }
         lock_wait_from = 0;
+        if (test_silent(t)) continue;
         link_watch(t);
         // (free mode alone: no lockstep, but the session is still this machine's to keep alive: as the session's host it
         // also passes on the rooms' traffic between its guests; run f4c3 on b765ca8: the host loading a planet went
@@ -3355,6 +3459,7 @@ void net_play_start(Session& session, NetDriver driver, bool drop_in, bool indep
     g_fixes_at = {};
     g_fix_offers.clear();
     g_level_mods.clear();
+    g_slow.clear();
     for (const SessionFixInfo& f : kSessionFixes)
         std::printf("[net] session fix %s: %s\n", f.id, session_fix(static_cast<SessionFix>(&f - kSessionFixes)) ? "on" : "off (the released behaviour)");
     keepalive_start();
@@ -3436,6 +3541,7 @@ void net_play_start(Session& session, NetDriver driver, bool drop_in, bool indep
     c.input_size = kRecord;
     c.delay = 3;
     pace(c);
+    go_on(c);
     c.checksum_interval = 60;
     // (drop-in: every machine keeps the heroes' four slots from the start, a newcomer fills a free one, multi-hero-n.md 14)
     g.drop_in = drop_in;
@@ -3474,6 +3580,11 @@ bool net_play_active() { return g.phase != Phase::kOff; }
 
 bool net_play_lockstep() { return g.lockstep != nullptr && g.phase != Phase::kOff && g.phase != Phase::kEnded && g.phase != Phase::kFailed; }
 bool net_play_stepping() { return g.lockstep != nullptr && g.phase == Phase::kPlaying; }
+uint32_t net_play_behind() {
+    if (!net_play_stepping()) return 0;
+    std::lock_guard<std::mutex> lock(g.mutex);
+    return g.lockstep != nullptr && g.phase == Phase::kPlaying && !lead() ? g.lockstep->behind() : 0;
+}
 bool net_play_change(std::function<void()> f) {
     std::lock_guard<std::mutex> lock(g.mutex);
     if (g.lockstep == nullptr || g.phase == Phase::kOff || g.phase == Phase::kEnded || g.phase == Phase::kFailed) return false;
@@ -3592,6 +3703,7 @@ LockstepConfig room_config(uint8_t host, bool join) {
     c.input_size = kRecord;
     c.delay = 3;
     pace(c);
+    go_on(c);
     c.checksum_interval = 60;
     c.capacity = kMaxHeroes;
     c.room = static_cast<uint8_t>(host + 1);  // (one room per hosting member: never two of one id)
@@ -4616,6 +4728,7 @@ bool net_game_frame(unsigned long long game_frame) {
     }
     reload_step(game_frame, false);  // (Co-op: a /reload applied at the last tick, after its hash: the same frame boundary on every machine)
     if (!resync_step()) return false;
+    go_on_step(ls);
     if (g.drop_in && !joins_at(ls.tick())) {  // (drop-in: a join at this tick not done yet, docs/multi-hero-n.md 14)
         ++g.stalls;
         std::this_thread::sleep_for(std::chrono::microseconds(500));

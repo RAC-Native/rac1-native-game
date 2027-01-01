@@ -1566,6 +1566,7 @@ void page_pad(unsigned long long game_frame, uint8_t packet[6], int32_t game_mod
                 g_banners.push_back({txt(why == Reason::kSessionClosed ? Txt::kEndClosed
                                          : why == Reason::kKicked  ? Txt::kEndKicked
                                          : why == Reason::kTimeout  ? Txt::kEndTimeout
+                                         : why == Reason::kLeftBehind ? Txt::kEndLeftBehind
                                                                     : Txt::kEndOther),
                                      steady_ms() + 6000});
                 Lobby& p = lobby();

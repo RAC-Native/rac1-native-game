@@ -65,6 +65,8 @@ bool net_play_active();
 bool net_play_lockstep();
 // ... and is in its steps now (not a newcomer waiting for the state, nor a host waiting for its first guest)
 bool net_play_stepping();
+// a guest the host went on without (the engine's online.md 9.35): the ticks it has to play at once, undrawn but for the last (0: none)
+uint32_t net_play_behind();
 // such a change asked by a debug tool (docs/multi-hero-n.md 25): made by the host at a tick where every guest is then given
 // its state again; a guest's is refused. false: no such play, the caller makes it itself. `f` runs on the game's thread
 bool net_play_change(std::function<void()> f);
