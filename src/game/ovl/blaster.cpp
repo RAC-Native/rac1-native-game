@@ -500,19 +500,38 @@ uint32_t blaster_auto_aim(uint32_t m, uint32_t pos, uint32_t yaw, uint32_t pitch
     uint32_t best = 0;
     float near = 20.0f;
     V(from) = V(pos);
+#if defined(__WIIU__)
+    uint32_t passed = 0;  // (the last one left without its aim point, when no other came after: `at` is left as the whole walk leaves it)
+#endif
     uint32_t t = rivals ? 0 : lwu(OV(0x0015ffe4));
     for (uint32_t other = 0;; t = t != 0 ? moby_next(t) : 0) {
         const bool rival = t == 0;  // (the list's end: then a duel's other heroes, hit_hook.h. A level shot passes over their heads)
         if (rival && other == g_hit_heroes.count) break;
         const uint32_t o = rival ? g_hit_heroes.moby[other++] : t;
         if (static_cast<int8_t>(lbu(o + 0x20)) < 0) continue;
+#if defined(__WIIU__)
+        // (the same answers with less work, 0.3 ms a step on Kerwan for each Ratchet who holds it: the list is every object near, the most of it
+        // no target, and most targets are too far. So the flag first, then the distance, along one axis before the whole one (the aim point's
+        // height is three reads from memory away), the angles only of those left)
+        if (!rival && ((lhu(o + 0x34) & 0x1000) == 0 || abs_f(lwc1(o + 0x10) - lwc1(from)) > near + 1.0f || abs_f(lwc1(o + 0x14) - lwc1(from + 4)) > near + 1.0f)) {
+            passed = o;
+            continue;
+        }
+        passed = 0;
+        aim_point(at, o);
+        const float d = vec3_distance(V(from), V(at));
+        if (near < d) continue;
+#else
         aim_point(at, o);
         if (!rival && (lhu(o + 0x34) & 0x1000) == 0) continue;
+#endif
         const float ty = atan2_f(lwc1(at) - lwc1(from), lwc1(at + 4) - lwc1(from + 4));
         const float tp = atan2_f(vec2_distance(V(from), V(at)), lwc1(at + 8) - lwc1(from + 8));
         const float off = angle_dist(lwc1(yaw), ty);
+#if !defined(__WIIU__)
         const float d = vec3_distance(V(from), V(at));
         if (near < d) continue;
+#endif
         vec_from_spherical_v(V(line), d, lwc1(yaw), lwc1(pitch) + hero_view().move_pitch * 0.5f);
         vec3_add(V(line), V(line), V(from));
         float ang = asin_f(fpu_div(vec3_distance(V(line), V(at)), d + d));
@@ -538,6 +557,9 @@ uint32_t blaster_auto_aim(uint32_t m, uint32_t pos, uint32_t yaw, uint32_t pitch
         if (off < u2f(0x3e32b8c2u)) swc1(yaw, ty);
         best = o;
     }
+#if defined(__WIIU__)
+    if (passed != 0) aim_point(at, passed);
+#endif
     ee_stack_free(0x30);
     return best;
 }

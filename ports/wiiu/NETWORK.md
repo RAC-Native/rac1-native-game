@@ -128,25 +128,35 @@ it only while that player's own code runs, and changes hands about a hundred tim
   reader that does not ask, `ports/wiiu/tools/parts_check.py` one in the console's own executable). The hero's block is read in its owner's copy.
 - **Three cores for the big exchanges** (`rac1_wiiu_in_three`, `RAC1_WIIU_THREE=0`: one). `RAC1_WIIU_ROOM_CUTS` has the smaller ones, a bit each: 1 the
   whole exchanges in three, 2 the objects' copies beside the game, 4 a drawing call made once, 8 the network's fingerprint beside the game, 16 what a
-  question marks, 32 the pages looked at one step in four while nothing is on them, and the four of the next line.
+  question marks, 32 the pages looked at one step in four while nothing is on them, and the five of the next line.
 - **Around a drawing.** Whatever a drawing changes is put back after it, so that every machine goes on from the same bytes. The objects' records, up to
   330 KB, are copied before it and compared after it in pieces of 8 KB, each taken by the core that is free first (64); the shown player's cameras are lent
   to the drawing, not exchanged twice (128); of the collisions' posed joints only those written over are kept, not all 16 KB (256); the particles' marks
-  are left alone (512).
+  are left alone (512); of a record only the three lines of eight that a drawing ever writes are copied and compared (1024).
 - **The sockets on threads of their own** (`game/wiiu_net_thread.cpp`, `RAC1_WIIU_NET_THREAD=0`: as before). Each datagram read or sent cost the game's
   thread a call of the system's; now 0.1 ms a step where it was 2.5.
 - **A room's pace.** Behind the others by more than a step, the console makes up one step every six pictures, not all of them at once
   (`RAC1_WIIU_ROOM_PACE=<behind>:<every>`, 1:6; 0: as before).
-- **Every step of a room is drawn.** Alone, a step made up beside another is not (`RAC1_DRAW_LAST_STEP`), and a room's were not either until
-  1 January. But a few draw callbacks do a part of the game's work: Batalia's banners (class 671) and the Snagglebeast's beam on Umbris (class 1106)
-  make their sparks in them, and a ship fight's HUD picks the target the missiles take. A PC draws every step, so on Batalia the console's particles
-  parted from a PC's at the first step made up. Those are 2 to 9 steps in a hundred, and two steps take more than one picture's time and less than two
-  either way.
+- **Every step of a room is drawn, where the drawing does a part of the game's work.** Alone, a step made up beside another is not drawn
+  (`RAC1_DRAW_LAST_STEP`), and a room's were not either until 1 January. But a few draw callbacks work for the game: Batalia's banners (class 671) and
+  the Snagglebeast's beam on Umbris (class 1106) make their sparks in them, and a ship fight's HUD picks the target the missiles take. A PC draws every
+  step, so on Batalia the console's particles parted from a PC's at the first step made up. Now each step of a room is drawn on the five levels of those
+  callbacks (Umbris, Batalia, Pokitaru, Gemlik, the fleet: `players_draw_every_step`, `src/game/net/players.cpp`). Elsewhere a drawing leaves nothing in
+  the game and costs a third of a step with two Ratchets, under a menu for a picture that nobody sees.
 - **The pause menu of a room** writes the GS's memory once, as it opens: 14 ms a picture less. It also sends its textures again every picture, 1 MB
   in 64 uploads, and to read all of it took 4.8 ms of the 6.4 before the game's step could begin. An upload that has been the same thirty times now has
   one part in eight of its bytes read, another each time (`RAC1_WIIU_UPLOADS_STILL`, `game/wiiu_gs_uploads.h`): 1 ms, and 2.3 in all. With the menu or
   the save's choice open the console held everybody at 44 steps a second and showed 32 pictures; with that, 51 and 39; without the world drawn under the
   menu, 58 and 58 (a room with a PC on Kerwan, the save's choice open for 1,700 steps, every one matched).
+- **The Blaster's aim.** It looked at every object alive, some 370 on Kerwan, and worked out two angles for each before asking whether it can be aimed at
+  and is near enough: 0.6 ms a step with two Blasters in hand, 1.1 with three. Now it asks first, one axis alone before the point to aim at is read
+  (`blaster_auto_aim`, `src/game/ovl/blaster.cpp`): 0.14 and 0.3 ms, and what it finds is the same.
+- **A change of player between two objects** moves some 36 pieces, 2.3 KB. They go by one flat list, made when the level's addresses are known, the large
+  ones a cache line at a time: 1.47 ms a step with three Ratchets on Kerwan before, 1.15 after. On the console 780,000 changes were made both ways and
+  compared: the same bytes.
+- **Another player's own frame leaves what it has no use for** (2048, `src/game/ovl/player_layers.h`). It took all 73 KB in and out, twice for every other
+  player. Now the keys of the animation layers that nobody has taken stay where they are (four or five of six, 5 KB each), and the weapons' part until
+  something in the frame asks for it: 2.2 ms a step with two Ratchets before, 1.5 after; 4.1 and 2.8 with three.
 
 What a room's pictures lacked until then (objects, the ground, the sky, now and then everything) had four causes: the camera of the wrong player where the
 console joins, a picture made from a step that was never drawn, terrain picked with zones of a step before, and no sky in a picture made again from the
@@ -191,6 +201,9 @@ after every step, and on Kerwan with ten weapons and more. What differs is only 
 
 Twelve thousand frames with ten weapons in both Ratchets' hands (30/12): 60.0 pictures a second on Kerwan, 59.9 on Batalia. All the nineteen levels
 were played that way for 4,200 frames each, without a fall. Three Ratchets on the one console, all of them playing: 43 on Kerwan. Four: 39.
+
+Three Ratchets with Blasters in their hands, 12,000 steps on Kerwan (1 and 2 January): 41.5 pictures a second before the last four entries of the list
+above, 58.0 with them, and the game's own speed kept.
 
 **Falls that are the game's own**, on a PC as here, found in these tests: a glove's bomb that comes back when its player holds something else, a PAL disc's
 weapons in the second player's hands, and the first picture of a Shared room. They are in `dev` since PR 343, and in the console's build here. The first two are rules

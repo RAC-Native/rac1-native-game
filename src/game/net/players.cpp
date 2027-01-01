@@ -101,6 +101,9 @@
 #include <game/level/level_data.h>
 #include <game/level/level_read.h>
 #include <game/ovl/player_parts.h>
+#if defined(__WIIU__)
+#include <game/ovl/player_layers.h>
+#endif
 #if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
 #include <game/ovl/player_whole.h>
 #endif
@@ -397,6 +400,9 @@ struct Player {
     int pad_now = -1;             // (chosen) the joystick the chooser gives it this frame (-1 none)
     uint8_t packet[6] = {0xff, 0xff, 0x7f, 0x7f, 0x7f, 0x7f};
     std::vector<uint8_t> ctx[kCount];  // the player's bytes of each range (while another is in place)
+#if defined(__WIIU__)
+    int armed = 0;                // (his frames until the weapons' part is left behind again: FrameLeft)
+#endif
     bool inventory_kept = false;  // the player part made (kept across levels)
     std::vector<uint8_t> part_in;  // the player part it starts from (a guest's, or RAC1_MULTIHERO_PLAYER_FILE's)
     std::string part_file;         // RAC1_MULTIHERO_PLAYER_FILE (player 2): read at the start, the part written back
@@ -717,11 +723,15 @@ void copy_out(uint32_t a, const std::vector<uint8_t>& buf) {
     }
 }
 void moby_exchange(uint32_t a, uint32_t b) {  // two moby records exchanged
+#if defined(__WIIU__)
+    exchange_lines(static_cast<uint8_t*>(ee_ram_ptr_write(a, kMobySize)), static_cast<uint8_t*>(ee_ram_ptr_write(b, kMobySize)), kMobySize);
+#else
     for (uint32_t i = 0; i < kMobySize; i += 4) {
         const uint32_t x = lwu(a + i);
         sw(a + i, lwu(b + i));
         sw(b + i, x);
     }
+#endif
 }
 
 // synced mode's one inventory (docs/multiplayer-modes.md 8, S1): RAC1_MULTIHERO_SHARED=1 leaves the inventory's
@@ -749,6 +759,29 @@ bool shared_part(uint8_t part) { return items_shared() && (part == 1 || part == 
 // loaded and in which buffer, 0x16000c, and the Suck Cannon's cone. All the players then used the game's one copy. They are whole, the
 // words the code names say: g_region_ranges, SessionFix::kRegionRanges)
 bool g_region_ranges = true;
+#if defined(__WIIU__)
+// What a change between two mobys exchanges (kPieces' first run) laid out to be walked: some 130 changes a step with two Ratchets and 200 with three,
+// 37 pieces each, most of them a word or two. The way to a piece, through its range and by a call, cost more than the piece
+struct EachPiece {
+    uint8_t* there;  // (in the game's memory: found with the level's addresses)
+    uint16_t range, from, to;
+};
+EachPiece g_each[kPieces.first[1]];
+size_t g_each_count = 0;
+constexpr bool each_by_words() {
+    for (size_t n = 0; n < kPieces.first[1]; ++n)
+        if (const Piece& c = kPieces.piece[n]; ((kList[c.range].lo | c.from | c.to) & 3) != 0) return false;
+    return true;
+}
+static_assert(kPieces.first[0] == 0 && each_by_words());
+void each_made() {
+    g_each_count = 0;
+    for (size_t n = 0; n < kPieces.first[1]; ++n) {
+        const Piece& c = kPieces.piece[n];
+        if (const uint32_t at = g.at[c.range]; at != 0) g_each[g_each_count++] = {static_cast<uint8_t*>(ee_ram_ptr_write(at + c.from, c.to - c.from)), c.range, c.from, c.to};
+    }
+}
+#endif
 void translate() {
     const bool identity = ovl_reloc_identity();
     for (size_t i = 0; i < kCount; ++i) {
@@ -776,6 +809,9 @@ void translate() {
         g.at[i] = a != 0 && b == a + r.size - 1 ? a : g_region_ranges ? ovl_xlate_object(r.lo, r.size) : 0;
         if (g.at[i] == 0) std::fprintf(stderr, "[multihero] range 0x%08x (%s) not whole on this level: left out\n", r.lo, r.what);
     }
+#if defined(__WIIU__)
+    each_made();
+#endif
 }
 
 // ---- the player part (docs/multi-hero.md M3): what a player brings into another's game and takes home ----
@@ -1643,16 +1679,83 @@ int parts_mode() {
     }();
     return mode;
 }
+#if defined(__WIIU__)
+// ---- what another player's own frame (extra_heroes) leaves where it is ----
+// A whole change moves 73 KB, twice a frame for each other player. 32 KB of them are the keys of six animation layers, of which a hero has one or
+// two (player_layers.h), and 10 KB the beams, the cone and the dust of the Tesla Claw and the Suck Cannon, for the one who uses either. So for
+// his frame the keys of the layers his pool does not name stay player 1's, and so does the weapons' part until something asks for it, as in the
+// moby pass (then it comes with the rest for his next two seconds). After the frame every context is whole, as ever
+constexpr uint32_t kLayers = 6, kLayerSize = 0x1500, kLayerPool = kLayers * kLayerSize;  // (kAnim's range: the keys, then the pool's records of 0x40)
+static_assert(kAnim + kLayerPool == 0x0018eb40u && kAnimSize == kLayerPool + kLayers * 0x40);
+struct FrameLeft {
+    Player* of = nullptr;  // (none: no such frame)
+    uint32_t layers = 0;   // (bit i: layer i's keys)
+    bool weapons = false;
+    bool moving = false;   // (his context on its way in or out: any other change, one inside his frame too, finds all of it in place first)
+} g_left;
+unsigned long long g_left_frames = 0, g_left_layers = 0, g_left_weapons = 0;  // (counted: the frames, the layers left, the weapons' parts left to the end)
+// the layers that are not in use in a player's context kept apart, a bit each
+uint32_t layers_unused(const Player& p) {
+    const std::vector<uint8_t>& keys = p.ctx[range_of(kAnim)];
+    uint32_t bits = 0;
+    for (uint32_t k = 0; k < kLayers && keys.size() == kAnimSize; ++k) bits |= keys[ee_host_byte(kLayerPool + k * 0x40 + 4)] == 0 ? 1u << k : 0u;
+    return bits;
+}
+void layer_take(int32_t k) {
+    g_player_layers_away &= ~(1u << k);
+    if (g_left.of == nullptr || (g_left.layers >> k & 1u) == 0) return;
+    g_left.layers &= ~(1u << k);
+    const size_t i = range_of(kAnim);
+    exchange(g.at[i], g_left.of->ctx[i], static_cast<uint32_t>(k) * kLayerSize, (static_cast<uint32_t>(k) + 1) * kLayerSize);
+}
+#endif
 // kPieces' from first[k] up to first[k + 1], p's and those in place exchanged
 void pieces_exchange(Player& p, int k) {
+#if defined(__WIIU__)
+    if (k == 0) {  // (the same exchanges in the same order, by EachPiece)
+        typedef uint32_t Word __attribute__((may_alias));
+        for (const EachPiece *e = g_each, *const end = g_each + g_each_count; e != end; ++e) {
+            std::vector<uint8_t>& kept = p.ctx[e->range];
+            if (kept.size() < e->to) {  // (left out of his context, or shorter)
+                if (!kept.empty()) exchange(g.at[e->range], kept, e->from, e->to);
+                continue;
+            }
+            uint32_t n = e->to - e->from;
+            if (n >= 32) {
+                exchange_lines(e->there, kept.data() + e->from, n);
+                continue;
+            }
+            Word *a = reinterpret_cast<Word*>(e->there), *b = reinterpret_cast<Word*>(kept.data() + e->from);
+            do {
+                const uint32_t x = *a, y = *b;
+                *a++ = y, *b++ = x;
+            } while ((n -= 4) != 0);
+        }
+        return;
+    }
+#endif
     for (size_t n = kPieces.first[k]; n < kPieces.first[k + 1]; ++n) {
         const Piece& c = kPieces.piece[n];
         if (g.at[c.range] != 0 && !p.ctx[c.range].empty()) exchange(g.at[c.range], p.ctx[c.range], c.from, c.to);
     }
 }
+#if defined(__WIIU__)
+// what a frame left asked for after all: the weapons' part (the 16 bytes its cone and dust share went with the change: part_runs), or all of it
+void left_take(uint32_t parts) {
+    if ((parts & kPartWeapons) != 0 && g_left.weapons) {
+        g_left.weapons = false;
+        g_left.of->armed = 120;
+        pieces_exchange(*g_left.of, std::countr_zero(static_cast<uint32_t>(kPartWeapons)) + 1);
+    }
+    for (int32_t k = 0; parts == ~0u && k < static_cast<int32_t>(kLayers); ++k) layer_take(k);
+}
+#endif
 // `parts` made the player's in place (through player 1, as a whole change is)
 void parts_take(uint32_t parts) {
     g_player_parts_away &= ~parts;
+#if defined(__WIIU__)
+    if (g_left.of != nullptr) return left_take(parts);
+#endif
     for (int k = 0; k < kPlayerParts; ++k) {
         const uint32_t part = 1u << k;
         if ((parts & part) == 0 || g.parts_in[k] == g.upd_player) continue;
@@ -1668,15 +1771,29 @@ void parts_take(uint32_t parts) {
 // the context in place whole again
 #endif
 void parts_settle() {
+#if defined(__WIIU__)
+    if (g_left.of != nullptr) parts_take(~0u);
+#endif
     if (g_player_parts_away != 0) parts_take(~0u);
 }
 #if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
 // ... and with it
+#if defined(__WIIU__)
+void hero_settle() {
+    hero_return();
+    if (g.hero_in != g.upd_player) hero_put(g.upd_player);
+}
+void whole_settle() {
+    parts_settle();
+    hero_settle();
+}
+#else
 void whole_settle() {
     parts_settle();
     hero_return();
     if (g.hero_in != g.upd_player) hero_put(g.upd_player);
 }
+#endif
 // (g_player_whole, for PlayerWhole)
 int whole_for(int hero_in) {
     const int was = g.hero_in;
@@ -1725,7 +1842,8 @@ void parts_census(bool) {}
 // testing: RAC1_WIIU_ROOM_CUTS=<bits>, a room's shorter ways each on or off (all on unless set): 1 the whole changes in three parts, 2 the mobys'
 // copy and put-back beside the game, 4 the callbacks' copies, 8 the checksum's hash beside the game, 16 the sounds' stamps kept as they are made, 64 the
 // mobys' copy and put-back in pieces, this core's help included, and what touches no moby's record before those that do, 128 the view's cameras lent,
-// 256 the posed joints kept as they are written over, 512 the particles' marks left alone by the drawing
+// 256 the posed joints kept as they are written over, 512 the particles' marks left alone by the drawing, 1024 of a moby's record the lines the
+// drawing writes alone (kDrawnLines), 2048 another player's frame without what he has no use for (FrameLeft)
 int room_cuts() {
     static const int bits = std::getenv("RAC1_WIIU_ROOM_CUTS") != nullptr ? std::atoi(std::getenv("RAC1_WIIU_ROOM_CUTS")) : ~0;
     return bits;
@@ -1734,6 +1852,24 @@ int room_cuts() {
 // weapons' effects and the HUD's elements (the Suck Cannon's cone and dust with one core, in kList's order: they share 16 bytes)
 void swap_third(Player& p, int third) {
     constexpr size_t kFirst = 0x5f00;  // (of the keys: a third of the whole change, on a line)
+    if (g_left.of == &p) {  // (his own frame's: the thirds of what it moves, some 12 KB each. The cone's and the dust's shared bytes in kList's order)
+        for (size_t i = 0; i < kCount; ++i) {
+            const uint32_t part = part_of(kList[i]);
+            if (third != (part == kPartPose ? 1 : part == kPartCameras || part == kPartHud || part == kPartWeapons ? 2 : 0)) continue;
+            if (g.at[i] == 0 || p.ctx[i].empty()) continue;
+            if (kList[i].lo == kAnim) {
+                for (uint32_t k = 0; k < kLayers; ++k)
+                    if ((g_left.layers >> k & 1u) == 0) exchange(g.at[i], p.ctx[i], k * kLayerSize, (k + 1) * kLayerSize);
+                exchange(g.at[i], p.ctx[i], kLayerPool);
+            } else if (part == kPartWeapons && g_left.weapons) {
+                if (kList[i].lo == kCone) exchange(g.at[i], p.ctx[i], 0, kConeDust);
+                if (kList[i].lo == kDust) exchange(g.at[i], p.ctx[i], kList[i].size - kConeDust);
+            } else {
+                exchange(g.at[i], p.ctx[i]);
+            }
+        }
+        return;
+    }
     for (size_t i = 0; i < kCount; ++i) {
         if (g.at[i] == 0 || p.ctx[i].empty()) continue;
         if (kList[i].lo == kAnim) {
@@ -1752,7 +1888,10 @@ void swap_third(Player& p, int third) {
 // (`whole` false: the moby pass's, player_parts.h's parts left as they are)
 #endif
 void swap_player(Player& p, bool whole = true) {
-#if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
+#if defined(__WIIU__)
+    if (whole && !g_left.moving) parts_settle();
+    if (whole) hero_settle();
+#elif defined(RAC1_HAS_NATIVE_WORLD)
     if (whole) whole_settle();
 #else
     if (whole) parts_settle();
@@ -1778,6 +1917,37 @@ void swap_player(Player& p, bool whole = true) {
     options_swap(p);
     item_class_in_place();
 }
+
+#if defined(__WIIU__)
+// another player's context in place for his own frame, but what that leaves (FrameLeft), and back out
+void frame_begin(Player& p) {
+    const size_t keys = range_of(kAnim);
+    if ((room_cuts() & 2048) != 0 && (room_cuts() & 1) != 0 && parts_mode() == 1 && g.at[keys] != 0 && p.ctx[keys].size() == kAnimSize) {
+        whole_settle();
+        p.armed = std::max(p.armed - 1, 0);
+        g_left = {&p, layers_unused(p), p.armed == 0, true};
+    }
+    swap_player(p);
+    if (g_left.of == nullptr) return;
+    g_left.moving = false;
+    g_player_layers_away = g_left.layers;
+    g_player_parts_away = g_left.weapons ? kPartWeapons : 0;
+}
+void frame_end(Player& p) {
+    if (g_left.of != nullptr) {
+        ++g_left_frames, g_left_layers += static_cast<unsigned>(std::popcount(g_left.layers)), g_left_weapons += g_left.weapons ? 1 : 0;
+        g_left.moving = true;
+        g_player_layers_away = g_player_parts_away = 0;
+    }
+    swap_player(p);
+    g_left = {};
+}
+// his frame goes on past its end (a Vendor or a scene he opened): all of his context in place
+void frame_stays() {
+    parts_settle();
+    g_left = {};
+}
+#endif
 
 // the entries player p's frame queued with moby 0 (its place there then: the hero's glows, sub_00207d00) given its moby
 void queue_own(const Player& p, const int32_t (&from)[2]) {
@@ -3354,12 +3524,23 @@ bool fx_lay(const Player& p) {
         // replaces is not read from the memory), its words looked at one by one only when one of them may be an address of the context)
         typedef uint32_t [[gnu::may_alias]] Word;
         const uint32_t span = hi_all - lo_all;
+        // (the keys of a layer not in use are read by nobody: left out, a layer at a time)
+        const uint32_t unused = kList[i].lo == kAnim && (room_cuts() & 2048) != 0 ? layers_unused(p) : 0;
+        uint32_t look = unused != 0 ? 0 : ~0u;  // (where the next layer begins)
         for (; ((at_shadow[i] + o) & 31u) != 0 && o + 4 <= size; o += 4) {  // (up to the start of a line)
             uint32_t v;
             std::memcpy(&v, p.ctx[i].data() + o, 4);
             sw(at_shadow[i] + o, packed(g.at[i] + o) ? v : moved(v));
         }
         for (const uint8_t* const from = p.ctx[i].data(); o + 32 <= size; o += 32) {
+            if (o >= look) {
+                const uint32_t k = o / kLayerSize;
+                look = k < kLayers ? (k + 1) * kLayerSize : ~0u;
+                if (const uint32_t lines = k < kLayers && (unused >> k & 1u) != 0 ? (look - o) / 32 : 0; lines != 0) {
+                    o += lines * 32 - 32;
+                    continue;
+                }
+            }
             const Word* const s = reinterpret_cast<const Word*>(from + o);
             Word* const d = reinterpret_cast<Word*>(ee_get_ram_base() + at_shadow[i] + o);
             const uint32_t a = s[0], b = s[1], c = s[2], e = s[3], f = s[4], h = s[5], j = s[6], k = s[7];
@@ -4170,7 +4351,11 @@ void extra_heroes() {
             if (slot < 7) std::memcpy(p.ctx[1].data() + offsetof(Hero, slot_requests) + slot * 4, &item, 4);
         }
         const int32_t queued[2] = {lw(OV(0x0015f424u)), lw(OV(0x0015f428u))};
+#if defined(__WIIU__)
+        frame_begin(p);
+#else
         swap_player(p);
+#endif
         g_frame_player = p.number;  // (also whose jets a spawn makes; testing: the queries' callers, 14.15)
         pad_read_packet(kPad, p.packet, 6);  // (the player's pad state, from its packet)
         // Keep polling each wheel and HUD during a shared quick-select pause.
@@ -4216,11 +4401,18 @@ void extra_heroes() {
         }
         movie_origin_note(p.number);  // (F7 part 5: a movie asked for in its own frame)
         if (moment_mode(lw(OV(0x0015f5c4)))) {  // (its frame opened the Vendor or started a scene: its context stays, 12.22, 12.24)
+#if defined(__WIIU__)
+            frame_stays();
+#endif
             vendor_begin(p.number);
             g_inside = false;
             return;
         }
+#if defined(__WIIU__)
+        frame_end(p);
+#else
         swap_player(p);
+#endif
     }
     if (const Player* k = player(g.kill_player == 1 ? 2 : g.kill_player);  // (testing: as the death's end or leaving the map does)
         g.kill_player != 0 && k != nullptr && k->moby != 0 && k->since_place + 1 == g.kill_at) {
@@ -4353,6 +4545,11 @@ struct MobysKeep {
     size_t n[2] = {};
     bool aside = false;
 } g_mobys_keep;
+// The lines of 32 bytes of a moby's record the drawing writes: +0x20 (its marks: +0x23, +0x31, +0x32, +0x37), and +0x60 to +0x9f (the effects' list,
+// +0x60, and +0x9c). The other five of its eight are neither kept nor compared. What players_frame's report ("the drawing's
+// writes put back, by offset") names beyond them with the cut off would be a write the cut leaves in the game
+constexpr uint32_t kDrawnLines[2][2] = {{0x20, 0x40}, {0x60, 0xa0}};
+bool drawn_lines() { return (room_cuts() & 1024) != 0; }
 // a piece of 8 KB of the two ranges, of n[0] and n[1] bytes: which range, and its bytes (rac1_wiiu_pieces)
 struct MobysPiece {
     static constexpr size_t kSize = 8192;
@@ -4380,7 +4577,16 @@ void mobys_keep(bool aside) {
         return rac1_wiiu_pieces([](void* with, int which, int) {
             const MobysKeep& kept = *static_cast<const MobysKeep*>(with);
             const MobysPiece p(kept.n, which);
-            std::memcpy(kept.to[p.k]->data() + p.from, kept.from[p.k] + p.from, p.to - p.from);
+            uint8_t* const to = kept.to[p.k]->data();
+            const uint8_t* const from = kept.from[p.k];
+            if (p.k != 0 || !drawn_lines()) {
+                std::memcpy(to + p.from, from + p.from, p.to - p.from);
+                return;
+            }
+            for (size_t m = p.from; m < p.to; m += kMobySize) {
+                std::memcpy(to + m + kDrawnLines[0][0], from + m + kDrawnLines[0][0], kDrawnLines[0][1] - kDrawnLines[0][0]);
+                std::memcpy(to + m + kDrawnLines[1][0], from + m + kDrawnLines[1][0], kDrawnLines[1][1] - kDrawnLines[1][0]);
+            }
         }, &keep, MobysPiece::count(keep.n));
     (aside ? rac1_wiiu_aside : rac1_wiiu_in_three)([](void* with, int third) {
         const MobysKeep& kept = *static_cast<const MobysKeep*>(with);
@@ -4532,7 +4738,10 @@ void mobys_put_back() {
             const MobysPiece p(g_mobys_keep.n, which);
             const uint32_t stride = p.k == 0 ? kMobySize : 0x80u;
             uint64_t* const by_off = core != 0 ? g_put_back_thirds[core - 1][p.k] : p.k == 0 ? g.put_back_moby : g.put_back_pvars;
-            put_back_bytes(p.k == 0 ? g.mobys_at : g.pvars_at, p.k == 0 ? g.mobys : g.pvars, [&](size_t i) { ++by_off[i % stride]; }, p.from, p.to);
+            const auto changed = [&](size_t i) { ++by_off[i % stride]; };
+            if (p.k != 0 || !drawn_lines()) return put_back_bytes(p.k == 0 ? g.mobys_at : g.pvars_at, p.k == 0 ? g.mobys : g.pvars, changed, p.from, p.to);
+            for (size_t m = p.from; m < p.to; m += kMobySize)
+                for (const auto& lines : kDrawnLines) put_back_bytes(g.mobys_at, g.mobys, changed, m + lines[0], m + lines[1]);
         }, nullptr, MobysPiece::count(g_mobys_keep.n));
     (g_mobys_keep.aside ? rac1_wiiu_aside : rac1_wiiu_in_three)([](void*, int third) {
         for (int k = 0; k < 2; ++k) {
@@ -6324,6 +6533,9 @@ void turn_on(const char* how) {
     g_after_display_hook = after_display;
     if (g.target_nearest) g_moby_update_hook = moby_update_hook;
     g_player_parts_take = parts_take;
+#if defined(__WIIU__)
+    g_player_layer_take = layer_take;
+#endif
 #if defined(__WIIU__) || defined(RAC1_HAS_NATIVE_WORLD)
     g_player_whole = whole_for;
 #endif
@@ -6608,6 +6820,12 @@ void players_frame(unsigned long long game_frame) {
             for (int part = 0; part < kPlayerParts; ++part) line += std::string(" ") + kNames[part] + " " + std::to_string(g.parts_taken[part]), g.parts_taken[part] = 0;
             std::fprintf(stderr, "[multihero] frame %llu parts asked for while away:%s\n", game_frame, line.c_str());
         }
+#endif
+#if defined(__WIIU__)
+        if (g_left_frames != 0)
+            std::fprintf(stderr, "[multihero] frame %llu: %llu frames of other players, %.2f layers' keys of 6 left at each, the weapons' part at %llu\n",
+                         game_frame, g_left_frames, static_cast<double>(g_left_layers) / static_cast<double>(g_left_frames), g_left_weapons);
+        g_left_frames = g_left_layers = g_left_weapons = 0;
 #endif
         g_cost = Costs{};
         part_save_all();  // (RAC1_MULTIHERO_PLAYER_FILE: player 2's part, what it takes home)
@@ -8744,9 +8962,12 @@ void players_net_rejoin(int number) {
 #if defined(__WIIU__)
 // orig: (none) -- enhancement (players.h). A step made up beside another is not drawn (RAC1_DRAW_LAST_STEP), but a few draw callbacks do a part of the
 // game's work: the sparks of Batalia's banners and the Snagglebeast's scorch marks are made in them, and a ship fight's HUD picks the target the
-// missiles take. A PC draws every step, so with another machine in the room every step is drawn here too (1/1/2027: console and PC parted on Batalia)
+// missiles take. A PC draws every step, so with another machine in the room every step is drawn here too (1/1/2027: console and PC parted on Batalia).
+// Only on those callbacks' levels - Umbris, Batalia, Pokitaru, Gemlik, the fleet -: elsewhere a drawing leaves nothing in the game, and it is a third of
+// a step with two Ratchets (a room's menu open, the world under it drawn for nothing: 50 steps a second for everybody)
+constexpr uint32_t kDrawingWorks = 1u << 7 | 1u << 8 | 1u << 11 | 1u << 13 | 1u << 17;
 bool players_draw_every_step() {
-    if (g.on != 1) return false;
+    if (g.on != 1 || (kDrawingWorks >> (lwu(0x0015ed84) & 31u) & 1u) == 0) return false;
     for (const Player& p : g.ex)
         if (!p.gone && p.seen && (g_net_session || !(p.placed_now() && p.loads == lvd::registry_loads()))) return true;
     return false;

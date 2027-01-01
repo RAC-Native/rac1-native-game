@@ -1,5 +1,8 @@
 // Ported overlay code 0x00240000..0x0025ffff.
 #include <game/ovl/player_parts.h>
+#if defined(__WIIU__)
+#include <game/ovl/player_layers.h>
+#endif
 #include <rac/math/motion.h>
 #include <game/ovl/random_motion.h>
 #include <game/ovl/hit_hook.h>
@@ -426,6 +429,9 @@ uint32_t sub_0024f028(uint32_t moby, uint32_t idx) {
             ++i;
         }
     }
+#if defined(__WIIU__)
+    player_layer_need(i);
+#endif
     const uint32_t e = POOL + (static_cast<uint32_t>(i) << 6);
     sb(e + 4, 1);
     sh(e + 0, idx);
