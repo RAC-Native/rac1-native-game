@@ -65,3 +65,29 @@ receipts on the PC. Never distribute the converted artwork.
 The converter reports unsupported files and the number of unreferenced keys.
 Names with a region, including UI crops, are outside the level tables. Names
 for alternate mip ranges or palettes do not stand in for unmatched textures.
+
+## Playing
+
+At the title, open Options > Mods > HD texture pack. The row appears when
+the packs directory exists. A change takes effect on the next launch, like
+the other mods. The choice defaults to off and lives in config/texture_pack.txt.
+RAC1_WIIU_PACK=1 or 0 overrides it for one launch.
+
+Each TP01 file starts with the disc serial, level number and bounded counts.
+All metadata words are big endian. Array descriptors carry the renderer group,
+dimensions, format, depth and payload length. The slot table maps (table,
+index) to an array slice and checks the original dimensions. Sky entries use
+a fingerprint of the original palette and indices taken only on a cache miss.
+The stream after the tables is mip-major with each slice in GX2 1D thin tiles.
+The port checks sizes against GX2 before reading directly into aligned storage.
+A failed load discards the entire level's replacements.
+
+Only the native world, the model renderer (including armors) and cached sky
+buckets participate. The flight, title, mods with custom levels, far shrub
+billboards, particles, animated GS uploads, 2D and render targets retain
+their existing paths. Region replacement would need a separate dynamic GS
+matcher. Player skins still substitute their own buckets after model lookup.
+With the option on, file read-ahead continues but model and native geometry
+construction waits for the level's array assignments. The pack load timer
+covers validation, reading and cache writeback. Measure the whole transition
+as well to see the cost of the deferred work.

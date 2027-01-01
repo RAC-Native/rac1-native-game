@@ -5,6 +5,9 @@
 
 namespace rac1::pack {
 bool enabled();
+bool selected();
+void select(bool on);
+bool installed();
 
 // Shared between a level's CPU buckets and the GPU until the last draw retires.
 struct Array {

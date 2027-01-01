@@ -55,6 +55,7 @@ cmake --build build-wiiu -j 2
 | STATUS.md | Where the port stands |
 | PERFORMANCE.md | The console's CPU and GPU, every measurement and what it changed |
 | MRP_LITE.md | How the picture is made with GX2 |
+| [PACKS.md](PACKS.md) | Converting and enabling PCSX2 texture replacements |
 | GUARDED.md | What the port changes in the game's shared files |
 | ENGINE_PLAN.md | What it needs from rac-engine |
 | NETWORK.md | Online play, and the chat on the GamePad |

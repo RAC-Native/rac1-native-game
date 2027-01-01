@@ -2,6 +2,8 @@
 #include "wiiu_pack.h"
 #include "wiiu_heap.h"
 #include <runtime/kernel/disc.h>
+#include <platform/platform.h>
+#include <sys/stat.h>
 #include <host/level_slots.h>
 #include <gx2/mem.h>
 #include <gx2/surface.h>
@@ -126,9 +128,42 @@ GX2Texture Array::bind() const {
     return tex;
 }
 
+namespace {
+constexpr char setting[] = "config/texture_pack.txt";
+bool& choice() {
+    static bool value = [] {
+        FILE* f = std::fopen(setting, "rb");
+        if (!f) return false;
+        const int c = std::fgetc(f);
+        std::fclose(f);
+        return c == '1';
+    }();
+    return value;
+}
+}
+
+bool installed() {
+    static const bool present = [] {
+        struct stat st{};
+        return stat("packs", &st) == 0 && S_ISDIR(st.st_mode);
+    }();
+    return present;
+}
+
 bool enabled() {
-    static const bool on = std::getenv("RAC1_WIIU_PACK") && std::atoi(std::getenv("RAC1_WIIU_PACK"));
+    static const bool on = [] {
+        const char* e = std::getenv("RAC1_WIIU_PACK");
+        return e ? std::atoi(e) != 0 : choice();
+    }();
     return on;
+}
+
+bool selected() { return choice(); }
+
+void select(bool on) {
+    enabled();  // freeze the current launch before changing the next one
+    if (platform::write_file_replace(setting, on ? "1\n" : "0\n", 2)) choice() = on;
+    else std::printf("[pack] could not save %s\n", setting);
 }
 
 Level load(int level) {
