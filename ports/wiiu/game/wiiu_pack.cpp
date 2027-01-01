@@ -71,7 +71,12 @@ bool layout(const Descriptor& d, GX2Texture& t) {
     t.compMap = GX2_COMP_MAP(GX2_SQ_SEL_R, GX2_SQ_SEL_G, GX2_SQ_SEL_B, GX2_SQ_SEL_A);
     GX2CalcSurfaceSizeAndAlignment(&s);
     GX2InitTextureRegs(&t);
-    return s.imageSize + s.mipmapSize == d.bytes && s.alignment && !(s.imageSize % s.alignment);
+    if (s.imageSize + s.mipmapSize != d.bytes || !s.alignment || s.imageSize % s.alignment) {
+        std::printf("[pack] %ux%ux%u BC%u: %u file, %u + %u GX2, pitch %u align %u, %u levels\n",
+                    d.w, d.h, d.layers, d.bc1 ? 1u : 3u, d.bytes, s.imageSize, s.mipmapSize, s.pitch, s.alignment, s.mipLevels);
+        return false;
+    }
+    return true;
 }
 
 const char* parse(FILE* f, int id, Index& index) {

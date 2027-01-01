@@ -235,6 +235,15 @@ def write_level(folder, serial, level, images, sizes, total):
         groups.setdefault((group, *size, path if group == 4 else None), []).append(key)
         stamp.update(repr((key, images[key], size)).encode())
         stamp.update(path.read_bytes())
+    # GX2 rounds array depth up on lower mips. Binary decomposition keeps
+    # every slice occupied and every mip exactly the length on disk.
+    chunks = {}
+    for (group, w, h, bc1, _), members in groups.items():
+        while members:
+            n = 1 << (len(members).bit_length()-1)
+            chunks[group, w, h, bc1, len(chunks)] = members[:n]
+            members = members[n:]
+    groups = chunks
     index, arrays = bytearray(), bytearray()
     for n, ((group, w, h, bc1, _), keys_in_array) in enumerate(groups.items()):
         arrays.extend(struct.pack('>6I', group, w, h, int(bc1), len(keys_in_array), cost(w, h, bc1, True)*len(keys_in_array)))

@@ -49,6 +49,13 @@ class PackTests(unittest.TestCase):
         self.assertEqual(list(data[:128:16]), [0, 1, 16, 17, 2, 3, 18, 19])
         self.assertEqual(data[1024], 8)
 
+    def test_no_padding_layers(self):
+        images = {(2, self.picture(str(i), (64, 64), 128)): [(0, i, 16, 16)] for i in range(7)}
+        pack.write_level(self.root, 'SCUS-97199', 3, images, *pack.fit(images))
+        data = (self.root / 'level3.tp').read_bytes()
+        self.assertEqual(struct.unpack_from('>2I', data, 20), (3, 7))
+        self.assertEqual([struct.unpack_from('>I', data, 48+24*i)[0] for i in range(3)], [4, 2, 1])
+
     def test_aliases_and_resume(self):
         path = self.picture('flat', (32, 32), 128)
         images = {(2, path): [(0, 3, 8, 8), (1, 7, 8, 8)], (3, path): [(3, 0, 8, 8)]}
