@@ -1,6 +1,8 @@
 // Novalis's own moby classes, part 2c: the teleporter pads (class 1135). Header novalis_mobys2.h. Every function here serves
 // every level's copy of it (the `orig:` lines list them): the globals the engine shares with Veldin are the level's own (OV),
 // the levels' own words come from per-level tables (L<n>_ADDR), the base ELF's are bare.
+#include <rac/moby/group_ops.h>
+#include <game/ovl/shared_mobys.h>
 #include <game/ovl/frame_stages.h>
 #include <game/hero/hero.h>
 #include <game/math/vecmath.h>
@@ -26,13 +28,8 @@ namespace rac1 {
 // (the byte not negative) to `state`. Its copies on other levels are the same code (the engine's data only).
 // orig: L1:0x0026e0e0 L5:0x00283498 L6:0x00267f70 L7:0x00281c30 L8:0x00263730 L11:0x0027f0e0 L12:0x002720d0 L13:0x00265050 L15:0x00248ac8 L16:0x002549d8 L17:0x00253970 L18:0x0025b4a0
 void moby_group_set_state(int32_t group, uint32_t state) {
-    uint32_t p = lwu(OV(0x001ab840) + (static_cast<uint32_t>(group) << 2));
-    if (p == 0) return;
-    for (;; p += 2) {
-        const uint32_t mm = lwu(OV(0x0015ffd8)) + ((lhu(p) & 0x7fffu) << 8);
-        if (static_cast<int8_t>(lbu(mm + 0x20)) >= 0) sb(mm + 0x20, state);
-        if (lh(p) < 0) break;
-    }
+    const moby::GroupTable table{MobyLayout::at(MobyLayout::kGroups), MobyLayout::at(MobyLayout::kMobysPtr)};
+    moby::moby_group_set<moby::Broadcast::State, MobyLayout>(table, group, state);
 }
 
 // The pad stepped on: its bit (the moby's index +0xb2) is set in the level's collected table (0x14c190 + level * 0x100)

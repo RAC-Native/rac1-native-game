@@ -1,6 +1,8 @@
 // Novalis's own moby classes, part 3: the enemies. Header novalis_mobys.h. Addresses are Novalis's (`orig: L1:`);
 // Novalis-only data is L1_ADDR, the globals the
 // engine shares with Veldin are the level's own (OV).
+#include <rac/moby/group_ops.h>
+#include <game/ovl/shared_mobys.h>
 #include <game/ovl/moby_fields.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
@@ -20,12 +22,8 @@ namespace rac1 {
 // (Shared: the same code on Kerwan, Umbris, Gaspar, Hoven, Gemlik, Quartu and Kalebo III.)
 // orig: L1:0x0026e090 L3:0x00247da0 L7:0x00281be0 L9:0x00278d00 L12:0x00272080 L13:0x00265000 L15:0x00248a78 L16:0x00254988
 void moby_group_set_bc_l1(uint32_t idx, uint32_t value) {
-    uint32_t p = lwu(OV(0x001ab840) + idx * 4);
-    if (p == 0) return;
-    for (;; p += 2) {
-        sb(lwu(OV(0x0015ffd8)) + ((lhu(p) & 0x7fffu) << 8) + 0xbc, value);
-        if (lh(p) < 0) break;
-    }
+    const moby::GroupTable table{MobyLayout::at(MobyLayout::kGroups), MobyLayout::at(MobyLayout::kMobysPtr)};
+    moby::moby_group_set<moby::Broadcast::Timer, MobyLayout>(table, idx, value);
 }
 
 // The walker record's defaults (speed 0, acceleration 0.3, drag 0.3, top speed 2.7, the stop distance 0.1, ...).
