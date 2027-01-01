@@ -21,6 +21,13 @@
 #include <string>
 #include <unordered_set>
 
+#if defined(__WIIU__)
+#include <platform/pinned_thread.h>
+
+#include <chrono>
+#include <cmath>
+#endif
+
 namespace rac1::skins {
 namespace {
 
@@ -168,6 +175,75 @@ void start() {
     hand_out();
 }
 
+#if defined(__WIIU__)
+constexpr uint32_t kLargest = 512;
+std::array<std::atomic<uint32_t>, 2> g_asked{};  // (a bit a slot, in two halves: this processor has no atomic of 64 bits)
+
+// orig: (none) — enhancement: a picture larger than kLargest made that small, each texel the mean of what it covers (1254 x 1254, for a robot 100 lines tall, is
+// 12 MB of the GPU's memory with its mips)
+std::shared_ptr<const rac::skin::Image> smaller(std::shared_ptr<const rac::skin::Image> img) {
+    if (img == nullptr || (img->w <= kLargest && img->h <= kLargest) || img->rgba.size() != static_cast<size_t>(img->w) * img->h) return img;
+    const uint32_t most = std::max(img->w, img->h);
+    auto out = std::make_shared<rac::skin::Image>();
+    out->w = std::max(1u, img->w * kLargest / most);
+    out->h = std::max(1u, img->h * kLargest / most);
+    out->rgba.resize(static_cast<size_t>(out->w) * out->h);
+    struct Span {  // (the texels one covers: the first and the last in part)
+        uint32_t first, last;
+        float head, tail;
+    };
+    const auto spans = [](uint32_t from, uint32_t to) {
+        std::vector<Span> s(to);
+        for (uint32_t i = 0; i < to; ++i) {
+            const double a = static_cast<double>(i) * from / to, b = static_cast<double>(i + 1) * from / to;
+            const auto first = static_cast<uint32_t>(a), last = std::min(from, static_cast<uint32_t>(std::ceil(b))) - 1;
+            s[i] = {first, last, static_cast<float>(first == last ? b - a : first + 1 - a), static_cast<float>(b - last)};
+        }
+        return s;
+    };
+    const std::vector<Span> across = spans(img->w, out->w), down = spans(img->h, out->h);
+    const float whole = static_cast<float>(out->w) * static_cast<float>(out->h) / (static_cast<float>(img->w) * static_cast<float>(img->h));
+    std::vector<float> sum(static_cast<size_t>(out->w) * 4);
+    for (uint32_t y = 0; y < out->h; ++y) {
+        std::fill(sum.begin(), sum.end(), 0.0f);
+        for (uint32_t r = down[y].first; r <= down[y].last; ++r) {
+            const float part = r == down[y].first ? down[y].head : r == down[y].last ? down[y].tail : 1.0f;
+            const uint32_t* const row = img->rgba.data() + static_cast<size_t>(r) * img->w;
+            for (uint32_t x = 0; x < out->w; ++x) {
+                const Span& s = across[x];
+                float c0 = 0, c1 = 0, c2 = 0, c3 = 0;
+                for (uint32_t k = s.first; k <= s.last; ++k) {
+                    const float f = k == s.first ? s.head : k == s.last ? s.tail : 1.0f;
+                    const uint32_t c = row[k];
+                    c0 += f * static_cast<float>(c & 255), c1 += f * static_cast<float>((c >> 8) & 255), c2 += f * static_cast<float>((c >> 16) & 255), c3 += f * static_cast<float>(c >> 24);
+                }
+                float* const to = sum.data() + static_cast<size_t>(x) * 4;
+                to[0] += part * c0, to[1] += part * c1, to[2] += part * c2, to[3] += part * c3;
+            }
+        }
+        const auto byte = [whole](float v) { return std::min(255u, static_cast<uint32_t>(v * whole + 0.5f)); };
+        for (uint32_t x = 0; x < out->w; ++x) {
+            const float* const of = sum.data() + static_cast<size_t>(x) * 4;
+            out->rgba[static_cast<size_t>(y) * out->w + x] = byte(of[0]) | byte(of[1]) << 8 | byte(of[2]) << 16 | byte(of[3]) << 24;
+        }
+    }
+    return out;
+}
+
+// orig: (none) — enhancement: the picture already made of the file this skin also puts in place of the texture with hash `hsh` (a Clank skin's one file is his body's and
+// his head's); null: none
+std::shared_ptr<const Texture> same_file(const rac::skin::Skin& skin, int slot, uint64_t hsh) {
+    const auto whole = [](const rac::skin::TextureRecipe& t) { return !t.png.empty() && t.recolour.empty() && t.overlay.empty() && t.layers.empty(); };
+    const auto r = std::find_if(skin.textures.begin(), skin.textures.end(), [hsh](const auto& t) { return t.texture == hsh; });
+    if (r == skin.textures.end() || !whole(*r)) return nullptr;
+    std::scoped_lock lock(g_lock);
+    for (const auto& t : skin.textures)
+        if (t.texture != hsh && whole(t) && t.png == r->png)
+            if (const auto it = g_made.find({slot, t.texture}); it != g_made.end() && it->second != nullptr) return g_made[{slot, hsh}] = it->second;
+    return nullptr;
+}
+
+#endif
 // orig: (none) — enhancement: the skin in slot `slot` in place of the texture with hash `hsh`, null when it leaves it alone
 std::shared_ptr<const Texture> made(int slot, uint64_t hsh, uint32_t w, uint32_t h, const uint32_t* px) {
     const rac::skin::Skin& skin = g_catalog->skins()[static_cast<size_t>(slot)];
@@ -176,11 +252,20 @@ std::shared_ptr<const Texture> made(int slot, uint64_t hsh, uint32_t w, uint32_t
         if (const auto it = g_made.find({slot, hsh}); it != g_made.end()) return it->second;
     }
     if (std::none_of(skin.textures.begin(), skin.textures.end(), [hsh](const auto& t) { return t.texture == hsh; })) return nullptr;
+#if defined(__WIIU__)
+    if (auto twin = same_file(skin, slot, hsh)) return twin;
+#endif
     // the original as rac::skin takes it (alpha 0..255, as the texture dump writes it), the result back to the GS's alpha
     rac::skin::Image orig{w, h, std::vector<uint32_t>(static_cast<size_t>(w) * h)};
     for (size_t i = 0; i < orig.rgba.size(); ++i) orig.rgba[i] = (px[i] & 0xffffffu) | std::min(255u, (px[i] >> 24) * 255u / 128u) << 24;
     std::shared_ptr<Texture> out;
+#if defined(__WIIU__)
+    const auto whole = smaller(g_catalog->texture(skin, hsh, &orig));
+    g_catalog->forget_textures();  // (its own copy: g_made has what is asked again)
+    if (const auto& img = whole) {
+#else
     if (const auto img = g_catalog->texture(skin, hsh, &orig)) {
+#endif
         out = std::make_shared<Texture>();
         out->w = img->w;
         out->h = img->h;
@@ -251,6 +336,49 @@ std::vector<std::shared_ptr<const Texture>> textures(uint32_t w, uint32_t h, con
     return out;
 }
 
+#if defined(__WIIU__)
+// orig: (none) — enhancement (skins.h)
+void read_aside() {
+    static PinnedThread s_thread;
+    s_thread.start(0, 28, "rac1 skins read", [] {
+        const auto t0 = std::chrono::steady_clock::now();
+        const bool any = on();
+        std::printf("[skins] the skins' files read beside the start: %d skins, %.0f ms\n", any ? count() : 0,
+                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+    });
+}
+
+// orig: (none) — enhancement (skins.h)
+bool changes(uint64_t hsh) { return on() && g_wanted.contains(hsh); }
+
+// orig: (none) — enhancement (skins.h)
+std::shared_ptr<const Texture> picture(int slot, uint64_t hsh, uint32_t w, uint32_t h, const uint32_t* px) {
+    return slot >= 0 && slot < count() ? made(slot, hsh, w, h, px) : nullptr;
+}
+
+// orig: (none) — enhancement (skins.h)
+uint64_t asked() {
+    uint64_t r = g_asked[0].load(std::memory_order_relaxed) | static_cast<uint64_t>(g_asked[1].load(std::memory_order_relaxed)) << 32;
+    for (int p = 1; p <= (g_session.load(std::memory_order_acquire) ? 4 : 1); ++p)
+        for (const Character c : {Character::Ratchet, Character::Clank})
+            if (const int s = worn_slot(p, c); s >= 0 && s < 64) r |= 1ull << s;
+    return r;
+}
+
+// orig: (none) — enhancement (skins.h)
+void ask(uint64_t slots) {
+    for (int k = 0; k < 2; ++k)
+        if (const auto bits = static_cast<uint32_t>(slots >> (32 * k)); (bits & ~g_asked[k].load(std::memory_order_relaxed)) != 0) g_asked[k].fetch_or(bits, std::memory_order_relaxed);
+}
+
+// orig: (none) — enhancement (skins.h)
+void keep(uint64_t slots) {
+    for (auto& half : g_asked) half.store(0, std::memory_order_relaxed);  // (what the level drawn now wears is asked again by its next frame)
+    std::scoped_lock lock(g_lock);
+    std::erase_if(g_made, [slots](const auto& e) { return e.first.first >= 64 || (slots >> e.first.first & 1) == 0; });
+}
+
+#endif
 // orig: (none) — enhancement (skins.h)
 bool clank_class(int class_id) {
     switch (class_id) {

@@ -812,28 +812,33 @@ void alpha_bounds(const std::vector<uint32_t>& px, uint8_t& least, uint8_t& most
     most = static_cast<uint8_t>(hi);
 }
 
+// (arrays to be made: a new level's, or those added to this one's during play, an import's or a skin's)
+bool tex_due(const mrpm::LevelView& L) { return L.loads != g_tex.loads || L.buckets > g_tex.arrays.size(); }
+
 // the level's buckets made: each layer's level decoded (mrpm::bucket_texels) into a linear surface, copied into the array's
 // level and slice by the GPU (GX2CopySurface: the tiling and the mips' places are GX2's), the GPU waited for after each array
 // (the linear surfaces freed). Changes the GPU's state (the caller sets its context again).
 void tex_sync(const mrpm::LevelView& L) {
-    if (L.loads == g_tex.loads) return;
+    if (!tex_due(L)) return;
     GX2DrawDone();  // (the old arrays may still be sampled)
-    tex_free();
+    if (L.loads != g_tex.loads) tex_free();
     g_tex.loads = L.loads;
+    const size_t before = g_tex.arrays.size();  // (0: a new level's)
     const auto t0 = std::chrono::steady_clock::now();
     size_t bytes = 0, failed = 0;
     std::vector<uint32_t> px;
     std::vector<void*> temps;
     g_tex.arrays.resize(L.buckets);
-    g_tex.least.assign(L.buckets, {});
-    g_tex.most.assign(L.buckets, {});
-    for (size_t bi = 0; bi < L.buckets; ++bi) {
+    g_tex.least.resize(L.buckets);
+    g_tex.most.resize(L.buckets);
+    for (size_t bi = before; bi < L.buckets; ++bi) {
         const mrpm::BucketInfo bk = mrpm::bucket_info(bi);
         g_tex.least[bi].assign(bk.layers, 0xff);
         g_tex.most[bi].assign(bk.layers, 0);
         GX2Texture& t = g_tex.arrays[bi];
         if (bk.layers == 0 || bk.levels == 0 || !tex_make(t, bk.w, bk.h, bk.layers, bk.levels, GX2_TILE_MODE_DEFAULT)) {
             tex_free_one(t);
+            mrpm::bucket_lost(bi);
             ++failed;
             continue;
         }
@@ -874,7 +879,7 @@ void tex_sync(const mrpm::LevelView& L) {
         GX2Invalidate(GX2_INVALIDATE_MODE_TEXTURE, t.surface.image, t.surface.imageSize);
         if (t.surface.mipmaps != nullptr) GX2Invalidate(GX2_INVALIDATE_MODE_TEXTURE, t.surface.mipmaps, t.surface.mipmapSize);
     }
-    std::printf("[wiiu] mrp_moby_gx2: level %d: %zu texture arrays, %zu KB (%zu not made) in %.0f ms\n", L.id, g_tex.arrays.size(), bytes / 1024, failed,
+    std::printf("[wiiu] mrp_moby_gx2: level %d: %zu texture arrays%s, %zu KB (%zu not made) in %.0f ms\n", L.id, g_tex.arrays.size() - before, before != 0 ? " more" : "", bytes / 1024, failed,
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
     std::fflush(stdout);
 }
@@ -1691,7 +1696,7 @@ void mrp_moby_gx2_draw(const GX2ColorBuffer* cb, GX2DepthBuffer* db, const gs::V
         if (L.loads != g_tex.loads) tex_free();
         if (L.loads != g_geo.loads) geo_free();
     }
-    if (stage >= 2 && have && L.loads != g_tex.loads) {
+    if (stage >= 2 && have && tex_due(L)) {
         std::printf("[wiiu] mrp_moby_gx2: level %d's textures: %zu arrays\n", L.id, L.buckets);
         std::fflush(stdout);
         tex_sync(L);
@@ -2436,7 +2441,7 @@ bool mrp_moby_gx2_record(const GX2ColorBuffer* cb, GX2DepthBuffer* db, const gs:
         ++g_dl_empty;
         return false;
     }
-    if (L.loads != g_tex.loads || L.loads != g_geo.loads) {  // (a new level: drawn directly, its waits outside any list)
+    if (tex_due(L) || L.loads != g_geo.loads) {  // (a new level, or more textures: drawn directly, its waits outside any list)
         ++g_dl_not;
         return false;
     }

@@ -157,6 +157,9 @@
 #include <game/ovl/ovl_reloc.h>
 #include <game/render/moby_render.h>
 #include <game/render/orig_moby_draw.h>
+#if defined(__WIIU__)
+#include <game/render/skins.h>
+#endif
 #include <game/render/moby_gpu_renderer.h>
 #include <game/render/mrp_scene.h>
 #include <game/render/mrp_lighting.h>
@@ -3874,6 +3877,9 @@ int main(int argc, char** argv) {
     // via Check Now), never in a headless run; what it finds is shown as the update notice
     rac1::update_check::start(headless);
     rac1::progress::start(headless);  // (the launcher's progress.json: host/progress.h)
+#if defined(__WIIU__)
+    rac1::skins::read_aside();
+#endif
     if (const char* ck = std::getenv("RAC1_CLOCK")) g_host_clock_fixed = static_cast<std::time_t>(std::strtoll(ck, nullptr, 0));
     const uint64_t max_frames = std::getenv("RAC1_FRAMES") ? std::strtoull(std::getenv("RAC1_FRAMES"), nullptr, 10) : (headless && !edit ? 300 : 0);  // (an edit session ends when the editor says)
 

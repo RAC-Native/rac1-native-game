@@ -42,6 +42,7 @@
 #include <runtime/gs/gs_draw.h>
 #include <runtime/gs/gs_emu.h>
 #if defined(__WIIU__)
+#include <platform/pinned_thread.h>
 #include <runtime/kernel/ee_memory.h>
 #include "io/host_endian.h"
 #endif
@@ -299,6 +300,10 @@ struct Level {
     // the skins' textures (skins.h): (skin slot << 32 | level texture) -> its bucket and layer, in buckets of their own after
     // the level's (made at the load for every skin found: a player's hero draws its skin's in place of the level's)
     std::unordered_map<uint64_t, std::pair<int, int>> skin_tex;
+#if defined(__WIIU__)
+    std::vector<std::pair<int, uint64_t>> skinned;  // (the textures some skin changes, with their hashes)
+    uint64_t skin_slots = 0;                        // (the skins, a bit a slot, whose pictures are there: skins_catch_up)
+#endif
 #if defined(__WIIU__)
     std::vector<ClassAsset> armor;  // armor/<k>_<s>.mrpm (the hero's classes, matched by vertex data)
 #else
@@ -1226,6 +1231,120 @@ void load_textures(Level& L) {
     upload_skins(L);
 }
 
+#if defined(__WIIU__)
+// ((2027-01-01) the Wii U: a level is made with the pictures of the skins its players wear, skins.h; the others' are made when somebody wears them)
+struct SkinPicture {
+    uint64_t key;  // (the skin's slot << 32 | the level's texture)
+    int texture;
+    std::shared_ptr<const skins::Texture> img;
+};
+
+// orig: (none) — enhancement: a texture's level 0 as the skins' hash takes it (the palette's colours)
+void skin_texels(const mrp::Texture& t, std::vector<uint32_t>& px) {
+    px.resize(static_cast<size_t>(t.width) * t.height);
+    for (size_t k = 0; k < px.size(); ++k) {
+        const uint32_t i = t.mips[0][k];
+        px[k] = t.palette[((i & 0x08) != 0) != ((i & 0x10) != 0) ? i ^ 0x18u : i];
+    }
+    texture_mods::memory_order(px);
+}
+
+// orig: (none) — enhancement: what the skins of `slots` put in place of the level's texture `index`, `t`
+void skin_pictures(uint64_t slots, int index, uint64_t hash, const mrp::Texture& t, const std::vector<uint32_t>& px, std::vector<SkinPicture>& made) {
+    for (int slot = 0; slot < 64; ++slot)
+        if ((slots >> slot & 1) != 0)
+            if (auto img = skins::picture(slot, hash, t.width, t.height, px.data())) made.push_back({static_cast<uint64_t>(slot) << 32 | static_cast<uint32_t>(index), index, std::move(img)});
+}
+
+// orig: (none) — enhancement: the pictures put in texture arrays of their own by size, after the level's (the GX2 backend makes them: mrpm::bucket_texels)
+void add_skins(Level& L, const std::vector<SkinPicture>& made) {
+    std::map<std::pair<uint32_t, uint32_t>, int> by_size;
+    std::unordered_map<const skins::Texture*, std::pair<int, int>> placed;  // (one picture for two textures: one layer)
+    for (const SkinPicture& m : made) {
+        auto [at, first] = placed.insert({m.img.get(), {}});
+        if (first) {
+            auto [it, fresh] = by_size.insert({{m.img->w, m.img->h}, static_cast<int>(L.buckets.size())});
+            if (fresh) {
+                L.buckets.emplace_back();
+                L.buckets.back().w = m.img->w;
+                L.buckets.back().h = m.img->h;
+            }
+            Bucket& b = L.buckets[static_cast<size_t>(it->second)];
+            at->second = {it->second, static_cast<int>(b.textures.size())};
+            b.textures.push_back(m.texture);
+            b.skins.push_back(m.img);
+            b.levels = std::max({b.levels, 1u, static_cast<uint32_t>(std::min<size_t>(m.img->mips.size(), 4))});
+        }
+        L.skin_tex[m.key] = at->second;
+    }
+    if (!made.empty()) std::printf("[skins] level %d: %zu skin textures, %zu pictures in %zu arrays\n", L.id, made.size(), placed.size(), by_size.size());
+}
+
+// orig: (none) — enhancement: the skins' textures (skins.h) for the level's and the armors' textures they change, each
+// skin's made from the texture as the level has it (level 0, the palette's colours: texture_mods' hash). Nothing without skins
+void upload_skins(Level& L) {
+    L.skin_tex.clear();
+    L.skinned.clear();
+    L.skin_slots = 0;
+    if (!skins::on()) return;
+    L.skin_slots = skins::asked();
+    skins::keep(L.skin_slots);
+    std::vector<SkinPicture> made;
+    std::vector<uint32_t> px;
+    for (size_t i = 0; i < L.textures.size(); ++i) {
+        const mrp::Texture& t = L.textures[i];
+        if (t.width == 0 || t.height == 0 || t.mips.empty() || t.mips[0].size() < static_cast<size_t>(t.width) * t.height) continue;
+        skin_texels(t, px);
+        const uint64_t hash = texture_mods::hash(t.width, t.height, px.data());
+        if (!skins::changes(hash)) continue;
+        L.skinned.push_back({static_cast<int>(i), hash});
+        skin_pictures(L.skin_slots, static_cast<int>(i), hash, t, px, made);
+    }
+    add_skins(L, made);
+}
+
+// orig: (none) — enhancement: a skin somebody wears that the level was not made with (a friend who joins, a choice in the Skins page): its pictures made on a thread of
+// core 0 below everything the game does (a file unpacked: 50 ms to a second), put in their arrays at the first frame begun after that; the game's own look until then
+void skins_catch_up(Level& L) {
+    static struct {
+        PinnedThread thread;
+        std::atomic<bool> done{false};
+        uint64_t loads = 0, slots = 0;
+        std::vector<std::pair<int, uint64_t>> skinned;
+        std::vector<mrp::Texture> textures;  // (copies: the level may go meanwhile)
+        std::vector<SkinPicture> made;
+    } s_job;
+    if (s_job.thread.joinable()) {
+        if (!s_job.done.load(std::memory_order_acquire)) return;
+        s_job.thread.join();
+        if (s_job.loads == g_level_loads) {
+            add_skins(L, s_job.made);
+            L.skin_slots |= s_job.slots;
+        }
+        s_job.made.clear();
+        s_job.textures.clear();
+    }
+    if (!L.loaded || !skins::on()) return;
+    const uint64_t missing = skins::asked() & ~L.skin_slots;
+    if (missing == 0) return;
+    s_job.loads = g_level_loads;
+    s_job.slots = missing;
+    s_job.skinned = L.skinned;
+    for (const auto& [i, hash] : L.skinned) s_job.textures.push_back(L.textures[static_cast<size_t>(i)]);
+    s_job.done.store(false, std::memory_order_relaxed);
+    if (s_job.thread.start(0, 26, "rac1 skins", [] {
+            std::vector<uint32_t> px;
+            for (size_t k = 0; k < s_job.textures.size(); ++k) {
+                skin_texels(s_job.textures[k], px);
+                skin_pictures(s_job.slots, s_job.skinned[k].first, s_job.skinned[k].second, s_job.textures[k], px, s_job.made);
+            }
+            s_job.done.store(true, std::memory_order_release);
+        }))
+        return;
+    L.skin_slots |= missing;  // (no thread: the game's own look in this level)
+    s_job.textures.clear();
+}
+#else
 // orig: (none) — enhancement: the skins' textures (skins.h) for the level's and the armors' textures they change, each
 // skin's made from the texture as the level has it (level 0, the palette's colours: texture_mods' hash), uploaded into
 // texture arrays of their own by size. Nothing without skins
@@ -1245,13 +1364,6 @@ void upload_skins(Level& L) {
         if (t.width == 0 || t.height == 0 || t.mips.empty() || t.mips[0].size() < static_cast<size_t>(t.width) * t.height) continue;
         px.resize(static_cast<size_t>(t.width) * t.height);
         for (size_t k = 0; k < px.size(); ++k) px[k] = t.palette[csm1(t.mips[0][k])];
-#if defined(__WIIU__)
-        texture_mods::memory_order(px);
-#endif
-#if defined(__WIIU__)
-        static std::mutex one;  // (a level made ahead beside the one that is drawn)
-        std::scoped_lock lock(one);
-#endif
         auto looks = skins::textures(t.width, t.height, px.data());
         for (size_t slot = 0; slot < looks.size(); ++slot)
             if (looks[slot]) made.push_back({static_cast<uint64_t>(slot) << 32 | static_cast<uint32_t>(i), static_cast<int>(i), std::move(looks[slot])});
@@ -1268,16 +1380,8 @@ void upload_skins(Level& L) {
         Bucket& b = L.buckets[static_cast<size_t>(it->second)];
         L.skin_tex[m.key] = {it->second, static_cast<int>(b.textures.size())};
         b.textures.push_back(m.texture);
-#if defined(__WIIU__)
-        b.skins.push_back(m.img);
-#endif
         b.levels = std::max<uint32_t>(b.levels, static_cast<uint32_t>(std::min<size_t>(m.img->mips.size(), 4)));
     }
-#if defined(__WIIU__)
-    for (const auto& [size, bi] : by_size) L.buckets[static_cast<size_t>(bi)].levels = std::max(1u, L.buckets[static_cast<size_t>(bi)].levels);
-    if (!made.empty()) std::printf("[skins] level %d: %zu skin textures in %zu arrays\n", L.id, made.size(), by_size.size());
-    return;  // (the GX2 backend makes the arrays from these images: mrpm::bucket_texels)
-#endif
     for (const auto& [size, bi] : by_size) {
         Bucket& b = L.buckets[static_cast<size_t>(bi)];
         b.levels = std::max(1u, b.levels);
@@ -1314,6 +1418,7 @@ void upload_skins(Level& L) {
     if (!vk::is_active()) glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
     if (!made.empty()) std::printf("[skins] level %d: %zu skin textures in %zu arrays\n", L.id, made.size(), by_size.size());
 }
+#endif
 
 // orig: (none) — enhancement: a draw's texture swapped for the skin's when the moby is a hero wearing one (skins.h)
 inline void skin_swap(int skin_slot, PrimInfo& pi) {
@@ -1565,6 +1670,7 @@ void put_by_level() {
         k->id = old->id, k->loaded = k->gl_loaded = k->alone = true;
         k->rep = std::move(old->rep), k->textures = std::move(old->textures), k->tex_bucket = std::move(old->tex_bucket), k->tex_layer = std::move(old->tex_layer);
         k->buckets = std::move(old->buckets), k->skin_tex = std::move(old->skin_tex), k->files = std::move(old->files);
+        k->skinned = std::move(old->skinned), k->skin_slots = old->skin_slots;
         k->armor = std::move(old->armor), k->armor_k = std::move(old->armor_k), k->armor_s = std::move(old->armor_s);
         k->level_textures = old->level_textures, k->armor_base = old->armor_base;
         std::scoped_lock lock(g_made.m);
@@ -3144,6 +3250,9 @@ void mrp_moby_begin_frame(bool title, bool menu_mode, bool title_menu) {
     const bool imports_new = g_imports_gen.load() != g_level.imports_gen;  // (the import list changed: a session's classes)
     const bool whole = g_level.id != id || (!g_level.missing && ((vk::is_active() && !g_level.vk_loaded) || (!vk::is_active() && !g_level.gl_loaded))) || guest_new;
     if (whole || (imports_new && (g_level.missing || !g_level.loaded || !import_incremental(g_level)))) load_level(id);
+#if defined(__WIIU__)
+    skins_catch_up(g_level);
+#endif
     // the level's loaded classes (0x197300 / 0x197a00, count 0x15ffc0): a new set (the level entered
     // again, a class loaded) forgets the classes resolved by header address
     uint64_t h = 1469598103934665603ull;
@@ -3709,6 +3818,12 @@ void build_take(bool keep) {
     }
     g_part_pre_first[n] = slots;
     if (!T.lean && g_part_pre.size() < slots) g_part_pre.resize(slots);
+    if (skins_on) {  // (the skins drawn: their pictures asked for, skins_catch_up)
+        uint64_t drawn = 0;
+        for (size_t mi = 0; mi < n; ++mi)
+            if (T.skin[mi] >= 0 && T.skin[mi] < 64) drawn |= 1ull << T.skin[mi];
+        if (drawn != 0) skins::ask(drawn);
+    }
 }
 #endif
 void build_frame() {
@@ -6778,6 +6893,13 @@ void bucket_texels(size_t bucket, uint32_t layer, uint32_t level, std::vector<ui
     if (bucket >= g_level.buckets.size() || layer >= g_level.buckets[bucket].textures.size()) return;
     rac1::bucket_texels(g_level, g_level.buckets[bucket], layer, level, px);
 }
+
+#if defined(__WIIU__)
+// orig: (host) see mrp_moby_backend.inc
+void bucket_lost(size_t bucket) {
+    std::erase_if(g_level.skin_tex, [bucket](const auto& e) { return e.second.first == static_cast<int>(bucket); });
+}
+#endif
 
 }  // namespace mrpm
 

@@ -45,6 +45,23 @@ int worn_slot(int player, Character character);
 // as the renderers make it), one per slot: empty when no skin changes it, null for a skin that leaves it alone. Each made
 // once per skin and texture
 std::vector<std::shared_ptr<const Texture>> textures(uint32_t w, uint32_t h, const uint32_t* px);
+#if defined(__WIIU__)
+// ((2027-01-01) the Wii U: a skin's pictures are made when somebody wears it, each at most 512 x 512. Every skin's in every level, one of them 1254 x 1254,
+// were 60 MB of the 110 the largest levels leave)
+// orig: (none) — enhancement: the skins' files read beside the start, on a thread of core 0 (9 MB, for their stamps)
+void read_aside();
+// orig: (none) — enhancement: some skin changes the texture with this hash (texture_mods::hash)
+bool changes(uint64_t hsh);
+// orig: (none) — enhancement: what skin `slot` puts in place of the texture `px` with hash `hsh`, null when it leaves it alone; one picture for two textures it gives the
+// same file. Kept until keep()
+std::shared_ptr<const Texture> picture(int slot, uint64_t hsh, uint32_t w, uint32_t h, const uint32_t* px);
+// orig: (none) — enhancement: the slots (a bit each) worn by the players here, or drawn since the last keep()
+uint64_t asked();
+// orig: (none) — enhancement: these are drawn now
+void ask(uint64_t slots);
+// orig: (none) — enhancement: a level is made with these: the other skins' pictures let go (the levels that draw them have their own hold on them)
+void keep(uint64_t slots);
+#endif
 // orig: (none) — enhancement: the player (1..4) whose hero `moby` (EE address, its class) is now, 0 none; a Ratchet that is nobody's
 // hero (the actor of a level's cutscene) counts as this machine's own player
 int hero_of(uint32_t moby, int class_id);

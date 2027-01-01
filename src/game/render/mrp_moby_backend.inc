@@ -275,6 +275,10 @@ BucketInfo bucket_info(size_t bucket);
 // the texels of one layer's level of a texture array, as the GL backend uploads them: RGBA bytes in memory order (any host),
 // (max(1, w >> level)) x (max(1, h >> level)); a level the texture lacks: transparent black
 void bucket_texels(size_t bucket, uint32_t layer, uint32_t level, std::vector<uint32_t>& px);
+#if defined(__WIIU__)
+// a bucket's array could not be made: a skin's, its hero keeps the game's own look
+void bucket_lost(size_t bucket);
+#endif
 
 }  // namespace rac1::mrpm
 
