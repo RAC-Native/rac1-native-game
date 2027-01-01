@@ -33,6 +33,7 @@
 #include <rac/moby/capture.h>
 #include <rac/moby/animation.h>
 #include <rac/moby/set_anim.h>
+#include <rac/moby/layers.h>
 #include <rac/moby/anim_record.h>
 #include <rac/moby/colour.h>
 #include <rac/moby/properties.h>
@@ -157,17 +158,7 @@ int32_t moby_in_range_class_500(uint32_t moby) {
 // moby's class and push it on the moby's list at +0x64.
 void sub_0024f590(uint32_t moby, uint32_t idx, uint32_t node) {
     player_parts_need(kPartPose);
-    if (lbu(node + 1) != 0) return;
-    sb(node + 0, idx);
-    sb(node + 1, 1);
-    swc1(node + 0x28, 1.0f);
-    swc1(node + 0x1c, 1.0f);
-    swc1(node + 0x20, 1.0f);
-    swc1(node + 0x24, 1.0f);
-    const uint32_t t = lwu(lbu(node + 0) * 4u + lwu(lwu(moby + 0x24) + 0x1c) + 4);
-    sw(node + 4, (static_cast<uint32_t>(lbu(lbu(t) + t + 4)) << 6) + 0x70000000u);
-    sw(node + 8, lwu(moby + 0x64));
-    sw(moby + 0x64, node);
+    moby::node_link(moby::Moby<MobyLayout>(moby), idx, node);
 }
 
 // orig: 0x00250aa0 — allocate a run of n bits in the bitmap at 0x1ab7e0 (first word that is
@@ -341,25 +332,7 @@ uint32_t rgba_pack(float r, float g, float b, float a) {
 // node and the slot.
 void sub_0024f0e8(uint32_t moby, uint32_t slot) {
     player_parts_need(kPartPose);
-    const uint32_t node = lwu(slot);
-    if (node == 0) return;
-    const uint32_t head = lwu(moby + 0x60);
-    if (head == node) {
-        sw(moby + 0x60, lwu(node + 0x1c));
-    } else {
-        uint32_t p = head;
-        for (;;) {
-            const uint32_t n = lwu(p + 0x1c);
-            if (n == 0) break;
-            if (n == node) {
-                sw(p + 0x1c, lwu(node + 0x1c));
-                break;
-            }
-            p = n;
-        }
-    }
-    mem_fill32(lwu(slot), 0, 0x40);
-    sw(slot, 0);
+    moby::layer_release(moby::Moby<MobyLayout>(moby), slot, [](uint32_t p, uint32_t) { mem_fill32(p, 0, 0x40); });
 }
 
 // orig: 0x0024ebc0 — refresh the moby's current/next animation frame pointers (+0x68/+0x6c)
@@ -372,30 +345,7 @@ void sub_0024ebc0(uint32_t m) {
 // index 6 if none, as in the original) for animation `idx` and push it on the moby's list +0x60.
 uint32_t sub_0024f028(uint32_t moby, uint32_t idx) {
     player_parts_need(kPartPose);
-    constexpr OvConst<0x0018eb40u> POOL{};
-    int32_t i = 0;
-    if (lbu(POOL + 4) != 0) {
-        uint32_t p = POOL + 4;
-        i = 1;
-        for (;;) {
-            if (!(i < 6)) break;
-            p += 0x40;
-            if (lbu(p) == 0) break;
-            ++i;
-        }
-    }
-    const uint32_t e = POOL + (static_cast<uint32_t>(i) << 6);
-    sb(e + 4, 1);
-    sh(e + 0, idx);
-    sw(e + 0x10, static_cast<uint32_t>(i) * 0x1500u + OV(0x00186d40u));
-    sw(e + 0x14, lwu(moby + 0x24));
-    const uint32_t off = static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(idx)) * 4);
-    const uint32_t t = lwu(off + lwu(lwu(moby + 0x24) + 0x1c) + 4);
-    sh(e + 2, lbu(t + 2));
-    sw(e + 0xc, t + lbu(t) + 4u);
-    sw(e + 0x1c, lwu(moby + 0x60));
-    sw(moby + 0x60, e);
-    return e;
+    return moby::layer_take(moby::Moby<MobyLayout>(moby), idx, {OV(0x0018eb40), OV(0x00186d40)}).record;
 }
 
 // orig: 0x0025abf0 — vertical speed to get from a to b in t = |b - a|_xy / speed frames
