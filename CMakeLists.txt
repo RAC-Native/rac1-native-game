@@ -106,7 +106,7 @@ set(RAC_GAME_ENV_PREFIX RAC1_)      # (every variable the engine reads keeps its
 set(RAC_GAME_NAMESPACE rac1)
 set(RAC_GAME_ENGINE_API 0)
 # the engine release engine/ is pinned to (the tag v0.1.37, engine/CHANGELOG.md): the configure stops when they differ
-set(RAC_GAME_ENGINE_VERSION 0.1.37)
+set(RAC_GAME_ENGINE_VERSION 0.1.38)
 set(RAC_GAME_TRACE_ID 0)            # (the behaviour trace's header word: the goldens hold 0)
 set(RAC_GAME_REQUIRED_OPTIONS -frounding-math -ffp-contract=off -fno-strict-aliasing)  # (checked by the engine)
 # (the modules taken from the engine so far; the rest of the description comes with each later module)
@@ -598,6 +598,13 @@ endif()
 #      formats only, no game), with the host unit tests (RAC1_UNIT_TESTS) ----
 #   ./build/tests/save_system_test [--tmp <folder>] [--card <a copy of the card folder's game directory>]
 if(RAC1_UNIT_TESTS)
+    add_executable(extrap_controller_test tests/unit/extrap_controller_test.cpp)
+    target_include_directories(extrap_controller_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    add_test(NAME extrap_controller_test COMMAND extrap_controller_test)
+    add_executable(extrap_clock_test tests/unit/extrap_clock_test.cpp)
+    target_include_directories(extrap_clock_test PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    target_link_libraries(extrap_clock_test PRIVATE rac::ps2)
+    add_test(NAME extrap_clock_test COMMAND extrap_clock_test)
     add_executable(libmc_test tests/unit/libmc_test.cpp src/game/lib/libmc.cpp)
     target_include_directories(libmc_test PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src)
     target_link_libraries(libmc_test PRIVATE rac::ps2 rac::verify rac::platform)

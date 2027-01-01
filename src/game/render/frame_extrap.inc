@@ -1,4 +1,4 @@
-// Frame extrapolation (prototype; docs/env-vars.md RAC1_EXTRAP). Host code: none of it is the game's.
+// Frame extrapolation (Frame Rate Cap above 60; docs/env-vars.md RAC1_EXTRAP). Host code: none of it is the game's.
 //
 // More pictures a second than the game's 60 steps, with no latency added and no interpolation: in a host frame that draws its
 // pipelined frame beside the game thread, the host presents that frame at its slot, then draws it again with its camera and its
@@ -19,6 +19,15 @@ namespace rac1 {
 // the extrapolation asked for this frame (the host: the debug menu's Display tab, RAC1_EXTRAP): the renderers keep the history it
 // needs only then (nothing at all while it is off)
 extern bool g_frame_extrap;
+extern bool g_extrap_check;
+void extrap_check_report();
+glm::mat4 extrap_camera_world();
+struct RecordedActor {
+    uint32_t moby;
+    float advance;
+    glm::vec3 delta;
+};
+const RecordedActor* recorded_actor(uint32_t moby);
 
 // ---- the view (render_view.cpp) ----
 // orig: (host) the frame `frame` being prepared (every prepare, before its view snapshot and moby lists): the step the next
@@ -51,8 +60,9 @@ bool render_view_extrap_affine(const glm::dmat4& prev, const glm::dmat4& cur, do
 void mrp_world_extrap_apply();
 // orig: (host) mrp_moby_renderer.cpp: the built frame's parts' clip matrices made again for the view in force and, while an
 // extrapolation is in force, each moby's place carried forward from the step before (its first part's world matrix's motion; the
-// pose stays the step's; a moby new this step or that jumped stays); with none in force the frame's own clips put back. Uploaded
+// pose advances from a private copy; a moby new this step or that jumped stays); with none in force the frame's own clips put back. Uploaded
 // again (OpenGL: now; Vulkan: at the next draw)
 void mrp_moby_extrap_apply();
+bool extrap_shadow_shift(uint32_t moby, glm::vec3& shift);
 
 }  // namespace rac1

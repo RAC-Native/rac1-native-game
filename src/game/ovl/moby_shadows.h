@@ -15,7 +15,7 @@ struct DropShadowObserver {
     void (*begin)(uint32_t clear_rgba) = nullptr;
     // one tube (a shadow entry's volume) before shadow_quads 0x285d30: `count` point pairs at the scratchpad 0x70000000 (0x20 bytes each:
     // the near and the far point, world space), `clip` the group's flag (the third argument of shadow_quads)
-    void (*tube_points)(uint32_t count, uint32_t clip) = nullptr;
+    void (*tube_points)(uint32_t count, uint32_t clip, uint32_t owner_entry) = nullptr;
     // shadow_layer_send 0x285468 (the layer a0 of shadow_packets, the colour word its faces carry: the alpha byte marks or unmarks);
     // the scratchpad then holds shadow_quads' results
     void (*layer)(uint32_t layer, uint32_t rgba_word) = nullptr;

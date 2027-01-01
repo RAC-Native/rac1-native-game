@@ -20,6 +20,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_set>
+#include <utility>
 
 #if defined(__WIIU__)
 #include <platform/pinned_thread.h>
@@ -50,6 +51,21 @@ std::vector<rac::skin::Offer> g_offers_sp, g_offers_mp;  // (what multiplayer ha
 // a network game (session_frame): written by the game's thread, read by the renderer's
 std::atomic<bool> g_session{false};
 std::array<std::atomic<int>, 4> g_session_worn, g_session_clank;  // per hero 1..4: the skin's slot, -1 the original's
+
+// The textures the later build of the game (the PAL disc 2.00) has with a few other pixels, each beside the first build's: a skin
+// that names one changes the other too. {NTSC-U and PAL 1.00, PAL 2.00}
+constexpr std::pair<uint64_t, uint64_t> SAME_TEXTURE[] = {
+    {0x14e3ea5766389479ull, 0x16b2c5cfe0914d13ull},  // Ratchet's body
+    {0xe968945d2d9fbd6cull, 0x18f0468205781547ull},  // his trousers and gloves
+};
+// orig: (none) — enhancement: the same texture's hash on the other build's discs, 0 when it is the same there
+uint64_t other_build(uint64_t hsh) {
+    for (const auto& [first, later] : SAME_TEXTURE) {
+        if (hsh == first) return later;
+        if (hsh == later) return first;
+    }
+    return 0;
+}
 
 // orig: (none) — enhancement: a PNG as 8-bit RGBA, alpha 0..255 (rac::skin's)
 bool load_png(const std::filesystem::path& path, rac::skin::Image& out, std::string& error) {
@@ -159,7 +175,10 @@ void start() {
             continue;
         }
         (skin.character == "hero" ? g_ratchet : g_clank).slots.push_back(static_cast<int>(i));
-        for (const auto& t : skin.textures) g_wanted.insert(t.texture);
+        for (const auto& t : skin.textures) {
+            g_wanted.insert(t.texture);
+            if (const uint64_t other = other_build(t.texture)) g_wanted.insert(other);
+        }
     }
     if (g_ratchet.slots.empty() && g_clank.slots.empty()) return;
     choices_read();
@@ -231,15 +250,16 @@ std::shared_ptr<const rac::skin::Image> smaller(std::shared_ptr<const rac::skin:
 }
 
 // orig: (none) — enhancement: the picture already made of the file this skin also puts in place of the texture with hash `hsh` (a Clank skin's one file is his body's and
-// his head's); null: none
-std::shared_ptr<const Texture> same_file(const rac::skin::Skin& skin, int slot, uint64_t hsh) {
+// his head's), which the skin knows as `named`; null: none
+std::shared_ptr<const Texture> same_file(const rac::skin::Skin& skin, int slot, uint64_t hsh, uint64_t named) {
     const auto whole = [](const rac::skin::TextureRecipe& t) { return !t.png.empty() && t.recolour.empty() && t.overlay.empty() && t.layers.empty(); };
-    const auto r = std::find_if(skin.textures.begin(), skin.textures.end(), [hsh](const auto& t) { return t.texture == hsh; });
+    const auto r = std::find_if(skin.textures.begin(), skin.textures.end(), [named](const auto& t) { return t.texture == named; });
     if (r == skin.textures.end() || !whole(*r)) return nullptr;
     std::scoped_lock lock(g_lock);
     for (const auto& t : skin.textures)
-        if (t.texture != hsh && whole(t) && t.png == r->png)
-            if (const auto it = g_made.find({slot, t.texture}); it != g_made.end() && it->second != nullptr) return g_made[{slot, hsh}] = it->second;
+        if (t.texture != named && whole(t) && t.png == r->png)
+            for (const uint64_t other : {t.texture, other_build(t.texture)})  // (as this disc has it)
+                if (const auto it = g_made.find({slot, other}); it != g_made.end() && it->second != nullptr) return g_made[{slot, hsh}] = it->second;
     return nullptr;
 }
 
@@ -251,20 +271,22 @@ std::shared_ptr<const Texture> made(int slot, uint64_t hsh, uint32_t w, uint32_t
         std::scoped_lock lock(g_lock);
         if (const auto it = g_made.find({slot, hsh}); it != g_made.end()) return it->second;
     }
-    if (std::none_of(skin.textures.begin(), skin.textures.end(), [hsh](const auto& t) { return t.texture == hsh; })) return nullptr;
+    auto has = [&skin](uint64_t texture) { return std::any_of(skin.textures.begin(), skin.textures.end(), [texture](const auto& t) { return t.texture == texture; }); };
+    const uint64_t named = has(hsh) ? hsh : other_build(hsh);  // (as the skin names it)
+    if (named == 0 || !has(named)) return nullptr;
 #if defined(__WIIU__)
-    if (auto twin = same_file(skin, slot, hsh)) return twin;
+    if (auto twin = same_file(skin, slot, hsh, named)) return twin;
 #endif
     // the original as rac::skin takes it (alpha 0..255, as the texture dump writes it), the result back to the GS's alpha
     rac::skin::Image orig{w, h, std::vector<uint32_t>(static_cast<size_t>(w) * h)};
     for (size_t i = 0; i < orig.rgba.size(); ++i) orig.rgba[i] = (px[i] & 0xffffffu) | std::min(255u, (px[i] >> 24) * 255u / 128u) << 24;
     std::shared_ptr<Texture> out;
 #if defined(__WIIU__)
-    const auto whole = smaller(g_catalog->texture(skin, hsh, &orig));
+    const auto whole = smaller(g_catalog->texture(skin, named, &orig));
     g_catalog->forget_textures();  // (its own copy: g_made has what is asked again)
     if (const auto& img = whole) {
 #else
-    if (const auto img = g_catalog->texture(skin, hsh, &orig)) {
+    if (const auto img = g_catalog->texture(skin, named, &orig)) {
 #endif
         out = std::make_shared<Texture>();
         out->w = img->w;

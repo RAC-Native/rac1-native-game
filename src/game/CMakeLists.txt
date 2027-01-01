@@ -788,6 +788,7 @@ add_library(rac1_game STATIC
     render/moby_gpu_renderer.cpp
     render/mrp_scene.cpp
     render/mrp_moby_renderer.cpp
+    render/extrap_pose.cpp
     render/mrp_world_assets.cpp
     render/mrp_world_check.cpp
     render/mrp_world_scene.cpp

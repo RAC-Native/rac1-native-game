@@ -5,6 +5,7 @@
 #endif
 #include <game/camera/cameras.h>
 #include <game/render/mrp_particles.h>
+#include <game/render/frame_extrap.inc>
 #include <profiler/host_profiler.h>
 
 #include <game/ovl/ovl_common.h>
@@ -159,7 +160,12 @@ struct FrameNote {
     uint32_t q0 = 0, q1 = 0;  // (as Note's)
 #endif
 };
+struct SpriteMotion {
+    glm::dvec3 centre, velocity;
+    unsigned type;
+};
 struct Frame {
+    std::vector<SpriteMotion> sprites;
     std::vector<View> views;
     std::vector<FrameNote> notes;  // by range id
     std::vector<glm::dvec3> vin;
@@ -1051,6 +1057,39 @@ void fx_direct_view_make(const View& V) {
 }  // namespace
 #endif
 
+// particles.cpp updates these sprite types by adding the stored
+// velocity once per step. No callbacks, random numbers or pool links
+// survive prepare. Match against the step's projection before moving
+// any vertices. Lines and streaks have different endpoint layouts.
+static void capture_sprites(Frame& f) {
+    auto& sprites = f.sprites;
+    sprites.clear();
+    if (!g_frame_extrap) return;
+    const auto pool = lwu(OV(0x0016016c));
+    const auto last = lw(OV(0x00160174));
+    if (!pool || last < 0 || last >= 0x4000 || pool >= ee_ram_size() || (last + 1u) * 64 > ee_ram_size() - pool) return;
+    auto vector = [](uint32_t a) { return glm::dvec3(lwc1(a), lwc1(a + 4), lwc1(a + 8)); };
+    for (int i = 0; i <= last; ++i) {
+        const auto p = pool + i * 64;
+        if (lbu(p + 1) & 0x82) continue;
+        const unsigned type = lbu(p);
+        glm::dvec3 v(0);
+        switch (type) {
+            case 4: case 0xb: case 0xf: case 0x10: case 0x15: case 0x16: case 0x19:
+            case 0x23: case 0x2d: case 0x2e: case 0x2f: case 0x40: case 0x42:
+                v = vector(p + 0x20);
+                break;
+            case 0x17: case 0x1c:
+                v = vector(p + 0x30);
+                break;
+            default: continue;
+        }
+        const auto c = screen_of(f.views[kMrpFxParticles], vector(p + 16));
+        if (glm::dot(v, v) > 0 && glm::dot(v, v) < 16 && std::isfinite(c.z)) sprites.push_back({c, v, type});
+    }
+    std::sort(sprites.begin(), sprites.end(), [](const auto& a, const auto& b) { return a.centre.z < b.centre.z; });
+}
+
 // orig: (host) see mrp_fx.h
 bool mrp_fx_chain_ranges(bool active, const std::vector<int>& subs, std::vector<MrpChainInput::Fx>& ranges, std::vector<MrpChainInput::Vu7>& vu7) {
     mrp_particles_fx_capture();  // (the game's rain / snow textures this frame, for the drawing: nothing unless the ambient particles are on)
@@ -1108,6 +1147,7 @@ bool mrp_fx_chain_ranges(bool active, const std::vector<int>& subs, std::vector<
 #if defined(__WIIU__)
     fx_direct_view_make(F.views[kMrpFxParticles]);
 #endif
+    capture_sprites(F);
     F.views[kMrpFxQuad] = make_view(rows_matrix(lwc1(OV(0x00160be8u))), off, lwc1(OV(0x00160bf0u)), 1.0, cam);  // (vf30.z, vf31.x)
     // (0x1fead8: X / Y + 0x8000 / 16, Z x 0x3f7fec57 + 0x16cbe8)
     F.views[kMrpFxSparkles] = make_view(rows_matrix(1024.0), glm::dvec3(2048.0, 2048.0, off.z), lwc1(OV(0x0016cc50u)), static_cast<double>(u2f(0x3f7fec57u)), cam);
@@ -1175,6 +1215,50 @@ namespace {
 // of a few 1e-6, i.e. Z up to ~5e-6 of Z - 0x16cbe8 (tens of units for far meshes), X / Y still within the 1/16 px step.
 constexpr double kVerifyXy = 0.1;
 double verify_ztol(const View& V, double Z) { return 4.0 + 5e-6 * std::fabs(Z - V.off.z); }
+
+// Both triangles of a particle billboard share the same diagonal.
+// Its midpoint identifies the original centre to GS rounding accuracy.
+// Require a unique match, including depth, to avoid moving neighbours.
+const SpriteMotion* sprite_motion(const std::vector<gs::Primitive>& prims, size_t index, const View& view, double ox, double oy) {
+    const auto& p = prims[index];
+    if (p.type != 3 || p.v[0].z != p.v[1].z || p.v[1].z != p.v[2].z) return nullptr;
+    const auto& list = g_frame.sprites;
+    const double z = p.v[0].z, tol = verify_ztol(view, z);
+    auto it = std::lower_bound(list.begin(), list.end(), z - tol, [](const auto& m, double value) { return m.centre.z < value; });
+    if (it == list.end() || it->centre.z > z + tol) return nullptr;
+    double longest = -1;
+    int edge = 0;
+    glm::dvec2 centre(0);
+    for (int i = 0; i < 3; ++i) {
+        const auto& a = p.v[i];
+        const auto& b = p.v[(i + 1) % 3];
+        const glm::dvec2 d(a.x - b.x, a.y - b.y);
+        if (glm::dot(d, d) > longest) {
+            edge = i;
+            longest = glm::dot(d, d);
+            centre = glm::dvec2(ox + (a.x + b.x) * .5, oy + (a.y + b.y) * .5);
+        }
+    }
+    auto shared = [&](const gs::Primitive& other) {
+        if (other.fx != p.fx || other.type != 3 || other.fx_id != p.fx_id) return false;
+        auto contains = [&](const auto& a) {
+            for (int j = 0; j < 3; ++j) {
+                const auto& b = other.v[j];
+                if (a.x == b.x && a.y == b.y && a.z == b.z) return true;
+            }
+            return false;
+        };
+        return contains(p.v[edge]) && contains(p.v[(edge + 1) % 3]);
+    };
+    if (!(index && shared(prims[index - 1])) && !(index + 1 < prims.size() && shared(prims[index + 1]))) return nullptr;
+    const SpriteMotion* found = nullptr;
+    for (; it != list.end() && it->centre.z <= z + tol; ++it) {
+        if (glm::length(glm::dvec2(it->centre) - centre) > kVerifyXy) continue;
+        if (found) return nullptr;
+        found = &*it;
+    }
+    return found;
+}
 
 // orig: (host) testing (RAC1_MRP_FX_VERIFY): a drawn vertex against its producer - at one of its input points projected by the
 // producer's formula (kVerifyXy px, verify_ztol), else on its input's surface (the clippers' new vertices: the screen ray through (X, Y) meets
@@ -2560,6 +2644,8 @@ void mrp_fx_draw(const MrpChainFrame& gs, int win_w, int win_h, const gs::Viewpo
     glm::dmat4 VP;
     for (int c = 0; c < 4; ++c)
         for (int r = 0; r < 4; ++r) VP[c][r] = vpm[c * 4 + r];
+    double ahead = 0;
+    const bool moving = render_view_extrap_active(nullptr, &ahead);
     const bool vu_mode = g_mrp_world_projection != 0;
     g_v7_depth = render_gs_depth(g_v7_da, g_v7_db);
     uint64_t env_xyoff = 0;
@@ -2697,10 +2783,15 @@ void mrp_fx_draw(const MrpChainFrame& gs, int win_w, int win_h, const gs::Viewpo
         key_and_flags(st, p.type == 1, k, flags);
         const double ox = static_cast<double>(field(st.xyoffset, 0, 16)) / 16.0, oy = static_cast<double>(field(st.xyoffset, 32, 16)) / 16.0;
         env_xyoff = st.xyoffset;
+        const auto* motion = moving && fn.kind == kMrpFxParticles && !vu_mode ? sprite_motion(prims, pi, V, ox, oy) : nullptr;
+        if (motion && g_extrap_check) {
+            static unsigned counts[256]{};
+            if (++counts[motion->type] == 1) std::printf("[extrap-fx] sprite type=%x\n", motion->type);
+        }
         // a vertex of the GS's (its pixel x / y, Z, S, T, Q, colour, F) as the MRP's
         auto mk = [&](float x, float y, uint32_t z, float s, float t, float q, const gs::Vertex& col) {
             const double X = static_cast<double>(x) + ox, Y = static_cast<double>(y) + oy;
-            const glm::dvec4 wp = world_of(V, X, Y, static_cast<double>(z));
+            glm::dvec4 wp = world_of(V, X, Y, static_cast<double>(z));
             if (g_env_verify) {  // (testing: the producer's own formula back from the world point, and its input)
                 const glm::dvec3 sc = screen_of(V, glm::dvec3(wp));
                 const double exy = std::max(std::fabs(sc.x - X), std::fabs(sc.y - Y)), ez = std::fabs(sc.z - static_cast<double>(z));
@@ -2711,6 +2802,7 @@ void mrp_fx_draw(const MrpChainFrame& gs, int win_w, int win_h, const gs::Viewpo
                 g_st.ver_max_z = std::max(g_st.ver_max_z, ez);
                 if (fn.kind != kMrpFxParticles) verify_vertex(fn, V, X, Y, static_cast<double>(z));
             }
+            if (motion) wp += glm::dvec4(motion->velocity * ahead, 0);
             FV v{};
             for (int l = 0; l < 4; ++l) v.wp[l] = static_cast<float>(wp[l]);
             v.vu[0] = static_cast<float>(X);

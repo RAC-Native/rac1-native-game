@@ -46,6 +46,8 @@ What changed in each release. Releases are source only: you build the game with 
 - **Two or more players with a European disc**: the weapon in one player's hand could be drawn from what the other had just loaded, and
   changing weapons could make the game close for everybody. Each player has their own, as with the American disc, when every player has
   this version.
+- **Near Batalia's torn banners** two players could be put back in step for nothing: one of them saw a banner's sparks and the other did not.
+  No longer, when every player has this version.
 - **Entering a friend's room in Shared** with a weapon in hand could make your game close at the first picture of their world, and so could
   being put back in step with the others later on. No longer.
 - **Players of different languages** no longer fall out of step when somebody speaks: each hears the lines in their own voice language, and the
@@ -69,6 +71,12 @@ What changed in each release. Releases are source only: you build the game with 
   yellow or green.
 
 ### Graphics
+- **Ratchet's skins on the European 2.00 disc** change his body and trousers too: that disc's two textures differ by a few pixels from the other
+  discs' and were left as the game's own.
+- **More than 60 pictures a second**: Options > Display > Frame Rate Cap above 60 now does something. The game still runs at 60, with the same
+  jumps, aim and saves, and the pictures in between carry its motion on: camera, characters, objects, particles, recorded cut scenes. 120, 144, 165,
+  240, 360, 480 or the monitor's own rate, 75 and 90 too, always evenly spaced. When the machine cannot keep up it shows fewer and the game
+  keeps its speed. Split screen and Game Speed stay at 60.
 - **Two skins have new names, chosen by Anya-Thoughtmane**: Toasty is now Kiln and Faded is now Solder. They look the same, and a skin you
   picked stays picked. Between this version and 0.9.x, online, a player who picked one of
   the two is seen as the original Ratchet.

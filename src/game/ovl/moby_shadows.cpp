@@ -151,6 +151,7 @@ void shadow_layer_send(uint32_t layer, uint32_t which, uint32_t n) {
 // orig: 0x00285870
 void drop_shadows_draw(uint32_t list) {
     uint32_t s2 = list, s0 = list;
+    uint32_t owner_entry = OV(0x001ac600);  // shadow_points emits one group per deferred moby
     shadow_buffer_clear();
     if (g_drop_shadow_observer.begin != nullptr) g_drop_shadow_observer.begin(kShadowClearRgba);  // (host)
     sw(lwu(CUR), 0x30000007u);
@@ -176,13 +177,14 @@ void drop_shadows_draw(uint32_t list) {
                 ++n;
                 s2 = shadow_entry_draw(s2);
                 shadow_points_clip(f, f + 0x10);
-                if (g_drop_shadow_observer.tube_points != nullptr) g_drop_shadow_observer.tube_points(lwu(OV(0x00160460)), lwu(s0 + 4));  // (host)
+                if (g_drop_shadow_observer.tube_points != nullptr) g_drop_shadow_observer.tube_points(lwu(OV(0x00160460)), lwu(s0 + 4), owner_entry);  // (host)
                 shadow_quads(0x70000000u, lwu(OV(0x00160460)), lwu(s0 + 4));
                 shadow_layer_send(2, 1, 2);
                 shadow_layer_send(1, 0, 2);
             } while (n < lw(s0));
         }
         s0 = s2;
+        owner_entry += 8;
     }
     ee_stack_free(0x30);
     sub_002a0ba8(0x4c, lw(0x0015ed80) != 0 ? 0x80080u : 0x80070u);

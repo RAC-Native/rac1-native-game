@@ -1,5 +1,6 @@
 // orig: (host) The MRP's drop shadows (see mrp_shadows.h).
 #include <game/render/mrp_shadows.h>
+#include <game/render/frame_extrap.inc>
 #include <profiler/host_profiler.h>
 
 #include <game/ovl/moby_shadows.h>
@@ -57,6 +58,13 @@ struct State {
     std::vector<float> near_pts, far_pts;
     // the faces: triangles (3 x xyz) that mark / unmark
     std::vector<float> mark, unmark;
+    struct Span {
+        uint32_t owner;
+        size_t first, end;
+        bool mark;
+    };
+    uint32_t owner = 0;
+    std::vector<Span> spans;
     // RAC1_MRP_SHADOW_CHECK=1: every face in the order the original draws it (9 floats and the alpha byte), the pass's result against a CPU run of
     // the original's integer alpha arithmetic on the same faces and depth buffer
     bool check = false;
@@ -84,8 +92,9 @@ void obs_begin(uint32_t clear_rgba) {
     ++S.frames;
 }
 
-void obs_tube_points(uint32_t count, uint32_t) {
+void obs_tube_points(uint32_t count, uint32_t, uint32_t owner_entry) {
     if (!S.on) return;
+    if (g_frame_extrap) S.owner = lwu(owner_entry);
     S.n = std::min(count, kMaxRecords);
     S.near_pts.resize(S.n * 3);
     S.far_pts.resize(S.n * 3);
@@ -136,6 +145,7 @@ void obs_layer(uint32_t layer, uint32_t word) {
         for (size_t k = 2; k < v.size(); ++k) tri(out, v[0], v[k - 1], v[k]);
     }
     count += (out.size() - before) / 9;
+    if (g_frame_extrap && out.size() > before) S.spans.push_back({S.owner,before,out.size(),a>0x80});
     if (S.check)
         for (size_t o = before; o + 9 <= out.size(); o += 9) {
             State::Face f;
@@ -867,6 +877,7 @@ void mrp_shadows_begin_frame(bool on) {
     g_ds.casters.clear();
     g_ds.prims.clear();
 #endif
+    S.spans.clear();
 }
 
 // orig: (host) see mrp_shadows.h
@@ -889,6 +900,7 @@ void mrp_shadows_snapshot() {
     D.clear_rgba = S.clear_rgba;
     D.apply_alpha = S.apply_alpha;
     D.apply_rgba = S.apply_rgba;
+    D.spans = S.spans;
     D.mark = S.mark;
     D.unmark = S.unmark;
 #if defined(__WIIU__)
@@ -972,6 +984,24 @@ bool mrp_shadows_draw(const float* view_proj) {
 #endif
     if (!X.on || !X.captured || !X.have_apply) return false;
     if (X.mark.empty() && X.unmark.empty()) return false;
+    // Translate the volume as a unit, preserving its projection direction
+    // and stencil winding. Always start from the immutable step snapshot.
+    static std::vector<float> moved_mark, moved_unmark;
+    const bool carry = g_draw_from_snapshot && render_view_extrap_active() && !X.spans.empty();
+    if (carry) {
+        moved_mark = X.mark;
+        moved_unmark = X.unmark;
+        for (const auto& span : X.spans) {
+            glm::vec3 shift;
+            if (!extrap_shadow_shift(span.owner, shift)) continue;
+            auto& dst = span.mark ? moved_mark : moved_unmark;
+            for (size_t i = span.first; i < span.end; i += 3)
+                for (int k = 0; k < 3; ++k)
+                    dst[i + k] += shift[k];
+        }
+    }
+    const auto& mark = carry ? moved_mark : X.mark;
+    const auto& unmark = carry ? moved_unmark : X.unmark;
     if (vk::is_active()) {
         if (!init_vk()) return false;
         if (vk::current_target().stencil_view == VK_NULL_HANDLE) {
@@ -1002,8 +1032,8 @@ bool mrp_shadows_draw(const float* view_proj) {
             vkCmdBindVertexBuffers(cmd, 0, 1, &alloc.buffer, &off);
             vkCmdDraw(cmd, static_cast<uint32_t>(v.size() / 3), 1, 0, 0);
         };
-        vk_faces(X.mark, g_vk_mark_pipe);
-        vk_faces(X.unmark, g_vk_unmark_pipe);
+        vk_faces(mark, g_vk_mark_pipe);
+        vk_faces(unmark, g_vk_unmark_pipe);
 
         gs::DrawState ds{};
         ds.prim = 1ull << 6;
@@ -1102,8 +1132,8 @@ bool mrp_shadows_draw(const float* view_proj) {
         glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(v.size() * sizeof(float)), v.data(), GL_STREAM_DRAW);
         glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(v.size() / 3));
     };
-    faces(X.mark, GL_INCR_WRAP);
-    faces(X.unmark, GL_DECR_WRAP);
+    faces(mark, GL_INCR_WRAP);
+    faces(unmark, GL_DECR_WRAP);
     if (S.check) check_pass(view_proj);
     // the darkening: where the counter is above its start (the frame's alpha has bit 7), the blend the original sets
     glDisable(GL_DEPTH_TEST);

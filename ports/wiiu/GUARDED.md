@@ -24,7 +24,7 @@ Some blocks also name `RAC1_HAS_NATIVE_WORLD`: the hooks of the engine's world r
 `-DRAC1_NATIVE_WORLD_PC=ON`, a test of the same renderer on Vulkan; without it a PC build of this branch compiles `dev`'s text in every shared file.
 
 Not every change is a block. Where the console has a whole form of its own, the file is in `over/` (the game's files, by their paths under `src/`: the
-collision routines, the joints and `vecmath`, by paired singles) or in `over_engine/` (the engine's: the movies, the files, the world renderer and its GX2
+collision routines, the joints and `vecmath`, by paired singles; the poses of the pictures above 60, a PC's, as nothing) or in `over_engine/` (the engine's: the movies, the files, the world renderer and its GX2
 device): the build takes it in place of the shared one, and stops if the shared one is no longer there. When `dev` changes one of those files, its change has
 to be brought over by hand. The headers of `over_engine/rac/math/` are found before the engine's own, which they include under another name: what `dev` adds
 there comes in by itself, and `mathtest/` compares on the console the routines that have a form of their own.
@@ -33,13 +33,13 @@ there comes in by itself, and `mathtest/` compares on the console the routines t
 
 | File | Blocks |
 | --- | ---: |
-| `src/game/net/players.cpp` | 153 |
+| `src/game/net/players.cpp` | 171 |
 | `src/game/render/mrp_world_renderer.cpp` | 143 |
 | `src/host/orig_main.cpp` | 133 |
 | `src/game/render/mrp_moby_renderer.cpp` | 130 |
 | `src/game/render/mrp_chain.cpp` | 63 |
 | `src/game/render/mrp_2d.cpp` | 51 |
-| `src/game/ovl/ovl_24_25.cpp` | 48 |
+| `src/game/ovl/ovl_24_25.cpp` | 50 |
 | `src/game/render/mrp_scene.cpp` | 42 |
 | `src/game/ovl/overlay_entry.cpp` | 41 |
 | `src/game/render/mrp_fx.cpp` | 36 |
@@ -101,6 +101,7 @@ there comes in by itself, and `mathtest/` compares on the console the routines t
 | `src/game/enhance/voice_language.cpp` | 5 |
 | `src/game/lib/libgraph.cpp` | 5 |
 | `src/game/net/mp_game_chat.cpp` | 5 |
+| `src/game/ovl/blaster.cpp` | 5 |
 | `src/game/ovl/moby_draw_fast.inc` | 5 |
 | `src/game/ovl/moby_update.cpp` | 5 |
 | `src/game/ovl/oltanis_popup_turret.cpp` | 5 |
@@ -269,7 +270,6 @@ there comes in by itself, and `mathtest/` compares on the console the routines t
 | `src/game/ovl/batalia_gunship.cpp` | 1 |
 | `src/game/ovl/blarg_barrier.cpp` | 1 |
 | `src/game/ovl/blarg_scientist.cpp` | 1 |
-| `src/game/ovl/blaster.cpp` | 1 |
 | `src/game/ovl/bomb.cpp` | 1 |
 | `src/game/ovl/dev_271450.cpp` | 1 |
 | `src/game/ovl/devastator.cpp` | 1 |

@@ -7657,11 +7657,27 @@ uint32_t parts_groups() {
 
 void players_log_parts(const char* why, unsigned long long frame) {
     const Parts p = sim_parts(parts_groups());
+#if defined(__WIIU__)
+    // (the console's log is packets of at most 1024 bytes, and some are lost: lines that each fit one, all with the frame they are of. One line put
+    // together from two frames' packets read as a difference that was not there)
+    for (size_t i = 0; i < p.names.size();) {
+        std::string line;
+        for (; i < p.names.size() && line.size() < 760; ++i) {
+            char part[96];
+            std::snprintf(part, sizeof part, " %s=%016llx", p.names[i].c_str(), static_cast<unsigned long long>(p.hash[i]));
+            line += part;
+        }
+        std::fprintf(stderr, "[multihero] parts (%s, frame %llu; mobys %06x..%06x spawned %06x pvars %06x, particles %06x high %d, mode %d, level %d):%s\n", why, frame,
+                     lwu(OV(0x0015ffd8)), lwu(OV(0x0015ffe0)), lwu(OV(0x0015ffdc)), lwu(OV(0x0015ffe8)), lwu(OV(0x0016016c)), lw(OV(0x00160174)),
+                     lw(OV(0x0015f5c4)), lw(0x0015ed84), line.c_str());
+    }
+#else
     std::fprintf(stderr, "[multihero] parts (%s, frame %llu; mobys %06x..%06x spawned %06x pvars %06x, particles %06x high %d, mode %d, level %d):",
                  why, frame, lwu(OV(0x0015ffd8)), lwu(OV(0x0015ffe0)), lwu(OV(0x0015ffdc)), lwu(OV(0x0015ffe8)),
                  lwu(OV(0x0016016c)), lw(OV(0x00160174)), lw(OV(0x0015f5c4)), lw(0x0015ed84));
     for (size_t i = 0; i < p.names.size(); ++i) std::fprintf(stderr, " %s=%016llx", p.names[i].c_str(), static_cast<unsigned long long>(p.hash[i]));
     std::fprintf(stderr, "\n");
+#endif
 }
 
 namespace {
