@@ -26,6 +26,10 @@ What changed in each release. Releases are source only: you build the game with 
 - **Share your screen**: from there a player can show their game to the others, up to 1280x720 at 30 or 60 pictures a second. Who shares
   chooses how good at most, and so does who watches, for everybody or for one player. Off until you turn it on, in every mode, across
   planets and discs. Players of 0.9.x still join, without it.
+- **Joining while the host's level starts over** (the host lost all health, for example) no longer removes you with "every player must start on
+  the host's planet": the game joins again by itself. The host needs this version; the one who joins can have 0.9.2.
+- **Options in your own language**: a guest whose text language is not the host's saw our option pages (Graphics, Controls, Mods, Skins
+  and the others) in the host's. They are in the player's own now, as the game's own texts already were.
 - **Joining a player on a mod's level** takes you to that level: before, you landed on the original planet it is built on and never met.
   On a mod's level every player needs this version.
 - **Flying to a mod's level from the ship** works in an online game too (Daino's Arena): the map closed and nothing happened. In Co-op the
@@ -37,6 +41,13 @@ What changed in each release. Releases are source only: you build the game with 
 - **Joining a player in Daino's Arena** no longer fails over and over when one of you had never played there before, or had broken
   crates there that the other had not.
 - **Opening your own pause menu in Daino's Arena** online no longer makes the game stop for a moment to put the players back in step.
+- **A player who falls with the Bomb Glove, the Mine Glove or the Glove of Doom in hand** could make the game close for everybody a
+  moment after coming back. No longer, when every player has this version: with a player of 0.9.x in the game it still can.
+- **Two or more players with a European disc**: the weapon in one player's hand could be drawn from what the other had just loaded, and
+  changing weapons could make the game close for everybody. Each player has their own, as with the American disc, when every player has
+  this version.
+- **Entering a friend's room in Shared** with a weapon in hand could make your game close at the first picture of their world, and so could
+  being put back in step with the others later on. No longer.
 - **Players of different languages** no longer fall out of step when somebody speaks: each hears the lines in their own voice language, and the
   scene goes by the host's.
 - **Online the game never stops, in Co-op and in Shared**: not for the pause menu, the map, the Vendor or Quick Select, and not when you
@@ -52,10 +63,18 @@ What changed in each release. Releases are source only: you build the game with 
   no longer sends its own copy of the level's textures, which each machine reads from its disc.
 - **Who arrives on a planet where someone already is starts at the planet's own starting point, with full health**: before, it took the
   other player's place and health. With a player of 0.9.x in the game, the arrival is as in 0.9.x.
+- **Two or more players ask less of the processor**: what belongs to each player changes hands only when something reads it. On Kerwan
+  0.4 ms less a picture with two players, 0.9 with four. It counts on slow machines; nothing looks or plays differently.
+- **The buttons in the online pages are whole and in their own colours**: the right third of each picture was cut off, and it took the text's
+  yellow or green.
 
 ### Graphics
+- **Two skins have new names, chosen by Anya-Thoughtmane**: Toasty is now Kiln and Faded is now Solder. They look the same, and a skin you
+  picked stays picked. Between this version and 0.9.x, online, a player who picked one of
+  the two is seen as the original Ratchet.
 - **Less delay between the pad and the screen with V-Sync on**, above all on a 60 Hz display: the game waits for the display before it reads
   the pad, and keeps one picture waiting to be shown (`RAC1_FRAME_QUEUE=0`: as before).
+- **The Trespasser's message shows the left stick again**: the new sharp letters had the two sticks' pictures the wrong way round.
 - **After a crash the game asks how to start.** Before, a crash with Vulkan or DirectX 12 sent every later start to OpenGL without a
   word, until you chose the renderer again. Now your renderer stays, and the next start asks: normally, or in safe mode (OpenGL, 4:3,
   low resolution, no added effect) for that time only, with your settings left as they are. Closing the game with Alt+F4 is not a crash.
@@ -110,6 +129,9 @@ What changed in each release. Releases are source only: you build the game with 
   an MSYS2 shell or Git Bash.
 - Windows: **double-clicking `build\rac1-native.exe`** starts the game: before, a window flashed and closed, as the game looked for its
   files in the wrong folder. When the game cannot start, a message says why.
+- **Updates > Check Now says why it failed**, there and in the log, instead of "Offline" for everything: no network, GitHub's limit of
+  requests, a version GitHub does not know, a refused certificate, or no Python (#325). A build whose commit GitHub does not know is
+  compared by its version, and the check downloads far less.
 - Linux: the game's folder can be on an exFAT or FAT32 drive.
 - A mod whose `mod.json` had a mistake is on again once it is corrected.
 

@@ -36,6 +36,7 @@
 #include <game/render/frame_extrap.inc>
 #include <game/render/texture_mods.h>
 #include <game/render/skins.h>
+#include <game/render/clank_eyes.h>
 #include <game/render/fur.h>
 #include <runtime/level/host_layout.h>
 #include <runtime/gs/gs_draw.h>
@@ -1334,6 +1335,9 @@ void upload_buckets(Level& L, size_t first) {
     std::vector<uint32_t> px;
     // the mods' replacements (texture_mods.h), by the texture's level 0 as uploaded below; a replaced texture goes in the
     // bucket of the replacement's size
+    rac::packs::Batch pack_budget("models", L.id, 128u << 20, 40);
+    if (pack_budget)
+        for (size_t i = first; i < L.textures.size(); ++i) pack_budget.add(L.textures[i]);
 #if defined(__WIIU__)
     auto& rep = L.rep;  // (kept: bucket_texels reads them)
     rep.resize(first), rep.resize(L.textures.size());  // (those before `first`: as they were found)
@@ -1355,6 +1359,7 @@ void upload_buckets(Level& L, size_t first) {
     for (size_t i = first; i < L.textures.size(); ++i) {
         const mrp::Texture& t = L.textures[i];
         if (t.width == 0 || t.height == 0 || t.mips.empty() || t.mips[0].size() < static_cast<size_t>(t.width) * t.height) continue;
+        texture_mods::match_pack(t, rep[i], pack_budget);
         const uint32_t tw = rep[i] != nullptr ? rep[i]->w : t.width, th = rep[i] != nullptr ? rep[i]->h : t.height;
         auto [it, fresh] = by_size.insert({{tw, th}, static_cast<int>(L.buckets.size())});
         if (fresh) {
@@ -3939,6 +3944,7 @@ void build_frame() {
 #if defined(__WIIU__)
         // (a hero or a Clank wearing a skin: build_take's)
         const int skin_slot = g_take.skin[mi];
+        const bool clank = skins::clank_class(m.class_id);
 #else
         // A Clank captured without an owner (e.g. on a pad) keeps the original.
         const bool clank = skins::clank_class(m.class_id);
@@ -4037,6 +4043,16 @@ void build_frame() {
         float sub[4] = {static_cast<float>(lbu(m.moby + 0x90)), static_cast<float>(lbu(m.moby + 0x91)), static_cast<float>(lbu(m.moby + 0x92)),
                         static_cast<float>(f.records[m.record_first + 0xbc])};
 #endif
+        bool use_sub = (m.flags & 0x10) != 0;
+        // The pause preview has the same eye packet but no pulse or tint flag.
+        const bool preview = m.rt && m.class_id == 601 && !use_sub;
+        if (clank && skin_slot >= 0 && (use_sub || preview)) {
+            if (const auto eyes = skins::eye_colour(skin_slot)) {
+                const auto rgb = skins::clank_eyes(*eyes, sub[0], sub[1], sub[2], preview);
+                std::copy(rgb.begin(), rgb.end(), sub);
+                use_sub = true;
+            }
+        }
         const uint32_t nparts = std::min(m.part_count, m.packet_count);
         static const uint32_t trace_moby = std::getenv("RAC1_MRP_TRACE_MOBY") != nullptr ? static_cast<uint32_t>(std::strtoul(std::getenv("RAC1_MRP_TRACE_MOBY"), nullptr, 0)) : 0;  // (testing)
         if (trace_moby == 1 && m.part_count > 0 && f.parts[m.part_first].has_gs_state) {  // (testing: every moby's own GS registers)
@@ -4157,7 +4173,7 @@ void build_frame() {
 #endif
 #if defined(__WIIU__)
             if (lean) {
-                const bool tint = (m.flags & 0x10) != 0 && pg.tint_part;
+                const bool tint = use_sub && pg.tint_part;
                 static_assert(sizeof(part.model_to_view) == sizeof(PartGpu::rows));
                 // (RAC1_WIIU_MOBY_CTX: a packet with the rows, the colour and the program of the one before it in its moby is of its part - one
                 // context, and the draws of both can be one)
@@ -4248,7 +4264,7 @@ void build_frame() {
             }
             std::memcpy(P.clip, pre.clip, sizeof P.clip);
             std::memcpy(P.light, pre.light, sizeof P.light);
-            const bool tint = (m.flags & 0x10) != 0 && pg.tint_part;
+            const bool tint = use_sub && pg.tint_part;
             std::memcpy(P.sub, sub, sizeof sub);
             P.info[0] = static_cast<int32_t>(m.joint_first);
             P.info[1] = static_cast<int32_t>(m.joint_count);

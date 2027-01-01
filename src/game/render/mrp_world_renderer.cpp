@@ -214,6 +214,7 @@ struct Tpl {
 
 struct Level {
     int id = -1;
+    size_t sky_pack_remaining = SIZE_MAX;
     bool loaded = false, tried = false;
     std::unique_ptr<World> world;
     std::unique_ptr<WorldIndex> idx;
@@ -591,11 +592,13 @@ void load_textures(Level& L, Prefetched* pf = nullptr) {
     std::map<std::pair<uint32_t, uint32_t>, int> by_size;
     // the mods' replacements (texture_mods.h), by the texture's level 0 as uploaded below; a replaced texture goes in the
     // bucket of the replacement's size
+    rac::packs::Batch pack_budget("world", L.id, 160u << 20, 50);  // (none on the console: over_engine/rac/texture_packs)
     auto& rep = L.rep;  // (kept: bucket_texels reads them)
 #else
     std::map<std::pair<uint32_t, uint32_t>, int> by_size;
     // the mods' replacements (texture_mods.h), by the texture's level 0 as uploaded below; a replaced texture goes in the
     // bucket of the replacement's size
+    rac::packs::Batch pack_budget("world", L.id, 160u << 20, 50);
     std::vector<std::shared_ptr<const texture_mods::Image>> rep[3];
 #endif
     for (int k = 0; k < 3; ++k) {
@@ -616,6 +619,10 @@ void load_textures(Level& L, Prefetched* pf = nullptr) {
                 }
             if (L.tex[1].size() > 1024) std::fprintf(stderr, "[mrpw] level %d: %zu tie textures with the session's: past 1024 they are not found\n", L.id, L.tex[1].size());
         }
+        if (pack_budget)
+            for (const auto& t : L.tex[k]) pack_budget.add(t);
+    }
+    for (int k = 0; k < 3; ++k) {
         L.ref[k].assign(L.tex[k].size(), TexRef{});
         rep[k].assign(L.tex[k].size(), nullptr);
         for (size_t i = 0; i < L.tex[k].size(); ++i) {
@@ -630,6 +637,7 @@ void load_textures(Level& L, Prefetched* pf = nullptr) {
 #endif
                 rep[k][i] = texture_mods::find(t.width, t.height, px.data(), names[k]);
             }
+            texture_mods::match_pack(t, rep[k][i], pack_budget);
             const texture_mods::Image* r = rep[k][i].get();
             const uint32_t tw = r != nullptr ? r->w : t.width, th = r != nullptr ? r->h : t.height;
             auto [it, fresh] = by_size.insert({{tw, th}, static_cast<int>(L.buckets.size())});
@@ -2389,19 +2397,25 @@ const TexRef* sky_texture(Level& L, const SceneFrame& S, uint64_t tex0) {
     }
     std::vector<std::vector<uint32_t>> lv;
     uint32_t bw = w, bh = h;
-    if (texture_mods::on()) {  // (a mod's replacement, texture_mods.h: its level 0)
 #if defined(__WIIU__)
-        texture_mods::memory_order(px);
+    const bool mods = texture_mods::on();
+    if (mods) texture_mods::memory_order(px);
 #endif
-        if (const auto rep = texture_mods::find(w, h, px.data(), "sky")) {
-            px = rep->mips[0];
-            bw = rep->w;
-            bh = rep->h;
-        }
-#if defined(__WIIU__)
-        texture_mods::memory_order(px);
-#endif
+    auto rep = texture_mods::find(w, h, px.data(), "sky");
+    if (rac::packs::enabled() && (!rep || rep->generated) && psm == 0x13 && csm == 0 && ee_ram_ptr_read(pal + 1023)) {
+        std::array<uint32_t, 256> palette;
+        std::memcpy(palette.data(), clut, 1024);
+        rac::packs::Bytes rows(pix, pix + bytes);
+        if (auto pack = rac::packs::sky(w, h, palette, rows, L.sky_pack_remaining)) rep = std::move(pack);
     }
+    if (rep) {
+        px = rep->mips[0];
+        bw = rep->w;
+        bh = rep->h;
+    }
+#if defined(__WIIU__)
+    if (mods) texture_mods::memory_order(px);
+#endif
     lv.push_back(std::move(px));
     r.bucket = add_bucket(L, bw, bh, std::move(lv));
     r.layer = 0;

@@ -4,7 +4,11 @@
 #include <game/ovl/hit_hook.h>
 #include <game/ovl/player_parts.h>
 #include <bit>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <span>
+#include <vector>
 #include <game/bridge/guard.h>
 
 namespace rac1 {
@@ -65,6 +69,61 @@ struct CollisionLayout : collision::Rac1 {
     template <class Place, class Transform>
     static const math::vu::L3* segment_vertices(uint32_t m, uint32_t base, uint32_t bytes, const Place& pl, Transform transform);
 };
+// (used by every query that reads a moby's mesh: its definition where they all see it, GCC 13 asks for it)
+namespace mesh_cache_detail {
+// (host) RAC1_PERF_COLL_MESH (default off: about 2 us saved a use, a few uses a frame on the PC; 1 on, 2 on and the reuse printed
+// every 5000 uses): a moby's collision mesh turned into the world by segment_collide_v (each vertex: the rows scaled, three VU0
+// multiply-adds) is a function of the rows', the scale's bits and the vertex words alone: the result kept per moby with those bits
+// and a copy of the words, and used again while all of them are the same (most mobys do not move; floor probes and sound lines
+// test the same ones every frame) - the same values. The outcodes, which depend on the segment, are still made per call.
+struct MeshCacheEntry {
+    uint32_t m = 0, vbase = 0, nb = 0;
+    uint32_t key[10] = {};
+    std::vector<uint32_t> raw;
+    std::vector<math::vu::L3> w;
+};
+struct MeshCache {
+    static constexpr uint32_t kN = 128;
+    MeshCacheEntry e[kN];
+};
+inline int mesh_cache_mode() {
+    static const int on = std::getenv("RAC1_PERF_COLL_MESH") != nullptr ? std::atoi(std::getenv("RAC1_PERF_COLL_MESH")) : 0;
+    return on;
+}
+inline MeshCache& mesh_cache() {
+    static thread_local MeshCache c{};
+    return c;
+}
+}  // namespace mesh_cache_detail
+
+template <class Place, class Transform>
+const math::vu::L3* CollisionLayout::segment_vertices(uint32_t m, uint32_t vbase, uint32_t vbytes, const Place& pl, Transform transform) {
+    using namespace mesh_cache_detail;
+    const uint32_t nb = (vbytes + 0xf) & ~0xfu;   // the bytes the loop below reads (vbytes as a count > 0)
+    if (mesh_cache_mode() != 0 && static_cast<int32_t>(vbytes) > 0 && nb <= 0x1000 && (vbase & 3) == 0) {
+        const uint32_t key[10] = {std::bit_cast<uint32_t>(pl.r0.x), std::bit_cast<uint32_t>(pl.r0.y), std::bit_cast<uint32_t>(pl.r0.z), std::bit_cast<uint32_t>(pl.r1.x), std::bit_cast<uint32_t>(pl.r1.y), std::bit_cast<uint32_t>(pl.r1.z),
+                                  std::bit_cast<uint32_t>(pl.r2.x), std::bit_cast<uint32_t>(pl.r2.y), std::bit_cast<uint32_t>(pl.r2.z), std::bit_cast<uint32_t>(pl.scale)};
+        const void* rp = ee_ram_ptr_read(vbase);
+        MeshCacheEntry& e = mesh_cache().e[(m >> 8) & (MeshCache::kN - 1)];
+        static const bool stats = mesh_cache_mode() == 2;
+        static thread_local uint32_t n_call = 0, n_miss = 0;
+        if (stats && ++n_call % 5000 == 0) std::fprintf(stderr, "[meshcache] %u uses, %u made\n", n_call, n_miss);
+        if (!(e.m == m && e.vbase == vbase && e.nb == nb && std::memcmp(e.key, key, sizeof key) == 0 &&
+              std::memcmp(e.raw.data(), rp, nb) == 0)) {
+            ++n_miss;
+            e.m = m;
+            e.vbase = vbase;
+            e.nb = nb;
+            std::memcpy(e.key, key, sizeof key);
+            e.raw.resize(nb / 4);
+            std::memcpy(e.raw.data(), rp, nb);
+            e.w.resize(nb / 8);
+            for (uint32_t i = 0; i < nb / 8; ++i) e.w[i] = transform(i);
+        }
+        return e.w.data();
+    }
+    return nullptr;
+}
 static_assert(CollisionLayout::kStamp == 0x9c && CollisionLayout::kPoseKey == 0xa8);
 static_assert(kHitMoby == uint32_t(collision::kHitMoby) && kHitFlags == uint32_t(collision::kHitFlags) &&
               kHitPoint == uint32_t(collision::kHitPoint) && kHitPushed == uint32_t(collision::kHitPushed) &&

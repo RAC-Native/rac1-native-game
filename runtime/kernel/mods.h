@@ -41,6 +41,7 @@ struct ModInfo {
     int priority = 0;               // the manifest's; higher wins a conflict
     bool enabled = true;            // the player's choice (applies at the next start)
     bool active = false;            // on in this run (its files used)
+    std::filesystem::path texture_pack;  // data only, excluded from native mounts
     size_t disc_files = 0;          // the files under disc/
     size_t textures = 0;            // the PNGs under textures/
     bool borrows = false;           // its manifest asks for something of another game's disc (mods_borrow.h)

@@ -278,7 +278,7 @@ rows. Highlight a character to preview it and press left or right to change look
 |---|---|
 | Automatic (Ratchet only) | The original in single player. Multiplayer offers the original to player 1 and assigns distinct skins while enough are available. |
 | Original | The game's own look. Clank starts here for every player and never gets a random skin. |
-| Pseudo-Rivet, Toasty, Faded | Ratchet skins by Anya-Thoughtmane |
+| Pseudo-Rivet, Kiln, Solder | Ratchet skins by Anya-Thoughtmane |
 | Installed skins | Enabled mods can add skins for either character. Each row lists only that character's skins. |
 
 The modern renderer draws skins with either graphics preset. Choosing a skin
@@ -497,16 +497,19 @@ commits there are on the `dev` branch), the release notes in short, and three ch
 
 Details:
 
-- **What is sent:** one anonymous HTTPS request to the GitHub API (`api.github.com`), for this
+- **What is sent:** an anonymous HTTPS request to the GitHub API (`api.github.com`), for this
   repository only: `GET /repos/RAC-Native/rac1-native-game/releases/latest` (Stable), or the
-  comparison of the installed build with the `dev` branch (Development). Nothing else: no identifier, no
+  comparison of the installed build with the `dev` branch (Development; one more asks for that branch's newest
+  commit, and one for the version's tag when GitHub does not know the installed commit). Nothing else: no identifier, no
   telemetry, nothing about the player or the machine (GitHub sees the request's IP address, as for any
   web request). The answer is kept for 6 hours in `update_check.txt` (in the settings' folder below):
   an automatic check within them asks nothing (**Check Now** always asks GitHub).
 - **When:** once when opening the main menu on the title screen, in the background (`tools/update_check.py`,
   Python's standard library, run by `src/host/update_check.cpp`), when the channel is switched in **Updates**,
-  and on demand with **Updates > Check Now**: start-up never waits for it. No network, an error or GitHub's
-  rate limit: nothing is shown. Never in a headless run. The panel is shown at the main menu only, never
+  and on demand with **Updates > Check Now**: start-up never waits for it. When it fails, no panel is
+  shown: **Check Now** says "Offline" or "Failed" with the reason under it (no network, GitHub's limit of 60 anonymous
+  requests an hour, a version GitHub does not know, a refused certificate, Python missing), and the log's
+  `[update]` lines give it in full. Never in a headless run. The panel is shown at the main menu only, never
   during play.
 - **Turning it off:** Main menu > Updates > Update Check = Off (in `advanced_options.txt`:
   `update_check_off 1`).

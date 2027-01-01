@@ -7,9 +7,7 @@
 #include <game/collision/collision.h>
 #include <game/enhance/advanced.h>
 #include <game/enhance/fixes102.h>
-#if defined(__WIIU__)
 #include <game/enhance/held_thing.h>
-#endif
 #include <game/math/vecmath.h>
 #include <game/ovl/ovl_reloc.h>
 #include <game/ovl/ovl.h>
@@ -224,9 +222,7 @@ void doom_glove_update(uint32_t m) {
     moby_chain_world_one(m, 0, sp + 0x30);
     mat4_transform(V(sp + 0x20), V(sp + 0x10), M(sp + 0x30));
     vec3_add(V(pv + 0x40), V(sp), V(sp + 0x20));
-#if defined(__WIIU__)
     if (lwu(pv + 0x50) != 0 && held_thing_lost(m, lwu(pv + 0x50), 0xe6, 0x30)) sw(pv + 0x50, 0);  // (enhancement: held_thing.h)
-#endif
     if (lwu(pv + 0x50) != 0) {
         sw(lwu(pv + 0x50) + 0x98, 1);
         const uint32_t b = lwu(pv + 0x50);

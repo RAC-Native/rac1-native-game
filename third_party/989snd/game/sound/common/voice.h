@@ -32,8 +32,10 @@ class Voice {
   // same samples, and the voice left as Run leaves it (but for LastSample, the 5.1 / 7.1 placement's); false as RunState's
   static constexpr int kRunMax = 200;
   bool RunBlock(int n, s32* a, s32* b);
-#endif
+#else
 
+  bool RunState(int samples);
+#endif
   void KeyOn();
 
   void KeyOff();
@@ -156,7 +158,7 @@ class Voice {
   s16 mPan{0};
   s16 mLastSample{0};
 
-  void DecodeSamples();
+  void DecodeSamples(bool silent = false);
 #if defined(__WIIU__)
   // rac1: the groups of four samples that `n` samples of Run decode, after the `held` ones, into `o` (null: the positions and the
   // flags alone; `quiet`: a stopped voice's, silence). How many samples: `n`, or up to the one at which the voice's end is decoded

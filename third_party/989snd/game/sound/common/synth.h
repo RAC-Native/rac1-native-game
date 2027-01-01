@@ -28,6 +28,7 @@ class Synth {
     mVolume.Snap();
   }
 
+  void TickState(int samples);
   // rac1: `multi` (host): also the voices placed on `channels` speakers (6: 5.1, 8: 7.1, the WAVE order FL FR FC LFE
   // then 5.1's SL SR / 7.1's BL BR SL SR), one frame of s16; the stereo result unchanged
   s16Output Tick(s16* multi = nullptr, int channels = 2, float* hp = nullptr, float* hpMulti = nullptr);
@@ -36,11 +37,6 @@ class Synth {
   // limits the sum at its end). Only these outputs differ: every voice's state, the s16 mix and what the driver answers
   // are the same with or without them.
 #if defined(__WIIU__)
-  // rac1 (host): `samples` Ticks' state alone, no output (RAC1_IOP_STATE_ONLY: the game's IOP while the host's mirror
-  // plays the sound): the voices' positions, flags and envelopes, each dead voice dropped at the sample Tick drops it
-  // (the handlers see a voice end by its weak_ptr expiring). Nothing may start a voice in between: Player::TickState
-  // calls it between the handlers' ticks.
-  void TickState(int samples);
   // rac1 (host): `samples` (at most Voice::kRunMax) Ticks of the stereo mix alone, voice by voice: the same output and the same state.
   // Between the handlers' ticks, as TickState
   void TickBlock(s16Output* out, int samples);

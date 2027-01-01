@@ -85,6 +85,7 @@ struct WorldRenderer::Impl {
     const gpu::Image* cascades = nullptr;
     std::vector<PointLight> points;
     std::vector<Glow> glows;
+    std::vector<std::uint32_t> range_glows;
     FrameData memory;  // (the views' point lights, the glows)
     float cutout = 0;
     Stats stats;
@@ -248,7 +249,9 @@ void WorldRenderer::begin_frame(int slot, std::span<const Relit> relit, const Wi
     s.stale_places.clear();
 }
 
-void WorldRenderer::set_light(const SunLight& sun, gpu::ShaderId lit, const gpu::Image* cascades, std::span<const PointLight> points, std::span<const Glow> glows) {
+void WorldRenderer::set_light(const SunLight& sun, gpu::ShaderId lit, const gpu::Image* cascades, std::span<const PointLight> points, std::span<const Glow> glows,
+                              std::span<const std::uint32_t> range_glows) {
+    p_->range_glows.assign(range_glows.begin(), range_glows.end());
     p_->glows.assign(glows.begin(), glows.end());
     p_->sun = sun, p_->lit = lit, p_->cascades = cascades;
     p_->points.clear();
@@ -387,9 +390,9 @@ bool WorldRenderer::draw(const View& view, const DrawList& list, const std::func
     LightData light = light_data(r.sun, view);
     std::uint32_t glows = 0;
     if (lit) bind_points(b, light, r.memory, r.points, view), glows = bind_glows(b, r.memory, r.glows), bind_light(b, light, r.cascades);
-    const auto glow_of = [&](const Texture& t) {  // (pushed with a draw's texture)
+    const auto glow_of = [&](const Texture& t, std::uint32_t range) {  // (pushed with a draw's texture)
         if (glows == 0) return;
-        const float g[2] = {static_cast<float>(t.first_glow), static_cast<float>(glows)};
+        const float g[2] = {static_cast<float>(range < r.range_glows.size() ? r.range_glows[range] : t.first_glow), static_cast<float>(glows)};
         std::memcpy(b.push + offsetof(ViewPush, glow), g, sizeof g);
     };
 
@@ -475,7 +478,7 @@ bool WorldRenderer::draw(const View& view, const DrawList& list, const std::func
         const Texture& t = r.textures[a.texture];
         b.texture = t.image;
         b.sampler = t.sampler;
-        glow_of(t);
+        glow_of(t, range);
         submit(k, b, near_vs, from, at, still ? 0 : a.vertex_base, first, count, terrain, still);
     };
     // what mirrors, over what of it covers (the same depth: only what is seen)

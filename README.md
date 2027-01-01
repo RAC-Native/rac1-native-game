@@ -40,21 +40,14 @@ changing how the game behaves.
 
 ## How it works
 
-1. **Setup, from your disc.** `./setup.sh` (`setup.cmd` on Windows) reads your own ISO. It extracts
-   the assets (levels, textures, models, sounds) and, with the generators in `tools/codegen/`,
-   translates the drawing code that is still generated into C++, instruction by instruction: 22 files
-   from 7 units, the 20 MIPS functions of the skinning, the drop shadows and the world's culling and
-   lighting, and the 10 vector-unit (VU) microprograms. Nothing from the disc is in this repository;
-   the generated code stays in `assets/generated/`.
-2. **The rest is ported by hand.** The engine's systems, the hero, the cameras, the menus, the levels'
-   own code (the mobys' updates) and the code around the generated parts are C++ written in this
-   repository, function by function. Each function carries the address of the original it replaces
-   (`// orig: 0x...`). The hand-written headers declare the generated functions too, so both halves
-   call each other directly.
-3. **Built together, run natively.** CMake compiles the hand-written and the generated code into one
-   program. While you play nothing is emulated or interpreted: the disc's files, which the setup
-   extracts from your image, are only read for data (a level, streamed music and voices), and the PS2's hardware (DMA, GS, sound processor, memory card,
-   pads) is replaced by host code in `runtime/`.
+1. **Setup from your disc.** `./setup.sh` (`setup.cmd` on Windows) extracts levels, models,
+   textures and sounds from your ISO. It reads the game's tables and drawing parameters from
+   your files and uses the region maps to locate them on PAL releases.
+2. **Native game logic.** The hero, cameras, menus and objects run in C++. The native lighting,
+   skinning, shadow and drawing routines use the shared engine's vector math. The
+   [disc build census](docs/disc-build-census.md) records the last translations and their replacements.
+3. **Runtime.** CMake builds the game from source. The runtime supplies memory, DMA,
+   sound, controller input and memory cards. During play the game reads the installed assets.
 4. **A renderer of its own.** The game is not drawn by emulating the PS2's graphics chip. The game's
    code still produces its draw commands, and the renderer (Vulkan or OpenGL; Metal on macOS) interprets
    them natively: its objects, world, effects, water and lava, and the 2D (HUD, menus, text), with the
@@ -65,7 +58,7 @@ changing how the game behaves.
    each port and compares the results bit for bit; the reference images and per-frame RAM hashes
    catch any change in behaviour.
 
-The details are in [Architecture](docs/architecture.md) (the generated code, the region layer for
+The details are in [Architecture](docs/architecture.md) (VU1 drawing and the region layer for
 the PAL disc), [Rendering](docs/rendering.md), [The oracle](docs/oracle.md) and the
 [Port inventory](docs/port-inventory.md), with every function listed in the
 [Port catalog](docs/catalog/README.md).
@@ -164,8 +157,7 @@ follows from that.
 - To play, you need **your own copy** of the game, as an ISO image you made yourself: the North
   American PS2 disc `SCUS-97199`, or the European PAL disc `SCES-50916` (version 1.00 or the Platinum's
   2.00). Any of them alone is enough.
-  The setup extracts and converts everything from it on your machine, including the part of the port
-  that is a mechanical translation of the game's own code.
+  Setup extracts and converts the game data from your disc. The program itself builds from source.
 - One kind of file about the game is committed: the region tables, `data/regions/SCES-50916.txt` (and
   `SCES-50916-2.00.txt` for the Platinum). Each lists where a PAL build put the code and data of the North American build the port is written
   against. The rule (Daino's decision): addresses, and the shifts between two builds' addresses, may
@@ -199,8 +191,8 @@ cd rac1-native-game
 ./setup.sh --iso /path/to/your/ratchet.iso
 ```
 
-The setup checks your system (and tells you what to install), checks your disc, generates part of the
-game's code from it, builds the game and generates the game's data. Run it again after a `git pull`: it redoes only what changed. Then play from the repository's root:
+The setup checks your system (and tells you what to install), checks your disc, builds the game
+and prepares the installed data. Run it again after a `git pull`: it redoes only what changed. Then play from the repository's root:
 
 ```bash
 ./build/rac1-native

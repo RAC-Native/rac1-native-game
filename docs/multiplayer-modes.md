@@ -1435,3 +1435,65 @@ sight, cameras), so his body is only `player_bodies()` (`players.cpp`, `SessionF
 
 It reads only the simulation's bytes, so every machine moves them alike. Off with a 0.9.x player in the session.
 Test: `tests/net/online_profiles.py --case bodies` (`RAC1_MULTIHERO_BODIES=1`).
+
+## 19. What a glove holds (2026-12-30)
+
+The Bomb Glove, the Mine Glove and the Glove of Doom name the thing in their hand in their pvars +0x50. Every frame they write
+its throw's speed (the thing's pvars +0) and its place, and they drop the word only when they find the thing retired (+0x20 0xfd
+or 0xfe). One hero's glove runs every frame and a retired moby's slot stays empty for two, so that is enough. With more heroes:
+
+- **A glove that comes back to a slot taken meanwhile.** A bomb in the hand is no hero's item, so its update runs with the nearest
+  living hero's context, and `bomb_update` retires a bomb in the hand when that hero holds no Bomb Glove: while its own is down, or
+  another stands nearer. Its slot goes to the next moby made, and a glove that did not run in those frames writes a bomb's speed
+  into that one's pvars.
+- **A copied glove.** The items of a hero placed, or put back beside a living one, are copies with their pvars (`moby_copy`): the
+  copy names the other hero's bomb. Two hands hold it, and whoever throws first throws the other's.
+
+Seen in a Co-op of 25,600 ticks on Kerwan between a Wii U and a 0.9.2 PC: four frames after player 2 came back, a puff behind a taxi
+(class 235, whose first word names its taxi) held 0x33111110 there, the x of a bomb's speed (`cos_vu` of a quarter turn, by 8.5, by a
+60th). Both machines fell at the puff's next update, in the same step. Then with two heroes in one game on Kerwan, player 2 lost again
+and again with the glove in hand (`RAC1_MULTIHERO_KILL`): the glove does not run while its player is down, and at each of nine returns,
+601 frames later, its word named a retired slot (3), a puff (5) or a thing of class 898 (1). With the fix the same nine returns leave
+every other moby alone.
+
+The fix (`held_thing_lost`, `src/game/enhance/held_thing.h`, `SessionFix::kHeldThing`): before anything is written, a thing that is not of
+the glove's class, or names another glove as its own, is let go as a retired one is, and the glove makes a new one. With one hero the
+test never finds anything. Off with a 0.9.x player in the session, where the old behaviour stays, and its fall with it.
+
+## 20. Each player's loaded item on a PAL disc (2026-12-30)
+
+The game has one item class loaded at a time, in one of two buffers of 0x18000 bytes: which one, and in which buffer, are the words
+0x16000c and 0x160010, the buffers are at *0x173e10. Each extra player has its own of all three (`kItemLoaded`, `kItemBuffers`,
+`item_class_own`), so that one player's change of weapon is not loaded over the model another player's hand is drawn from.
+
+On a PAL disc the first range was missing. `translate()` took a range as whole when its first and its last byte move alike, and the
+region table (`data/regions/SCES-50916.txt`, and 2.00's) has a run of one address there, `00160012 00160012 +0`: a constant of the code
+that the matching took for an address. The range's last byte, 0x160013, moved with that one, and the range was left out on every level
+(`[multihero] range 0x0016000c (item class: the one loaded and its buffer) not whole on this level: left out`). The Suck Cannon's cone,
+0x1e5f30, was left out on 17 of the 19: no code names its last words, so they had no translation.
+
+With one word for which buffer is in use, player 2's weapon was loaded into player 1's buffers. After two changes of player 1's weapon
+player 2's was drawn from another class's bytes, and the pose read joints that are not there. Two Ratchets with ten weapons and pads at
+random for 4,200 frames, on SCES-50916: 5 of the 19 levels fell (Kerwan, Blarg, Hoven, Gemlik, Quartu). `RAC1_MULTIHERO_ITEMS_CHECK=1`
+says it before the fall: "drawn from buffer ..., which holds class ...". On the NTSC-U disc every range is whole.
+
+The fix (`ovl_xlate_object`, `SessionFix::kRegionRanges`): a range that is not whole by its two ends is still taken when every word of it
+that the level's code names moves as its first does. A range that was whole stays as it was, so nothing changes on the NTSC-U disc. The
+contexts travel in the players' state and are in the session's hash, so it is a rule of the session, off with a 0.9.x player: when one
+joins a play that had it, the two ranges leave every player's context at the join's tick, before the state is taken
+(`players_region_ranges`).
+
+## 21. The first pictures after the host's state (2026-12-30)
+
+`guest_apply` puts the host's memory on this machine between two steps, when it enters and at every repair of a desync, and the window can
+draw again before the next step runs: once or twice on one PC, more with a network between the two. The world's notes of the last step
+were dropped there already (`mrpw::scene_begin_update`), the mobys' were not. Those pictures drew this machine's last mobys and read
+their classes in the host's memory.
+
+Most classes stand at the same address on both machines. A held item's does not: it is in one of the two item buffers, whichever this
+machine loaded last, and on the host nothing may have been unpacked into that one yet. On Blarg with the SCES-50916 disc the host's
+unused buffer held the load's leftovers. The first word of the "class" was read as 0x1e241e1e and the game stopped at "Pointer
+resolution out of bounds: 0x1e241e1e" (`class_of`, mrp_moby_renderer.cpp). 0.9.2 has it too.
+
+The mobys' notes are now dropped with the world's (`mrp_scene_begin_frame`), in `guest_apply` and where a refused state is taken back.
+It is drawing only: no rule of the session, and a machine that has it plays with one that has not.

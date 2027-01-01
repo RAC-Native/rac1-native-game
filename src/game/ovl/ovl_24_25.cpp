@@ -30,6 +30,7 @@
 #include <rac/moby/world.h>
 #include <rac/moby/flag.h>
 #include <rac/moby/lookup.h>
+#include <rac/moby/hit_record.h>
 #include <rac/moby/masked.h>
 #include <rac/moby/matrices.h>
 #include <rac/moby/lifetime.h>
@@ -123,11 +124,7 @@ void rand_sphere_point(uint32_t out, float lo, float hi) {
 
 // orig: 0x00259888 — src is passed in $a3.
 void sub_00259888_v(float f, uint32_t* dst, int32_t a, int32_t b, const Vec4& src) {
-    dst[4] = static_cast<uint32_t>(a);
-    dst[5] = static_cast<uint32_t>(b);
-    std::memcpy(&dst[7], &f, 4);
-    dst[8] = 1;
-    std::memcpy(dst, &src, 16);
+    moby::hit_rec_direction(dst, static_cast<uint32_t>(a), static_cast<uint32_t>(b), f, &src);
 }
 // orig: 0x00259888 (EE-address form)
 void sub_00259888(float f, uint32_t dst, int32_t a, int32_t b, uint32_t src) {

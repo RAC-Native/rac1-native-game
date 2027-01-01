@@ -1,5 +1,10 @@
 # Mods
 
+**[PCSX2 texture packs](pcsx2-packs.md)** can be installed directly as folders or serial ZIPs.
+Turn each one on in **Options > Mods** at the title, then restart. The setup and build instructions
+below apply to native mods.
+
+
 The game can load mods: folders of files that stand in for the disc's own, and textures that replace the game's by
 their content. A mod brings its own work only: nothing of the game is ever shipped, and the game's own files are never
 changed (turning a mod off gives the original back at the next start). This is the first step (phase 1): see

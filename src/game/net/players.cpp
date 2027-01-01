@@ -163,9 +163,7 @@ void advanced_options_forget();
 void advanced_other_hero_frame();
 void advanced_other_vibration();
 void vibration_context(int player, bool one_inventory);             // vibration.cpp
-#if defined(__WIIU__)
 uint32_t ovl_xlate_object(uint32_t a, uint32_t size);               // ovl_reloc.cpp
-#endif
 void class167_place(uint32_t m);                                   // veldin_shared_classes.cpp
 }  // namespace rac1
 namespace rac1::mp {
@@ -747,12 +745,10 @@ bool items_shared() {
 bool shared_part(uint8_t part) { return items_shared() && (part == 1 || part == 2 || part == 3 || part == 5); }
 
 // each range's address on this level: a fixed one as it is, an overlay one translated (whole, or left out)
-#if defined(__WIIU__)
 // (On another region's disc two were left out on every level or nearly, their last byte's translation another one: which item class is
 // loaded and in which buffer, 0x16000c, and the Suck Cannon's cone. All the players then used the game's one copy. They are whole, the
 // words the code names say: g_region_ranges, SessionFix::kRegionRanges)
 bool g_region_ranges = true;
-#endif
 void translate() {
     const bool identity = ovl_reloc_identity();
     for (size_t i = 0; i < kCount; ++i) {
@@ -777,11 +773,7 @@ void translate() {
             continue;
         }
         const uint32_t a = ovl_xlate_data(r.lo), b = ovl_xlate_data(r.lo + r.size - 1);
-#if defined(__WIIU__)
         g.at[i] = a != 0 && b == a + r.size - 1 ? a : g_region_ranges ? ovl_xlate_object(r.lo, r.size) : 0;
-#else
-        g.at[i] = a != 0 && b == a + r.size - 1 ? a : 0;
-#endif
         if (g.at[i] == 0) std::fprintf(stderr, "[multihero] range 0x%08x (%s) not whole on this level: left out\n", r.lo, r.what);
     }
 }
@@ -8693,7 +8685,6 @@ bool players_set_net_state(const std::vector<uint8_t>& b) {
     return true;
 }
 
-#if defined(__WIIU__)
 void players_region_ranges(bool on, bool playing) {
     if (on == g_region_ranges) return;
     g_region_ranges = on;
@@ -8710,7 +8701,6 @@ void players_region_ranges(bool on, bool playing) {
             if (p.ctx[bi].size() == kList[bi].size) copy_in(g.at[bi], p.ctx[bi], kList[bi].size);
 }
 
-#endif
 void players_net_rejoin(int number) {
     Player* p = player(number);
     if (p == nullptr) return;
