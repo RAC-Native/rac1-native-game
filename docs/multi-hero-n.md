@@ -1989,3 +1989,23 @@ frame the log gives: the hero's pose at 62160) and player 2 sent along the bridg
 the timer's end (about 510 frames after the start). The proof is in the log: `put player 1's hero in the hold ... (class 688)`, then
 `player 1's hold by moby .. released after ~510 frames`, and the `[orig] frame` lines going back from state 114 to 0 for player 1, and
 player 2's `state` not set to 0 by it. Before the fix the first line does not exist and player 1 stays at 114.
+
+## 28. The mark of a particle the drawing makes (1 January 2027)
+
+A Wii U and a PC went out of sync on Batalia, in the particles alone (67 checks of one game). The console's share was its own: it left out the
+drawing of a step made up beside another, and a part of the game's work is done in there (the port's NETWORK.md). A smaller share is every
+machine's.
+
+- **Some particles are made in the drawing.** The draw callbacks of Batalia's three banners (class 671, `bat_class671_draw_l8`: a spark of
+  kind 0x2b a step, an ember of kind 0x16 every 16) and of the Snagglebeast's beam on Umbris (class 1106, `umb_class1106_draw_a_l7`: scorch
+  marks of kind 0x3a) make them. The update queues the callback by player 1's camera, so every machine makes the same ones.
+- **The mark.** Later in the same picture `particles_draw` marks what it drew (+1, bit 0x20), from this machine's camera. The isolation puts that
+  bit back after the drawing, but only for the particles there were before it, up to the highest slot in use. A spark in a slot past that one
+  kept this machine's mark for its whole life, 135 steps.
+- Nothing in the game reads the bit: the games play alike. But the particles are in the session's hash, so a check in those two seconds
+  finds them different, and the host's state is sent for nothing.
+- **Seen on one PC**: two heroes walking on Batalia, once with player 1's view and once with player 2's, every step's parts written
+  (`RAC1_MULTIHERO_PARTS=600-5650`). 136 of the 5051 steps differed, 1244 to 1379. Two copies of the memory at step 1244 differ in two bytes:
+  slots 2002 and 2003, +1, sparks of two of the banners.
+- **Fix** (`drawn_marks_clear`, `SessionFix::kDrawnMarks`): after the drawing the bit is taken off the particles past the last there was
+  before it. The same two runs: 5051 steps of 5051 the same. A rule of the session, off with a 0.9.x player, who keeps the mark.

@@ -45,6 +45,9 @@ enum class SessionFix : uint8_t {
     kRegionRanges, // (30/12: on another region's disc, PAL, which item class is loaded and in which buffer was one for all the
                    // players, and the Suck Cannon's cone: a weapon drawn from the buffer that the other player's next weapon was
                    // loaded into made the game fall: players.cpp translate(), players_region_ranges())
+    kDrawnMarks,   // (1/1/2027: the mark "drawn last time" of a particle the drawing itself made, a banner's spark on Batalia, taken
+                   // away after it like the others': it was left on the machines whose view showed the spark, and parted the
+                   // session's hash for as long as the spark lived: players.cpp isolate_restore())
     kCount
 };
 struct SessionFixInfo {
@@ -62,6 +65,7 @@ inline constexpr SessionFixInfo kSessionFixes[] = {
     {"player-bodies", "89ff9d9b263e3795"},  // 0.9.0
     {"held-thing", "89ff9d9b263e3795"},     // 0.9.0
     {"region-ranges", "89ff9d9b263e3795"},  // 0.9.0
+    {"drawn-marks", "89ff9d9b263e3795"},    // 0.9.0
 };
 static_assert(sizeof kSessionFixes / sizeof kSessionFixes[0] == static_cast<int>(SessionFix::kCount));
 
