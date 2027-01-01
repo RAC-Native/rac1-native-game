@@ -28,6 +28,16 @@ struct Cost {
     double hi() const { return mean + 1.5 * dev; }
 };
 
+// The pictures a second the Frame Rate Cap asks for (0: the monitor's own rate), 60 when there is none to add. With V-Sync
+// never more than the monitor shows: each picture would wait for a refresh and the game's steps would come late.
+constexpr int MOST_PICTURES = 16;  // (a step: 960 a second)
+inline int picture_rate(int cap, double display_hz, bool vsync) {
+    const int shown = static_cast<int>(std::lround(display_hz));
+    int hz = cap == 0 ? shown : cap;
+    if (vsync) hz = std::min(hz, shown);
+    return std::clamp(hz, 60, 60 * MOST_PICTURES);
+}
+
 // Every step gets its own picture at the usual time. Distribute the
 // remaining pictures over 60 steps with less than one picture of error.
 // The carried slots divide their own step evenly.

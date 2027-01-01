@@ -69,6 +69,10 @@ What changed in each release. Releases are source only: you build the game with 
   yellow or green.
 
 ### Graphics
+- **More than 60 pictures a second**: Options > Display > Frame Rate Cap above 60 now does something. The game still runs at 60, with the same
+  jumps, aim and saves, and the pictures in between carry its motion on: camera, characters, objects, particles, recorded cut scenes. 120, 144, 165,
+  240, 360, 480 or the monitor's own rate. When the machine cannot keep up it shows fewer and the game keeps its speed. Split screen and
+  Game Speed stay at 60.
 - **Two skins have new names, chosen by Anya-Thoughtmane**: Toasty is now Kiln and Faded is now Solder. They look the same, and a skin you
   picked stays picked. Between this version and 0.9.x, online, a player who picked one of
   the two is seen as the original Ratchet.

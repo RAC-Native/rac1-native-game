@@ -64,7 +64,7 @@ row changes only what the host draws, never the game's state.
 | Monitor | the connected monitors by name (DP-1, HDMI-A-1, ...) | the first one |
 | Window Size | 640x480 (the original's) to 3840x2160 (16 sizes, 4:3 and 16:9 among them) | 960x720 |
 | V-Sync | Off, On | On |
-| Frame Rate Cap | 30, 60, 120, 144, 240, Unlimited | 60 |
+| Frame Rate Cap | 30, 60, 120, 144, 165, 240, 360, 480, Monitor's (the rate of the monitor the window is on, up to 960). Above 60 the game still runs 60 steps a second, and pictures between them carry its motion on: the camera, objects, characters and particles. With V-Sync never more than the monitor shows. When the machine cannot keep up there are fewer of them and the game keeps its speed. Menus, cut scenes played as movies, split screen and Game Speed other than 100 stay at 60 | 60 |
 | Render Resolution | x0.50 to x2.00 of the window's, in steps of 0.25 | x1.00 |
 | Aspect Ratio | 4:3 Original, 16:9, Fill Screen | 4:3 Original |
 | Fit to Screen | Black Bars, Stretch | Black Bars |

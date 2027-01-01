@@ -733,6 +733,38 @@ static double host_refresh_hz(GLFWwindow* w) {
     return v != nullptr && v->refreshRate > 0 ? static_cast<double>(v->refreshRate) : 60.0;
 }
 
+// orig: (none) — enhancement: the refresh of the monitor the window is on, for the pictures above 60. Wayland does not say where a window is:
+// the fastest monitor's then (one that turns out slower is found by the steps that wait, extrap_controller.h)
+static double window_refresh_hz(GLFWwindow* w) {
+    if (glfwGetWindowMonitor(w) != nullptr) return host_refresh_hz(w);
+    int n = 0;
+    GLFWmonitor** all = glfwGetMonitors(&n);
+    const bool placed = glfwGetPlatform() != GLFW_PLATFORM_WAYLAND;
+    int wx = 0, wy = 0, ww = 0, wh = 0;
+    if (placed) {
+        glfwGetWindowPos(w, &wx, &wy);
+        glfwGetWindowSize(w, &ww, &wh);
+    }
+    long best = 0;
+    double hz = 0.0;
+    for (int i = 0; i < n; ++i) {
+        const GLFWvidmode* v = glfwGetVideoMode(all[i]);
+        if (v == nullptr || v->refreshRate <= 0) continue;
+        if (!placed) {
+            hz = std::max(hz, static_cast<double>(v->refreshRate));
+            continue;
+        }
+        int mx = 0, my = 0;
+        glfwGetMonitorPos(all[i], &mx, &my);
+        const long shared = static_cast<long>(std::max(0, std::min(wx + ww, mx + v->width) - std::max(wx, mx))) * std::max(0, std::min(wy + wh, my + v->height) - std::max(wy, my));
+        if (shared > best) {
+            best = shared;
+            hz = v->refreshRate;
+        }
+    }
+    return hz > 0.0 ? hz : host_refresh_hz(w);
+}
+
 // The frame extrapolation's measures (the host loop's extrap_pictures), "[extrap]" every 10 s and at the end: the steps and pictures,
 // the pictures a step chosen (k), the carried pictures left out (budget: they would have made the next step late; late: past their
 // slot), the steps held and why; the intervals between presents (in the display's refreshes: even pacing at 240 Hz and k = 4 is all
@@ -745,7 +777,7 @@ struct ExtrapStats {
     bool step_bad = false;  // (the last step's verdict for the choice of k: it waited for the GPU, was late, or left a picture out)
     uint64_t steps = 0, pictures = 0, carried = 0, held = 0, skipped_budget = 0, skipped_late = 0;
     uint64_t held_why[5] = {};
-    uint64_t k_count[9] = {};
+    uint64_t k_count[rac1::display::MOST_PICTURES + 1] = {};
     std::vector<double> intervals, step_late, carried_late;
     size_t completions = 0;
     double sum_cpu_step = 0, sum_cpu_carried = 0, sum_prepare = 0, sum_join = 0, sum_gpu_step = 0, sum_gpu_carried = 0, sum_fence = 0;
@@ -788,7 +820,7 @@ struct ExtrapStats {
         auto avg = [](double sum, uint64_t n) { return n > 0 ? sum / static_cast<double>(n) : 0.0; };
         std::printf("[extrap] %.1f s: %.1f pictures a second, %.1f steps shown a second (the game's speed: [pace], RAC1_REALTIME); k", s, static_cast<double>(pictures - at_pictures) / s,
                     static_cast<double>(steps - at_steps) / s);
-        for (int k = 1; k <= 8; ++k)
+        for (int k = 1; k <= rac1::display::MOST_PICTURES; ++k)
             if (k_count[k] != 0) std::printf(" %d:%llu", k, static_cast<unsigned long long>(k_count[k]));
         std::printf("; carried %llu, left out %llu for the budget and %llu late; steps held %llu (no history %llu, a gap %llu, the camera moved %llu, turned %llu)\n",
                     static_cast<unsigned long long>(carried), static_cast<unsigned long long>(skipped_budget), static_cast<unsigned long long>(skipped_late),
@@ -4093,16 +4125,22 @@ int main(int argc, char** argv) {
                     static_cast<unsigned long long>(frame), static_cast<unsigned long long>(run_host_frames), secs, static_cast<double>(frame) / secs,
                     static_cast<double>(run_host_frames) / secs);
     };
+    double picture_display_hz = 60.0;  // (the window's monitor's refresh, for the pictures above 60)
+    bool extrap_shown = false;         // (the last host frame had pictures above 60: its presents have slots of their own)
     double display_hz = 0.0, frame_period_ms = 0.0;  // (the display's refresh, looked at now and then; the host frames' slots, 0: none)
     while (running && !glfwWindowShouldClose(window)) {
         ++run_host_frames;
         rac1::prof::frame_mark();  // (the debug menu's profiler: the frame before ends, this one starts)
         if (!headless) {  // V-Sync on: the display waited for before the events and the pad (input_wait.h). Not with the frame extrapolation: its presents have slots of their own
-            if (run_host_frames % 60 == 1) display_hz = host_refresh_hz(window);
+            if (run_host_frames % 60 == 1) {
+                display_hz = host_refresh_hz(window);
+                picture_display_hz = window_refresh_hz(window);
+            }
             const bool vsync = env_vsync >= 0 ? env_vsync != 0 : rac1::graphics_display().vsync;
             int win_w = 0, win_h = 0;
             glfwGetFramebufferSize(window, &win_w, &win_h);
-            presents.input_wait.before_input(vsync && !g_frame_extrap, display_hz, frame_period_ms, win_w, win_h);
+            presents.input_wait.before_input(vsync && !extrap_shown, display_hz, frame_period_ms, win_w, win_h);
+            extrap_shown = false;
         }
         int prof_events = rac1::prof::begin(rac1::prof::kEvents);
         glfwPollEvents();
@@ -5713,37 +5751,35 @@ int main(int argc, char** argv) {
                 continue;
             }
         }
-        {  // the frame extrapolation asked for (RAC1_EXTRAP=1, or =k pictures a step for testing; in a window the debug menu's Display tab,
-           // with the debug tools only: a prototype)
+        int picture_hz = 60;
+        {  // the pictures a second asked for: the Frame Rate Cap's in a window (a headless run only with RAC1_EXTRAP=1, or =k pictures a step;
+           // 0: never more than 60). A split screen and another game speed keep one picture a step
             static const int x_env = std::getenv("RAC1_EXTRAP") != nullptr ? std::atoi(std::getenv("RAC1_EXTRAP")) : -1;
-            bool on = x_env > 0;
+            bool can = x_env > 0 || (x_env < 0 && !headless);
+            can = can && rac1::g_split_views < 2 && game_speed == 1.0;
 #ifdef RAC1_DEVTOOLS
-            if (!headless && x_env < 0) on = g_debug_tools && dt::dev_settings().extrapolate;
+            if (!headless && dt::dev_settings().speed != 1.0f) can = false;
 #endif
+            if (can) {
+                const int cap = env_fps_cap >= 0 ? env_fps_cap : headless ? 60 : rac1::graphics_display().fps_cap;
+                const bool vsync = !headless && (env_vsync >= 0 ? env_vsync != 0 : rac1::graphics_display().vsync);
+                if (x_env >= 2) picture_hz = 60 * std::min(x_env, rac1::display::MOST_PICTURES);
+                else picture_hz = rac1::display::picture_rate(cap, headless ? 60.0 : picture_display_hz, vsync);
+            }
             static const char* check = std::getenv("RAC1_EXTRAP_CHECK");
             g_extrap_check = check && std::atoi(check) != 0;
-            g_frame_extrap = on || g_extrap_check;
+            g_frame_extrap = picture_hz > 60 || g_extrap_check;
         }
-        // The frame extrapolation (prototype; render_view.h, RAC1_EXTRAP, the debug menu's Display tab): with the cap above 60, a host
+        // The frame extrapolation (render_view.h; the Frame Rate Cap above 60, RAC1_EXTRAP): a host
         // frame that draws its pipelined frame beside the game thread presents it at its slot, then draws it again extrap_k - 1 times,
         // its camera and its mobys' places carried forward along the two steps before it by 1 / extrap_k of a step each, presented
         // 1 / (60 extrap_k) s apart: extrap_k pictures a step, no latency added (the newest step's state, moved on in time). The
         // game's frames, their state and their order are unchanged (the drawing reads only the frame's snapshot, as the first
         // picture's). Only there: the pipelined frames of play; menus, fades, movies, loads, the debug menu open: 60 as before
-        int picture_hz = 60;
         int extrap_k = 1;  // (the most pictures a step: the cap's; extrap_pictures chooses how many it draws)
         if (overlap && g_frame_extrap && pend.frame != 0 && pend.split_last == 0) {
-            int cap = env_fps_cap >= 0 ? env_fps_cap : 60;
-            if (!headless) cap = env_fps_cap >= 0 ? env_fps_cap : rac1::graphics_display().fps_cap;
-            static const int k_env = std::getenv("RAC1_EXTRAP") != nullptr ? std::atoi(std::getenv("RAC1_EXTRAP")) : 0;
-            if (k_env >= 2) picture_hz = 60 * std::min(k_env, 8);
-            else if (cap > 60) picture_hz = std::min(cap, 480);
-            else if (cap == 0 && !headless) picture_hz = std::clamp(int(std::lround(host_refresh_hz(window))), 60, 480);
             extrap_k = (picture_hz + 59) / 60;
-#ifdef RAC1_DEVTOOLS
-            if (!headless && dt::dev_settings().speed != 1.0f) extrap_k = 1;
-#endif
-            if (game_speed != 1.0) extrap_k = 1;
+            extrap_shown = extrap_k > 1;
         }
         {  // (Vulkan: the frames' GPU times and, in a window, the present feedback while extrapolating; FIFO when asked)
             static bool timing = false;
@@ -5792,7 +5828,7 @@ int main(int argc, char** argv) {
             ExtrapStats& X = g_extrap;
             const bool paced = !headless || env_fps_cap > 0 || realtime_test;
             const bool fb = rac1::vk::is_active() && rac1::vk::present_feedback_supported();
-            X.refresh_ms = 1000.0 / (headless ? picture_hz : host_refresh_hz(window));
+            X.refresh_ms = 1000.0 / (headless ? picture_hz : picture_display_hz);
             X.cpu_step.add(step_cpu_ms);
             X.sum_cpu_step += step_cpu_ms;
             ++X.n_cpu_step;
@@ -5808,7 +5844,7 @@ int main(int argc, char** argv) {
             if (hitch) std::printf("[trial] %llu k=%d hi=%.3f\n", (unsigned long long)X.steps, k, X.cpu_carried.hi());
 #endif
             double step_fence = 0.0;
-            ++X.k_count[std::clamp(k, 1, 8)];
+            ++X.k_count[std::clamp(k, 1, rac1::display::MOST_PICTURES)];
             clk::time_point slot;
             {
                 RAC1_PROF_ZONE(kPacing);

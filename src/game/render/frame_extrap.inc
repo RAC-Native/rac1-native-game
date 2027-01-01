@@ -1,4 +1,4 @@
-// Frame extrapolation (prototype; docs/env-vars.md RAC1_EXTRAP). Host code: none of it is the game's.
+// Frame extrapolation (Frame Rate Cap above 60; docs/env-vars.md RAC1_EXTRAP). Host code: none of it is the game's.
 //
 // More pictures a second than the game's 60 steps, with no latency added and no interpolation: in a host frame that draws its
 // pipelined frame beside the game thread, the host presents that frame at its slot, then draws it again with its camera and its
