@@ -1,5 +1,6 @@
 // Ported overlay code: the update functions of the moby classes (moby +0x74, called by the
 // update pass 0x264848 through ovl_call_moby_fn) and their helpers.
+#include <rac/moby/queries.h>
 #include <rac/moby/private_words.h>
 #include <rac/math/motion.h>
 #include <rac/math/trig.h>
@@ -2136,9 +2137,7 @@ int32_t hit_moby_flag2() {
 // Whether a moby is not a crate (0 for none) or is the 0x1f6 crate.
 // orig: 0x0025e368
 int32_t moby_not_crate_or_1f6(uint32_t m) {
-    if (m == 0) return 0;
-    if (moby_in_range_class_500(m) == 0) return 1;
-    return lh(m + 0xa6) == 0x1f6 ? 1 : 0;
+    return moby::moby_not_crate_or_1f6(moby::Moby<MobyLayout>(m), lwu(OV(0x0015ffd8)), lwu(OV(0x0015ffe0)));
 }
 
 // Turns the moby: its angles +0x40 composed with the rotation (x, y, z).

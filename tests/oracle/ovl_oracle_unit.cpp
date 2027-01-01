@@ -223,6 +223,18 @@ void batches_unit() {
     }, [](A a) { return r32(moby_hit_state(a.i[0])); });
     check("moby_copy_hero_color", 0x0025d1b8, N, Ret::None, [] { w32(g::HERO_MOBY, M2); wrand(M2 + 0x38, 2); return Args{{M}, {}}; },
           [](A a) { moby_copy_hero_color(a.i[0]); return uint64_t{0}; });
+    check("moby_find_uid", 0x002851c0, N, Ret::Int32, [] {
+        w32(OV(0x0015ffd8), M);
+        w32(OV(0x0015ffdc), M + 256 * u(ri(0, 4)));
+        for (unsigned i = 0; i < 4; ++i) w16(M + 256 * i + 0xb2, u(ri(-2, 2)));
+        return Args{{R(), u(ri(-3, 3))}, {}};
+    }, [](A a) { return r32(moby_find_uid(a.i[0], a.i[1])); });
+    check("moby_not_crate_or_1f6", 0x0025e368, N, Ret::Int32, [] {
+        w32(OV(0x0015ffd8), M);
+        w32(OV(0x0015ffe0), M2);
+        w16(M + 0xa6, u(ri(499, 504)));
+        return Args{{coin() ? M : (coin() ? M3 : 0u)}, {}};
+    }, [](A a) { return ri32(moby_not_crate_or_1f6(a.i[0])); });
     check("moby_in_range_class_500", 0x0025e3b8, N * 2, Ret::Int32, [] {
         w32(OV(0x00166c00u - 0x6c28), M - 0x100 + u(ri(0, 2)) * 0x100);
         w32(OV(0x00166c00u - 0x6c20), M - 0x100 + u(ri(0, 2)) * 0x100);

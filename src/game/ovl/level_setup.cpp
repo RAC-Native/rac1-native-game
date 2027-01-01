@@ -1,4 +1,6 @@
 // Ported overlay code: the level setup (0x244110) and the loaders it calls.
+#include <rac/moby/queries.h>
+#include <game/ovl/shared_mobys.h>
 #include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/collision/collision.h>
@@ -216,11 +218,7 @@ void sub_00241938(uint32_t, int32_t) {}
 // orig: 0x002851c0
 uint32_t moby_find_uid(int32_t unused, int32_t uid) {
     (void)unused;
-    const uint32_t end = lwu(OV(0x0015ffdc));
-    for (uint32_t m = lwu(OV(0x0015ffd8)); m != end; m += 0x100) {
-        if (lh(m + 0xb2) == uid) return m;
-    }
-    return 0;
+    return moby::moby_find_uid(lwu(OV(0x0015ffd8)), lwu(OV(0x0015ffdc)), uid).object;
 }
 
 // The moby data saved in the list `list` (a count, then 0x10-byte entries: +0 the offset, +8

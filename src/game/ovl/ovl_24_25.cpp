@@ -1,4 +1,5 @@
 // Ported overlay code 0x00240000..0x0025ffff.
+#include <rac/moby/queries.h>
 #include <rac/moby/private_words.h>
 #include <game/ovl/player_parts.h>
 #include <rac/math/motion.h>
@@ -148,10 +149,8 @@ void moby_copy_hero_color(uint32_t address) {
 
 // orig: 0x0025e3b8 — moby pointer inside [*(gp-0x6c28), *(gp-0x6c20)] and class 500..540.
 int32_t moby_in_range_class_500(uint32_t moby) {
-    if (moby == 0) return 0;
-    if (moby < lwu(OV(0x00166c00u - 0x6c28))) return 0;
-    if (lwu(OV(0x00166c00u - 0x6c20)) < moby) return 0;
-    return (static_cast<uint32_t>(lhu(moby + 0xa6)) - 500u) < 0x29u ? 1 : 0;
+    uint32_t kind;
+    return moby::moby_in_range_class_500(moby::Moby<MobyLayout>(moby), lwu(OV(0x0015ffd8)), lwu(OV(0x0015ffe0)), kind);
 }
 
 // orig: 0x0024f590 — initialise a free node (byte +1 == 0) for anim slot `idx` of the
