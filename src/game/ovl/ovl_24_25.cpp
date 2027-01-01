@@ -33,6 +33,8 @@
 #include <rac/moby/set_anim.h>
 #include <rac/moby/anim_record.h>
 #include <rac/moby/colour.h>
+#include <rac/moby/properties.h>
+#include <rac/moby/relocate.h>
 #include <rac/moby/palette.h>
 #include <bit>
 #include <runtime/kernel/bootstrap.h>
@@ -140,7 +142,10 @@ uint32_t moby_pvar_word0(uint32_t moby) {
 }
 
 // orig: 0x0025d1b8
-void moby_copy_hero_color(uint32_t moby) { sd(moby + 0x38, ld(hero_view().moby + 0x38)); }
+void moby_copy_hero_color(uint32_t address) {
+    using Object = moby::Moby<MobyLayout>;
+    moby::moby_copy_hero_color(Object(address), Object(hero_view().moby));
+}
 
 // orig: 0x0025e3b8 — moby pointer inside [*(gp-0x6c28), *(gp-0x6c20)] and class 500..540.
 int32_t moby_in_range_class_500(uint32_t moby) {
@@ -1298,9 +1303,7 @@ void moby_anim_advance(uint32_t m) {
 // orig: 0x00240658 — relocate animation sequence `i` of class `cls` (+0x48 slot): its +0x14
 // pointer and its +0x10 frame pointers (+0x1c..), offsets from the sequence -> addresses.
 void moby_seq_relocate(uint32_t cls, uint32_t i) {
-    const uint32_t s = lwu(cls + i * 4 + 0x48);
-    if (lw(s + 0x14) != 0) sw(s + 0x14, s + lw(s + 0x14));
-    for (uint32_t k = 0; k < lbu(s + 0x10); ++k) sw(s + 0x1c + k * 4, s + lw(s + 0x1c + k * 4));
+    moby::moby_seq_relocate(cls, i);
 }
 
 // orig: 0x002406b0 — relocate a freshly loaded moby class (offsets -> pointers): packet table

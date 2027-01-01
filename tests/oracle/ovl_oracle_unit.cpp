@@ -152,6 +152,14 @@ void batches_unit() {
     }, [](A a) { return ri32(sub_00234e48(a.i[0])); });
 
     // ---- 0x0024xxxx / 0x0025xxxx
+    check("moby_seq_relocate", 0x00240658, N, Ret::None, [] {
+        const uint32_t index = R() & 31;
+        w32(T + 0x48 + index * 4, T2);
+        wrand(T2, 72);
+        w8(T2 + 0x10, coin() ? 0 : u(ri(1, 64)));
+        if (coin()) w32(T2 + 0x14, 0);
+        return Args{{T, index}, {}};
+    }, [](A a) { moby_seq_relocate(a.i[0], a.i[1]); return uint64_t{0}; });
     check("sub_0024f698", 0x0024f698, N * 2, Ret::Int32, [] {
         for (int i = 0; i < 16; ++i) w32(OV(0x00196cc0) + 4 * i, ri(0, 4) ? u(ri(1, 40)) : 0u);
         return Args{{u(ri(1, 40))}, {}};
