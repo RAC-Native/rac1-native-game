@@ -3,6 +3,7 @@
 // pages and widgets are game data (0x1b2588. in the overlay); see pause_menu.h Callees not ported are TODO_PORT (the other
 // pages' functions,
 // the frame capture, the planet map / ship screens).
+#include <rac/moby/update.h>
 #include <host/menu_pointer.h>  // (enhancement: the mouse in the menus)
 #include <game/ovl/frame_stages.h>
 #include <game/hero/hero.h>
@@ -291,15 +292,7 @@ void menu_hud_tex_load(int32_t which) {
 // `menu` the side wanted (0x15f728 the side in use).
 // orig: 0x00235668
 void moby_lists_swap(int32_t menu) {
-    const int32_t cur = lw(OV(0x0015f728));
-    if (menu == cur) return;
-    const uint32_t g[4] = {OV(0x0015ffd8), OV(0x0015ffdc), OV(0x0015ffe0), OV(0x0015ffe8)};
-    for (uint32_t k = 0; k < 4; ++k) {
-        const uint32_t a = lwu(g[k]), b = lwu(OV(0x0015fa70) + k * 4);
-        sw(g[k], b);
-        sw(OV(0x0015fa70) + k * 4, a);
-    }
-    sw(OV(0x0015f728), static_cast<uint32_t>(cur ^ 1));
+    moby::moby_lists_swap(menu, OV(0x0015f728), OV(0x0015fa70), OV(0x0015ffd8));
 }
 
 // A HUD texture set given back (set 0 also marks the palettes not resident): its textures'
