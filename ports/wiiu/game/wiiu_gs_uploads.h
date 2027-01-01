@@ -7,6 +7,11 @@
 // contents lie where (a number for each of its 64-byte columns), and a texture by the numbers it reads: one met before is the image it was.
 // Nothing is written until something reads the memory itself: a texture not made from whole uploads, or the game's own transfers
 // (settle), which then find it as the GS would hold it: the uploads still to write are kept in their order.
+//
+// The bytes themselves take longer to read than all of this: a menu sends 1 MB a frame, the same each time. A large upload that has been the same
+// thirty times from the same place has one part in eight of its bytes read, another each time, and all of them again once that part is not what it
+// was: a change 1 KB long is seen at once, a smaller one within eight frames. RAC1_WIIU_UPLOADS_STILL: 1 (the default), 0 every byte each time,
+// 2 (testing) both, the changes seen late counted.
 #ifndef RAC1_PORTS_WIIU_GS_UPLOADS_H
 #define RAC1_PORTS_WIIU_GS_UPLOADS_H
 
@@ -54,6 +59,14 @@ private:
         Shape* shape = nullptr;
         std::vector<uint8_t> px;
     };
+    static constexpr uint32_t kLanes = 8;
+    struct Place {  // where the bytes of an upload of some shape come from, and what was there
+        uint64_t from = 0;  // its pieces, by their addresses and sizes
+        uint64_t hash = 0;
+        uint32_t lanes[kLanes][2] = {};  // (the hash is made of these: each of every eighth 128 bytes)
+        uint32_t same = 0;               // how many times in a row all of them were so
+        uint32_t turn = 0, last = 0;
+    };
     struct Shape {  // an upload's registers: where its pixels go
         uint32_t psm = 0, bp = 0, bw = 0, x = 0, y = 0, w = 0, h = 0;
         uint64_t bb = 0, pos = 0, rg = 0;
@@ -64,6 +77,7 @@ private:
         uint32_t lo = 0, hi = 0;
         int32_t pend = -1;  // its place among the uploads still to write
         std::vector<std::unique_ptr<Content>> contents;  // (the last met first)
+        std::vector<Place> places;
     };
     struct Known {
         uint64_t sig = 0;
@@ -96,6 +110,8 @@ private:
     };
 
     Shape& shape(uint64_t bb, uint64_t pos, uint64_t rg);
+    uint64_t number(Shape& s);
+    void lanes(uint32_t q[kLanes][2], int only) const;
     Content& content(Shape& s);
     void commit(Shape& s, Content& c);
     void straight();
@@ -141,7 +157,8 @@ private:
     // the transfer under way
     bool open_ = false, through_ = false;  // `through_`: written into the local memory as it comes
     Shape* os_ = nullptr;
-    uint32_t got_ = 0, hash_[2] = {};
+    uint32_t got_ = 0;
+    int still_ = 1;
     std::vector<std::pair<const uint8_t*, uint32_t>> pieces_;
     std::vector<std::vector<uint8_t>> held_;  // (pieces not among the chain's bytes: copies)
     const uint8_t *lo_ = nullptr, *hi_ = nullptr;
@@ -160,7 +177,7 @@ private:
     std::unique_ptr<gs::LocalMemory> shadow_;  // (testing: every upload written at once, as before)
     struct Stats {
         uint64_t uploads = 0, bytes = 0, fresh = 0, moved = 0, parts = 0, straight = 0, lookups = 0, quick = 0, same = 0, known = 0, direct = 0, joined = 0, decoded = 0, written = 0,
-                 written_bytes = 0, settled = 0, outside = 0, compared = 0, bad = 0;
+                 written_bytes = 0, settled = 0, outside = 0, compared = 0, bad = 0, still = 0, unread = 0, missed = 0;
     };
     Stats st_, st0_;
     uint32_t reported_ = 0;

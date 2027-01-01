@@ -142,7 +142,11 @@ it only while that player's own code runs, and changes hands about a hundred tim
   make their sparks in them, and a ship fight's HUD picks the target the missiles take. A PC draws every step, so on Batalia the console's particles
   parted from a PC's at the first step made up. Those are 2 to 9 steps in a hundred, and two steps take more than one picture's time and less than two
   either way.
-- **The pause menu of a room** writes the GS's memory once, as it opens: 14 ms a picture less.
+- **The pause menu of a room** writes the GS's memory once, as it opens: 14 ms a picture less. It also sends its textures again every picture, 1 MB
+  in 64 uploads, and to read all of it took 4.8 ms of the 6.4 before the game's step could begin. An upload that has been the same thirty times now has
+  one part in eight of its bytes read, another each time (`RAC1_WIIU_UPLOADS_STILL`, `game/wiiu_gs_uploads.h`): 1 ms, and 2.3 in all. With the menu or
+  the save's choice open the console held everybody at 44 steps a second and showed 32 pictures; with that, 51 and 39; without the world drawn under the
+  menu, 58 and 58 (a room with a PC on Kerwan, the save's choice open for 1,700 steps, every one matched).
 
 What a room's pictures lacked until then (objects, the ground, the sky, now and then everything) had four causes: the camera of the wrong player where the
 console joins, a picture made from a step that was never drawn, terrain picked with zones of a step before, and no sky in a picture made again from the

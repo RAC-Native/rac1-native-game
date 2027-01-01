@@ -19,6 +19,9 @@ enum Psm : uint32_t { CT32 = 0, CT24 = 1, CT16 = 2, CT16S = 0xa, T8 = 0x13, T4 =
 constexpr size_t kPendMax = 1024;               // the uploads still to write at most: the oldest written past it
 constexpr size_t kContentBytes = 12u << 20, kImageBytes = 16u << 20;  // what is kept at most (trim)
 constexpr size_t kKnownMax = 48;                // the images of one texture
+constexpr uint32_t kStillMin = 4096, kStillBlock = 128;  // an upload of whose bytes only a part may be read (number): from this size on, by blocks of this
+constexpr uint32_t kStillAfter = 30;
+constexpr size_t kPlacesMax = 16;
 
 inline uint32_t rotl(uint32_t v, int n) { return v << n | v >> (32 - n); }
 
@@ -120,6 +123,7 @@ GsUploads::GsUploads() : mem_(gs::local_memory()) {
     dirty_ = true;
     if (mode_ == 2) shadow_ = std::make_unique<gs::LocalMemory>();
     if (const char* e = std::getenv("RAC1_WIIU_UPLOADS_JOIN"); e != nullptr) join_ = std::atoi(e) != 0;
+    if (const char* e = std::getenv("RAC1_WIIU_UPLOADS_STILL"); e != nullptr) still_ = std::atoi(e);
 }
 
 // every column's number a new one: what the memory holds is not known here
@@ -185,10 +189,12 @@ void GsUploads::report() {
     auto d = [&](uint64_t Stats::*m) { return static_cast<double>(st_.*m - st0_.*m) / n; };
     std::printf("[uploads] a reading: %.1f uploads (%.1f KB; %.2f new, %.1f over others, %.1f of parts of columns, %.2f written as they came), %.1f textures asked for (%.1f the last ones, "
                 "%.1f unchanged, %.1f known), %.2f made from uploads, %.2f from several or in another format, %.2f from the memory (%.2f uploads written for them, %.1f KB); outside transfers %.2f, settled %.2f; kept: %zu shapes, "
-                "%.1f MB of contents, %.1f MB of images, %zu to write%s",
+                "%.1f MB of contents, %.1f MB of images, %zu to write; %.1f uploads as they were by one part in eight (%.1f KB not read)%s",
                 d(&Stats::uploads), d(&Stats::bytes) / 1024.0, d(&Stats::fresh), d(&Stats::moved), d(&Stats::parts), d(&Stats::straight), d(&Stats::lookups), d(&Stats::quick),
                 d(&Stats::same), d(&Stats::known), d(&Stats::direct), d(&Stats::joined), d(&Stats::decoded), d(&Stats::written), d(&Stats::written_bytes) / 1024.0, d(&Stats::outside), d(&Stats::settled),
-                shapes_.size(), static_cast<double>(content_bytes_) / 1048576.0, static_cast<double>(image_bytes_) / 1048576.0, live_, shadow_ != nullptr ? "" : "\n");
+                shapes_.size(), static_cast<double>(content_bytes_) / 1048576.0, static_cast<double>(image_bytes_) / 1048576.0, live_, d(&Stats::still), d(&Stats::unread) / 1024.0,
+                shadow_ != nullptr || still_ == 2 ? "" : "\n");
+    if (still_ == 2) std::printf("; %llu changes seen late%s", static_cast<unsigned long long>(st_.missed), shadow_ != nullptr ? "" : "\n");
     if (shadow_ != nullptr) std::printf("; compared %llu, differing %llu\n", static_cast<unsigned long long>(st_.compared), static_cast<unsigned long long>(st_.bad));
     st0_ = st_;
 }
@@ -221,10 +227,86 @@ GsUploads::Shape& GsUploads::shape(uint64_t bb, uint64_t pos, uint64_t rg) {
     return s;
 }
 
+constexpr uint32_t kSeed[2] = {0x243F6A88u, 0x85A308D3u};
+
+// orig: (host) the transfer's bytes, 128 at a time, mixed into eight numbers by turns; `only` >= 0: into that one alone, the others' bytes not read
+void GsUploads::lanes(uint32_t q[kLanes][2], int only) const {
+    uint32_t at = 0;
+    for (const auto& p : pieces_) {
+        const uint8_t* b = p.first;
+        for (uint32_t left = p.second, n; left != 0; b += n, at += n, left -= n) {
+            const uint32_t lane = at / kStillBlock % kLanes, in = at % kStillBlock;
+            if (only < 0 || lane == static_cast<uint32_t>(only)) {
+                n = std::min(left, kStillBlock - in);
+                mix(q[lane], b, n);
+            } else {
+                n = std::min(left, (static_cast<uint32_t>(only) + kLanes - lane) % kLanes * kStillBlock - in);
+            }
+        }
+    }
+}
+
+// orig: (host) the number of the transfer under way, whole. The pieces are all there until the reading's end
+uint64_t GsUploads::number(Shape& s) {
+    uint32_t h[2] = {kSeed[0], kSeed[1]};
+    if (got_ < kStillMin) {
+        for (const auto& p : pieces_) mix(h, p.first, p.second);
+        return static_cast<uint64_t>(h[0]) << 32 | h[1];
+    }
+    Place* was = nullptr;
+    bool same = false;
+    uint64_t from = pieces_.size();
+    const bool placed = still_ != 0 && held_.empty();
+    if (placed) {
+        for (const auto& p : pieces_) from = (from ^ reinterpret_cast<uintptr_t>(p.first)) * 0x9E3779B97F4A7C15ull + p.second;
+        for (Place& p : s.places)
+            if (p.from == from) {
+                was = &p;
+                break;
+            }
+        // (only while what it was is still kept, trim: a content made here is made of bytes all read)
+        const auto kept = [was](const std::unique_ptr<Content>& c) { return c->hash == was->hash; };
+        if (was != nullptr && was->same >= kStillAfter && std::any_of(s.contents.begin(), s.contents.end(), kept)) {
+            const uint32_t lane = was->turn++ % kLanes;
+            uint32_t q[kLanes][2];
+            q[lane][0] = kSeed[0], q[lane][1] = kSeed[1];
+            lanes(q, static_cast<int>(lane));
+            same = q[lane][0] == was->lanes[lane][0] && q[lane][1] == was->lanes[lane][1];
+            if (same) {
+                ++st_.still;
+                st_.unread += got_ - got_ / kLanes;
+                was->last = reading_;
+                if (still_ != 2) return was->hash;
+            }
+        }
+    }
+    uint32_t q[kLanes][2];
+    for (auto& l : q) l[0] = kSeed[0], l[1] = kSeed[1];
+    lanes(q, -1);
+    mix(h, reinterpret_cast<const uint8_t*>(q), sizeof q);
+    const uint64_t hash = static_cast<uint64_t>(h[0]) << 32 | h[1];
+    if (!placed) return hash;
+    if (same && hash != was->hash && st_.missed++ < 8)
+        std::printf("[uploads] reading %u: an upload of %u bytes to bp %u (%ux%u, psm %02x) has changed, not where it was looked at\n", reading_, got_, s.bp, s.w, s.h, s.psm);
+    if (was == nullptr) {
+        if (s.places.size() < kPlacesMax) s.places.emplace_back();
+        was = &s.places.back();
+        for (Place& p : s.places)
+            if (p.last < was->last) was = &p;
+        *was = Place{};
+        was->from = from;
+    }
+    was->same = was->hash == hash ? was->same + 1 : 0;
+    was->hash = hash;
+    was->last = reading_;
+    std::memcpy(was->lanes, q, sizeof q);
+    return hash;
+}
+
 // the transfer under way as a content of its shape: one met before, or a new one
 // orig: (host)
 GsUploads::Content& GsUploads::content(Shape& s) {
-    const uint64_t hash = static_cast<uint64_t>(hash_[0]) << 32 | hash_[1];
+    const uint64_t hash = number(s);
     for (size_t i = 0; i < s.contents.size(); ++i)
         if (s.contents[i]->hash == hash) {
             if (i != 0) std::rotate(s.contents.begin(), s.contents.begin() + static_cast<long>(i), s.contents.begin() + static_cast<long>(i) + 1);
@@ -372,8 +454,6 @@ void GsUploads::transfer_start() {
     through_ = false;
     os_ = nullptr;
     got_ = 0;
-    hash_[0] = 0x243F6A88u;
-    hash_[1] = 0x85A308D3u;
     pieces_.clear();
     held_.clear();
 }
@@ -418,7 +498,6 @@ void GsUploads::transfer_data(uint64_t bb, uint64_t pos, uint64_t rg, const uint
             q = held_.back().data();
         }
     }
-    mix(hash_, q, take);
     pieces_.push_back({q, take});
     got_ += take;
     if (got_ < os_->bytes) return;
