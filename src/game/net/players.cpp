@@ -4432,12 +4432,12 @@ void isolate_save() {
         const uint32_t base = lwu(OV(0x0016016c));
         const int32_t high = lw(OV(0x00160174));
 #if defined(__WIIU__)
-        if (base != 0 && high >= 0 && high < 0x800 && (room_cuts() & 512) != 0) {
+        if (base != 0 && high >= -1 && high < 0x800 && (room_cuts() & 512) != 0) {
             g_particle_marks.taken.clear();
             g_particle_marks.end = base + (static_cast<uint32_t>(high) + 1) * 0x40;
         } else
 #endif
-        if (base != 0 && high >= 0 && high < 0x800) {
+        if (base != 0 && high >= -1 && high < 0x800) {  // (-1: none yet)
             g.parts_at = base;
             for (int32_t i = 0; i <= high; ++i) g.part_flags.push_back(static_cast<uint8_t>(lbu(base + static_cast<uint32_t>(i) * 0x40 + 1)));
         }
@@ -4546,6 +4546,20 @@ void mobys_put_back() {
     }, nullptr);
 }
 #endif
+// The mark "drawn last time" (+1, bit 0x20) taken off the particles from `from` on: those the drawing itself made past the last there was as
+// it began (the sparks of Batalia's banners, class 671, and the Snagglebeast's scorch marks on Umbris, class 1106, are made in their draw
+// callbacks). The isolation had kept no mark for them, so each stayed as this machine's view had left it
+void drawn_marks_clear(uint32_t from) {
+    const int32_t high = lw(OV(0x00160174));
+    if (high >= 0x800) return;
+    const uint32_t end = lwu(OV(0x0016016c)) + static_cast<uint32_t>(high + 1) * 0x40;
+    for (uint32_t p = from; p < end; p += 0x40) {
+        const uint32_t now = lbu(p + 1);
+        if ((now & 0x20u) == 0) continue;
+        sb(p + 1, now & ~0x20u);
+        ++g.put_back_parts;
+    }
+}
 void isolate_restore() {
     if (g.seed_at != 0) sw(g.seed_at, g.seed);
 #if defined(__WIIU__)
@@ -4559,6 +4573,7 @@ void isolate_restore() {
                 ++g.put_back_parts;
             }
         }
+        if (session_fix(SessionFix::kDrawnMarks)) drawn_marks_clear(g_particle_marks.end);
         g_particle_marks.end = 0;
     }
 #endif
@@ -4570,6 +4585,7 @@ void isolate_restore() {
             ++g.put_back_parts;
         }
     }
+    if (g.parts_at != 0 && session_fix(SessionFix::kDrawnMarks)) drawn_marks_clear(g.parts_at + static_cast<uint32_t>(g.part_flags.size()) * 0x40);
 #if defined(__WIIU__)
     if (!isolate_aside()) mobys_put_back();
 #else
@@ -8726,11 +8742,13 @@ void players_net_rejoin(int number) {
     std::fprintf(stderr, "[multihero] game frame %llu: player %d joins the running game\n", g.game_frame, number);
 }
 #if defined(__WIIU__)
-// orig: (none) -- enhancement (players.h)
+// orig: (none) -- enhancement (players.h). A step made up beside another is not drawn (RAC1_DRAW_LAST_STEP), but a few draw callbacks do a part of the
+// game's work: the sparks of Batalia's banners and the Snagglebeast's scorch marks are made in them, and a ship fight's HUD picks the target the
+// missiles take. A PC draws every step, so with another machine in the room every step is drawn here too (1/1/2027: console and PC parted on Batalia)
 bool players_draw_every_step() {
     if (g.on != 1) return false;
     for (const Player& p : g.ex)
-        if (!p.gone && p.seen && !(p.placed_now() && p.loads == lvd::registry_loads())) return true;
+        if (!p.gone && p.seen && (g_net_session || !(p.placed_now() && p.loads == lvd::registry_loads()))) return true;
     return false;
 }
 

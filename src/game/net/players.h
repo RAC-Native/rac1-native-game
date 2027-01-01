@@ -121,7 +121,7 @@ void players_region_ranges(bool on, bool playing = true);
 // every machine, at the join's tick: player `number` a newcomer's (a slot whose machine left starts over)
 void players_net_rejoin(int number);
 #if defined(__WIIU__)
-// a player of the room without its hero on this level yet: until it has, the drawing's own bytes are the game's too, so none is left out here
+// no step's drawing may be left out: another machine plays along (ports/wiiu/NETWORK.md), or a player has no hero on this level yet
 bool players_draw_every_step();
 // the picture's swap (frame_stages.h frame_view_swap) has another player's cameras and view block in place now
 bool players_view_in_place();

@@ -137,6 +137,11 @@ it only while that player's own code runs, and changes hands about a hundred tim
   thread a call of the system's; now 0.1 ms a step where it was 2.5.
 - **A room's pace.** Behind the others by more than a step, the console makes up one step every six pictures, not all of them at once
   (`RAC1_WIIU_ROOM_PACE=<behind>:<every>`, 1:6; 0: as before).
+- **Every step of a room is drawn.** Alone, a step made up beside another is not (`RAC1_DRAW_LAST_STEP`), and a room's were not either until
+  1 January. But a few draw callbacks do a part of the game's work: Batalia's banners (class 671) and the Snagglebeast's beam on Umbris (class 1106)
+  make their sparks in them, and a ship fight's HUD picks the target the missiles take. A PC draws every step, so on Batalia the console's particles
+  parted from a PC's at the first step made up. Those are 2 to 9 steps in a hundred, and two steps take more than one picture's time and less than two
+  either way.
 - **The pause menu of a room** writes the GS's memory once, as it opens: 14 ms a picture less.
 
 What a room's pictures lacked until then (objects, the ground, the sky, now and then everything) had four causes: the camera of the wrong player where the
