@@ -196,7 +196,9 @@ def tiled(im, bc1):
     """GX2 1D thin, non-displayable microtiles in Morton order, no byte swap."""
     w, h = im.size
     if w < 4 or h < 4:
-        im = im.resize((max(w, 4), max(h, 4)), Image.Resampling.NEAREST)
+        # A partial BC block still uses its upper left texels. Repeat the
+        # tiny mip to fill the block without stretching the active rectangle.
+        im = Image.fromarray(np.tile(np.asarray(im), (max(4//h, 1), max(4//w, 1), 1)))
     out = io.BytesIO()
     im.save(out, 'DDS', pixel_format='DXT1' if bc1 else 'DXT5')
     blocks = np.frombuffer(out.getvalue(), 'V8' if bc1 else 'V16', offset=128)

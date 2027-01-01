@@ -40,6 +40,14 @@ class PackTests(unittest.TestCase):
                 self.assertEqual(len(level), 1024)
                 self.assertEqual(level[:2], bytes([alpha, alpha]))
 
+    def test_partial_block(self):
+        im = Image.new('RGBA', (2, 1), (255, 0, 0, 0))
+        im.putpixel((1, 0), (0, 0, 255, 128))
+        block = pack.tiled(im, False)
+        indices = int.from_bytes(block[2:8], 'little')
+        self.assertNotEqual(indices & 7, (indices >> 3) & 7)
+        self.assertEqual(indices & 7, (indices >> 6) & 7)
+
     def test_tile_order(self):
         im = Image.new('RGBA', (64, 32))
         for y in range(8):
