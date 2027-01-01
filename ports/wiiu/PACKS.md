@@ -43,3 +43,25 @@ Level | names | full | 512 | 256 | 128 | 2x | tiled MiB
 16 | 303 | 86.18 | 75.43 | 25.74 | 7.01 | 21.55 | 63.98
 17 | 266 | 79.15 | 67.15 | 22.90 | 6.15 | 19.79 | 63.99
 18 | 357 | 102.09 | 84.72 | 32.00 | 8.63 | 25.53 | 63.86
+
+## Converting your own pack
+
+Run from the root of a Linux checkout after setup has extracted your disc and
+generated its MRP tables. Use Python 3 with numpy, Pillow with DDS DXT writing
+(tested with 12.2), the system libxxhash.so.0 and a C++20 compiler.
+
+```sh
+g++ -std=c++20 -O2 -Isrc ports/wiiu/tools/pack_sky.cpp src/formats/level_core.cpp src/formats/scene_wad.cpp -o /tmp/pack-sky
+python3 ports/wiiu/tools/pack.py assets /path/to/SCUS-97199 --sky /tmp/pack-sky --out /path/to/output
+```
+
+Choose the serial folder for your disc, containing replacements/ with PCSX2
+T8 DDS or PNG files (GS alpha, power-of-two dimensions). Unzip archives first.
+Omit --out for the survey. An interrupted conversion can be run again. It checks
+input and output digests before reusing a complete level. Only put the 19
+levelN.tp files in rac1-native/packs/ on your own card. Keep the .sha256
+receipts on the PC. Never distribute the converted artwork.
+
+The converter reports unsupported files and the number of unreferenced keys.
+Names with a region, including UI crops, are outside the level tables. Names
+for alternate mip ranges or palettes do not stand in for unmatched textures.

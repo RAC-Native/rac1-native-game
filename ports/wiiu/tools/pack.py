@@ -2,6 +2,8 @@
 import argparse
 import ctypes
 import functools
+import hashlib
+import io
 from pathlib import Path
 import re
 import struct
@@ -187,12 +189,92 @@ def fit(images):
     return sizes, total
 
 
+def tiled(im, bc1):
+    """GX2 1D thin, non-displayable microtiles in Morton order, no byte swap."""
+    w, h = im.size
+    if w < 4 or h < 4:
+        im = im.resize((max(w, 4), max(h, 4)), Image.Resampling.NEAREST)
+    out = io.BytesIO()
+    im.save(out, 'DDS', pixel_format='DXT1' if bc1 else 'DXT5')
+    blocks = np.frombuffer(out.getvalue(), 'V8' if bc1 else 'V16', offset=128)
+    a, b = max(w//4, 1), max(h//4, 1)
+    padded = np.zeros(((b+7)&~7, (a+7)&~7), dtype=blocks.dtype)
+    padded[:b, :a] = blocks.reshape(b, a)
+    tiles = padded.reshape(-1, 8, padded.shape[1]//8, 8).transpose(0, 2, 1, 3)
+    return tiles.reshape(-1, 64)[:, MORTON].tobytes()
+
+
+MORTON = np.argsort([sum(((i >> j) & 1) << k for k, j in enumerate((0, 3, 1, 4, 2, 5)))
+                     for i in range(64)])
+
+
+def encode(path, group, w, h, bc1):
+    with Image.open(path) as src:
+        im = src.convert('RGBA')
+    # PCSX2 stores GS alpha directly. Filter straight RGB as for PC pack mips.
+    if group == 2:
+        im.putalpha(im.getchannel('A').point(lambda a: min(255, a*2)))
+    result = []
+    for x, y in chain(w, h):
+        if im.size != (x, y):
+            im = Image.merge('RGBA', [band.resize((x, y), Image.Resampling.BOX) for band in im.split()])
+        result.append(tiled(im, bc1))
+    return result
+
+
+def write_level(folder, serial, level, images, sizes, total):
+    # Header, array descriptors, slot index, then each array in GPU order (mip, slice).
+    # Sky buckets have one layer. Other buckets share equal-sized surfaces.
+    groups = {}
+    stamp = hashlib.sha256(Path(__file__).read_bytes())
+    for key, size in sizes.items():
+        group, path = key
+        groups.setdefault((group, *size, path if group == 4 else None), []).append(key)
+        stamp.update(repr((key, images[key], size)).encode())
+        stamp.update(path.read_bytes())
+    index, arrays = bytearray(), bytearray()
+    for n, ((group, w, h, bc1, _), keys_in_array) in enumerate(groups.items()):
+        arrays.extend(struct.pack('>6I', group, w, h, int(bc1), len(keys_in_array), cost(w, h, bc1, True)*len(keys_in_array)))
+        for layer, key in enumerate(keys_in_array):
+            for kind, slot, ow, oh in images[key]:
+                index.extend(struct.pack('>6I', kind, slot, ow, oh, n, layer))
+    header = struct.pack('>4s12s4I', b'TP01', serial.encode(), level, len(groups), len(index)//24, total)
+    target = folder / f'level{level}.tp'
+    receipt = target.with_suffix('.sha256')
+    stamp.update(header + arrays + index)
+    if target.exists() and receipt.exists():
+        if receipt.read_text() == stamp.hexdigest() + ' ' + hashlib.sha256(target.read_bytes()).hexdigest():
+            print('resume', target)
+            return
+    tmp = target.with_suffix('.part')
+    with tmp.open('wb') as f:
+        f.write(header + arrays + index)
+        start = f.tell()
+        for (group, w, h, bc1, _), members in groups.items():
+            chains = [encode(path, group, w, h, bc1) for _, path in members]
+            for slices in zip(*chains, strict=True):
+                f.writelines(slices)
+        if f.tell() - start != total:
+            raise ValueError('unexpected encoded length')
+    tmp.replace(target)
+    receipt.write_text(stamp.hexdigest() + ' ' + hashlib.sha256(target.read_bytes()).hexdigest())
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('assets', type=Path)
     parser.add_argument('pack', type=Path)
     parser.add_argument('--sky', type=Path, required=True)
+    parser.add_argument('--out', type=Path, help='write .tp files (default: report only)')
     args = parser.parse_args()
+    serial = args.pack.name.upper()
+    if serial not in ('SCUS-97199', 'SCES-50916', 'SCPS-15037'):
+        parser.error('expected a RAC1 serial directory')
+    elf = serial[:4] + '_' + serial[5:8] + '.' + serial[8:]
+    if not (args.assets / 'disc' / 'files' / elf).is_file():
+        parser.error('pack and disc serials differ')
+    if args.out:
+        args.out.mkdir(exist_ok=True, parents=True)
     files = sources(args.pack)
     used = set()
     print('Level | names | full | 512 | 256 | 128 | 2x | tiled MiB')
@@ -206,6 +288,8 @@ def main():
             costs.append(sum(cost(*s, False) for s in sizes.values()) / MIB)
         sizes, total = fit(images)
         print(level, len(names), *(f'{c:.2f}' for c in [*costs, total/MIB]), sep=' | ', flush=True)
+        if args.out:
+            write_level(args.out, serial, level, images, sizes, total)
     print(f'{len(used)} matched, {len(files)-len(used)} unused')
 
 
