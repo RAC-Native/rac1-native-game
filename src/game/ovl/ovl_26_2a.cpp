@@ -1,4 +1,5 @@
 // Ported overlay code 0x00260000..0x002affff.
+#include <rac/moby/private_words.h>
 #include <rac/math/motion.h>
 #include <game/ovl/moby_fields.h>
 #include <game/enhance/session_fix.h>
@@ -25,9 +26,7 @@ namespace rac1 {
 
 // orig: 0x002603d0 — third word of the moby's pvars (flag 0x20 at +0x34).
 uint32_t moby_pvar_word2(uint32_t moby) {
-    if (moby == 0) return 0;
-    if ((lhu(moby + 0x34) & 0x20) == 0) return 0;
-    return lwu(lwu(moby + 0x78) + 8);
+    return moby::moby_private_word<moby::PrivateWord::Platform>(moby::Moby<MobyLayout>(moby));
 }
 
 // orig: 0x00262500 — start obj's timer block with v unless already active.

@@ -1,4 +1,5 @@
 // Ported overlay code 0x00240000..0x0025ffff.
+#include <rac/moby/private_words.h>
 #include <game/ovl/player_parts.h>
 #include <rac/math/motion.h>
 #include <game/ovl/random_motion.h>
@@ -136,9 +137,7 @@ float lerp_f(float a, float b, float t) {
 
 // orig: 0x0025c338 — first word of the moby's pvars (flag 0x20 at +0x34).
 uint32_t moby_pvar_word0(uint32_t moby) {
-    if (moby == 0) return 0;
-    if ((lhu(moby + 0x34) & 0x20) == 0) return 0;
-    return lwu(lwu(moby + 0x78) + 0);
+    return moby::moby_private_word<moby::PrivateWord::Target>(moby::Moby<MobyLayout>(moby));
 }
 
 // orig: 0x0025d1b8

@@ -1,5 +1,6 @@
 // Ported overlay code: the update functions of the moby classes (moby +0x74, called by the
 // update pass 0x264848 through ovl_call_moby_fn) and their helpers.
+#include <rac/moby/private_words.h>
 #include <rac/math/motion.h>
 #include <rac/math/trig.h>
 #include <game/ovl/moby_fields.h>
@@ -370,8 +371,7 @@ uint32_t crate_spawn_companion(uint32_t m) {
 // The moby's hit state record (pvars +0x10) when it takes hits (flag 0x20).
 // orig: 0x0025c368
 uint32_t moby_hit_state(uint32_t m) {
-    if (m == 0 || (lhu(m + 0x34) & 0x20u) == 0) return 0;
-    return lwu(lwu(m + 0x78) + 0x10);
+    return moby::moby_private_word<moby::PrivateWord::HitState>(moby::Moby<MobyLayout>(m));
 }
 
 // A moby's reaction to the hit record `hit` (+0x10 push, +0x1c 5627.95 once applied, +0x20 the

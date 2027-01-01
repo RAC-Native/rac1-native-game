@@ -203,6 +203,11 @@ void batches_unit() {
     };
     check("moby_pvar_word0", 0x0025c338, N, Ret::Int32, pvars, [](A a) { return r32(moby_pvar_word0(a.i[0])); });
     check("moby_pvar_word2", 0x002603d0, N, Ret::Int32, pvars, [](A a) { return r32(moby_pvar_word2(a.i[0])); });
+    check("moby_hit_state", 0x0025c368, N, Ret::Int32, [pvars] {
+        auto args = pvars();
+        w32(T + 0x10, R());
+        return args;
+    }, [](A a) { return r32(moby_hit_state(a.i[0])); });
     check("moby_copy_hero_color", 0x0025d1b8, N, Ret::None, [] { w32(g::HERO_MOBY, M2); wrand(M2 + 0x38, 2); return Args{{M}, {}}; },
           [](A a) { moby_copy_hero_color(a.i[0]); return uint64_t{0}; });
     check("moby_in_range_class_500", 0x0025e3b8, N * 2, Ret::Int32, [] {
