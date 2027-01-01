@@ -110,6 +110,7 @@ set(HOST_SRC
     wiiu_buttons.cpp
     wiiu_tour.cpp
     wiiu_ahead.cpp
+    wiiu_pack.cpp
     wiiu_join_pages.cpp
     wiiu_unpack.cpp
     wiiu_world_light.cpp

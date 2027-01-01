@@ -767,7 +767,8 @@ bool load_level_gx2(Live& l, void (*room)()) {
     bool ok = true;
     for (size_t i = 0; ok && i < c.mesh.arrays.size(); ++i) {
         TexArray& a = c.mesh.arrays[i];
-        a.image = made != nullptr && i < made->arrays.size() ? ahead_image(a, c.mips[i], made->arrays[i])
+        a.image = a.packed ? ::rac::gx2::packed_image(a.packed) :
+                  made != nullptr && i < made->arrays.size() ? ahead_image(a, c.mips[i], made->arrays[i])
                                                              : make_array(a.w, a.h, static_cast<uint32_t>(a.textures.size()), c.mips[i], c.texels[i]);
         ok = a.image != nullptr;
         std::vector<uint32_t>().swap(c.texels[i]);
@@ -900,7 +901,7 @@ void begin_gx2(bool new_level) {
 }
 // orig: (host) see world_adapter.h
 std::shared_ptr<void> ahead(const mrpw::World& world, const std::vector<mrp::Texture> (&textures)[3], int level) {
-    if (!drawing() || knobs().stage < 4 || knobs().ahead == 0 || texture_mods::on()) return nullptr;
+    if (!drawing() || knobs().stage < 4 || knobs().ahead == 0 || pack::enabled() || texture_mods::on()) return nullptr;
     {
         const std::lock_guard<std::mutex> hold(g_wiiu_lock);
         if (g_gpu.failed || g_gpu.device == nullptr) return nullptr;  // (the first level of all: made at its first frame)

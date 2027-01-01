@@ -25,6 +25,7 @@
 // The menus' item models (Key::rt) go into the 2D's render targets: mrp_moby_gx2_draw_target, called by mrp_2d_gx2.cpp in the 2D's order.
 // Not drawn (phase 2): the modern lighting (none of its hooks), the casters' cache; the deferred mobys are drawn after the others - (2026-10-30) the drop shadows between them (`part`, wiiu_gfx.cpp,
 // RAC1_WIIU_SHADOWS_GPU). Host code.
+#include <ports/wiiu/game/wiiu_pack.h>
 #include "mrp_moby_gx2.h"
 
 #include "gs_draw_gx2.h"
@@ -735,6 +736,7 @@ void geo_free() {
 // its texture arrays (one per bucket), made at the level's first draw
 struct Textures {
     uint64_t loads = ~0ull;
+    std::vector<pack::Image> owners;
     std::vector<GX2Texture> arrays;
     std::vector<std::vector<uint8_t>> least, most;  // (per array and layer: the least and the most alpha of its texels, every level's - RAC1_WIIU_MOBY_ONCE)
 } g_tex;
@@ -746,7 +748,9 @@ void tex_free_one(GX2Texture& t) {
     t = GX2Texture{};
 }
 void tex_free() {
-    for (GX2Texture& t : g_tex.arrays) tex_free_one(t);
+    for (size_t i = 0; i < g_tex.arrays.size(); ++i)
+        if (i >= g_tex.owners.size() || !g_tex.owners[i]) tex_free_one(g_tex.arrays[i]);
+    g_tex.owners.clear();
     g_tex.arrays.clear();
     g_tex.least.clear();
     g_tex.most.clear();
@@ -832,6 +836,15 @@ void tex_sync(const mrpm::LevelView& L) {
         g_tex.least[bi].assign(bk.layers, 0xff);
         g_tex.most[bi].assign(bk.layers, 0);
         GX2Texture& t = g_tex.arrays[bi];
+        if (auto image = mrpm::packed(bi)) {
+            t = image->bind();
+            g_tex.owners.resize(L.buckets);
+            g_tex.owners[bi] = std::move(image);
+            // Do not elide the alpha pass on an unexamined compressed layer.
+            g_tex.least[bi].assign(bk.layers, 0);
+            g_tex.most[bi].assign(bk.layers, 255);
+            continue;
+        }
         if (bk.layers == 0 || bk.levels == 0 || !tex_make(t, bk.w, bk.h, bk.layers, bk.levels, GX2_TILE_MODE_DEFAULT)) {
             tex_free_one(t);
             ++failed;

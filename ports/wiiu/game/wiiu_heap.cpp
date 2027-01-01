@@ -72,6 +72,13 @@ volatile u32 g_brk = 0;                   // the small blocks' end
 constinit rac1::PageRuns<8192> g_runs{};  // the large blocks' free pages, by their number (address / kPage)
 std::uint16_t g_len[(kMem2End - kMem2) / kPage + 1];  // each large block's pages, at its first page: below 0x8000, or 0x8000 and the high bits, the low 15 at the next page
 u32 g_used = 0, g_most = 0, g_blocks = 0;  // the large blocks' pages, the most ever, their number
+// Peak reserved arena (mallinfo.arena), including holes in newlib's small heap.
+// Only sbrk and the large page allocator can increase it. Both hold malloc's lock.
+u32 g_arena_peak = 0;
+void note_arena() {
+    const u32 now = g_brk - g_heap + g_used * kPage;
+    if (now > g_arena_peak) g_arena_peak = now;
+}
 u32 g_color = 0;
 volatile int g_plain = 0;  // (newlib's memalign at work under the lock: what it asks malloc for must be a chunk of newlib's)
 
@@ -270,6 +277,7 @@ void* big_alloc(struct _reent* r, size_t n, size_t align, size_t room = 0) {
             if (at != 0) {
                 set_len(at, 0, pages);
                 g_used += pages;
+                note_arena();
                 ++g_blocks;
                 if (g_used > g_most) g_most = g_used;
                 // (arrays read side by side must not all start at the same place of the caches: a block's start moved by what its last page has over)
@@ -411,6 +419,7 @@ void* __wrap___wut_sbrk_r(struct _reent* r, std::ptrdiff_t by) {  // (malloc's l
         return reinterpret_cast<void*>(-1);
     }
     g_brk = end;
+    note_arena();
     if (g_check != 0 && by > 0)
         for (u32 k = at / kPage; k <= (end - 1) / kPage; ++k) g_dead[(k - kMem2 / kPage) / 8] &= static_cast<std::uint8_t>(~(1u << ((k - kMem2 / kPage) & 7)));
     return reinterpret_cast<void*>(at);
@@ -539,6 +548,7 @@ void* __wrap__realloc_r(struct _reent* r, void* p, size_t n) {
     if (stay && !(want <= have && have - want <= want / 4)) {
         set_len(at, have, want);
         g_used += want - have;
+        note_arena();
         if (g_used > g_most) g_most = g_used;
     }
     __malloc_unlock(r);
@@ -573,6 +583,7 @@ WiiuHeap wiiu_heap() {
     WiiuHeap h{};
     __malloc_lock(_REENT);
     heap_start(_REENT);
+    h.arena_peak = g_arena_peak;
     h.small_used = g_small;
     h.small_free = g_brk - g_heap - g_small;
     h.small_end = g_brk;

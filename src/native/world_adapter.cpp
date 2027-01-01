@@ -37,6 +37,7 @@
 #include <platform/pinned_thread.h>
 #include <rac/gx2/gpu_gx2_device.h>
 #include <rac/platform/platform.h>
+#include <ports/wiiu/game/wiiu_pack.h>
 #include <ports/wiiu/game/wiiu_world_ready.h>
 
 #include <atomic>
@@ -150,6 +151,9 @@ struct TexArray {
     std::vector<std::pair<int, size_t>> textures;  // (table, index) per layer
     std::vector<Glow> glows;                       // (the mobys') per layer
     gpu::Image* image = nullptr;
+#if defined(__WIIU__)
+    pack::Image packed;
+#endif
 };
 
 // the levels a texture's registers let the game sample, its MXL + 1 (what the asset has past them is not the texture's)
@@ -168,6 +172,9 @@ bool opaque(const mrp::Texture& t) {
 bool whole(const mrp::Texture& t) { return t.width != 0 && t.height != 0 && !t.mips.empty() && t.mips[0].size() >= static_cast<size_t>(t.width) * t.height; }
 
 struct Builder {
+#if defined(__WIIU__)
+    pack::Level replacements;
+#endif
     std::vector<TexArray> arrays;
     std::vector<mrp::Texture> pictures;  // table 3: the far shrubs', from the GS's memory
     std::vector<Tex> tex[4];             // terrain, ties, shrubs, pictures
@@ -213,6 +220,25 @@ struct Builder {
         for (size_t i = 0; i < from.size(); ++i) {
             const mrp::Texture& t = from[i];
             if (!whole(t)) continue;
+#if defined(__WIIU__)
+            if (k < 3 && replacements) {
+                if (const auto* m = pack::find(replacements, k, i, t.width, t.height)) {
+                    const auto& s = m->image->tex.surface;
+                    auto a = std::find_if(arrays.begin(), arrays.end(), [&](const TexArray& b) { return b.packed == m->image; });
+                    if (a == arrays.end()) {
+                        arrays.emplace_back();
+                        a = arrays.end() - 1;
+                        a->w = s.width;
+                        a->h = s.height;
+                        a->textures.resize(s.depth);
+                        a->packed = m->image;
+                    }
+                    tex[k][i] = {int(a - arrays.begin()), m->layer, s.format == GX2_SURFACE_FORMAT_UNORM_BC1};
+                    a->textures[m->layer] = {k, i};
+                    continue;
+                }
+            }
+#endif
             const auto [it, fresh] = by_size.insert({{t.width, t.height}, static_cast<int>(arrays.size())});
             if (fresh) arrays.push_back({t.width, t.height, {}, {}, nullptr});
             TexArray& a = arrays[static_cast<size_t>(it->second)];
@@ -602,6 +628,12 @@ void read_texels(Capture& c, const std::vector<mrp::Texture> (&all)[3]) {  // (o
         const TexArray& a = c.mesh.arrays[n];
         c.mips.push_back(mips_of(a.w, a.h));
         std::vector<uint32_t>& out = c.texels.emplace_back();
+#if defined(__WIIU__)
+        if (a.packed) {
+            c.mips.back() = a.packed->tex.surface.mipLevels;
+            continue;
+        }
+#endif
         for (const auto& [kind, index] : a.textures) {
             const size_t from = out.size();
             const mrp::Texture& t = c.mesh.table(all, kind)[index];
@@ -2201,6 +2233,7 @@ void capture(const mrpw::World& world, const std::vector<mrp::Texture> (&texture
     g_outside = 0;
 #if defined(__WIIU__)
     const bool made = ahead_begin(c, world, textures);
+    if (!made) c.mesh.replacements = pack::load(level);
 #else
     constexpr bool made = false;
 #endif

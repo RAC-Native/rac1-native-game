@@ -13,6 +13,7 @@
 // its restored content reads from another level (cut_content.cpp), 4 its sound banks and voices (levels/levelNN/hdr.pack), last, once there is room for
 // them; 32 its characters made, 64 its core unpacked.
 // A level mod's level and a session's own memory: as before.
+#include <ports/wiiu/game/wiiu_pack.h>
 #include "wiiu_ahead.h"
 
 #include <cstdio>
@@ -64,7 +65,7 @@ struct LetGo {
 } g_let_go;
 }  // namespace
 
-bool wiiu_ahead_makes() { return (parts() & 32) != 0; }
+bool wiiu_ahead_makes() { return (parts() & 32) != 0 && !pack::enabled(); }
 
 void wiiu_ahead_hurry() { g_thread.set_priority(15); }
 

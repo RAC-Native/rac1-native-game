@@ -5,6 +5,9 @@
 #include <game/render/mrp_world_renderer.h>
 #include <game/render/frame_extrap.inc>
 #include <game/render/texture_mods.h>
+#if defined(__WIIU__)
+#include <ports/wiiu/game/wiiu_pack.h>
+#endif
 #include <io/asset_paths.h>
 #if defined(__WIIU__)
 #include <game/render/vec_room.h>
@@ -222,6 +225,8 @@ struct Level {
     std::unique_ptr<WorldIndex> idx;
     std::vector<mrp::Texture> tex[3];  // tfrag, tie, shrub
 #if defined(__WIIU__)
+    pack::Level replacements;
+    std::map<int, pack::Image> pack_sky;
     std::vector<std::shared_ptr<const texture_mods::Image>> rep[3];  // (the mods' replacements of tex, texture_mods.h; none: nullptr)
 #endif
     std::vector<mrp::Texture> host_tex;  // (a session's world section: the session's host mesh textures added after the tie ones)
@@ -1021,6 +1026,9 @@ void load_level(int id) {
 #endif
     Level& L = g_level;
     L.id = id;
+#if defined(__WIIU__)
+    L.replacements = pack::load(id);
+#endif
     L.tried = true;
     const double t0 = now_ms();
     L.world = std::make_unique<World>();
@@ -2407,6 +2415,19 @@ const TexRef* sky_texture(Level& L, const SceneFrame& S, uint64_t tex0) {
     }
     lv.push_back(std::move(px));
     r.bucket = add_bucket(L, bw, bh, std::move(lv));
+#if defined(__WIIU__)
+    // This cache miss is the only time this sky entry is decoded. The EE holds
+    // both index bytes and palette words in host order.
+    if (L.replacements && !texture_mods::on() && psm == 0x13 && !csm && ee_ram_ptr_read(pal + 1023)) {
+        uint32_t hash = 2166136261u;
+        for (unsigned j = 0; j < 1024; ++j) hash = (hash ^ clut[ee_byte_addr(j)]) * 16777619u;
+        for (unsigned j = 0; j < bytes; ++j) hash = (hash ^ pix[ee_byte_addr(o + j)]) * 16777619u;
+        if (const auto* m = pack::find(L.replacements, 4, hash, w, h)) {
+            L.pack_sky[r.bucket] = m->image;
+            std::printf("[pack] sky %ux%u in bucket %d\n", w, h, r.bucket);
+        }
+    }
+#endif
     r.layer = 0;
     r.mips = 1;
     ++g_st.sky_textures;
@@ -10202,6 +10223,12 @@ void level_runs(std::vector<TplRunInfo>& out) {
 }
 
 // orig: (host) see mrp_world_backend.inc
+#if defined(__WIIU__)
+pack::Image packed(size_t bucket) {
+    const auto it = g_level.pack_sky.find(int(bucket));
+    return it == g_level.pack_sky.end() ? nullptr : it->second;
+}
+#endif
 BucketInfo bucket_info(size_t bucket) {
     BucketInfo r;
     if (bucket >= g_level.buckets.size()) return r;

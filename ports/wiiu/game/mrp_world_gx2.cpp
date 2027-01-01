@@ -40,6 +40,7 @@
 //
 // Not drawn: the CPU path's batches (the static path makes none; the tie A state packet has no triangles), the sky, the shrub far
 // variants, the casters, the modern lighting. Host code.
+#include <ports/wiiu/game/wiiu_pack.h>
 #include "mrp_world_gx2.h"
 
 #include "gs_draw_gx2.h"
@@ -1929,13 +1930,15 @@ bool tvx_sync() {
 // array of one level, linear (written by the CPU in place: one texture a few times a level, no GPU copy), made at the bucket's first draw;
 // all dropped when the level changes
 struct SkyTextures {
+    std::vector<pack::Image> owners;
     uint64_t loads = ~0ull;
     std::vector<GX2Texture> tex;
     std::vector<uint8_t> tried;
     size_t made = 0, bytes = 0;
 } g_stex;
 void sky_tex_free() {
-    for (GX2Texture& t : g_stex.tex) tex_free_one(t);
+    for (size_t i = 0; i < g_stex.tex.size(); ++i)
+        if (i >= g_stex.owners.size() || !g_stex.owners[i]) tex_free_one(g_stex.tex[i]);
     g_stex = SkyTextures{};
 }
 // ((2026-11-01) RAC1_WIIU_SKY_TILED, default 0: no faster on the console - the shells' textures are magnified) the sky's textures tiled
@@ -2052,6 +2055,12 @@ const GX2Texture* sky_texture(const mrpwb::LevelView& L, int bucket, bool tile =
     if (t.surface.image != nullptr) return &t;
     if (g_stex.tried[b] != 0) return &g_white;
     g_stex.tried[b] = 1;
+    if (auto image = mrpwb::packed(b)) {
+        t = image->bind();
+        g_stex.owners.resize(g_stex.tex.size());
+        g_stex.owners[b] = std::move(image);
+        return &t;
+    }
     uint32_t w = 0, h = 0;
     const std::vector<uint32_t>* px = nullptr;
     if (!mrpwb::built_bucket(b, w, h, px) || px == nullptr) {
