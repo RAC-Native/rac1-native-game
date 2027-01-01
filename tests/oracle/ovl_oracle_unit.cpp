@@ -195,6 +195,19 @@ void batches_unit() {
         for (int i = 0; i < 8; ++i) { w32(OV(0x00178100) + i * 64 + 0x34, coin() ? M : M2); w32(OV(0x00178100) + i * 64 + 0x24, R() & R()); }
         return Args{{M, R() & R(), u(ri(0, 1))}, {}};
     }, [](A a) { return r32(sub_0025a420(a.i[0], a.i[1], static_cast<int32_t>(a.i[2]))); });
+    check("moby_list_hit", 0x0025a9f8, N, Ret::None, [] {
+        w32(OV(0x00173e54), u(ri(0, 63)));
+        w16(M + 0xa6, R());
+        for (auto m : {M, M2, M3}) {
+            w8(m + 0xa4, 0xff);
+            wfrand(m + 0x10, 4, -10, 10);
+        }
+        for (unsigned i = 0; i < 6; ++i) w32(T + 4 * i, coin() ? M2 : M3);
+        return Args{{M, M + 0x10, T, u(ri(-1, 6)), coin() ? M2 : 0u, R(), R(), R()}, {rf(0, 3), rf(0, 2), rf(-1, 1)}};
+    }, [](A a) {
+        moby_list_hit(a.i[0], a.i[1], a.i[2], static_cast<int32_t>(a.i[3]), a.i[4], a.i[5], a.i[6], a.i[7], a.f[0], a.f[1], a.f[2]);
+        return uint64_t{0};
+    });
     check("lerp_f", 0x0025b6a8, N, Ret::Float, [] { return Args{{}, {rf(-99, 99), rf(-99, 99), rf(-1, 2)}}; },
           [](A a) { return rf32(lerp_f(a.f[0], a.f[1], a.f[2])); });
     auto pvars = [] {
