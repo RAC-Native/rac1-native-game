@@ -69,6 +69,8 @@ What changed in each release. Releases are source only: you build the game with 
   yellow or green.
 
 ### Graphics
+- **Ratchet's skins on the European 2.00 disc** change his body and trousers too: that disc's two textures differ by a few pixels from the other
+  discs' and were left as the game's own.
 - **More than 60 pictures a second**: Options > Display > Frame Rate Cap above 60 now does something. The game still runs at 60, with the same
   jumps, aim and saves, and the pictures in between carry its motion on: camera, characters, objects, particles, recorded cut scenes. 120, 144, 165,
   240, 360, 480 or the monitor's own rate, 75 and 90 too, always evenly spaced. When the machine cannot keep up it shows fewer and the game
