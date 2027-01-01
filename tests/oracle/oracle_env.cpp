@@ -325,7 +325,12 @@ OrigResult call_original(uint32_t addr, const std::vector<uint32_t>& args, const
     if (g_pre_call) g_pre_call(ee);
     if (const char* w = std::getenv("ORACLE_WATCH")) ee.set_watch(static_cast<uint32_t>(std::strtoul(w, nullptr, 0)));  // who writes this word
     static const uint64_t max_steps = std::getenv("ORACLE_MAXSTEPS") != nullptr ? std::strtoull(std::getenv("ORACLE_MAXSTEPS"), nullptr, 0) : 2'000'000'000;  // the level setup (batch 59) runs ~0.5 G instructions
+    // Level setup stubs this pass as a callee. Run its body when the
+    // pass itself is the subject of the comparison.
+    const bool update_pass = !g_oracle_front && addr == OVF(0x00264740u);
+    if (update_pass) ee.remove_hook(addr);
     r.ok = ee.call(addr, {}, GP, max_steps);
+    if (update_pass) ee.set_hook(addr, [](EeCpu&) {});
     r.error = ee.error();
     if (!r.ok && std::getenv("ORACLE_STACK") != nullptr) {  // where the original was when it failed
         std::printf("  call stack:");

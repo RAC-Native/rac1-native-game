@@ -268,6 +268,27 @@ void batches_unit() {
     }, [](A) { sub_002a07f8(); return uint64_t{0}; });
 
 
+    // Exercise both list builders without depending on a particular
+    // level's class callbacks. Batch 65 also runs the actual updates.
+    auto queue = [] {
+        w32(OV(0x0015ffd8), M);
+        w32(OV(0x0015ffe0), M + 0x400);
+        const auto n = u(ri(0, 4));
+        for (unsigned i = 0; i < n; ++i) {
+            const auto m = M + 256 * i;
+            w8(m + 0x20, coin() ? 0u : 0xfeu);
+            w8(m + 0x21, 0xff);
+            w8(m + 0x22, u(ri(0, 2)));
+            w8(m + 0x30, 0xff);
+            w16(m + 0x34, (R() & 0x1002) | 0x44);
+            w32(m + 0x74, 0);
+        }
+        w8(M + 256 * n + 0x20, 0xff);
+        return Args{};
+    };
+    check("moby_update_pass", 0x00264740, N, Ret::None, queue, [](A) { moby_update_pass(); return uint64_t{0}; });
+    check("moby_update_visible/list", 0x00264848, N, Ret::None, queue, [](A) { moby_update_visible(); return uint64_t{0}; });
+
     // ======== batch 2
     g_batch = 2;
     check("sub_001eb128", 0x001eb128, 8, Ret::None, [] { w32(OV(0x00166e00), T); wrand(T, 0x28); wrand(OV(0x00169110), 0xa0); return Args{}; },
