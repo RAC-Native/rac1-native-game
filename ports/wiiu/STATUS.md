@@ -1,6 +1,6 @@
 # The Wii U port: where it stands
 
-30 December 2026. `dev` merged up to a6a0bcbf (PR 342), rac-engine v0.1.36.
+1 January 2027. `dev` merged up to 844392cd, rac-engine v0.1.37.
 
 The single player runs on the console at 1080p with the original game's picture; the GamePad shows the TV's. Online play works with a PC,
 with the chat on the GamePad. The update runs on core 2, the drawing on core 1, the display chain's reader, the world's preparation and the sound
@@ -41,9 +41,9 @@ A planet's load took 12 seconds, now under 3, from the last picture that moves t
 
 ## What came with `dev`
 
-Everything up to a6a0bcbf: the last translated routines and VU0 programs in native C++, the title with Multiplayer, the options as a grid, the new font, the pause menu and its Weapons page with
-their 3D models, the new game's version choice, Ratchet's skins and Clank's, the game speed, the mods (Daino's Arena, its sections streamed in),
-every fix of the game and of the online play.
+Everything up to 844392cd: the last translated routines and VU0 programs in native C++, the title with Multiplayer, the options as a grid, the new font, the pause menu and its Weapons page with
+their 3D models, the new game's version choice, Ratchet's skins and Clank's (each made when somebody wears it: PERFORMANCE.md) with the colour of his eyes, the
+game speed, the mods (Daino's Arena, its sections streamed in), the sound's steps without the mix nobody hears, every fix of the game and of the online play.
 
 ## The buttons
 
@@ -65,6 +65,7 @@ no Cross and no Triangle, and Help > Controls shows the GamePad. `RAC1_HD_TEXT=0
 | 5.1 and 7.1 sound | The port's output is stereo |
 | Shared screens, the players' tiles beside the chat | NETWORK.md says what a shared screen would cost |
 | Crash reports | They use functions of a desktop system |
+| PCSX2's texture packs | Written for the PC's renderers; their pictures, looked up by the GS's memory, are more than this memory holds |
 
 ## What it uses of the engine
 

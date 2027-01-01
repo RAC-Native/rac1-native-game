@@ -33,17 +33,17 @@ there comes in by itself, and `mathtest/` compares on the console the routines t
 
 | File | Blocks |
 | --- | ---: |
-| `src/game/net/players.cpp` | 157 |
+| `src/game/net/players.cpp` | 153 |
 | `src/game/render/mrp_world_renderer.cpp` | 143 |
-| `src/host/orig_main.cpp` | 131 |
+| `src/host/orig_main.cpp` | 133 |
 | `src/game/render/mrp_moby_renderer.cpp` | 130 |
 | `src/game/render/mrp_chain.cpp` | 63 |
 | `src/game/render/mrp_2d.cpp` | 51 |
 | `src/game/ovl/ovl_24_25.cpp` | 48 |
 | `src/game/render/mrp_scene.cpp` | 42 |
 | `src/game/ovl/overlay_entry.cpp` | 41 |
-| `src/game/net/net_play.cpp` | 39 |
 | `src/game/render/mrp_fx.cpp` | 36 |
+| `src/game/net/net_play.cpp` | 32 |
 | `src/game/ovl/moby_draw.cpp` | 30 |
 | `src/game/render/mrp_world_scene.cpp` | 29 |
 | `src/game/net/mp_hd.inc` | 28 |
@@ -86,6 +86,7 @@ there comes in by itself, and `mathtest/` compares on the console the routines t
 | `src/game/enhance/section_world.cpp` | 7 |
 | `src/game/net/mp_painter.cpp` | 7 |
 | `src/game/ovl/game_frame.cpp` | 7 |
+| `src/game/render/mrp_moby_backend.inc` | 7 |
 | `src/formats/level_core.cpp` | 6 |
 | `src/game/enhance/leveldata.cpp` | 6 |
 | `src/game/enhance/options_ui.cpp` | 6 |
@@ -94,8 +95,6 @@ there comes in by itself, and `mathtest/` compares on the console the routines t
 | `src/game/ovl/enemy_749.cpp` | 6 |
 | `src/game/ovl/level_setup.cpp` | 6 |
 | `src/game/ovl/ovl_common.h` | 6 |
-| `src/game/ovl/ovl_reloc.cpp` | 6 |
-| `src/game/render/mrp_moby_backend.inc` | 6 |
 | `third_party/989snd/game/sound/989snd/loader.cpp` | 6 |
 | `src/game/boot/title.cpp` | 5 |
 | `src/game/enhance/advanced.cpp` | 5 |
@@ -105,12 +104,13 @@ there comes in by itself, and `mathtest/` compares on the console the routines t
 | `src/game/ovl/moby_draw_fast.inc` | 5 |
 | `src/game/ovl/moby_update.cpp` | 5 |
 | `src/game/ovl/oltanis_popup_turret.cpp` | 5 |
+| `src/game/ovl/ovl_reloc.cpp` | 5 |
 | `src/game/ovl/particles_vu1.cpp` | 5 |
 | `src/game/ovl/player_parts.h` | 5 |
 | `src/game/ovl/world_lighting_pairs.h` | 5 |
+| `src/game/render/skins.cpp` | 5 |
 | `src/formats/host_meshes.cpp` | 4 |
 | `src/game/lib/snd989.cpp` | 4 |
-| `src/game/net/players.h` | 4 |
 | `src/game/ovl/aridia_ocean.cpp` | 4 |
 | `src/game/ovl/aridia_skid.cpp` | 4 |
 | `src/game/ovl/batalia_turret.cpp` | 4 |
@@ -138,10 +138,10 @@ there comes in by itself, and `mathtest/` compares on the console the routines t
 | `src/game/boot/front_image.cpp` | 3 |
 | `src/game/collision/collision_scene.h` | 3 |
 | `src/game/enhance/corrected_texts.cpp` | 3 |
-| `src/game/enhance/session_fix.h` | 3 |
 | `src/game/level/level_registry.cpp` | 3 |
 | `src/game/lib/libmc.cpp` | 3 |
 | `src/game/net/mp_texts.cpp` | 3 |
+| `src/game/net/players.h` | 3 |
 | `src/game/ovl/arrival.cpp` | 3 |
 | `src/game/ovl/blarg_draws.cpp` | 3 |
 | `src/game/ovl/decoy_obj.cpp` | 3 |
@@ -191,9 +191,7 @@ there comes in by itself, and `mathtest/` compares on the console the routines t
 | `src/game/net/room_menu_zones.cpp` | 2 |
 | `src/game/ovl/aridia_sand_shark.cpp` | 2 |
 | `src/game/ovl/arrival_mobys.cpp` | 2 |
-| `src/game/ovl/bomb_glove.cpp` | 2 |
 | `src/game/ovl/cutscene.cpp` | 2 |
-| `src/game/ovl/doom_glove.cpp` | 2 |
 | `src/game/ovl/ee_regs.h` | 2 |
 | `src/game/ovl/eudora_biped.cpp` | 2 |
 | `src/game/ovl/gaspar_fuses.cpp` | 2 |
@@ -204,7 +202,6 @@ there comes in by itself, and `mathtest/` compares on the console the routines t
 | `src/game/ovl/hoven_gunship.cpp` | 2 |
 | `src/game/ovl/kerwan_mine_layer.cpp` | 2 |
 | `src/game/ovl/level_exit.cpp` | 2 |
-| `src/game/ovl/mine_glove.cpp` | 2 |
 | `src/game/ovl/moby_draw.h` | 2 |
 | `src/game/ovl/moby_skin_pass.cpp` | 2 |
 | `src/game/ovl/novalis_jets.cpp` | 2 |
@@ -244,6 +241,7 @@ there comes in by itself, and `mathtest/` compares on the console the routines t
 | `third_party/989snd/game/sound/common/envelope.cpp` | 2 |
 | `third_party/989snd/game/sound/common/fifo.h` | 2 |
 | `third_party/989snd/game/sound/common/synth.cpp` | 2 |
+| `third_party/989snd/game/sound/common/voice.cpp` | 2 |
 | `third_party/989snd/game/sound/common/voice.h` | 2 |
 | `runtime/level/host_layout.h` | 1 |
 | `src/_devtools/dev_hero_footprint.cpp` | 1 |
@@ -367,10 +365,10 @@ there comes in by itself, and `mathtest/` compares on the console the routines t
 | `src/game/render/mrp_lod.h` | 1 |
 | `src/game/render/mrp_world_sky.inc` | 1 |
 | `src/game/render/render_view.h` | 1 |
+| `src/game/render/skins.h` | 1 |
 | `src/game/render/wiiu_view.h` | 1 |
 | `src/game/save/save_system_card.cpp` | 1 |
 | `src/game/sound/sound_state.cpp` | 1 |
 | `src/platform/per_thread.h` | 1 |
 | `src/ui/atlas.h` | 1 |
 | `third_party/989snd/game/sound/common/synth.h` | 1 |
-| `third_party/989snd/game/sound/common/voice.cpp` | 1 |

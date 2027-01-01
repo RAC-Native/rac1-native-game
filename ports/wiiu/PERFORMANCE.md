@@ -1930,3 +1930,16 @@ the only way.
   picture. In one step, 64 reads for each block of 8 x 8, it had gained almost nothing: reads that far apart miss the texture cache every time.
 - **Clearing the screen after the world, where nothing was drawn,** took from the clear (0.63 ms) and gave to the sky as much. Not kept.
 - Rilgar's tour: 59.57 -> 59.7, its slowest place 56.4 -> 57.2. In the thick of the cloud a picture still takes the chip up to 22 ms, some twenty in a row.
+
+## A skin is made when somebody wears it: 1 January
+
+Since 30 December a skin can bring whole pictures in place of the game's textures (`data/skins/`), up to 1,254 x 1,254. `dev` makes every skin's pictures
+with every level, which a PC does not notice. Here they took 75 MB of what a level leaves free, worn or not.
+
+- **Only what is worn.** The player's own, and in a session those of its players. Kerwan in the emulator: 362 MB free for 287, the characters' textures
+  15.2 MB for 46.3.
+- **One put on later**, from the Skins page or by a player who joins, is made by a thread behind everything else on core 0 and drawn from the picture after.
+  Until then its wearer has the game's own look.
+- A picture is 512 x 512 at most, the mean of what it covers, and two textures with one file share one picture.
+- The skins' files are read beside the game's start, not before it.
+- A texture array the console has no room for gives its textures back to the game's own (`bucket_lost`), where it was drawn white.
