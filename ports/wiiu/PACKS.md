@@ -92,3 +92,72 @@ With the option on, file read-ahead continues but model and native geometry
 construction waits for the level's array assignments. The pack load timer
 covers validation, reading and cache writeback. Measure the whole transition
 as well to see the cost of the deferred work.
+
+## Bench results for tp1
+
+SCUS-97199, 13,200 files (1,350,712,512 bytes) to 19 streams
+(1,089,295,744 bytes). 2,734 distinct source files matched, 10,303 were
+unreferenced by these static tables and 163 names had unsupported regions.
+For the six comparison scenes every distinct replacement logged on the PC
+was present in the converter's matches. Blarg also had one unused sky entry.
+The 64 MiB limit applies to image storage. The slot table, small allocations
+and alignment are additional. Pack data replaces some existing GX2 uploads.
+
+Use the bench with CHOP=1 and GQR=1 for **both** builds, including fresh
+references. Without GQR the paired-single path showed broken poses and
+inconsistent RAM hashes. With it, emu1.sh at 360 steps on 1, 3, 8:15, 12,
+6 and 0 matched dn171r on every page of RAM and scratchpad every step,
+both off and on. Raw dumps at frame 95 also matched byte for byte. At
+frame 300 with the pack off, used heap matched within 2 KiB. Total available
+heap was 20 KiB smaller. No level stream was opened. The four shared PC
+translation units built with g++-13 matched e383fef2 byte for byte.
+
+Peak malloc arena in KiB includes the entire small heap and live large
+pages. This measures neither the whole process nor the hardware's MEM2
+high water mark. The two emu1 columns compare like runs. The last two
+columns come from separate Cemu picture runs with the pack enabled.
+Timing is for opening, validating and uploading the pack on the emulator's
+filesystem. Contention raised it to 127 ms in the RAM tests. Measure
+SD latency, frame time and free memory in play on hardware.
+
+Level | emu1 off | emu1 on | pictures on | stream ms
+---|---:|---:|---:|---:
+0 | 296391 | 319859 | 328103 | 22
+1 | 395379 | 427767 | 443687 | 28
+2 | — | — | 399123 | 24
+3 | 378571 | 407027 | 427123 | 32
+6 | 416407 | 447683 | 472239 | 24
+8 | 346499 | 386011 | 397359 | 24
+12 | 360823 | 382859 | 401071 | 23
+13 | — | — | 400299 | 29
+18 | — | — | 423147 | 29
+
+Blarg to Kerwan and back in 1,900 frames peaked at 523959 KiB off and 547247 KiB on. Live pack
+KiB went from 53108 to zero, 57229 to zero and back to 53108. On Kerwan,
+a missing stream, a different serial and a short payload each logged one
+fallback, ran with originals and returned to the menu.
+
+At frames 180 and 300, pack off matched dn171r at every pixel on all six
+levels. Comparison with PC pack captures showed matching surface assignments
+and no new visible alpha or mip seams. Cemu also loses triangles near
+the edges on dn171r. The result still needs checking on GX2.
+
+For emu2.sh use two RPX names for the same build. Set AX=RAC1_WIIU_PACK=0
+and BX="RAC1_WIIU_PACK=1 RAC1_MULTIHERO_SPLIT=2". Repeat with split
+enabled on A too. On 3:walk:1 and 8:walk:1:15 all 360 steps matched in both
+comparisons. The player hash parts matched 34/34 and 33/33. In the Batalia
+logs, a sky timing print split one hash at player 2 frame 2. Rejoining
+the two pieces resolved the parser mismatch. With both views enabled,
+the peak arena on Kerwan went from 381527 to 409631 KiB and on Batalia
+from 348719 to 388691 KiB.
+
+The two-hero comparison against dn171r differs from steps 91 and 121.
+The split branch already differs there. Against its sp2fr build, the
+pack build matched every step and hash part in both levels. These are
+offline checks of the state shared in multiplayer. They do not test
+network admission between different build IDs. No compatibility alias
+was added.
+
+On Kerwan, Toasty stayed selected with and without the pack. The two
+views showed Toasty and Pseudo-Rivet on the correct players with a single
+387-slot level stream. Both the solo and split skin runs returned to the menu.
