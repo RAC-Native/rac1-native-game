@@ -46,6 +46,8 @@ What changed in each release. Releases are source only: you build the game with 
 - **Two or more players with a European disc**: the weapon in one player's hand could be drawn from what the other had just loaded, and
   changing weapons could make the game close for everybody. Each player has their own, as with the American disc, when every player has
   this version.
+- **Near Batalia's torn banners** two players could be put back in step for nothing: one of them saw a banner's sparks and the other did not.
+  No longer, when every player has this version.
 - **Entering a friend's room in Shared** with a weapon in hand could make your game close at the first picture of their world, and so could
   being put back in step with the others later on. No longer.
 - **Players of different languages** no longer fall out of step when somebody speaks: each hears the lines in their own voice language, and the
