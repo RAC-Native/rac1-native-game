@@ -140,6 +140,8 @@ What changed in each release. Releases are source only: you build the game with 
 - **Updates > Check Now says why it failed**, there and in the log, instead of "Offline" for everything: no network, GitHub's limit of
   requests, a version GitHub does not know, a refused certificate, or no Python (#325). A build whose commit GitHub does not know is
   compared by its version, and the check downloads far less.
+- Windows: **the update check no longer fails because of an old certificate stored in Windows** ("certificate has expired", #325): a refused
+  certificate is checked once more with the setup's own certificates alone.
 - Linux: the game's folder can be on an exFAT or FAT32 drive.
 - A mod whose `mod.json` had a mistake is on again once it is corrected.
 
