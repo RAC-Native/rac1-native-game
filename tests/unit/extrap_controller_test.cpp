@@ -1,8 +1,8 @@
-#include <host/extrap_controller.h>
+#include <rac/motion/timing.h>
 #include <cstdio>
 
 int main() {
-    using namespace rac1::display;
+    using namespace rac::motion;
     int errors = 0;
     auto check = [&](bool ok, int step) {
         if (!ok) {
