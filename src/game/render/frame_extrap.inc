@@ -10,7 +10,7 @@
 // stage 4's end; no generated code includes this.)
 #pragma once
 
-#include <glm/glm.hpp>
+#include <rac/motion/camera.h>
 
 #include <cstdint>
 
@@ -41,18 +41,12 @@ void render_view_extrap_note();
 // forward: render_view_matrix the view extrapolated from the previous noted step. kExtrapOk, else why not (nothing changed): no
 // step before `frame` in the history, a gap of more than 4 steps, or a camera cut - a jump in place or in direction (more than 12
 // units or 75 degrees a step, or 4 times the step before's motion and a unit / 15 degrees past it)
-enum { kExtrapOk = 0, kExtrapNoHistory = 1, kExtrapGap = 2, kExtrapMove = 3, kExtrapTurn = 4 };
+inline constexpr rac::motion::Limits kCameraCuts{4, 12, 75, 4, 1, 15};
+using enum rac::motion::Result;
 int render_view_extrap_begin(uint64_t frame, double fraction);
 void render_view_extrap_end();
 // orig: (host) whether a begin is in force, its step and fraction
 bool render_view_extrap_active(uint64_t* frame = nullptr, double* fraction = nullptr);
-// orig: (host) an affine transform (column-major, translation in [3]) carried forward: from `prev` (`gap` steps before `cur`)
-// through `cur` by `ahead` steps, turning about the same axis at the same rate and moving at the same velocity, the rest of
-// `cur`'s matrix (its scale) kept. False (out = cur) when it moved more than `max_move` units or turned more than `max_turn_deg`
-// degrees a step, or a matrix is degenerate
-bool render_view_extrap_affine(const glm::dmat4& prev, const glm::dmat4& cur, double gap, double ahead, double max_move, double max_turn_deg,
-                               glm::dmat4& out);
-
 // ---- the renderers ----
 // orig: (host) mrp_world_renderer.cpp: the built frame drawn again with the view in force - the ties' and shrubs' instance clip
 // matrices moved to it ((vp now) (vp built)^-1; the rest of the world takes the view-projection at its draw), with none in force

@@ -22,6 +22,8 @@
 #include <game/render/render_view.h>
 #include <game/render/frame_extrap.inc>
 #include <game/render/extrap_pose.h>
+#include <rac/motion/objects.h>
+#include <rac/motion/check.h>
 #include <game/render/texture_mods.h>
 #include <game/render/skins.h>
 #include <game/render/clank_eyes.h>
@@ -2108,17 +2110,9 @@ struct Frame {
     std::unordered_map<uint32_t, RtView> rt_views;
     // per moby drawn in the world's view (the light editor's: its pose for "emit moby ... joint <n>", the moby under the mouse):
     // its model -> world matrix (its first part's), its pose's joints in joints_all, its class's bounding sphere in the world
-    struct MobyXf {
-        uint64_t clock = 0; // frames, clips and phase, including a stopped script
-        uint32_t uid = 0, owner = 0, pose = 0;
-        const char* hold = "disabled";
-        uint32_t clip() const { return (clock >> 24) & 255; }
-        int tip = -1;
-        bool known = false, pending = false, custom = false;
-        uint32_t moby = 0;
+    struct MobyXf : rac::motion::Body {
+        bool custom = false;
         int16_t class_id = 0;
-        glm::mat4 W{1.0f};
-        uint32_t joint_first = 0, joint_count = 0;
         glm::vec3 centre{0.0f};
         float radius = 0.0f;
         const ClassGpu* cg = nullptr;  // (its class: the joints' bind pose, the vertices the light editor finds a joint by)
@@ -2713,13 +2707,14 @@ void build_frame() {
             F.part_w.push_back(glm::mat4(W));
             F.part_moby.push_back(m.moby);
             F.refs.push_back({mi, cg, pk, part_index, tint, test, alpha});
-            if (!own_view && !m.rt && (F.xf.empty() || F.xf.back().moby != m.moby)) {  // (the moby's first part: its frame for the light editor)
+            if (!own_view && !m.rt && (F.xf.empty() || F.xf.back().id != m.moby)) {  // (the moby's first part: its frame for the light editor)
                 Frame::MobyXf x;
-                x.moby = m.moby;
+                x.id = m.moby;
                 x.class_id = m.class_id;
                 if (g_frame_extrap && !g_draw_from_snapshot) {
-                    x.uid = lhu(m.moby + 0xb2);
+                    x.key = (uint64_t(m.moby) << 32) | (uint32_t(lhu(m.moby + 0xb2)) << 16) | uint16_t(m.class_id);
                     x.clock = lwu(m.moby + 0x50) | (uint64_t(lwu(m.moby + 0x54)) << 32);
+                    x.clip = (x.clock >> 24) & 255;
                     equipped(x);
                     x.known = x.owner != 0;
                     // moby_pose_encode: generated glove, helmet and boot keys,
@@ -3924,133 +3919,54 @@ void shader_check(const gs::Viewport* vp) {
 
 // the frame extrapolation's history (g_frame_extrap only): per step, each moby drawn in the world's view, its world matrix (its first
 // part's), by its address and class; the frame's own clips, put back after the extrapolated draws
-struct MobyHistory {
-    bool ok = false;
-    uint64_t frame = 0;
-    std::unordered_map<uint64_t, Frame::MobyXf> w;
-    std::unordered_map<uint32_t, size_t> by_address;
-    std::vector<MrpMat4> joints;
-};
-MobyHistory g_mh_prev, g_mh_cur;
+using rac::motion::Motion;
+using rac::motion::origin;
+rac::motion::Objects<MrpMat4> objects;
+rac::motion::Check<MrpMat4> check;
 std::unordered_map<uint32_t,glm::vec3> g_shadow_shift;
 uint64_t g_mx_build = 0, g_mx_base_build = ~0ull;
 std::vector<std::array<float, 16>> g_mx_base;
-uint64_t mx_key(const Frame::MobyXf& x) {
-    return (uint64_t(x.moby) << 32) | (x.uid << 16) | uint16_t(x.class_id);
-}
-glm::mat4 joint_mat(const MrpMat4&);
-#include "extrap_check.inc"
-
 #include "extrap_attachments.inc"
-// A nearly static key can give a larger rounding change in the VU
-// operations at a partial time than over the entire step (e.g. 607).
-// For tiny axis changes, distribute the predicted endpoint's
-// rounding evenly. Larger turns always use the local joint solver.
-void refine_small_motion(const Frame::MobyXf& x, uint32_t previous, float fraction, MrpMat4* out) {
-    const auto* start = g_mh_cur.joints.data() + x.joint_first;
-    auto tiny = [&](const MrpMat4* pose) {
-        for (unsigned j = 0; j < x.joint_count; ++j) {
-            const auto d = joint_mat(pose[j]) - joint_mat(start[j]);
-            for (int c = 0; c < 4; ++c) {
-                const auto v = glm::vec3(d[c]);
-                if (glm::dot(v, v) > (c == 3 ? 64.f : 1.6e-5f)) return false;
-            }
-        }
-        return true;
-    };
-    if (!tiny(out)) return;
-    static thread_local std::vector<MrpMat4> target;
-    target.assign(start, start + x.joint_count);
-    const auto* path = extrap_pose::carry(x.pose, previous, false, 1, target.data());
-    if (!std::strcmp(path, "clock-hold")) return;
-    if (!tiny(target.data())) return;
-    for (unsigned j = 0; j < x.joint_count; ++j)
-        for (int k = 0; k < 4; ++k) {
-            const auto& a = start[j].r[k];
-            const auto& b = target[j].r[k];
-            auto& v = out[j].r[k];
-            v.x = std::lerp(a.x, b.x, fraction);
-            v.y = std::lerp(a.y, b.y, fraction);
-            v.z = std::lerp(a.z, b.z, fraction);
-        }
-}
 
-Motion carry_frame(const Frame& F, uint64_t frame, double ahead, std::vector<MrpMat4>& posed, std::unordered_map<uint32_t, const char*>* reasons = nullptr) {
-    Motion delta;
-    if (g_mh_cur.ok && g_mh_prev.ok && g_mh_cur.frame == frame && g_mh_prev.frame < frame && frame - g_mh_prev.frame <= 4) {
-        const double gap = static_cast<double>(frame - g_mh_prev.frame);
-        for (const Frame::MobyXf& x : F.xf) {
-            const auto it = g_mh_prev.w.find(mx_key(x));
-            if (it == g_mh_prev.w.end()) continue;
-            glm::dmat4 we;
-            const glm::dmat4 wc(x.W);
-            if (const auto* actor = recorded_actor(x.moby)) {
-                we = wc;
-                we[3] += glm::dvec4(actor->delta, 0) * ahead * wc[3].w;
-            } else if (!render_view_extrap_affine(glm::dmat4(it->second.W), wc, gap, ahead, 8.0, 90.0, we)) continue;
-            if (std::fabs(glm::determinant(wc)) < 1e-18) continue;
-            delta[x.moby] = we * glm::inverse(wc);
-            if (reasons) (*reasons)[x.moby] = gap == 1 ? x.hold : "gap";
-            if (g_carry_pose && gap == 1 && ahead > 0 && x.pose && x.joint_first + x.joint_count <= posed.size()) {
-                // Some scripts leave speed and rate set while the clock is
-                // stopped. Wait for a real advance before moving those joints.
-                const bool stopped = x.clock == it->second.clock;
-                const char* why = extrap_pose::carry(x.pose, it->second.pose, stopped, float(ahead), posed.data() + x.joint_first);
-                if (ahead < 1 && (!std::strcmp(why, "key") || !std::strcmp(why, "blend") || !std::strcmp(why, "boundary")))
-                    refine_small_motion(x, it->second.pose, float(ahead), posed.data() + x.joint_first);
-                if (reasons) (*reasons)[x.moby] = why;
-            }
-        }
-    }
-    if (g_carry_pose) follow_links(F, delta, posed);
-    return delta;
+Motion carry_frame(const Frame& f, uint64_t frame, double ahead, std::vector<MrpMat4>& posed, rac::motion::Reasons* reasons = nullptr) {
+    auto displacement = [](uint32_t id) {
+        const auto* actor = recorded_actor(id);
+        return actor ? &actor->delta : nullptr;
+    };
+    return objects.carry(f.xf, frame, ahead, posed, reasons, 4, 8, 90, g_carry_pose, displacement, extrap_pose::carry);
 }
 
 void check_frame(const Frame& f, uint64_t frame) {
-    const auto camera = extrap_camera_world();
-    check::measure(f, frame, camera);
-    check::target = frame + 1;
-    check::held = render_view_extrap_begin(frame, 1.0) != kExtrapOk;
-    check::camera = extrap_camera_world();
+    static const bool detail = std::atoi(std::getenv("RAC1_EXTRAP_CHECK")) > 1;
+    auto bind_origin = [](const auto& x, uint32_t j) {
+        glm::vec4 bind(0, 0, 0, 1);
+        if (x.cg && x.cg->asset && j < x.cg->asset->inverse_bind.size()) {
+            const auto& v = x.cg->asset->inverse_bind[j];
+            glm::mat4 ib = glm::make_mat4(v.data());
+            for (int i = 0; i < 4; ++i)
+                ib[i].w = i == 3 ? 1.f : 0.f;
+            if (std::abs(glm::determinant(ib)) > 1e-12f) bind = glm::inverse(ib)[3];
+        }
+        return bind;
+    };
+    check.measure(f.xf, f.joints_all, objects.previous(), frame, extrap_camera_world(), kCameraCuts, 8, bind_origin, detail);
+    const bool held = render_view_extrap_begin(frame, 1.0) != kExtrapOk;
+    const auto eye = extrap_camera_world();
     render_view_extrap_end();
-    check::predicted.clear();
-    check::joints = f.joints_all;
-    std::unordered_map<uint32_t, const char*> reasons;
-    const auto delta = check::held ? Motion{} : carry_frame(f, frame, 1.0, check::joints, &reasons);
-    for (const auto& x : f.xf) {
-        auto it = delta.find(x.moby);
-        const auto w = it == delta.end() ? x.W : glm::mat4(it->second * glm::dmat4(x.W));
-        const char* reason = check::held ? "camera-hold" : it == delta.end() ? "new/jump" : "body-motion/pose-held";
-        if (reasons.count(x.moby)) reason = reasons.at(x.moby);
-        if (!check::held && x.owner && !x.pending && it != delta.end())
-            reason = !g_carry_pose ? "independent" : x.tip < 0 ? "owner-body" : x.known ? "slot-joint" : "inferred-joint";
-        check::predicted[mx_key(x)] = {w, x.joint_first, x.joint_count, x.clip(), x.pending ? 0u : x.owner, reason};
-    }
+    check.predict(frame, f.xf, f.joints_all, held, eye, g_carry_pose,
+                  [&](auto& joints, auto* reasons) { return carry_frame(f, frame, 1.0, joints, reasons); });
 }
 // orig: (host) a build's mobys kept as the newest step (prepare_frame)
 void extrap_note_build() {
     ++g_mx_build;
     if (!g_frame_extrap) {
-        g_mh_prev.ok = g_mh_cur.ok = false;
+        objects.clear();
         return;
     }
     Frame& F = g_frame;
     const uint64_t frame = render_view_extrap_step_frame();
-    if (!(g_mh_cur.ok && g_mh_cur.frame == frame)) std::swap(g_mh_prev, g_mh_cur);
-    g_mh_cur.ok = F.mode == 0 && !F.menu && !F.title;
-    g_mh_cur.frame = frame;
-    g_mh_cur.w.clear();
-    g_mh_cur.by_address.clear();
-    if (g_mh_cur.ok) {
-        g_mh_cur.joints = F.joints_all;
-        find_links(F);
-        for (size_t i = 0; i < F.xf.size(); ++i) {
-            const auto& x = F.xf[i];
-            g_mh_cur.w[mx_key(x)] = x;
-            g_mh_cur.by_address[x.moby] = i;
-        }
-    }
-    if (g_extrap_check && g_mh_cur.ok) check_frame(F, frame);
+    objects.note(frame, F.mode == 0 && !F.menu && !F.title, F.xf, F.joints_all);
+    if (g_extrap_check && objects.current().ok) check_frame(F, frame);
 }
 
 void prepare_frame(const gs::Viewport* vp) {
@@ -4070,7 +3986,7 @@ void prepare_frame(const gs::Viewport* vp) {
 
 // orig: (host) see mrp_moby_renderer.h
 void extrap_check_report() {
-    check::report();
+    check.report();
 }
 
 void mrp_moby_prepare(const gs::Viewport* vp) {
@@ -4098,7 +4014,7 @@ void mrp_moby_extrap_apply() {
     uint64_t frame = 0;
     double ahead = 0.0;
     const bool on = render_view_extrap_active(&frame, &ahead);
-    if (g_mh_cur.ok && F.joints_all.size()==g_mh_cur.joints.size()) F.joints_all=g_mh_cur.joints;
+    if (objects.current().ok && F.joints_all.size()==objects.current().joints.size()) F.joints_all=objects.current().joints;
     if (!on) {
         for (size_t i = 0; i < F.parts.size(); ++i) std::memcpy(F.parts[i].clip, g_mx_base[i].data(), sizeof F.parts[i].clip);
     } else {
@@ -4106,22 +4022,13 @@ void mrp_moby_extrap_apply() {
         // (a moby new this step, one that jumped - more than 8 units or 90 degrees a step: a teleport, a respawn, a slot reused - stays)
         std::unordered_map<uint32_t, const char*> reasons;
         const auto delta = carry_frame(F, frame, ahead, F.joints_all, g_extrap_check ? &reasons : nullptr);
-        if (g_extrap_check && g_mh_cur.ok && F.joints_all.size() == g_mh_cur.joints.size()) {
-            auto& pic = check::pictures.emplace_back(check::Picture{frame, int(std::lround(1000 * ahead)), extrap_camera_world(), {}});
-            for (const auto& x : F.xf) {
-                const auto it = delta.find(x.moby);
-                const auto w = it == delta.end() ? x.W : glm::mat4(it->second * glm::dmat4(x.W));
-                const char* why = it == delta.end() ? "new/jump" : x.custom ? "custom" : "body";
-                if (reasons.count(x.moby)) why = reasons.at(x.moby);
-                float pose = 0;
-                if (x.joint_count)
-                    pose = check::travel(g_mh_cur.joints.data() + x.joint_first, F.joints_all.data() + x.joint_first, x.joint_count);
-                pic.objects[mx_key(x)] = {pose, check::distance(x.W, w), why};
-            }
+        if (g_extrap_check && objects.current().ok && F.joints_all.size() == objects.current().joints.size()) {
+            check.picture(frame, ahead, extrap_camera_world(), F.xf, objects.current().joints, F.joints_all, delta, reasons,
+                          [](const auto& x) { return x.custom ? "custom" : "body"; });
         }
         if (g_carry_pose)
             for (const auto& x : F.xf) {
-                if (auto it = delta.find(x.moby); it != delta.end()) g_shadow_shift[x.moby] = glm::vec3(origin(it->second * glm::dmat4(x.W)) - origin(x.W));
+                if (auto it = delta.find(x.id); it != delta.end()) g_shadow_shift[x.id] = glm::vec3(origin(it->second * glm::dmat4(x.W)) - origin(x.W));
             }
         const glm::dmat4 vp = glm::dmat4(world_view_proj());
         for (size_t i = 0; i < F.parts.size(); ++i) {
@@ -4230,11 +4137,7 @@ float mrp_moby_nearest_part(const float p[3]) {
 
 namespace {
 // orig: (host) a pose's joint matrix as a glm matrix (its rows the shader's m[0..3], q = m0 x + m1 y + m2 z + m3: glm's columns)
-glm::mat4 joint_mat(const MrpMat4& J) {
-    glm::mat4 m(1.0f);
-    for (int r = 0; r < 4; ++r) m[r] = glm::vec4(J.r[r].x, J.r[r].y, J.r[r].z, r == 3 ? 1.0f : 0.0f);
-    return m;
-}
+glm::mat4 joint_mat(const MrpMat4& J) { return rac::motion::joint_matrix(J); }
 }  // namespace
 
 // orig: (host) see mrp_lighting.h. The pose's matrix of a joint is the skinning's (the pose by the joint's inverse bind matrix,
@@ -4243,7 +4146,7 @@ glm::mat4 joint_mat(const MrpMat4& J) {
 bool mrp_moby_draw_frame(uint32_t moby, int joint, float pos[3], float axes[9], int* joints) {
     if (!g_frame.active || !g_frame.built || g_frame.mode != 0) return false;
     for (const Frame::MobyXf& x : g_frame.xf) {
-        if (x.moby != moby) continue;
+        if (x.id != moby) continue;
         if (joints != nullptr) *joints = static_cast<int>(x.joint_count);
         glm::mat4 M = x.W;  // (model -> world; a joint: model -> model)
         if (joint >= 0) {
@@ -4359,7 +4262,7 @@ float surface_near(const Frame::MobyXf& x, const glm::vec3& P, int* joint) {
 int mrp_moby_surface_joint(uint32_t moby, const float p[3], float* dist) {
     if (!g_frame.active || !g_frame.built || g_frame.mode != 0) return -1;
     for (const Frame::MobyXf& x : g_frame.xf) {
-        if (x.moby != moby) continue;
+        if (x.id != moby) continue;
         int j = -1;
         const float d = surface_near(x, glm::vec3(p[0], p[1], p[2]), &j);
         if (dist != nullptr) *dist = d;
@@ -4372,7 +4275,7 @@ int mrp_moby_surface_joint(uint32_t moby, const float p[3], float* dist) {
 void mrp_moby_drawn_spheres(std::vector<MobySphere>& out) {
     out.clear();
     if (!g_frame.active || !g_frame.built || g_frame.mode != 0) return;
-    for (const Frame::MobyXf& x : g_frame.xf) out.push_back({x.moby, x.class_id, {x.centre.x, x.centre.y, x.centre.z}, x.radius});
+    for (const Frame::MobyXf& x : g_frame.xf) out.push_back({x.id, x.class_id, {x.centre.x, x.centre.y, x.centre.z}, x.radius});
 }
 
 // orig: (host) see mrp_lighting.h. Among the drawn mobys whose parts' bounding spheres hold the point, the one whose skinned surface
@@ -4392,7 +4295,7 @@ bool mrp_moby_at(const float p[3], uint32_t* moby, int* o_class, float* dist) {
         best_surface = s;
         best = x.radius;
         any = true;
-        *moby = x.moby;
+        *moby = x.id;
         *o_class = x.class_id;
         *dist = glm::length(P - glm::vec3(x.W[3]) / (x.W[3].w != 0.0f ? x.W[3].w : 1.0f));
     }
@@ -4485,7 +4388,7 @@ void mrp_moby_surface_points(const std::vector<EmissiveSurface>& surfaces, const
                         }
                         const glm::vec3 p = a + u * (b - a) + w * (cc - a);
                         MobySurfacePoint mp;
-                        mp.key = (1ull << 63) | (static_cast<uint64_t>(x.moby & 0x7fffffffu) << 32) | (static_cast<uint64_t>(hash(tri) ^ static_cast<uint32_t>(s) * 0x85ebca6bu));
+                        mp.key = (1ull << 63) | (static_cast<uint64_t>(x.id & 0x7fffffffu) << 32) | (static_cast<uint64_t>(hash(tri) ^ static_cast<uint32_t>(s) * 0x85ebca6bu));
                         mp.pos[0] = p.x;
                         mp.pos[1] = p.y;
                         mp.pos[2] = p.z;
