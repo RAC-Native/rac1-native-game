@@ -642,11 +642,22 @@ bool prepare(Live& l, WiiuLevel& w, const float view_proj[16], uint32_t fog_colo
     cull_world(l.made, l.view, l.list);
     if (knobs().near_first) g_gpu.renderer->near_first(l.view, l.list);
     g_gpu.renderer->prepare(l.view, l.list, w.seen);
-    if (seen != nullptr)
-        for (const Group& g : l.list.groups) {
-            std::vector<uint32_t>& out = (*seen)[kind_of(l.cap.classes[g.cls].kind)];
-            for (uint32_t i = g.first; i < g.first + g.count; ++i) out.push_back(w.things[l.list.items[i].instance].own);
+    if (seen != nullptr && g_wiiu_view.first) {
+        // Relighting writes back to the game. Keep its visibility identical
+        // to the unsplit camera, even for portrait or ultrawide halves.
+        const DrawList* lighting = &l.list;
+        if (g_wiiu_view.count > 1) {
+            static DrawList full;
+            View camera = l.view;
+            camera.tan_x *= g_view_draw_widen / g_wiiu_view.widen(g_view_draw_widen);
+            cull_world(l.made, camera, full);
+            lighting = &full;
         }
+        for (const Group& g : lighting->groups) {
+            std::vector<uint32_t>& out = (*seen)[kind_of(l.cap.classes[g.cls].kind)];
+            for (uint32_t i = g.first; i < g.first + g.count; ++i) out.push_back(w.things[lighting->items[i].instance].own);
+        }
+    }
     w.prepared = g_frame;
     w.ms_prepare += ms_since(start);
     return true;
@@ -756,7 +767,8 @@ bool load_level_gx2(Live& l, void (*room)()) {
     bool ok = true;
     for (size_t i = 0; ok && i < c.mesh.arrays.size(); ++i) {
         TexArray& a = c.mesh.arrays[i];
-        a.image = made != nullptr && i < made->arrays.size() ? ahead_image(a, c.mips[i], made->arrays[i])
+        a.image = a.packed ? ::rac::gx2::packed_image(a.packed) :
+                  made != nullptr && i < made->arrays.size() ? ahead_image(a, c.mips[i], made->arrays[i])
                                                              : make_array(a.w, a.h, static_cast<uint32_t>(a.textures.size()), c.mips[i], c.texels[i]);
         ok = a.image != nullptr;
         std::vector<uint32_t>().swap(c.texels[i]);
@@ -845,6 +857,12 @@ void update(const mrpw::World& world, const std::vector<mrp::Texture> (&textures
         if (!l.cap.ready) return;
     } else {
         read_frame(l.cap);
+        // The extra view takes fresh camera zones and fog above, then builds
+        // its own visible list. Level tables, colours and movement are shared.
+        if (g_wiiu_view.count > 1 && !g_wiiu_view.first) {
+            l.frame = g_frame;
+            return;
+        }
         if (quick == w.quick) {
             w.other_for = 0;
             read_classes(l.cap, w);
@@ -883,7 +901,7 @@ void begin_gx2(bool new_level) {
 }
 // orig: (host) see world_adapter.h
 std::shared_ptr<void> ahead(const mrpw::World& world, const std::vector<mrp::Texture> (&textures)[3], int level) {
-    if (!drawing() || knobs().stage < 4 || knobs().ahead == 0 || texture_mods::on()) return nullptr;
+    if (!drawing() || knobs().stage < 4 || knobs().ahead == 0 || pack::enabled() || texture_mods::on()) return nullptr;
     {
         const std::lock_guard<std::mutex> hold(g_wiiu_lock);
         if (g_gpu.failed || g_gpu.device == nullptr) return nullptr;  // (the first level of all: made at its first frame)

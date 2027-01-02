@@ -32,6 +32,7 @@
 // drawn untested, as gs_draw_gx2.cpp). The game's projected 3D on the GIF path is left out by the build without the frame's depth
 // (BuildOptions::drop_gif_3d: a 3D drawn at another size, RAC1_WIIU_3D_SCALE), Z-tested against it otherwise (mrp_2d_gx2_draw's
 // `depth`). Host code.
+#include <ports/wiiu/game/wiiu_split.h>
 #include "mrp_2d_gx2.h"
 
 #include "gs_draw_gx2.h"
@@ -1533,6 +1534,12 @@ void mrp_2d_gx2_draw(const MrpChainFrame& f, const GX2ColorBuffer* screen, float
                 const int top = win_h - (k.sc[1] + k.sc[3]);
                 gy0 = std::clamp(top, 0, win_h);
                 gy1 = std::clamp(top + k.sc[3], 0, win_h);
+                if (g_wiiu_view.count > 1) {
+                    gx0 = std::max(gx0, v.x);
+                    gx1 = std::min(gx1, v.x + v.w);
+                    gy0 = std::max(gy0, win_h - v.y - v.h);
+                    gy1 = std::min(gy1, win_h - v.y);
+                }
             }
             if (gx1 <= gx0 || gy1 <= gy0) { ++g_log.draw_skip[kDsScissor]; continue; }
             sc[0] = static_cast<uint32_t>(gx0);

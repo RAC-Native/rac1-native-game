@@ -4,6 +4,7 @@
 // before the game's first frame, or without the 2D's shaders, a test triangle whose colours follow the frames. RAC1_WIIU_GFX=1 turns it on (the log's screen, WHBLogConsole, is then left out: the log
 // goes to the UDP log alone); the shaders are .gsh files compiled on the PC (ports/wiiu/shaders, CafeGLSL) and read
 // from shaders/ beside the game's data. Host code.
+#include <ports/wiiu/game/wiiu_split.h>
 #include <game/enhance/advanced.h>
 #include <game/enhance/graphics.h>
 #include <game/net/mp_page.h>
@@ -240,6 +241,7 @@ void wiiu_gfx_game_ended() {
     if (g_on && g_foreground && g_frame_ts != 0) GX2WaitTimeStamp(g_frame_ts);  // (released: the GPU idle already)
     step("waited");
     g_frame_ts = g_frame_ts_prev = 0;
+    rac1::g_wiiu_view = {};
     g_ending = true;  // (the frames from here to ProcUI's release: no timestamp waited for, WHBGfxFinishRender's own wait - the
                       // application leaving the foreground, a frame's commands may never retire: waiting for them hung the console)
     g_2d.have = false;
@@ -1292,7 +1294,9 @@ void rac1::wiiu_gpu_submark(int kind) {
 namespace {
 // the game's frame on colour buffer `cb`: 4:3, or wider with the widescreen, centred
 rac1::gs::Viewport frame_viewport(const GX2ColorBuffer* cb) {
-    const int w = static_cast<int>(cb->surface.width), h = static_cast<int>(cb->surface.height);
+    int w = static_cast<int>(cb->surface.width), h = static_cast<int>(cb->surface.height);
+    int left = 0, bottom = 0;
+    rac1::g_wiiu_view.rect(left, bottom, w, h);
     rac1::gs::Viewport vp;
     // (testing, RAC1_WIIU_VPSCALE=<0.1..1>: the game's frame drawn that much smaller, centred - the pixels' share of a frame's cost)
     static const float vps_env = std::getenv("RAC1_WIIU_VPSCALE") != nullptr ? std::clamp(static_cast<float>(std::atof(std::getenv("RAC1_WIIU_VPSCALE"))), 0.1f, 1.0f) : 1.0f;
@@ -1304,18 +1308,24 @@ rac1::gs::Viewport frame_viewport(const GX2ColorBuffer* cb) {
     vp.w = vp.h * 4 / 3;
     {  // ((2026-10-28) the widescreen, RAC1_WIIU_WIDE / the debug menu: the 3D in a frame g_view_draw_widen wider than the game's 4:3 -
        // render_proj_x's projection, the host's culling widened the same -, the game's 2D and its projected 3D kept 4:3 in its centre)
-        const float wd = rac1::g_view_draw_widen;
+        const float wd = rac1::g_wiiu_view.widen(rac1::g_view_draw_widen);
         if (wd > 1.0f) {
             const int w43 = vp.w;
             vp.w = std::min(static_cast<int>(static_cast<float>(w43) * wd + 0.5f), static_cast<int>(static_cast<float>(w) * vps + 0.5f));
             vp.xscale = vp.xscale_3d = static_cast<float>(w43) / static_cast<float>(vp.w);
-        } else if (rac1::g_view_mode == 0) {
+        } else if (rac1::g_view_mode == 0 && rac1::g_wiiu_view.count == 1) {
             vp.w = static_cast<int>(static_cast<float>(w) * vps + 0.5f);
         }
     }
     vp.hud_shift = g_2d.menu_fbp >= 0 ? 0.0f : rac1::render_view_hud_shift(g_2d.fb_w);  // (a HUD wider than 4:3: its side elements moved, not the menu's)
-    vp.x = (w - vp.w) / 2;
-    vp.y = (h - vp.h) / 2;
+    if (rac1::g_wiiu_view.count > 1 && vp.w > w) {
+        vp.h = w * 3 / 4;
+        vp.w = w;
+        vp.xscale = vp.xscale_3d = 1.0f;
+        vp.hud_shift = 0.0f;
+    }
+    vp.x = left + (w - vp.w) / 2;
+    vp.y = bottom + (h - vp.h) / 2;
     vp.screen_fbp = g_2d.screen_fbp;
     vp.skip_fbp = g_2d.skip_fbp;
     vp.rt_min_fbp = g_2d.menu_fbp;
@@ -1368,8 +1378,8 @@ size_t moby_order_2d() {
 // draw: 4 ms a frame on Kerwan, 11 on Novalis, 27 on Aridia. Only a level's plain frame: with a picture under it (a menu's, the Vendor's, a
 // fade's), a movie or the GS replica the order is the old one.
 bool g_chain_due = false;  // (this frame's not taken yet)
-uint64_t g_fog_last = 0;   // (FOGCOL at the last chain's end, for the next one's mobys)
-bool g_fog_known = false;
+uint64_t g_fog_last[4] = {};   // (FOGCOL at the last chain's end, for the next one's mobys)
+bool g_fog_known[4] = {};
 
 // orig: (host) the frame's chain taken: its reader joined, the effects' vertices and the TV's 2D made from it
 void chain_take(bool has_movie, bool tm) {
@@ -1386,8 +1396,8 @@ void chain_take(bool has_movie, bool tm) {
     if (due) rac1::mrp_world_wiiu_balance(static_cast<int32_t>(rac1::mrp_chain_read_end() - came) * 1000.0 / OSTimerClockSpeed);
     rac1::ctl::mark(rac1::ctl::kCJoin1);
     rac1::mrp_world_wiiu_chain_joined();  // (its registers kept for the next frame's world)
-    g_fog_last = rac1::mrp_chain_gs_reg(0x3d);
-    g_fog_known = true;
+    g_fog_last[rac1::g_wiiu_view.slot] = rac1::mrp_chain_gs_reg(0x3d);
+    g_fog_known[rac1::g_wiiu_view.slot] = true;
     rac1::g_gx2_view.fog_ok = false;  // (this frame's own from here)
     lap(kTmJoin);
     if (!fx_worker_on()) rac1::mrp_fx_wiiu_prepare(rac1::mrp_chain_frame(), rac1::g_gx2_view.vp);
@@ -1447,13 +1457,18 @@ void draw_frame(const GX2ColorBuffer* cb, GX2DepthBuffer* db, bool targets) {
     const bool tv = cb != WHBGfxGetDRCColourBuffer();
     g_drawn_cb = cb;
     g_drawn_db = db;
-    if (g_2d.back == kBackMenu || (g_2d.back == kBackFade && g_kept_under)) kept_draw(cb, db);  // (the frame the menu opened on; the one a fade goes over)
+    if ((g_2d.back == kBackMenu && rac1::g_wiiu_view.first) || (g_2d.back == kBackFade && g_kept_under)) kept_draw(cb, db);  // (the frame the menu opened on; the one a fade goes over)
     // (over a kept picture the 3D goes straight onto the TV's frame: the smaller one, put over all of it, would hide the picture)
     const bool over_picture = g_2d.back == kBackMenu || g_2d.back == kBackVendor || g_2d.back == kBackFade;
-    Scaled3d* s3 = tv && !over_picture && (g_mobys_ready || g_world_ready) ? s3_get(g_menu_3d_scale, cb, db) : nullptr;
+    Scaled3d* s3 = tv && rac1::g_wiiu_view.count == 1 && !over_picture && (g_mobys_ready || g_world_ready) ? s3_get(g_menu_3d_scale, cb, db) : nullptr;
     const GX2ColorBuffer* cb3 = s3 != nullptr ? &s3->cb : cb;  // (the 3D's buffers and frame)
     GX2DepthBuffer* db3 = s3 != nullptr ? &s3->db : db;
-    const rac1::gs::Viewport vp3 = s3 != nullptr ? frame_viewport(cb3) : vp;
+    rac1::gs::Viewport vp3 = s3 != nullptr ? frame_viewport(cb3) : vp;
+    if (rac1::g_wiiu_view.count == 2 && rac1::g_wiiu_view.layout == 0 && !over_picture) {
+        vp3.h = h;
+        vp3.y = 0;
+        vp3.xscale_3d = 1.5f;
+    }
     {  // (2026-10-28, the GPU's time: the buffers the picture draws into, once on the log - sizes, formats, AA, tiling, hierarchical Z)
         static bool told[2] = {false, false};
         const int which = cb == WHBGfxGetTVColourBuffer() ? 0 : 1;
@@ -1718,7 +1733,7 @@ void wiiu_gfx_frame() {
     const bool tm = tm_on();
     rac1::ctl::g_on.store(tm, std::memory_order_relaxed);  // ((2026-10-30) the cores' timeline: rac1_wiiu_cycle)
     if (debug_menu_wanted()) rac1::prof::request();  // (the game's stages recorded for the menu's game page: the next host frame)
-    if (tm) {  // (the host frame: from the last one's start to this one's)
+    if (tm && rac1::g_wiiu_view.first) {  // (the host frame: from the last one's start to this one's)
         const auto now = std::chrono::steady_clock::now();
         if (g_tm_last.time_since_epoch().count() != 0) {
             const double frame_ms = std::chrono::duration<double, std::milli>(now - g_tm_last).count();
@@ -1826,9 +1841,9 @@ void wiiu_gfx_frame() {
     static const bool first_3d_on = std::getenv("RAC1_WIIU_3D_FIRST") == nullptr || std::atoi(std::getenv("RAC1_WIIU_3D_FIRST")) != 0;
     // (the chain taken in draw_frame: chain_take, above it; the world's job, on the reader's core, before the rest of the reading)
     g_chain_due = first_3d_on && prebuild_on && chain_2d && overlap && !has_movie && g_world_ready && g_mobys_ready && g_menu_draw_mobys &&
-                  g_2d.back == kBackNone && !wjoin_late && g_fog_known;
+                  g_2d.back == kBackNone && !wjoin_late && g_fog_known[rac1::g_wiiu_view.slot];
     if (g_chain_due) {
-        rac1::g_gx2_view.fogcol = g_fog_last;
+        rac1::g_gx2_view.fogcol = g_fog_last[rac1::g_wiiu_view.slot];
         rac1::g_gx2_view.fog_ok = true;
         rac1::mrp_world_wiiu_urgent(true);
     }
@@ -1905,7 +1920,7 @@ void wiiu_gfx_frame() {
     // own colour buffer. Made here, before the frame's first command, a frame that started late waited for the display with nothing recorded
     // (4 - 8 ms a cycle in every level's slow windows on the console), the next one starting later still. =0: here, as before
     static const bool swap_late = std::getenv("RAC1_WIIU_SWAP_LATE") == nullptr || std::atoi(std::getenv("RAC1_WIIU_SWAP_LATE")) != 0;
-    if (!swap_late) WHBGfxBeginRender();
+    if (!swap_late && rac1::g_wiiu_view.first) WHBGfxBeginRender();
     rac1::ctl::mark(rac1::ctl::kBegin1);
     lap(kTmBegin);
     hiz_apply(WHBGfxGetTVDepthBuffer());  // (Gx2Perf::hiz: before the clears, which clear its hierarchical Z too)
@@ -1913,8 +1928,8 @@ void wiiu_gfx_frame() {
     WHBGfxBeginRenderTV();
     const int back = g_2d.have ? g_2d.back : kBackNone;
     // (the pause menu's first frame; the Vendor's when no Scene frame was kept for it: the frame before's picture, before it is cleared)
-    if (!g_kept_under && back != g_back_before && (back == kBackMenu || (back == kBackVendor && !g_kept.valid))) kept_take(WHBGfxGetTVColourBuffer());
-    if (back != kBackFade) WHBGfxClearColor(0.0f, 0.0f, 0.0f, 1.0f);  // (a fade's packets go over the picture shown: draw_frame clears the depth)
+    if (rac1::g_wiiu_view.first && !g_kept_under && back != g_back_before && (back == kBackMenu || (back == kBackVendor && !g_kept.valid))) kept_take(WHBGfxGetTVColourBuffer());
+    if (back != kBackFade && rac1::g_wiiu_view.first) WHBGfxClearColor(0.0f, 0.0f, 0.0f, 1.0f);  // (a fade's packets go over the picture shown: draw_frame clears the depth)
     gpu_mark(kGmClear);
     g_tm_draw = tm;
     draw_frame(WHBGfxGetTVColourBuffer(), WHBGfxGetTVDepthBuffer(), g_2d.targets_due);
@@ -1926,6 +1941,16 @@ void wiiu_gfx_frame() {
     g_tm_draw = false;
     // ((2026-12-27) the multiplayer's pages, notices and chat go over the finished picture, as in the PC's window (mp_page.h's page_present); the GamePad's
     // screen is a copy of it. What a menu opened next keeps under it, and what a fade goes over, is the game's picture alone: taken before them)
+    if (!rac1::g_wiiu_view.last) {
+        gpu_mark(kGmSwap);  // close this ring slot, without a display flip
+        if (g_m2d_ready) rac1::mrp_2d_gx2_prebuild_drop();
+        GX2Flush();
+        if (overlap) {
+            g_frame_ts_prev = g_frame_ts;
+            g_frame_ts = GX2GetLastSubmittedTimeStamp();
+        } else GX2DrawDone();
+        return;
+    }
     const bool over = g_m2d_ready && rac1::mp::page_present_due(), under = over && (back == kBackNone || back == kBackFade);
     if (back == kBackScene || under) kept_take(WHBGfxGetTVColourBuffer());
     else if (back == kBackNone) g_kept.valid = false;
@@ -1935,7 +1960,13 @@ void wiiu_gfx_frame() {
     if (g_m2d_ready) rac1::mrp_2d_gx2_prebuild_drop();
     if (over) {
         const GX2Surface& s = WHBGfxGetTVColourBuffer()->surface;
-        const rac1::gs::Viewport v = frame_viewport(WHBGfxGetTVColourBuffer());
+        auto v = frame_viewport(WHBGfxGetTVColourBuffer());
+        // The multiplayer overlay owns the whole TV and places its own labels.
+        if (rac1::g_wiiu_view.count > 1) {
+            v.x = v.y = 0;
+            v.w = static_cast<int>(s.width);
+            v.h = static_cast<int>(s.height);
+        }
         rac1::mp::page_present(static_cast<int>(s.width), static_cast<int>(s.height), v.x, v.y, v.w, v.h);
     }
     t = std::chrono::steady_clock::now();
@@ -1986,8 +2017,8 @@ void wiiu_gfx_frame() {
         // (testing, RAC1_WIIU_SHOT_PAD=1: the GamePad's picture with the TV's)
         static const bool pad_shot = std::getenv("RAC1_WIIU_SHOT_PAD") != nullptr && std::atoi(std::getenv("RAC1_WIIU_SHOT_PAD")) != 0;
         if (pad_shot && shot_due != 0) shot(WHBGfxGetDRCColourBuffer(), shot_due, "_pad");
-    } else if (!menu && drc && (pad_mode == 1 || (pad_mode == 2 && (g_frames & 1) != 0))) {
-        GX2CopyColorBufferToScanBuffer(pad_mode == 1 ? WHBGfxGetTVColourBuffer() : WHBGfxGetDRCColourBuffer(), GX2_SCAN_TARGET_DRC);
+    } else if (!menu && drc && (rac1::g_wiiu_view.count > 1 || pad_mode == 1 || (pad_mode == 2 && (g_frames & 1) != 0))) {
+        GX2CopyColorBufferToScanBuffer(rac1::g_wiiu_view.count > 1 || pad_mode == 1 ? WHBGfxGetTVColourBuffer() : WHBGfxGetDRCColourBuffer(), GX2_SCAN_TARGET_DRC);
         GX2SetContextState(WHBGfxGetDRCContextState());  // (as WHBGfxFinishRenderDRC after its copy)
     } else {
         hiz_apply(WHBGfxGetDRCDepthBuffer());

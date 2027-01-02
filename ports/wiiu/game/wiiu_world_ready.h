@@ -3,6 +3,7 @@
 // files with what is declared here added. Made by src/native/world_adapter_wiiu.inc.
 #pragma once
 
+#include "wiiu_pack.h"
 #include <rac/facade/gpu_device.h>
 #include <rac/scene/world_renderer.h>
 
@@ -10,6 +11,7 @@
 #include <vector>
 
 namespace rac::gx2 {
+gpu::Image* packed_image(const rac1::pack::Image& image);
 
 // How a texture array's texels lie for the GPU to copy them into it: each mip of a layer in a linear surface of its own, a layer after another
 struct LinearLayers {

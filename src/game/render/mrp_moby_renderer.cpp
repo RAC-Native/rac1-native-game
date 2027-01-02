@@ -36,6 +36,9 @@
 #include <game/render/frame_extrap.inc>
 #include <game/render/extrap_pose.h>
 #include <game/render/texture_mods.h>
+#if defined(__WIIU__)
+#include <ports/wiiu/game/wiiu_pack.h>
+#endif
 #include <game/render/skins.h>
 #include <game/render/clank_eyes.h>
 #include <game/render/fur.h>
@@ -281,6 +284,7 @@ struct Bucket {
     vk::GpuImage vk_tex{};
     std::vector<int> textures;  // the level texture of each layer
 #if defined(__WIIU__)
+    pack::Image packed;
     std::vector<std::shared_ptr<const skins::Texture>> skins;  // (a skins' array's: each layer's image, kept for bucket_texels)
 #endif
 };
@@ -596,6 +600,14 @@ PrimInfo prim_info(const mrp::TexturePrim& t, uint32_t mem_prim, bool& from_memo
     if (mxl + 1 > nm) ++g_st.mxl_over_mips;
     // the levels the GS may sample: at most TEX1's MXL + 1 (a texture without mips (MXL 0) has no
     // level 1 in the asset either: the bytes after its image are another texture's - Clank's head on Novalis)
+#if defined(__WIIU__)
+    // The full-detail sampler may use the replacement's own chain. GS mode
+    // still clamps to TEX1. Shared skin draws clamp to their own GX2 view.
+    if (const auto& b = g_level.buckets[pi.bucket]; b.packed) {
+        pi.word |= (b.levels - 1) << 22;
+        return pi;
+    }
+#endif
     pi.word |= (std::min(std::min(nm, mxl + 1), 4u) - 1) << 22;
     return pi;
 }
@@ -1445,6 +1457,7 @@ void upload_buckets(Level& L, size_t first) {
     if (pack_budget)
         for (size_t i = first; i < L.textures.size(); ++i) pack_budget.add(L.textures[i]);
 #if defined(__WIIU__)
+    const auto replacements = first == 0 && !L.alone ? pack::load(L.id) : pack::Level{};
     auto& rep = L.rep;  // (kept: bucket_texels reads them)
     rep.resize(first), rep.resize(L.textures.size());  // (those before `first`: as they were found)
 #else
@@ -1466,6 +1479,27 @@ void upload_buckets(Level& L, size_t first) {
         const mrp::Texture& t = L.textures[i];
         if (t.width == 0 || t.height == 0 || t.mips.empty() || t.mips[0].size() < static_cast<size_t>(t.width) * t.height) continue;
         texture_mods::match_pack(t, rep[i], pack_budget);
+#if defined(__WIIU__)
+        if (replacements && !rep[i] && i < L.level_textures + 8) {
+            if (const auto* m = pack::find(replacements, 3, i, t.width, t.height)) {
+                auto b = std::find_if(L.buckets.begin(), L.buckets.end(), [&](const Bucket& a) { return a.packed == m->image; });
+                if (b == L.buckets.end()) {
+                    L.buckets.emplace_back();
+                    b = L.buckets.end() - 1;
+                    const auto& s = m->image->tex.surface;
+                    b->packed = m->image;
+                    b->w = s.width;
+                    b->h = s.height;
+                    b->levels = std::min(s.mipLevels, 8u);  // the texture word has three bits for MXL
+                    b->textures.resize(s.depth);
+                }
+                L.tex_bucket[i] = int(b - L.buckets.begin());
+                L.tex_layer[i] = m->layer;
+                b->textures[m->layer] = int(i);
+                continue;
+            }
+        }
+#endif
         const uint32_t tw = rep[i] != nullptr ? rep[i]->w : t.width, th = rep[i] != nullptr ? rep[i]->h : t.height;
         auto [it, fresh] = by_size.insert({{tw, th}, static_cast<int>(L.buckets.size())});
         if (fresh) {
@@ -7019,6 +7053,9 @@ bool level_view(LevelView& out) {
 }
 
 // orig: (host) see mrp_moby_backend.inc
+#if defined(__WIIU__)
+pack::Image packed(size_t bucket) { return g_level.buckets[bucket].packed; }
+#endif
 BucketInfo bucket_info(size_t bucket) {
     BucketInfo r;
     if (bucket >= g_level.buckets.size()) return r;

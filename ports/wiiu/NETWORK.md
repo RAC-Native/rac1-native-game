@@ -26,7 +26,7 @@ hosts one at home by its address, and both stay in step. With a PC the console s
 
 - The Multiplayer pages (`src/game/net/mp_page.cpp`, `mp_hd.inc`) are painted by `game/mrp_2d_gx2.cpp` over the finished picture: the PC's
   window code calls `mp::page_present`, here `game/wiiu_gfx.cpp` does. Their buttons are the pads' own pictures (STATUS.md, The buttons).
-- There is no Local entry (one view is drawn) and the Host page offers no code and no public game (next section).
+- Local starts two players on one TV, side by side or top and bottom (SPLIT.md). The online Host page offers no code and no public game (next section).
 - The game's own questions of the title ("New game": overwrite?, Original or Modern) are drawn by the game: the page leaves the screen to them.
 - While a level loads the game's thread is busy for up to nine seconds: `mp::lobby_aside` keeps the room's connection alive.
 
@@ -227,5 +227,5 @@ of the room (`session_fix.h`) and need every machine in it to know them: with a 
 - **A PC that waits.** A step is taken by both machines together, so where the console falls behind the PC slows down with it.
 - **Pauses.** Beside that the console waited for the network for 4 to 41 seconds in all of a test of about five minutes; its Wi-Fi is the suspect. To try with
   a LAN adapter.
-- **Split screen, and the TV plus the GamePad.** A first form ran at 5 fps on 21/12; it is kept aside, not in this branch.
-- **One controller per player.** The Pro Controller, the Classic Controllers and Bloopair pads: KPAD/WPAD to rac::pad's Chooser.
+- **Local on the TV.** Check the two views and controller reconnection on hardware. The GamePad mirrors both views.
+  Showing a separate view on the GamePad remains future work.

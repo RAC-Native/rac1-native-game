@@ -6,6 +6,9 @@
 //
 // The moby's pvars: the ripple's phase +4 (its last +0).
 #include <game/ovl/shared_waves.h>
+#if defined(__WIIU__)
+#include <ports/wiiu/game/wiiu_split.h>
+#endif
 
 #include <game/math/vecmath.h>
 #include <game/ovl/nanotech_draw.h>
@@ -47,7 +50,13 @@ void waves_draw(uint32_t m, const Mesh& g) {
     sub_002a0ba8(0x42, (static_cast<uint64_t>(static_cast<int64_t>(lw(w + 0x34))) << 32) | 0x44u);
     sub_002a0ba8(8, 0);
     sub_002a0ba8(0x14, 0x0000ff9000000260ull);
+#if defined(__WIIU__)
+    if (!g_wiiu_extra_draw)
+#endif
     swc1(pv, lwc1(pv + 4));
+#if defined(__WIIU__)
+    if (!g_wiiu_extra_draw)
+#endif
     {
         const float period = frame_scale_f(lwc1(w + 0x44));
         const float step = fpu_mul(fpu_mul(fpu_div(360.0f, period), u2f(0x3c8efa35u)), lwc1(0x0015ed6c));
@@ -93,7 +102,13 @@ void waves_draw_fleet(uint32_t m, const Mesh& g) {
     sub_002a0ba8(0x42, (static_cast<uint64_t>(static_cast<int64_t>(lw(w + 0x34))) << 32) | 0x44u);
     sub_002a0ba8(8, 0);
     sub_002a0ba8(0x14, 0x0000ff9000000260ull);
+#if defined(__WIIU__)
+    if (!g_wiiu_extra_draw)
+#endif
     swc1(pv, lwc1(pv + 4));
+#if defined(__WIIU__)
+    if (!g_wiiu_extra_draw)
+#endif
     {
         const float period = frame_scale_f(lwc1(w + 0x44));
         const float step = fpu_mul(fpu_mul(fpu_div(360.0f, period), u2f(0x3c8efa35u)), lwc1(0x0015ed6c));

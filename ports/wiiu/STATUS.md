@@ -6,6 +6,9 @@ The single player runs on the console at 1080p with the original game's picture;
 with the chat on the GamePad. The update runs on core 2, the drawing on core 1, the display chain's reader, the world's preparation and the sound
 on core 0.
 
+Multiplayer > Local starts two players on the TV, side by side or top and bottom. Both layouts run in Cemu.
+See SPLIT.md for controller assignments and timing checks.
+
 ## Speed
 
 Frames a second on the console. "Now" is a tour of the level (`RAC1_WIIU_TOUR=820:150:14`): fourteen places all over it, 150 frames in each, counted
@@ -87,4 +90,4 @@ Under `#if defined(__WIIU__)` or `RAC1_WIIU_VIEW` (GUARDED.md): the PC compiles 
   step together: where the console falls behind, the PC slows down with it.
 - A Classic Controller has no stick clicks: its map leaves L3 and R3 out; to try with a real one.
 - The title's *Load* page runs at about 52 frames a second.
-- Split screen.
+- Measure Local on the console against the target of 60 game steps and 30 TV pictures a second. Check pad reconnection in play.

@@ -20,6 +20,9 @@
 #include <runtime/kernel/mods.h>
 
 #include <rac/mods/menu.h>
+#if defined(__WIIU__)
+#include <ports/wiiu/game/wiiu_pack.h>
+#endif
 
 #include <algorithm>
 #include <any>
@@ -62,8 +65,17 @@ static_assert(STRINGS + 0x40 + 0x80 + 0x30 * VISIBLE + 0x20 * VISIBLE + 0x180 <=
 // orig: (none) — enhancement: the mods the page is over: mods_list()
 class PageMods final : public rac::mods::Source {
 public:
+#if defined(__WIIU__)
+    int count() const override { return static_cast<int>(mods_list().size()) + pack::installed(); }
+#else
     int count() const override { return static_cast<int>(mods_list().size()); }
+#endif
     rac::mods::Item item(int i) const override {
+#if defined(__WIIU__)
+        if (i == int(mods_list().size()))
+            return {"packs", "HD texture pack", {}, {}, "Level textures from packs/ on the SD card.", {}, {}, {},
+                    false, pack::selected(), pack::enabled()};
+#endif
         const ModInfo& m = mods_list()[static_cast<size_t>(i)];
         // (why it is not on: what it needs of another game, else no usable build: its level's reason, else its code's)
         const std::string& wait = !m.borrow_wait.empty() ? m.borrow_wait : !m.level_wait.empty() ? m.level_wait : m.code_wait;
@@ -72,7 +84,14 @@ public:
         it.needs_game = !m.borrow_wait.empty();  // ("Needs a game", not "Needs setup")
         return it;
     }
+#if defined(__WIIU__)
+    void set_enabled(int i, bool on) override {
+        if (i == int(mods_list().size())) pack::select(on);
+        else mods_set_enabled(static_cast<size_t>(i), on);
+    }
+#else
     void set_enabled(int i, bool on) override { mods_set_enabled(static_cast<size_t>(i), on); }
+#endif
 };
 
 // orig: (none) — enhancement: a manifest's text in the game's font: printable ASCII only (others '?')
@@ -149,7 +168,11 @@ void rows_write() {
 // orig: (none) — enhancement (mods_menu.h)
 uint32_t mods_page_install(uint32_t parent) {
     g_built = false;
+#if defined(__WIIU__)
+    if (g_advanced_disabled || mod_count() == 0) return 0;
+#else
     if (g_advanced_disabled || mods_list().empty()) return 0;
+#endif
     g_menu.open();
     ee_copy(PAGE, CAMERA_PAGE, 0x84);
     ee_copy(TITLE, CAMERA_TITLE, 0x50);
@@ -222,7 +245,11 @@ std::string row_name(int slot) {
 // orig: (none) — enhancement (mods_menu.h)
 uint32_t mods_text(int32_t id) {
     const int32_t i = id - TEXT_FIRST;
+#if defined(__WIIU__)
+    if (i < 0 || i >= I_COUNT || mod_count() == 0) return 0;
+#else
     if (i < 0 || i >= I_COUNT || mods_list().empty()) return 0;
+#endif
     std::string s;
     int kind = 0, slot = 0;  // (the string's kind: title, Options help, name, value, help; its slot)
     if (i == I_TITLE) {

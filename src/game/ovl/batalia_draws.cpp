@@ -3,6 +3,9 @@
 // update, draw callback and two helpers (a waving cloth / flame curtain drawn with quad_draw, optional embers and sparks,
 // and an optional dynamic light). Registered in batalia_mobys.cpp and batalia_part2.cpp. Addresses are level 8's (`orig:
 // L8:`); its own data and callbacks are L8_ADDR, the base ELF's are bare.
+#if defined(__WIIU__)
+#include <ports/wiiu/game/wiiu_split.h>
+#endif
 #include <game/camera/cameras.h>
 #include <game/lib/libc.h>
 #include <game/math/vecmath.h>
@@ -379,6 +382,11 @@ void bat_class671_draw_l8(uint32_t m) {
     const float frame_f = int_to_float(lw(L8_ADDR(0x0015f3f8)));
 
     // 1. Step the 8 wind flutter entries
+#if defined(__WIIU__)
+    // This animation lives in the level moby's variables. Both cameras
+    // see the wind from the same tick.
+    if (!g_wiiu_extra_draw)
+#endif
     for (uint32_t i = 0; i < 8; ++i) {
         const uint32_t cur_a = pv + 0x90 + i * 4, goal_a = pv + 0xb0 + i * 4;
         const float cur = lwc1(cur_a), goal = lwc1(goal_a);

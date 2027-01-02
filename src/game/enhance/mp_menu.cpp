@@ -746,9 +746,17 @@ void mp_menu_main_install() {
     game_entries(page_at(P_HOST));
     // (two players choose their split; three or four are the grid)
     const Entry pl[] = {{I_PLAYERS_2, I_HELP_PLAYERS, page_at(P_SPLIT)}, {I_PLAYERS_3, I_HELP_PLAYERS, page_at(P_GAME)}, {I_PLAYERS_4, I_HELP_PLAYERS, page_at(P_GAME)}};
+#if defined(__WIIU__)
+    entries_make(P_PLAYERS, pl, 1, 0);
+#else
     entries_make(P_PLAYERS, pl, 3, 0);
+#endif
     const Entry sp[] = {{I_SIDE, I_HELP_SIDE, page_at(P_GAME)}, {I_STACKED, I_HELP_STACKED, page_at(P_GAME)}, {I_GRID, I_HELP_GRID, page_at(P_GAME)}};
+#if defined(__WIIU__)
+    entries_make(P_SPLIT, sp, 2, 0);
+#else
     entries_make(P_SPLIT, sp, 3, 0);
+#endif
     for (uint32_t k : {P_MAIN, P_ONLINE, P_HOST, P_PLAYERS, P_SPLIT, P_GAME, P_JOIN, P_LOBBY, P_KEYS, P_SETTINGS}) {
         if (!g_built[k]) continue;
         sw(page_at(k) + 5 * 4, 0x13);  // (slot 5: the root page's Updates button, held as the root leaves it: window_build)

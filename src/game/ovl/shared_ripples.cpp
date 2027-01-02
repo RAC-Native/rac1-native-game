@@ -6,6 +6,9 @@
 //
 // The pvars: +0 the last frame's phase, +4 the phase.
 #include <game/ovl/shared_ripples.h>
+#if defined(__WIIU__)
+#include <ports/wiiu/game/wiiu_split.h>
+#endif
 
 #include <game/math/vecmath.h>
 #include <game/ovl/nanotech_draw.h>
@@ -57,9 +60,16 @@ float begin(uint32_t m, uint32_t w, uint32_t* colour) {
     sub_002a0ba8(0x42, static_cast<uint64_t>(lwu(w)) << 32 | 0x44);
     sub_002a0ba8(8, 0);
     sub_002a0ba8(0x14, 0x0000ff9000000260ull);
+#if defined(__WIIU__)
+    // Keep both the previous and current phase from the primary pass.
+    if (!g_wiiu_extra_draw) {
+#endif
     swc1(pv, lwc1(pv + 4));
     const float turn = fpu_mul(fpu_mul(fpu_div(360.0f, frame_scale_f(lwc1(w + 0x10))), u2f(0x3c8efa35u)), lwc1(0x0015ed6c));
     swc1(pv + 4, angle_add(lwc1(pv + 4), turn));
+#if defined(__WIIU__)
+    }
+#endif
     moby_get_color_hi(m, sp, sp + 4, sp + 8);
     *colour = lwu(w + 8) << 24 | lwu(sp + 8) << 16 | lwu(sp + 4) << 8 | lwu(sp);
     ee_stack_free(0x20);

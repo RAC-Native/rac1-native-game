@@ -120,6 +120,10 @@
 #include <game/enhance/movie_subtitles.h>
 #include <host/dualsense.h>
 #include <host/host_input.h>
+#if defined(__WIIU__)
+#include <ports/wiiu/game/wiiu_split.h>
+rac1::host_input::HostState rac1_wiiu_second_pad();
+#endif
 #include <host/quick_rings.h>
 #include <host/sound_listeners.h>
 #include <formats/save_r1s.h>
@@ -1509,6 +1513,9 @@ void read_packet(Player& p) {
             break;
         }
         case Source::kPad: {
+#if defined(__WIIU__)
+            host_input::HostState st = rac1_wiiu_second_pad();
+#else
             int j = p.chosen ? p.pad_now : p.joystick;  // (the split screen's: the chooser's, devices_step)
             if (j < 0 && !p.chosen) {  // the n-th gamepad present (player 2: the second)
                 int n = 0;
@@ -1525,6 +1532,7 @@ void read_packet(Player& p) {
                 for (int b = 0; b < 15; ++b) st.pad_buttons[static_cast<size_t>(b)] = s.buttons[b] == GLFW_PRESS;
                 for (int a = 0; a < 6; ++a) st.pad_axes[static_cast<size_t>(a)] = s.axes[a];
             }
+#endif
             sim_pad(p.number, st);
             // (its buttons as that player's Controls page says, docs/multi-hero-n.md 20 step 3)
             host_input::to_packet(host_input::compute(host_input::player_bindings(p.number), st), p.packet);
@@ -5124,7 +5132,13 @@ void sound_queries_hook(bool begin) {
 // stop is the session's), with this machine's own player marked: what it hears (snd_own_next) is from its own camera
 int sound_listeners_hook(SoundListener* out, int max) {
     const bool net = g.net_me != 0;
+#if defined(__WIIU__)
+    // On Wii U all local heroes listen even on one TV view. Each listener
+    // consumes random numbers and runs collision queries in sound_frame.
+    if (g.on != 1 || lw(OV(0x0015f5c4)) != 0) return 0;
+#else
     if (g.on != 1 || lw(OV(0x0015f5c4)) != 0 || (!net && players_local_count() < 2)) return 0;
+#endif
     static const size_t view = range_of(kCamView);
     int n = 0;
     out[n] = SoundListener{};
@@ -5455,6 +5469,12 @@ bool split_view_hook(int v, bool begin) {
         sub_00201040();
         packet_call_151b60();
         packet_call_display();
+#if defined(__WIIU__)
+        // The host keeps the draw state, including the packet flip.
+        g_wiiu_extra_draw = true;
+        render_frame();
+        g_wiiu_extra_draw = false;
+#else
         const bool journal = !ee_frame_journal_on() && !ee_journal_active();
         if (journal) ee_frame_journal_start();
         else ++g_split_unjournaled;
@@ -5478,6 +5498,7 @@ bool split_view_hook(int v, bool begin) {
                 ++g_split_unjournaled;
             }
         }
+#endif
         view_swap_one(true);
         return true;
     }
@@ -6647,6 +6668,12 @@ void players_frame(unsigned long long game_frame) {
         }
         // (the players: RAC1_MULTIHERO=<n>, 2..4; the network makes player 2 alone for now)
         const char* e = std::getenv("RAC1_MULTIHERO");
+#if defined(__WIIU__)
+        if (!e) {
+            const char* split = std::getenv("RAC1_MULTIHERO_SPLIT");
+            if (split && std::atoi(split) == 2) e = split;
+        }
+#endif
         const int count = e != nullptr ? std::atoi(e) : 0;
         players_up_to(count >= 2 && count <= kMaxPlayers ? count : 2);
         auto number = [](const char* v) {
@@ -6698,7 +6725,11 @@ void players_frame(unsigned long long game_frame) {
                 // RAC1_MULTIHERO_P<n>: where player n's pad comes from (idle, mirror, pad[:<joystick>])
                 const std::string var = "RAC1_MULTIHERO_P" + std::to_string(p.number);
                 const char* v = std::getenv(var.c_str());
+#if defined(__WIIU__)
+                const std::string src = v ? v : (rac1::g_split_views == 2 ? "pad" : "idle");
+#else
                 const std::string src = v != nullptr ? v : "idle";
+#endif
                 p.source = Source::kIdle;
                 if (src == "mirror") p.source = Source::kMirror;
                 else if (src == "walk") p.source = Source::kWalk;
@@ -6983,7 +7014,11 @@ void players_local(int players, int layout) {
     g_split_hud = true;
     g.view = 1;
     g.hud_player = 1;
+#if defined(__WIIU__)
+    const std::vector<int> dealt(players, 1);  // Automatic, assigned by wiiu_input.cpp
+#else
     const std::vector<int> dealt = devices_deal(players, g_lead_chosen, pads_present());
+#endif
     g_lead_chosen = 0;
     g_lead = dealt[0];
     if (g_lead >= 3) choice_sync(1, g_lead);  // (a keyboard lead keeps player 1's own choice: its pads are the rest)

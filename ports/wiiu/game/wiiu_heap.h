@@ -3,6 +3,7 @@
 #include <cstdint>
 
 struct WiiuHeap {
+    std::uint32_t arena_peak;  // largest small heap extent plus simultaneous large allocations
     std::uint32_t small_used, small_free;  // the small blocks' heap: the bytes in use, and those free between its blocks
     std::uint32_t small_end;               // its end (malloc's break)
     std::uint32_t big_used, big_blocks;    // the large blocks: their bytes and number,

@@ -7,6 +7,7 @@ Pass<vu0l::VuT<false> >::billboards                      View
 Pass<vu0l::VuT<false> >::clipped                         View
 Pass<vu0l::VuT<false> >::setup                           View
 Shadows::quads                                           View
+WiiuSplitMemory::save                                    Hud
 ari_ocean_cells_clip_l2                                  View
 ari_ocean_vu7_setup_l2                                   View
 auto world_hand::run_pass<Pass, world_shrub_cull         View

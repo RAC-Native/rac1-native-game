@@ -1,5 +1,8 @@
 // The host renderer's view (see render_view.h). Host code: the PS2 draws with the VU from the
 // matrices of 0x1f6e48; the host builds the equivalent GL view from the same data.
+#if defined(__WIIU__)
+#include <ports/wiiu/game/wiiu_split.h>
+#endif
 #include <game/camera/cameras.h>
 #include <game/lib/libvu0.h>
 #include <game/hero/hero.h>
@@ -323,14 +326,14 @@ float fov_scale_now();
 // orig: (host) see render_view.h
 bool render_proj_of(const float* tan, float& x, float& y) {
     if (!g_view_from_game || g_view_debug || !(tan[0] > 0.0f) || !(tan[1] > 0.0f)) return false;
-    x = 1.0f / (tan[0] * g_view_draw_widen * fov_scale_now());
+    x = 1.0f / (tan[0] * g_wiiu_view.widen(g_view_draw_widen) * fov_scale_now());
     y = 1.0f / (tan[1] * fov_scale_now());
     return true;
 }
 float render_proj_x(float aspect, float fov) {
     const float t = g_draw_from_snapshot ? g_vs.tx : ee_read<float>(OV(0x0016caf0));
 #if defined(__WIIU__)
-    if (g_view_from_game && !g_view_debug && t > 0.0f) return 1.0f / (t * g_view_draw_widen * fov_scale_now());
+    if (g_view_from_game && !g_view_debug && t > 0.0f) return 1.0f / (t * g_wiiu_view.widen(g_view_draw_widen) * fov_scale_now());
 #else
     if (g_view_from_game && !g_view_debug && t > 0.0f) return 1.0f / (t * g_view_draw_widen);  // widened in the game's own (render_view_projection) or by the host (the Wii U)
 #endif

@@ -2,6 +2,9 @@
 #include <game/camera/cameras.h>
 #include <game/hero/hero.h>
 #include <game/ovl/glows.h>
+#if defined(__WIIU__)
+#include <ports/wiiu/game/wiiu_split.h>
+#endif
 
 #include <game/enhance/fixes102.h>
 #include <game/ovl/ovl_reloc.h>
@@ -115,6 +118,10 @@ void hero_glows_draw(uint32_t) {
     } else {
         hero_view().vec_1d80.z = fpu_sub(hero_view().vec_1d80.z, u2f(0x3ca3d70au));
     }
+#if defined(__WIIU__)
+    // The radius belongs to the hero. Only its projection changes per view.
+    if (!g_wiiu_extra_draw)
+#endif
     approach_f_v(hero_view().float_162c.ref(), target, fpu_mul(lwc1(0x0015ed60), u2f(0x3b449ba6u)));
     glow_draw_v(hero_view().vec_1d80.value(), hero_view().word_2300, hero_view().float_162c, u2f(0x3da3d70au));
 }

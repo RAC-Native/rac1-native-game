@@ -604,6 +604,11 @@ static int host_main(int settings, int from_args, int argc) {
     rac1::mp::lobby_end();  // (the network's sockets and threads ended while the sockets' library is open)
     rac1_wiiu_net_end();
     last_step("the network ended");
+    if (std::getenv("RAC1_WIIU_PACK")) {
+        const auto h = wiiu_heap();
+        std::printf("[heap] peak arena %u KiB, peak large %u KiB, now %u KiB, free %u KiB\n",
+                    h.arena_peak >> 10, h.big_most >> 10, (h.big_used + h.small_used) >> 10, h.left() >> 10);
+    }
     const unsigned ms = static_cast<unsigned>(OSTicksToMilliseconds(OSGetTime() - t0));
     std::printf("[wiiu] the game's main returned %d after %u ms\n", rc, ms);
     std::fflush(stdout);

@@ -1,7 +1,13 @@
 // orig: (host) The MRP world renderer (see mrp_world_renderer.h).
+#if defined(__WIIU__)
+#include <ports/wiiu/game/wiiu_split.h>
+#endif
 #include <game/render/mrp_world_renderer.h>
 #include <game/render/frame_extrap.inc>
 #include <game/render/texture_mods.h>
+#if defined(__WIIU__)
+#include <ports/wiiu/game/wiiu_pack.h>
+#endif
 #include <io/asset_paths.h>
 #if defined(__WIIU__)
 #include <game/render/vec_room.h>
@@ -220,6 +226,8 @@ struct Level {
     std::unique_ptr<WorldIndex> idx;
     std::vector<mrp::Texture> tex[3];  // tfrag, tie, shrub
 #if defined(__WIIU__)
+    pack::Level replacements;
+    std::map<int, pack::Image> pack_sky;
     std::vector<std::shared_ptr<const texture_mods::Image>> rep[3];  // (the mods' replacements of tex, texture_mods.h; none: nullptr)
 #endif
     std::vector<mrp::Texture> host_tex;  // (a session's world section: the session's host mesh textures added after the tie ones)
@@ -1026,6 +1034,9 @@ void load_level(int id) {
 #endif
     Level& L = g_level;
     L.id = id;
+#if defined(__WIIU__)
+    L.replacements = pack::load(id);
+#endif
     L.tried = true;
     const double t0 = now_ms();
     L.world = std::make_unique<World>();
@@ -2418,6 +2429,19 @@ const TexRef* sky_texture(Level& L, const SceneFrame& S, uint64_t tex0) {
 #endif
     lv.push_back(std::move(px));
     r.bucket = add_bucket(L, bw, bh, std::move(lv));
+#if defined(__WIIU__)
+    // This cache miss is the only time this sky entry is decoded. The EE holds
+    // both index bytes and palette words in host order.
+    if (L.replacements && !texture_mods::on() && psm == 0x13 && !csm && ee_ram_ptr_read(pal + 1023)) {
+        uint32_t hash = 2166136261u;
+        for (unsigned j = 0; j < 1024; ++j) hash = (hash ^ clut[ee_byte_addr(j)]) * 16777619u;
+        for (unsigned j = 0; j < bytes; ++j) hash = (hash ^ pix[ee_byte_addr(o + j)]) * 16777619u;
+        if (const auto* m = pack::find(L.replacements, 4, hash, w, h)) {
+            L.pack_sky[r.bucket] = m->image;
+            std::printf("[pack] sky %ux%u in bucket %d\n", w, h, r.bucket);
+        }
+    }
+#endif
     r.layer = 0;
     r.mips = 1;
     ++g_st.sky_textures;
@@ -7819,8 +7843,8 @@ bool g_wiiu_sky_at_prepare = false;  // (see mrp_world_renderer.h)
 
 namespace {
 double g_ms_head = 0.0;  // (the preparation's first half's time, added to the second's)
-uint64_t g_regs_last[0x80] = {};  // (mrp_world_wiiu_chain_joined)
-bool g_regs_last_ok = false;
+uint64_t g_regs_last[4][0x80] = {};  // (mrp_world_wiiu_chain_joined)
+bool g_regs_last_ok[4] = {};
 bool regs_last_on() {
     static const bool on = std::getenv("RAC1_WIIU_REGS_LAST") == nullptr || std::atoi(std::getenv("RAC1_WIIU_REGS_LAST")) != 0;
     return on;
@@ -7960,9 +7984,9 @@ struct VisPending {
     bool kind[3] = {};
     std::vector<uint32_t> idx[3];
 };
-VisPending g_vis_pending;
+VisPending g_vis_pending[4];
 void vis_pending_apply() {
-    VisPending& v = g_vis_pending;
+    VisPending& v = g_vis_pending[g_wiiu_view.slot];
     if (!v.on) return;
     v.on = false;
     relight_visible_clear();
@@ -8000,7 +8024,7 @@ void mrp_world_wiiu_sky_capture(bool walk) {
     if (sky_host_pending()) {  // ((2026-10-28) the host sky, mrp_sky_host.inc: the pass not run - its stream made here, run as a capture's)
         const int id = world_level_id();
         const double t0 = now_ms();
-        if (sky_host_stream(g_sky_stream, g_view_draw_widen > 1.0f ? g_view_draw_widen : 1.0f)) {
+        if (sky_host_stream(g_sky_stream, std::max(1.0f, g_wiiu_view.widen(g_view_draw_widen)))) {
             if (sky_later_on()) {
                 sky_later_start(0, 0, id != g_sky_vu_level);
                 g_sky_cap_fresh = true;
@@ -8120,8 +8144,8 @@ bool wiiu_prepare_reads(bool sky_fresh) {
         // reader here cost 5-17 ms a host frame on Veldin, and these registers hardly change from a frame to the next)
         const uint64_t* regs = nullptr;
         if (mrp_chain_used()) {
-            if (g_regs_last_ok && regs_last_on()) {
-                regs = g_regs_last;
+            if (g_regs_last_ok[g_wiiu_view.slot] && regs_last_on()) {
+                regs = g_regs_last[g_wiiu_view.slot];
             } else {
                 mrp_chain_join();
                 if (mrp_chain_frame().regs_at_ok) regs = mrp_chain_frame().regs_at;
@@ -8239,7 +8263,7 @@ void mrp_world_wiiu_prepare(bool active) {
     mrp_world_wiiu_join();  // (the frame before's second half, if it was not drawn)
     mrp_world_wiiu_join();  // (handed to the worker by the first call, waited for by this one)
     mrp_world_wiiu_tfrag_join();
-    vis_pending_apply();    // (the worker's last culling's marks: the game thread is joined)
+    if (g_wiiu_view.first) vis_pending_apply();    // (the worker's last culling's marks: the game thread is joined)
     if (g_pages.misses != 0) {  // (a run read outside the pages - zeros there -: noted again, eight times at most)
         if (g_pages_renotes < 8) std::printf("[mrpw] the worker's culling read %u times outside its EE pages: noted again\n", g_pages.misses);
         g_pages.misses = 0;
@@ -8292,13 +8316,15 @@ void mrp_world_wiiu_prepare(bool active) {
     static_frame_build(g_slevel, g_rcols, g_sframe, false);
     // ((2026-10-28) the instances drawn, for the skipped passes' relighting: overlay_entry.cpp world_relight relights those alone, as the
     // passes' lists; the tfrags' below)
-    relight_visible_clear();
-    for (int k = 0; k < 2; ++k)
-        if (g_sframe.on[k]) relight_visible_mark(1 + k, ~0u);
-    for (const StaticInst& in : g_sframe.insts) {
-        const uint32_t sf = g_rcols.shrub_first();
-        if (in.slot < sf) relight_visible_mark(1, in.slot / kTieColours);
-        else relight_visible_mark(2, (in.slot - sf) / kShrubColours);
+    if (g_wiiu_view.first) {
+        relight_visible_clear();
+        for (int k = 0; k < 2; ++k)
+            if (g_sframe.on[k]) relight_visible_mark(1 + k, ~0u);
+        for (const StaticInst& in : g_sframe.insts) {
+            const uint32_t sf = g_rcols.shrub_first();
+            if (in.slot < sf) relight_visible_mark(1, in.slot / kTieColours);
+            else relight_visible_mark(2, (in.slot - sf) / kShrubColours);
+        }
     }
     part(2);
     // the tfrags (MRP_LITE.md phase 4): the host's decisions (tfrag_decide) from the snapshot tfrag_note_pass took before the real tfrag
@@ -8309,8 +8335,10 @@ void mrp_world_wiiu_prepare(bool active) {
     if (tfrag) {
         tfrag_colours_update(g_tcols, g_tlevel);
         tfrag_decide(g_tlevel, ts, false, g_tdecide);
-        relight_visible_mark(0, ~0u);  // ((2026-10-28) the relighting's, as above)
-        for (const auto& [k, code] : g_tdecide) relight_visible_mark(0, k);
+        if (g_wiiu_view.first) {
+            relight_visible_mark(0, ~0u);
+            for (const auto& [k, code] : g_tdecide) relight_visible_mark(0, k);
+        }
     }
     part(3);
     const SceneAddrs ad = scene_addrs();
@@ -8400,7 +8428,7 @@ bool wiiu_prep_head() {
         g_part_ms[k] += t - tp;
         tp = t;
     };
-    VisPending& v = g_vis_pending;
+    VisPending& v = g_vis_pending[g_wiiu_view.slot];
     for (int k = 0; k < 3; ++k) {
         v.kind[k] = false;
         v.idx[k].clear();
@@ -9031,8 +9059,8 @@ void mrp_world_wiiu_urgent(bool on) {
 // orig: (host) see mrp_world_renderer.h
 void mrp_world_wiiu_chain_joined() {
     const MrpChainFrame& f = mrp_chain_frame();
-    g_regs_last_ok = f.regs_at_ok;
-    if (f.regs_at_ok) std::memcpy(g_regs_last, f.regs_at, sizeof g_regs_last);
+    g_regs_last_ok[g_wiiu_view.slot] = f.regs_at_ok;
+    if (f.regs_at_ok) std::memcpy(g_regs_last[g_wiiu_view.slot], f.regs_at, sizeof g_regs_last[0]);
     tfrag_kick_worker_if_needed();
 }
 
@@ -10209,6 +10237,12 @@ void level_runs(std::vector<TplRunInfo>& out) {
 }
 
 // orig: (host) see mrp_world_backend.inc
+#if defined(__WIIU__)
+pack::Image packed(size_t bucket) {
+    const auto it = g_level.pack_sky.find(int(bucket));
+    return it == g_level.pack_sky.end() ? nullptr : it->second;
+}
+#endif
 BucketInfo bucket_info(size_t bucket) {
     BucketInfo r;
     if (bucket >= g_level.buckets.size()) return r;

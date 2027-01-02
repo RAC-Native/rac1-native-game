@@ -4,7 +4,9 @@
 // pad's: the bottom one (Nintendo's B) is GLFW's A (the DualShock's cross), the right one (A) GLFW's B (circle), the left
 // (Y) X (square), the top (X) Y (triangle). And ProcUI each frame: the HOME menu, the closing of the application.
 #include "wiiu_on_main.h"
+#include "wiiu_seats.h"
 #include "host/host_input.h"
+#include <game/ovl/frame_stages.h>
 
 #include <padscore/kpad.h>
 #include <padscore/wpad.h>
@@ -54,6 +56,8 @@ std::mutex g_last_m;
 VPADStatus g_last_v{};
 bool g_last_ok = false;
 bool g_kpad = false;
+// Sampled once by pad_packet, consumed by players_pad on the same thread.
+hi::HostState g_second;
 // ((2026-12-28)) the GamePad's touches for the chat's keyboard (wiiu_pad_chat.cpp): every sample, not the last alone. VPAD keeps the last sixteen between
 // two reads, and in an online game, at 20 to 30 frames a second, a quick tap falls between two of them
 bool g_touch_on = false;
@@ -142,7 +146,7 @@ bool rac1_wiiu_vpad(VPADStatus* out, bool menu) {
     return g_last_ok;
 }
 
-// the pads' state this frame (the GamePad's and every KPAD controller's with a Pro / Classic layout, merged)
+// Merge all controllers in solo. Local reserves seats in connection order.
 hi::HostState rac1_wiiu_pad_state() {
     hi::HostState st;
     // (a read with no new sample - KPAD samples less often than VPAD, and a late host frame reads them once for each of the game
@@ -162,8 +166,17 @@ hi::HostState rac1_wiiu_pad_state() {
             std::printf("[wiiu] Minus held: the game ends\n");
         }
     }
-    if (v_ok)
-        merge(st, kVpad, v.hold, v.leftStick.x, v.leftStick.y, v.rightStick.x, v.rightStick.y, (v.hold & VPAD_BUTTON_ZL) != 0, (v.hold & VPAD_BUTTON_ZR) != 0);
+    const bool split = rac1::g_split_views >= 2;
+    static rac1::WiiuSeats seats;
+    auto gamepad = [&](hi::HostState& pad) {
+        merge(pad, kVpad, v.hold, v.leftStick.x, v.leftStick.y, v.rightStick.x, v.rightStick.y,
+              (v.hold & VPAD_BUTTON_ZL) != 0, (v.hold & VPAD_BUTTON_ZR) != 0);
+    };
+    if (split) g_second = {};
+    else {
+        if (seats.players[0]) seats = {};
+        if (v_ok) gamepad(st);
+    }
     if (!g_kpad) {
         KPADInit();
         WPADEnableURCC(TRUE);  // (the Pro Controller)
@@ -182,15 +195,30 @@ hi::HostState rac1_wiiu_pad_state() {
         }
         if (!last_ok[c]) continue;
         const KPADStatus& k = last[c];
+        if (k.extensionType != WPAD_EXT_PRO_CONTROLLER && k.extensionType != WPAD_EXT_CLASSIC && k.extensionType != WPAD_EXT_MPLUS_CLASSIC) continue;
+        int seat = 1;
+        if (split) {
+            WPADAddress address{};
+            WPADGetAddress(static_cast<WPADChan>(c), &address);
+            seat = seats.seat(rac1::WiiuSeats::controller(address.btDeviceAddress, c));
+            if (!seat) continue;
+        }
+        auto& pad = seat == 2 ? g_second : st;
         if (k.extensionType == WPAD_EXT_PRO_CONTROLLER)
-            merge(st, kPro, k.pro.hold, k.pro.leftStick.x, k.pro.leftStick.y, k.pro.rightStick.x, k.pro.rightStick.y, (k.pro.hold & WPAD_PRO_TRIGGER_ZL) != 0,
+            merge(pad, kPro, k.pro.hold, k.pro.leftStick.x, k.pro.leftStick.y, k.pro.rightStick.x, k.pro.rightStick.y, (k.pro.hold & WPAD_PRO_TRIGGER_ZL) != 0,
                   (k.pro.hold & WPAD_PRO_TRIGGER_ZR) != 0);
         else if (k.extensionType == WPAD_EXT_CLASSIC || k.extensionType == WPAD_EXT_MPLUS_CLASSIC)
-            merge(st, kClassic, k.classic.hold, k.classic.leftStick.x, k.classic.leftStick.y, k.classic.rightStick.x, k.classic.rightStick.y,
+            merge(pad, kClassic, k.classic.hold, k.classic.leftStick.x, k.classic.leftStick.y, k.classic.rightStick.x, k.classic.rightStick.y,
                   (k.classic.hold & WPAD_CLASSIC_BUTTON_ZL) != 0, (k.classic.hold & WPAD_CLASSIC_BUTTON_ZR) != 0);
+    }
+    if (split && v_ok) {
+        const int seat = seats.seat(rac1::WiiuSeats::gamepad);
+        if (seat) gamepad(seat == 2 ? g_second : st);
     }
     return st;
 }
+
+hi::HostState rac1_wiiu_second_pad() { return g_second; }
 
 // the game asked to end by itself (the GamePad debug menu's "Exit game"; the Minus button held does the same)
 void rac1_wiiu_quit() {

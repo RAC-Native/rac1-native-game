@@ -47,6 +47,7 @@ struct Gx2Buffer final : gpu::Buffer {
     bool no_room = false;           // (there was no memory for it)
 };
 struct Gx2Image final : gpu::Image {
+    rac1::pack::Image packed;
     GX2Texture tex{};
 };
 
@@ -634,6 +635,10 @@ void Gx2Device::destroy(gpu::Image* im) {
     if (im == nullptr) return;
     auto* g = static_cast<Gx2Image*>(im);
     copied_.erase(std::remove(copied_.begin(), copied_.end(), g), copied_.end());
+    if (g->packed) {
+        delete g;
+        return;
+    }
     mem_free(g->tex.surface.image);
     mem_free(g->tex.surface.mipmaps);
     delete g;
@@ -1025,4 +1030,16 @@ void upload_linear(gpu::Device& d, gpu::Image* im, const LinearLayers& how, cons
 }
 void written(gpu::Device& d, gpu::Buffer* b, std::uint64_t size) { static_cast<Gx2Device&>(d).written(b, size); }
 
+gpu::Image* packed_image(const rac1::pack::Image& image) {
+    auto* im = new Gx2Image;
+    im->packed = image;
+    im->tex = image->bind();
+    const auto& s = im->tex.surface;
+    im->kind = gpu::ImageKind::Texture;
+    im->w = s.width;
+    im->h = s.height;
+    im->layers = s.depth;
+    im->mips = s.mipLevels;
+    return im;
+}
 }  // namespace rac::gx2

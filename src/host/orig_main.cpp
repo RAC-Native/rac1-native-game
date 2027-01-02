@@ -242,6 +242,8 @@ bool graphics_d3d12_chosen();   // (src/game/enhance/graphics.cpp)
 #include <rac/ui/focus.h>
 #include "host_input.h"
 #if defined(__WIIU__)
+#include <ports/wiiu/game/wiiu_split.h>
+#include <ports/wiiu/game/wiiu_split_memory.h>
 #include <ports/wiiu/game/wiiu_buttons.h>
 #if defined(__WIIU__)
 rac1::host_input::HostState rac1_wiiu_pad_state();  // ports/wiiu/game/wiiu_input.cpp: the GamePad and the Pro / Classic controllers
@@ -4886,6 +4888,25 @@ int main(int argc, char** argv) {
 #endif
                 // (the nearest whole number of game frames, the rest carried (-0.5 .. 0.5): host frames of 1/60 s give one
                 // game frame each even when their measured length jitters around it - the floor gave 0 then 2, a frame shown twice)
+#if defined(__WIIU__)
+                // A local pair has one deadline per two game ticks. Keep the
+                // fractional debt across pictures. When late, run another
+                // pair before drawing, using the existing last-step path.
+                const bool paired_ticks = rac1::g_split_views == 2 && rac1::g_split_par_ok && !exiting &&
+                                          !boot_active() && !ee_thread_suspended() && lw(OV(0x0015f5c4)) == 0 &&
+                                          rac1::mp::players_placed(2) && speed > 0.05;
+                if (paired_ticks) {
+                    if (game_time < 2.0) {
+                        ++g_step_waits;
+                        std::this_thread::sleep_for(std::chrono::duration<double>((2.0 - game_time) / (60.0 * speed)));
+                        const auto wake = std::chrono::steady_clock::now();
+                        game_time += std::chrono::duration<double>(wake - last).count() * 60.0 * speed;
+                        last = wake;
+                    }
+                    steps = game_time >= 4.0 ? 4 : 2;
+                    game_time = std::min(game_time, 8.0);
+                } else
+#endif
                 steps = static_cast<int>(std::floor(game_time + 0.5));
                 game_time -= steps;
 #if defined(__WIIU__)
@@ -4896,7 +4917,7 @@ int main(int argc, char** argv) {
                 // Unset: 2 (2026-12-20: Kerwan's busy street 100 ms windows -> 50, the average 40.5 -> 37.8 ms); 0: 8, the time kept,
                 // as before)
                 static const int max_steps = std::getenv("RAC1_MAX_STEPS") != nullptr ? std::max(0, std::atoi(std::getenv("RAC1_MAX_STEPS"))) : 2;
-                if (max_steps > 0 && steps >= max_steps) {
+                if (!paired_ticks && max_steps > 0 && steps >= max_steps) {
                     steps = max_steps;
                     game_time = std::min(game_time, 0.0);
                 }
@@ -5605,6 +5626,33 @@ int main(int argc, char** argv) {
 #else
             const bool walk = walk_test;
 #endif
+#if defined(__WIIU__)
+            static rac1::WiiuSplitMemory split_memory;
+            const bool local = walk && rac1::g_split_views == 2 && rac1::g_split_view_hook && rac1::g_split_par_ok &&
+                               !boot_active() && !exiting && !ee_thread_suspended();
+            // A scene can return to mode 0 with its owner's context still in
+            // place. Its last chain is shared. Starting another view here
+            // would restore the owner's item slots over player 1's on return.
+            const bool pair = local && lw(OV(0x0015f5c4)) == 0 && g_mode_at_update == 0 && !vendor_picture_frame() &&
+                              rac1::mp::players_placed(2);
+            // A pause begins on a gameplay chain. Keep the last complete TV
+            // picture until the menu has its own chain. A player with no menu
+            // sees the same frozen background, refreshed once per composite.
+            const bool menu_pair = local && lw(OV(0x0015f5c4)) == 3;
+            if (menu_pair && g_mode_at_update != 3) continue;
+            int slots[4] = {0, 1, 2, 3};
+            int passes = pair ? 2 : 1;
+            if (menu_pair) {
+                passes = 0;
+                // The in-memory menu must precede any swapped-in menu layer.
+                for (int kind : {1, 2})
+                    for (int v = 1; v <= rac1::g_split_views; ++v)
+                        if ((g_split_menu_kind_hook ? g_split_menu_kind_hook(v) : 1) == kind) slots[passes++] = v - 1;
+            }
+            for (int pass = 0; pass < passes; ++pass) {
+                const int slot = slots[pass];
+                rac1::g_wiiu_view = {slot, menu_pair ? rac1::g_split_views : passes, rac1::g_split_layout, pass == 0, pass + 1 == passes};
+#endif
             if (walk) {  // (the Wii U's picture: the frame's chain read by the MRP's chain reader, its 2D drawn by the port)
                 // the frame's chain read by the MRP's reader (mrp_chain.h: the 2D, the uploads into the GS's local memory - game state -,
                 // the VU1 programs outside the skipped ranges run for the VU1's and the GS registers' state) on its worker thread, joined
@@ -5698,7 +5746,7 @@ int main(int argc, char** argv) {
                 // game had made for this player's view was drawn from player 1's: ground missing, its own hero out of the picture, grey or black where
                 // player 1's camera was in a wall. Not with this player's own menu on the screen: its bytes are in place already)
                 rac1::mrp_world_wiiu_wait_ee();
-                if (!room_menu && (room_fix & 1) != 0) rac1::frame_view_swap(true);
+                if (!pass && !room_menu && (room_fix & 1) != 0) rac1::frame_view_swap(true);
                 const bool other_view = rac1::mp::players_view_in_place();
                 const bool wiiu_flight = exiting && level_exit_loading_screen();
                 const bool wiiu_scene = ee_thread_suspended() && ee_thread_frame() == rac1::EeVsyncFrame::Scene;
@@ -5722,7 +5770,7 @@ int main(int argc, char** argv) {
                 const bool wiiu_still = chain_still && chain_async && !(wiiu_gt_on && wiiu_plain) && !title_view && !other_view;
                 // ((2026-12-30) a plain frame's too: the copy was 1.5 to 2 ms a frame with the effects about, and the drawing waited for what comes after it.
                 // The updates beside it write the other packet buffer; what may write over anything it names waits for the reading (mrp_chain_let_go))
-                const bool wiiu_place = mrp_chain_place_mode() != 0 && chain_async && wiiu_gt_on && wiiu_plain && !title_view;
+                const bool wiiu_place = !pair && mrp_chain_place_mode() != 0 && chain_async && wiiu_gt_on && wiiu_plain && !title_view;
                 if (!fade_held && !already_kicked && start != 0 && end > start && !wiiu_movie) {
 #else
                 if (!fade_held && !already_kicked && start != 0 && end > start) {
@@ -5833,7 +5881,7 @@ int main(int argc, char** argv) {
                         const auto ts = std::chrono::steady_clock::now();
                         // (a room's own menu, map or Vendor: the sky is the world's, whose update ran before them, and would hide the picture kept under them)
                         static uint64_t sky_of = ~0ull;  // (the game frame the last picture was made of)
-                        if (std::exchange(sky_of, game_frame) == game_frame) mrp_world_wiiu_sky_again();
+                        if (std::exchange(sky_of, game_frame) == game_frame && !pass) mrp_world_wiiu_sky_again();
                         mrp_world_wiiu_sky_capture(!prev_chain && !fade && !room_menu);
                         const auto tc0 = std::chrono::steady_clock::now();
                         rac1_wiiu_time(3, std::chrono::duration<double, std::milli>(tc0 - ts).count());
@@ -5949,7 +5997,62 @@ int main(int argc, char** argv) {
                 if (title_view) {
                     mrp_title_view_swap_out();
                 }
-                if (other_view) rac1::frame_view_swap(false);
+                if (!pass && other_view) rac1::frame_view_swap(false);
+                if (pass) {
+                    mrp_chain_wait_captured();
+                    rac1::mrp_world_wiiu_wait_ee();
+                    if (menu_pair) {
+                        if (g_split_menu_kind_hook && g_split_menu_kind_hook(slot + 1) == 2) g_split_menu_layer_hook(slot + 1, false);
+                    } else {
+                        rac1::g_split_view_hook(slot + 1, false);
+                        rac1::g_split_view_hook(0, false);
+                        split_memory.restore();
+                    }
+                }
+                if (pass + 1 < passes) {
+                    const int next = slots[pass + 1] + 1;
+                    static const bool measure = std::getenv("RAC1_WIIU_TIMING") && std::atoi(std::getenv("RAC1_WIIU_TIMING"));
+                    double draw_ms = 0;
+                    auto extra = [&] {
+                        if (menu_pair && (!g_split_menu_kind_hook || g_split_menu_kind_hook(next) != 2)) return;
+                        rac1::mrp_world_wiiu_wait_ee();
+                        mrp_chain_wait_captured();
+                        const auto t0 = std::chrono::steady_clock::now();
+                        render_view_projection_undo();
+                        mrp_shadows_begin_frame(g_split_shadows_on);
+                        mrp_scene_begin_frame();
+                        rac1::g_world_pass_ranges.clear();
+                        g_moby_upload_chain_first = g_moby_upload_chain_last = 0;
+                        rac1::mrpw::scene_begin_update();
+                        if (menu_pair) g_split_menu_layer_hook(next, true);
+                        else {
+                            split_memory.save();
+                            rac1::g_split_view_hook(next, true);
+                        }
+                        mrp_scene_end_frame();
+                        if (measure) draw_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                    };
+                    // Consume this view's native lists before preparing the
+                    // next. Core 2 can build its packets alongside the draw.
+                    if (wiiu_gt_on && pair) rac1::game_thread::run_async(extra, false);
+                    wiiu_gfx_frame();
+                    if (wiiu_gt_on && pair) rac1::game_thread::finish();
+                    else extra();
+                    if (measure && pair) {
+                        static unsigned pictures = 0;
+                        static uint64_t start = 0;
+                        static double total = 0;
+                        if (!pictures) start = game_frame;
+                        total += draw_ms;
+                        if (++pictures == 120) {
+                            std::printf("[split] 120 pairs on steps %llu..%llu, extra render %.2f ms/pair, layout %d\n",
+                                        static_cast<unsigned long long>(start), static_cast<unsigned long long>(game_frame), total / pictures, rac1::g_split_layout);
+                            pictures = 0;
+                            total = 0;
+                        }
+                    }
+                    continue;
+                }
                 if (room_menu) {  // (its chain read, its mobys taken: the world's bytes back for the update beside its drawing)
                     render_view_projection_undo();
                     rac1::mp::room_menu_frame_end();
@@ -5964,6 +6067,9 @@ int main(int argc, char** argv) {
                     wiiu_pend.level = lw(0x0015ed84);
                 }
             }
+#if defined(__WIIU__)
+            }
+#endif
             if (!wiiu_pend.on) {
 #if defined(__WIIU__)
                 if (state_taken || room_kept) std::this_thread::sleep_for(std::chrono::microseconds(room_kept ? 200 : 1000));
