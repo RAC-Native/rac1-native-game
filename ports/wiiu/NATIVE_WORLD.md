@@ -103,6 +103,12 @@ engine's shaders and some of the port's have one). It gives a linear `GX2CopySur
 - **A column whole where the game's has a hole** (Kerwan, the PC's pictures of 2026-12-21, first taken for another light): the game's
   programs drop a triangle with a vertex outside their guard band, so a thing right beside the camera loses its near faces and shows
   its inside; the engine's draw has them all. Expected, on every level.
+- **The ground torn near the camera, with the Level of Detail at Original or Low** (the console, until 2027-01-02): a vertex of the terrain
+  that passes to the next detail reads its two parents from the same buffer as a texture, and the GPU gave it, for some pieces of 128 bytes,
+  zeros or something else, the same pieces each time, where the attributes of the same bytes were right; emptying both caches before each
+  draw left half of them wrong. Textures now read a copy of such a buffer (`Gx2Device::read_apart`; 2.3 MB on Veldin). Looked at on Veldin,
+  5,891 vertices: 851 wrong before, none after. At High and Maximum nothing near passes, and all the runs before had Maximum: **a build's
+  runs need a tour with the default options too** (`RAC1_GRAPHICS_FILE` naming a file that isn't there).
 - The mip is chosen by the picture's own derivatives, not by the GS's distance (`TEX1`'s L and K) as the port's shader does: another
   one here and there, on slanted surfaces most of all.
 - A thing the game moves or lights without a note is seen up to 30 frames later, a colour up to 60.
