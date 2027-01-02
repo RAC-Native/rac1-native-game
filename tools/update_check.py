@@ -126,13 +126,41 @@ def http_failure(e):
     return CheckError(OTHER, f"GitHub answered HTTP {e.code} {e.reason}" + (f": {message}" if message else ""))
 
 
+def certificate_refused(e):
+    """True when the request failed because the server's certificate was refused (by name: a Python without ssl still says why)."""
+    return type(getattr(e, "reason", None) or e).__name__ == "SSLCertVerificationError"
+
+
+def open_url(req):
+    """urlopen. On Windows Python trusts the certificates stored in Windows beside its own bundle (the setup's), and OpenSSL
+    takes a stored one before the one the server sends: an expired copy left there refuses a good server (issue #325). A
+    refused certificate is then checked once more, as strictly, with the bundle alone; refused again, the first reason stays."""
+    try:
+        return urllib.request.urlopen(req, timeout=TIMEOUT)
+    except OSError as e:
+        if sys.platform != "win32" or not certificate_refused(e):
+            raise
+        import ssl
+        bundle = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)  # (the certificate and the host name are required)
+        bundle.verify_flags = ssl.create_default_context().verify_flags
+        bundle.set_default_verify_paths()
+        try:
+            return urllib.request.urlopen(req, timeout=TIMEOUT, context=bundle)
+        except urllib.error.HTTPError:  # (the connection was good: GitHub's own answer)
+            raise
+        except OSError as again:
+            if certificate_refused(again):
+                raise e from None
+            raise
+
+
 def get_json(api, path):
     """GitHub's answer; None when it does not know what `path` names (404); CheckError on any other failure."""
     req = urllib.request.Request(api + path, headers={"Accept": "application/vnd.github+json",
                                                      "User-Agent": "rac1-native-update-check",
                                                      "X-GitHub-Api-Version": "2022-11-28"})
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+        with open_url(req) as r:
             answer = json.load(r)
     except urllib.error.HTTPError as e:
         if e.code == 404:
@@ -140,7 +168,7 @@ def get_json(api, path):
         raise http_failure(e) from e
     except (OSError, http.client.HTTPException) as e:  # (URLError and the timeouts are OSErrors)
         cause = getattr(e, "reason", None) or e
-        if type(cause).__name__ == "SSLCertVerificationError":  # (by name: a Python without ssl still says why)
+        if certificate_refused(e):
             raise CheckError(CERTIFICATE, f"GitHub's certificate was refused: {cause}") from e
         raise CheckError(NO_ANSWER, f"no answer from {api}: {type(cause).__name__}: {cause}") from e
     except ValueError as e:
