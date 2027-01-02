@@ -17,6 +17,9 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+if len(sys.argv) == 6:
+    # (gen_vk_shaders.py reads the engine's GLSL when imported: from the engine this build is made with, not always engine/)
+    os.environ["RAC_ENGINE_DIR"] = os.path.dirname(os.path.dirname(os.path.abspath(sys.argv[2])))
 import gen_metal_shaders as mtl  # noqa: E402
 import gen_vk_shaders as vk  # noqa: E402
 
