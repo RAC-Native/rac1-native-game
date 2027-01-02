@@ -21,6 +21,21 @@ catch up another pair if late. Menus, the shop and cutscenes use their own
 pacing. Headless comparisons keep their specified step count. Set
 `RAC1_STEPS=2` on both sides to check pairs without the wall clock.
 
+## What it gives on the console
+
+2 January 2027, top and bottom, the second Ratchet walking by a script, steps 1,800 to 3,200 of each level. The game keeps its speed everywhere: 60
+steps a second. What gives way where the two views are too much for a pair of steps are the pictures, never the game.
+
+| Pictures a second | Levels |
+| ---: | --- |
+| 30 | Veldin, Novalis, Eudora, Orxon, Hoven, Gemlik, Oltanis, Quartu, the fleet, Veldin the second time |
+| 28 to 29 | Pokitaru (the second Ratchet doing as the first), Aridia, Umbris |
+| 27 | Blarg, Kalebo III |
+| 25 to 26 | Gaspar, Batalia, Rilgar |
+| 24 | Kerwan |
+
+296 to 428 MB stay free. On Kerwan the game's thread (core 2) is what is full: the two cores that draw and prepare wait for it some 40% of the time.
+
 ## What to measure
 
 * The two views share the TV colour buffer. Each uses its own viewport,

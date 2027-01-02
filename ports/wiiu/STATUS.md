@@ -2,12 +2,12 @@
 
 2 January 2027. `dev` merged up to bc6c867b, rac-engine v0.1.38.
 
-The single player runs on the console at 1080p with the original game's picture; the GamePad shows the TV's. Online play works with a PC,
-with the chat on the GamePad. The update runs on core 2, the drawing on core 1, the display chain's reader, the world's preparation and the sound
-on core 0.
+The single player runs on the console at 1080p with the original game's picture, from an American disc or a European one; the GamePad shows the TV's.
+Online play works with a PC, with the chat on the GamePad. The update runs on core 2, the drawing on core 1, the display chain's reader, the world's
+preparation and the sound on core 0.
 
-Multiplayer > Local starts two players on the TV, side by side or top and bottom. Both layouts run in Cemu.
-See SPLIT.md for controller assignments and timing checks.
+Multiplayer > Local starts two players on the TV, side by side or top and bottom: the game at its own speed, 24 to 30 pictures a second (SPLIT.md, which
+also says who gets which controller).
 
 ## Speed
 
@@ -16,29 +16,29 @@ at the television's own refreshes (`RAC1_WIIU_FLIPS=1`). "25 December" is the po
 
 | Level | 25 December | Now | Now, the slowest place |
 | --- | ---: | ---: | ---: |
-| Veldin | 45 | 59.8 | 58.4 |
+| Veldin | 45 | 60.0 | 60.0 |
 | Novalis | 29 | 60.0 | 60.0 |
 | Aridia | 21 | 60.0 | 60.0 |
-| Kerwan | 26 | 59.9 | 59.4 |
-| Eudora | 27 | 59.9 | 58.8 |
-| Rilgar | 29 | 59.7 | 57.2 |
-| Blarg | 18 | 59.8 | 58.8 |
-| Umbris | 29 | 60.0 | 60.0 |
-| Batalia | 23 | 59.9 | 59.5 |
-| Gaspar | 17 | 60.0 | 59.6 |
+| Kerwan | 26 | 60.0 | 59.6 |
+| Eudora | 27 | 60.0 | 59.1 |
+| Rilgar | 29 | 60.0 | 59.1 |
+| Blarg | 18 | 60.0 | 59.6 |
+| Umbris | 29 | 60.0 | 59.6 |
+| Batalia | 23 | 60.0 | 60.0 |
+| Gaspar | 17 | 60.0 | 60.0 |
 | Orxon | 27 | 60.0 | 60.0 |
 | Pokitaru | 29 | 60.0 | 60.0 |
-| Hoven | 28 | 59.9 | 59.1 |
-| Gemlik | 34 | 60.0 | 60.0 |
-| Oltanis | 28 | 60.0 | 60.0 |
+| Hoven | 28 | 60.0 | 59.6 |
+| Gemlik | 34 | 59.9 | 59.2 |
+| Oltanis | 28 | 60.0 | 59.6 |
 | Quartu | 19 | 59.9 | 58.8 |
-| Kalebo III | 24 | 59.9 | 59.1 |
-| Flotta | 33 | 60.0 | 59.6 |
+| Kalebo III | 24 | 60.0 | 60.0 |
+| Flotta | 33 | 60.0 | 60.0 |
 | Veldin 2 | 24 | 60.0 | 60.0 |
-| **Mean** | **26** | **59.9** | |
+| **Mean** | **26** | **60.0** | |
 
-Of the 266 places none is under 57 any more. The two that were, the second Veldin's first (46) and one of Pokitaru's, are at 60 since 30 December
-(PERFORMANCE.md, The last slow places).
+These are the tours of 2 January with the game's default options, 259 places. With the Level of Detail at Maximum the nineteen planets are at 59.7 to 60.0,
+and so they are with a European disc (59.6 to 60.0). What was slow until 30 December is in PERFORMANCE.md (The last slow places).
 
 A planet's load took 12 seconds, now under 3, from the last picture that moves to the first (PERFORMANCE.md, The loads).
 
@@ -86,8 +86,8 @@ Under `#if defined(__WIIU__)` or `RAC1_WIIU_VIEW` (GUARDED.md): the PC compiles 
 
 - **The thick of an explosion.** A cloud or a blast that fills the screen twenty times over takes the graphics chip up to 22 ms a picture: one or two
   pictures in it come late (PERFORMANCE.md, The card's own limit).
-- **Two players online**: in step with a PC, at 51 to 57 pictures a second (NETWORK.md, Two players). Both machines take every
-  step together: where the console falls behind, the PC slows down with it.
+- **Online**: in step with a PC, at 59 to 60 pictures a second in play with one and at 58 with two (NETWORK.md, Two players). All the machines take every
+  step together: where the console falls behind, the others slow down with it.
 - A Classic Controller has no stick clicks: its map leaves L3 and R3 out; to try with a real one.
 - The title's *Load* page runs at about 52 frames a second.
-- Measure Local on the console against the target of 60 game steps and 30 TV pictures a second. Check pad reconnection in play.
+- Local: 24 to 29 pictures a second on nine planets, for 30. Real controllers taken away and given back in play, to try.

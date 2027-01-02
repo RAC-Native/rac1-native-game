@@ -1,7 +1,8 @@
 # Online play on the Wii U
 
-The state on 30/12/2026: from the game's own Multiplayer pages a Wii U joins a PC's game (the online list, a code, an address, a waiting room) or
-hosts one at home by its address, and both stay in step. With a PC the console shows 51 to 57 pictures a second (see Two players).
+The state on 2 January 2027: from the game's own Multiplayer pages a Wii U joins a PC's game (the online list, a code, an address, a waiting room) or
+hosts one at home by its address, and both stay in step. In play with a PC the console shows 59 to 60 pictures a second, in a room of three 58
+(see Two players).
 
 ## What is built in
 
@@ -102,6 +103,8 @@ What they gave:
 - 30/12, on the console with a 0.9.2 PC on Kerwan: joined and hosted, every step matched. A long one with a PC of RAC1's dev, Kerwan and then Kalebo III,
   weapons and all: 42,837 steps, some twelve minutes, every one matched. The first room of three, two PCs and the console on Kerwan: 17,600 steps,
   every one matched on all three, 49 pictures a second.
+- 2/1, on the console, after the merge with dev's bc6c867b: joined a 0.9.2 PC's game on Kerwan (4,800 steps) and hosted one for it (4,200, twice). A room
+  of three, two PCs with the rules of dev and the console, 18,000 steps on Kerwan, 58 pictures a second. Every step matched in all of them.
 - Two causes of a console that went out of step now and then and came back by itself, both the port's own: the room for a character's joints was smaller
   than the largest character, and the camera's touch of a crate was written with its bytes the wrong way round. Both are gone.
 
@@ -196,21 +199,22 @@ Pictures a second on the console, two Ratchets on one machine, the second walkin
 
 With a 0.9.2 PC on Kerwan, from step 1,200 on, no step out of step:
 
-| The console | With the first five cuts | With all of them | Its slowest ten seconds |
-|---|---|---|---|
-| joins the PC's game | 42.4 | 56.4 | 52.6 |
-| hosts the game | 36.0 | 51.1 | 40.5 |
+| The console | With the first five cuts | 30 December | 2 January | In play alone, 30 December | 2 January |
+|---|---|---|---|---|---|
+| joins the PC's game | 42.4 | 56.4 | 57.6 | 57.4 | 59.9 |
+| hosts the game | 36.0 | 51.1 | 57.0 | 54.1 | 58.9 |
 
-(Hosting, the console's Wi-Fi answered in 15 ms on average and in 102 at worst. The build before this one, on a better one, 10 and 63 ms: 55.2.)
+"In play alone" leaves out the seconds in which a player falls and the place is set up again. (Hosting on 30 December the console's Wi-Fi answered in
+15 ms on average and in 102 at worst, on 2 January in 12 and in 55.)
 
 Every cut was compared with the build before it, in the emulator: 420 steps on each level (900 on Hoven), two Ratchets, the whole of the game's memory
 after every step, and on Kerwan with ten weapons and more. What differs is only what the level's load left behind and nobody writes.
 
 Twelve thousand frames with ten weapons in both Ratchets' hands (30/12): 60.0 pictures a second on Kerwan, 59.9 on Batalia. All the nineteen levels
-were played that way for 4,200 frames each, without a fall. Three Ratchets on the one console, all of them playing: 43 on Kerwan. Four: 39.
+were played that way for 4,200 frames each, without a fall.
 
-Three Ratchets with Blasters in their hands, 12,000 steps on Kerwan (1 and 2 January): 41.5 pictures a second before the last four entries of the list
-above, 58.0 with them, and the game's own speed kept.
+Three Ratchets on the one console with Blasters in their hands, 12,000 steps on Kerwan (1 and 2 January): 41.5 pictures a second before the last four
+entries of the list above, 57.7 with them, and the game's own speed kept. Four: 39 before, 46 with them.
 
 **Falls that are the game's own**, on a PC as here, found in these tests: a glove's bomb that comes back when its player holds something else, a PAL disc's
 weapons in the second player's hands, and the first picture of a Shared room. They are in `dev` since PR 343, and in the console's build here. The first two are rules
@@ -227,5 +231,5 @@ of the room (`session_fix.h`) and need every machine in it to know them: with a 
 - **A PC that waits.** A step is taken by both machines together, so where the console falls behind the PC slows down with it.
 - **Pauses.** Beside that the console waited for the network for 4 to 41 seconds in all of a test of about five minutes; its Wi-Fi is the suspect. To try with
   a LAN adapter.
-- **Local on the TV.** Check the two views and controller reconnection on hardware. The GamePad mirrors both views.
+- **Local on the TV.** The two views run on the console (SPLIT.md). To try: real controllers taken away and given back. The GamePad mirrors both views.
   Showing a separate view on the GamePad remains future work.
