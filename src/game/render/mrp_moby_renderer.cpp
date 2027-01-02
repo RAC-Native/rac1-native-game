@@ -2711,8 +2711,9 @@ void build_frame() {
                 Frame::MobyXf x;
                 x.id = m.moby;
                 x.class_id = m.class_id;
+                x.key = (uint64_t(m.moby) << 32) | uint16_t(m.class_id);
                 if (g_frame_extrap && !g_draw_from_snapshot) {
-                    x.key = (uint64_t(m.moby) << 32) | (uint32_t(lhu(m.moby + 0xb2)) << 16) | uint16_t(m.class_id);
+                    x.key |= uint32_t(lhu(m.moby + 0xb2)) << 16;
                     x.clock = lwu(m.moby + 0x50) | (uint64_t(lwu(m.moby + 0x54)) << 32);
                     x.clip = (x.clock >> 24) & 255;
                     equipped(x);
