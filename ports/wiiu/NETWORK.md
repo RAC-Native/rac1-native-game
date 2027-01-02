@@ -50,7 +50,10 @@ hosts one at home by its address, and both stay in step. In play with a PC the c
 - It is off until somebody goes there: the screen is asked for only while the GamePad shows it, at the smallest size (320 x 180, 15 a second, 250 kbit/s;
   `RAC1_WIIU_WATCH=low|medium` asks for a larger one, to try). When the player stops sharing, the GamePad goes back to the game.
 - The pictures are rebuilt by a thread of low priority (`game/wiiu_threads.cpp`), so what the game has to do comes first.
-- What it takes from a game for two is still to be measured on the console.
+- Through the relay server the engine sends one size to everybody who watches, whatever they ask for: as many pixels as 480 x 270, 10 a second, 384 kbit/s
+  at most.
+- Measured in a game for two on Kerwan through the relay (2 January 2027): 60 pictures a second with the friend's screen on the GamePad, and the same
+  without it over the same 25 seconds of play. A picture of 416 x 304 took that thread 9 to 14 ms, nine times a second, and none was lost.
 - The console never offers its own screen: sending costs too much. The engine's codec, measured on one core of the console with pictures of the game:
 
 | Picture | A second | To watch | To send |
