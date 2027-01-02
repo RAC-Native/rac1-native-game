@@ -195,6 +195,19 @@ void batches_unit() {
         for (int i = 0; i < 8; ++i) { w32(OV(0x00178100) + i * 64 + 0x34, coin() ? M : M2); w32(OV(0x00178100) + i * 64 + 0x24, R() & R()); }
         return Args{{M, R() & R(), u(ri(0, 1))}, {}};
     }, [](A a) { return r32(sub_0025a420(a.i[0], a.i[1], static_cast<int32_t>(a.i[2]))); });
+    check("moby_list_hit", 0x0025a9f8, N, Ret::None, [] {
+        w32(OV(0x00173e54), u(ri(0, 63)));
+        w16(M + 0xa6, R());
+        for (auto m : {M, M2, M3}) {
+            w8(m + 0xa4, 0xff);
+            wfrand(m + 0x10, 4, -10, 10);
+        }
+        for (unsigned i = 0; i < 6; ++i) w32(T + 4 * i, coin() ? M2 : M3);
+        return Args{{M, M + 0x10, T, u(ri(-1, 6)), coin() ? M2 : 0u, R(), R(), R()}, {rf(0, 3), rf(0, 2), rf(-1, 1)}};
+    }, [](A a) {
+        moby_list_hit(a.i[0], a.i[1], a.i[2], static_cast<int32_t>(a.i[3]), a.i[4], a.i[5], a.i[6], a.i[7], a.f[0], a.f[1], a.f[2]);
+        return uint64_t{0};
+    });
     check("lerp_f", 0x0025b6a8, N, Ret::Float, [] { return Args{{}, {rf(-99, 99), rf(-99, 99), rf(-1, 2)}}; },
           [](A a) { return rf32(lerp_f(a.f[0], a.f[1], a.f[2])); });
     auto pvars = [] {
@@ -203,8 +216,25 @@ void batches_unit() {
     };
     check("moby_pvar_word0", 0x0025c338, N, Ret::Int32, pvars, [](A a) { return r32(moby_pvar_word0(a.i[0])); });
     check("moby_pvar_word2", 0x002603d0, N, Ret::Int32, pvars, [](A a) { return r32(moby_pvar_word2(a.i[0])); });
+    check("moby_hit_state", 0x0025c368, N, Ret::Int32, [pvars] {
+        auto args = pvars();
+        w32(T + 0x10, R());
+        return args;
+    }, [](A a) { return r32(moby_hit_state(a.i[0])); });
     check("moby_copy_hero_color", 0x0025d1b8, N, Ret::None, [] { w32(g::HERO_MOBY, M2); wrand(M2 + 0x38, 2); return Args{{M}, {}}; },
           [](A a) { moby_copy_hero_color(a.i[0]); return uint64_t{0}; });
+    check("moby_find_uid", 0x002851c0, N, Ret::Int32, [] {
+        w32(OV(0x0015ffd8), M);
+        w32(OV(0x0015ffdc), M + 256 * u(ri(0, 4)));
+        for (unsigned i = 0; i < 4; ++i) w16(M + 256 * i + 0xb2, u(ri(-2, 2)));
+        return Args{{R(), u(ri(-3, 3))}, {}};
+    }, [](A a) { return r32(moby_find_uid(a.i[0], a.i[1])); });
+    check("moby_not_crate_or_1f6", 0x0025e368, N, Ret::Int32, [] {
+        w32(OV(0x0015ffd8), M);
+        w32(OV(0x0015ffe0), M2);
+        w16(M + 0xa6, u(ri(499, 504)));
+        return Args{{coin() ? M : (coin() ? M3 : 0u)}, {}};
+    }, [](A a) { return ri32(moby_not_crate_or_1f6(a.i[0])); });
     check("moby_in_range_class_500", 0x0025e3b8, N * 2, Ret::Int32, [] {
         w32(OV(0x00166c00u - 0x6c28), M - 0x100 + u(ri(0, 2)) * 0x100);
         w32(OV(0x00166c00u - 0x6c20), M - 0x100 + u(ri(0, 2)) * 0x100);
@@ -237,6 +267,27 @@ void batches_unit() {
         return Args{};
     }, [](A) { sub_002a07f8(); return uint64_t{0}; });
 
+
+    // Exercise both list builders without depending on a particular
+    // level's class callbacks. Batch 65 also runs the actual updates.
+    auto queue = [] {
+        w32(OV(0x0015ffd8), M);
+        w32(OV(0x0015ffe0), M + 0x400);
+        const auto n = u(ri(0, 4));
+        for (unsigned i = 0; i < n; ++i) {
+            const auto m = M + 256 * i;
+            w8(m + 0x20, coin() ? 0u : 0xfeu);
+            w8(m + 0x21, 0xff);
+            w8(m + 0x22, u(ri(0, 2)));
+            w8(m + 0x30, 0xff);
+            w16(m + 0x34, (R() & 0x1002) | 0x44);
+            w32(m + 0x74, 0);
+        }
+        w8(M + 256 * n + 0x20, 0xff);
+        return Args{};
+    };
+    check("moby_update_pass", 0x00264740, N, Ret::None, queue, [](A) { moby_update_pass(); return uint64_t{0}; });
+    check("moby_update_visible/list", 0x00264848, N, Ret::None, queue, [](A) { moby_update_visible(); return uint64_t{0}; });
 
     // ======== batch 2
     g_batch = 2;

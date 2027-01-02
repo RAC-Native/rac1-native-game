@@ -1,4 +1,6 @@
 // Ported overlay code 0x00240000..0x0025ffff.
+#include <rac/moby/queries.h>
+#include <rac/moby/private_words.h>
 #include <game/ovl/player_parts.h>
 #include <rac/math/motion.h>
 #include <game/ovl/random_motion.h>
@@ -31,7 +33,8 @@
 #include <rac/moby/capture.h>
 #include <rac/moby/animation.h>
 #include <rac/moby/set_anim.h>
-#include <rac/moby/anim_record.h>
+#include <rac/moby/layers.h>
+#include <rac/moby/advance.h>
 #include <rac/moby/colour.h>
 #include <rac/moby/properties.h>
 #include <rac/moby/relocate.h>
@@ -136,9 +139,7 @@ float lerp_f(float a, float b, float t) {
 
 // orig: 0x0025c338 — first word of the moby's pvars (flag 0x20 at +0x34).
 uint32_t moby_pvar_word0(uint32_t moby) {
-    if (moby == 0) return 0;
-    if ((lhu(moby + 0x34) & 0x20) == 0) return 0;
-    return lwu(lwu(moby + 0x78) + 0);
+    return moby::moby_private_word<moby::PrivateWord::Target>(moby::Moby<MobyLayout>(moby));
 }
 
 // orig: 0x0025d1b8
@@ -149,27 +150,15 @@ void moby_copy_hero_color(uint32_t address) {
 
 // orig: 0x0025e3b8 — moby pointer inside [*(gp-0x6c28), *(gp-0x6c20)] and class 500..540.
 int32_t moby_in_range_class_500(uint32_t moby) {
-    if (moby == 0) return 0;
-    if (moby < lwu(OV(0x00166c00u - 0x6c28))) return 0;
-    if (lwu(OV(0x00166c00u - 0x6c20)) < moby) return 0;
-    return (static_cast<uint32_t>(lhu(moby + 0xa6)) - 500u) < 0x29u ? 1 : 0;
+    uint32_t kind;
+    return moby::moby_in_range_class_500(moby::Moby<MobyLayout>(moby), lwu(OV(0x0015ffd8)), lwu(OV(0x0015ffe0)), kind);
 }
 
 // orig: 0x0024f590 — initialise a free node (byte +1 == 0) for anim slot `idx` of the
 // moby's class and push it on the moby's list at +0x64.
 void sub_0024f590(uint32_t moby, uint32_t idx, uint32_t node) {
     player_parts_need(kPartPose);
-    if (lbu(node + 1) != 0) return;
-    sb(node + 0, idx);
-    sb(node + 1, 1);
-    swc1(node + 0x28, 1.0f);
-    swc1(node + 0x1c, 1.0f);
-    swc1(node + 0x20, 1.0f);
-    swc1(node + 0x24, 1.0f);
-    const uint32_t t = lwu(lbu(node + 0) * 4u + lwu(lwu(moby + 0x24) + 0x1c) + 4);
-    sw(node + 4, (static_cast<uint32_t>(lbu(lbu(t) + t + 4)) << 6) + 0x70000000u);
-    sw(node + 8, lwu(moby + 0x64));
-    sw(moby + 0x64, node);
+    moby::node_link(moby::Moby<MobyLayout>(moby), idx, node);
 }
 
 // orig: 0x00250aa0 — allocate a run of n bits in the bitmap at 0x1ab7e0 (first word that is
@@ -343,25 +332,7 @@ uint32_t rgba_pack(float r, float g, float b, float a) {
 // node and the slot.
 void sub_0024f0e8(uint32_t moby, uint32_t slot) {
     player_parts_need(kPartPose);
-    const uint32_t node = lwu(slot);
-    if (node == 0) return;
-    const uint32_t head = lwu(moby + 0x60);
-    if (head == node) {
-        sw(moby + 0x60, lwu(node + 0x1c));
-    } else {
-        uint32_t p = head;
-        for (;;) {
-            const uint32_t n = lwu(p + 0x1c);
-            if (n == 0) break;
-            if (n == node) {
-                sw(p + 0x1c, lwu(node + 0x1c));
-                break;
-            }
-            p = n;
-        }
-    }
-    mem_fill32(lwu(slot), 0, 0x40);
-    sw(slot, 0);
+    moby::layer_release(moby::Moby<MobyLayout>(moby), slot, [](uint32_t p, uint32_t) { mem_fill32(p, 0, 0x40); });
 }
 
 // orig: 0x0024ebc0 — refresh the moby's current/next animation frame pointers (+0x68/+0x6c)
@@ -374,30 +345,7 @@ void sub_0024ebc0(uint32_t m) {
 // index 6 if none, as in the original) for animation `idx` and push it on the moby's list +0x60.
 uint32_t sub_0024f028(uint32_t moby, uint32_t idx) {
     player_parts_need(kPartPose);
-    constexpr OvConst<0x0018eb40u> POOL{};
-    int32_t i = 0;
-    if (lbu(POOL + 4) != 0) {
-        uint32_t p = POOL + 4;
-        i = 1;
-        for (;;) {
-            if (!(i < 6)) break;
-            p += 0x40;
-            if (lbu(p) == 0) break;
-            ++i;
-        }
-    }
-    const uint32_t e = POOL + (static_cast<uint32_t>(i) << 6);
-    sb(e + 4, 1);
-    sh(e + 0, idx);
-    sw(e + 0x10, static_cast<uint32_t>(i) * 0x1500u + OV(0x00186d40u));
-    sw(e + 0x14, lwu(moby + 0x24));
-    const uint32_t off = static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(idx)) * 4);
-    const uint32_t t = lwu(off + lwu(lwu(moby + 0x24) + 0x1c) + 4);
-    sh(e + 2, lbu(t + 2));
-    sw(e + 0xc, t + lbu(t) + 4u);
-    sw(e + 0x1c, lwu(moby + 0x60));
-    sw(moby + 0x60, e);
-    return e;
+    return moby::layer_take(moby::Moby<MobyLayout>(moby), idx, {OV(0x0018eb40), OV(0x00186d40)}).record;
 }
 
 // orig: 0x0025abf0 — vertical speed to get from a to b in t = |b - a|_xy / speed frames
@@ -1154,150 +1102,24 @@ void moby_retire(uint32_t address) {
                       {MobyLayout::at(MobyLayout::kFirstDynamic), MobyLayout::at(MobyLayout::kFrame)}, calls);
 }
 
-namespace {
-// CVT.W.S: truncate, saturating
-static int32_t cvt_w_s(float f) {
-    if (f >= 2147483648.0f) return INT32_MAX;
-    if (f <= -2147483648.0f) return INT32_MIN;
-    return static_cast<int32_t>(f);
-}
-static int64_t fbits(float f) {
-    uint32_t u;
-    std::memcpy(&u, &f, 4);
-    return static_cast<int32_t>(u);
-}
-// tail of moby_anim_advance (0x250720): store the event flags and refresh the moby's sound
-// unless its sound word +0x7c is 0xffff (or the moby is not in this frame's update quarter).
-static void anim_advance_tail(uint32_t m, uint32_t flags, uint32_t snd) {
-    sb(m + 0x70, flags);
-    if ((snd << 16) == 0xffff0000u) return;
-    if (((snd << 16) >> 24) != 0xff || ((m >> 8) & 3) == (static_cast<uint32_t>(lw(OV(0x00166c00u - 0x7634))) & 3)) moby_update_sound(m);
-}
-}  // namespace
-
-// orig: 0x00250480 — advance a moby's animation (hand-written asm): position +0x54 += speed
-// +0x58 * rate +0x5c (just the rate while blending to anim +0x53); whole frames step +0x50/+0x51
-// through the class anim table (flags +0x70: 1 new frame, 2 looped), rescaled per frame; then
-// fire sound events in the frames just played, else refresh the moby sound. The caller's f0
-// (`sub.S f0,f0,f0`) is taken as 0.
+// orig: 0x00250480. Host arithmetic except for division. The animation
+// counter also selects the quarter of sound slots refreshed this frame.
 void moby_anim_advance(uint32_t m) {
-    const uint32_t speed = lw(m + 0x58);
-    const uint32_t rate = lw(m + 0x5c);
-    const uint32_t cls = lw(m + 0x24);
-    uint32_t cur = lbu(m + 0x52);
-    const uint32_t next = lbu(m + 0x53);
-    uint32_t flags = 0;
-    uint32_t snd = static_cast<uint32_t>(lw(m + 0x7c)) & 0xffffffu;
-    float f1 = lwc1(m + 0x54);
-    if (rate == 0) { anim_advance_tail(m, flags, snd); return; }
-    float f3 = u2f(rate);
-    if (cur != next) {
-        f1 = f1 + f3;
-    } else {
-        const float acc = 0.0f + f1;
-        const float p = u2f(speed) * f3;
-        f1 = acc + p;
-    }
-    int32_t t0 = lbu(m + 0x50);
-    int32_t t1 = lbu(m + 0x51);
-    if (speed == 0) { anim_advance_tail(m, flags, snd); return; }
-    const float old_pos = lwc1(m + 0x54);
-    const int32_t old_frame = t0;
-    const int64_t v0 = fbits(f1);
-    const int64_t hi = 0x3f808000LL - v0;
-    const int64_t lo = v0 - 0x3f7f0000LL;
-    const uint32_t anim = static_cast<uint32_t>(lw(cls + next * 4 + 0x48));
-    int mode;  // 0 = in frame, 1 = forward, 2 = backward
-    if ((hi | lo) > 0) {
-        f1 = 1.0f;
-        mode = 1;
-    } else if (v0 - 0x3f800000LL > 0) {
-        mode = 1;
-    } else if (v0 < 0) {
-        mode = 2;
-    } else {
-        mode = 0;
-    }
-    if (mode == 0) {
-        swc1(m + 0x54, f1);
-    } else if (mode == 1) {
-        do {
-            f1 = f1 - 1.0f;
-            t0 = t1;
-            t1 = t1 + 1;
-            const uint32_t a1 = lw(m + 0x6c);
-            if (cur != next) {
-                sb(m + 0x7e, lbu(anim + 0x12));
-                cur = next;
-                snd = 0xffff;
-            }
-            f1 = fpu_div(f1, f3);
-            flags |= 1;
-            const int32_t nfr = lbu(anim + 0x10);
-            const uint32_t a0 = lw(anim + 0x18);
-            uint32_t a2 = lw(anim + 0x1c + static_cast<uint32_t>(t1) * 4);
-            f3 = u2f(a0);
-            if (nfr - t1 <= 0) {
-                t1 = 0;
-                flags |= 2;
-                a2 = lw(anim + 0x1c);
-            }
-            if (a0 == 0) f3 = lwc1(a1);
-            f1 = f1 * f3;
-            sb(m + 0x52, cur);
-            sb(m + 0x50, static_cast<uint32_t>(t0));
-            sb(m + 0x51, static_cast<uint32_t>(t1));
-            sw(m + 0x68, a1);
-            sw(m + 0x6c, a2);
-            swc1(m + 0x5c, f3);
-            swc1(m + 0x54, f1);
-        } while (fbits(f1) - 0x3f800000LL > 0);
-    } else {
-        do {
-            f1 = fpu_div(f1, f3);
-            t1 = t0;
-            t0 = t0 - 1;
-            const uint32_t a2 = lw(m + 0x68);
-            flags |= 1;
-            const uint32_t a0 = lw(anim + 0x18);
-            if (t0 < 0) {
-                t0 = lbu(anim + 0x10) - 1;
-                flags |= 2;
-            }
-            const uint32_t a1 = lw(anim + 0x1c + static_cast<uint32_t>(t0) * 4);
-            f3 = u2f(a0);
-            if (a0 == 0) f3 = lwc1(a1);
-            f1 = f1 * f3;
-            sw(m + 0x68, a1);
-            sb(m + 0x50, static_cast<uint32_t>(t0));
-            sb(m + 0x51, static_cast<uint32_t>(t1));
-            f1 = f1 + 1.0f;
-            sw(m + 0x6c, a2);
-            swc1(m + 0x5c, f3);
-            swc1(m + 0x54, f1);
-        } while (fbits(f1) < 0);
-    }
-    sb(m + 0x70, flags);
-    if (snd == 0xffff) return;
-    // sound events of the anim: count snd>>16, (u16 index, u16 time in 1/16 frames) after the frame table
-    if (cur != next) { anim_advance_tail(m, flags, snd); return; }
-    int32_t n = static_cast<int32_t>(snd) >> 16;
-    if (n <= 0) { anim_advance_tail(m, flags, snd); return; }
-    const int32_t now = t0 * 16 + cvt_w_s(f1 * 16.0f);
-    int32_t before = old_frame * 16 + cvt_w_s(old_pos * 16.0f);
-    uint32_t ev = anim + lbu(anim + 0x10) * 4;
-    if (now - before <= 0) { anim_advance_tail(m, flags, snd); return; }
-    int32_t t = lhu(ev + 0x1e);
-    before += 1;
-    for (;;) {
-        if (n <= 0) { anim_advance_tail(m, flags, snd); return; }
-        --n;
-        const bool outside = ((now - t) | (t - before)) < 0;
-        ev += 4;
-        if (!outside) break;
-        t = lhu(ev + 0x1e);
-    }
-    moby_sound_start(lhu(ev + 0x18), 0, m);
+    struct Arithmetic {
+        float advance(float t, float speed, float rate) const { return (0.0f + t) + speed * rate; }
+        float add(float a, float b) const { return a + b; }
+        float sub(float a, float b) const { return a - b; }
+        float mul(float a, float b) const { return a * b; }
+        float div(float a, float b) const { return fpu_div(a, b); }
+        int32_t truncate(float f) const {
+            if (f >= 2147483648.0f) return INT32_MAX;
+            if (f <= -2147483648.0f) return INT32_MIN;
+            return static_cast<int32_t>(f);
+        }
+    };
+    const auto step = moby::moby_anim_advance(moby::Moby<MobyLayout>(m), OV(0x0015f5cc), Arithmetic{});
+    if (step.action == moby::SoundAction::Event) moby_sound_start(step.event, 0, m);
+    if (step.action == moby::SoundAction::Refresh) moby_update_sound(m);
 }
 
 // orig: 0x00240658 — relocate animation sequence `i` of class `cls` (+0x48 slot): its +0x14

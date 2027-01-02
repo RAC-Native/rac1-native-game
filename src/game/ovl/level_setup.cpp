@@ -1,4 +1,6 @@
 // Ported overlay code: the level setup (0x244110) and the loaders it calls.
+#include <rac/moby/queries.h>
+#include <game/ovl/shared_mobys.h>
 #include <game/ovl/moby_fields.h>
 #include <game/hero/hero.h>
 #include <game/collision/collision.h>
@@ -216,11 +218,7 @@ void sub_00241938(uint32_t, int32_t) {}
 // orig: 0x002851c0
 uint32_t moby_find_uid(int32_t unused, int32_t uid) {
     (void)unused;
-    const uint32_t end = lwu(OV(0x0015ffdc));
-    for (uint32_t m = lwu(OV(0x0015ffd8)); m != end; m += 0x100) {
-        if (lh(m + 0xb2) == uid) return m;
-    }
-    return 0;
+    return moby::moby_find_uid(lwu(OV(0x0015ffd8)), lwu(OV(0x0015ffdc)), uid).object;
 }
 
 // The moby data saved in the list `list` (a count, then 0x10-byte entries: +0 the offset, +8
@@ -1063,32 +1061,6 @@ uint32_t armor_load(uint32_t dst, uint32_t core) {
     sw(OV(0x0015ffc8), lwu(OV(0x0015ffc8)) + 1);
     sw(OV(0x0016056c), 0);
     return out;
-}
-
-// The level start's moby pass: the live mobys (+0x20 >= 0 and not flag 2) linked through +0x28
-// from *(0x15ffe4); each one's animation advanced (unless flag 0x40), its update function
-// (+0x74) run, and its transform updated (unless flag 4).
-// orig: 0x00264740
-void moby_update_pass() {
-    sw(OV(0x001aba00), 0);
-    sw(OV(0x0015ffe4), 0);
-    uint32_t prev = 0;
-    for (uint32_t m = lwu(OV(0x0015ffd8)); lbu(m + 0x20) != 0xff; m += 0x100) {
-        if ((lbu(m + 0x20) & 0x80) != 0 || (lhu(m + 0x34) & 2) != 0) continue;
-        if (prev == 0) {
-            sw(OV(0x0015ffe4), m);
-        } else {
-            moby_set_next(prev, m);
-        }
-        prev = m;
-    }
-    if (prev != 0) moby_set_next(prev, 0);
-    for (uint32_t m = lwu(OV(0x0015ffe4)); m != 0; m = moby_next(m)) {
-        if (static_cast<int8_t>(lbu(m + 0x20)) < 0) continue;
-        if ((lhu(m + 0x34) & 0x40) == 0) moby_anim_advance(m);
-        if (lwu(m + 0x74) != 0) ovl_call_moby_fn(lwu(m + 0x74), m);
-        if ((lhu(m + 0x34) & 4) == 0) moby_update_transform(m);
-    }
 }
 
 namespace {
