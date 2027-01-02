@@ -64,7 +64,7 @@ no Cross and no Triangle, and Help > Controls shows the GamePad. `RAC1_HD_TEXT=0
 | The Mouse page | No mouse |
 | Updates | The build is copied to the SD card by hand |
 | 5.1 and 7.1 sound | The port's output is stereo |
-| Shared screens, the players' tiles beside the chat | NETWORK.md says what a shared screen would cost |
+| Sharing the console's own screen, the players' tiles beside the chat | Sending costs a third of a core or more; a friend's screen can be watched on the GamePad (NETWORK.md) |
 | Crash reports | They use functions of a desktop system |
 | PCSX2's texture packs | Written for the PC's renderers; their pictures, looked up by the GS's memory, are more than this memory holds |
 

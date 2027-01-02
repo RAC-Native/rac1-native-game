@@ -41,9 +41,16 @@ hosts one at home by its address, and both stay in step. With a PC the console s
 - `RAC1_WIIU_PAD_CHAT=0` turns it off. `RAC1_WIIU_PAD_TAPS` touches it by a script (the head of the file says how), `RAC1_WIIU_SHOT_PAD=1` saves the
   GamePad's picture next to the television's. Without a GamePad, or with the button left alone, R3 opens the chat on the television as on a PC.
 
-## Shared screens
+## A friend's screen on the GamePad
 
-The friends' shared screens (dev's PR 305) are not shown or sent here. The engine's codec, measured on one core of the console with pictures of the game:
+- When somebody in the game shares their screen (dev's PR 305; the 0.9.2 cannot), the corner button has one more stop: the game, the chat, that player's
+  screen, the debug menu where it is shown. The picture takes the whole GamePad, with the player's name for four seconds. A touch goes on to the next
+  player who shares, or shows the name again. One screen at a time; the television shows nothing of it.
+- It is off until somebody goes there: the screen is asked for only while the GamePad shows it, at the smallest size (320 x 180, 15 a second, 250 kbit/s;
+  `RAC1_WIIU_WATCH=low|medium` asks for a larger one, to try). When the player stops sharing, the GamePad goes back to the game.
+- The pictures are rebuilt by a thread of low priority (`game/wiiu_threads.cpp`), so what the game has to do comes first.
+- What it takes from a game for two is still to be measured on the console.
+- The console never offers its own screen: sending costs too much. The engine's codec, measured on one core of the console with pictures of the game:
 
 | Picture | A second | To watch | To send |
 | --- | --- | --- | --- |

@@ -1963,15 +1963,19 @@ void wiiu_gfx_frame() {
     static const int pad_mode = std::getenv("RAC1_WIIU_GAMEPAD") != nullptr ? std::atoi(std::getenv("RAC1_WIIU_GAMEPAD")) : 1;
     const bool menu_on = debug_menu_wanted() && !g_ending;
     if (menu_on) debug_menu_input();
-    // ((2026-12-28) an online game's chat: wiiu_pad_chat.h. Its picture is drawn when it changes, and copied from the GamePad's colour buffer
-    // between two of them; over the game's picture, and the debug menu, only its button)
+    // ((2026-12-28) an online game's chat: wiiu_pad_chat.h. Its picture, or a player's shared screen, is drawn when it changes, and copied from the
+    // GamePad's colour buffer between two of them; over the game's picture, and the debug menu, only its button)
     const bool chat = drc && !g_ending && rac1::pad_chat_input(g_2d.game_frame);
     const bool menu = menu_on && debug_menu_shown();
     if (chat && !menu) {
-        const bool page = rac1::pad_chat_screen() == rac1::PadScreen::kChat;
+        const rac1::PadScreen on_pad = rac1::pad_chat_screen();
+        const bool page = on_pad != rac1::PadScreen::kGame;
         if (!page || rac1::pad_chat_due()) {
             WHBGfxBeginRenderDRC();
             if (page ? rac1::pad_chat_whole() : !tv_on_pad()) WHBGfxClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+            float at[16];
+            if (const GX2Texture* t = on_pad == rac1::PadScreen::kWatch && blit_ready() ? rac1::pad_chat_picture(at) : nullptr)
+                quad_draw(*t, WHBGfxGetDRCColourBuffer(), WHBGfxGetDRCDepthBuffer(), at);
             if (page) rac1::pad_chat_draw();
             pad_button_draw();
             WHBGfxFinishRenderDRC();

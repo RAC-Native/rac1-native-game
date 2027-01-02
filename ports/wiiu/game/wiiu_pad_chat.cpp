@@ -11,6 +11,7 @@
 #include <game/net/mp_painter.h>
 #include <game/net/mp_texts.h>
 #include <rac/net/chat.h>
+#include <rac/net/screen_share.h>
 #include <rac/ui/mp.h>
 #include <runtime/ee/game_thread.h>
 
@@ -25,6 +26,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -125,8 +127,14 @@ uint64_t g_said = 0, g_seen = 0;  // the messages there were; those of them that
 ui::ChatPane g_pane;
 std::vector<mp::ChatPlayer> g_players;
 std::string g_text;
-int g_down = -1;  // the key under the finger (kOnButton, kOnLines, or none)
-constexpr int kOnButton = -2, kOnLines = -3;
+int g_down = -1;  // the key under the finger (kOnButton, kOnLines, kOnPicture, or none)
+constexpr int kOnButton = -2, kOnLines = -3, kOnPicture = -4;
+// the shared screen it shows
+int g_watch = -1;               // its player's member: -1 none, and nothing is asked for (page_chat_watch)
+std::shared_ptr<const rac::net::ScreenPicture> g_picture;  // the last one that came
+bool g_watch_due = false;       // it, or what is written over it, is another one
+int g_name_frames = 0;          // the host frames its player's name stays over it
+constexpr int kNameFrames = 240;
 
 HdPainter& painter() {
     static HdPainter p;
@@ -139,14 +147,36 @@ int key_at(float x, float y) {
     }
     return -1;
 }
+// who shares their screen after `member` in the players' order, and round again to itself; -1: nobody
+int sharer_after(int member) {
+    const size_t n = g_players.size();
+    size_t from = 0;
+    while (from < n && g_players[from].member != member) ++from;
+    for (size_t i = 1; i <= n; ++i)
+        if (const mp::ChatPlayer& w = g_players[(from < n ? from + i : i - 1) % n]; w.shares) return w.member;
+    return -1;
+}
+void watch(int member) {
+    g_watch = member;
+    mp::page_chat_watch(member);
+    g_picture = nullptr;
+    g_name_frames = kNameFrames;
+    g_watch_due = true;
+    g_due.all = true;  // (the chat's picture is no longer in the colour buffer)
+}
+const char* screen_name(PadScreen s) {
+    return s == PadScreen::kChat ? "the chat" : s == PadScreen::kWatch ? "a player's screen" : s == PadScreen::kDebug ? "the debug menu" : "the game";
+}
 void screen_next() {
     const PadScreen now = pad_chat_screen();
+    const int shares = now == PadScreen::kChat ? sharer_after(-1) : -1;
+    if (g_watch >= 0) watch(-1);
     if (now == PadScreen::kGame) g_chat = true;
-    else if (now == PadScreen::kChat && debug_menu_wanted()) debug_menu_show(true);
+    else if (shares >= 0) watch(shares);
+    else if (now != PadScreen::kDebug && debug_menu_wanted()) debug_menu_show(true);
     else g_chat = false, debug_menu_show(false);
     g_due.all = true;
-    const PadScreen next = pad_chat_screen();
-    std::printf("[wiiu] pad: the GamePad shows %s\n", next == PadScreen::kChat ? "the chat" : next == PadScreen::kDebug ? "the debug menu" : "the game");
+    std::printf("[wiiu] pad: the GamePad shows %s\n", screen_name(pad_chat_screen()));
 }
 void erase_last() {
     while (!g_text.empty() && (static_cast<uint8_t>(g_text.back()) & 0xc0) == 0x80) g_text.pop_back();
@@ -190,7 +220,8 @@ void touch_begin(float x, float y) {
     const auto in = [&](const Box& b) { return x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h; };
     g_held_frames = 0;
     g_drag = 0;
-    g_down = in(kButton) ? kOnButton : pad_chat_screen() != PadScreen::kChat ? -1 : in(kLines) ? kOnLines : key_at(x, y);
+    const PadScreen s = pad_chat_screen();
+    g_down = in(kButton) ? kOnButton : s == PadScreen::kWatch ? kOnPicture : s != PadScreen::kChat ? -1 : in(kLines) ? kOnLines : key_at(x, y);
     key_due(g_down);
 }
 void touch_move(float x, float y) {
@@ -208,6 +239,10 @@ void touch_end() {
     g_down = -1;
     key_due(k);
     if (k == kOnButton) screen_next();
+    else if (k == kOnPicture && g_watch >= 0) {  // the next player who shares, or the name again
+        if (const int next = sharer_after(g_watch); next >= 0 && next != g_watch) watch(next);
+        else g_name_frames = kNameFrames, g_watch_due = true;
+    }
     else if (k >= 0 && k < static_cast<int>(g_keys.size()) && !(g_keys[static_cast<size_t>(k)].act == Act::kErase && g_held_frames > 24))
         key_pressed(Key(g_keys[static_cast<size_t>(k)]));
 }
@@ -317,11 +352,11 @@ bool pad_chat_input(uint64_t game_frame) {
             g_menu_before = debug_menu_wanted() && debug_menu_shown();
             if (g_menu_before) debug_menu_show(false), g_chat = true;
             g_due.all = true;
-        } else if (g_menu_before) {
-            debug_menu_show(true);
+        } else {
+            if (g_watch >= 0) watch(-1);
+            if (g_menu_before) debug_menu_show(true);
         }
-        std::printf("[wiiu] pad: the online game's chat %s, the GamePad shows %s\n", on ? "is on" : "is over",
-                    pad_chat_screen() == PadScreen::kChat ? "it" : pad_chat_screen() == PadScreen::kDebug ? "the debug menu" : "the game");
+        std::printf("[wiiu] pad: the online game's chat %s, the GamePad shows %s\n", on ? "is on" : "is over", screen_name(pad_chat_screen()));
     }
     if (!on) return false;
     if (const uint32_t v = mp::page_chat_version(); v != g_version) {
@@ -331,8 +366,16 @@ bool pad_chat_input(uint64_t game_frame) {
         std::vector<mp::ChatPlayer> now = mp::page_chat_players();
         if (!std::ranges::equal(now, g_players, [](const auto& a, const auto& b) { return a.member == b.member && a.slot == b.slot && a.name == b.name; })) g_due.all = true;
         g_players = std::move(now);
+        if (g_watch >= 0 && std::ranges::none_of(g_players, [](const auto& w) { return w.member == g_watch && w.shares; })) {  // (no longer shared, or gone)
+            watch(-1);
+            std::printf("[wiiu] pad: it is no longer shared, the GamePad shows %s\n", screen_name(pad_chat_screen()));
+        }
     }
-    if (static unsigned acquired = 0; acquired != rac1_whb_gfx_acquired) acquired = rac1_whb_gfx_acquired, g_due.all = true;  // (the colour buffer is a new one)
+    if (static unsigned acquired = 0; acquired != rac1_whb_gfx_acquired) acquired = rac1_whb_gfx_acquired, g_due.all = g_watch_due = true;  // (the colour buffer is a new one)
+    if (g_watch >= 0) {
+        if (auto last = mp::page_chat_picture(g_watch); last != nullptr && last != g_picture) g_picture = std::move(last), g_watch_due = true;
+        if (g_name_frames > 0 && --g_name_frames == 0) g_watch_due = true;
+    }
     if (!debug_menu_wanted() && !game_thread::running()) {  // (the debug menu's read, where there is none: a screen of the game that reads no pad)
         VPADStatus v{};
         rac1_wiiu_vpad(&v, true);
@@ -350,10 +393,10 @@ bool pad_chat_input(uint64_t game_frame) {
     return true;
 }
 PadScreen pad_chat_screen() {
-    return debug_menu_wanted() && debug_menu_shown() ? PadScreen::kDebug : g_chat ? PadScreen::kChat : PadScreen::kGame;
+    return debug_menu_wanted() && debug_menu_shown() ? PadScreen::kDebug : g_watch >= 0 ? PadScreen::kWatch : g_chat ? PadScreen::kChat : PadScreen::kGame;
 }
-bool pad_chat_due() { return g_due.any(); }
-bool pad_chat_whole() { return g_due.all; }
+bool pad_chat_due() { return g_watch >= 0 ? g_watch_due : g_due.any(); }
+bool pad_chat_whole() { return g_watch >= 0 || g_due.all; }
 
 namespace {
 void head_draw(HdPainter& p) {  // the title and who is there
@@ -396,11 +439,28 @@ void written_draw(HdPainter& p) {  // what is being written: its end, where it i
     p.label({kWritten.x + 14, kWritten.y, room + 2, kWritten.h}, shown, Ink::kFocus, kWrittenScale, false);
     p.rect({kWritten.x + 16 + wide(shown), kWritten.y + 8, 3, kWritten.h - 16}, 0x806affffu);
 }
+void watch_draw(HdPainter& p) {  // over a shared screen: whose it is, for some seconds, and that it is on its way
+    g_watch_due = false;
+    if (g_picture == nullptr) p.label({0, 0, kW, kH}, mp::txt(mp::Txt::kScreenWaiting), Ink::kSystem, 1.6f);
+    if (g_name_frames == 0 && g_picture != nullptr) return;
+    for (const mp::ChatPlayer& w : g_players) {
+        if (w.member != g_watch) continue;
+        const Box b{10, kH - 46, std::min(p.measure(w.name) * kMeasure * 1.4f, 400.f) + 28, 36};
+        p.rect(b, 0x80120b08u);
+        p.label({b.x + 14, b.y, b.w - 26, b.h}, w.name, Ink(static_cast<int>(Ink::kPlayer1) + (w.slot & 3)), 1.4f, false);
+        break;
+    }
+}
 }  // namespace
 
 void pad_chat_draw() {
     HdPainter& p = painter();
     if (!p.prepare()) return;  // (the game's letters not read yet: tried again)
+    if (g_watch >= 0) {
+        watch_draw(p);
+        mrp_2d_gx2_pad(p.frame, kW, kH);
+        return;
+    }
     const Due due = g_due;
     g_due = {false};
     g_seen = g_said;
@@ -416,9 +476,37 @@ void pad_chat_draw() {
 // ---- the button: the picture of the screen it goes to, small textures painted once ----
 namespace {
 constexpr int kBw = static_cast<int>(kButton.w), kBh = static_cast<int>(kButton.h);
-enum : int { kToChat = 0, kToChatNew, kToGame, kToDebug, kButtons };
+enum : int { kToChat = 0, kToChatNew, kToGame, kToWatch, kToDebug, kButtons };
 GX2Texture g_button[kButtons];
 bool g_button_made = false;
+GX2Texture g_screen[2];  // a shared screen's last two pictures: the GPU may still draw the one before
+int g_screen_at = 0;
+std::shared_ptr<const rac::net::ScreenPicture> g_screen_of;  // the one in g_screen[g_screen_at]
+
+bool texture_make(GX2Texture& t, int w, int h) {  // RGBA, its rows for the processor to write
+    t = GX2Texture{};
+    GX2Surface& s = t.surface;
+    s.dim = GX2_SURFACE_DIM_TEXTURE_2D;
+    s.width = static_cast<uint32_t>(w);
+    s.height = static_cast<uint32_t>(h);
+    s.depth = 1;
+    s.mipLevels = 1;
+    s.format = GX2_SURFACE_FORMAT_UNORM_R8_G8_B8_A8;
+    s.aa = GX2_AA_MODE1X;
+    s.use = GX2_SURFACE_USE_TEXTURE;
+    s.tileMode = GX2_TILE_MODE_LINEAR_ALIGNED;
+    t.viewNumMips = 1;
+    t.viewNumSlices = 1;
+    t.compMap = GX2_COMP_MAP(GX2_SQ_SEL_R, GX2_SQ_SEL_G, GX2_SQ_SEL_B, GX2_SQ_SEL_A);
+    GX2CalcSurfaceSizeAndAlignment(&s);
+    GX2InitTextureRegs(&t);
+    s.image = MEMAllocFromDefaultHeapEx(s.imageSize, static_cast<int32_t>(s.alignment));
+    return s.image != nullptr;
+}
+void texture_free(GX2Texture& t) {
+    if (t.surface.image != nullptr) MEMFreeToDefaultHeap(t.surface.image);
+    t.surface.image = nullptr;
+}
 
 float round_box(float x, float y, float cx, float cy, float hw, float hh, float r) {  // (the distance from a box with round corners: < 0 inside)
     const float dx = std::fabs(x - cx) - hw + r, dy = std::fabs(y - cy) - hh + r;
@@ -435,10 +523,11 @@ int button_part(int which, float x, float y) {
         if (d < 0 || tail) return std::hypot(x - cx + 8, y - cy + 3) < 2.3f || std::hypot(x - cx, y - cy + 3) < 2.3f || std::hypot(x - cx - 8, y - cy + 3) < 2.3f ? 0 : 1;
         return 0;
     }
-    if (which == kToGame) {  // a screen with a game's arrow
+    if (which == kToGame || which == kToWatch) {  // a screen with a game's arrow, or with somebody in it
         const float d = round_box(x, y, cx, cy - 2, 18, 12, 3);
         if (d < 0 && d > -2.4f) return 1;
         if (y > cy + 12 && y < cy + 14.5f && std::fabs(x - cx) < 9) return 1;
+        if (which == kToWatch) return std::hypot(x - cx, y - (cy - 6)) < 3.8f || (y < cy + 8 && std::hypot((x - cx) / 1.3f, y - (cy + 7)) < 6.6f) ? 1 : 0;
         return x > cx - 5 && x < cx + 7 && std::fabs(y - cy + 2) < (cx + 7 - x) * .58f ? 1 : 0;
     }
     const float r = std::hypot(x - cx, y - cy), a = std::atan2(y - cy, x - cx);  // a cog
@@ -448,25 +537,8 @@ bool button_make() {
     if (g_button_made) return g_button[0].surface.image != nullptr;
     g_button_made = true;
     for (int b = 0; b < kButtons; ++b) {
-        GX2Texture& t = g_button[b];
-        t = GX2Texture{};
-        GX2Surface& s = t.surface;
-        s.dim = GX2_SURFACE_DIM_TEXTURE_2D;
-        s.width = kBw;
-        s.height = kBh;
-        s.depth = 1;
-        s.mipLevels = 1;
-        s.format = GX2_SURFACE_FORMAT_UNORM_R8_G8_B8_A8;
-        s.aa = GX2_AA_MODE1X;
-        s.use = GX2_SURFACE_USE_TEXTURE;
-        s.tileMode = GX2_TILE_MODE_LINEAR_ALIGNED;
-        t.viewNumMips = 1;
-        t.viewNumSlices = 1;
-        t.compMap = GX2_COMP_MAP(GX2_SQ_SEL_R, GX2_SQ_SEL_G, GX2_SQ_SEL_B, GX2_SQ_SEL_A);
-        GX2CalcSurfaceSizeAndAlignment(&s);
-        GX2InitTextureRegs(&t);
-        s.image = MEMAllocFromDefaultHeapEx(s.imageSize, static_cast<int32_t>(s.alignment));
-        if (s.image == nullptr) return false;
+        if (!texture_make(g_button[b], kBw, kBh)) return false;
+        GX2Surface& s = g_button[b].surface;
         constexpr float kColour[3][3] = {{16, 22, 34}, {214, 232, 236}, {255, 150, 40}};
         for (int y = 0; y < kBh; ++y) {
             uint8_t* row = static_cast<uint8_t*>(s.image) + static_cast<size_t>(y) * s.pitch * 4;
@@ -493,17 +565,39 @@ const GX2Texture* pad_chat_button(float (&c)[16]) {
     const float corners[16] = {x0, y0, 0, 0, x1, y0, 1, 0, x0, y1, 0, 1, x1, y1, 1, 1};
     std::memcpy(c, corners, sizeof corners);
     switch (pad_chat_screen()) {
-    case PadScreen::kChat: return &g_button[debug_menu_wanted() ? kToDebug : kToGame];
+    case PadScreen::kChat: return &g_button[sharer_after(-1) >= 0 ? kToWatch : debug_menu_wanted() ? kToDebug : kToGame];
+    case PadScreen::kWatch: return &g_button[debug_menu_wanted() ? kToDebug : kToGame];
     case PadScreen::kDebug: return &g_button[kToGame];
     default: return &g_button[g_said != g_seen ? kToChatNew : kToChat];
     }
 }
-void pad_chat_shutdown() {
-    for (GX2Texture& t : g_button) {
-        if (t.surface.image != nullptr) MEMFreeToDefaultHeap(t.surface.image);
-        t.surface.image = nullptr;
+const GX2Texture* pad_chat_picture(float (&c)[16]) {
+    if (g_picture == nullptr) return nullptr;
+    const rac::net::ScreenPicture& p = *g_picture;
+    if (g_screen_of != g_picture) {
+        g_screen_at ^= 1;
+        GX2Texture& t = g_screen[g_screen_at];
+        if (t.surface.image == nullptr || static_cast<int>(t.surface.width) != p.w || static_cast<int>(t.surface.height) != p.h) {
+            texture_free(t);
+            if (!texture_make(t, p.w, p.h)) return nullptr;
+        }
+        const size_t row = static_cast<size_t>(p.w) * 4;
+        for (int y = 0; y < p.h; ++y)
+            std::memcpy(static_cast<uint8_t*>(t.surface.image) + static_cast<size_t>(y) * t.surface.pitch * 4, p.rgba.data() + static_cast<size_t>(y) * row, row);
+        GX2Invalidate(GX2_INVALIDATE_MODE_CPU_TEXTURE, t.surface.image, t.surface.imageSize);
+        g_screen_of = g_picture;
     }
+    const float wide = p.aspect > 0 ? p.aspect : static_cast<float>(p.w) / static_cast<float>(p.h), whole = kW / kH;
+    const float x = std::min(1.f, wide / whole), y = std::min(1.f, whole / wide);
+    const float corners[16] = {-x, y, 0, 0, x, y, 1, 0, -x, -y, 0, 1, x, -y, 1, 1};
+    std::memcpy(c, corners, sizeof corners);
+    return &g_screen[g_screen_at];
+}
+void pad_chat_shutdown() {
+    for (GX2Texture& t : g_button) texture_free(t);
+    for (GX2Texture& t : g_screen) texture_free(t);
     g_button_made = false;
+    g_screen_of = g_picture = nullptr;
 }
 
 }  // namespace rac1

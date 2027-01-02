@@ -24,6 +24,7 @@ empty file is right. Many more switches of one drawing or one step are said wher
 | `RAC1_WIIU_FX_CUT` | 1 | A particle drawn as the shape that holds its texture's visible part; 0: as its whole square |
 | `RAC1_WIIU_SHADOWS_COARSE` | 1 | The drop shadows' darkening only near a shadow; 0: over the whole boxes of their characters |
 | `RAC1_WIIU_AHEAD` | 127 | What of a level is read and made ready before it is needed (`game/wiiu_ahead.h`, a bit each); 0: nothing |
+| `RAC1_WIIU_WATCH` | saver | The size a friend's shared screen is asked for, for the GamePad (NETWORK.md); `low`, `medium`: larger |
 | `RAC1_WIIU_JOIN_PAGES` | 1 | Joining a 0.9.x PC, the pages the console has from its own disc are not sent (NETWORK.md) |
 | `RAC1_WIIU_EXIT_GUARD` | 25 | Seconds after which an end that never comes is told in `exit.txt` |
 | `RAC1_WIIU_EXIT_RESTART` | 1 | ... and the console restarted |

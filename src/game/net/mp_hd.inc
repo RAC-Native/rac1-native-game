@@ -286,6 +286,7 @@ struct PadChat {
     std::atomic<uint32_t> version{0};
     std::atomic<bool> on{false};
     std::atomic<bool> touch{false};    // page_chat_touch
+    std::atomic<int> watch{-1};        // page_chat_watch
 } pad_chat;
 bool pad_chat_touch() { return pad_chat.touch.load(); }
 void pad_chat_keep(const ui::Message& m) {
@@ -303,10 +304,17 @@ void pad_chat_step(bool in) {
     }
     if (!in) return;
     std::vector<ChatPlayer> now;
-    for (const auto& p : hd.room.players) now.push_back({p.row.name, p.row.member, p.row.slot});
+    {
+        const auto shares = [chat = game_chat()](uint8_t member) {
+            const auto& tiles = chat->view().tiles;
+            return std::any_of(tiles.begin(), tiles.end(), [&](const auto& t) { return !t.who.self && t.who.member == member && t.shares; });
+        };
+        for (const auto& p : hd.room.players) now.push_back({p.row.name, p.row.member, p.row.slot, !p.couch && shares(p.row.member)});
+    }
     std::lock_guard lock(pad_chat.lock);
-    if (!std::equal(now.begin(), now.end(), pad_chat.players.begin(), pad_chat.players.end(),
-                    [](const ChatPlayer& a, const ChatPlayer& b) { return a.member == b.member && a.slot == b.slot && a.name == b.name; })) {
+    if (!std::equal(now.begin(), now.end(), pad_chat.players.begin(), pad_chat.players.end(), [](const ChatPlayer& a, const ChatPlayer& b) {
+            return a.member == b.member && a.slot == b.slot && a.name == b.name && a.shares == b.shares;
+        })) {
         pad_chat.players = std::move(now);
         pad_chat.version.fetch_add(1);
     }
@@ -1295,7 +1303,7 @@ void HdMenu::draw() {
 // as a full step does, so that what is held when a page opens is not a press on it
 bool hd_quiet(const uint8_t *packet) {
     if (surface.load() / 256 != int(Screen::None) || hd.screen != Screen::None || hd.keys || hd.kick >= 0 || hd.released || hd.select_ticks || hd.voting ||
-        clicked.load() != 0 || !g_banners.empty() || !paint.frame.prims.empty())
+        clicked.load() != 0 || !g_banners.empty() || !paint.frame.prims.empty() || screens_any())
         return false;
     const int raw = (~packet[0] & 255) * 256 + (~packet[1] & 255);
     hd.held_frames = hd.held == raw ? hd.held_frames + 1 : 0;
@@ -1510,6 +1518,11 @@ bool page_present_due() {
 }
 bool page_chat_on() { return pad_chat.on.load(); }
 void page_chat_touch(bool there) { pad_chat.touch.store(there); }
+void page_chat_watch(int member) { pad_chat.watch.store(member); }
+int page_chat_watched() { return pad_chat.watch.load(); }
+std::shared_ptr<const rac::net::ScreenPicture> page_chat_picture(int member) {
+    return member < 0 ? nullptr : net_play_screen_feed().picture(static_cast<uint8_t>(member));
+}
 uint32_t page_chat_version() { return pad_chat.version.load(); }
 std::vector<ChatPlayer> page_chat_players() {
     std::lock_guard lock(pad_chat.lock);

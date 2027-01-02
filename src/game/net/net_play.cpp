@@ -105,6 +105,9 @@ extern void (*g_texts_loaded_hook)(uint32_t header, uint32_t table, int32_t coun
 #endif
 
 
+#if defined(__WIIU__)
+void rac1_wiiu_threads_low(bool on);  // wiiu_threads.cpp
+#endif
 namespace rac1 {
 uint64_t host_vsyncs();  // (orig_main.cpp)
 #if defined(__WIIU__)
@@ -130,6 +133,9 @@ AutoFrameHook g_auto_frame = nullptr;
 
 namespace {
 void screens_update_locked();                   // (the players' screens, below)
+#if defined(__WIIU__)
+bool screens_take_low(const rac::net::SessionEvent& e);
+#endif
 void chat_archive_update_locked(uint64_t now);  // (the chat's copy on the server, below)
 
 using namespace rac::net;
@@ -1727,7 +1733,11 @@ void on_event(SessionEvent e) {
     if (g.free_mode && g.progress && g.progress->on_event(e)) return;
     if (g.free_mode && g.presence && g.presence->on_event(e)) return;
     if (g.chat && g.chat->on_event(e)) return;
+#if defined(__WIIU__)
+    if (g.screens && screens_take_low(e)) return;
+#else
     if (g.screens && g.screens->on_event(e)) return;
+#endif
     switch (e.kind) {
         case SessionEvent::Kind::kMessage:
             if (e.type == kMsgClankLook) {
@@ -5217,6 +5227,15 @@ void screens_with_chat_locked() {
     g.screens.reset();
     if (g.chat != nullptr && g.chat_session != nullptr) g.screens = std::make_unique<rac::net::ScreenShare>(*g.chat_session, screen_feed());
 }
+#if defined(__WIIU__)
+// (the thread that rebuilds the others' pictures is made at the first one's packets: ports/wiiu/game/wiiu_threads.cpp has it run where the game leaves time)
+bool screens_take_low(const SessionEvent& e) {
+    rac1_wiiu_threads_low(true);
+    const bool taken = g.screens->on_event(e);
+    rac1_wiiu_threads_low(false);
+    return taken;
+}
+#endif
 void screens_update_locked() {
     if (g.screens == nullptr) return;
     g.screens->update(now_us());
@@ -5300,7 +5319,11 @@ bool net_play_chat_event(const SessionEvent& e) {
     std::lock_guard<std::mutex> lock(g.mutex);
     if (g.phase != Phase::kOff || !chat_valid_locked()) return false;
     if (g.chat->on_event(e)) return true;
+#if defined(__WIIU__)
+    if (g.screens && screens_take_low(e)) return true;
+#else
     if (g.screens && g.screens->on_event(e)) return true;
+#endif
     return false;
 }
 void net_play_chat_update(uint64_t now) {

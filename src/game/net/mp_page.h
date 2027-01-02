@@ -23,8 +23,13 @@
 #if defined(__WIIU__)
 #include <rac/ui/mp.h>
 
+#include <memory>
 #include <string>
 #include <vector>
+
+namespace rac::net {
+struct ScreenPicture;  // screen_share.h
+}
 #endif
 
 namespace rac1::mp {
@@ -74,10 +79,15 @@ struct ChatPlayer {
     std::string name;
     uint8_t member;
     int slot;  // (0 .. 3: the colour)
+    bool shares = false;  // their screen, for page_chat_watch
 };
 std::vector<ChatPlayer> page_chat_players();
 std::vector<rac::ui::mp::Message> page_chat_since(uint64_t& said);  // the messages after the `said`th, which is moved past them
 void page_chat_say(std::string text);
+// one player's screen for the GamePad: asked for while its member is given here, small pictures; -1, as it begins: none, and nothing comes
+void page_chat_watch(int member);
+int page_chat_watched();
+std::shared_ptr<const rac::net::ScreenPicture> page_chat_picture(int member);  // its last one, null while none has come
 void page_chat_touch(bool there);  // a GamePad with the chat's button on its screen is there: what the hint of how to write says
 #endif
 void mix_menu_audio(int16_t* out, float* hp, int channels, int frames);

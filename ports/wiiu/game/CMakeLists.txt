@@ -98,6 +98,7 @@ set(HOST_SRC
     wiiu_heap.cpp
     wiiu_three.cpp
     wiiu_stacks.cpp
+    wiiu_threads.cpp
     wiiu_exit_guard.cpp
     wiiu_pad_chat.cpp
     wiiu_stuck.cpp
@@ -320,6 +321,7 @@ target_link_options(rac1_wiiu PRIVATE -Wl,--wrap=__init)  # (wiiu_main.cpp: run.
 target_link_options(rac1_wiiu PRIVATE -Wl,--wrap=_ZN4rac112disc_read_eeEjjj)  # (wiiu_unpack.cpp: the disc's sectors into the EE's memory by the word)
 target_link_options(rac1_wiiu PRIVATE -Wl,--wrap=_ZN3rac8platform16coroutine_createEj)  # (wiiu_stacks.cpp: the game's own frames' stack, not the engine's 64 MB)
 target_link_options(rac1_wiiu PRIVATE -Wl,--wrap=recvfrom -Wl,--wrap=sendto -Wl,--wrap=close)  # (wiiu_net_thread.cpp: the UDP sockets on their own threads)
+target_link_options(rac1_wiiu PRIVATE -Wl,--wrap=__syscall_thread_create)  # (wiiu_threads.cpp: the priority of a thread the engine makes)
 # (wiiu_world_light.cpp: the ties' and shrubs' lighting by paired singles, the transliterations its __real_ ones)
 target_link_options(rac1_wiiu PRIVATE -Wl,--wrap=_ZN4rac118world_tie_lightingEj -Wl,--wrap=_ZN4rac120world_shrub_lightingEj)
 # (wiiu_heap.cpp: malloc's memory in two parts, the large blocks away from the small ones, around the EE's memory when that has a fixed place)

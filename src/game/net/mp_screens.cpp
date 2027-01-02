@@ -3,6 +3,12 @@
 
 #include "mp_game_chat.h"
 #include "mp_painter.h"
+#if defined(__WIIU__)
+#include "mp_page.h"
+
+#include <cstdio>
+#include <cstdlib>
+#endif
 #include "net_play.h"
 
 #include <glad/glad.h>
@@ -92,6 +98,33 @@ ScreensPlace part(const rac::ui::mp::Box& b) {
 }
 }  // namespace
 
+#if defined(__WIIU__)
+// The one screen the GamePad shows (page_chat_watch), asked for while it is there and no longer: nothing else is watched on the console, and nothing of
+// its own is ever sent. Small pictures (320 x 180, 15 a second: 4 ms each of a core that has the time; RAC1_WIIU_WATCH=low, medium: larger ones)
+static void watch_for_pad(rac::net::ScreenShare& share) {
+    static const rac::net::ScreenQuality quality = [] {
+        const char* const e = std::getenv("RAC1_WIIU_WATCH");
+        return e != nullptr ? rac::net::screen_quality_from(e) : rac::net::ScreenQuality::kSaver;
+    }();
+    static uint64_t told = 0;
+    const int want = page_chat_watched();
+    for (const rac::ui::mp::ChatTile& t : g_chat.view().tiles) {
+        const uint8_t m = t.who.member;
+        const bool on = !t.who.self && m == want && t.shares;
+        if (on != share.watching(m)) {
+            if (on) share.watch_as(m, quality);
+            share.watch(m, on);
+            told = clock_us();
+            std::printf("[mp] screen: member %d's %s\n", m, on ? "asked for" : "no longer");
+        } else if (on && clock_us() - told > 10'000'000) {
+            told = clock_us();
+            const rac::net::ScreenFlow f = share.coming(m);
+            std::printf("[mp] screen: member %d's, %d x %d, %d a second, %d kbit/s, %d%% lost, %.1f ms a picture\n", m, f.w, f.h, f.per_second, f.kbps, f.loss, f.ms);
+        }
+    }
+}
+#endif
+
 ChatHold::ChatHold() : lock_(g_lock) {}
 GameChat* ChatHold::operator->() const { return &g_chat; }
 GameChat& ChatHold::operator*() const { return g_chat; }
@@ -104,6 +137,10 @@ void screens_update(const std::vector<ChatPerson>& people, ScreensSay say, std::
         g_chat.update(people, share, clock_us());
         g_chat.lay(canvas_width(), 448, std::max(g_window_h, 1), g_aspect, &net_play_screen_feed());
         g_beside = g_chat.view().game.w < g_chat.view().canvas.w - .5f || g_chat.view().game.h < g_chat.view().canvas.h - .5f;
+#if defined(__WIIU__)
+        g_beside = false;  // (no tiles over the television's picture)
+        if (share != nullptr) watch_for_pad(*share);
+#endif
         std::string name;
         while (g_chat.take_news(name)) news.push_back(name);
     });
