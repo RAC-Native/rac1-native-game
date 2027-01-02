@@ -9,6 +9,8 @@ preparation and the sound on core 0.
 Multiplayer > Local starts two players on the TV, side by side or top and bottom: the game at its own speed, 24 to 30 pictures a second (SPLIT.md, which
 also says who gets which controller).
 
+The first start is in the language of the console's System Settings, until the player chooses one, and a saved game carries the console's date and time.
+
 ## Speed
 
 Frames a second on the console. "Now" is a tour of the level (`RAC1_WIIU_TOUR=820:150:14`): fourteen places all over it, 150 frames in each, counted

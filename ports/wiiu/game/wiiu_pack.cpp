@@ -20,6 +20,7 @@
 #include <malloc.h>
 #include <map>
 #include <mutex>
+#include <string>
 #include <vector>
 
 namespace rac1::pack {
@@ -145,10 +146,13 @@ GX2Texture Array::bind() const {
 }
 
 namespace {
-constexpr char setting[] = "config/texture_pack.txt";
+const std::string& setting() {
+    static const std::string p = (platform::config_dir() / "texture_pack.txt").string();
+    return p;
+}
 bool& choice() {
     static bool value = [] {
-        FILE* f = std::fopen(setting, "rb");
+        FILE* f = std::fopen(setting().c_str(), "rb");
         if (!f) return false;
         const int c = std::fgetc(f);
         std::fclose(f);
@@ -178,8 +182,8 @@ bool selected() { return choice(); }
 
 void select(bool on) {
     enabled();  // freeze the current launch before changing the next one
-    if (platform::write_file_replace(setting, on ? "1\n" : "0\n", 2)) choice() = on;
-    else std::printf("[pack] could not save %s\n", setting);
+    if (platform::write_file_replace(setting(), on ? "1\n" : "0\n", 2)) choice() = on;
+    else std::printf("[pack] could not save %s\n", setting().c_str());
 }
 
 Level load(int level) {

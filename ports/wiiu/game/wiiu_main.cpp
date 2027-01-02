@@ -327,6 +327,7 @@ int embedded_settings() {
 
 int read_settings(bool read_file = true) {
     setenv("RAC1_HEADLESS", "1", 1);
+    setenv("RAC1_CLOCK", "0", 1);         // (the console's own clock: a headless run's is a fixed date, and every saved game had it, 14 November 2023)
     setenv("RAC1_AUDIO_DEVICE", "ax", 1); // (a headless run plays its sound only with a device named; RAC1_NO_AUDIO=1 turns it off)
     setenv("RAC1_READ_ISO", "0", 1);      // (assets/disc's extracted files on the SD card, as the PC reads them; run.cfg may say 1: the image)
     // the MRP-lite's settings (MRP_LITE.md; run.cfg may say otherwise): the MRP's mobys with the GS path's work they make needless

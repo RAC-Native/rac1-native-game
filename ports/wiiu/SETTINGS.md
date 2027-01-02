@@ -18,6 +18,8 @@ empty file is right. Many more switches of one drawing or one step are said wher
 | `RAC1_STEPS` | 1 | In fixed-step tests set to 2 to draw once per pair of game steps. Realtime Local gameplay pairs steps automatically |
 | `RAC1_WIIU_PAD_CHAT` | 1 | Online, the chat and its button on the GamePad (NETWORK.md) |
 | `RAC1_WIIU_MENU` | 1 | The debug menu on the GamePad (R3) |
+| `RAC1_WIIU_CONFIG_DIR` | config | The folder of the options (`rac1-native/config/`), skins and language included: another one for a run that must leave the player's alone |
+| `RAC1_CLOCK` | 0 | The console's own clock, for the saves' dates; a time in Unix seconds fixes it, for two runs to compare |
 | `RAC1_WIIU_THREE`, `RAC1_WIIU_ROOM_CUTS`, `RAC1_WIIU_NET_THREAD`, `RAC1_WIIU_ROOM_PACE` | on | What makes a game for two light (NETWORK.md, Two players) |
 | `RAC1_WIIU_HEAP_OWN` | 1 | The game thread's small blocks from lists of its own, without the system heap's lock (`game/wiiu_heap.cpp`) |
 | `RAC1_WIIU_POSE_ASIDE` | 1 | The characters' joints worked out by all three cores (`src/game/render/mrp_scene.cpp`); 0: by the game's thread alone, 2: both ways, compared |

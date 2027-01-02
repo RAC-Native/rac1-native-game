@@ -17,6 +17,7 @@
 #include <coreinit/memory.h>
 #include <coreinit/thread.h>
 #include <coreinit/time.h>
+#include <coreinit/userconfig.h>
 
 #include <algorithm>
 #include <atomic>
@@ -776,10 +777,31 @@ void memory_discard(void* base, std::size_t from, std::size_t to) {
 void memory_release(void* base, std::size_t) { std::free(base); }
 
 // ---- Folders: everything beside the game's data on the SD card (the working directory) ----
-std::filesystem::path config_dir() { return "config"; }
+// (<PREFIX>_WIIU_CONFIG_DIR: another folder for the options, for a run that must leave the player's alone)
+std::filesystem::path config_dir() {
+    static const std::filesystem::path d = std::getenv(RAC_ENV("WIIU_CONFIG_DIR")) != nullptr ? std::getenv(RAC_ENV("WIIU_CONFIG_DIR")) : "config";
+    return d;
+}
 std::filesystem::path data_dir() { return "data"; }
 std::filesystem::path executable_path() { return RAC_GAME_APP_NAME ".rpx"; }
-std::string system_language() { return "en"; }
+// The language chosen in the console's System Settings, only read: what a game starts in before the player has chosen one in it. "en" when it cannot be told
+std::string system_language() {
+    static const std::string chosen = [] {
+        constexpr const char* kNames[] = {"ja", "en", "fr", "de", "it", "es", "zh", "ko", "nl", "pt", "ru", "zh"};  // (the system's order)
+        const std::string other = "en";
+        const UCHandle h = UCOpen();
+        if (h < 0) return other;
+        alignas(0x40) static std::uint32_t value = 1;
+        alignas(0x40) static UCSysConfig asked{};
+        std::strcpy(asked.name, "cafe.language");
+        asked.dataType = UC_DATATYPE_UNSIGNED_INT, asked.dataSize = sizeof value, asked.data = &value;
+        const UCError e = UCReadSysConfig(h, 1, &asked);
+        UCClose(h);
+        std::printf("[wiiu] the console's own language: %u (read: %d, %d)\n", static_cast<unsigned>(value), static_cast<int>(e), static_cast<int>(asked.error));
+        return e == UC_ERROR_OK && asked.error == UC_ERROR_OK && value < std::size(kNames) ? std::string(kNames[value]) : other;
+    }();
+    return chosen;
+}
 
 // ---- Programs: none on the console ----
 int run_quiet(const std::vector<std::string>&) { return -1; }
