@@ -100,7 +100,7 @@ set(RAC_GAME_ENV_PREFIX RAC1_)      # (every variable the engine reads keeps its
 set(RAC_GAME_NAMESPACE rac1)
 set(RAC_GAME_ENGINE_API 0)
 # the engine release engine/ is pinned to (engine/CHANGELOG.md): the configure stops when they differ
-set(RAC_GAME_ENGINE_VERSION 0.1.38)
+set(RAC_GAME_ENGINE_VERSION 0.1.40)
 set(RAC_GAME_TRACE_ID 0)            # (the behaviour trace's header word: the goldens hold 0)
 set(RAC_GAME_REQUIRED_OPTIONS -frounding-math -ffp-contract=off -fno-strict-aliasing)  # (checked by the engine)
 # (the modules taken from the engine so far; the rest of the description comes with each later module)
@@ -239,7 +239,6 @@ endif()
 # (local engine work: -DRAC_ENGINE_DIR=<a rac-engine checkout> instead of the submodule)
 set(RAC_ENGINE_DIR "" CACHE PATH "a rac-engine checkout to build instead of the submodule engine/ (local engine work only)")
 if(RAC_ENGINE_DIR)
-    set(RAC_GAME_ENGINE_VERSION 0.1.39)  # motion development base, pending a tagged engine release
     add_subdirectory(${RAC_ENGINE_DIR} engine)
 elseif(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/engine/CMakeLists.txt)
     add_subdirectory(engine)
