@@ -412,8 +412,14 @@ double g_fast_speed = 1.0;
 
 // orig: (host) with the game at `g_fast_speed`, whether this vsync makes no sound of its own: as many as leave 60 a second. Its
 // commands stay in the mirror's record and go with the next vsync's, so the music, the voices and the effects are heard at their own
-// pitch and tempo, each started at the game's moment (the slower speeds' reverse: audio_out_set_slowed)
+// pitch and tempo, each started at the game's moment (the slower speeds' reverse: audio_out_set_slowed). So do the steps of a guest
+// that plays the ticks it missed (`g_catch_up`, of the host frame being run): the mirror played on alone while they were missing
+int g_catch_up = 0;
 bool vsync_unheard() {
+    if (g_catch_up > 0) {
+        --g_catch_up;
+        return true;
+    }
     static double owed = 0.0;
     if (g_fast_speed <= 1.0) {
         owed = 0.0;
@@ -4295,6 +4301,18 @@ int main(int argc, char** argv) {
             iop_alone = false;
             game_time = 0.0;
         }
+        g_catch_up = 0;
+        bool catching_up = false;  // (one picture a step meanwhile, whatever the Frame Rate Cap)
+#if defined(RAC1_DEVTOOLS) && defined(RAC1_NET_LOBBY)
+        // a guest the host went on without plays the ticks it missed in few pictures (RAC1_CATCH_UP: the most steps in one, 8)
+        if (const uint32_t behind = rac1::mp::net_play_behind(); behind != 0 && steps > 0) {
+            static const int most = std::getenv("RAC1_CATCH_UP") != nullptr ? std::clamp(std::atoi(std::getenv("RAC1_CATCH_UP")), 1, 60) : 8;
+            const int more = std::clamp(static_cast<int>(std::min<uint32_t>(behind, 60)), 0, std::max(0, most - steps));
+            steps += more;
+            g_catch_up = more;
+            catching_up = more > 0;
+        }
+#endif
         audio_out_set_alone(iop_alone);
         audio_out_set_slowed(iop_alone && game_speed < 1.0);
         g_fast_speed = iop_alone ? game_speed : 1.0;
@@ -5789,7 +5807,7 @@ int main(int argc, char** argv) {
         // game's frames, their state and their order are unchanged (the drawing reads only the frame's snapshot, as the first
         // picture's). Only there: the pipelined frames of play; menus, fades, movies, loads, the debug menu open: 60 as before
         int extrap_k = 1;  // (the most pictures a step: the cap's; extrap_pictures chooses how many it draws)
-        if (overlap && g_frame_extrap && pend.frame != 0 && pend.split_last == 0) {
+        if (overlap && g_frame_extrap && pend.frame != 0 && pend.split_last == 0 && !catching_up) {
             extrap_k = (picture_hz + 59) / 60;
             extrap_shown = extrap_k > 1;
         }

@@ -171,6 +171,7 @@ LobbyConfig lobby_config(const char* relay, bool drop_in) {
     const bool separate = l.open_free && l.open_independent && !l.room;
     c.hello.capabilities.push_back({kCapabilityScreen, 1, false});  // (the players' screens, mp_screens.h: a peer without it plays on)
     c.hello.capabilities.push_back({clank_look::capability, 1, false});
+    c.hello.capabilities.push_back({kCapabilityCatchUp, 1, false});  // (this machine plays the ticks it missed faster than they pass: net_play_behind)
     for (const Capability& x : join_check_capabilities(separate)) c.hello.capabilities.push_back(x);
     c.vet = [separate](const Hello& theirs) { return disc_vet(theirs, separate); };
     std::printf("[net] manifest port=%u punching=%d relay=%d", c.host_port, env_on("RAC1_NET_PUNCH", true), *relay != 0);

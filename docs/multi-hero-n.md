@@ -2009,3 +2009,46 @@ machine's.
   slots 2002 and 2003, +1, sparks of two of the banners.
 - **Fix** (`drawn_marks_clear`, `SessionFix::kDrawnMarks`): after the drawing the bit is taken off the particles past the last there was
   before it. The same two runs: 5051 steps of 5051 the same. A rule of the session, off with a 0.9.x player, who keeps the mark.
+
+## 29. A host that goes on without a guest that is late (2 January 2027, off by default)
+
+Until now everybody waits for everybody: a guest whose Wi-Fi stops for a second stops every player's game for a second, and
+with a round trip of 200 ms everybody plays at half speed. The engine can let the host go on (rac-engine `docs/online.md`
+9.35): it waits for that guest's pad for a short time, completes the tick with a pad made from the last ones, and the guest
+plays the ticks it missed as soon as they come, faster than they pass. There is still one world: a tick once completed never
+changes, and every machine plays the same ones. This section is the game's part.
+
+`RAC1_NET_GO_ON=<ms>` on the host turns it on (100 is what the engine was measured with); without it nothing changes. Only the
+host decides. A guest needs no setting, only a build that says it can catch up (`engine.catch_up` at the handshake, never
+required): a guest without it, 0.9.2 for one, is waited for as before.
+
+**The host** (`go_on_step`, `net_play.cpp`, before each tick). It names to the engine the guests it may go on without, and asks
+it to wait for all while a level loads and for a second after, since each machine takes its own time there.
+
+**The guest** (`net_play_behind`, `orig_main.cpp`). When the host is ahead, a picture plays up to 8 steps (`RAC1_CATCH_UP`)
+instead of one, and only the last is drawn; no pictures in between are made meanwhile, whatever the Frame Rate Cap. The steps
+more than the clock asks make no sound of their own (`vsync_unheard`): the sound driver's copy played on alone while they were
+missing, and their commands go with the next step's.
+
+**One that never comes back.** When the host is 600 ticks (10 s) past a guest, the engine lets the guest go. In Co-op it leaves
+the session and is told why ("Your game fell too far behind the host's"); its game goes on alone and it may join again. In
+a room it leaves the room and stays in the session: its game goes on in a room of its own, as for anybody alone on a planet,
+and ten seconds later the two rooms become one again (`room_merge`). If the host was left alone, the host is the one that
+goes over, after three seconds. From then on the host waits for that guest as before, or a machine that is simply too slow
+would enter and fall behind again and again. The stream forgets the guest by itself, so the host tells it (`kMsgClosing`)
+with the number of the link it had: without that it stood still in a room nobody played any more.
+
+Two machines on one PC, both asked for 60 steps a second, the host's side:
+
+| | everybody waits | the host goes on after 100 ms |
+| --- | --- | --- |
+| nothing goes wrong | 60 ticks a second | 60 |
+| the guest's network stops for 1 s, every 600 ticks | 54.7; stands still for 0.98 s | 59.3; for 0.13 s; the guest is in step again 0.13 to 0.18 s later |
+| for 3 s | not run | 59.4; for 0.12 s; in step again 0.4 to 1.0 s later |
+| a round trip of 100 ms | 47.5 | 60 |
+| a round trip of 200 ms | 29.9 | 60 |
+| the guest's game stops for 12 s | stands still for 13.7 s | for 0.12 s; the guest leaves |
+
+With three machines the third one sees what the host sees: in a room of three, the two others stayed at 60 ticks a second
+while one stood still for 12 s, and ten seconds after its game went on it was back in their room. In all of these, and with
+a trip to another planet in between, the machines' checksums were the same at every tick compared.

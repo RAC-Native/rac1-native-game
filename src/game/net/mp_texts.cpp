@@ -116,6 +116,7 @@ const char* txt_end(const LobbyEnd& e) {
                 return line;
             }
         case Reason::kTimeout: return txt(Txt::kEndTimeout);
+        case Reason::kLeftBehind: return txt(Txt::kEndLeftBehind);
         case Reason::kRejected:
             if (e.detail.rfind("x.disc=", 0) == 0) {  // (net_lobby.cpp, disc_vet: "x.disc=<host's disc>/<guest's disc>")
                 static char line[400];
