@@ -673,6 +673,7 @@ bool level_exit_busy() { return !g_exit_done && (!g_exit_steps.empty() || g_exit
 // and movies and the code after them run in level_exit_frame, a game frame per call.
 // orig: 0x00292e08 (up to its loops)
 LevelExit level_exit_start() {
+    if (g_level_leave_hook != nullptr) g_level_leave_hook();  // (host: several heroes, frame_stages.h)
     mobys_state_close();  // (the level is left: its mobys' native words back in EE memory, mobys_state.h)
     int32_t lang = lw(0x0015ed88) - 1;
     if (!(-1 < lang)) lang = 0;

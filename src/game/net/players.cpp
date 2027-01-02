@@ -2398,6 +2398,14 @@ void menus_updated();  // (the split screen's menus, below)
 int menus_view_kind(int v);
 bool menus_view(int v, bool begin);
 void menus_end();
+void vendor_done() {  // (player 1's context back in place)
+    g.vendor_player = 0;
+    g.moment_scene = false;
+    g.moment_live = false;
+    g.movie_ctx = false;
+    scripted_put_back();
+    upd_switch(1);
+}
 void vendor_end_check() {
     if (g.vendor_player == 0 || g_inside) return;
     if (lw(OV(0x0015f5c4)) != 0) return;  // (a weapon's demo scene from the Vendor: still the Vendor's; back to 5 after)
@@ -2423,12 +2431,20 @@ void vendor_end_check() {
     std::fprintf(stderr, "[multihero] game frame %llu: player %d's %s ended: player 1's context back%s\n", g.game_frame,
                  g.vendor_player, g.moment_scene ? "scene" : g.movie_ctx ? "movie" : "menu or Vendor",
                  moved ? " (player 1 put beside it)" : g.moment_live ? " (in the world: player 1 stays where it is)" : " (player 1 stays where it is)");
-    g.vendor_player = 0;
-    g.moment_scene = false;
-    g.moment_live = false;
-    g.movie_ctx = false;
-    scripted_put_back();
-    upd_switch(1);
+    vendor_done();
+}
+// the level is left (g_level_leave_hook) with a player's context still in place: a level change that does not wait for his scene
+// (the debug menu's Levels tab, the edit mode's reload, RAC1_GOTO; the game's own ask in play, after vendor_end_check). That one
+// waits for play, which comes on the next level: player 1's context, kept from the old level, went over the new one's there and
+// its addresses led nowhere (the game fell; on the Wii U it looped for ever)
+void level_leave() {
+    if (g.vendor_player == 0) return;
+    std::fprintf(stderr, "[multihero] game frame %llu: the level is left in player %d's %s: player 1's context back first\n", g.game_frame,
+                 g.vendor_player, g.moment_scene ? "scene" : g.movie_ctx ? "movie" : "menu or Vendor");
+    vendor_done();
+    g.menu_player = 0;  // (pad 1 is player 1's again)
+    g.menu_open = false;
+    g.menu_wait = 0;
 }
 // testing (RAC1_NET_RING, multi-hero-n.md 14.14-14.16): every collision query (g_coll_query_hook, +1 each) charged by
 // tick (the last 128) to (the query's kind, the moby whose update the moby pass runs or -1, the player whose frame or
@@ -5553,6 +5569,7 @@ void turn_on(const char* how) {
     g_ship_draw_hook = ship_draw_hook;
     g_vehicle_fade_hook = vehicle_fade;
     g_menu_leave_hook = menu_leave_hook;
+    g_level_leave_hook = level_leave;
     g_menu_guest_hook = menu_guest_hook;
     g_menu_updated_hook = menus_updated;
     g_split_menu_kind_hook = menus_view_kind;
@@ -7082,6 +7099,7 @@ void players_go_alone(int keep) {
     room_movie_end("the room ended");
     g_hud_draw_hook = nullptr;
     g_menu_leave_hook = nullptr;
+    g_level_leave_hook = nullptr;
     g_menu_guest_hook = nullptr;
     g_menu_updated_hook = nullptr;
     g_split_menu_kind_hook = nullptr;
