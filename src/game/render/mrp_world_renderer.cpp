@@ -7,6 +7,11 @@
 #include <game/render/mrp_chain.h>
 
 #include <formats/host_meshes.h>
+#ifdef RAC1_HAS_NATIVE_WORLD
+#include <game/enhance/graphics.h>
+#include <game/ovl/frame_stages.h>
+#include <native/world_adapter.h>
+#endif
 #include <game/enhance/section_world.h>
 #include <formats/moby_mrp.h>
 #include <formats/world_mrp.h>
@@ -153,6 +158,9 @@ struct Tpl {
 };
 
 struct Level {
+#ifdef RAC1_HAS_NATIVE_WORLD
+    bool replacements = false;
+#endif
     int id = -1;
     size_t sky_pack_remaining = SIZE_MAX;
     bool loaded = false, tried = false;
@@ -321,6 +329,9 @@ Stats g_st;
 CheckStats g_check;
 
 struct Frame {
+#ifdef RAC1_HAS_NATIVE_WORLD
+    bool native = false;
+#endif
     uint64_t build_serial = 0;  // (build_triangles counts its builds: the frame extrapolation's kept clips, mrp_world_extrap_apply)
     bool active = false;
     SceneFrame scene;
@@ -442,6 +453,9 @@ void load_textures(Level& L, Prefetched* pf = nullptr) {
             }
             texture_mods::match_pack(t, rep[k][i], pack_budget);
             const texture_mods::Image* r = rep[k][i].get();
+#ifdef RAC1_HAS_NATIVE_WORLD
+            if (r != nullptr) L.replacements = true;
+#endif
             const uint32_t tw = r != nullptr ? r->w : t.width, th = r != nullptr ? r->h : t.height;
             auto [it, fresh] = by_size.insert({{tw, th}, static_cast<int>(L.buckets.size())});
             if (fresh) {
@@ -737,6 +751,9 @@ void world_host_meshes(Level& L) {
 
 // orig: (host) the level's world asset, its index, its textures, the GL buffers
 void load_level(int id) {
+#ifdef RAC1_HAS_NATIVE_WORLD
+    native_world::unload();
+#endif
     host_meshes_bind(nullptr, nullptr);  // (a level mod's host meshes: the world about to be freed)
     const bool session = level_slot() >= 19;  // (a level mod's slot: its world sections' levels kept)
     if (session && g_level.loaded && g_level.id != id && g_wkey.count(g_level.id) != 0) {  // (a world section's level only)
@@ -5453,6 +5470,11 @@ void mrp_world_begin_frame_async(bool active, uint32_t chain_start, uint32_t cha
     }
     if (!g_level.loaded) return;
     g_t_begin = now_ms();
+#ifdef RAC1_HAS_NATIVE_WORLD
+    // Keep the normal scene available for mirrors, other views and any failed native draw.
+    F.native = g_split_views <= 1 && !g_frame_draw_at_once && !graphics_enhanced() && g_mrp_world_projection == 0 && g_mrp_world_fog && g_render_tfrag && g_render_tie && g_render_shrub &&
+               !g_env_check && !g_env_diff && !g_tfrag_verify && !g_level.replacements && g_level.world && native_world::prepare(*g_level.world, g_level.tex, id);
+#endif
     if (mrp_rt_active()) {  // (Water Reflections (RT): the zones' mask - the ray tracing's partitions by zone cell, mrp_rt.h)
         if (mrp_rt_level_id() != g_level.id) mrp_rt_level(rt_gather(g_level));  // (the row turned to an RT value during the level)
         uint8_t zone[0x80];
@@ -5709,6 +5731,22 @@ void mrp_world_draw(int win_w, int win_h, const gs::Viewport* vp) {
         g_last_vp[2] = vp->w;
         g_last_vp[3] = vp->h;
     }
+#ifdef RAC1_HAS_NATIVE_WORLD
+    if (g_frame.native && vp != nullptr && !mrp_lighting_active()) {
+        float m[16];
+        mrp_world_view_proj(m);
+        uint32_t fog = 0;
+        for (const Batch& b : g_frame.batches)
+            if (!b.sky && (b.rk.fogcol & (1u << 24))) {
+                fog = b.rk.fogcol;
+                break;
+            }
+        g_reflect_sky_only = true;
+        draw_frame(vp);
+        g_reflect_sky_only = false;
+        if (!native_world::draw(vp->x, vp->y, vp->w, vp->h, m, fog)) draw_frame(vp, false);
+    } else
+#endif
     draw_frame(vp);
     if (g_env_prof) {
         g_st.ms_submit += now_ms() - t0;

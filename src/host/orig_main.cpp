@@ -44,6 +44,9 @@
 //   RAC1_VIEW_MOBY=<class>@<frame>,<distance>/.. (testing: from that frame the host view on the first live moby of that class)
 //   RAC1_MRP=1 (the Modern Rendering Pipeline for the mobys, the world and the sky: RAC1_MOBY_MRP=1 + RAC1_WORLD_MRP=1; either set
 // explicitly decides for its part)
+#ifdef RAC1_HAS_NATIVE_WORLD
+#include <native/world_adapter.h>
+#endif
 #include <game/ovl/mobys_state.h>
 #include <game/ovl/frame_stages.h>
 #include <game/hero/hero.h>
@@ -6462,6 +6465,9 @@ int main(int argc, char** argv) {
         g_split_done.vk_reset();
         g_scene_pic.vk_reset();
         movie_picture.vk_reset();
+#ifdef RAC1_HAS_NATIVE_WORLD
+        rac1::native_world::shutdown();
+#endif
         rac1::vk::shutdown();
     }
     rac1::rumble::shutdown();
