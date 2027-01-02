@@ -792,6 +792,12 @@ too:
   death's put-back with the roles exchanged, 32; player 1 keeps its health), then player 1's context comes back:
   `player P's scene ended: player 1's context back (player 1 put beside it)`. Player 3 and 4 follow at their next play
   frame (after_scene, beside player 1).
+- The level left before the moment is over (2 January 2027): the debug menu's Levels tab, the edit mode's reload and `RAC1_GOTO`
+  do not wait for a scene. Player 1's context comes back as the level is left (`g_level_leave_hook`, at the start of
+  `level_exit_start`): `the level is left in player P's scene: player 1's context back first`. Until then it came back in the
+  next level's first frame of play, with the old level's addresses in it: the game fell there, and on the Wii U it looped for
+  ever. The game's own level changes ask in play, when the context is player 1's again. To see it: `RAC1_LEVEL=3
+  RAC1_MULTIHERO=2 RAC1_MULTIHERO_SCENE_AT=1@100:2 RAC1_GOTO=15@900`.
 
 Testing: `RAC1_MULTIHERO_SCENE_AT=<scene>@<n>:2` starts the scene in player 2's own frame, its context in place.
 

@@ -66,6 +66,7 @@ bool g_split_par_ok = false;  // (host) the views may be drawn beside the game's
 void (*g_hud_draw_hook)(bool begin) = nullptr;
 void (*g_frame_overlay_hook)() = nullptr;
 bool (*g_menu_leave_hook)() = nullptr;
+void (*g_level_leave_hook)() = nullptr;
 // (host) a local split screen's pause menus, one for each player (net/players.cpp): after the frame's menu update; what view v
 // shows (0 its picture, 1 the menu in memory, 2 its player's own); view v's own menu in place and drawn, then out
 void (*g_menu_updated_hook)() = nullptr;
