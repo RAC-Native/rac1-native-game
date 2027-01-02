@@ -1,6 +1,8 @@
 // Novalis's own moby classes, part 2a: the beehive. Header novalis_mobys2.h. Addresses are Novalis's (`orig: L1:`);
 // Novalis-only data is L1_ADDR, the globals the
 // engine shares with Veldin are the level's own (OV).
+#include <rac/moby/group_ops.h>
+#include <game/ovl/shared_mobys.h>
 #include <game/hero/hero.h>
 #include <game/math/vecmath.h>
 #include <game/ovl/novalis_mobys2.h>
@@ -15,20 +17,8 @@ namespace rac1 {
 // (Shared: the same code on Blarg, Gaspar, Pokitaru, Hoven, Gemlik, Oltanis, Quartu and Kalebo III.)
 // orig: L1:0x0026e008 L6:0x00267ee8 L9:0x00278c78 L11:0x0027f058 L12:0x00271ff8 L13:0x00264f78 L14:0x00261728 L15:0x002489f0 L16:0x00254900
 int32_t moby_group_count_l1(int32_t group, int32_t state) {
-    uint32_t p = lwu(OV(0x001ab840) + (static_cast<uint32_t>(group) << 2));
-    if (p == 0) return 0;
-    int32_t n = 0;
-    const uint32_t base = lwu(OV(0x0015ffd8));
-    for (;; p += 2) {
-        const uint32_t id = lhu(p);
-        const uint32_t mm = base + ((id & 0x7fffu) << 8);
-        if (!(static_cast<int8_t>(lbu(mm + 0x20)) < 0)) {
-            if (state == -1) ++n;
-            else if (lbu(mm + 0x20) != static_cast<uint32_t>(state)) ++n;
-        }
-        if (static_cast<int32_t>(id << 16) < 0) break;
-    }
-    return n;
+    const moby::GroupTable table{MobyLayout::at(MobyLayout::kGroups), MobyLayout::at(MobyLayout::kMobysPtr)};
+    return moby::moby_group_count(table, group, state).count;
 }
 
 // A bee for the hive `m`: the first moby of the group in the hive's pvar +0 (group_first_r, filter 0, 0), made

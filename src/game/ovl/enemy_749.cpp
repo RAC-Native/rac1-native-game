@@ -1,4 +1,6 @@
 // The class-749 enemy of Veldin (update 0x2d4610) and the helpers its chain needs.
+#include <rac/moby/hit_list.h>
+#include <game/ovl/shared_mobys.h>
 #include <game/hero/hero.h>
 #include <game/hero/inventory.h>
 #include <cmath>
@@ -252,30 +254,19 @@ uint32_t walker_move_fx(uint32_t m, uint32_t d, int32_t r, uint32_t flags, float
 // (the loop's body for the list's two forms: `entry(i)` gives the list's word i, read at each of the original's lw)
 template <typename Entry>
 void moby_list_hit_each(uint32_t m, const Vec4& pos, const Entry& entry, int32_t n, uint32_t skip, uint32_t b, uint32_t a, uint32_t c, float f, float speed, float z) {
-    const Vec4 p = pos;
-    if (n <= 0) return;
-    alignas(16) uint8_t rec[0x24] = {};
-    for (uint32_t i = 0; n != 0; --n, ++i) {
-        const uint32_t t = entry(i);
-        if (t == skip) continue;
-        const uint16_t cls = lhu(m + 0xa6);
-        std::memcpy(rec + 0x10, &m, 4);
-        std::memcpy(rec + 0x1a, &cls, 2);
-        std::memcpy(rec + 0x14, &b, 4);
-        std::memcpy(rec + 0x1c, &f, 4);
-        std::memcpy(rec + 0x20, &b, 4);
-        rec[0x18] = static_cast<uint8_t>(a);
-        rec[0x19] = static_cast<uint8_t>(c);
-        const float ang = atan2_f(lwc1(t + 0x10) - p.x, lwc1(t + 0x14) - p.y);
-        const float x = cos_vu(ang) * speed;
-        const float y = sin_vu(ang) * speed;
-        const uint32_t w = 0x45afdf66u;
-        std::memcpy(rec + 0, &x, 4);
-        std::memcpy(rec + 4, &y, 4);
-        std::memcpy(rec + 8, &z, 4);
-        std::memcpy(rec + 0xc, &w, 4);
-        moby_hit_record_v(entry(i), rec);
-    }
+    struct Calls {
+        alignas(16) uint32_t record[9]{};
+        float difference(float x, float y) { return x - y; }
+        float scale(float x, float y) { return x * y; }
+        float angle(float x, float y, uint32_t) { return atan2_f(x, y); }
+        float cosine(float angle) { return cos_vu(angle); }
+        float sine(float angle, float) { return sin_vu(angle); }
+        void deliver(uint32_t target, float) {
+            moby_hit_record_v(target, reinterpret_cast<const uint8_t*>(record));
+        }
+    } calls;
+    moby::moby_list_hit_v(moby::Moby<MobyLayout>(m), pos.x, pos.y, entry, n, {skip, b, a, c, f, speed, z},
+                          calls.record, calls);
 }
 // orig: 0x0025a9f8 (the list at `list`: its EE words)
 void moby_list_hit_v(uint32_t m, const Vec4& pos, uint32_t list, int32_t n, uint32_t skip, uint32_t b, uint32_t a, uint32_t c, float f, float speed, float z) {

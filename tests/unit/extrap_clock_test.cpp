@@ -1,9 +1,9 @@
-#include <game/render/extrap_clock.h>
+#include <rac/motion/clock.h>
 #include <cstdio>
 
 int main() {
     rac1::ps2fpu::enter_ee_rounding();
-    rac1::extrap_pose::Clock c;
+    rac::motion::Clock c;
     int failures = 0;
     auto expect = [&](const char* name, float fraction, float expected, bool boundary = false) {
         float value = -1;
