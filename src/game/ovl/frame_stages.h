@@ -181,6 +181,9 @@ extern void (*g_frame_overlay_hook)();
 // orig: (host) the pause menu's choices that leave the running game (New Game, Load, a movie or scene replayed, Quit): false
 // refuses one (local split screen: player 1's only). None otherwise
 extern bool (*g_menu_leave_hook)();
+// orig: (host) called as a level is left (level_exit_start), before anything of it is torn down: a player's context put in place
+// for his scene, movie or Vendor goes back to him while the level it belongs to is still there. None otherwise
+extern void (*g_level_leave_hook)();
 // orig: (host) more places the moby updates count as the camera's (docs/multi-hero.md M2): a moby within its draw distance
 // of the camera 0x166dc0 or of any of these is updated (moby_visible_queue). Set by a dev tool (the other heroes' cameras);
 // with none (the default) the test is the original's.
