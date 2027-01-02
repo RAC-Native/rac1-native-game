@@ -8,6 +8,7 @@
 // The pvars: +0 the bolt's index (of the level's four; -1 none), +4 / +8 the camera path's two points (-1 none), +0xc the
 // difficulty's skip (not 0: taken at once), +0x10 its place, +0x1c its yaw, +0x20 .. +0x5c the glitter (four colour
 // phases, their rates, the timers, the sizes), +0x60 .. +0x68 the spin's rates, +0x6c the scene's timer.
+#include <game/enhance/cut_content.h>
 #include <game/hero/hero.h>
 #include <game/ovl/shared_gold_bolt.h>
 
@@ -312,7 +313,7 @@ void gold_bolt_update(uint32_t m) {
         hero_view().rot.copy_to_ee(m + 0x40);
         if (lbu(m + 0x53) != 1) moby_anim_set(m, 1, 0, 0);
         hero_anim_set(0x82, 0, 0.0f);
-        if (lbu(0x0015edb5) != 0) sh(m + 0x34, lhu(m + 0x34) | 0x8000);
+        if (hero_left_handed()) sh(m + 0x34, lhu(m + 0x34) | 0x8000);
         hero_view().byte_20af = 1;
         sw(OV(0x0015f404), 1);
         sb(m + 0x20, 2);

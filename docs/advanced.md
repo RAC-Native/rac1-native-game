@@ -71,7 +71,7 @@ port's fast fades). Left and right on a row step the value (`advanced_settings_d
 
 The ids in `save<N>.pc`: Quick Select 1, Quick Select Rings 16, Aiming 2, Movement 3, Fades 4, Buy All Ammo 5, Skip Cutscenes 10 (Vibration 6,
 Adaptive Triggers 9 have ids but are not written with the saves; 7 and 8 are removed rows, and 11 was the Voice row,
-now on the Language page, never written with the saves; 12, Cut Content, 13, Corrected Texts, 14, 1.02 Fixes, and 15,
+now on the Language page, never written with the saves; 12, Cut Content, 28, Left-Handed Ratchet, 13, Corrected Texts, 14, 1.02 Fixes, and 15,
 1.02 Gameplay, are global and never written with the saves either: none reused).
 
 Global preference 18 (`quick_tap`) uses the byte at 0xf0010. 17 was `grid_menus` (byte 0xf000f), now Options > Display's
@@ -627,9 +627,22 @@ magnetic wall turned the hero's whole frame off the wall (measured on Orxon's tu
 In the project's automated runs: top running speed 6.17 units/s (Original 5.7), 95 % of
 it in 12 frames (46), a stop in 8 frames (29), lift-off 3 frames after the press (7).
 
+## Left-Handed Ratchet
+
+The game has twelve cheat bytes (0x15edb0, unlocked at 0x15edc0). Number 5 has a name in every level's texts (20511,
+"Left-handed Ratchet") and finished code, but the table of the Cheats page (0x1e91c8) skips it and its cheat moves
+(0x179700) are empty, so nothing in the released game turns it on. The code mirrors the hero's model (bit 0x8000 of his
+moby's +0x34), swaps his two pairs of left and right animations (0x1c / 0x1d, 0x31 / 0x32), mirrors his bones' offsets, the
+hand items' frames and the side he stands on at a pump, and mirrors him in the gold bolt's scene.
+
+**Left-Handed Ratchet: Off / On** (off by default; the main menu, global, `left_handed 0|1` in `advanced_options.txt`, byte
+0xf0019) makes every place that reads the byte take it as set (`hero_left_handed`, `cut_content.h`). The byte is part of a
+save, so the row never writes it: a save made with the row on is the same. In split screen every hero is left-handed; in a
+network session the row does nothing.
+
 ## Cut Content
 
-The main menu's Advanced page has one row, **Cut Content: Off / On** (off by default). It is a global setting: kept in
+The main menu's Advanced page has the row **Cut Content: Off / On** (off by default). It is a global setting: kept in
 the preferences only (`cut_content 0|1` in `advanced_options.txt`), never with a save, and New Game leaves it as it is.
 With it on, things the retail game carries on the disc but never shows come back. Each one's own code in the game is a
 stub, so its behaviour is reconstructed, or ported from an earlier build that still has it

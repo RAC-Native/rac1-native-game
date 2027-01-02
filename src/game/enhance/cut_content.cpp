@@ -7,6 +7,7 @@
 #include <formats/level_core.h>
 #include <game/collision/collision.h>
 #include <game/enhance/advanced.h>
+#include <game/enhance/online_options.hpp>
 #include <game/math/vecmath.h>
 #include <game/ovl/arrival.h>
 #include <game/ovl/eudora_mobys.h>
@@ -210,6 +211,12 @@ bool cut_content_on(const char* item) {
     const int env = cut_content_env(item);
     if (env >= 0) return env != 0;
     return advanced_cut_content();
+}
+
+// orig: (none) — enhancement (cut_content.h)
+bool hero_left_handed() {
+    if (lbu(0x0015edb5) != 0) return true;
+    return !online::session && advanced_left_handed();
 }
 
 // orig: (none) — enhancement (cut_content.h)

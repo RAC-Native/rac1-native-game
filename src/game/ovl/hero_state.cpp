@@ -1,5 +1,6 @@
 // Ported overlay code: the hero state machine's state entry (hero_set_state 0x2223f8) and the
 // small functions in its call cycle.
+#include <game/enhance/cut_content.h>
 #include <game/enhance/advanced.h>
 #include <game/hero/hero.h>
 #include <game/hero/hero_state.h>
@@ -542,7 +543,7 @@ int32_t enter_jump(uint32_t state, int32_t mode, uint32_t hm_old, uint32_t old_2
     case 0x0b: {
         if (hero_view().word_450 == 2) hero_view().word_450 = 0;
         uint32_t set = hero_view().word_450.as<uint32_t>() + 0x1c;
-        if (lbu(0x0015edb5) != 0) {
+        if (hero_left_handed()) {
             if (set == 0x1c) set = 0x1d;
             else if (set == 0x1d) set = 0x1c;
         }
