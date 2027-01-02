@@ -41,6 +41,7 @@ To measure and to test:
 | `RAC1_WIIU_FLIPS=1` | How long each picture stayed on the television, told at the end; costs nothing |
 | `RAC1_WIIU_TIMING=1`, `RAC1_WIIU_GPU_TIME=1` | The threads' and the GPU's times on the log. They cost milliseconds: never with a speed to be believed |
 | `RAC1_WIIU_GPU_OVER=<ms>` | With the GPU's times on, a line for each picture that took it that long, pass by pass |
+| `RAC1_WIIU_LOG_TO=<address>` | The log sent to that machine alone and again when the socket is full: without it, it goes to the whole network and a test that writes much loses lines |
 | `RAC1_WIIU_AUDIO_STATS=1` | The sound's gaps, and the least it had left to play |
 | `RAC1_WIIU_AUDIO_LOG=1` | ... and whoever kept the system's mixer waiting |
 | `RAC1_WIIU_MEM_PROBE=1` | The free memory, its largest piece and how far each thread's stack was used, at every level |

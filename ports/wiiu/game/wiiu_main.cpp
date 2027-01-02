@@ -267,7 +267,7 @@ constexpr const char* kDir = "fs:/vol/external01/rac1-native";
 bool g_console = false;  // (the log's screen: not with the picture, RAC1_WIIU_GFX)
 void say(const char* s) {
     OSReport("rac1-wiiu: %s\n", s);
-    WHBLogPrintf("rac1-wiiu: %s", s);
+    if (!wiiu_log_say(s)) WHBLogPrintf("rac1-wiiu: %s", s);
     if (g_console) WHBLogConsoleDraw();
 }
 

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
@@ -12,13 +13,18 @@
 #include <coreinit/filesystem_fsa.h>
 #include <coreinit/thread.h>
 #include <coreinit/time.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
 #include <sys/iosupport.h>
+#include <sys/socket.h>
 #include <unistd.h>
 #include <whb/log.h>
 
 #include "rac1_sim_id.h"
 #include "wiiu_heap.h"
 #include <rac1_version.h>
+
+extern "C" ssize_t __real_sendto(int fd, const void* buf, size_t size, int flags, const struct sockaddr* to, socklen_t to_size);  // (wiiu_net_thread.cpp's is for the game's)
 
 namespace {
 constexpr uint32_t kRing = 256 * 1024;   // (a power of two)
@@ -31,6 +37,20 @@ std::mutex g_out_m;  // who sends
 std::atomic<bool> g_apart{false};
 bool g_console = true;  // (the system's own log written too, RAC1_WIIU_LOG_CONSOLE)
 OSEvent g_more;
+// RAC1_WIIU_LOG_TO=<address>: the lines sent to that machine alone, and again when the socket is full. WHBLogWrite's go to everybody and are not looked
+// at again: what an access point says to everybody it says slowly, and a long run of lines lost two in three
+int g_fd = -1;
+sockaddr_in g_to{};
+uint32_t g_packets = 0, g_again = 0, g_given_up = 0;
+void to_it(const char* p, uint32_t n) {
+    ++g_packets;
+    for (int k = 0; k < 60; ++k) {
+        if (__real_sendto(g_fd, p, n, 0, reinterpret_cast<const sockaddr*>(&g_to), sizeof g_to) == static_cast<ssize_t>(n)) return;
+        ++g_again;
+        OSSleepTicks(OSMillisecondsToTicks(1));
+    }
+    ++g_given_up;
+}
 OSThread g_thread;
 alignas(16) unsigned char g_stack[16 * 1024];
 
@@ -54,7 +74,8 @@ bool send_some() {
     }
     if (n == 0) return false;
     packet[n] = 0;
-    WHBLogWrite(packet);
+    if (g_fd >= 0) to_it(packet, n);
+    else WHBLogWrite(packet);
     g_out.store(out, std::memory_order_release);
     return true;
 }
@@ -100,6 +121,11 @@ void wiiu_log_start() {
     devoptab_list[STD_OUT] = &g_dot;
     devoptab_list[STD_ERR] = &g_dot;
     if (const char* e = std::getenv("RAC1_WIIU_LOG_CONSOLE"); e != nullptr) g_console = std::atoi(e) != 0;
+    if (const char* e = std::getenv("RAC1_WIIU_LOG_TO"); e != nullptr && inet_aton(e, &g_to.sin_addr) != 0) {
+        g_to.sin_family = AF_INET;
+        g_to.sin_port = htons(4405);
+        g_fd = socket(AF_INET, SOCK_DGRAM, 0);
+    }
     if (const char* e = std::getenv("RAC1_WIIU_LOG_THREAD"); e != nullptr && std::atoi(e) == 0) return;
     uint32_t cores = OS_THREAD_ATTRIB_AFFINITY_ANY;
     if (const char* e = std::getenv("RAC1_WIIU_LOG_CORE"); e != nullptr && std::atoi(e) >= 0 && std::atoi(e) <= 2) cores = OS_THREAD_ATTRIB_AFFINITY_CPU0 << std::atoi(e);
@@ -117,10 +143,22 @@ void wiiu_log_sync() {
             g_out_m.unlock();
             while (send_some()) {
             }
-            return;
+            break;
         }
         OSSleepTicks(OSMillisecondsToTicks(1));
     }
+    if (g_fd < 0) return;
+    char s[96];
+    std::snprintf(s, sizeof s, "%u packets of lines, %u times again, %u given up", static_cast<unsigned>(g_packets), static_cast<unsigned>(g_again), static_cast<unsigned>(g_given_up));
+    wiiu_log_say(s);
+}
+
+bool wiiu_log_say(const char* s) {
+    if (g_fd < 0) return false;
+    char line[256];
+    std::snprintf(line, sizeof line, "rac1-wiiu: %s\n", s);
+    to_it(line, static_cast<uint32_t>(std::strlen(line)));
+    return true;
 }
 
 // ---- crash.txt ----
